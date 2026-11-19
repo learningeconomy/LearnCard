@@ -72,6 +72,9 @@ type StoredPublishDismissedAtMap = Record<string, string>;
 
 type StoredHudCollapsedMap = Record<string, string>;
 
+const HUD_CORNERS = ['bottom-left', 'top-left', 'top-right', 'bottom-right'] as const;
+type HudCorner = (typeof HUD_CORNERS)[number];
+
 type MockStatus = 'pending' | 'claimed' | 'revoked';
 
 interface MockCredential {
@@ -125,6 +128,7 @@ const ICON_PATHS = {
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     close: '<path d="M17 7 7 17M7 7l10 10"/>',
     chevronDown: '<path d="m6 9 6 6 6-6"/>',
+    move: '<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/><rect x="9" y="9" width="6" height="6" rx="1"/>',
 } as const;
 
 type IconName = keyof typeof ICON_PATHS;
@@ -184,6 +188,26 @@ const MOCK_STYLES = `
 @keyframes lc-mock-bump { 40% { transform: scale(1.18); } }
 @keyframes lc-mock-pulse { 0% { box-shadow: 0 0 0 0 rgba(16,185,129,0.5); } 70%, 100% { box-shadow: 0 0 0 6px rgba(16,185,129,0); } }
 
+.lc-mock-overlay {
+  --lc-margin: 20px;
+  --lc-safe-gap: 12px;
+  --lc-inset-top: max(var(--lc-margin), calc(env(safe-area-inset-top, 0px) + var(--lc-safe-gap)));
+  --lc-inset-right: max(var(--lc-margin), calc(env(safe-area-inset-right, 0px) + var(--lc-safe-gap)));
+  --lc-inset-bottom: max(var(--lc-margin), calc(env(safe-area-inset-bottom, 0px) + var(--lc-safe-gap)));
+  --lc-inset-left: max(var(--lc-margin), calc(env(safe-area-inset-left, 0px) + var(--lc-safe-gap)));
+  position: fixed; z-index: 2147483647;
+  inset: var(--lc-inset-top) var(--lc-inset-right) var(--lc-inset-bottom) var(--lc-inset-left);
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr);
+  gap: 12px; pointer-events: none;
+}
+.lc-mock-overlay[data-hud-corner$="-right"] {
+  --lc-hud-column: 2; --lc-hud-align: end; --lc-hud-x: right;
+  --lc-stack-column: 1; --lc-stack-align: start;
+}
+.lc-mock-overlay[data-hud-corner^="top-"] {
+  --lc-hud-edge: start; --lc-hud-y: top;
+}
+
 .lc-mock-stack, .lc-mock-hud {
   --lc-glass: rgba(255,255,255,0.72);
   --lc-glass-solid: rgba(251,251,252,0.97);
@@ -201,7 +225,7 @@ const MOCK_STYLES = `
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 13px; line-height: 1.4; letter-spacing: -0.006em; text-align: left;
   color: var(--lc-ink); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
-  position: fixed; z-index: 2147483647;
+  box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 0; max-height: 100%;
 }
 @media (prefers-color-scheme: dark) {
   .lc-mock-stack, .lc-mock-hud {
@@ -246,13 +270,16 @@ const MOCK_STYLES = `
 
 /* Notices */
 .lc-mock-stack {
-  bottom: max(20px, calc(env(safe-area-inset-bottom, 0px) + 12px));
-  right: max(20px, calc(env(safe-area-inset-right, 0px) + 12px));
-  width: min(360px, calc(100vw - 40px));
-  display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+  /* Use a tighter shadow than the panel so it fits inside the scroll gutter. */
+  --lc-shadow: 0 0 0 0.5px rgba(24,34,78,0.1), 0 2px 4px rgba(24,34,78,0.16);
+  grid-column: var(--lc-stack-column, 2); grid-row: 1;
+  align-self: end; justify-self: var(--lc-stack-align, end);
+  width: 360px; overflow: auto; pointer-events: auto; padding: 8px;
+  display: flex; flex-direction: column; gap: 10px;
 }
+.lc-mock-stack:empty { display: none; }
 .lc-mock-toast {
-  position: relative; pointer-events: auto; display: flex; align-items: flex-start; gap: 12px;
+  position: relative; flex: none; display: flex; align-items: flex-start; gap: 12px;
   width: 100%; padding: 12px 14px 13px 12px; border-radius: 22px;
   animation: lc-mock-in 460ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -307,13 +334,17 @@ const MOCK_STYLES = `
 
 /* Practice panel */
 .lc-mock-hud {
-  left: max(20px, calc(env(safe-area-inset-left, 0px) + 12px));
-  bottom: max(20px, calc(env(safe-area-inset-bottom, 0px) + 12px));
+  grid-column: var(--lc-hud-column, 1); grid-row: 1;
+  align-self: var(--lc-hud-edge, end); justify-self: var(--lc-hud-align, start);
+  display: flex; pointer-events: auto;
 }
-.lc-mock-hud.lc-mock-animate > * { animation: lc-mock-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards; transform-origin: bottom left; }
+.lc-mock-hud.lc-mock-animate > * {
+  animation: lc-mock-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  transform-origin: var(--lc-hud-x, left) var(--lc-hud-y, bottom);
+}
 
 .lc-mock-hud-pill {
-  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 6px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px 0 6px; border-radius: 999px;
   cursor: pointer; font-size: 13px; font-weight: 600; color: var(--lc-ink);
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -334,20 +365,20 @@ const MOCK_STYLES = `
 }
 
 .lc-mock-hud-card {
-  width: min(328px, calc(100vw - 40px)); max-height: calc(100vh - 40px); overflow: auto;
+  width: 328px; min-width: 0; max-width: 100%; overflow: auto;
   border-radius: 26px; padding: 8px 8px 10px; overscroll-behavior: contain;
 }
 .lc-mock-hud-header { display: flex; align-items: center; gap: 11px; padding: 6px 4px 12px 6px; }
 .lc-mock-hud-heading { flex: 1; min-width: 0; }
 .lc-mock-hud-title { display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 600; letter-spacing: -0.014em; }
 .lc-mock-hud-subtitle { font-size: 12px; color: var(--lc-ink-3); margin-top: 1px; }
-.lc-mock-hud-minimize {
+.lc-mock-hud-minimize, .lc-mock-hud-move {
   width: 30px; height: 30px; padding: 0; border: 0; border-radius: 999px; flex: none; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
   background: var(--lc-fill); color: var(--lc-ink-2); transition: background 160ms ease, color 160ms ease;
 }
-.lc-mock-hud-minimize svg { width: 16px; height: 16px; }
-.lc-mock-hud-minimize:hover { background: var(--lc-fill-hover); color: var(--lc-ink); }
+.lc-mock-hud-minimize svg, .lc-mock-hud-move svg { width: 16px; height: 16px; }
+.lc-mock-hud-minimize:hover, .lc-mock-hud-move:hover { background: var(--lc-fill-hover); color: var(--lc-ink); }
 
 .lc-mock-hud-group { background: var(--lc-group); border: 0.5px solid var(--lc-hairline); border-radius: 18px; }
 .lc-mock-hud-app { display: flex; align-items: center; gap: 11px; padding: 10px 12px; }
@@ -411,15 +442,26 @@ const MOCK_STYLES = `
   background: var(--lc-fill); color: var(--lc-ink-2);
 }
 
+/* Full-width notices on phones need a separate top/bottom lane. Let each
+   lane grow to its content, but keep both scrollable when space runs out. */
 @media (max-width: 640px) {
-  .lc-mock-stack {
-    top: max(12px, calc(env(safe-area-inset-top, 0px) + 8px)); bottom: auto; left: 12px; right: 12px; width: auto;
-    flex-direction: column-reverse;
+  .lc-mock-overlay {
+    --lc-margin: 12px;
+    --lc-safe-gap: 8px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, max-content) minmax(12px, 1fr) minmax(0, max-content);
+    gap: 0;
   }
-  .lc-mock-toast { animation-name: lc-mock-in-top; }
+  .lc-mock-hud { grid-column: 1; grid-row: 3; }
+  .lc-mock-hud-card { width: calc(100vw - var(--lc-inset-left) - var(--lc-inset-right)); }
+  .lc-mock-stack { grid-column: 1; grid-row: 1; align-self: start; width: 100%; flex-direction: column-reverse; }
+  .lc-mock-stack .lc-mock-toast { animation-name: lc-mock-in-top; }
+  .lc-mock-overlay[data-hud-corner^="top-"] .lc-mock-hud { grid-row: 1; }
+  .lc-mock-overlay[data-hud-corner^="top-"] .lc-mock-stack {
+    grid-row: 3; align-self: end; flex-direction: column;
+  }
+  .lc-mock-overlay[data-hud-corner^="top-"] .lc-mock-toast { animation-name: lc-mock-in; }
   .lc-mock-toast--older { display: none; }
-  .lc-mock-hud { left: 12px; bottom: max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px)); }
-  .lc-mock-hud-card { width: calc(100vw - 24px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .lc-mock-stack *, .lc-mock-hud *, .lc-mock-hud.lc-mock-animate > * { animation: none !important; transition: none !important; }
@@ -600,6 +642,8 @@ export class MockHost {
 
     private readonly memoryHudCollapsed: StoredHudCollapsedMap = {};
 
+    private hudCorner: HudCorner | undefined;
+
     private initialDocumentTitle: string | null | undefined;
     private appFingerprint: string | undefined;
     private memoryAppKey: string | undefined;
@@ -623,6 +667,7 @@ export class MockHost {
     private aiTopic: { topicUri: string; topicCredentialUri: string } | null = null;
 
     private styleEl: HTMLStyleElement | null = null;
+    private overlayEl: HTMLElement | null = null;
     private stackEl: HTMLElement | null = null;
     private hudEl: HTMLElement | null = null;
     private hudAnimateNext = true;
@@ -907,10 +952,10 @@ export class MockHost {
         for (const node of this.domNodes) node.remove();
         this.domNodes.clear();
 
-        if (this.stackEl) {
-            this.stackEl.remove();
-            this.stackEl = null;
-        }
+        this.overlayEl?.remove();
+        this.overlayEl = null;
+        this.stackEl = null;
+        this.hudEl = null;
 
         if (this.styleEl) {
             this.styleEl.remove();
@@ -1773,6 +1818,10 @@ export class MockHost {
         return `${this.options.namespace}:manifest-hud-collapsed:${this.getAppFingerprint()}`;
     }
 
+    private hudCornerStorageKey(): string {
+        return `${this.options.namespace}:manifest-hud-corner:${this.getAppFingerprint()}`;
+    }
+
     private loadManifestMap(): StoredManifestMap {
         if (this.options.persist && typeof localStorage !== 'undefined') {
             try {
@@ -1925,6 +1974,31 @@ export class MockHost {
         }
 
         this.memoryHudCollapsed[this.getAppFingerprint()] = serialized;
+    }
+
+    private getHudCorner(): HudCorner {
+        if (!this.hudCorner && this.options.persist) {
+            try {
+                const stored = localStorage.getItem(this.hudCornerStorageKey());
+                this.hudCorner = HUD_CORNERS.find(corner => corner === stored);
+            } catch {
+                // Local storage may be blocked in partner previews.
+            }
+        }
+        return (this.hudCorner ??= HUD_CORNERS[0]);
+    }
+
+    private setHudCorner(corner: HudCorner): void {
+        this.hudCorner = corner;
+        if (this.overlayEl) this.overlayEl.dataset.hudCorner = corner;
+
+        if (this.options.persist) {
+            try {
+                localStorage.setItem(this.hudCornerStorageKey(), corner);
+            } catch {
+                // The new corner still applies for this session.
+            }
+        }
     }
 
     private addPermission(manifest: CapturedAppManifest, permission: string): void {
@@ -2185,17 +2259,19 @@ export class MockHost {
         const currentManifest = manifest ?? this.loadManifest();
         if (!currentManifest) {
             if (this.hudEl) this.hudEl.style.display = 'none';
+            if (this.overlayEl) delete this.overlayEl.dataset.hudCorner;
             return;
         }
 
-        this.ensureStyles();
+        const overlay = this.ensureOverlay();
+        if (!overlay) return;
+        overlay.dataset.hudCorner = this.getHudCorner();
 
-        if (!this.hudEl || !document.body.contains(this.hudEl)) {
+        if (!this.hudEl || !overlay.contains(this.hudEl)) {
             const hud = createEl('div', 'lc-mock-hud');
             hud.setAttribute('role', 'region');
             hud.setAttribute('aria-label', 'LearnCard practice mode');
-            document.body.appendChild(hud);
-            this.domNodes.add(hud);
+            overlay.appendChild(hud);
             this.hudEl = hud;
             this.hudAnimateNext = true;
         }
@@ -2246,6 +2322,28 @@ export class MockHost {
         return pill;
     }
 
+    private renderHudMoveButton(): HTMLButtonElement {
+        const move = createEl('button', 'lc-mock-hud-move');
+        move.type = 'button';
+        move.appendChild(createIcon('move'));
+
+        let nextCorner: HudCorner;
+        const updateLabel = () => {
+            const current = HUD_CORNERS.indexOf(this.getHudCorner());
+            nextCorner = HUD_CORNERS[(current + 1) % HUD_CORNERS.length]!;
+            const label = `Move Practice mode to ${nextCorner.replace('-', ' ')}`;
+            move.setAttribute('aria-label', label);
+            move.title = label;
+        };
+        updateLabel();
+        move.addEventListener('click', () => {
+            this.setHudCorner(nextCorner);
+            updateLabel();
+        });
+
+        return move;
+    }
+
     private renderHudCard(manifest: CapturedAppManifest): HTMLElement {
         const card = createEl('div', 'lc-mock-hud-card lc-mock-glass');
 
@@ -2269,7 +2367,7 @@ export class MockHost {
         minimize.appendChild(createIcon('chevronDown'));
         minimize.addEventListener('click', () => this.setHudCollapsed(true, manifest));
 
-        header.append(mark, heading, minimize);
+        header.append(mark, heading, this.renderHudMoveButton(), minimize);
         card.appendChild(header);
 
         card.appendChild(this.renderHudApp(manifest));
@@ -2669,7 +2767,6 @@ export class MockHost {
 
         const stack = this.ensureStack();
         if (!stack) return;
-        this.ensureStyles();
 
         const toast = createEl('div', `lc-mock-toast lc-mock-glass lc-mock-toast--${tone}`);
         if (spec.dismissible) toast.classList.add('lc-mock-toast--dismissible');
@@ -2789,15 +2886,27 @@ export class MockHost {
     }
 
     private ensureStack(): HTMLElement | null {
-        if (!document.body) return null;
-        if (this.stackEl && document.body.contains(this.stackEl)) return this.stackEl;
+        const overlay = this.ensureOverlay();
+        if (!overlay) return null;
+        if (this.stackEl && overlay.contains(this.stackEl)) return this.stackEl;
 
         const stack = createEl('div', 'lc-mock-stack');
         stack.setAttribute('role', 'status');
         stack.setAttribute('aria-live', 'polite');
-        document.body.appendChild(stack);
+        overlay.appendChild(stack);
         this.stackEl = stack;
         return stack;
+    }
+
+    private ensureOverlay(): HTMLElement | null {
+        if (!document.body) return null;
+        if (this.overlayEl && document.body.contains(this.overlayEl)) return this.overlayEl;
+
+        this.ensureStyles();
+        const overlay = createEl('div', 'lc-mock-overlay');
+        document.body.appendChild(overlay);
+        this.overlayEl = overlay;
+        return overlay;
     }
 
     private ensureStyles(): void {

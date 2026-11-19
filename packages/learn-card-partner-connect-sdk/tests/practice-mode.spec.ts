@@ -1,0 +1,131 @@
+import { resolve } from 'node:path';
+import { expect, test, type Locator } from '@playwright/test';
+
+const origin = 'http://localhost';
+const pageHtml = `<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Partner app preview</title>
+<main style="display:grid;place-content:center;gap:8px;height:100dvh">
+    <h1>Partner app preview</h1>
+    <button id="identity">Request identity</button>
+    <button id="counter">Add a practice notice</button>
+    <button id="launch">Open wallet</button>
+</main>
+<script type="module">
+    import { createPartnerConnect } from '/partner-connect.esm.js';
+    const sdk = createPartnerConnect({ mock: 'standalone' });
+    let count = 0;
+    document.querySelector('#identity').onclick = () => sdk.requestIdentity();
+    document.querySelector('#counter').onclick = () => sdk.incrementCounter('points-' + ++count, 1);
+    document.querySelector('#launch').onclick = () => sdk.launchFeature('/wallet');
+</script>`;
+
+const bounds = async (locator: Locator) => {
+    await expect(locator).toBeVisible();
+    return (await locator.boundingBox())!;
+};
+
+test.use({ viewport: { width: 1024, height: 600 } });
+
+test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.route(origin + '/', route =>
+        route.fulfill({ contentType: 'text/html', body: pageHtml })
+    );
+    await page.route(origin + '/partner-connect.esm.js', route =>
+        route.fulfill({ path: resolve(__dirname, '../dist/partner-connect.esm.js') })
+    );
+    await page.goto(origin);
+    await page.getByRole('button', { name: 'Request identity' }).click();
+});
+
+test('keeps the Practice mode panel and notices in separate lanes across a resize', async ({
+    page,
+}, testInfo) => {
+    const pill = page.getByRole('button', { name: /Show details/ });
+    const panel = page.locator('.lc-mock-hud-card');
+    const notices = page.getByRole('status');
+    const visibleToasts = notices.locator('.lc-mock-toast:not(.lc-mock-toast--publish)').filter({
+        visible: true,
+    });
+    const addNotice = page.getByRole('button', { name: 'Add a practice notice' });
+    await addNotice.click();
+    await addNotice.click();
+    await expect(visibleToasts).toHaveCount(3);
+    await page.setViewportSize({ width: 640, height: 480 });
+    await expect(visibleToasts).toHaveCount(1);
+    await page.setViewportSize({ width: 1024, height: 600 });
+    await page.getByRole('button', { name: 'Open wallet' }).click();
+    await expect(notices.getByText('Publish to LearnCard', { exact: true })).toBeVisible();
+    await pill.click();
+    await expect(panel).toHaveCSS('animation-name', 'none');
+    expect((await bounds(panel)).x).toBe(20);
+    const defaultNotice = await bounds(notices);
+    expect(defaultNotice.x + defaultNotice.width).toBe(1004);
+
+    const move = page.getByRole('button', { name: /Move Practice mode to/ });
+    await move.focus();
+    await move.press('Space'); // top-left
+    await move.press('Enter'); // top-right
+    await move.press('Space'); // bottom-right
+    await expect(move).toBeFocused();
+    const movedPanel = await bounds(panel);
+    expect(movedPanel.x + movedPanel.width).toBe(1004);
+    expect((await bounds(notices)).x).toBe(20);
+    await page.screenshot({ path: testInfo.outputPath('desktop-bottom-right.png') });
+
+    await page.setViewportSize({ width: 641, height: 250 });
+    const narrowDesktop = await bounds(panel);
+    const desktopNotices = await bounds(notices);
+    expect(narrowDesktop.x).toBeGreaterThan(desktopNotices.x + desktopNotices.width);
+    expect(narrowDesktop.y + narrowDesktop.height).toBeLessThanOrEqual(230);
+    expect(desktopNotices.y).toBeGreaterThanOrEqual(20);
+
+    await page.setViewportSize({ width: 390, height: 480 });
+    const bottom = await bounds(panel);
+    const topNotice = await bounds(notices);
+    expect(topNotice.y + topNotice.height).toBeLessThan(bottom.y);
+    expect(bottom.y + bottom.height).toBe(468);
+    await page.screenshot({ path: testInfo.outputPath('mobile-bottom-right.png') });
+
+    await move.press('Space'); // bottom-left
+    await move.press('Enter'); // top-left
+    await page.setViewportSize({ width: 320, height: 240 });
+    const top = await bounds(panel);
+    const bottomNotice = await bounds(notices);
+    expect(top.x).toBe(12);
+    expect(top.x + top.width).toBeLessThanOrEqual(308);
+    expect(top.y).toBe(12);
+    expect(top.y + top.height).toBeLessThan(bottomNotice.y);
+    expect(bottomNotice.y + bottomNotice.height).toBe(228);
+
+    await page.getByRole('button', { name: 'Minimize' }).click();
+    await page.reload();
+    expect((await bounds(pill)).y).toBe(12);
+});
+
+test('keeps all four corners inside device safe areas', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Safe area override uses Chromium CDP');
+    await page.getByRole('button', { name: 'Open wallet' }).click();
+    await page.setViewportSize({ width: 393, height: 400 });
+    const session = await page.context().newCDPSession(page);
+    await session.send('Emulation.setSafeAreaInsetsOverride', {
+        insets: { top: 47, right: 29, bottom: 34, left: 31 },
+    });
+    await page.getByRole('button', { name: /Show details/ }).click();
+    const panel = page.locator('.lc-mock-hud-card');
+    const move = page.getByRole('button', { name: /Move Practice mode to/ });
+    for (const edge of ['bottom', 'top', 'top', 'bottom']) {
+        const card = await bounds(panel);
+        const toast = await bounds(page.getByRole('status'));
+        for (const box of [card, toast]) {
+            expect(box.x).toBeGreaterThanOrEqual(31);
+            expect(box.x + box.width).toBeLessThanOrEqual(393 - 29);
+            expect(box.y).toBeGreaterThanOrEqual(47);
+            expect(box.y + box.height).toBeLessThanOrEqual(400 - 34);
+        }
+        if (edge === 'top') expect(card.y + card.height).toBeLessThan(toast.y);
+        else expect(toast.y + toast.height).toBeLessThan(card.y);
+        await move.press('Enter');
+    }
+});

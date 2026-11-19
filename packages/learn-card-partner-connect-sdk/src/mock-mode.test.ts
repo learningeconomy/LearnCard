@@ -306,9 +306,7 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.restoreAllMocks();
-    document
-        .querySelectorAll('.lc-mock-toast, .lc-mock-stack, .lc-mock-hud')
-        .forEach(node => node.remove());
+    document.querySelectorAll('.lc-mock-overlay').forEach(node => node.remove());
 });
 
 describe('isEmbedded', () => {
@@ -1595,6 +1593,73 @@ describe('mock UI', () => {
         await next.requestIdentity();
         await flush();
         expect(document.querySelector('.lc-mock-hud-card')).not.toBeNull();
+    });
+
+    it('cycles the Practice mode corner without collapsing and restores it for the same app', async () => {
+        const create = async (appId: string, persist = true): Promise<PartnerConnect> => {
+            const client = createPartnerConnect({
+                mock: true,
+                mockOptions: { namespace: 'hud-corners', appId, persist, publishPrompt: false },
+            });
+            await client.requestIdentity();
+            return client;
+        };
+        const corner = () =>
+            document.querySelector<HTMLElement>('.lc-mock-overlay')?.dataset.hudCorner;
+        const expand = () =>
+            document.querySelector<HTMLButtonElement>('.lc-mock-hud-pill')!.click();
+        const move = () => document.querySelector<HTMLButtonElement>('.lc-mock-hud-move')!;
+
+        const original = await create('first');
+        try {
+            expect(corner()).toBe('bottom-left');
+            expand();
+            const button = move();
+            button.focus();
+            for (const [next, label] of [
+                ['top-left', 'top left'],
+                ['top-right', 'top right'],
+                ['bottom-right', 'bottom right'],
+                ['bottom-left', 'bottom left'],
+                ['top-left', 'top left'],
+            ]) {
+                expect(button.getAttribute('aria-label')).toBe(`Move Practice mode to ${label}`);
+                button.click();
+                expect(corner()).toBe(next);
+                expect(document.activeElement).toBe(button);
+                expect(document.querySelector('.lc-mock-hud-pill')).toBeNull();
+            }
+        } finally {
+            original.destroy();
+        }
+
+        const other = await create('second');
+        try {
+            expect(corner()).toBe('bottom-left');
+        } finally {
+            other.destroy();
+        }
+
+        const temporary = await create('first', false);
+        try {
+            expect(corner()).toBe('bottom-left');
+            expand();
+            move().click();
+            move().click();
+            expect(corner()).toBe('top-right');
+        } finally {
+            temporary.destroy();
+        }
+
+        const reloaded = await create('first');
+        try {
+            expect(corner()).toBe('top-left');
+            document.querySelector<HTMLButtonElement>('.lc-mock-hud-minimize')!.click();
+            expect(document.querySelector('.lc-mock-hud-pill')).not.toBeNull();
+            expect(corner()).toBe('top-left');
+        } finally {
+            reloaded.destroy();
+        }
     });
 
     const expandHud = async (
