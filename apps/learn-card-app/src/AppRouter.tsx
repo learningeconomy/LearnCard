@@ -48,6 +48,7 @@ import {
 import { useAppAuth } from './providers/AuthCoordinatorProvider';
 import { useAuthStatus } from 'learn-card-base';
 import { OfflineBootGate } from './components/network-listener/OfflineBootGate';
+import { useSessionRestoreGate } from './hooks/useSessionRestoreGate';
 import { connectivityStore } from 'learn-card-base';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -113,15 +114,19 @@ const AppRouter: React.FC = () => {
         !walletReady &&
         (authStatus.tag === 'unauthenticated' || authStatus.tag === 'resolving');
 
-    const initLoading =
-        !isShareViewer &&
-        !(
-            walletReady ||
-            coordinatorState.status === 'idle' ||
-            coordinatorState.status === 'needs_setup' ||
-            coordinatorState.status === 'needs_recovery' ||
-            coordinatorState.status === 'error'
-        );
+    const coordinatorSettled =
+        walletReady ||
+        coordinatorState.status === 'idle' ||
+        coordinatorState.status === 'needs_setup' ||
+        coordinatorState.status === 'needs_recovery' ||
+        coordinatorState.status === 'error';
+
+    // A returning user's wallet is up (walletReady) before their profile loads. Without this the
+    // signed-in shell renders with an empty name and avatar until the profile arrives, for example
+    // on the first load after a deploy, when the persisted query cache is discarded.
+    const sessionRestoring = useSessionRestoreGate(authStatus, isOffline);
+
+    const initLoading = !isShareViewer && (!coordinatorSettled || sessionRestoring);
     useDashboardPathMark('shell_commit', !showOfflineBootGate && !initLoading);
 
     // Native splash bridge. The Capacitor splash is configured with
@@ -131,16 +136,10 @@ const AppRouter: React.FC = () => {
     // smooth fade from native splash → final screen, not a stack of JS loaders.
     useEffect(() => {
         if (!Capacitor.isNativePlatform()) return;
-        const ready =
-            walletReady ||
-            coordinatorState.status === 'idle' ||
-            coordinatorState.status === 'needs_setup' ||
-            coordinatorState.status === 'needs_recovery' ||
-            coordinatorState.status === 'error';
-        if (ready) {
+        if (coordinatorSettled && !sessionRestoring) {
             SplashScreen.hide({ fadeOutDuration: 200 }).catch(() => undefined);
         }
-    }, [walletReady, coordinatorState.status]);
+    }, [coordinatorSettled, sessionRestoring]);
 
     // Safety net: never let the native splash stay up longer than 8s even if
     // auth initialization hangs. After this, the user sees whatever the app

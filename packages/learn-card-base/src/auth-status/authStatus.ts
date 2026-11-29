@@ -152,3 +152,11 @@ export const hasNetworkProfile = (state: AuthGateState): boolean =>
 /** True while anything auth/profile-related is still in flight — hold gate decisions. */
 export const isAuthResolving = (state: AuthGateState): boolean =>
     state.tag === 'resolving' || (state.tag === 'ready' && state.profile.tag === 'loading');
+
+/**
+ * True while a signed-in user's own profile hasn't answered yet: the wallet is up, so the app
+ * knows who is signed in, but their name, avatar and role aren't loaded. Rendering signed-in UI
+ * now shows empty data (a bare "Good evening," over a "Welcome" placeholder).
+ */
+export const isRestoringProfile = (state: AuthGateState): boolean =>
+    state.tag === 'ready' && state.profile.tag === 'loading';
