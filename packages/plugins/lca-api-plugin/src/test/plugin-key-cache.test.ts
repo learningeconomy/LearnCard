@@ -50,7 +50,13 @@ const makeWallet = ({ startDid = DID_KEY, profileDid = DID_WEB } = {}) => {
             crypto: () => webcrypto,
         },
     };
-    return { wallet, loadProfile: () => profile.resolve({ profileId: 'alice' }) };
+    return {
+        wallet,
+        loadProfile: () => profile.resolve({ profileId: 'alice' }),
+        setDid: (next: string) => {
+            did = next;
+        },
+    };
 };
 
 const mockLca = (key = LCA_KEY) => {
@@ -214,6 +220,76 @@ describe('getLCAPlugin encryption key cache', () => {
         expect(cache.set).not.toHaveBeenCalled();
         expect(cache.clear).not.toHaveBeenCalled();
         expect(onEncryptionKeyReplaced).not.toHaveBeenCalled();
+    });
+
+    it('caches the key when the profile flips the DID during the cache read', async () => {
+        mockLca();
+        const { wallet, loadProfile, setDid } = makeWallet();
+        const { cache, store } = makeCache();
+        // The network plugin's own profile lookup lands while the cache read is pending.
+        cache.get = vi.fn(async () => {
+            setDid(DID_WEB);
+            return null;
+        });
+        const plugin = await getLCAPlugin(wallet as never, URL, true, undefined, {
+            encryptionKeyCache: cache,
+        });
+
+        loadProfile();
+        await plugin.methods.awaitVerifiedEncryptionKey(wallet as never);
+
+        expect(store.get(`${URL}|${DID_KEY}`)).toEqual({ didWeb: DID_WEB, key: LCA_KEY });
+    });
+
+    it('rejects writes while LCA API has not confirmed the cached key, and retries', async () => {
+        const getEncryptionKey = mockLca(CACHED_KEY);
+        // Down for the check at startup and for the write's retry, then back.
+        getEncryptionKey
+            .mockRejectedValueOnce(new Error('LCA API is down'))
+            .mockRejectedValueOnce(new Error('LCA API is down'));
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            const { wallet, loadProfile } = makeWallet();
+            const { cache } = makeCache({
+                [`${URL}|${DID_KEY}`]: { didWeb: DID_WEB, key: CACHED_KEY },
+            });
+            const plugin = await getLCAPlugin(wallet as never, URL, true, undefined, {
+                encryptionKeyCache: cache,
+            });
+
+            loadProfile();
+            await expect(
+                plugin.methods.awaitVerifiedEncryptionKey(wallet as never)
+            ).rejects.toThrow('LCA API is down');
+            // Reads keep working with the cached key.
+            expect(await decryptsWith(plugin, wallet)).toBe(CACHED_KEY);
+
+            await expect(
+                plugin.methods.awaitVerifiedEncryptionKey(wallet as never)
+            ).resolves.toBeUndefined();
+            expect(getEncryptionKey).toHaveBeenCalledTimes(3);
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
+    it('lets writes through after a failed check when nothing was cached', async () => {
+        const getEncryptionKey = mockLca();
+        getEncryptionKey.mockRejectedValue(new Error('LCA API is down'));
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            const { wallet, loadProfile } = makeWallet();
+            const plugin = await getLCAPlugin(wallet as never, URL, true, undefined, {
+                encryptionKeyCache: makeCache().cache,
+            });
+
+            loadProfile();
+            await expect(
+                plugin.methods.awaitVerifiedEncryptionKey(wallet as never)
+            ).resolves.toBeUndefined();
+        } finally {
+            warn.mockRestore();
+        }
     });
 
     it('holds writes until LCA API has checked the cached key', async () => {

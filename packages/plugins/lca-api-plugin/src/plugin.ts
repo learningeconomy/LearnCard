@@ -115,6 +115,13 @@ export const getLCAPlugin = async (
 ): Promise<LCAPlugin> => {
     let learnCard = initialLearnCard;
     let oldDid = learnCard.id.did();
+    // The network plugin's profile lookup can flip id.did() to the did:web during the awaits
+    // below, so decide which wallet this is from the DID it started with.
+    const startingDid = oldDid;
+    const accountDidKey = getAccountDidKey(initialLearnCard);
+    // Wallets for a switched or managed profile start from that did:web with the same seed.
+    // Only the account's own wallet, which starts from its did:key, writes the entry.
+    const ownsCacheEntry = accountDidKey !== undefined && startingDid === accountDidKey;
     let encryptionJwk: JWKWithPrivateKey;
     /** Hex of the key encryptionJwk came from, the DID it's for, and where it came from. */
     let encryptionKey: { key: string; did: string; from: 'cache' | 'lca' } | undefined;
@@ -143,66 +150,84 @@ export const getLCAPlugin = async (
         // A key cached by an earlier session lets hashing and decryption start before LCA API
         // answers (the profile and sign-in can take seconds on a cold start). The cache is per
         // account did:key and LCA API URL, and LCA API still checks it below every session.
-        const accountDidKey = getAccountDidKey(initialLearnCard);
         const cached = await readCachedEncryptionKey(
             encryptionKeyCache,
             url,
             accountDidKey,
-            initialLearnCard.id.did()
+            startingDid
         );
         if (cached) {
             encryptionKey = { key: cached.key, did: cached.didWeb, from: 'cache' };
             encryptionJwk = await toEncryptionJwk(cached.key, initialLearnCard);
         }
-        let verified = false;
-        // Wallets for a switched or managed profile start from that did:web with the same seed.
-        // Only the account's own wallet, which starts from its did:key, writes the entry.
-        const ownsCacheEntry =
-            accountDidKey !== undefined && initialLearnCard.id.did() === accountDidKey;
+        /** Startup is over (LCA API answered or failed): reads stop using the cached key alone. */
+        let settled = false;
+        /** LCA API has confirmed (or replaced) the cached key, so writes can hash with it. */
+        let confirmed = !cached;
 
-        const initialized = learnCard.invoke
-            .getProfile()
-            .then(async profile => {
-                if (profile) await updateLearnCard(learnCard);
-                // Without a profile, or when the DID didn't change, fetch it with the first client.
-                if (encryptionKey?.from !== 'lca' || encryptionKey.did !== learnCard.id.did()) {
-                    const key = await fetchEncryptionKey(client);
-                    encryptionKey = { key, did: learnCard.id.did(), from: 'lca' };
-                    encryptionJwk = await toEncryptionJwk(key, learnCard);
+        /** Fetches the key from LCA API, then saves, replaces or drops the cached entry. */
+        const confirmEncryptionKey = async () => {
+            const profile = await learnCard.invoke.getProfile();
+            if (profile) await updateLearnCard(learnCard);
+            // Without a profile, when the DID didn't change, or on a retry, fetch it with the
+            // current client.
+            if (encryptionKey?.from !== 'lca' || encryptionKey.did !== learnCard.id.did()) {
+                const key = await fetchEncryptionKey(client);
+                encryptionKey = { key, did: learnCard.id.did(), from: 'lca' };
+                encryptionJwk = await toEncryptionJwk(key, learnCard);
+            }
+
+            const fetched = encryptionKey;
+            confirmed = true;
+            if (!encryptionKeyCache || !accountDidKey || fetched?.from !== 'lca') return;
+            if (fetched.did === cached?.didWeb && fetched.key === cached.key) return;
+            if (!ownsCacheEntry && !cached) return;
+            try {
+                // Only a profile's key is cached; anything else just drops a stale entry.
+                if (ownsCacheEntry && fetched.did.startsWith('did:web:')) {
+                    await encryptionKeyCache.set(url, accountDidKey, {
+                        didWeb: fetched.did,
+                        key: fetched.key,
+                    });
+                } else if (cached) {
+                    await encryptionKeyCache.clear(url, accountDidKey);
                 }
-            })
+            } catch (error) {
+                console.warn('[LCA Plugin] Unable to update cached encryption key', error);
+            }
+            // Hashes made with the old key don't match the index: those reads go again.
+            if (cached) onEncryptionKeyReplaced?.();
+        };
+
+        const initialized = confirmEncryptionKey()
             .catch(error => {
                 // Continue without encryption JWK if initialization fails
                 // This allows the plugin methods to still work even if initial setup has issues
                 const message = error instanceof Error ? error.message : String(error);
                 console.warn(`[LCA Plugin] Initialization warning: ${message}`);
             })
-            .then(async () => {
-                verified = true;
-                const fetched = encryptionKey;
-                if (!encryptionKeyCache || !accountDidKey || fetched?.from !== 'lca') return;
-                if (fetched.did === cached?.didWeb && fetched.key === cached.key) return;
-                if (!ownsCacheEntry && !cached) return;
-                try {
-                    // Only a profile's key is cached; anything else just drops a stale entry.
-                    if (ownsCacheEntry && fetched.did.startsWith('did:web:')) {
-                        await encryptionKeyCache.set(url, accountDidKey, {
-                            didWeb: fetched.did,
-                            key: fetched.key,
-                        });
-                    } else if (cached) {
-                        await encryptionKeyCache.clear(url, accountDidKey);
-                    }
-                } catch (error) {
-                    console.warn('[LCA Plugin] Unable to update cached encryption key', error);
-                }
-                // Hashes made with the old key don't match the index: those reads go again.
-                if (cached) onEncryptionKeyReplaced?.();
+            .finally(() => {
+                settled = true;
             });
+
+        let confirmRetry: Promise<void> | undefined;
+
+        /**
+         * Writes must not hash with a cached key LCA API never confirmed: if the check at startup
+         * failed, try it again here and reject the write when it still fails.
+         */
+        const awaitVerifiedEncryptionKey = async () => {
+            await initialized;
+            if (confirmed) return;
+            confirmRetry ??= confirmEncryptionKey().finally(() => {
+                confirmRetry = undefined;
+            });
+            await confirmRetry;
+        };
 
         /** Before hashing or decrypting: the cached key until LCA API has checked it. */
         const encryptionKeyReady = async (_learnCard: Parameters<typeof updateLearnCard>[0]) => {
-            if (cached && !verified) return;
+            if (cached && !settled) return;
             await initialized;
             await updateLearnCard(_learnCard);
         };
@@ -415,9 +440,7 @@ export const getLCAPlugin = async (
                         encryptionJwk ? [encryptionJwk, ...jwks] : jwks
                     );
                 },
-                awaitVerifiedEncryptionKey: async () => {
-                    await initialized;
-                },
+                awaitVerifiedEncryptionKey: async () => awaitVerifiedEncryptionKey(),
                 hash: async (_learnCard, message, algorithm = 'PBKDF2-HMAC-SHA256') => {
                     await encryptionKeyReady(_learnCard);
 
