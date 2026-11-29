@@ -68,6 +68,8 @@ export type DashboardHeaderViewModel = {
     onNotificationsClick: () => void;
     unreadCount: number;
     roleSwitcher?: React.ReactNode;
+    /** The signed-in user's profile hasn't loaded yet; name and avatar render as placeholders. */
+    profileLoading?: boolean;
 };
 
 export type DashboardActivityViewModel = {

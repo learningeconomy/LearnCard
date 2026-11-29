@@ -62,6 +62,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ vm }) => {
                         onNotificationsClick={header.onNotificationsClick}
                         unreadCount={header.unreadCount}
                         roleSwitcher={header.roleSwitcher}
+                        profileLoading={header.profileLoading}
                         qrCodeAction={
                             <button
                                 type="button"

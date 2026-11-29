@@ -3,4 +3,4 @@
 'learn-card-base': patch
 ---
 
-Show the loading screen while a returning user's session restores, instead of the signed-in app with an empty profile ("Good evening, Welcome" and a placeholder avatar). The auth gate now also waits for the profile to load, using the existing `ready/loading` auth state. It skips the wait when offline, gives up after 8 seconds, and only applies once per session. Signed-out visits are unaffected.
+Show skeletons for the signed-in user's name, avatar and role while their profile loads on app start, instead of an empty "Good evening, Welcome", a `#` avatar and a default "Learner" role. The app is usable as soon as the wallet is built, exactly as before; nothing waits on the profile. New `useIsProfileRestoring` hook and `SkeletonBlock` in `learn-card-base`; the dashboard header, the dashboard role switcher and `ProfilePicture` use them. Skeletons stop on error, offline and signed out, which keep their current behavior. The role switcher also no longer renders its Learner fallback for a frame right after the profile arrives.

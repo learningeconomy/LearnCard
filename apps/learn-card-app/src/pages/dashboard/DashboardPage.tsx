@@ -13,6 +13,7 @@ import {
     useGetConnections,
     useGetConnectionsRequests,
     useGetCurrentLCNUser,
+    useIsProfileRestoring,
     useGetUnreadUserNotifications,
     useVerifiableData,
     useExistingAiInsightCredential,
@@ -133,6 +134,7 @@ const DashboardPage: React.FC = () => {
 
     const currentUser = useCurrentUser();
     const { currentLCNUser } = useGetCurrentLCNUser();
+    const profileLoading = useIsProfileRestoring();
 
     // Totals come from index counts; only the newest records are listed (LC-2412, LC-2413).
     const collection = useVisibleCredentialCount();
@@ -534,6 +536,7 @@ const DashboardPage: React.FC = () => {
             onNotificationsClick: openNotifications,
             unreadCount: unreadNotifications.length,
             roleSwitcher: <DashboardRoleSwitcher />,
+            profileLoading,
         },
         heroSlot,
         checklistItems: checklistItems.map(withChecklistTracking),

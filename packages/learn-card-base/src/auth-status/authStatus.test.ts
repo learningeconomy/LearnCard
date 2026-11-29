@@ -7,7 +7,6 @@ import {
     isAuthSettled,
     hasNetworkProfile,
     isAuthResolving,
-    isRestoringProfile,
     type AuthStatusInput,
     type CoordinatorStatus,
 } from './authStatus';
@@ -297,19 +296,6 @@ describe('predicates', () => {
         for (const input of everyInput()) {
             const state = deriveAuthStatus(input);
             expect(isAuthResolving(state) && shouldPromptProfileOnboarding(state)).toBe(false);
-        }
-    });
-
-    it('isRestoringProfile is true only for a ready wallet whose profile is still loading', () => {
-        for (const input of everyInput()) {
-            const expected =
-                input.coordinatorStatus === 'ready' &&
-                input.walletReady &&
-                input.profileQueryStatus === 'pending';
-
-            expect(isRestoringProfile(deriveAuthStatus(input)), JSON.stringify(input)).toBe(
-                expected
-            );
         }
     });
 });
