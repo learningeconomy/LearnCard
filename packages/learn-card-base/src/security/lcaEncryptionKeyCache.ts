@@ -1,4 +1,5 @@
 import type { LCAEncryptionKeyCache } from '@learncard/lca-api-plugin';
+import type { QueryClient } from '@tanstack/react-query';
 
 import {
     clearLcaEncryptionKey,
@@ -36,4 +37,16 @@ export const getLcaEncryptionKeyCache = (): LCAEncryptionKeyCache | undefined =>
             if (isCurrent()) await clearLcaEncryptionKey(url, didKey);
         },
     };
+};
+
+/**
+ * After LCA API replaced the cached key: any query may have read LearnCloud with hashes from the
+ * old key (counts, lists, records by uri, checklists...), and there's no reliable list of them, so
+ * all of them go again. In-flight fetches are cancelled first, because a query with no data yet
+ * would otherwise keep its old-key request and show that answer. This only runs when the cached
+ * key turns out to be wrong.
+ */
+export const refetchAfterLcaEncryptionKeyReplaced = async (queryClient: QueryClient) => {
+    await queryClient.cancelQueries();
+    await queryClient.invalidateQueries();
 };
