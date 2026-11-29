@@ -43,29 +43,23 @@ type Frame = {
     avatarText: string | null;
 };
 
-// A deploy changes the persisted query-cache buster, so the next load has a session (key and
-// stored user) but no cached profile. Simulate that by rewriting the snapshot's buster.
+// A deploy (or a week idle) leaves the next load with a session (key and stored user) but no
+// cached profile. Simulate that by deleting the persisted query cache. The app re-saves that
+// cache about a second after anything touches it, so this has to run on a plain text page where
+// no app code is running.
 const discardPersistedQueryCache = () =>
-    new Promise<void>(resolve => {
-        const giveUp = setTimeout(resolve, 5000);
+    new Promise<void>((resolve, reject) => {
+        const giveUp = setTimeout(
+            () => reject(new Error('timed out clearing the query cache')),
+            5000
+        );
         const open = indexedDB.open('localforage');
-        open.onerror = () => resolve();
+        open.onerror = () => reject(open.error);
         open.onsuccess = () => {
             const db = open.result;
-            const [storeName] = Array.from(db.objectStoreNames);
-            const store = db.transaction(storeName, 'readwrite').objectStore(storeName);
-            const cursorReq = store.openCursor();
-            cursorReq.onsuccess = () => {
-                const cursor = cursorReq.result;
-                if (!cursor) return;
-                if (typeof cursor.value === 'string' && cursor.value.includes('"buster"')) {
-                    cursor.update(
-                        JSON.stringify({ ...JSON.parse(cursor.value), buster: 'previous-deploy' })
-                    );
-                }
-                cursor.continue();
-            };
-            store.transaction.oncomplete = () => {
+            const tx = db.transaction('keyvaluepairs', 'readwrite');
+            tx.objectStore('keyvaluepairs').delete('REACT_QUERY_OFFLINE_CACHE');
+            tx.oncomplete = () => {
                 clearTimeout(giveUp);
                 db.close();
                 resolve();
@@ -98,6 +92,7 @@ const installSlowProfile = async (page: Page, delayMs: { current: number }) => {
     await waitForAuthenticatedState(page, { path: '/dashboard', profileId: TEST_USER_PROFILE_ID });
     // Let react-query persist the snapshot before we invalidate it.
     await page.waitForTimeout(6000);
+    await page.goto('/connectivity.txt');
     await page.evaluate(discardPersistedQueryCache);
 
     delayMs.current = PROFILE_DELAY_MS;
@@ -112,7 +107,7 @@ test.describe('session restore @mocked', () => {
         await installSlowProfile(page, delayMs);
 
         await page.addInitScript(RECORD_FRAMES);
-        await page.reload();
+        await page.goto('/dashboard');
 
         await expect(page.getByText('Mocked User').first()).toBeVisible({ timeout: 30_000 });
         await expect(page.getByText('Developer').first()).toBeVisible();
@@ -153,7 +148,7 @@ test.describe('session restore @mocked', () => {
         const delayMs = { current: 0 };
         const resolved = await installSlowProfile(page, delayMs);
 
-        await page.reload();
+        await page.goto('/dashboard');
 
         const nav = page.getByRole('navigation', { name: 'Primary navigation' });
         await expect(nav).toBeVisible({ timeout: 30_000 });
