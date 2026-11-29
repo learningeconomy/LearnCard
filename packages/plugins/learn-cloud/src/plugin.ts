@@ -572,6 +572,9 @@ export const getLearnCloudPlugin = async (
             },
             delete: async (_learnCard, uri) => {
                 _learnCard.debug?.("learnCard.store['LearnCloud'].delete", { uri });
+                // The index cleanup below looks records up by hashed uri: with an unchecked key it
+                // could find nothing and leave the index entry behind after the blob is gone.
+                await awaitVerifiedHashKey(_learnCard);
                 const currentClient = await updateLearnCard(_learnCard);
 
                 let deleted = false;

@@ -14,6 +14,7 @@ const makeClient = () => ({
     user: { getDids: { query: vi.fn().mockResolvedValue([]) } },
     utilities: { getDid: { query: vi.fn().mockResolvedValue('did:key:z6MkLearnCloud') } },
     customStorage: { create: { mutate: vi.fn().mockResolvedValue('lc:cloud:credential') } },
+    storage: { delete: { mutate: vi.fn().mockResolvedValue(true) } },
     index: {
         get: { query: vi.fn().mockResolvedValue({ records: [], hasMore: false }) },
         add: { mutate: vi.fn().mockResolvedValue(true) },
@@ -76,5 +77,22 @@ describe('LearnCloud writes and the LCA API key check', () => {
         await pending;
         expect(learnCard.invoke.hash).toHaveBeenCalled();
         expect(mutation()).toHaveBeenCalledOnce();
+    });
+
+    it('store.delete deletes nothing until the key is verified', async () => {
+        let verify!: () => void;
+        const verified = new Promise<void>(resolve => {
+            verify = resolve;
+        });
+        const learnCard = makeLearnCard(() => verified);
+        const plugin = await getLearnCloudPlugin(learnCard as never, 'https://cloud.example');
+
+        const pending = plugin.store!.delete!(learnCard as never, 'lc:cloud:credential');
+        await settled();
+        expect(client.storage.delete.mutate).not.toHaveBeenCalled();
+
+        verify();
+        await pending;
+        expect(client.storage.delete.mutate).toHaveBeenCalledWith({ uri: 'lc:cloud:credential' });
     });
 });
