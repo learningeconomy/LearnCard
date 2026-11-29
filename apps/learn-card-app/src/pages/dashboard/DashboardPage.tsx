@@ -37,6 +37,7 @@ import { ErrorBoundaryFallback } from '../../components/boost/boostErrors/BoostE
 import { ErrorBoundary } from 'react-error-boundary';
 
 import pathwayStore from '../../stores/pathways/pathwayStore';
+import { isHeroLoading } from './helpers/heroLoading';
 import { usePathwaysEnabled } from '../pathways/hooks/usePathwaysEnabled';
 import useTheme from '../../theme/hooks/useTheme';
 import useHeaderScrollSync from '../../hooks/useHeaderScrollSync';
@@ -153,7 +154,7 @@ const DashboardPage: React.FC = () => {
 
     const { data: skillProfileData } =
         useVerifiableData<SkillProfileProfileData>(SKILL_PROFILE_PROFILE_KEY);
-    const { data: skillProfileGoalsData } =
+    const { data: skillProfileGoalsData, isLoading: skillProfileGoalsLoading } =
         useVerifiableData<SkillProfileGoalsData>(SKILL_PROFILE_GOALS_KEY);
 
     const { data: unreadNotificationsData } = useGetUnreadUserNotifications();
@@ -351,6 +352,14 @@ const DashboardPage: React.FC = () => {
         (!hasCredentials || !secondStepDone);
     const heroSlot: 'getStarted' | 'goal' = showGetStarted ? 'getStarted' : 'goal';
 
+    const heroLoading = isHeroLoading({
+        profileLoading,
+        credentialCountLoading: collection.loading,
+        credentialCountFetching: collection.isFetching,
+        pathwaysEnabled,
+        savedGoalsLoading: skillProfileGoalsLoading,
+    });
+
     const withChecklistTracking = (item: {
         key: string;
         label: string;
@@ -539,6 +548,7 @@ const DashboardPage: React.FC = () => {
             profileLoading,
         },
         heroSlot,
+        heroLoading,
         checklistItems: checklistItems.map(withChecklistTracking),
         onDismissGetStarted: dismissGetStarted,
         goalSummary,

@@ -157,6 +157,11 @@ export type DashboardViewModel = {
     };
     header: DashboardHeaderViewModel;
     heroSlot: DashboardHeroSlot;
+    /**
+     * What the hero shows depends on data that hasn't loaded yet (the profile, the credential
+     * count, or the saved goals), so neither card is right yet. It renders a skeleton instead.
+     */
+    heroLoading?: boolean;
     checklistItems: DashboardChecklistItem[];
     onDismissGetStarted: () => void;
     goalSummary: DashboardGoalSummary;
