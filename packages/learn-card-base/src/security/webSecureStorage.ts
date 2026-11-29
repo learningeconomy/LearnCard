@@ -4,7 +4,7 @@ const log = getLogger('web-secure-storage');
  Web secure storage for sensitive secrets (e.g., Web3Auth private key)
  - AES-GCM 256 encryption with a non-extractable CryptoKey stored in IndexedDB
  - Stores ciphertext in IndexedDB 'secrets' store
- - Provides set/get/clear helpers specific to the Web3Auth private key
+ - Provides set/get/clear helpers specific to the Web3Auth private key and the LCA API key
 
  Notes:
  - CryptoKey objects are structured-cloneable and can be stored in IndexedDB in modern browsers.
@@ -199,6 +199,54 @@ export async function getPrivateKey(): Promise<string | null> {
 
 export async function clearPrivateKey(): Promise<void> {
     await deleteSecret(PK_SECRET_ID);
+}
+
+/**
+ * The LCA API encryption key for one account, so the app can hash and decrypt before LCA API
+ * answers. Encrypted like the private key above (non-extractable master key, entry ID as AAD),
+ * and wiped with it by clearAll() on sign-out.
+ */
+export type LcaEncryptionKeyEntry = { didWeb: string; key: string };
+
+export const getLcaEncryptionKeyId = (lcaUrl: string, didKey: string) =>
+    `lcaKey:v1:${lcaUrl}:${didKey}`;
+
+const isLcaEncryptionKeyEntry = (value: unknown): value is LcaEncryptionKeyEntry =>
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as LcaEncryptionKeyEntry).didWeb === 'string' &&
+    (value as LcaEncryptionKeyEntry).didWeb.startsWith('did:web:') &&
+    typeof (value as LcaEncryptionKeyEntry).key === 'string' &&
+    /^[0-9a-f]{64}$/i.test((value as LcaEncryptionKeyEntry).key);
+
+export async function setLcaEncryptionKey(
+    lcaUrl: string,
+    didKey: string,
+    entry: LcaEncryptionKeyEntry
+): Promise<void> {
+    if (!isLcaEncryptionKeyEntry(entry)) throw new Error('Invalid LCA encryption key entry');
+    await setSecret(
+        getLcaEncryptionKeyId(lcaUrl, didKey),
+        JSON.stringify({ didWeb: entry.didWeb, key: entry.key })
+    );
+}
+
+export async function getLcaEncryptionKey(
+    lcaUrl: string,
+    didKey: string
+): Promise<LcaEncryptionKeyEntry | null> {
+    const value = await getSecret(getLcaEncryptionKeyId(lcaUrl, didKey));
+    if (!value) return null;
+    try {
+        const entry: unknown = JSON.parse(value);
+        return isLcaEncryptionKeyEntry(entry) ? { didWeb: entry.didWeb, key: entry.key } : null;
+    } catch {
+        return null;
+    }
+}
+
+export async function clearLcaEncryptionKey(lcaUrl: string, didKey: string): Promise<void> {
+    await deleteSecret(getLcaEncryptionKeyId(lcaUrl, didKey));
 }
 
 export async function clearAll(): Promise<void> {
