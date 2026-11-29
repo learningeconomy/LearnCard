@@ -15,6 +15,9 @@ vi.mock('learn-card-base', () => ({
     UserProfilePicture,
 }));
 vi.mock('learn-card-base/hooks/useGetCurrentUser', () => ({ default: () => state.currentUser }));
+vi.mock('learn-card-base/auth-status/useIsProfileRestoring', () => ({
+    useIsProfileRestoring: () => false,
+}));
 vi.mock('learn-card-base/helpers/web3AuthHelpers', () => ({
     transformWeb3AuthProfileImage: (image: string) => image,
 }));
