@@ -274,6 +274,9 @@ test.describe('session restore @mocked', () => {
         await page.addInitScript(RECORD_PAGE_FRAMES);
         await page.goto('/dashboard');
         await expect(page.getByText('Mocked User').first()).toBeVisible({ timeout: 30_000 });
+        // The count and goals queries land after the profile, so wait for the hero to settle rather than
+        // for a fixed time. A skeleton that never ends fails here.
+        await expect(page.getByTestId('hero-skeleton')).toHaveCount(0, { timeout: 30_000 });
         await page.waitForTimeout(500);
 
         const frames = (await readPageFrames(page)).filter(frame => frame.nav);
@@ -301,6 +304,9 @@ test.describe('session restore @mocked', () => {
         await page.addInitScript(RECORD_PAGE_FRAMES);
         await page.goto('/dashboard');
         await expect(page.getByText('Mocked User').first()).toBeVisible({ timeout: 30_000 });
+        // The count and goals queries land after the profile, so wait for the hero to settle rather than
+        // for a fixed time. A skeleton that never ends fails here.
+        await expect(page.getByTestId('hero-skeleton')).toHaveCount(0, { timeout: 30_000 });
         await page.waitForTimeout(500);
 
         const frames = (await readPageFrames(page)).filter(frame => frame.nav);
