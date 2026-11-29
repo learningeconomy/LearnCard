@@ -73,7 +73,10 @@ describe('SkillsPage role-gated tab row', () => {
         state.restoring = true;
 
         render(<SkillsPage />);
-        fireEvent.click(screen.getByLabelText('plus-button'));
+        const plus = screen.getByLabelText('plus-button');
+        expect(plus.getAttribute('aria-busy')).toBe('true');
+        expect(plus.className).toContain('opacity-40');
+        fireEvent.click(plus);
 
         expect(state.newModal).not.toHaveBeenCalled();
     });
@@ -95,7 +98,10 @@ describe('SkillsPage role-gated tab row', () => {
         expect(screen.queryByText('membership.adminPanel')).toBeNull();
         expect(screen.queryByTestId('skills-tabs-skeleton')).toBeNull();
 
-        fireEvent.click(screen.getByLabelText('plus-button'));
+        const plus = screen.getByLabelText('plus-button');
+        expect(plus.getAttribute('aria-busy')).toBeNull();
+        expect(plus.className).not.toContain('opacity-40');
+        fireEvent.click(plus);
         expect(state.newModal).toHaveBeenCalledTimes(1);
     });
 

@@ -120,7 +120,9 @@ const SkillsPage: React.FC = () => {
                             aria-label="plus-button"
                             aria-busy={roleGatePending || undefined}
                             onClick={handlePlusButton}
-                            className="flex items-center justify-center h-fit w-fit p-[8px] rounded-full"
+                            className={`flex items-center justify-center h-fit w-fit p-[8px] rounded-full transition-opacity ${
+                                roleGatePending ? 'opacity-40 cursor-default' : ''
+                            }`}
                         >
                             <Plus className="h-[20px] w-[20px]" />
                         </button>
