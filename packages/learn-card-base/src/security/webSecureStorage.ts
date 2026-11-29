@@ -151,10 +151,22 @@ async function decryptString(payload: EncryptedPayload, id: string): Promise<str
     return dec.decode(plainBuf);
 }
 
-async function setSecret(id: string, value: string): Promise<void> {
+/** Bumped by clearAll() (sign-out), so writes from an earlier session can tell they're stale. */
+let storageGeneration = 0;
+
+export const getSecureStorageGeneration = () => storageGeneration;
+
+async function setSecret(
+    id: string,
+    value: string,
+    isCurrent: () => boolean = () => true
+): Promise<void> {
+    // openDB() would recreate a database clearAll() just deleted.
+    if (!isCurrent()) return;
     const db = await openDB();
     try {
         const payload = await encryptString(value, id);
+        if (!isCurrent()) return;
         await tx(db, SECRETS_STORE, 'readwrite', s => s.put(payload, id));
     } finally {
         db.close();
@@ -219,15 +231,21 @@ const isLcaEncryptionKeyEntry = (value: unknown): value is LcaEncryptionKeyEntry
     typeof (value as LcaEncryptionKeyEntry).key === 'string' &&
     /^[0-9a-f]{64}$/i.test((value as LcaEncryptionKeyEntry).key);
 
+/**
+ * Saves the entry unless sign-out has cleared storage since `generation`
+ * (getSecureStorageGeneration() when the session started).
+ */
 export async function setLcaEncryptionKey(
     lcaUrl: string,
     didKey: string,
-    entry: LcaEncryptionKeyEntry
+    entry: LcaEncryptionKeyEntry,
+    generation = storageGeneration
 ): Promise<void> {
     if (!isLcaEncryptionKeyEntry(entry)) throw new Error('Invalid LCA encryption key entry');
     await setSecret(
         getLcaEncryptionKeyId(lcaUrl, didKey),
-        JSON.stringify({ didWeb: entry.didWeb, key: entry.key })
+        JSON.stringify({ didWeb: entry.didWeb, key: entry.key }),
+        () => storageGeneration === generation
     );
 }
 
@@ -250,6 +268,7 @@ export async function clearLcaEncryptionKey(lcaUrl: string, didKey: string): Pro
 }
 
 export async function clearAll(): Promise<void> {
+    storageGeneration += 1;
     // Delete entire database (removes both keys and secrets)
     await new Promise<void>((resolve, reject) => {
         const req = indexedDB.deleteDatabase(DB_NAME);

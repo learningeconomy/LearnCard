@@ -3,6 +3,7 @@ import type { LCAEncryptionKeyCache } from '@learncard/lca-api-plugin';
 import {
     clearLcaEncryptionKey,
     getLcaEncryptionKey,
+    getSecureStorageGeneration,
     setLcaEncryptionKey,
 } from './webSecureStorage';
 
@@ -24,9 +25,15 @@ export const notifyLcaEncryptionKeyReplaced = () => listeners.forEach(listener =
  */
 export const getLcaEncryptionKeyCache = (): LCAEncryptionKeyCache | undefined => {
     if (typeof indexedDB === 'undefined' || !globalThis.crypto?.subtle) return undefined;
+    // One cache per wallet session: once sign-out clears secure storage, this session's late
+    // LCA API answers must not write the account's key back.
+    const generation = getSecureStorageGeneration();
+    const isCurrent = () => getSecureStorageGeneration() === generation;
     return {
-        get: getLcaEncryptionKey,
-        set: setLcaEncryptionKey,
-        clear: clearLcaEncryptionKey,
+        get: async (url, didKey) => (isCurrent() ? getLcaEncryptionKey(url, didKey) : null),
+        set: (url, didKey, entry) => setLcaEncryptionKey(url, didKey, entry, generation),
+        clear: async (url, didKey) => {
+            if (isCurrent()) await clearLcaEncryptionKey(url, didKey);
+        },
     };
 };

@@ -125,6 +125,19 @@ describe('LCA API key cache in web secure storage', () => {
         expect(await cache.get(URL, 'did:key:z6MkOther')).toBeNull();
     });
 
+    it('drops a write that lands after sign-out cleared storage', async () => {
+        const { getLcaEncryptionKeyCache, storage } = await load();
+        const cache = getLcaEncryptionKeyCache()!;
+
+        // LCA API answers this session's key check only after sign-out wiped secure storage.
+        await storage.clearAll();
+        await cache.set(URL, DID_KEY, ENTRY);
+
+        const names = (await indexedDB.databases()).map(db => db.name);
+        expect(names).not.toContain('lcb-secure-web');
+        expect(await getLcaEncryptionKeyCache()!.get(URL, DID_KEY)).toBeNull();
+    });
+
     it('is unavailable without IndexedDB or WebCrypto, so the key comes from LCA API', async () => {
         vi.stubGlobal('indexedDB', undefined);
         expect((await load()).getLcaEncryptionKeyCache()).toBeUndefined();
