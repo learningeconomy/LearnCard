@@ -34,7 +34,6 @@ import LearnCardNativeSDK
                                      try data.write(to: url); return url
                                  })
         if scenario == "oauth-cancel" { account.email = "" }
-        if scenario == "shared-demo" { account.email = "demo@learningeconomy.io" }
         return account
     }
 }

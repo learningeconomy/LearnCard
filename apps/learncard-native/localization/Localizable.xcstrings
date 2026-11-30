@@ -17395,25 +17395,25 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open web demo"
+            "value": "Try the demo"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abrir la demo web"
+            "value": "Probar la demo"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ouvrir la démo web"
+            "value": "Essayer la démo"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "افتح العرض التجريبي على الويب"
+            "value": "جرّب العرض التجريبي"
           }
         }
       }

@@ -301,18 +301,26 @@ final class FirebaseProviderTests: XCTestCase {
         XCTAssertEqual(session.sentEmails, ["demo+test@learningeconomy.io"])
     }
 
-    func testDebugDemoLaunchPreservesSavedFirebaseSession() async {
+    func testDirectDemoLaunchPreservesSavedFirebaseSession() async {
         let session = ProviderSession(); session.authenticated = true
         let account = NativeAccountController(session: session, makeHost: { _ in
             XCTFail("The explicit demo launch must not open the saved Firebase user")
             return ProviderHost("ready")
         }, makeSharedDemoHost: { ProviderHost("ready") }, forgetAccount: { _ in })
-        await account.resume(openSharedDemo: true)
+        XCTAssertFalse(account.isSharedDemoEmail)
+        await account.openSharedDemo()
         XCTAssertTrue(account.isSharedDemo)
         XCTAssertNil(account.user)
         await account.signOut(forget: false)
         XCTAssertTrue(session.authenticated)
         XCTAssertEqual(session.signOuts, 0)
+        XCTAssertTrue(session.sentEmails.isEmpty)
+        await account.openSharedDemo()
+        XCTAssertTrue(account.isSharedDemo)
+        await account.activityChanged(.background)
+        await account.activityChanged(.active)
+        XCTAssertTrue(account.isSharedDemo)
+        XCTAssertEqual(account.phase, "ready")
     }
 
     func testProviderSuccessEntersExistingReadyRecoverySignupAndApprovalGates() async {

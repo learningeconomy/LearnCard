@@ -20,7 +20,7 @@ LC_NATIVE_TEST_EMAIL=your-test-login@example.com bash apps/learncard-native/scri
 
 The selected test email is a prefill saved only in ignored local build configuration and reused on later builds. Email is editable in the app; a fresh checkout starts with a non-deliverable placeholder. Native first-time setup uses staging services and requires saving/confirming an encrypted recovery backup before profile creation. No personal test email is committed. Run with `--demo` for sample mode.
 
-Enter `demo@learningeconomy.io` and tap **Open web demo**. The app opens Passport with the regular four tabs, signed staging demo credentials and the normal sharing flow. The Apps catalog is available to browse and Inbox is paused for the shared account. A Debug build can open the same session with `--web-demo` and preserve any saved sign-in.
+Tap **Try the demo** on the sign-in screen to open the shared `demo@learningeconomy.io` Passport without an email code. The app opens Passport with the regular four tabs, signed staging demo credentials and the normal sharing flow. The Apps catalog is available to browse and Inbox is paused for the shared account. A Debug build can open the same session with `--web-demo` and preserve any saved sign-in.
 
 This creates or reuses a dedicated **LearnCard Native Lab** simulator, builds the app, installs **LearnCard Lab**, and opens it. Set `LC_NATIVE_SIMULATOR_ID` to use a particular installed simulator. The experiment has its own bundle identifier, `org.learningeconomy.learncard.native.experiment`.
 

@@ -41,7 +41,7 @@ struct AccountRootView: View {
         .task {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--web-demo") {
-                await account.resume(openSharedDemo: true)
+                await account.openSharedDemo()
                 return
             }
             #endif
@@ -275,9 +275,23 @@ struct AccountSignInView: View {
     private var actionTray: some View {
         Group {
             if signingIn {
-                PrimaryButton(title: NativeText.text(account.isSharedDemoEmail ? "access.openWebDemo" : "access.sendCode"),
-                              disabled: FirebaseSession.normalizedEmail(account.email) == nil, fill: Palette.selection) { sendCode() }
-                    .accessibilityIdentifier(account.isSharedDemoEmail ? "open-web-demo" : "send-sign-in-code")
+                VStack(spacing: 8) {
+                    PrimaryButton(title: NativeText.text(account.isSharedDemoEmail ? "access.openWebDemo" : "access.sendCode"),
+                                  disabled: FirebaseSession.normalizedEmail(account.email) == nil, fill: Palette.selection) { sendCode() }
+                        .accessibilityIdentifier(account.isSharedDemoEmail ? "open-web-demo" : "send-sign-in-code")
+                    if account.supportsSharedDemo && !account.isSharedDemoEmail {
+                        Button {
+                            focused = nil
+                            Task { await account.openSharedDemo() }
+                        } label: {
+                            Text(NativeText.text("access.openWebDemo")).font(.body.weight(.semibold))
+                                .foregroundStyle(Palette.selection)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .contentShape(Rectangle())
+                                .background(RoundedRectangle(cornerRadius: 20).strokeBorder(Palette.line, lineWidth: 1))
+                        }.buttonStyle(CredentialPressStyle()).accessibilityIdentifier("open-web-demo")
+                    }
+                }
             } else if account.phase == "code" {
                 PrimaryButton(title: NativeText.text("access.signIn"), disabled: code.count != 6, fill: Palette.selection) {
                     let value = code; code = ""; focused = nil; Task { await account.verify(value) }

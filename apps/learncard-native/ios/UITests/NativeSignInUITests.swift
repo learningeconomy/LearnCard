@@ -93,8 +93,12 @@ import XCTest
         let app = launch("shared-demo")
         let openDemo = app.buttons["open-web-demo"]
         XCTAssertTrue(openDemo.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["send-sign-in-code"].exists)
+        XCTAssertEqual(openDemo.label, "Try the demo")
+        XCTAssertEqual(app.textFields["account-email"].value as? String, "native-test@example.invalid")
+        XCTAssertTrue(app.buttons["send-sign-in-code"].exists)
+        capture(app, "One-tap shared demo on the normal sign-in screen")
         openDemo.tap()
+        XCTAssertFalse(app.textFields["sign-in-code"].exists)
         XCTAssertTrue(app.staticTexts["shared-demo-passport"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["account"].isHittable)
         XCTAssertTrue(app.buttons["shared-demo-share"].isHittable)

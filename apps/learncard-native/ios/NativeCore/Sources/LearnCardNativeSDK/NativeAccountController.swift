@@ -106,8 +106,9 @@ public final class NativeAccountController {
     public private(set) var phase = "loading"
     public var email = ""
     public private(set) var isSharedDemo = false
+    public var supportsSharedDemo: Bool { makeSharedDemoHost != nil }
     public var isSharedDemoEmail: Bool {
-        makeSharedDemoHost != nil && FirebaseSession.normalizedEmail(email) == "demo@learningeconomy.io"
+        supportsSharedDemo && FirebaseSession.normalizedEmail(email) == "demo@learningeconomy.io"
     }
     public private(set) var busy = false
     public private(set) var signInProvider: NativeSignInProvider?
@@ -145,12 +146,12 @@ public final class NativeAccountController {
         email = session?.testEmail ?? ""
     }
 
-    public func resume(openSharedDemo: Bool = false) async {
+    public func resume() async {
         guard !endingSession else { return }
         if signedOut { phase = "signIn"; return }
         await perform {
             let expected = self.generation
-            if openSharedDemo || self.isSharedDemo {
+            if self.isSharedDemo {
                 try await self.connectSharedDemo(generation: expected)
                 return
             }
@@ -162,14 +163,21 @@ public final class NativeAccountController {
         }
     }
 
+    public func openSharedDemo() async {
+        guard supportsSharedDemo, ["loading", "signIn", "idle"].contains(phase), user == nil else { return }
+        await perform {
+            self.signedOut = false
+            try await self.connectSharedDemo(generation: self.generation)
+        }
+    }
+
     public func sendCode() async {
+        if isSharedDemoEmail, ["signIn", "idle"].contains(phase), user == nil {
+            await openSharedDemo()
+            return
+        }
         await perform {
             let expected = self.generation
-            if self.isSharedDemoEmail, ["signIn", "idle"].contains(self.phase), self.user == nil {
-                self.signedOut = false
-                try await self.connectSharedDemo(generation: expected)
-                return
-            }
             guard let session = self.session else { throw AccountError.unavailable }
             try await session.sendCode(email: self.email)
             try self.check(expected)
