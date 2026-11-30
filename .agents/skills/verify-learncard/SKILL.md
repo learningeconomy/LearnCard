@@ -203,7 +203,7 @@ $LCV script /tmp/my-check.mjs --dir /tmp/lcv [--headed] [--video]
 $LCV script -e 'const lc = await v.sdk(v.actors.issuer); return lc.id.did();' --dir /tmp/lcv
 ```
 
-A runnable reference lives at [scripts/example.ts](scripts/example.ts) (`$LCV script .agents/skills/verify-learncard/scripts/example.ts --dir /tmp/lcv`). The `v` API is `VerificationContext` in `scripts/verification/types.ts` plus `expect`, `stack` (URLs), `cli(args, workdir?)` and `db`. Tips:
+A runnable reference lives at [scripts/example.ts](scripts/example.ts) (`$LCV script .agents/skills/verify-learncard/scripts/example.ts --dir /tmp/lcv`). The `v` API is `VerificationContext` in `apps/learn-card-app/scripts/verification/types.ts` plus `expect`, `stack` (URLs), `cli(args, workdir?)` and `db`. Tips:
 
 - `v.actors.{learner,recipient,issuer}` are fresh per run. `v.newActor('role')` mints more.
 - `v.newPage(label, { signInAs, createProfile: false })` leaves the account profile-less, so you can drive onboarding at `/login`.
