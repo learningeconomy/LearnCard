@@ -274,7 +274,7 @@ export const authorizeContractNotification = async (
         const request = await getStoredContractRequest(
             getIdFromUri(metadata.contractUri),
             notification.to.profileId ?? '',
-            { requestId: metadata.requestId }
+            { mode: 'internal', requestId: metadata.requestId }
         );
         return request?.requestId === metadata.requestId && request?.status === 'pending';
     }

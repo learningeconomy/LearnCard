@@ -18,6 +18,7 @@ import { fanOutIntegrationEvents } from '@helpers/integration-events.helpers';
 import * as notifications from '@helpers/notifications.helpers';
 import * as requestCap from '@helpers/contract-request-cap.helpers';
 import { suspendExpiredConsentFlowTerms } from '@helpers/consentflow-deadline.helpers';
+import { getStoredContractRequest } from '@accesslayer/consentflowcontract/read';
 import { getContractTermsByUri } from '@accesslayer/consentflowcontract/relationships/read';
 import { getIdFromUri } from '@helpers/uri.helpers';
 
@@ -693,5 +694,124 @@ describe('integration events for contract request invites', () => {
                 requestId: invitation.requestId,
             })
         ).resolves.toMatchObject(invitation);
+    });
+
+    it('retains both referral allowances when a legacy request built on cap history is removed', async () => {
+        vi.spyOn(requestCap, 'getContractRequestCap').mockReturnValue(1);
+        const manager = owner.clients.fullAuth.contracts;
+        const sender = recipient.clients.fullAuth.contracts;
+        const consents = learner.clients.fullAuth.contracts;
+        const targetProfileId = learner.profileId;
+        const profileInput = { contractUri, targetProfileId };
+        const direct = await sender.sendContractRequest(profileInput);
+        await consents.denyContractRequest({ contractUri, requestId: direct.requestId });
+
+        const email = randomEmail();
+        await addEmail(targetProfileId, email);
+        const invite = await send(email);
+        await expect(consents.getRequestStatusForProfile(profileInput)).resolves.toMatchObject(
+            invite
+        );
+        await consents.denyContractRequest({ contractUri, requestId: invite.requestId });
+
+        // Use the real send timestamps to seed the history-only shape that legacy send can reuse.
+        const contractId = getIdFromUri(contractUri);
+        const history = await neogma.queryRunner.run(
+            `MATCH (:ConsentFlowContract {id:$contractId})-[request:REQUESTED_FOR]->(:Profile {profileId:$targetProfileId})
+             SET request = request{.profileRequestTimes, .emailRequestTimes, requestHistoryOnly:true}
+             RETURN request.profileRequestTimes AS direct, request.emailRequestTimes AS email`,
+            { contractId, targetProfileId }
+        );
+        expect(history.records[0]?.get('direct')).toHaveLength(1);
+        expect(history.records[0]?.get('email')).toHaveLength(1);
+        await expect(manager.getRequestStatusForProfile(profileInput)).resolves.toBeNull();
+        await expect(
+            manager.sendAiInsightsContractRequest({ ...profileInput, shareLink: 'synthetic-link' })
+        ).resolves.toBe(true);
+        const legacy = await consents.getRequestStatusForProfile(profileInput);
+        expect(legacy).toMatchObject({ status: 'pending' });
+        expect(legacy?.requestId).toBeUndefined();
+        await expect(consents.cancelContractRequest(profileInput)).resolves.toBe(true);
+        await expect(consents.getRequestStatusForProfile(profileInput)).resolves.toBeNull();
+
+        await expect(
+            sender.sendContractRequest({ ...profileInput, externalReferenceId: 'new-direct' })
+        ).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+        const cappedEmail = await sender.sendContractRequest({
+            contractUri,
+            targetEmail: email,
+            externalReferenceId: 'new-email',
+        });
+        await deliverContractRequestInvites();
+        expect(cappedEmail.status).toBe('pending');
+        expect(cappedEmail.requestId).not.toBe(invite.requestId);
+        expect(await consents.getAllContractRequestsForProfile({ targetProfileId })).toEqual([]);
+        const cappedEmailView = await sender.getContractRequest({
+            contractUri,
+            requestId: cappedEmail.requestId,
+        });
+        expect(cappedEmailView.target).toEqual({ email });
+    });
+
+    it('selects current, previous and parked requests according to the viewer and read mode', async () => {
+        const directSender = await actor('direct-sender');
+        const outsider = await actor('outsider');
+        const targetProfileId = learner.profileId;
+        const contractId = getIdFromUri(contractUri);
+        const profileInput = { contractUri, targetProfileId };
+        const manager = owner.clients.fullAuth.contracts;
+        const consents = learner.clients.fullAuth.contracts;
+        const status = (viewer: Actor, requestId?: string) =>
+            viewer.clients.fullAuth.contracts.getRequestStatusForProfile({
+                ...profileInput,
+                requestId,
+            });
+        const stored = (requestId?: string) =>
+            getStoredContractRequest(contractId, targetProfileId, { mode: 'internal', requestId });
+        const visible = (viewer: Actor, requestId?: string) =>
+            getStoredContractRequest(contractId, targetProfileId, {
+                mode: 'public',
+                viewerProfileId: viewer.profileId,
+                requestId,
+            });
+
+        await manager.addContractRecipient({ contractUri, recipient: directSender.profileId });
+        const past =
+            await directSender.clients.fullAuth.contracts.sendContractRequest(profileInput);
+        await consents.denyContractRequest({ contractUri, requestId: past.requestId });
+        const previous = { ...past, status: 'denied' };
+        const email = randomEmail();
+        await addEmail(learner.profileId, email);
+        const invite = await send(email);
+
+        await expect(stored()).resolves.toMatchObject(invite);
+        await expect(stored(past.requestId)).resolves.toMatchObject(previous);
+        await expect(status(learner)).resolves.toMatchObject(invite);
+        await expect(status(learner, past.requestId)).resolves.toMatchObject(previous);
+        await expect(status(owner, past.requestId)).resolves.toMatchObject(previous);
+        await expect(status(directSender)).resolves.toMatchObject(previous);
+        await expect(status(recipient)).resolves.toBeNull();
+        await expect(status(owner, invite.requestId)).resolves.toBeNull();
+        await expect(visible(owner)).resolves.toMatchObject(previous);
+        await expect(visible(owner, invite.requestId)).resolves.toBeNull();
+        await expect(status(outsider, invite.requestId)).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+
+        const current = await manager.sendContractRequest(profileInput);
+        await expect(stored()).resolves.toMatchObject(current);
+        await expect(stored(invite.requestId)).resolves.toMatchObject(invite);
+        await expect(status(learner, invite.requestId)).resolves.toMatchObject(invite);
+        await expect(visible(learner, invite.requestId)).resolves.toMatchObject(invite);
+        await expect(status(owner)).resolves.toMatchObject(current);
+        await expect(status(owner, invite.requestId)).resolves.toBeNull();
+        await expect(visible(owner, invite.requestId)).resolves.toBeNull();
+        await expect(status(recipient, invite.requestId)).resolves.toBeNull();
+        const senderView = await recipient.clients.fullAuth.contracts.getContractRequest({
+            contractUri,
+            requestId: invite.requestId,
+        });
+        expect(senderView).toMatchObject(invite);
+        expect(senderView.target).toEqual({ email });
     });
 });

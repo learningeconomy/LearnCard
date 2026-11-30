@@ -2764,7 +2764,7 @@ export const contractsRouter = t.router({
             const request = await getStoredContractRequest(
                 contractByUri.id,
                 resolvedTargetProfileId,
-                { viewerProfileId: profile.profileId, requestId }
+                { mode: 'public', viewerProfileId: profile.profileId, requestId }
             );
             if (requestId && request?.requestId !== requestId)
                 throw new TRPCError({ code: 'NOT_FOUND', message: 'Request not found' });
@@ -2879,7 +2879,7 @@ export const contractsRouter = t.router({
             const request = await getStoredContractRequest(
                 contractByUri.id,
                 resolvedTargetProfileId,
-                { viewerProfileId: profile.profileId }
+                { mode: 'public', viewerProfileId: profile.profileId }
             );
             if (request?.requestId) {
                 assertGenericRequestWriteScope(ctx.user.scope);
