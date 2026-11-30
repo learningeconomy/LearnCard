@@ -56,13 +56,16 @@ final class SmokeSignInWalletUITests: XCTestCase {
                 format: "identifier == 'credential-card-0' OR label == 'Credential card'"
             )
         ).firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 60), "Passport did not show a credential card")
 
         let openCredential = card.buttons.firstMatch
-        // An offscreen card can already exist in the WebView accessibility tree.
+        // Wait briefly for cards to load, then scroll even if WebKit has not exposed the card.
+        _ = openCredential.waitForExistence(timeout: 10)
         for _ in 0..<8 {
             if openCredential.isHittable { break }
             web.swipeUp()
+            if !openCredential.exists {
+                _ = openCredential.waitForExistence(timeout: 2)
+            }
         }
         XCTAssertTrue(openCredential.isHittable, "The credential card could not be scrolled into view")
         openCredential.tap()
