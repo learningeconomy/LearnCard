@@ -4,6 +4,7 @@ import { QueryBuilder, BindParam } from 'neogma';
 
 import { getIdFromUri } from '@helpers/uri.helpers';
 import { pendingLiveReferralConsentWhere } from '@helpers/contract-request-replacement.helpers';
+import { visibleRequestCypher } from '@helpers/contract-request-visibility.helpers';
 import { ConsentFlowContract, ConsentFlowInstance, Profile } from '@models';
 import { DbContractType, DbContractValidator } from 'types/consentflowcontract';
 import { inflateObject } from '@helpers/objects.helpers';
@@ -248,16 +249,7 @@ export const getRequestedForForUser = async (
             where: { id: contractId },
         })
         .match('(c)-[current:REQUESTED_FOR]->(p:Profile {profileId: $requesterProfileId})')
-        .raw(
-            `OPTIONAL MATCH (c)-[previous:PREVIOUS_VISIBLE_REQUEST]->(p)
-              OPTIONAL MATCH (c)-[parked:PENDING_EMAIL_REQUEST|CLOSED_DIRECT_REQUEST]->(p)
-                  WHERE p.profileId = $viewerProfileId AND parked.requestId = $requestId
-              WITH c, p, CASE
-                  WHEN p.profileId <> $viewerProfileId AND current.addressedByEmail = true
-                      AND current.status <> 'accepted' THEN previous
-                  WHEN p.profileId = $viewerProfileId AND previous.requestId = $requestId THEN previous
-                  ELSE coalesce(parked, current) END AS r`
-        )
+        .raw(visibleRequestCypher('public'))
         .where(
             `r IS NOT NULL AND NOT coalesce(r.requestHistoryOnly, false) AND
              ($requestId IS NULL OR r.requestId = $requestId) AND
@@ -366,31 +358,28 @@ export type StoredContractRequest = ContractRequestFields & {
     expiresAt?: string;
 };
 
-/** Read the active request by default, or the visible request for a public operation. */
+type StoredRequestReadOptions = { requestId?: string } & (
+    { mode: 'internal' } | { mode: 'public'; viewerProfileId: string }
+);
+
+/** Internal callers can compare a stale ID with the current request before acting on it. */
 export const getStoredContractRequest = async (
     contractId: string,
     targetProfileId: string,
-    options?: { viewerProfileId?: string; requestId?: string }
+    options: StoredRequestReadOptions
 ): Promise<StoredContractRequest | null> => {
     const result = await neogma.queryRunner.run(
-        `MATCH (contract:ConsentFlowContract {id: $contractId})-[current:REQUESTED_FOR]->(target:Profile {profileId: $targetProfileId})
-         OPTIONAL MATCH (contract)-[previous:PREVIOUS_VISIBLE_REQUEST]->(target)
-         OPTIONAL MATCH (contract)-[parked:PENDING_EMAIL_REQUEST|CLOSED_DIRECT_REQUEST]->(target)
-             WHERE parked.requestId = $requestId
-         WITH CASE
-             WHEN parked IS NOT NULL AND ($viewerProfileId IS NULL OR $viewerProfileId = $targetProfileId) THEN parked
-             WHEN $requestId IS NOT NULL AND previous.requestId = $requestId THEN previous
-             WHEN $viewerProfileId IS NOT NULL AND $viewerProfileId <> $targetProfileId
-                  AND current.addressedByEmail = true AND current.status <> 'accepted' THEN previous
-             ELSE current END AS request
-         WHERE request IS NOT NULL AND NOT coalesce(request.requestHistoryOnly, false)
-         RETURN request`,
+        `MATCH (c:ConsentFlowContract {id: $contractId})-[current:REQUESTED_FOR]->(p:Profile {profileId: $targetProfileId})
+         ${visibleRequestCypher(options.mode)}
+         WHERE r IS NOT NULL AND NOT coalesce(r.requestHistoryOnly, false)
+             ${options.mode === 'public' ? 'AND ($requestId IS NULL OR r.requestId = $requestId)' : ''}
+         RETURN r`,
         {
             contractId,
             targetProfileId,
-            requestId: options?.requestId ?? null,
-            viewerProfileId: options?.viewerProfileId ?? null,
+            requestId: options.requestId ?? null,
+            viewerProfileId: options.mode === 'public' ? options.viewerProfileId : null,
         }
     );
-    return result.records[0]?.get('request')?.properties ?? null;
+    return result.records[0]?.get('r')?.properties ?? null;
 };

@@ -375,7 +375,9 @@ describe('generic contract requests and correlated events', () => {
                     targetProfileId,
                 })
             ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-        expect(await getStoredContractRequest(id(uri), writer.profileId)).toBeNull();
+        expect(
+            await getStoredContractRequest(id(uri), writer.profileId, { mode: 'internal' })
+        ).toBeNull();
         expect(await eventRows(uri)).toEqual([]);
         expect(queue).not.toHaveBeenCalled();
     });
@@ -835,7 +837,9 @@ describe('generic contract requests and correlated events', () => {
                     n.data.metadata.event === 'consent_withdrawn'
             )
         ).toBe(true);
-        expect(await getStoredContractRequest(id(uri), learner.profileId)).toMatchObject({
+        expect(
+            await getStoredContractRequest(id(uri), learner.profileId, { mode: 'internal' })
+        ).toMatchObject({
             status: 'accepted',
             ...referral,
         });

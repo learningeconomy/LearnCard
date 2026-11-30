@@ -297,7 +297,10 @@ export const decideGenericContractRequest = async ({
     /** The request ID supplied by the caller or used by the route for its access check. */
     requestId?: string;
 }): Promise<boolean> => {
-    const request = await getStoredContractRequest(contract.id, targetProfileId, { requestId });
+    const request = await getStoredContractRequest(contract.id, targetProfileId, {
+        mode: 'internal',
+        requestId,
+    });
     if (!request?.requestId)
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Contract request not found' });
     if (requestId && request.requestId !== requestId)
