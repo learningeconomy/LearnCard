@@ -21,6 +21,7 @@ import {
     attachContractRequestInvitesForProfile,
 } from '@helpers/contract-request-invites.helpers';
 import { getContractRequestInvite } from '@accesslayer/contract-request-invite/read';
+import { acceptContractRequestOnLiveConsent } from '@helpers/live-referral.helpers';
 import { environment } from '@environment';
 import { reserveProfileFieldRevision } from '@accesslayer/profile/update';
 import {
@@ -1365,6 +1366,40 @@ export const contractsRouter = t.router({
                     previousTerms,
                     Number(contractDetails.contract.currentVersion ?? 1)
                 );
+            if (expectedRequestId) {
+                const request = await getStoredContractRequest(
+                    contractDetails.contract.id,
+                    profile.profileId,
+                    { mode: 'internal', requestId: expectedRequestId }
+                );
+                if (request?.requestId === expectedRequestId && request.liveReferral) {
+                    if (
+                        !guardianIdentity &&
+                        previousTerms &&
+                        (await hasGuardianApprovalHistory(previousTerms))
+                    ) {
+                        throw new TRPCError({
+                            code: 'FORBIDDEN',
+                            message: 'This consent requires approval from a current guardian',
+                        });
+                    }
+                    const termsId = await acceptContractRequestOnLiveConsent({
+                        contractId: contractDetails.contract.id,
+                        targetProfileId: profile.profileId,
+                        requestId: expectedRequestId,
+                        audienceVersion,
+                        domain: ctx.domain,
+                    });
+                    if (!termsId)
+                        throw new TRPCError({
+                            code: 'CONFLICT',
+                            message:
+                                'The referral or active consent changed. Review the invitation again.',
+                        });
+                    return { termsUri: constructUri('terms', termsId, ctx.domain) };
+                }
+            }
+
             const retrySmartResume =
                 isSmartResume &&
                 Boolean(previousTerms?.smartResumeFingerprint) &&
@@ -2668,6 +2703,7 @@ export const contractsRouter = t.router({
         )
         .output(
             ContractRequestFieldsValidator.extend({
+                referralOnly: z.boolean().optional(),
                 profile: LCNProfileValidator,
                 status: z.enum(['pending', 'accepted', 'denied', 'cancelled']).nullable(),
                 readStatus: z.enum(['unseen', 'seen']).nullable().optional(),
@@ -2732,6 +2768,7 @@ export const contractsRouter = t.router({
 
             return {
                 ...requests[0],
+                referralOnly: isCheckingOwnStatus && requests[0].referralOnly ? true : undefined,
                 profile: stripSensitiveProfileListFields(
                     sanitizeProfileForTier(updatedProfile, 'authenticated')
                 ),
