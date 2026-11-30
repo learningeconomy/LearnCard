@@ -4,6 +4,7 @@ import { getProfileFieldGeneration } from './profileFieldGeneration';
 
 type FieldRecord = CredentialRecord<{
     issuanceDate?: string;
+    profileFieldRevision?: number;
     sharedUris?: Record<string, string[]>;
 }>;
 
@@ -35,10 +36,18 @@ export const indexLatestProfileField = async (
 ) =>
     updateProfileFieldIndex(wallet, record.id, async current => {
         if (current?.uri === record.uri) return;
-        if (current?.issuanceDate) {
+        if (current && (current.issuanceDate || current.profileFieldRevision !== undefined)) {
             const [currentGeneration, nextGeneration] = await Promise.all([
-                getProfileFieldGeneration(current.uri, current.issuanceDate),
-                getProfileFieldGeneration(record.uri, record.issuanceDate),
+                getProfileFieldGeneration(
+                    current.uri,
+                    current.issuanceDate,
+                    current.profileFieldRevision
+                ),
+                getProfileFieldGeneration(
+                    record.uri,
+                    record.issuanceDate,
+                    record.profileFieldRevision
+                ),
             ]);
             if (currentGeneration > nextGeneration) return;
         }

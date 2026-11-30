@@ -425,7 +425,8 @@ export const useWallet = () => {
                                           {
                                               [category]: await getProfileFieldGenerationForUri(
                                                   learnCard,
-                                                  record.uri
+                                                  record.uri,
+                                                  category
                                               ),
                                           },
                                       ] as const)

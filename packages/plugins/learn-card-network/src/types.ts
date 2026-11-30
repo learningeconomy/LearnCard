@@ -893,6 +893,9 @@ export type LearnCardNetworkPluginMethods = {
 
     verifyConsent: (uri: string, profileId: string) => Promise<boolean>;
 
+    /** Reserve a clock-independent revision for a new profile answer before preparing it for consent. */
+    reserveProfileFieldRevision: () => Promise<number>;
+
     syncCredentialsToContract: (
         termsUri: string,
         categories: Record<string, string[]>,

@@ -1185,15 +1185,20 @@ export const PaginatedConsentFlowDataValidator = PaginationResponseValidator.ext
 });
 export type PaginatedConsentFlowData = z.infer<typeof PaginatedConsentFlowDataValidator>;
 
-/** Monotonic profile answer ordering: canonical UTC issuance time and opaque source digest. */
-export const ProfileFieldGenerationValidator = z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z:[0-9a-f]{64}$/)
-    .refine(value => {
-        const timestamp = value.slice(0, 24);
-        const date = new Date(timestamp);
-        return Number.isFinite(date.getTime()) && date.toISOString() === timestamp;
-    }, 'Invalid profile field generation timestamp');
+/**
+ * Clock-independent, fixed-width server revision and opaque source digest.
+ * Legacy ISO generations sort below every reserved revision and remain readable.
+ */
+export const ProfileFieldGenerationValidator = z.string().refine(value => {
+    if (/^r:\d{16}:[0-9a-f]{64}$/.test(value)) {
+        const revision = Number(value.slice(2, 18));
+        return Number.isSafeInteger(revision) && revision > 0;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z:[0-9a-f]{64}$/.test(value)) return false;
+    const timestamp = value.slice(0, 24);
+    const date = new Date(timestamp);
+    return Number.isFinite(date.getTime()) && date.toISOString() === timestamp;
+}, 'Invalid profile field generation');
 
 export const ConsentFlowTermValidator = z.object({
     sharing: z.boolean().optional(),

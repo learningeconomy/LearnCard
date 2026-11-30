@@ -243,7 +243,8 @@ export const useSyncConsentContractsMutation = () => {
                                     fieldGenerations[category] =
                                         await getProfileFieldGenerationForUri(
                                             learnCard,
-                                            credUris[0]!
+                                            credUris[0]!,
+                                            category
                                         );
                             }
                         }

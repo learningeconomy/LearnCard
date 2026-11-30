@@ -61,6 +61,11 @@ const storeVerifiableData = async <T>(
         ? []
         : await wallet.index.LearnCloud.get<VerifiableDataRecord<T>>({ id: indexId });
 
+    // Reserve before signing so retries cannot re-order a previously prepared answer.
+    const profileFieldRevision = isProfileField
+        ? await wallet.invoke.reserveProfileFieldRevision()
+        : undefined;
+
     // Create and sign the credential
     const credential = await createVerifiableDataCredential(wallet, key, data, options);
 
@@ -80,6 +85,7 @@ const storeVerifiableData = async <T>(
             title: `VerifiableData: ${key}`,
             hidden: true,
             issuanceDate,
+            profileFieldRevision,
             sharedUris: {},
         });
         if (current?.uri !== uri) throw new Error('The profile answer has been superseded.');

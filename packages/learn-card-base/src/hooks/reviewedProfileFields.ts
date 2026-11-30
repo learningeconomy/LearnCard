@@ -39,6 +39,7 @@ export const prepareReviewedFields = async (
 ): Promise<FieldJob[]> => {
     const jobs: FieldJob[] = [];
     for (const { category, label, value } of changes) {
+        const profileFieldRevision = await wallet.invoke.reserveProfileFieldRevision();
         const vc = await createVerifiableDataCredential(
             wallet,
             category,
@@ -55,6 +56,7 @@ export const prepareReviewedFields = async (
             record: { id: getVerifiableDataIndexId(category), uri, category },
             acceptedField: {
                 issuanceDate: vc.validFrom ?? new Date().toISOString(),
+                profileFieldRevision,
                 audienceKey: getProfileFieldAudienceCacheKey(audience, uri),
                 sharedUri,
             },
@@ -63,7 +65,11 @@ export const prepareReviewedFields = async (
     for (const job of jobs) {
         terms.read.credentials.categories[job.category]!.shared = [job.acceptedField.sharedUri];
         terms.read.credentials.categories[job.category]!.fieldGeneration =
-            await getProfileFieldGeneration(job.record.uri, job.acceptedField.issuanceDate);
+            await getProfileFieldGeneration(
+                job.record.uri,
+                job.acceptedField.issuanceDate,
+                job.acceptedField.profileFieldRevision
+            );
     }
     return jobs;
 };
@@ -78,6 +84,9 @@ export const indexAcceptedField = async (
         title: `VerifiableData: ${record.category}`,
         hidden: true,
         issuanceDate: acceptedField.issuanceDate,
+        ...(acceptedField.profileFieldRevision !== undefined && {
+            profileFieldRevision: acceptedField.profileFieldRevision,
+        }),
         sharedUris: { [acceptedField.audienceKey]: [acceptedField.sharedUri] },
     });
 };

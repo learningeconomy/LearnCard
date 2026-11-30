@@ -387,7 +387,11 @@ export const usePendingContractSync = (enabled = true): void => {
 
                             if (categoryName.startsWith('VerifiableData:'))
                                 fieldGenerations[categoryName] =
-                                    await getProfileFieldGenerationForUri(wallet, sourceUri);
+                                    await getProfileFieldGenerationForUri(
+                                        wallet,
+                                        sourceUri,
+                                        categoryName
+                                    );
 
                             sharedUrisByCategory[categoryName] = [
                                 ...new Set([
