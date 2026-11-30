@@ -57,7 +57,10 @@ const event = method => ({
     headers: {
         origin: 'https://staging.learncard.ai',
         ...(method === 'OPTIONS'
-            ? { 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization' }
+            ? {
+                  'access-control-request-method': 'GET',
+                  'access-control-request-headers': 'authorization',
+              }
             : { authorization: `Bearer ${jwt}` }),
     },
     requestContext: {
@@ -74,10 +77,13 @@ const invoke = async (port, method) => {
     const started = performance.now();
     for (;;) {
         try {
-            const res = await fetch(`http://127.0.0.1:${port}/2015-03-31/functions/function/invocations`, {
-                method: 'POST',
-                body: JSON.stringify(event(method)),
-            });
+            const res = await fetch(
+                `http://127.0.0.1:${port}/2015-03-31/functions/function/invocations`,
+                {
+                    method: 'POST',
+                    body: JSON.stringify(event(method)),
+                }
+            );
             const body = await res.json();
             return { ms: Math.round(performance.now() - started), status: body?.statusCode, body };
         } catch (error) {
@@ -93,13 +99,17 @@ const parseLogs = logs => {
     for (const line of logs.split('\n')) {
         const cs = line.indexOf('[cs] ');
         if (cs >= 0) {
-            try { phases.push(JSON.parse(line.slice(cs + 5))); } catch {}
+            try {
+                phases.push(JSON.parse(line.slice(cs + 5)));
+            } catch {}
         }
         // RIE's own "(rapid)" lines carry the real init and invoke durations; the REPORT
         // line's "Init Duration" is not meaningful under the emulator.
         const init = line.match(/INIT REPORT\(durationMs: ([\d.]+)\)/);
         if (init) reports.push({ phase: 'init', ms: Math.round(Number(init[1])) });
-        const inv = line.match(/INVOKE RTDONE\(status: (\w+), produced bytes: \d+, duration: ([\d.]+)ms\)/);
+        const inv = line.match(
+            /INVOKE RTDONE\(status: (\w+), produced bytes: \d+, duration: ([\d.]+)ms\)/
+        );
         if (inv) reports.push({ phase: 'invoke', status: inv[1], ms: Math.round(Number(inv[2])) });
     }
     return { phases, reports };
@@ -111,13 +121,27 @@ for (let i = 0; i < n; i++) {
         const port = await freePort();
         const name = `anvil-cs-run-${values.service}-${variant.label}-${i}-${process.pid}`;
         const args = [
-            'run', '-d', '--rm', '--name', name, '--network', values.network,
-            `--cpus=${cpus}`, `--memory=${service.memoryMb}m`,
-            '-p', `127.0.0.1:${port}:8080`,
-            '-v', `${variant.dir}/task:/var/task:ro`, '-v', `${variant.dir}/opt:/opt:ro`,
-            '-v', `${here}:/bench:ro`,
-            '-e', 'NODE_OPTIONS=--require=/bench/phase.cjs',
-            '-e', `AWS_LAMBDA_FUNCTION_MEMORY_SIZE=${service.memoryMb}`,
+            'run',
+            '-d',
+            '--rm',
+            '--name',
+            name,
+            '--network',
+            values.network,
+            `--cpus=${cpus}`,
+            `--memory=${service.memoryMb}m`,
+            '-p',
+            `127.0.0.1:${port}:8080`,
+            '-v',
+            `${variant.dir}/task:/var/task:ro`,
+            '-v',
+            `${variant.dir}/opt:/opt:ro`,
+            '-v',
+            `${here}:/bench:ro`,
+            '-e',
+            'NODE_OPTIONS=--require=/bench/phase.cjs',
+            '-e',
+            `AWS_LAMBDA_FUNCTION_MEMORY_SIZE=${service.memoryMb}`,
             ...(values['env-file'] ? ['--env-file', values['env-file']] : []),
             // Per-variant extra docker args: <variantDir>/docker-args (one per line), e.g. a
             // compile-cache mount for an experiment.
@@ -139,13 +163,37 @@ for (let i = 0; i < n; i++) {
             spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' });
             const { phases, reports } = parseLogs(`${logs.stdout}\n${logs.stderr}`);
             const row = {
-                service: values.service, variant: variant.label, run: i, mode: values.mode, cpus,
-                first: { method: order[0], ms: results[order[0]]?.ms, status: results[order[0]]?.status },
-                second: { method: order[1], ms: results[order[1]]?.ms, status: results[order[1]]?.status },
-                reports, phases,
-                errorBody: [results.GET, results.OPTIONS].find(r => r && r.status >= 400)?.body?.body?.slice?.(0, 300),
+                service: values.service,
+                variant: variant.label,
+                run: i,
+                mode: values.mode,
+                cpus,
+                first: {
+                    method: order[0],
+                    ms: results[order[0]]?.ms,
+                    status: results[order[0]]?.status,
+                },
+                second: {
+                    method: order[1],
+                    ms: results[order[1]]?.ms,
+                    status: results[order[1]]?.status,
+                },
+                reports,
+                phases,
+                errorBody: [results.GET, results.OPTIONS]
+                    .find(r => r && r.status >= 400)
+                    ?.body?.body?.slice?.(0, 300),
             };
-            console.log(JSON.stringify({ variant: row.variant, run: i, first: row.first, second: row.second, reports, err: row.errorBody }));
+            console.log(
+                JSON.stringify({
+                    variant: row.variant,
+                    run: i,
+                    first: row.first,
+                    second: row.second,
+                    reports,
+                    err: row.errorBody,
+                })
+            );
             if (values.out) appendFileSync(values.out, `${JSON.stringify(row)}\n`);
         }
     }

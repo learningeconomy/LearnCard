@@ -15,7 +15,14 @@ const buckets = new Map();
 const keyFor = node => {
     const { url, lineNumber, columnNumber, functionName } = node.callFrame;
     if (!url) return `(${functionName || 'native'})`;
-    if (!url.includes('/var/task/lambda.js')) return url.replace(/^.*node_modules\//, 'opt:').split('/').slice(0, 3).join('/') || url;
+    if (!url.includes('/var/task/lambda.js'))
+        return (
+            url
+                .replace(/^.*node_modules\//, 'opt:')
+                .split('/')
+                .slice(0, 3)
+                .join('/') || url
+        );
     const pos = map.originalPositionFor({ line: lineNumber + 1, column: columnNumber });
     const src = pos.source ?? '?';
     const nm = src.lastIndexOf('node_modules/');
@@ -23,7 +30,9 @@ const keyFor = node => {
         const rest = src.slice(nm + 13).split('/');
         return rest[0].startsWith('@') ? `${rest[0]}/${rest[1]}` : rest[0];
     }
-    const m = src.match(/(packages\/[^/]+(?:\/[^/]+)?|services\/learn-card-network\/[^/]+\/(?:src\/[^/]+|[^/]+))/);
+    const m = src.match(
+        /(packages\/[^/]+(?:\/[^/]+)?|services\/learn-card-network\/[^/]+\/(?:src\/[^/]+|[^/]+))/
+    );
     return m ? m[1] : src;
 };
 for (const node of profile.nodes) {

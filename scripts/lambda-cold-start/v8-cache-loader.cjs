@@ -11,18 +11,30 @@ const file = path.join(__dirname, 'lambda.js');
 const cacheFile = process.env.V8_CACHE_FILE;
 let cachedData;
 try {
-    cachedData = cacheFile && !process.env.V8_CACHE_WRITE_MS ? fs.readFileSync(cacheFile) : undefined;
+    cachedData =
+        cacheFile && !process.env.V8_CACHE_WRITE_MS ? fs.readFileSync(cacheFile) : undefined;
 } catch {}
 const script = new vm.Script(Module.wrap(fs.readFileSync(file, 'utf8')), {
     filename: file,
     cachedData,
     importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER,
 });
-process.stderr.write(`[cs] ${JSON.stringify({ event: 'v8cache', had: Boolean(cachedData), rejected: script.cachedDataRejected ?? null })}\n`);
+process.stderr.write(
+    `[cs] ${JSON.stringify({ event: 'v8cache', had: Boolean(cachedData), rejected: script.cachedDataRejected ?? null })}\n`
+);
 const target = new Module(file, module);
 target.filename = file;
 target.paths = Module._nodeModulePaths(path.dirname(file));
-script.runInThisContext().call(target.exports, target.exports, Module.createRequire(file), target, file, path.dirname(file));
+script
+    .runInThisContext()
+    .call(
+        target.exports,
+        target.exports,
+        Module.createRequire(file),
+        target,
+        file,
+        path.dirname(file)
+    );
 target.loaded = true;
 module.exports = target.exports;
 

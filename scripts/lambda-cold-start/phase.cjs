@@ -34,7 +34,10 @@ process.dlopen = function dlopen(module, filename) {
     try {
         return originalDlopen.apply(this, arguments);
     } finally {
-        emit('dlopen', { file: filename.split('/').pop(), ms: Math.round(performance.now() - start) });
+        emit('dlopen', {
+            file: filename.split('/').pop(),
+            ms: Math.round(performance.now() - start),
+        });
     }
 };
 
@@ -42,9 +45,14 @@ for (const name of ['compile', 'instantiate']) {
     const original = WebAssembly[name];
     WebAssembly[name] = async function wasm(...args) {
         const start = performance.now();
-        const bytes = args[0]?.byteLength ?? args[0]?.module ? undefined : undefined;
+        const bytes = (args[0]?.byteLength ?? args[0]?.module) ? undefined : undefined;
         const size = args[0] && typeof args[0].byteLength === 'number' ? args[0].byteLength : null;
-        const caller = (new Error().stack || '').split('\n').slice(2, 4).map(l => l.trim()).join(' | ').slice(0, 200);
+        const caller = (new Error().stack || '')
+            .split('\n')
+            .slice(2, 4)
+            .map(l => l.trim())
+            .join(' | ')
+            .slice(0, 200);
         emit(`wasm.${name}.start`, { size, caller });
         try {
             return await original.apply(this, args);
@@ -58,7 +66,8 @@ const seen = new Set();
 const originalConnect = net.Socket.prototype.connect;
 net.Socket.prototype.connect = function connect(...args) {
     const first = Array.isArray(args[0]) ? args[0][0] : args[0];
-    const opts = typeof first === 'object' && first !== null ? first : { port: first, host: args[1] };
+    const opts =
+        typeof first === 'object' && first !== null ? first : { port: first, host: args[1] };
     const target = `${opts.host ?? opts.path ?? 'localhost'}:${opts.port ?? ''}`;
     if (!seen.has(target)) {
         seen.add(target);
@@ -81,7 +90,11 @@ if (process.env.BENCH_CPU_PROFILE_MS) {
     session.post('Profiler.start');
     setTimeout(() => {
         session.post('Profiler.stop', (error, result) => {
-            if (!error) require('node:fs').writeFileSync('/prof/profile.cpuprofile', JSON.stringify(result.profile));
+            if (!error)
+                require('node:fs').writeFileSync(
+                    '/prof/profile.cpuprofile',
+                    JSON.stringify(result.profile)
+                );
             emit('profile.written', { error: error?.message });
         });
     }, Number(process.env.BENCH_CPU_PROFILE_MS));
