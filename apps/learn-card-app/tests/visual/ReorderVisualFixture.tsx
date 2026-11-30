@@ -199,8 +199,10 @@ const CASES: Record<string, (report: Report) => React.ReactNode> = {
 };
 
 const FixtureBody: React.FC = () => {
-    const id = new URLSearchParams(window.location.search).get('case') ?? 'resume';
-    const render = CASES[id] ?? CASES.resume;
+    const requested = new URLSearchParams(window.location.search).get('case') ?? 'resume';
+    // Own keys only: `?case=constructor` must not pick up an Object.prototype method.
+    const id = Object.prototype.hasOwnProperty.call(CASES, requested) ? requested : 'resume';
+    const render = CASES[id];
     const [readouts, setReadouts] = useState<Record<string, string>>({});
     const report = useCallback<Report>(
         (key, value) => setReadouts(r => (r[key] === value ? r : { ...r, [key]: value })),
