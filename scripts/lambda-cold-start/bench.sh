@@ -8,5 +8,5 @@ RESULTS=${RESULTS:-/home/taylor/dev/work/anvil-ionic-evidence/lambda-cold-start/
 JWT=${JWT:-/home/taylor/dev/work/anvil-ionic-evidence/lambda-cold-start/didauth.json}
 for mode in options-first real-first; do
   node "$here/run.mjs" --service "$SVC" --variants "$V" --n "$N" --mode $mode \
-    --env-file "$here/env/$SVC.env" --jwt "$JWT" --out "$RESULTS/$SVC.jsonl" | cut -c1-160
+    --env-file "$here/env/$SVC${ENV_PROFILE:+.$ENV_PROFILE}.env" --jwt "$JWT" --out "$RESULTS/$SVC${ENV_PROFILE:+.$ENV_PROFILE}.jsonl" | cut -c1-160
 done

@@ -86,3 +86,12 @@ if (process.env.BENCH_CPU_PROFILE_MS) {
         });
     }, Number(process.env.BENCH_CPU_PROFILE_MS));
 }
+
+// Experiment only: BENCH_FLUSH_COMPILE_CACHE_MS=<ms> flushes NODE_COMPILE_CACHE to disk after
+// that long (the Lambda runtime never exits normally, so Node's exit-time flush never runs).
+if (process.env.BENCH_FLUSH_COMPILE_CACHE_MS) {
+    setTimeout(() => {
+        Module.flushCompileCache?.();
+        emit('compile-cache.flushed', { status: Module.getCompileCacheDir?.() });
+    }, Number(process.env.BENCH_FLUSH_COMPILE_CACHE_MS));
+}

@@ -8,7 +8,7 @@
 // Usage: node run.mjs --service brain --variants base=/path/base,lazy=/path/lazy --n 5
 //            [--mode options-first|real-first] [--env-file env/brain.env] [--out results.jsonl]
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -119,7 +119,15 @@ for (let i = 0; i < n; i++) {
             '-e', 'NODE_OPTIONS=--require=/bench/phase.cjs',
             '-e', `AWS_LAMBDA_FUNCTION_MEMORY_SIZE=${service.memoryMb}`,
             ...(values['env-file'] ? ['--env-file', values['env-file']] : []),
-            values.image, service.handler,
+            // Per-variant extra docker args: <variantDir>/docker-args (one per line), e.g. a
+            // compile-cache mount for an experiment.
+            ...(existsSync(join(variant.dir, 'docker-args'))
+                ? readFileSync(join(variant.dir, 'docker-args'), 'utf8').split('\n').filter(Boolean)
+                : []),
+            values.image,
+            existsSync(join(variant.dir, 'handler'))
+                ? readFileSync(join(variant.dir, 'handler'), 'utf8').trim()
+                : service.handler,
         ];
         execFileSync('docker', args, { stdio: ['ignore', 'pipe', 'inherit'] });
         const results = {};

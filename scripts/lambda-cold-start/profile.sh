@@ -14,8 +14,15 @@ docker run -d --rm --name $NAME --network anvil-cs-net --cpus=${CPUS:-1.16} -p 1
   -e NODE_OPTIONS=--require=/bench/phase.cjs -e BENCH_CPU_PROFILE_MS=${PROFILE_MS:-5000} \
   --env-file "$ENVF" public.ecr.aws/lambda/nodejs:24 "$HANDLER" >/dev/null
 sleep 1
-curl -s -XPOST localhost:$PORT/2015-03-31/functions/function/invocations \
-  -d '{"version":"2.0","routeKey":"ANY /trpc/{trpc+}","rawPath":"/trpc/x","pathParameters":{"trpc":"x"},"headers":{},"requestContext":{"http":{"method":"OPTIONS","path":"/trpc/x"}}}' >/dev/null
+# First invoke: a real getChallenges call (needs JWT=<didauth.json>) or, without JWT, OPTIONS.
+EVENT=$(METHOD=$([ -n "${JWT:-}" ] && echo GET || echo OPTIONS) node -e "
+const jwt = process.env.JWT ? JSON.parse(require('fs').readFileSync(process.env.JWT,'utf8')).jwt : '';
+const m = process.env.METHOD;
+console.log(JSON.stringify({version:'2.0',routeKey:'ANY /trpc/{trpc+}',rawPath:'/trpc/utilities.getChallenges',
+ rawQueryString:'input=%7B%22amount%22%3A1%7D',queryStringParameters:{input:'{\"amount\":1}'},
+ pathParameters:{trpc:'utilities.getChallenges'},headers:m==='GET'?{authorization:'Bearer '+jwt}:{},
+ requestContext:{domainName:'bench.local',http:{method:m,path:'/trpc/utilities.getChallenges',sourceIp:'127.0.0.1'}}}))")
+curl -s -XPOST localhost:$PORT/2015-03-31/functions/function/invocations -d "$EVENT" | head -c 120; echo
 sleep $(( ${PROFILE_MS:-5000} / 1000 + 1 ))
 curl -s -m 5 -XPOST localhost:$PORT/2015-03-31/functions/function/invocations -d '{"requestContext":{"http":{"method":"OPTIONS"}}}' >/dev/null || true
 sleep 1
