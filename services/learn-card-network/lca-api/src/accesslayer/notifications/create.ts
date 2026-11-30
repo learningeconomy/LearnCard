@@ -1,5 +1,6 @@
 import {
     ConsentFlowContractNotificationDataValidator,
+    isReferralUpdateNotification,
     type ConsentFlowContractNotificationData,
     type LCNNotification,
 } from '@learncard/types';
@@ -168,6 +169,27 @@ export const createNotification = async (
                         read: false,
                         archived: false,
                         sent: new Date().toISOString(),
+                    },
+                },
+                { upsert: true }
+            );
+            return { created: result.upsertedCount === 1 };
+        }
+        if (isReferralUpdateNotification(notification)) {
+            const deliveryKey = notification.data?.metadata?.deliveryKey;
+            if (typeof deliveryKey !== 'string' || !deliveryKey) return false;
+            const digest = createHash('sha256')
+                .update(JSON.stringify([notification.to.did, deliveryKey]))
+                .digest('hex');
+            const notificationId = `contract-referral:${digest}`;
+            const result = await Notifications.updateOne(
+                { _id: notificationId },
+                {
+                    $setOnInsert: {
+                        ...notification,
+                        _id: notificationId,
+                        read: false,
+                        archived: false,
                     },
                 },
                 { upsert: true }

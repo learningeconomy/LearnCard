@@ -45,6 +45,7 @@ export const DbContractVersionValidator = z.object({
 export type DbContractVersionType = z.infer<typeof DbContractVersionValidator>;
 
 export const DbContractValidator = z.object({
+    referralProgram: z.string().optional(),
     id: z.string(),
     name: z.string(),
     subtitle: z.string().optional(),
@@ -76,7 +77,7 @@ export const DbContractValidator = z.object({
 
 export type DbContractType = z.infer<typeof DbContractValidator>;
 export type FlatDbContractType = Omit<DbContractType, 'contract' | 'latestUpdate'> &
-    Partial<Record<`contract.${string}`, string | boolean>> & {
+    Partial<Record<`contract.${string}`, string | boolean | string[]>> & {
         latestUpdate?: string;
     };
 

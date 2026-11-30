@@ -9,6 +9,7 @@ import * as m from '../../paraglide/messages.js';
 
 import CaretListItem from './CaretListItem';
 import LearnCardIdView from './LearnCardIdView';
+import ProfileDeveloperProgram from './ProfileDeveloperProgram';
 import LearnCardFooter from './LearnCardFooter';
 import EmailIcon from 'learn-card-base/svgs/EmailIcon';
 import BlocksIcon from 'learn-card-base/svgs/Blocks';
@@ -876,6 +877,9 @@ const MyLearnCardModal: React.FC<MyLearnCardModalProps> = ({
                                 per destination by privacy eligibility. */}
                             {viewMode === MyLearnCardModalViewModeEnum.guardian && (
                                 <FeedbackSettingsRows />
+                            )}
+                            {viewMode === MyLearnCardModalViewModeEnum.guardian && (
+                                <ProfileDeveloperProgram />
                             )}
                         </div>
 

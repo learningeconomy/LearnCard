@@ -1908,6 +1908,14 @@
         }
     },
     "profile": {
+        "developerProgram": {
+            "confirmTitle": "¿Cambiar a Desarrollador?",
+            "confirmDescription": "¿Te interesa crear con LearnCard? Cambia al rol de Desarrollador para acceder a las herramientas de desarrollo y empezar a crear. Esto reemplazará tu rol actual.",
+            "confirmAction": "Cambiar a Desarrollador",
+            "saving": "Cambiando...",
+            "saveError": "No pudimos guardar tu rol. Inténtalo de nuevo.",
+            "syncError": "Tu rol ahora es Desarrollador, pero no pudimos actualizar este dispositivo. Inténtalo de nuevo."
+        },
         "title": "Mi cuenta",
         "editProfile": "Editar perfil",
         "exportSeedPhrase": "Exportar frase inicial",
@@ -2233,6 +2241,8 @@
         "previewCredentials": "Vista previa de {{count}} credenciales"
     },
     "consentFlow": {
+        "referralUpdated": "Derivación actualizada",
+        "referralUpdatedDescription": "Tu conexión tiene una nueva derivación.",
         "aiPassportReauthenticationRequired": "Vuelve a AI Passport e inicia sesión de nuevo.",
         "reviewChanged": "Los detalles de acceso cambiaron. Revísalos antes de volver a conectar.",
         "guardianApprovalRequired": "Pide a un administrador actual de la cuenta que apruebe esta conexión y vuelve a intentarlo.",
@@ -2363,7 +2373,8 @@
         "suggested": "Sugerido",
         "suggestedCredential": "Esta app te sugirió una credencial para que la aceptes.",
         "dismissed": "Descartado",
-        "dismissedCredential": "Descartaste una credencial sugerida."
+        "dismissedCredential": "Descartaste una credencial sugerida.",
+        "readableDeliveryDisclosure": "LearnCard puede leer la información que seleccionas en nombre de {{organizations}}."
     },
     "recovery": {
         "pin": {
@@ -4319,7 +4330,22 @@
             },
             "expires": "Caduca"
         },
+        "profileFields": {
+            "unavailable": "Campo no disponible",
+            "permission": "Permiso",
+            "off": "Mantener privado",
+            "once": "Permitir una vez",
+            "live": "Mantener actualizado",
+            "choose": "Elige una opción",
+            "selfDescribe": "Prefiero describirme",
+            "enterAnswer": "Escribe tu respuesta",
+            "error": "Algo salió mal. Inténtalo de nuevo.",
+            "retry": "Reintentar",
+            "loading": "Cargando…",
+            "saving": "Guardando…"
+        },
         "consentAudience": {
+            "fullCredential": "{{organizations}} puede recibir una copia completa de cada credencial que selecciones, incluidos tus datos y la firma del emisor, si la hay.",
             "title": "Revisa quién recibe tus datos",
             "description": "La información que elijas estará disponible para todas las personas que aparecen a continuación.",
             "confirm": "Confirmar uso compartido",
@@ -10453,6 +10479,8 @@
         "accountChanged": "El envío terminó, pero cambiaste de cuenta. Vuelve a la aplicación que lo solicitó para continuar."
     },
     "contractRequests": {
+        "acceptReferral": "Aceptar derivación",
+        "referralOnlyDescription": "Añade esta derivación a tu conexión actual con {{contractName}}.",
         "label": "Conectar",
         "referred": "{{referrer}} te ha referido a {{owner}}.",
         "invitation": "{{owner}} quiere conectar contigo.",
@@ -10574,6 +10602,7 @@
     },
     "announcements": {
         "title": "Anuncios del producto",
+        "description": "Elige cómo recibir noticias y anuncios de los administradores de la aplicación.",
         "email": "Correo electrónico",
         "push": "Notificaciones push",
         "loading": "Cargando preferencias…",
