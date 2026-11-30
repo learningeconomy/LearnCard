@@ -9,10 +9,6 @@ import type {
 import { awsLambdaRequestHandler } from '@trpc/server/adapters/aws-lambda';
 import * as Sentry from '@sentry/serverless';
 
-import skillsViewerApp from './src/skills-viewer';
-import statusListsApp from './src/status-lists';
-import credentialRefreshApp from './src/credential-refresh';
-import campaignUnsubscribeApp from './src/campaign-unsubscribe';
 import { appRouter, createContext } from './src/app';
 import { publicShareLinkCacheControlHeaders } from './src/routes';
 import { deliverQueuedNotification } from './src/helpers/notificationQueue.helpers';
@@ -51,38 +47,52 @@ startSkillEmbeddingBackfill().catch(err =>
     console.error('Skill embedding backfill startup error:', err)
 );
 
-// ./src/openapi builds the whole OpenAPI document (every route's zod schemas) when it loads,
-// and only the /docs function serves it, so load it on that function's first request.
-let swaggerUiProxy: Promise<ReturnType<typeof serverlessHttp>> | undefined;
-export const swaggerUiHandler: ReturnType<typeof serverlessHttp> = async (event, context) => {
-    swaggerUiProxy ??= import('./src/openapi').then(({ default: app }) =>
-        serverlessHttp(toServerlessApplication(app), { basePath: '/docs' })
-    );
-    return (await swaggerUiProxy)(event, context);
+type HttpHandler = ReturnType<typeof serverlessHttp>;
+
+// Each of these apps is served by its own function, but this module is shared by every
+// function, so import and build each app on its function's first request. Otherwise the
+// tRPC handler's cold start pays for all of them. A failed import isn't retried: the
+// bundler caches a failed module evaluation, so re-importing couldn't recover.
+const lazyHttpHandler = (load: () => Promise<HttpHandler>): HttpHandler => {
+    let handler: Promise<HttpHandler> | undefined;
+    return async (event, context) => (await (handler ??= load()))(event, context);
 };
 
-export const skillsViewerHandler = serverlessHttp(toServerlessApplication(skillsViewerApp));
+// ./src/openapi also builds the whole OpenAPI document (every route's zod schemas) on load.
+export const swaggerUiHandler = lazyHttpHandler(async () => {
+    const { default: app } = await import('./src/openapi');
+    return serverlessHttp(toServerlessApplication(app), { basePath: '/docs' });
+});
 
-export const statusListsHandler = serverlessHttp(toServerlessApplication(statusListsApp));
+export const skillsViewerHandler = lazyHttpHandler(async () => {
+    const { default: app } = await import('./src/skills-viewer');
+    return serverlessHttp(toServerlessApplication(app));
+});
+
+export const statusListsHandler = lazyHttpHandler(async () => {
+    const { default: app } = await import('./src/status-lists');
+    return serverlessHttp(toServerlessApplication(app));
+});
 
 // Passing the Fastify instance selects serverless-http's inject adapter, which
 // drops the API Gateway source address. The HTTP server path preserves it.
-const credentialRefreshProxy = serverlessHttp(toServerlessApplication(credentialRefreshApp.server));
-export const credentialRefreshHandler: typeof credentialRefreshProxy = async (event, context) => {
-    await credentialRefreshApp.ready();
-    return credentialRefreshProxy(event, context);
-};
+export const credentialRefreshHandler = lazyHttpHandler(async () => {
+    const { default: app } = await import('./src/credential-refresh');
+    const proxy = serverlessHttp(toServerlessApplication(app.server));
+    return async (event, context) => {
+        await app.ready();
+        return proxy(event, context);
+    };
+});
 
-const campaignUnsubscribeProxy = serverlessHttp(
-    toServerlessApplication(campaignUnsubscribeApp.server)
-);
-export const campaignUnsubscribeHandler: typeof campaignUnsubscribeProxy = async (
-    event,
-    context
-) => {
-    await campaignUnsubscribeApp.ready();
-    return campaignUnsubscribeProxy(event, context);
-};
+export const campaignUnsubscribeHandler = lazyHttpHandler(async () => {
+    const { default: app } = await import('./src/campaign-unsubscribe');
+    const proxy = serverlessHttp(toServerlessApplication(app.server));
+    return async (event, context) => {
+        await app.ready();
+        return proxy(event, context);
+    };
+});
 
 export const _openApiHandler = createOpenApiAwsLambdaHandler({
     router: appRouter,

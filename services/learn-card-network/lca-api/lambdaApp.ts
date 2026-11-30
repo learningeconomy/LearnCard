@@ -3,7 +3,6 @@ import type { Context, APIGatewayProxyResultV2, APIGatewayProxyEventV2 } from 'a
 import { awsLambdaRequestHandler } from '@trpc/server/adapters/aws-lambda';
 import * as Sentry from '@sentry/serverless';
 
-import didWebApp from './src/dids';
 import { appRouter, createContext } from './src/app';
 import { getEmptyLearnCard } from './src/helpers/learnCard.helpers';
 import { createOpenApiAwsLambdaHandler } from './src/helpers/shim';
@@ -58,16 +57,26 @@ Sentry.AWSLambda.init({
     ],
 });
 
-// ./src/openapi builds the whole OpenAPI document (every route's zod schemas) when it loads,
-// and only the /docs function serves it, so load it on that function's first request.
-let swaggerUiProxy: Promise<ReturnType<typeof serverlessHttp>> | undefined;
-export const swaggerUiHandler: ReturnType<typeof serverlessHttp> = async (event, context) => {
-    swaggerUiProxy ??= import('./src/openapi').then(({ default: app }) =>
-        serverlessHttp(toServerlessApplication(app), { basePath: '/docs' })
-    );
-    return (await swaggerUiProxy)(event, context);
+type HttpHandler = ReturnType<typeof serverlessHttp>;
+
+// The Swagger UI and did:web apps are served by their own functions, but this module is
+// shared by every function, so import and build each on its function's first request.
+// A failed import isn't retried: the bundler caches a failed module evaluation.
+const lazyHttpHandler = (load: () => Promise<HttpHandler>): HttpHandler => {
+    let handler: Promise<HttpHandler> | undefined;
+    return async (event, context) => (await (handler ??= load()))(event, context);
 };
-export const didWebHandler = serverlessHttp(toServerlessApplication(didWebApp));
+
+// ./src/openapi also builds the whole OpenAPI document (every route's zod schemas) on load.
+export const swaggerUiHandler = lazyHttpHandler(async () => {
+    const { default: app } = await import('./src/openapi');
+    return serverlessHttp(toServerlessApplication(app), { basePath: '/docs' });
+});
+
+export const didWebHandler = lazyHttpHandler(async () => {
+    const { default: app } = await import('./src/dids');
+    return serverlessHttp(toServerlessApplication(app));
+});
 
 export const _openApiHandler = createOpenApiAwsLambdaHandler({
     router: appRouter,
