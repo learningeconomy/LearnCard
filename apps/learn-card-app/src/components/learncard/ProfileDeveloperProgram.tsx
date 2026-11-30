@@ -30,6 +30,7 @@ const ProfileDeveloperProgram: React.FC = () => {
             <DeveloperRoleConfirmation
                 saving={saving}
                 onClose={() => forceCloseModalByToken(token)}
+                onComplete={handleOpenProgram}
             />,
             {
                 className: '[--lc-gutter:24px] [&:is(aside)]:h-dvh! [&:is(aside)]:px-6!',
