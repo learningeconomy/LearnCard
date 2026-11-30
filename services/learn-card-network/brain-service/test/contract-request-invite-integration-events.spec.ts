@@ -475,126 +475,138 @@ describe('integration events for contract request invites', () => {
     });
 
     it.each([
-        'accept',
-        'deny',
-        'cancel',
-        'expire',
-        'accept the direct request instead of',
-    ] as const)(
-        'keeps another sender’s email invitation private and available to %s after a direct send',
-        async decision => {
-            const manager = owner.clients.fullAuth.contracts;
-            const sender = recipient.clients.fullAuth.contracts;
-            const consents = learner.clients.fullAuth.contracts;
-            const email = randomEmail();
-            await addEmail(learner.profileId, email);
-            const invitation = await send(email);
-            const inviteInput = { contractUri, requestId: invitation.requestId };
-            const original = await sender.getContractRequest(inviteInput);
-            const profileInput = { contractUri, targetProfileId: learner.profileId };
-            vi.spyOn(requestCap, 'getContractRequestCap').mockReturnValue(1);
-            const direct = await manager.sendContractRequest(profileInput);
-            expect(direct.status).toBe('pending');
-            await expect(manager.sendContractRequest(profileInput)).resolves.toEqual(direct);
-            await expect(sender.getContractRequest(inviteInput)).resolves.toEqual(original);
-            await expect(
-                manager.getRequestStatusForProfile({ ...profileInput, ...inviteInput })
-            ).resolves.toBeNull();
-            const inbox = await consents.getAllContractRequestsForProfile({
-                targetProfileId: learner.profileId,
-            });
-            expect(inbox.map(request => request.requestId)).toEqual(
-                expect.arrayContaining([invitation.requestId, direct.requestId])
-            );
-            await expect(
-                consents.markContractRequestAsSeen({ ...profileInput, ...inviteInput })
-            ).resolves.toBe(true);
-            await expect(
-                consents.getRequestStatusForProfile({ ...profileInput, ...inviteInput })
-            ).resolves.toMatchObject({ ...invitation, readStatus: 'seen' });
-            await expect(consents.getRequestStatusForProfile(profileInput)).resolves.toMatchObject({
-                ...direct,
-                readStatus: 'unseen',
-            });
-            await expect(send(email)).resolves.toEqual(invitation);
+        'accept email',
+        'deny direct then accept email',
+        'cancel direct then accept email',
+        'deny email',
+        'cancel email',
+        'expire email',
+        'accept direct',
+    ] as const)('preserves overlapping request history when the outcome is %s', async decision => {
+        const manager = owner.clients.fullAuth.contracts;
+        const sender = recipient.clients.fullAuth.contracts;
+        const consents = learner.clients.fullAuth.contracts;
+        const email = randomEmail();
+        await addEmail(learner.profileId, email);
+        const invitation = await send(email);
+        const inviteInput = { contractUri, requestId: invitation.requestId };
+        const original = await sender.getContractRequest(inviteInput);
+        const profileInput = { contractUri, targetProfileId: learner.profileId };
+        vi.spyOn(requestCap, 'getContractRequestCap').mockReturnValue(1);
+        const direct = await manager.sendContractRequest(profileInput);
+        expect(direct.status).toBe('pending');
+        await expect(manager.sendContractRequest(profileInput)).resolves.toEqual(direct);
+        await expect(sender.getContractRequest(inviteInput)).resolves.toEqual(original);
+        await expect(
+            manager.getRequestStatusForProfile({ ...profileInput, ...inviteInput })
+        ).resolves.toBeNull();
+        const inbox = await consents.getAllContractRequestsForProfile({
+            targetProfileId: learner.profileId,
+        });
+        expect(inbox.map(request => request.requestId)).toEqual(
+            expect.arrayContaining([invitation.requestId, direct.requestId])
+        );
+        await expect(
+            consents.markContractRequestAsSeen({ ...profileInput, ...inviteInput })
+        ).resolves.toBe(true);
+        await expect(
+            consents.getRequestStatusForProfile({ ...profileInput, ...inviteInput })
+        ).resolves.toMatchObject({ ...invitation, readStatus: 'seen' });
+        await expect(consents.getRequestStatusForProfile(profileInput)).resolves.toMatchObject({
+            ...direct,
+            readStatus: 'unseen',
+        });
+        await expect(send(email)).resolves.toEqual(invitation);
 
-            if (decision === 'accept' || decision === 'accept the direct request instead of') {
-                await consents.consentToContract({
-                    contractUri,
-                    terms: normalFullTerms,
-                    expectedRequestId:
-                        decision === 'accept' ? invitation.requestId : direct.requestId,
-                    audienceVersion: (await manager.getConsentFlowContract({ uri: contractUri }))
-                        .audienceVersion,
-                });
-                const directInput = { contractUri, requestId: direct.requestId };
-                if (decision !== 'accept') {
-                    await expect(sender.getContractRequest(inviteInput)).resolves.toEqual(original);
-                    await expect(
-                        consents.getRequestStatusForProfile({ ...profileInput, ...inviteInput })
-                    ).resolves.toBeNull();
-                    await expect(send(email)).resolves.toEqual(invitation);
-                    expect(await feed(recipientIntegration, invitation.requestId)).toEqual([
-                        expect.objectContaining({
-                            type: 'request_sent',
-                            subjectProfileId: undefined,
-                        }),
-                    ]);
-                    return;
-                }
-                const records = await feed(recipientIntegration, invitation.requestId);
-                expect(records.find(record => record.type === 'request_accepted')).toMatchObject({
-                    subjectProfileId: learner.profileId,
-                });
-                await expect(sender.getContractRequest(inviteInput)).resolves.toMatchObject({
-                    status: 'accepted',
-                    target: { profile: { profileId: learner.profileId } },
-                });
-                await expect(manager.getContractRequest(directInput)).resolves.toMatchObject({
-                    requestId: direct.requestId,
-                    status: 'cancelled',
-                    target: { profile: { profileId: learner.profileId } },
-                });
-                expect(await manager.getContractSentRequests({ contractUri })).toContainEqual(
-                    expect.objectContaining({ requestId: direct.requestId, status: 'cancelled' })
-                );
-                await expect(sender.getContractRequest(directInput)).rejects.toMatchObject({
-                    code: 'NOT_FOUND',
-                });
-                const closingEvents = await feed(ownerIntegration, direct.requestId);
-                expect(closingEvents.map(record => [record.eventId, record.type])).toEqual([
-                    [direct.requestId, 'request_sent'],
-                    [direct.requestId + ':cancelled', 'request_cancelled'],
+        if (decision.endsWith('accept email') || decision === 'accept direct') {
+            const directInput = { contractUri, requestId: direct.requestId };
+            const directDenied = decision === 'deny direct then accept email';
+            const directCancelled = decision === 'cancel direct then accept email';
+            if (directDenied) await consents.denyContractRequest(directInput);
+            if (directCancelled) await manager.cancelContractRequest(directInput);
+            const priorEvents = await feed(ownerIntegration, direct.requestId);
+            await consents.consentToContract({
+                contractUri,
+                terms: normalFullTerms,
+                expectedRequestId:
+                    decision === 'accept direct' ? direct.requestId : invitation.requestId,
+                audienceVersion: (await manager.getConsentFlowContract({ uri: contractUri }))
+                    .audienceVersion,
+            });
+            if (decision === 'accept direct') {
+                await expect(sender.getContractRequest(inviteInput)).resolves.toEqual(original);
+                await expect(
+                    consents.getRequestStatusForProfile({ ...profileInput, ...inviteInput })
+                ).resolves.toBeNull();
+                await expect(send(email)).resolves.toEqual(invitation);
+                expect(await feed(recipientIntegration, invitation.requestId)).toEqual([
+                    expect.objectContaining({
+                        type: 'request_sent',
+                        subjectProfileId: undefined,
+                    }),
                 ]);
-                await expect(manager.cancelContractRequest(directInput)).resolves.toBe(true);
-                expect(await feed(ownerIntegration, direct.requestId)).toEqual(closingEvents);
                 return;
             }
-            let status: string;
-            if (decision === 'deny') {
-                await consents.denyContractRequest(inviteInput);
-                status = 'denied';
-            } else if (decision === 'cancel') {
-                await sender.cancelContractRequest(inviteInput);
-                status = 'cancelled';
-            } else {
-                await age(invitation.requestId);
-                await expireContractRequestInvites();
-                status = 'expired';
-            }
+            const records = await feed(recipientIntegration, invitation.requestId);
+            expect(records.find(record => record.type === 'request_accepted')).toMatchObject({
+                subjectProfileId: learner.profileId,
+            });
             await expect(sender.getContractRequest(inviteInput)).resolves.toMatchObject({
+                status: 'accepted',
+                target: { profile: { profileId: learner.profileId } },
+            });
+            const status = directDenied ? 'denied' : 'cancelled';
+            await expect(manager.getContractRequest(directInput)).resolves.toMatchObject({
+                requestId: direct.requestId,
                 status,
-                target: { email },
+                target: { profile: { profileId: learner.profileId } },
             });
-            expect((await feed(recipientIntegration, invitation.requestId)).at(-1)).toMatchObject({
-                type: `request_${status}`,
-                subjectProfileId: undefined,
-            });
-            await expect(manager.getRequestStatusForProfile(profileInput)).resolves.toMatchObject(
-                direct
+            expect(await manager.getContractSentRequests({ contractUri })).toContainEqual(
+                expect.objectContaining({ requestId: direct.requestId, status })
             );
+            await expect(sender.getContractRequest(directInput)).rejects.toMatchObject({
+                code: 'NOT_FOUND',
+            });
+            const closingEvents = await feed(ownerIntegration, direct.requestId);
+            expect(closingEvents.map(record => [record.eventId, record.type])).toEqual([
+                [direct.requestId, 'request_sent'],
+                [direct.requestId + ':' + status, 'request_' + status],
+            ]);
+            if (directDenied || directCancelled) expect(closingEvents).toEqual(priorEvents);
+            if (directDenied) {
+                await expect(manager.cancelContractRequest(directInput)).rejects.toMatchObject({
+                    code: 'CONFLICT',
+                });
+            } else {
+                await expect(manager.cancelContractRequest(directInput)).resolves.toBe(true);
+            }
+            expect(await feed(ownerIntegration, direct.requestId)).toEqual(closingEvents);
+            return;
         }
-    );
+        let status: string;
+        if (decision === 'deny email') {
+            await consents.denyContractRequest(inviteInput);
+            status = 'denied';
+        } else if (decision === 'cancel email') {
+            await sender.cancelContractRequest(inviteInput);
+            status = 'cancelled';
+        } else {
+            await age(invitation.requestId);
+            await expireContractRequestInvites();
+            status = 'expired';
+        }
+        await expect(sender.getContractRequest(inviteInput)).resolves.toMatchObject({
+            status,
+            target: { email },
+        });
+        expect((await feed(recipientIntegration, invitation.requestId)).at(-1)).toMatchObject({
+            type: `request_${status}`,
+            subjectProfileId: undefined,
+        });
+        await expect(manager.getRequestStatusForProfile(profileInput)).resolves.toMatchObject(
+            direct
+        );
+    });
 
     it('lets legacy AI requests proceed while keeping an existing email invite actionable', async () => {
         const email = randomEmail();

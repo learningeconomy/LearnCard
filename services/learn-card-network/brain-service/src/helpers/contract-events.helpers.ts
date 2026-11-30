@@ -107,17 +107,23 @@ export const appendConsentEvent = (
             WITH contract, transaction, consenter, request, reviewed
             WITH contract, transaction, consenter AS target, request, reviewed
             WHERE reviewed IS NOT NULL AND request.requestId IS NOT NULL
-                AND request.status = 'pending' AND NOT coalesce(request.addressedByEmail, false)
-            MERGE (contract)-[closed:CANCELLED_DIRECT_REQUEST {requestId: request.requestId}]->(target)
+                AND request.status IN ['pending', 'denied', 'cancelled']
+                AND NOT coalesce(request.addressedByEmail, false)
+            MERGE (contract)-[closed:CLOSED_DIRECT_REQUEST {requestId: request.requestId}]->(target)
             ON CREATE SET closed = request{.requestId, .requestedBy, .externalReferenceId,
-                .message, .requestedAt, .readStatus, status: 'cancelled'}
-            WITH contract, target, closed AS request, transaction
-            ${requestEventWriteCypher({
-                kind: "'request_cancelled'",
-                actor: 'target.profileId',
-                domain: '$eventDomain',
-                now: 'transaction.date',
-            })}
+                .message, .requestedAt, .readStatus,
+                status: CASE WHEN request.status = 'pending' THEN 'cancelled' ELSE request.status END}
+            WITH contract, target, closed AS request, transaction, request.status = 'pending' AS wasPending
+            CALL {
+                WITH contract, target, request, transaction, wasPending
+                WITH contract, target, request, transaction WHERE wasPending
+                ${requestEventWriteCypher({
+                    kind: "'request_cancelled'",
+                    actor: 'target.profileId',
+                    domain: '$eventDomain',
+                    now: 'transaction.date',
+                })}
+            }
         }
         FOREACH (_ IN CASE WHEN restoreVisible THEN [1] ELSE [] END |
             SET request = coalesce(properties(previous), {requestHistoryOnly: true})
@@ -208,7 +214,7 @@ const requestEventWriteCypher = ({
         integrationFanoutPending: CASE WHEN kind = 'request_sent' AND coalesce(request.addressedByEmail, false) THEN null ELSE true END,
         subjectHidden: CASE WHEN coalesce(request.addressedByEmail, false) THEN true ELSE null END,
         hideActor: coalesce(request.addressedByEmail, false) AND actor = target.profileId}
-    WITH request, event, owner, kind, actor, now,
+    WITH request, event, owner, target, kind, actor, now,
         CASE WHEN coalesce(event.fanoutCreated, false) THEN []
             WHEN kind = 'request_cancelled' AND coalesce(request.addressedByEmail, false)
                 AND actor <> target.profileId THEN []
