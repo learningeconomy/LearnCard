@@ -97,7 +97,8 @@ test.describe('School Connect @mocked', () => {
         await page.getByRole('button', { name: 'Cancel' }).click();
         await expect(page.getByLabel('Personal email')).toHaveCount(0);
 
-        await page.goto(`${HARNESS}?state=connected&keepAccount=real&step=done`);
+        // No PIN backup (a passkey instead), so the sign-in email can be removed.
+        await page.goto(`${HARNESS}?state=connected&keepAccount=real&step=done&escrow=0`);
         await expect(
             section.getByText(/s\*\*\*@example\.org\u2069? · School email also works/)
         ).toBeVisible();

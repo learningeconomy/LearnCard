@@ -212,7 +212,8 @@ test.describe('Keep your account @mocked', () => {
     });
 
     test('removes the sign-in email after a confirm that names it', async ({ page }) => {
-        await page.goto(`${HARNESS}?step=done&variant=inline`);
+        // No PIN backup (a passkey instead): lca-api allows removal only then.
+        await page.goto(`${HARNESS}?step=done&escrow=0&variant=inline`);
         await expect(
             page.getByText(/s\*\*\*@example\.org\u2069? · School email also works/)
         ).toBeVisible();
@@ -230,56 +231,32 @@ test.describe('Keep your account @mocked', () => {
 
         await page.getByTestId('keep-account-remove').click();
         await page.getByTestId('keep-account-remove-confirm').click();
-        // The backup still names the removed address: confirm the PIN to re-seal it to the
-        // restored school email, which this device never typed (so it is typed first).
-        await expect(step(page)).toHaveAttribute('data-step', 'confirmPin');
-        expect(await page.evaluate(() => window.keepAccountHarness.removed)).toBe(1);
-        // Signed back in with the restored school email.
-        expect(await page.evaluate(() => window.keepAccountHarness.reauths)).toBe(1);
-        await page.getByTestId('keep-account-confirm').click();
-        await page.getByTestId('keep-account-confirm-email').fill('student@school.example');
-        await page.getByLabel('PIN digit 1').click();
-        await page.keyboard.type('593827');
+        // T is back on its placeholder address: nothing to re-seal, and the row offers Add.
         await expect(step(page)).toHaveAttribute('data-step', 'email');
-        expect(await page.evaluate(() => window.keepAccountHarness.sealedContacts)).toEqual([
-            'student@school.example',
-        ]);
+        expect(await page.evaluate(() => window.keepAccountHarness.removed)).toBe(1);
+        expect(await page.evaluate(() => window.keepAccountHarness.reauths)).toBe(1);
+        expect(await page.evaluate(() => window.keepAccountHarness.sealedContacts)).toEqual([]);
         await expect(page.getByTestId('keep-account-add')).toBeVisible();
     });
 
-    test('no PIN: after a removal, the restored email is typed once to re-seal the backup', async ({
-        page,
-    }) => {
-        await page.goto(`${HARNESS}?step=done&pin=none&method=1&variant=inline`);
-        await page.getByTestId('keep-account-remove').click();
-        await page.getByTestId('keep-account-remove-confirm').click();
-        // Never a silent failure: the row asks for the sign-in email.
-        await expect(step(page)).toHaveAttribute('data-step', 'confirmEmail');
-        expect(await page.evaluate(() => window.keepAccountHarness.sealedContacts)).toEqual([]);
-        await page.getByTestId('keep-account-confirm-email-open').click();
-        await page.getByTestId('keep-account-confirm-email').fill('someone@else.example');
-        await page.getByTestId('keep-account-confirm-email-submit').click();
-        await expect(page.getByText("That isn't your sign-in email.")).toBeVisible();
-        await page.getByTestId('keep-account-confirm-email').fill('student@school.example');
-        await page.getByTestId('keep-account-confirm-email-submit').click();
-        await expect(step(page)).toHaveAttribute('data-step', 'email');
-        expect(await page.evaluate(() => window.keepAccountHarness.sealedContacts)).toEqual([
-            'student@school.example',
-        ]);
-    });
-
-    test('a placeholder account with escrow can change the address but not remove it', async ({
-        page,
-    }) => {
-        await page.goto(`${HARNESS}?step=done&placeholder=1&variant=inline`);
-        await expect(page.getByTestId('keep-account-remove')).toHaveCount(0);
-        // The "Use a different email" pill says it; no sentence repeating it in the row.
-        await expect(
-            page.getByText(/This is how you sign in\. You can switch to a different email\./)
-        ).toHaveCount(0);
-        await page.getByTestId('keep-account-change').click();
-        await expect(page.getByLabel('Personal email')).toBeFocused();
-    });
+    for (const [label, query] of [
+        ['a school account', 'step=done'],
+        ['a placeholder account', 'step=done&placeholder=1'],
+    ] as const) {
+        test(`${label} with a PIN backup can change the address but not remove it`, async ({
+            page,
+        }) => {
+            await page.goto(`${HARNESS}?${query}&variant=inline`);
+            await expect(step(page)).toHaveAttribute('data-step', 'done');
+            await expect(page.getByTestId('keep-account-remove')).toHaveCount(0);
+            // The "Use a different email" pill says it; no sentence repeating it in the row.
+            await expect(
+                page.getByText(/This is how you sign in\. You can switch to a different email\./)
+            ).toHaveCount(0);
+            await page.getByTestId('keep-account-change').click();
+            await expect(page.getByLabel('Personal email')).toBeFocused();
+        });
+    }
 
     test('code step: names the address, checks itself, resends after a countdown', async ({
         page,

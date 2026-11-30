@@ -24,7 +24,11 @@ import type {
  * - `shared`: 1 to refuse the verified address as another account's (`CONFLICT`)
  * - `student`: 0 for staff or another adult (the headline drops "after school")
  * - `placeholder`: 1 for a placeholder school email (no escrow until the personal email
- *   is the sign-in email; then it gains escrow and cannot be removed, only changed)
+ *   is the sign-in email; then it gains escrow)
+ *
+ * As in lca-api, a sign-in email with usable escrow can be changed but not removed
+ * (`placeholder_escrow`), and a removal puts T on its synthetic address, never back on the
+ * school email (which then signs in only through the alias).
  * - `school`: 0|1 whether the school email still signs in (default 1, 0 for placeholder)
  * - `escrowOff`: 1 when escrow cannot enroll here (the rollout gate): no PIN, a passkey
  * - `sameReject`: 1 to refuse the first new PIN as the same PIN (`SameEscrowPinError`)
@@ -106,6 +110,8 @@ export const installKeepAccountFake = (
         /** The contact the escrow backup is sealed to. */
         sealed: undefined as string | undefined,
         pending: undefined as string | undefined,
+        /** A removal put T on its synthetic address (lca-api never restores the school email). */
+        removed: false,
     };
     if (placeholder && hasPersonal && !escrowOff) server.escrow = true;
     if (server.escrow) {
@@ -113,7 +119,8 @@ export const installKeepAccountFake = (
         // `confirmPin` starts with the backup still sealed to the school email.
         server.sealed = startStep === 'confirmPin' ? accountEmail : (server.email ?? accountEmail);
     }
-    const signInEmail = (): string => server.email ?? accountEmail;
+    const signInEmail = (): string =>
+        server.email ?? (server.removed ? `${PRIMARY_UID}@users.classlink.invalid` : accountEmail);
     // What this device's session knows (a stale session keeps the old one until reauth).
     const session = {
         email: sessionUid === PRIMARY_UID ? signInEmail() : 'other-login@example.net',
@@ -158,7 +165,7 @@ export const installKeepAccountFake = (
             ...(emailPrimary ? { signInEmailSource: 'personal' as const } : {}),
             hasSchoolEmail: school,
             contactStale,
-            canRemove: !(placeholder && server.escrow),
+            canRemove: !(server.email && server.escrow),
             hasServerConfirmedMethod: server.method || server.escrow,
             hasUserRecoveryMethod: server.method,
             pinState: server.pin,
@@ -211,10 +218,11 @@ export const installKeepAccountFake = (
                 };
             },
             classlinkRemovePersonalEmail: async () => {
-                if (placeholder && server.escrow)
+                if (server.email && server.escrow)
                     throw trpcError('PRECONDITION_FAILED', 'placeholder_escrow');
                 window.keepAccountHarness.removed += 1;
                 server.email = undefined;
+                server.removed = true;
                 return {
                     success: true as const,
                     removed: true as const,
