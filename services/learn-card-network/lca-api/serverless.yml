@@ -129,8 +129,6 @@ layers:
 provider:
     tags:
         sprinto: ${self:custom.sprintoTag.${sls:stage}, 'notprod'}
-    stackTags:
-        sprinto: ${self:custom.sprintoTag.${sls:stage}, 'notprod'}
     name: aws
     runtime: nodejs24.x
     # Attach the native DIDKit layer to every function in this service.
