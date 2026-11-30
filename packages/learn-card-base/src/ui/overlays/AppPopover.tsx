@@ -247,7 +247,7 @@ const leaveAnimation = (host: HTMLElement, mode: IonMode): OverlayAnimation => {
             content?.style.removeProperty(prop);
         if (arrow) for (const prop of ['top', 'left', 'display']) arrow.style.removeProperty(prop);
     });
-    return { finished, cancel: animation.cancel };
+    return { finished, cancel: animation.cancel, finish: animation.finish };
 };
 
 /**

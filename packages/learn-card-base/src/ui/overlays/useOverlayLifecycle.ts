@@ -23,7 +23,7 @@ export type OverlayLifecycleOptions = {
     trapRoot?: (host: HTMLElement) => HTMLElement | null | undefined;
     /** Ionic's `keyboardClose`: focus the overlay once presented and blur a focused text field. */
     keyboardClose: boolean;
-    /** `false` plays no enter / leave animation (Ionic's `animated`). */
+    /** `false` jumps the enter / leave animation to its end state (Ionic's `animated`). */
     animated?: boolean;
     enter: (host: HTMLElement) => OverlayAnimation;
     leave: (host: HTMLElement) => OverlayAnimation;
@@ -87,7 +87,7 @@ export const useOverlayLifecycle = (options: OverlayLifecycleOptions) => {
                 opts.onWillDismiss?.(dismissEvent(`app${opts.kind}WillDismiss`, role, data));
                 if (opts.keyboardClose) blurFocusedTextField(document);
                 const leave = opts.leave(host);
-                if (opts.animated === false) leave.cancel();
+                if (opts.animated === false) leave.finish();
                 s.animations.push(leave);
                 await leave.finished;
                 opts.onDidDismiss?.(dismissEvent(`app${opts.kind}DidDismiss`, role, data));
@@ -142,7 +142,7 @@ export const useOverlayLifecycle = (options: OverlayLifecycleOptions) => {
                 host.classList.remove(OVERLAY_HIDDEN_CLASS);
                 if (opts.keyboardClose) blurFocusedTextField(document);
                 const enter = opts.enter(host);
-                if (opts.animated === false) enter.cancel();
+                if (opts.animated === false) enter.finish();
                 s.animations.push(enter);
                 await enter.finished;
                 if (!s.presented) return;

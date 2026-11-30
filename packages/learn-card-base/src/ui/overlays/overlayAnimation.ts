@@ -13,7 +13,12 @@ export type AnimationTrack = {
     afterClearStyles?: string[];
 };
 
-export type OverlayAnimation = { finished: Promise<void>; cancel: () => void };
+export type OverlayAnimation = {
+    finished: Promise<void>;
+    cancel: () => void;
+    /** Jump to the end state (`animated={false}`, Ionic's zero-duration path); `fill` holds it. */
+    finish: () => void;
+};
 
 export const playAnimation = (
     tracks: AnimationTrack[],
@@ -43,7 +48,11 @@ export const playAnimation = (
             }
         }
     );
-    return { finished, cancel: () => animations.forEach(a => a.cancel()) };
+    return {
+        finished,
+        cancel: () => animations.forEach(a => a.cancel()),
+        finish: () => animations.forEach(a => a.finish()),
+    };
 };
 
 /** Ionic's `keyboardClose`: an overlay opening or closing blurs a focused text field. */
