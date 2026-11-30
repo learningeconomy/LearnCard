@@ -7,14 +7,18 @@ import { z } from 'zod';
 import { t, didAndChallengeRoute } from '@routes';
 import { GenerateSkillIconsInputValidator } from '@learncard/types';
 
-import * as filestack from 'filestack-js';
+import type * as filestack from 'filestack-js';
 import { BoostSkillHierarchy, BoostSkillHierarchyValidator } from 'types/skills';
 import {
     aiLocaleInstruction,
     aiSkillsHierarchyRule,
     aiTitleCharsetRule,
 } from '@helpers/aiLocale.helpers';
-const client = filestack.init('A7RsW3VzfSNO2TCsFJ6Eiz');
+// Imported on the first image generation: filestack-js also loads its browser picker and
+// HTTP stack, which cost every lca-api cold start about 40 ms when imported at load.
+let filestackClient: ReturnType<typeof filestack.init> | undefined;
+const getFilestackClient = async () =>
+    (filestackClient ??= (await import('filestack-js')).init('A7RsW3VzfSNO2TCsFJ6Eiz'));
 
 export enum BoostCategoryOptionsEnum {
     socialBadge = 'Social Badge',
@@ -227,7 +231,13 @@ Rules:
             const {
                 user: { did },
             } = ctx;
-            return generateStoredImage(input.prompt, did, environment, openai, client);
+            return generateStoredImage(
+                input.prompt,
+                did,
+                environment,
+                openai,
+                await getFilestackClient()
+            );
         }),
 });
 
