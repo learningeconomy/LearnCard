@@ -120,11 +120,14 @@
     animation-play-state: paused;
 }
 
+/* !important: the per-variant `animation` shorthands above (e.g. `.app-spinner.spinner-circular > svg`)
+   reset animation-play-state and outrank these selectors. */
 @media (prefers-reduced-motion: reduce) {
     .app-spinner,
     .app-spinner > svg.app-spinner-svg,
-    .app-spinner > svg.app-spinner-svg > circle {
-        animation-play-state: paused;
+    .app-spinner > svg.app-spinner-svg > circle,
+    .app-spinner > svg.app-spinner-svg > line {
+        animation-play-state: paused !important;
     }
 }
 
