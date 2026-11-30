@@ -9,9 +9,9 @@
  * - `ion-activated` on pressed `.ion-activatable` elements (alert buttons). Ripples are drawn by
  *   `AppRippleEffect`, so the tap-click ripple half is not ported.
  *
- * Not ported, because nothing in LearnCard used them once the Ionic components were gone: the
- * hardware back button (it needs an `App` `backButton` listener, which LearnCard never added),
- * the status-bar tap (it scrolls `ion-content` elements), input shims (`ion-input` only) and the
+ * The Android hardware back button is handled by the overlay stack's Capacitor `backButton`
+ * listener (`overlayStack.ts`). Not ported, because nothing in LearnCard used them once the Ionic
+ * components were gone: the status-bar tap (it scrolls `ion-content` elements), input shims (`ion-input` only) and the
  * keyboard assist events (`keyboardVisibility` listens to Capacitor directly).
  */
 import type { IonMode } from './ionMode';

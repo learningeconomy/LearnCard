@@ -13,14 +13,18 @@
  * - Focus: app popovers and loadings trap focus like their Ionic counterparts. While an app
  *   overlay is on top, the Ionic overlay under it gets Ionic's own `ion-disable-focus-trap` class
  *   so Ionic's document-level trap does not pull focus back into it.
- * - Escape and the hardware back button go to the top-most overlay of either kind, as Ionic's
- *   `getPresentedOverlay()` did: Escape is swallowed while an app overlay is on top (dismissing it
- *   when `backdropDismiss`), and the back button registers just above Ionic's overlay priority.
+ * - Escape and the Android hardware Back button go to the top-most overlay of either kind, as
+ *   Ionic's `getPresentedOverlay()` did: either one is swallowed while an app overlay is on top
+ *   (dismissing it when `backdropDismiss`). With no overlay open, Back navigates history, then
+ *   leaves the app, as Capacitor does when nothing listens for `backButton`.
  * - z-index: Ionic numbers its overlays from its own private counter (modal / alert / popover:
  *   20000 + index). An app modal or alert takes the next z-index above every presented overlay in
  *   its tier, and an Ionic overlay presented later is raised above the app overlays in its tier,
  *   so presentation order is stacking order for both kinds.
  */
+
+import { Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
 
 export type OverlayKind = 'popover' | 'loading' | 'toast' | 'modal' | 'alert';
 
@@ -58,8 +62,6 @@ const APP_OVERLAY_ATTR = 'data-app-overlay';
 const FOCUS_TRAP_DISABLE_CLASS = 'ion-disable-focus-trap';
 const FOCUS_TRAP_DISABLED_BY_APP = 'data-app-overlay-disabled-trap';
 const BACKDROP_NO_SCROLL = 'backdrop-no-scroll';
-/** Ionic's OVERLAY_BACK_BUTTON_PRIORITY is 100; app overlays on top must win over it. */
-const APP_OVERLAY_BACK_BUTTON_PRIORITY = 100.5;
 
 export const FOCUSABLE =
     '[tabindex]:not([tabindex^="-"]):not([hidden]):not([disabled]), input:not([type=hidden]):not([tabindex^="-"]):not([hidden]):not([disabled]), textarea:not([tabindex^="-"]):not([hidden]):not([disabled]), button:not([tabindex^="-"]):not([hidden]):not([disabled]), select:not([tabindex^="-"]):not([hidden]):not([disabled]), ion-checkbox:not([tabindex^="-"]):not([hidden]):not([disabled]), ion-radio:not([tabindex^="-"]):not([hidden]):not([disabled]), .ion-focusable:not([tabindex^="-"]):not([hidden]):not([disabled]), .ion-focusable[disabled="false"]:not([tabindex^="-"]):not([hidden])';
@@ -438,15 +440,22 @@ const onKeyDown = (ev: KeyboardEvent): void => {
     if (entry.backdropDismiss) entry.dismiss('backdrop');
 };
 
-type BackButtonEvent = CustomEvent<{ register: (priority: number, handler: () => void) => void }>;
-
-const onBackButton = (ev: Event): void => {
-    const entry = getTopAppOverlay();
-    if (entry?.backdropDismiss) {
-        (ev as BackButtonEvent).detail.register(APP_OVERLAY_BACK_BUTTON_PRIORITY, () =>
-            entry.dismiss('backdrop')
-        );
+/**
+ * Android hardware Back. Ionic's `ionBackButton` relay is gone, so this is Capacitor's `backButton`
+ * listener: the top-most overlay other than a toast takes it (dismissing when `backdropDismiss`),
+ * otherwise it goes back in history or leaves the app. A listener turns off Capacitor's own default,
+ * which is why both fallbacks live here.
+ */
+export const handleHardwareBackButton = ({ canGoBack }: { canGoBack: boolean }): void => {
+    const overlays = getPresentedOverlays();
+    const index = lastNonToastIndex(overlays);
+    if (index >= 0) {
+        const entry = entries.get(overlays[index]);
+        if (entry?.backdropDismiss) entry.dismiss('backdrop');
+        return;
     }
+    if (canGoBack) window.history.back();
+    else void App.exitApp();
 };
 
 let listening = false;
@@ -454,13 +463,15 @@ const ensureListeners = (): void => {
     if (listening || typeof document === 'undefined') return;
     listening = true;
     window.addEventListener('focus', onFocus, true);
-    document.addEventListener('ionBackButton', onBackButton);
 };
 
 if (typeof document !== 'undefined') {
     document.addEventListener('keydown', onKeyDown);
     for (const name of IONIC_WILL_PRESENT_EVENTS)
         document.addEventListener(name, raiseIonicOverlay);
+    if (Capacitor.getPlatform() === 'android') {
+        void App.addListener('backButton', handleHardwareBackButton);
+    }
 }
 
 /** Test helper: forget every registered overlay. */
