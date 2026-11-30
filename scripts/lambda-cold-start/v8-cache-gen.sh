@@ -10,7 +10,7 @@ EXPORT=${HANDLER#*.}
 rm -rf "$OUT"; mkdir -p "$(dirname "$OUT")"; cp -r "$SRC" "$OUT"; rm -f "$OUT/docker-args" "$OUT/handler"
 cp "$here/v8-cache-loader.cjs" "$OUT/task/"
 mkdir -p "$OUT/cache"; chmod 777 "$OUT/cache"
-JWT=$(node -e "console.log(JSON.parse(require('fs').readFileSync('${JWT_FILE:-/home/taylor/dev/work/anvil-ionic-evidence/lambda-cold-start/didauth.json}','utf8')).jwt)")
+JWT=$(node -e "console.log(JSON.parse(require('fs').readFileSync('${JWT_FILE:-$PWD/.bench/didauth.json}','utf8')).jwt)")
 EV=$(JWT=$JWT node -e "console.log(JSON.stringify({version:'2.0',routeKey:'ANY /trpc/{trpc+}',rawPath:'/trpc/utilities.getChallenges',rawQueryString:'input=%7B%22amount%22%3A1%7D',queryStringParameters:{input:'{\"amount\":1}'},pathParameters:{trpc:'utilities.getChallenges'},headers:{authorization:'Bearer '+process.env.JWT},requestContext:{domainName:'bench.local',http:{method:'GET',path:'/trpc/utilities.getChallenges',sourceIp:'127.0.0.1'}}}))")
 NAME=anvil-cs-v8gen-$$
 PORT=$(node -e "const s=require('net').createServer().listen(0,()=>{console.log(s.address().port);s.close()})")

@@ -2,8 +2,10 @@
 // Cold-start bench: every run is a fresh AWS Lambda Node 24 container (the official
 // public.ecr.aws/lambda/nodejs:24 image with its built-in Runtime Interface Emulator),
 // CPU-capped to the vCPU share the deployed memorySize gets (memoryMb / 1769).
-// The first invocation is the cold one; we time (a) an OPTIONS preflight then (b) a real
-// call, or (b) first, alternating which goes first is not done: order is fixed per mode.
+// Each container gets exactly two invocations: options-first = OPTIONS preflight then the
+// real call; real-first = the real call then OPTIONS. Variant order alternates per run so
+// drift on the host doesn't favor one variant. Init and invoke times come from the RIE's
+// `INIT REPORT` / `INVOKE RTDONE` log lines (its REPORT "Init Duration" is not meaningful).
 //
 // Usage: node run.mjs --service brain --variants base=/path/base,lazy=/path/lazy --n 5
 //            [--mode options-first|real-first] [--env-file env/brain.env] [--out results.jsonl]
