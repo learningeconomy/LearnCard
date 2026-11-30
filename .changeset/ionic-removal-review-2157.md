@@ -8,3 +8,4 @@ fix: address #2157 review findings after the Ionic removal:
 - Anchor `AppSelect` menus opened from the keyboard (Enter / Space) to the select button instead of the viewport's top-left corner.
 - `animated={false}` overlays now jump to their visible end state instead of staying at the first keyframe.
 - ScoutPass Android live reload: `start:android-server` serves plain HTTP so the WebView's `http://localhost:3000` matches the dev server.
+- `AppSpinner` pauses under `prefers-reduced-motion` again: the per-variant `animation` shorthands were overriding the reduced-motion pause.
