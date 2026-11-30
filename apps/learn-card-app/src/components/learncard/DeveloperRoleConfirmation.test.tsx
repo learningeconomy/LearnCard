@@ -151,6 +151,11 @@ describe('Developer role confirmation', () => {
 
     it('cancels without initializing a wallet or changing a role', () => {
         const { onClose } = setup();
+        expect(
+            screen.getByText(
+                'Interested in building with LearnCard? Switch to the Developer role to access developer tools and start building. This will replace your current role.'
+            )
+        ).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
         expect(onClose).toHaveBeenCalledOnce();
         expect(state.initWallet).not.toHaveBeenCalled();

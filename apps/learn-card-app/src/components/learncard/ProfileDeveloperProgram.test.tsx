@@ -83,7 +83,7 @@ describe('profile Developer Program entry', () => {
             renderEntry();
             expect(
                 screen.getByRole('button', {
-                    name: role === 'developer' ? 'Developer Program' : 'Become a Developer',
+                    name: role === 'developer' ? 'Developer Program' : 'Access Developer Tools',
                 })
             ).toBeTruthy();
         }
@@ -134,7 +134,7 @@ describe('profile Developer Program entry', () => {
         const button = screen.getByRole('button', { name: 'Developer Program' });
         button.focus();
         expect(document.activeElement).toBe(button);
-        expect(button.className).toContain('focus-visible:ring-2');
+        expect(button.parentElement?.className).toContain('focus-visible:ring-2');
         fireEvent.click(button);
         expect(screen.getByRole('heading', { name: 'Developer portal' })).toBeTruthy();
         expect(state.closeAllModals).toHaveBeenCalledOnce();
@@ -155,13 +155,9 @@ describe('profile Developer Program entry', () => {
         state.role = role;
         renderEntry();
         expect(screen.queryByRole('button', { name: 'Developer Program' })).toBeNull();
-        expect(screen.getByRole('heading', { name: 'Developer Program' })).toBeTruthy();
-        expect(
-            screen.getByText(
-                'Interested in building with LearnCard? Switch to the Developer role to explore developer tools.'
-            )
-        ).toBeTruthy();
-        const button = screen.getByRole('button', { name: 'Become a Developer' });
+        expect(screen.getByRole('button', { name: 'Access Developer Tools' })).toBeTruthy();
+        const button = screen.getByRole('button', { name: 'Access Developer Tools' });
+        expect(button.textContent).toBe('Access Developer Tools');
         button.focus();
         expect(document.activeElement).toBe(button);
         fireEvent.click(button);
