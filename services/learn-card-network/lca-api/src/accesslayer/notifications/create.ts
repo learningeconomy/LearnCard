@@ -1,6 +1,6 @@
 import {
-    CONTRACT_REFERRAL_UPDATED_NOTIFICATION,
     ConsentFlowContractNotificationDataValidator,
+    isReferralUpdateNotification,
     type ConsentFlowContractNotificationData,
     type LCNNotification,
 } from '@learncard/types';
@@ -139,10 +139,6 @@ const isAmbiguousMongoWriteError = (error: unknown): boolean => {
         )
     );
 };
-
-export const isReferralUpdateNotification = (notification: LCNNotification): boolean =>
-    notification.type === 'CONSENT_FLOW_TRANSACTION' &&
-    notification.data?.metadata?.type === CONTRACT_REFERRAL_UPDATED_NOTIFICATION;
 
 export const createNotification = async (
     notification: LCNNotification

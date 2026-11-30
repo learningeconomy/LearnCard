@@ -10,6 +10,7 @@ import { createPushNotificationRegistration } from '@accesslayer/pushtokens/crea
 import { deletePushNotificationRegistration } from '@accesslayer/pushtokens/delete';
 import {
     ConsentFlowContractNotificationDataValidator,
+    isReferralUpdateNotification,
     LCNNotification,
     LCNNotificationValidator,
 } from '@learncard/types';
@@ -18,7 +19,6 @@ import { isDidOwnerOfNotification } from '@helpers/notifications.helpers';
 import {
     createNotification,
     isManagedCredentialRefreshNotification,
-    isReferralUpdateNotification,
     upsertConsentFlowContractUpdateNotification,
     upsertCredentialRefreshNotification,
 } from '@accesslayer/notifications/create';

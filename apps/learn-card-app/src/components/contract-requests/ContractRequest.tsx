@@ -215,6 +215,7 @@ export const ContractRequest: React.FC<RequestProps> = ({
                     const wallet = await initWallet();
                     requireEnabled();
                     const { termsUri } = await wallet.invoke.consentToContract(contractUri, {
+                        // The referral uses the learner's existing consent terms.
                         terms: ConsentFlowTermsValidator.parse({}),
                         expectedRequestId: requestId,
                         audienceVersion: fresh.audienceVersion,

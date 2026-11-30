@@ -3,6 +3,7 @@ import { inviteViewerWhere } from '@accesslayer/contract-request-invite/read';
 import { QueryBuilder, BindParam } from 'neogma';
 
 import { getIdFromUri } from '@helpers/uri.helpers';
+import { pendingLiveReferralConsentWhere } from '@helpers/contract-request-replacement.helpers';
 import { ConsentFlowContract, ConsentFlowInstance, Profile } from '@models';
 import { DbContractType, DbContractValidator } from 'types/consentflowcontract';
 import { inflateObject } from '@helpers/objects.helpers';
@@ -260,6 +261,7 @@ export const getRequestedForForUser = async (
         .where(
             `r IS NOT NULL AND NOT coalesce(r.requestHistoryOnly, false) AND
              ($requestId IS NULL OR r.requestId = $requestId) AND
+             (p.profileId <> $viewerProfileId OR ${pendingLiveReferralConsentWhere}) AND
              (p.profileId = $viewerProfileId OR ${requestManagerWhere} OR (${requestingRecipientWhere}))`
         );
     const result = await query.return(['p', 'r']).run();
@@ -289,6 +291,7 @@ export const getAllRequestsForTargetProfile = async (targetProfileId: string) =>
         .match('(c)-[r:REQUESTED_FOR|PENDING_EMAIL_REQUEST]->(p:Profile)')
         .where(
             `p.profileId = $targetProfileId AND NOT coalesce(r.requestHistoryOnly, false)
+             AND ${pendingLiveReferralConsentWhere}
              AND coalesce(r.status, '') <> 'expired' AND
              NOT (r.status = 'pending' AND r.expiresAt IS NOT NULL AND r.expiresAt <= $now)`
         )

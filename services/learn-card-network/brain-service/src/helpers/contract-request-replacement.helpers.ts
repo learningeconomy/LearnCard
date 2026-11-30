@@ -38,14 +38,30 @@ export const activeRequestTermsWhere = (now: string): string => `
     }
 `;
 
-/** Call after checking active consent and the sender's current contract role. */
-export const liveReferralSenderWhere = (sender: string, alreadyDelivered = 'false'): string => `
+const liveReferralTermsWhere = `
     terms.status = 'live' AND coalesce(terms.oneTime, false) = false
     AND terms.smartResumeFingerprint IS NULL
     AND coalesce(terms.consentedVersion, 1) = coalesce(contract.currentVersion, 1)
+`;
+
+/** Call after checking active consent and the sender's current contract role. */
+export const liveReferralSenderWhere = (sender: string, alreadyDelivered = 'false'): string => `
+    ${liveReferralTermsWhere}
     AND (${alreadyDelivered} OR terms.\`referral.requestId\` IS NULL OR terms.\`referral.requestedBy\` = ${sender}
         OR EXISTS { MATCH (contract)-[:CREATED_BY]->(:Profile {profileId: ${sender}}) })
 `;
+
+/** Learner reads use this filter with c (contract), p (target), and r (request). */
+export const pendingLiveReferralConsentWhere = `(
+    NOT coalesce(r.liveReferral = true AND r.status = 'pending', false)
+    OR EXISTS {
+        MATCH (p)-[:CREATED_BY]->(terms:ConsentFlowTerms)-[:CONSENTS_TO]->(c)
+        WITH c AS contract, terms, r
+        WHERE ${liveReferralTermsWhere}
+            AND ${activeRequestTermsWhere('datetime.realtime()')}
+            AND r.referralConsentId = coalesce(terms.lastConsentTransactionId, terms.id)
+    }
+)`;
 
 export const newLiveReferralReferenceWhere = (reference: string): string => `
     ${reference} IS NOT NULL AND ${reference} <> coalesce(terms.\`referral.externalReferenceId\`, '')

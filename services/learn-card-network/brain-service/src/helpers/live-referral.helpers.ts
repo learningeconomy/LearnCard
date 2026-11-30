@@ -83,21 +83,36 @@ const applyLiveReferral = async (
                 THEN previous ELSE coalesce(parked, existing) END AS retryRequest
         WITH contract, target, terms, existing, lockedAt, parked, candidate, retryRequest,
             CASE WHEN $direct THEN $senderProfileId ELSE candidate.requestedBy END AS sender,
-            CASE WHEN $direct THEN $externalReferenceId ELSE candidate.externalReferenceId END AS reference
-        WHERE sender <> $targetProfileId AND ${liveReferralSenderWhere('sender', 'parked IS NOT NULL')}
+            CASE WHEN $direct THEN $externalReferenceId ELSE candidate.externalReferenceId END AS reference,
+            coalesce(terms.lastConsentTransactionId, terms.id) AS referralConsentId
+        CALL {
+            WITH contract, target, sender, reference, referralConsentId
+            OPTIONAL MATCH (contract)-[archived:CLOSED_DIRECT_REQUEST]->(target)
+                WHERE $direct AND archived.liveReferral = true AND archived.status = 'accepted'
+                    AND archived.referralConsentId = referralConsentId
+                    AND archived.requestedBy = sender AND archived.externalReferenceId = reference
+                    AND coalesce(archived.message, '') = coalesce($message, '')
+            RETURN archived.requestId AS archivedRetryId
+            ORDER BY archived.requestedAt DESC, archived.requestId DESC LIMIT 1
+        }
+        WITH *
+        WHERE sender <> $targetProfileId
+            AND ${liveReferralSenderWhere('sender', 'parked IS NOT NULL OR archivedRetryId IS NOT NULL')}
             AND EXISTS {
                 MATCH (contract)-[:CREATED_BY|CAN_WRITE|SHARES_DATA_WITH]->(:Profile {profileId: sender})
             }
-        WITH contract, target, terms, existing, sender, reference, lockedAt, retryRequest, parked, candidate,
-            coalesce(terms.lastConsentTransactionId, terms.id) AS referralConsentId,
-            coalesce(retryRequest.liveReferral = true AND retryRequest.status = 'accepted'
+        WITH contract, target, terms, existing, sender, reference, lockedAt, parked, candidate, referralConsentId,
+            coalesce(CASE WHEN retryRequest.liveReferral = true AND retryRequest.status = 'accepted'
                 AND retryRequest.requestId = terms.\`referral.requestId\`
                 AND CASE WHEN $direct THEN NOT coalesce(retryRequest.addressedByEmail, false)
+                    AND retryRequest.referralConsentId = referralConsentId
                     AND retryRequest.requestedBy = sender AND retryRequest.externalReferenceId = reference
                     AND coalesce(retryRequest.message, '') = coalesce($message, '')
-                    ELSE retryRequest.addressedByEmail = true AND retryRequest.requestId = $requestId END, false) AS retry,
+                    ELSE retryRequest.addressedByEmail = true AND retryRequest.requestId = $requestId END
+                THEN retryRequest.requestId END, archivedRetryId) AS retryId,
             ${recentContractRequestTimes('profile')} AS profileTimes,
             ${recentContractRequestTimes('email')} AS emailTimes
+        WITH *, retryId IS NOT NULL AS retry
         WHERE retry OR ((${newLiveReferralReferenceWhere('reference')} OR
             (parked IS NOT NULL AND reference IS NOT NULL AND terms.\`referral.requestedBy\` <> sender)) AND
             CASE WHEN $direct THEN existing IS NULL OR ${contractRequestReplacementWhere('sender', 'false', 'referralConsentId')}
@@ -105,20 +120,28 @@ const applyLiveReferral = async (
                     AND candidate.requestId = $requestId AND candidate.status = 'pending'
                     AND candidate.referralConsentId = referralConsentId
                     AND datetime(candidate.expiresAt) > lockedAt END)
-        WITH contract, target, terms, sender, reference, retry, profileTimes, emailTimes, parked,
-            retryRequest.requestId AS retryId,
+        WITH contract, target, terms, sender, reference, retry, retryId, referralConsentId, profileTimes, emailTimes, parked,
             existing.requestId AS replacedId, existing.status AS replacedStatus,
             coalesce($direct AND existing.addressedByEmail = true AND existing.status = 'pending'
                 AND existing.requestedBy <> sender, false) AS park,
             $direct AND NOT retry AND ${contractRequestCountForSender('profileTimes', 'sender')} >= $requestCap AS capped
         CALL {
-            WITH contract, target, terms, sender, reference, retry, retryId, profileTimes, emailTimes, replacedId, replacedStatus, park, parked, capped
-            WITH contract, target, terms, sender, reference, retry, retryId, profileTimes, emailTimes, replacedId, replacedStatus, park, parked,
+            WITH contract, target, terms, sender, reference, retry, retryId, referralConsentId, profileTimes, emailTimes, replacedId, replacedStatus, park, parked, capped
+            WITH contract, target, terms, sender, reference, retry, retryId, referralConsentId, profileTimes, emailTimes, replacedId, replacedStatus, park, parked,
                 parked IS NOT NULL AND NOT retry AS promote
             WHERE NOT capped
             OPTIONAL MATCH (contract)-[previous:PREVIOUS_VISIBLE_REQUEST]->(target)
             MERGE (contract)-[request:REQUESTED_FOR]->(target)
             ${parkEmailRequestCypher('request', 'target', 'park AND NOT retry')}
+            // Either send order can leave a direct referral displaced by email acceptance.
+            FOREACH (displaced IN CASE WHEN NOT $direct AND NOT retry THEN
+                [prior IN [CASE WHEN promote THEN request END, previous]
+                    WHERE prior.liveReferral = true AND prior.status = 'accepted'
+                        AND prior.requestId IS NOT NULL AND NOT coalesce(prior.addressedByEmail, false)]
+                ELSE [] END |
+                MERGE (contract)-[closed:CLOSED_DIRECT_REQUEST {requestId: displaced.requestId}]->(target)
+                ON CREATE SET closed = displaced{.requestId, .requestedBy, .externalReferenceId, .message,
+                    .requestedAt, .readStatus, .status, .liveReferral, .referralConsentId})
             FOREACH (_ IN CASE WHEN promote THEN [1] ELSE [] END |
                 SET request = properties(parked)
                 SET request.profileRequestTimes = profileTimes, request.emailRequestTimes = emailTimes
@@ -132,7 +155,7 @@ const applyLiveReferral = async (
                     profileRequestTimes: profileTimes + [$now + '|' + sender], emailRequestTimes: emailTimes})
             FOREACH (_ IN CASE WHEN NOT retry THEN [1] ELSE [] END |
                 SET request.status = 'accepted', request.liveReferral = true, request.readStatus = 'seen',
-                    request.referralConsentId = null)
+                    request.referralConsentId = CASE WHEN $direct THEN referralConsentId END)
             WITH contract, target, terms, request, retry, retryId,
                 CASE WHEN ($direct AND NOT park) OR promote THEN replacedId END AS replacedId, replacedStatus
             ${detachReplacedRequestInviteCypher}

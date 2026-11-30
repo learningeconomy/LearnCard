@@ -1,9 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CONTRACT_REFERRAL_UPDATED_NOTIFICATION, type LCNNotification } from '@learncard/types';
 
 import {
     parseNotificationWebhookResponse,
+    PermanentNotificationDeliveryError,
     resolveNotificationWebhookUrl,
+    sendNotification,
 } from '@helpers/notifications.helpers';
+
+const referralNotification: LCNNotification = {
+    type: 'CONSENT_FLOW_TRANSACTION',
+    to: {
+        did: 'did:key:learner',
+        notificationsWebhook: 'https://external.example.test/profile-webhook',
+    },
+    from: 'did:key:referrer',
+    webhookUrl: 'https://external.example.test/explicit-webhook',
+    data: { metadata: { type: CONTRACT_REFERRAL_UPDATED_NOTIFICATION } },
+};
 
 describe('parseNotificationWebhookResponse', () => {
     afterEach(() => {
@@ -62,18 +76,19 @@ describe('parseNotificationWebhookResponse', () => {
     it('sends referral updates only to the configured in-app service', () => {
         vi.stubEnv('IS_OFFLINE', 'false');
         vi.stubEnv('NOTIFICATIONS_SERVICE_WEBHOOK_URL', 'https://api.example.test/notifications');
-        expect(
-            resolveNotificationWebhookUrl({
-                type: 'CONSENT_FLOW_TRANSACTION',
-                to: {
-                    did: 'did:key:learner',
-                    notificationsWebhook: 'https://external.example.test/profile-webhook',
-                },
-                from: 'did:key:referrer',
-                webhookUrl: 'https://external.example.test/explicit-webhook',
-                data: { metadata: { type: 'contract-referral-updated' } },
-            })
-        ).toBe('https://api.example.test/notifications');
+        expect(resolveNotificationWebhookUrl(referralNotification)).toBe(
+            'https://api.example.test/notifications'
+        );
+    });
+
+    it('treats a missing in-app destination as a permanent delivery failure', async () => {
+        vi.stubEnv('IS_OFFLINE', 'false');
+        vi.stubEnv('NOTIFICATIONS_SERVICE_WEBHOOK_URL', undefined);
+        expect(resolveNotificationWebhookUrl(referralNotification)).toBeUndefined();
+        await expect(sendNotification(referralNotification)).resolves.toBe(false);
+        await expect(
+            sendNotification(referralNotification, { throwOnPermanentFailure: true })
+        ).rejects.toBeInstanceOf(PermanentNotificationDeliveryError);
     });
 
     it('prefers the local notifications service in offline mode when profile webhooks are stale remote URLs', () => {

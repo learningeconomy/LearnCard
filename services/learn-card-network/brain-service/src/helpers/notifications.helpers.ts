@@ -5,7 +5,7 @@ import {
 } from '@environment';
 import { getDidWebLearnCard } from '@helpers/learnCard.helpers';
 import {
-    CONTRACT_REFERRAL_UPDATED_NOTIFICATION,
+    isReferralUpdateNotification,
     LCNNotification,
     LCNNotificationTypeEnumValidator,
 } from '@learncard/types';
@@ -133,16 +133,13 @@ export const parseNotificationWebhookResponse = (
     return false;
 };
 
-export const isReferralUpdateNotification = (notification: LCNNotification): boolean =>
-    notification.type === 'CONSENT_FLOW_TRANSACTION' &&
-    notification.data?.metadata?.type === CONTRACT_REFERRAL_UPDATED_NOTIFICATION;
-
 const resolveNotificationWebhookUrlForEnvironment = (
     notification: LCNNotification,
     runtimeEnvironment: NotificationRuntimeEnvironment
 ): string | undefined => {
     const envWebhook = runtimeEnvironment.NOTIFICATIONS_SERVICE_WEBHOOK_URL;
     if (isReferralUpdateNotification(notification)) {
+        // Referral updates stay in the first-party inbox, even with a custom webhook.
         return runtimeEnvironment.IS_OFFLINE && (!envWebhook || !isLocalWebhookUrl(envWebhook))
             ? getLocalNotificationsWebhookUrl(runtimeEnvironment)
             : envWebhook;

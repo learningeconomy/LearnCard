@@ -1,11 +1,14 @@
 import { authorizeContractNotification } from '@helpers/contract-events.helpers';
-import { ConsentFlowWebhookMetadataValidator, LCNNotificationValidator } from '@learncard/types';
+import {
+    ConsentFlowWebhookMetadataValidator,
+    isReferralUpdateNotification,
+    LCNNotificationValidator,
+} from '@learncard/types';
 
 import { acknowledgeConnectionPromptNotificationDelivery } from '@helpers/connectionPrompt.helpers';
 import { acknowledgeCampaignNotification } from '@accesslayer/campaign/delivery';
 import { authorizeCampaignNotification } from '@helpers/campaign-notifications.helpers';
 import {
-    isReferralUpdateNotification,
     PermanentNotificationDeliveryError,
     sendNotification,
 } from '@helpers/notifications.helpers';

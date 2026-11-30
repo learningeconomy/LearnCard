@@ -17,6 +17,7 @@ import {
 import * as requestCap from '@helpers/contract-request-cap.helpers';
 import { fanOutIntegrationEvents } from '@helpers/integration-events.helpers';
 import * as notifications from '@helpers/notifications.helpers';
+import { getIdFromUri } from '@helpers/uri.helpers';
 
 const actor = async (role: string) => {
     const user = await getUser(randomBytes(32).toString('hex'));
@@ -211,6 +212,7 @@ describe('integration events for contract request invites', () => {
     ])(
         'checks the preserved email referral after live update $directReference and sender removal $removeSender',
         async ({ directReference, removeSender }) => {
+            vi.spyOn(requestCap, 'getContractRequestCap').mockReturnValue(1);
             const manager = owner.clients.fullAuth.contracts;
             const sender = recipient.clients.fullAuth.contracts;
             const consents = learner.clients.fullAuth.contracts;
@@ -269,6 +271,26 @@ describe('integration events for contract request invites', () => {
             await expect(
                 consents.consentToContract({ ...consent, expectedRequestId: invite.requestId })
             ).resolves.toEqual({ termsUri });
+            await expect(
+                manager.getContractRequest({ contractUri, requestId: direct.requestId })
+            ).resolves.toMatchObject({
+                ...direct,
+                target: { profile: { profileId: learner.profileId } },
+            });
+            expect(await manager.getContractSentRequests({ contractUri })).toContainEqual(
+                expect.objectContaining(direct)
+            );
+            await expect(
+                sender.getContractRequest({ contractUri, requestId: direct.requestId })
+            ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+            await expect(manager.sendContractRequest(directInput)).resolves.toEqual(direct);
+            await expect(
+                manager.sendContractRequest({ ...directInput, externalReferenceId: 'new-referral' })
+            ).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+            await expect(consents.getRequestStatusForProfile(profileInput)).resolves.toMatchObject({
+                requestId: invite.requestId,
+                status: 'accepted',
+            });
             expect(await feed(recipientIntegration, invite.requestId)).toEqual([
                 expect.objectContaining({ type: 'request_sent', subjectProfileId: undefined }),
                 expect.objectContaining({
@@ -286,7 +308,7 @@ describe('integration events for contract request invites', () => {
         }
     );
 
-    it('returns the same live referral on a direct retry while another email invite is pending', async () => {
+    it('returns the same direct referral while the email invite is pending or accepted on the same consent', async () => {
         vi.spyOn(requestCap, 'getContractRequestCap').mockReturnValue(1);
         const manager = owner.clients.fullAuth.contracts;
         const consents = learner.clients.fullAuth.contracts;
@@ -332,6 +354,12 @@ describe('integration events for contract request invites', () => {
         await expect(
             consents.consentToContract({ ...consent, expectedRequestId: invite.requestId })
         ).resolves.toEqual({ termsUri });
+        await expect(sender.sendContractRequest(direct)).resolves.toEqual(original);
+        await consents.withdrawConsent({ uri: termsUri });
+        await consents.consentToContract(consent);
+        await expect(sender.sendContractRequest(direct)).rejects.toMatchObject({
+            code: 'CONFLICT',
+        });
     });
 
     it.each(['email acceptance', 'direct update'] as const)(
@@ -437,6 +465,20 @@ describe('integration events for contract request invites', () => {
         const { requestId } = await send(email);
         await consents.withdrawConsent({ uri: original.termsUri });
 
+        const target = { targetProfileId: learner.profileId };
+        await expect(
+            consents.getRequestStatusForProfile({ contractUri, ...target, requestId })
+        ).resolves.toBeNull();
+        expect(await consents.getAllContractRequestsForProfile(target)).not.toContainEqual(
+            expect.objectContaining({ requestId })
+        );
+        const sender = recipient.clients.fullAuth.contracts;
+        const senderView = await sender.getContractRequest({ contractUri, requestId });
+        expect(senderView).toMatchObject({ status: 'pending' });
+        expect(senderView.target).toEqual({ email });
+        await expect(
+            sender.getRequestStatusForProfile({ contractUri, ...target, requestId })
+        ).resolves.toBeNull();
         await expect(
             consents.consentToContract({ ...args, expectedRequestId: requestId })
         ).rejects.toMatchObject({ code: 'CONFLICT' });
@@ -450,19 +492,30 @@ describe('integration events for contract request invites', () => {
         ]);
     });
 
-    it('lets a new invitation replace a stale referral after independent re-consent', async () => {
+    it('lets a new invitation replace a referral bound to legacy terms after re-consent', async () => {
         const audienceVersion = (
             await owner.clients.fullAuth.contracts.getConsentFlowContract({ uri: contractUri })
         ).audienceVersion;
         const args = { contractUri, terms: normalFullTerms, audienceVersion };
         const consents = learner.clients.fullAuth.contracts;
         const original = await consents.consentToContract(args);
+        await neogma.queryRunner.run(
+            `MATCH (terms:ConsentFlowTerms {id: $termsId}) REMOVE terms.lastConsentTransactionId`,
+            { termsId: getIdFromUri(original.termsUri) }
+        );
         const email = randomEmail();
         await addEmail(learner.profileId, email);
         const { requestId } = await send(email);
+        const requestInput = { contractUri, targetProfileId: learner.profileId, requestId };
+        await expect(consents.getRequestStatusForProfile(requestInput)).resolves.toMatchObject({
+            requestId,
+            status: 'pending',
+            referralOnly: true,
+        });
 
         await consents.withdrawConsent({ uri: original.termsUri });
         await consents.consentToContract(args);
+        await expect(consents.getRequestStatusForProfile(requestInput)).resolves.toBeNull();
         await expect(
             consents.consentToContract({ ...args, expectedRequestId: requestId })
         ).rejects.toMatchObject({ code: 'CONFLICT' });
