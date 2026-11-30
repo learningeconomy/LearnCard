@@ -14,9 +14,9 @@ import {
     deliverContractRequestInvites,
     expireContractRequestInvites,
 } from '@helpers/contract-request-invites.helpers';
+import * as requestCap from '@helpers/contract-request-cap.helpers';
 import { fanOutIntegrationEvents } from '@helpers/integration-events.helpers';
 import * as notifications from '@helpers/notifications.helpers';
-import * as requestCap from '@helpers/contract-request-cap.helpers';
 import { suspendExpiredConsentFlowTerms } from '@helpers/consentflow-deadline.helpers';
 import { getStoredContractRequest } from '@accesslayer/consentflowcontract/read';
 import { getContractTermsByUri } from '@accesslayer/consentflowcontract/relationships/read';
@@ -92,11 +92,11 @@ describe('integration events for contract request invites', () => {
     afterEach(() => vi.restoreAllMocks());
 
     /** Sends, then runs the delivery worker pass that attaches or emails the invite. */
-    const send = async (targetEmail: string) => {
+    const send = async (targetEmail: string, externalReferenceId = 'synthetic-ref-1') => {
         const result = await recipient.clients.fullAuth.contracts.sendContractRequest({
             contractUri,
             targetEmail,
-            externalReferenceId: 'synthetic-ref-1',
+            externalReferenceId,
         });
         await deliverContractRequestInvites();
         return result;
@@ -117,6 +117,437 @@ describe('integration events for contract request invites', () => {
             return { type, eventId, requestId, subjectProfileId, externalReferenceId, role };
         });
     };
+
+    it('publishes an email referral with a subject only after the learner accepts it', async () => {
+        const audienceVersion = (
+            await owner.clients.fullAuth.contracts.getConsentFlowContract({ uri: contractUri })
+        ).audienceVersion;
+        const args = { contractUri, terms: normalFullTerms, audienceVersion };
+        const consents = learner.clients.fullAuth.contracts;
+        const original = await consents.consentToContract(args);
+        const email = randomEmail();
+        await addEmail(learner.profileId, email);
+        const { requestId, status } = await send(email);
+        expect(status).toBe('pending');
+        await expect(
+            recipient.clients.fullAuth.contracts.getContractRequest({
+                contractUri,
+                requestId,
+            })
+        ).resolves.toMatchObject({ status: 'pending', target: { email } });
+        await expect(
+            consents.getRequestStatusForProfile({
+                contractUri,
+                targetProfileId: learner.profileId,
+            })
+        ).resolves.toMatchObject({ requestId, referralOnly: true, status: 'pending' });
+        expect(await feed(ownerIntegration, requestId)).toEqual([
+            expect.objectContaining({ type: 'request_sent', subjectProfileId: undefined }),
+        ]);
+
+        await expect(
+            consents.consentToContract({ ...args, expectedRequestId: 'stale-id' })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        const acceptArgs = { ...args, expectedRequestId: requestId };
+        await expect(consents.consentToContract(acceptArgs)).resolves.toEqual(original);
+        await expect(consents.consentToContract(acceptArgs)).resolves.toEqual(original);
+        expect(await feed(ownerIntegration, requestId)).toEqual([
+            expect.objectContaining({ type: 'request_sent', subjectProfileId: undefined }),
+            expect.objectContaining({
+                type: 'referral_attached',
+                eventId: `${requestId}:attached`,
+                subjectProfileId: learner.profileId,
+                externalReferenceId: 'synthetic-ref-1',
+            }),
+        ]);
+        const history = await consents.getTermsTransactionHistory({ uri: original.termsUri });
+        expect(history.records.map(transaction => transaction.action).sort()).toEqual([
+            'consent',
+            'referral',
+        ]);
+        await expect(
+            recipient.clients.fullAuth.contracts.getContractRequest({
+                contractUri,
+                requestId,
+            })
+        ).resolves.toMatchObject({
+            status: 'accepted',
+            target: { profile: { profileId: learner.profileId } },
+        });
+    });
+
+    it('uses the direct allowance for a live update with a pending email invitation', async () => {
+        vi.spyOn(requestCap, 'getContractRequestCap').mockReturnValue(1);
+        const consents = learner.clients.fullAuth.contracts;
+        await consents.consentToContract({
+            contractUri,
+            terms: normalFullTerms,
+            audienceVersion: (
+                await owner.clients.fullAuth.contracts.getConsentFlowContract({ uri: contractUri })
+            ).audienceVersion,
+        });
+        const email = randomEmail();
+        await addEmail(learner.profileId, email);
+        const invitation = await send(email);
+        await expect(
+            consents.getRequestStatusForProfile({ contractUri, targetProfileId: learner.profileId })
+        ).resolves.toMatchObject({ ...invitation, referralOnly: true });
+
+        const direct = (externalReferenceId: string) =>
+            recipient.clients.fullAuth.contracts.sendContractRequest({
+                contractUri,
+                targetProfileId: learner.profileId,
+                externalReferenceId,
+            });
+        await expect(direct('direct-referral')).resolves.toMatchObject({ status: 'accepted' });
+        await expect(direct('another-direct-referral')).rejects.toMatchObject({
+            code: 'TOO_MANY_REQUESTS',
+        });
+        expect(await feed(ownerIntegration, invitation.requestId)).toEqual([
+            expect.objectContaining({ type: 'request_sent', subjectProfileId: undefined }),
+        ]);
+    });
+
+    it.each([
+        { directReference: 'direct-referral', removeSender: false },
+        { directReference: 'emailed-referral', removeSender: false },
+        { directReference: 'direct-referral', removeSender: true },
+    ])(
+        'checks the preserved email referral after live update $directReference and sender removal $removeSender',
+        async ({ directReference, removeSender }) => {
+            vi.spyOn(requestCap, 'getContractRequestCap').mockReturnValue(1);
+            const manager = owner.clients.fullAuth.contracts;
+            const sender = recipient.clients.fullAuth.contracts;
+            const consents = learner.clients.fullAuth.contracts;
+            const consent = {
+                contractUri,
+                terms: normalFullTerms,
+                audienceVersion: (await manager.getConsentFlowContract({ uri: contractUri }))
+                    .audienceVersion,
+            };
+            const { termsUri } = await consents.consentToContract(consent);
+            const email = randomEmail();
+            await addEmail(learner.profileId, email);
+            const invite = await send(email, 'emailed-referral');
+            const profileInput = { contractUri, targetProfileId: learner.profileId };
+            const directInput = { ...profileInput, externalReferenceId: directReference };
+            const direct = await manager.sendContractRequest(directInput);
+            expect(direct.status).toBe('accepted');
+            await expect(manager.sendContractRequest(directInput)).resolves.toEqual(direct);
+            await expect(
+                manager.getRequestStatusForProfile({ ...profileInput, requestId: invite.requestId })
+            ).resolves.toBeNull();
+            const inviteInput = { contractUri, requestId: invite.requestId };
+            await expect(sender.getContractRequest(inviteInput)).resolves.toMatchObject({
+                ...invite,
+                target: { email },
+            });
+            expect(await feed(recipientIntegration, invite.requestId)).toEqual([
+                expect.objectContaining({ type: 'request_sent', subjectProfileId: undefined }),
+            ]);
+            await expect(
+                consents.getRequestStatusForProfile({
+                    ...profileInput,
+                    requestId: invite.requestId,
+                })
+            ).resolves.toMatchObject({ ...invite, referralOnly: true });
+            if (removeSender) {
+                await manager.removeContractRecipient({
+                    contractUri,
+                    recipient: recipient.profileId,
+                });
+                const { audienceVersion } = await manager.getConsentFlowContract({
+                    uri: contractUri,
+                });
+                await expect(
+                    consents.consentToContract({
+                        ...consent,
+                        audienceVersion,
+                        expectedRequestId: invite.requestId,
+                    })
+                ).rejects.toMatchObject({ code: 'CONFLICT' });
+                return;
+            }
+            await expect(
+                consents.consentToContract({ ...consent, expectedRequestId: invite.requestId })
+            ).resolves.toEqual({ termsUri });
+            await expect(
+                consents.consentToContract({ ...consent, expectedRequestId: invite.requestId })
+            ).resolves.toEqual({ termsUri });
+            await expect(
+                manager.getContractRequest({ contractUri, requestId: direct.requestId })
+            ).resolves.toMatchObject({
+                ...direct,
+                target: { profile: { profileId: learner.profileId } },
+            });
+            expect(await manager.getContractSentRequests({ contractUri })).toContainEqual(
+                expect.objectContaining(direct)
+            );
+            await expect(
+                sender.getContractRequest({ contractUri, requestId: direct.requestId })
+            ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+            await expect(manager.sendContractRequest(directInput)).resolves.toEqual(direct);
+            await expect(
+                manager.sendContractRequest({ ...directInput, externalReferenceId: 'new-referral' })
+            ).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+            await expect(consents.getRequestStatusForProfile(profileInput)).resolves.toMatchObject({
+                requestId: invite.requestId,
+                status: 'accepted',
+            });
+            expect(await feed(recipientIntegration, invite.requestId)).toEqual([
+                expect.objectContaining({ type: 'request_sent', subjectProfileId: undefined }),
+                expect.objectContaining({
+                    type: 'referral_attached',
+                    subjectProfileId: learner.profileId,
+                    externalReferenceId: 'emailed-referral',
+                }),
+            ]);
+            const history = await consents.getTermsTransactionHistory({ uri: termsUri });
+            expect(history.records.map(record => record.action).sort()).toEqual([
+                'consent',
+                'referral',
+                'referral',
+            ]);
+        }
+    );
+
+    it('returns the same direct referral while the email invite is pending or accepted on the same consent', async () => {
+        vi.spyOn(requestCap, 'getContractRequestCap').mockReturnValue(1);
+        const manager = owner.clients.fullAuth.contracts;
+        const consents = learner.clients.fullAuth.contracts;
+        const sender = recipient.clients.fullAuth.contracts;
+        const consent = {
+            contractUri,
+            terms: normalFullTerms,
+            audienceVersion: (await manager.getConsentFlowContract({ uri: contractUri }))
+                .audienceVersion,
+        };
+        const { termsUri } = await consents.consentToContract(consent);
+        const direct = {
+            contractUri,
+            targetProfileId: learner.profileId,
+            externalReferenceId: 'direct-referral',
+            message: 'Original referral',
+        };
+        const original = await sender.sendContractRequest(direct);
+        expect(original.status).toBe('accepted');
+        await expect(sender.sendContractRequest(direct)).resolves.toEqual(original);
+
+        const email = randomEmail();
+        await addEmail(learner.profileId, email);
+        const invite = await manager.sendContractRequest({
+            contractUri,
+            targetEmail: email,
+            externalReferenceId: 'email-referral',
+        });
+        await deliverContractRequestInvites();
+        await expect(
+            consents.getRequestStatusForProfile({
+                contractUri,
+                targetProfileId: learner.profileId,
+            })
+        ).resolves.toMatchObject({ ...invite, referralOnly: true });
+
+        await expect(sender.sendContractRequest(direct)).resolves.toEqual(original);
+        await expect(
+            manager.getContractRequest({ contractUri, requestId: invite.requestId })
+        ).resolves.toMatchObject({ status: 'pending', target: { email } });
+        const history = await consents.getTermsTransactionHistory({ uri: termsUri });
+        expect(history.records.filter(record => record.action === 'referral')).toHaveLength(1);
+        await expect(
+            consents.consentToContract({ ...consent, expectedRequestId: invite.requestId })
+        ).resolves.toEqual({ termsUri });
+        await expect(sender.sendContractRequest(direct)).resolves.toEqual(original);
+        await consents.withdrawConsent({ uri: termsUri });
+        await consents.consentToContract(consent);
+        await expect(sender.sendContractRequest(direct)).rejects.toMatchObject({
+            code: 'CONFLICT',
+        });
+    });
+
+    it.each(['email acceptance', 'direct update'] as const)(
+        'keeps the previous live referral visible until %s',
+        async action => {
+            const manager = owner.clients.fullAuth.contracts;
+            const previousSender = recipient.clients.fullAuth.contracts;
+            const consents = learner.clients.fullAuth.contracts;
+            const consentInput = {
+                contractUri,
+                terms: normalFullTerms,
+                audienceVersion: (await manager.getConsentFlowContract({ uri: contractUri }))
+                    .audienceVersion,
+            };
+            const profileInput = { contractUri, targetProfileId: learner.profileId };
+            const email = randomEmail();
+            await addEmail(learner.profileId, email);
+            const { requestId: previousId } = await send(email);
+            const terms = await consents.consentToContract({
+                ...consentInput,
+                expectedRequestId: previousId,
+            });
+            const previousInput = { contractUri, requestId: previousId };
+            const externalReferenceId = 'new-live-referral';
+            const { requestId } = await manager.sendContractRequest({
+                contractUri,
+                targetEmail: email,
+                externalReferenceId,
+            });
+            const inviteInput = { contractUri, requestId };
+            const externalView = (viewer: typeof manager) =>
+                Promise.all([
+                    viewer.getRequestStatusForProfile(profileInput),
+                    viewer.getContractRequest(previousInput),
+                    viewer.getContractSentRequests({ contractUri }),
+                ]);
+            const ownerView = await externalView(manager);
+            const senderView = await externalView(previousSender);
+            const pendingInvite = await manager.getContractRequest(inviteInput);
+            expect(pendingInvite).toMatchObject({ status: 'pending', target: { email } });
+            expect(senderView[1]).toMatchObject({
+                requestId: previousId,
+                status: 'accepted',
+                target: { profile: { profileId: learner.profileId } },
+            });
+            await expect(previousSender.getContractRequest(inviteInput)).rejects.toMatchObject({
+                code: 'NOT_FOUND',
+            });
+
+            await deliverContractRequestInvites();
+            await expect(consents.getRequestStatusForProfile(profileInput)).resolves.toMatchObject({
+                referralOnly: true,
+                status: 'pending',
+                requestId,
+            });
+            await consents.markContractRequestAsSeen(profileInput);
+            await expect(manager.getContractRequest(inviteInput)).resolves.toEqual(pendingInvite);
+            await expect(externalView(manager)).resolves.toEqual(ownerView);
+            await expect(externalView(previousSender)).resolves.toEqual(senderView);
+            await expect(previousSender.getContractRequest(inviteInput)).rejects.toMatchObject({
+                code: 'NOT_FOUND',
+            });
+
+            let visibleId = requestId;
+            if (action === 'email acceptance') {
+                await expect(
+                    consents.consentToContract({ ...consentInput, expectedRequestId: requestId })
+                ).resolves.toEqual(terms);
+            } else {
+                const direct = await manager.sendContractRequest({
+                    ...profileInput,
+                    externalReferenceId,
+                });
+                expect(direct.status).toBe('accepted');
+                visibleId = direct.requestId;
+                await expect(manager.getContractRequest(inviteInput)).resolves.toEqual(
+                    pendingInvite
+                );
+            }
+            await expect(manager.getRequestStatusForProfile(profileInput)).resolves.toMatchObject({
+                requestId: visibleId,
+                status: 'accepted',
+                externalReferenceId,
+            });
+            await expect(manager.getContractRequest(previousInput)).rejects.toMatchObject({
+                code: 'NOT_FOUND',
+            });
+            await expect(previousSender.getContractSentRequests({ contractUri })).resolves.toEqual(
+                []
+            );
+        }
+    );
+
+    it('does not revive consent when a referral-only invitation outlives the connection', async () => {
+        const audienceVersion = (
+            await owner.clients.fullAuth.contracts.getConsentFlowContract({ uri: contractUri })
+        ).audienceVersion;
+        const args = { contractUri, terms: normalFullTerms, audienceVersion };
+        const consents = learner.clients.fullAuth.contracts;
+        const original = await consents.consentToContract(args);
+        const email = randomEmail();
+        await addEmail(learner.profileId, email);
+        const { requestId } = await send(email);
+        await consents.withdrawConsent({ uri: original.termsUri });
+
+        const target = { targetProfileId: learner.profileId };
+        await expect(
+            consents.getRequestStatusForProfile({ contractUri, ...target, requestId })
+        ).resolves.toBeNull();
+        expect(await consents.getAllContractRequestsForProfile(target)).not.toContainEqual(
+            expect.objectContaining({ requestId })
+        );
+        const sender = recipient.clients.fullAuth.contracts;
+        const senderView = await sender.getContractRequest({ contractUri, requestId });
+        expect(senderView).toMatchObject({ status: 'pending' });
+        expect(senderView.target).toEqual({ email });
+        await expect(
+            sender.getRequestStatusForProfile({ contractUri, ...target, requestId })
+        ).resolves.toBeNull();
+        await expect(
+            consents.consentToContract({ ...args, expectedRequestId: requestId })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        expect(await feed(ownerIntegration, requestId)).toEqual([
+            expect.objectContaining({ type: 'request_sent', subjectProfileId: undefined }),
+        ]);
+        const history = await consents.getTermsTransactionHistory({ uri: original.termsUri });
+        expect(history.records.map(transaction => transaction.action).sort()).toEqual([
+            'consent',
+            'withdraw',
+        ]);
+    });
+
+    it('lets a new invitation replace a referral bound to legacy terms after re-consent', async () => {
+        const audienceVersion = (
+            await owner.clients.fullAuth.contracts.getConsentFlowContract({ uri: contractUri })
+        ).audienceVersion;
+        const args = { contractUri, terms: normalFullTerms, audienceVersion };
+        const consents = learner.clients.fullAuth.contracts;
+        const original = await consents.consentToContract(args);
+        await neogma.queryRunner.run(
+            `MATCH (terms:ConsentFlowTerms {id: $termsId}) REMOVE terms.lastConsentTransactionId`,
+            { termsId: getIdFromUri(original.termsUri) }
+        );
+        const email = randomEmail();
+        await addEmail(learner.profileId, email);
+        const { requestId } = await send(email);
+        const requestInput = { contractUri, targetProfileId: learner.profileId, requestId };
+        await expect(consents.getRequestStatusForProfile(requestInput)).resolves.toMatchObject({
+            requestId,
+            status: 'pending',
+            referralOnly: true,
+        });
+
+        await consents.withdrawConsent({ uri: original.termsUri });
+        await consents.consentToContract(args);
+        await expect(consents.getRequestStatusForProfile(requestInput)).resolves.toBeNull();
+        await expect(
+            consents.consentToContract({ ...args, expectedRequestId: requestId })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        expect(await feed(ownerIntegration, requestId)).toEqual([
+            expect.objectContaining({ type: 'request_sent', subjectProfileId: undefined }),
+        ]);
+        const history = await consents.getTermsTransactionHistory({ uri: original.termsUri });
+        expect(history.records.map(transaction => transaction.action).sort()).toEqual([
+            'consent',
+            'reconsent',
+            'withdraw',
+        ]);
+
+        // A retry remains email-only and keeps its original ID.
+        await expect(send(email)).resolves.toEqual({ requestId, status: 'pending' });
+        const replacement = await send(email, 'synthetic-ref-2');
+        expect(replacement.requestId).not.toBe(requestId);
+        await expect(
+            consents.consentToContract({ ...args, expectedRequestId: replacement.requestId })
+        ).resolves.toEqual(original);
+        expect(await feed(ownerIntegration, replacement.requestId)).toEqual([
+            expect.objectContaining({ type: 'request_sent', subjectProfileId: undefined }),
+            expect.objectContaining({
+                type: 'referral_attached',
+                subjectProfileId: learner.profileId,
+                externalReferenceId: 'synthetic-ref-2',
+            }),
+        ]);
+    });
 
     it('accepts request_expired as an integration event type', () => {
         expect(IntegrationEventTypeValidator.safeParse('request_expired').success).toBe(true);
