@@ -508,10 +508,21 @@ describe('contract data recipients', () => {
         expect(JSON.stringify(data)).toContain('urn:synthetic:explicit-selection');
     });
 
+    it('reserves unique ordered profile field revisions for concurrent devices', async () => {
+        const reserve = () => learner.clients.fullAuth.contracts.reserveProfileFieldRevision();
+        const [a, b] = await Promise.all([reserve(), reserve()]);
+        expect([a, b].sort((left, right) => left - right)).toEqual([1, 2]);
+        expect(await reserve()).toBe(3);
+        expect(await outsider.clients.fullAuth.contracts.reserveProfileFieldRevision()).toBe(1);
+        const profile = await learner.clients.fullAuth.profile.getProfile();
+        expect(profile).not.toHaveProperty('_profileFieldRevision');
+    });
+
     it('fences stale profile field deliveries and preserves the fence through legacy edits', async () => {
         const category = 'VerifiableData:vetpass:military-profile:branch';
         const first = `2026-01-01T00:00:00.000Z:${'1'.repeat(64)}`;
-        const latest = `2026-01-02T00:00:00.000Z:${'2'.repeat(64)}`;
+        const revision = await learner.clients.fullAuth.contracts.reserveProfileFieldRevision();
+        const latest = `r:${String(revision).padStart(16, '0')}:${'2'.repeat(64)}`;
         const contract = structuredClone(normalContract);
         contract.read.credentials.categories[category] = { required: false };
         const uri = await owner.clients.fullAuth.contracts.createConsentFlowContract({

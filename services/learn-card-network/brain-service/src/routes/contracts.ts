@@ -28,6 +28,7 @@ import {
     getUnattachedContractRequestInvites,
 } from '@accesslayer/contract-request-invite/read';
 import { environment } from '@environment';
+import { reserveProfileFieldRevision } from '@accesslayer/profile/update';
 import {
     smartResumeFingerprint,
     publishSmartResume,
@@ -216,6 +217,13 @@ const assertLatestContractApproval = (
 };
 
 export const contractsRouter = t.router({
+    // No category, value, URI or device clock is needed to reserve a revision.
+    reserveProfileFieldRevision: profileRoute
+        .meta({ requiredScope: 'contracts-data:write' })
+        .input(z.void())
+        .output(z.number().int().positive().max(Number.MAX_SAFE_INTEGER))
+        .mutation(({ ctx }) => reserveProfileFieldRevision(ctx.user.profile.profileId)),
+
     createConsentFlowContract: profileRoute
         .meta({
             openapi: {

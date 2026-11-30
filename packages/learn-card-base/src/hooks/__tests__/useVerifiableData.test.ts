@@ -55,6 +55,7 @@ const createMockWallet = () => {
         id: { did: () => TEST_DID },
         invoke: {
             issueCredential,
+            reserveProfileFieldRevision: vi.fn().mockResolvedValue(1),
             learnCloudGetIndexRecordForUpdate: vi.fn().mockResolvedValue([]),
             learnCloudCompareAndSwapIndexRecord: vi.fn().mockResolvedValue(true),
         },
@@ -162,6 +163,42 @@ describe('saveVerifiableData', () => {
         const writes = wallet.invoke.learnCloudCompareAndSwapIndexRecord.mock.calls;
         expect(writes).toHaveLength(2);
         for (const [, record] of writes) expect(record).not.toHaveProperty('verifiableData');
+    });
+
+    it('stores a later answer using its reserved revision when another device clock is behind', async () => {
+        const category = 'VerifiableData:demo:profile:branch';
+        wallet.invoke.reserveProfileFieldRevision.mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+        wallet.store.LearnCloud.uploadEncrypted
+            .mockResolvedValueOnce('first')
+            .mockResolvedValueOnce('second');
+        vi.useFakeTimers();
+        try {
+            vi.setSystemTime(new Date('2026-02-01T00:00:00.000Z'));
+            await saveVerifiableData(wallet as never, category, { branch: 'North' }, { category });
+            const first = wallet.invoke.learnCloudCompareAndSwapIndexRecord.mock.calls[0]![1];
+            expect(first).toMatchObject({
+                uri: 'first',
+                issuanceDate: '2026-02-01T00:00:00.000Z',
+                profileFieldRevision: 1,
+            });
+            wallet.invoke.learnCloudGetIndexRecordForUpdate.mockResolvedValue([first]);
+
+            vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+            await saveVerifiableData(wallet as never, category, { branch: 'South' }, { category });
+            expect(wallet.invoke.learnCloudCompareAndSwapIndexRecord.mock.calls[1]).toEqual([
+                first,
+                expect.objectContaining({
+                    uri: 'second',
+                    issuanceDate: '2026-01-01T00:00:00.000Z',
+                    profileFieldRevision: 2,
+                }),
+            ]);
+            expect(wallet.invoke.issueCredential.mock.calls[1]![0].validFrom).toBe(
+                '2026-01-01T00:00:00.000Z'
+            );
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('uses a custom category when provided', async () => {

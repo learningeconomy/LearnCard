@@ -1264,6 +1264,7 @@ it('delivers a changed profile answer only to an existing live grant for that ex
     const wallet = {
         id: { did: () => 'did:example:claiming-account' },
         invoke: {
+            reserveProfileFieldRevision: vi.fn().mockResolvedValue(2),
             learnCloudCompareAndSwapIndexRecord: vi.fn().mockResolvedValue(true),
             learnCloudGetIndexRecordForUpdate: async () => [{ id, uri: 'old-answer' }],
             issueCredential: vi.fn(async credential => credential),
@@ -1292,7 +1293,9 @@ it('delivers a changed profile answer only to an existing live grant for that ex
         { ...grant('expired'), expiresAt: '2000-01-01T00:00:00Z' },
         { ...grant('withdrawn'), status: 'withdrawn' },
     ]);
-    mocks.read.mockResolvedValue({ validFrom: '2026-01-01T00:00:00.000Z' });
+    Object.assign((mocks.wallet as { invoke: object }).invoke, {
+        learnCloudGetIndexRecordForUpdate: async () => [{ ...job.record, profileFieldRevision: 2 }],
+    });
     await useWallet().syncCredentialToContracts(job);
     expect(mocks.sharedUri).toHaveBeenCalledTimes(1);
     expect(mocks.syncContract).toHaveBeenCalledExactlyOnceWith(
@@ -1300,6 +1303,6 @@ it('delivers a changed profile answer only to an existing live grant for that ex
         { [category]: ['shared-uri'] },
         1,
         true,
-        { [category]: expect.stringMatching(/^2026-01-01T00:00:00\.000Z:[a-f0-9]{64}$/) }
+        { [category]: expect.stringMatching(/^r:0{15}2:[a-f0-9]{64}$/) }
     );
 });

@@ -334,6 +334,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'replaceSkillFrameworkSkills',
     'requestCredentialsFromAuthCodeToken',
     'requestCredentialsFromPreAuthToken',
+    'reserveProfileFieldRevision',
     'resolveAuthorizationRequest',
     'resolveCredentialOffer',
     'resolveDid',

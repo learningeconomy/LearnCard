@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     materialize: vi.fn(),
     did: 'did:example:holder',
     upload: vi.fn(),
+    reserveRevision: vi.fn(),
     add: vi.fn(),
     enqueue: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock('learn-card-base', () => ({
             index: { LearnCloud: { get: async () => [], add: mocks.add } },
             invoke: {
                 issueCredential: async (credential: unknown) => credential,
+                reserveProfileFieldRevision: mocks.reserveRevision,
                 learnCloudCompareAndSwapIndexRecord: mocks.add,
                 learnCloudGetIndexRecordForUpdate: async () => [],
                 getContract: mocks.getContract,
@@ -303,6 +305,7 @@ describe('profile answers are committed only after the complete review is accept
                 (recipients ? 'shared:' : 'private:') + vc.credentialSubject.dataKey
         );
         mocks.add.mockResolvedValue(true);
+        mocks.reserveRevision.mockResolvedValueOnce(1).mockResolvedValueOnce(2);
         const hook = renderHook(() => useConsentToContract('contract', 'owner'));
         return (hook.result.current as unknown as MutationHarness).mutationFn;
     };
@@ -336,12 +339,12 @@ describe('profile answers are committed only after the complete review is accept
                 [first]: {
                     sharing: true,
                     shared: ['shared:' + first],
-                    fieldGeneration: expect.stringMatching(/^[^:]+:[^:]+:[^:]+:[a-f0-9]{64}$/),
+                    fieldGeneration: expect.stringMatching(/^r:0{15}1:[a-f0-9]{64}$/),
                 },
                 [second]: {
                     sharing: true,
                     shared: ['shared:' + second],
-                    fieldGeneration: expect.stringMatching(/^[^:]+:[^:]+:[^:]+:[a-f0-9]{64}$/),
+                    fieldGeneration: expect.stringMatching(/^r:0{15}2:[a-f0-9]{64}$/),
                 },
             });
             return { termsUri: 'accepted' };
@@ -358,8 +361,26 @@ describe('profile answers are committed only after the complete review is accept
         await expect(mutate(selection)).resolves.toEqual({ termsUri: 'accepted' });
         expect(mocks.enqueue.mock.calls[0]![0]).toMatchObject({
             category: first,
-            acceptedField: { sharedUri: 'shared:' + first },
+            acceptedField: { sharedUri: 'shared:' + first, profileFieldRevision: 1 },
         });
         expect(mocks.enqueue.mock.calls[1]![0]).not.toHaveProperty('acceptedField');
+        const { indexAcceptedField } = await import('../reviewedProfileFields');
+        const acceptedJob = mocks.enqueue.mock.calls[0]![0];
+        const wallet = {
+            invoke: {
+                reserveProfileFieldRevision: mocks.reserveRevision,
+                learnCloudCompareAndSwapIndexRecord: mocks.add,
+                learnCloudGetIndexRecordForUpdate: async () => [],
+            },
+        };
+        await indexAcceptedField(wallet as never, acceptedJob);
+        expect(mocks.reserveRevision).toHaveBeenCalledTimes(2);
+        expect(mocks.add).toHaveBeenLastCalledWith(
+            null,
+            expect.objectContaining({
+                uri: acceptedJob.record.uri,
+                profileFieldRevision: 1,
+            })
+        );
     });
 });

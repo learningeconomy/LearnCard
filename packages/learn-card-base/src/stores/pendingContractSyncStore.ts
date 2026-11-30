@@ -23,7 +23,12 @@ type PendingContractSyncInput =
           kind: 'credential';
           profileDid: string;
           /** Encrypted copies prepared for an accepted field review. Retry indexing before delivery. */
-          acceptedField?: { issuanceDate: string; audienceKey: string; sharedUri: string };
+          acceptedField?: {
+              issuanceDate: string;
+              profileFieldRevision?: number;
+              audienceKey: string;
+              sharedUri: string;
+          };
           /** Terms mutations acknowledged before a partial failure or reload. */
           syncedTermsUris?: string[];
           /** Destinations that failed in the latest completed discovery pass. */

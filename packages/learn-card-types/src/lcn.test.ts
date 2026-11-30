@@ -6,6 +6,7 @@ import {
     CredentialDisplayValidator,
     LCNProfileValidator,
     LCNPublicProfileValidator,
+    ProfileFieldGenerationValidator,
     SendContractRequestResultValidator,
     SendContractRequestValidator,
 } from './lcn';
@@ -14,6 +15,25 @@ const baseProfile = {
     profileId: 'issuer-org',
     did: 'did:web:example.com:users:issuer-org',
 };
+
+describe('profile field generation markers', () => {
+    const hash = 'a'.repeat(64);
+    it('accepts both legacy and fixed-width server revision markers', () => {
+        const legacy = `2026-12-31T12:00:00.000Z:${hash}`;
+        const newer = `r:0000000000000001:${hash}`;
+        expect(ProfileFieldGenerationValidator.parse(legacy)).toBe(legacy);
+        expect(ProfileFieldGenerationValidator.parse(newer)).toBe(newer);
+        expect(newer > legacy).toBe(true);
+        expect(`r:0000000000000010:${hash}` > `r:0000000000000009:${hash}`).toBe(true);
+    });
+    it.each(['r:0000000000000000', 'r:9007199254740992', 'r:1', '2026-02-31T12:00:00.000Z'])(
+        'rejects malformed generation prefix %s',
+        prefix =>
+            expect(ProfileFieldGenerationValidator.safeParse(`${prefix}:${hash}`).success).toBe(
+                false
+            )
+    );
+});
 
 describe('LinkedIn organization ID profile field', () => {
     it('accepts numeric IDs and includes them in public profile projections', () => {

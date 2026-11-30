@@ -408,7 +408,8 @@ export const getTermsWithSharedUrisForWallet = async (
                 throw new Error('A reviewed profile field could not be prepared for sharing.');
             categoryGrant.fieldGeneration = await getProfileFieldGenerationForUri(
                 wallet,
-                source.uri
+                source.uri,
+                category
             );
         }
         syncCachedCategoryRecords(queryClient, queryKey, records);
