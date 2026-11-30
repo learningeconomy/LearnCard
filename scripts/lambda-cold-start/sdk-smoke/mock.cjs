@@ -36,8 +36,11 @@ const srv = http.createServer((req, res) => {
             res.setHeader('content-type', 'text/plain');
             return res.end('s3-get-ok');
         }
+        // Log unknown calls instead of echoing request data back in the response.
+        console.error('unknown', req.method, req.url, t);
         res.statusCode = 400;
-        res.end('unknown ' + req.method + ' ' + req.url + ' ' + t);
+        res.setHeader('content-type', 'text/plain');
+        res.end('unknown request');
     });
 });
 srv.listen(0, '127.0.0.1', () => {
