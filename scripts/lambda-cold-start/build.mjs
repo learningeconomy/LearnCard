@@ -45,7 +45,8 @@ const result = await build({
     target: 'node24',
     minify: service.minify,
     sourcemap: 'external',
-    alias: service.alias,
+    // BENCH_ALIAS='{"pkg":"/abs/stub.cjs"}' swaps a package for a stub, for upper-bound experiments only.
+    alias: { ...service.alias, ...JSON.parse(process.env.BENCH_ALIAS || '{}') },
     external: [...service.external, ...service.exclude],
     plugins,
     metafile: true,

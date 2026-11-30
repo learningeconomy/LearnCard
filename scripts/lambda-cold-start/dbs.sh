@@ -23,7 +23,7 @@ up)
   $T toxic add -n lat -t latency -a latency=1 redis >/dev/null
   echo up ;;
 down)
-  docker rm -f anvil-cs-neo4j anvil-cs-mongo anvil-cs-redis anvil-cs-toxi >/dev/null 2>&1 || true
+  docker rm -f anvil-cs-neo4j anvil-cs-mongo anvil-cs-redis anvil-cs-toxi anvil-cs-fakesm >/dev/null 2>&1 || true
   docker network rm $NET >/dev/null 2>&1 || true
   echo down ;;
 *) echo "usage: $0 up|down" >&2; exit 1 ;;

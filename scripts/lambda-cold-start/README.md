@@ -44,6 +44,17 @@ The services are `lca-api`, `brain` and `learn-cloud`. The native didkit binary 
 
 - `phase.cjs` is preloaded with `NODE_OPTIONS=--require`. It logs slow `require`s, `dlopen`, WebAssembly compiles, socket connects and outbound hosts.
 - `profile.sh <svc> <artifactDir> <envFile> <outDir>` captures an inspector CPU profile of init and the first call. `attribute.mjs` then maps self-time to packages through the source map.
+- `ENV_PROFILE=sm` exercises the runtime secrets step: `env/<svc>.sm.env` sets `RUNTIME_SECRETS_ID` and points the AWS SDK at `fake-sm/server.cjs`, a stand-in for Secrets Manager `GetSecretValue`. Start it on the bench network and put an assumed latency in front of it with toxiproxy:
+
+    ```bash
+    docker run -d --name anvil-cs-fakesm --network anvil-cs-net -v "$PWD/scripts/lambda-cold-start/fake-sm:/fake:ro" --entrypoint /var/lang/bin/node public.ecr.aws/lambda/nodejs:24 /fake/server.cjs
+    docker exec anvil-cs-toxi /toxiproxy-cli create -l 0.0.0.0:4566 -u anvil-cs-fakesm:4566 sm
+    docker exec anvil-cs-toxi /toxiproxy-cli toxic add -n lat -t latency -a latency=30 sm
+    ```
+
+    It's plain HTTP, so it doesn't model TLS or a NAT gateway.
+
+- `BENCH_ALIAS='{"pkg":"/abs/stub.cjs"}'` makes `build.mjs` swap a package for a stub, to measure the most that removing it could save. Never ship an artifact built this way.
 - `v8-cache-gen.sh` and `v8-cache-loader.cjs` are an experiment: they load the bundle from a V8 code cache made after a warm-up call. They're not wired into any deploy.
 
 Optional per-variant files in an artifact dir: `docker-args` (one `docker run` argument per line) and `handler` (overrides `lambda.trpcHandler`).
