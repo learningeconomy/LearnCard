@@ -32,10 +32,15 @@ const ensureStartup = createRetryingOnce(() =>
     ])
 );
 
-// Start during init for faster first requests; handlers await (and retry) it.
-ensureStartup().catch(error => {
-    console.error('lca-api startup failed; the next request retries', error);
-});
+// Start during init for faster first requests. API requests don't wait for it: createContext
+// builds the DIDKit wallet on demand (shared with this prewarm), and requests already proceed
+// when the user-keys index migration fails. Each request restarts it if a previous try failed.
+const startStartup = () => {
+    ensureStartup().catch(error => {
+        console.error('lca-api startup failed; the next request retries', error);
+    });
+};
+startStartup();
 
 const isWarmupEvent = (event: APIGatewayProxyEventV2): boolean =>
     'source' in event && event.source === 'serverless-plugin-warmup';
@@ -91,7 +96,7 @@ export const _trpcHandler = awsLambdaRequestHandler({
 
 export const openApiHandler = Sentry.AWSLambda.wrapHandler(
     async (event: APIGatewayProxyEventV2, context: Context): Promise<APIGatewayProxyResultV2> => {
-        await ensureStartup();
+        startStartup();
 
         if (isWarmupEvent(event)) {
             console.log('[Warmup] Initializing LearnCard...');
@@ -117,7 +122,7 @@ export const openApiHandler = Sentry.AWSLambda.wrapHandler(
 
 export const trpcHandler = Sentry.AWSLambda.wrapHandler(
     async (event: APIGatewayProxyEventV2, context: Context): Promise<APIGatewayProxyResultV2> => {
-        await ensureStartup();
+        startStartup();
 
         if (isWarmupEvent(event)) {
             console.log('[Warmup] Initializing LearnCard...');
