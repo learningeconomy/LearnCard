@@ -34,8 +34,9 @@ import {
  *
  * T is `identity.firebaseUid`, the Firebase user ClassLink sign-in mints tokens for. Promotion
  * makes the personal address T's Firebase email and the account's `contactMethod`, recording
- * the previous values on `identity.primaryEmail` so a demote restores them exactly. The school
- * email keeps signing in through `resolveClassLinkAliasUid` while the alias rules hold.
+ * the previous values on `identity.primaryEmail`. A demote restores the contact method exactly
+ * and puts T on its synthetic address. The school email keeps signing in through
+ * `resolveClassLinkAliasUid` while the alias rules hold, before and after a demote.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -666,60 +667,18 @@ export const rollbackPrimaryEmailRecord = async (
 };
 
 /**
- * Whether `address` is (or may be) a school address: the identity's school email, any ClassLink
- * identity's email, or on any district's `allowedEmailDomains`. Such an address can be recycled
- * by the district, so it is never restored as a sign-in email unless it passes the school rules.
+ * The Firebase email demote puts back on T (see `demotePersonalEmail`): always the reserved,
+ * undeliverable synthetic address, never the previous real one (LC-2409 review). The previous
+ * address is usually the school email, which a district can recycle, rename or let expire;
+ * as a Firebase email it would sign in to T with no further checks. After a demote the school
+ * email signs in only through the alias (`resolveClassLinkAliasUid`), which checks the school
+ * rules at every sign-in. Firebase Admin cannot remove an email, hence the synthetic address;
+ * the contact method is restored exactly.
  */
-const isSchoolAddress = async (
-    identity: Pick<MongoClassLinkIdentityType, 'email'>,
-    address: string
-): Promise<boolean> => {
-    if (address === normalize(identity.email)) return true;
-    const domain = address.split('@')[1];
-    const tenants = Object.values(getClassLinkConfig()?.tenants ?? {});
-    if (
-        tenants.some(tenant =>
-            (tenant?.allowedEmailDomains ?? []).some(allowed => allowed.toLowerCase() === domain)
-        )
-    )
-        return true;
-    return Boolean(await getClassLinkIdentitiesCollection().findOne({ email: address }));
-};
-
-/**
- * The Firebase email demote puts back on T (see `demotePersonalEmail`), under the rules
- * email-code login trusts a Firebase holder with:
- *
- * - a school address (`isSchoolAddress`) only while it is still this identity's (the one
- *   identity with it, `findSoleSchoolEmailIdentity`), its domain is trusted and the identity
- *   signed in through ClassLink within the district's idle limit (`isSchoolEmailAliasLive`), so
- *   a recycled, changed or expired school inbox never signs in to the former student's account;
- * - any other (personal) address while no other Firebase user holds it;
- * - otherwise (and for an empty previous email) the reserved, undeliverable synthetic address.
- */
-const resolveRestoredEmail = async (
-    auth: AdminAuth,
-    identity: Pick<
-        MongoClassLinkIdentityType,
-        'tenantId' | 'email' | 'lastAuthTime' | 'identityKey'
-    >,
-    record: Pick<ClassLinkPrimaryEmail, 'uid' | 'prevFirebaseEmail'>
-): Promise<{ email: string; emailVerified: boolean }> => {
-    const synthetic = { email: syntheticEmailForUid(record.uid), emailVerified: false };
-    const previous = normalize(record.prevFirebaseEmail);
-    // Firebase Admin cannot remove an email: an empty previous email becomes the reserved,
-    // undeliverable synthetic address (the contact method is restored exactly).
-    if (!previous || isSyntheticEmail(previous)) return synthetic;
-    if (await isSchoolAddress(identity, previous)) {
-        if (previous !== normalize(identity.email) || !isSchoolEmailAliasLive(identity))
-            return synthetic;
-        const sole = await findSoleSchoolEmailIdentity(previous);
-        if (sole?.identityKey !== identity.identityKey) return synthetic;
-    }
-    const holder = await getFirebaseUserByEmailOrUndefined(auth, previous);
-    if (holder && holder.uid !== record.uid) return synthetic;
-    return { email: previous, emailVerified: true };
-};
+const restoredSignInEmail = (uid: string): ExpectedSignInEmail => ({
+    email: syntheticEmailForUid(uid),
+    emailVerified: false,
+});
 
 /** Whether `stored` is the record `mine` (same uid, address, state and `at`). */
 export const isSameRecord = (
@@ -743,14 +702,12 @@ export type ExpectedSignInEmail = { email: string; emailVerified: boolean };
  * - an `active` record on `uid`: its address;
  * - a `pending` record (a change in flight, or one left for the reconcile), or a record on
  *   another uid: undefined (the change, its retry or the reconcile settles it);
- * - no record: the previous Firebase email of the last demote of `uid`
- *   (`demotedPrimaryEmail`), else of `fallback` (the record the caller wrote or demoted), under
- *   the demote's rules (`resolveRestoredEmail`: synthetic when empty, held elsewhere, or a
- *   school address that is no longer this identity's live school email). Evaluated now, so a
- *   drift repair never moves T onto a school address that has since become ineligible.
+ * - no record, after a demote of `uid` (`demotedPrimaryEmail`, else `fallback`, the record
+ *   the caller wrote or demoted): the synthetic address a demote restores
+ *   (`restoredSignInEmail`), so a drift repair never moves T onto a real previous address.
  */
 export const expectedSignInEmail = async (
-    auth: AdminAuth,
+    _auth: AdminAuth,
     identity: MongoClassLinkIdentityType | null | undefined,
     uid: string,
     fallback?: Pick<ClassLinkPrimaryEmail, 'uid' | 'prevFirebaseEmail'>
@@ -768,10 +725,7 @@ export const expectedSignInEmail = async (
               ? fallback
               : undefined;
     if (!demoted) return undefined;
-    return resolveRestoredEmail(auth, identity, {
-        uid,
-        prevFirebaseEmail: demoted.prevFirebaseEmail,
-    });
+    return restoredSignInEmail(uid);
 };
 
 /**
@@ -1004,7 +958,7 @@ export const demotePersonalEmail = async ({
     const held = normalize(user?.email);
     let restoredEmail: string | undefined;
     if (user && held && promotedEmails.includes(held)) {
-        const restored = await resolveRestoredEmail(auth, identity, record);
+        const restored = restoredSignInEmail(record.uid);
         await lock?.assertHeld();
         await auth.updateUser(record.uid, restored);
         firebaseChanged = true;
@@ -1203,8 +1157,10 @@ export const demoteOrphanedPrimaryEmail = async (
  * The uid a school email signs in to through the alias, `'moved'` when the identity's account
  * moved off that uid, or undefined when no alias applies. Requires a verified `email:<school>`
  * subject, exactly one identity with that email (school addresses can be recycled), a trusted
- * domain, an active promotion on the identity's own uid, its subject, and a ClassLink sign-in
- * within the district's idle limit.
+ * domain, its subject, a ClassLink sign-in within the district's idle limit, and either an
+ * active promotion on the identity's own uid or, with no record, a completed demote of that
+ * uid (`demotedPrimaryEmail`: T is back on its synthetic address, so after a demote the school
+ * email signs in only through these checks, LC-2409 review).
  */
 export const resolveClassLinkAliasUid = async (
     rawEmail: string,
@@ -1216,12 +1172,11 @@ export const resolveClassLinkAliasUid = async (
     if (!subject?.emailVerified) return undefined;
     const identity = await findSoleSchoolEmailIdentity(email);
     if (!identity) return undefined;
-    if (
-        identity.subject !== subject.subject ||
-        identity.primaryEmail?.state !== 'active' ||
-        identity.primaryEmail.uid !== identity.firebaseUid ||
-        !isSchoolEmailAliasLive(identity, now)
-    )
+    const onOwnUid = identity.primaryEmail
+        ? identity.primaryEmail.state === 'active' &&
+          identity.primaryEmail.uid === identity.firebaseUid
+        : identity.demotedPrimaryEmail?.uid === identity.firebaseUid;
+    if (identity.subject !== subject.subject || !onOwnUid || !isSchoolEmailAliasLive(identity, now))
         return undefined;
     if (identity.primaryDid) {
         const account = await findUserKeyByAuthProvider('firebase', identity.firebaseUid);

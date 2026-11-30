@@ -270,11 +270,6 @@ const notifySignInEmailChanged = async ({
     }
 };
 
-/** The promotion replaced a placeholder (synthetic or absent) contact. */
-const replacedPlaceholder = (record: ClassLinkPrimaryEmail): boolean =>
-    !record.prevContactMethod ||
-    (record.prevContactMethod.type === 'email' && isSyntheticEmail(record.prevContactMethod.value));
-
 const isDuplicateKey = (error: unknown): boolean =>
     typeof error === 'object' && error !== null && 'code' in error && error.code === 11000;
 
@@ -394,7 +389,8 @@ export const personalEmailProcedures = {
      *   ClassLink identity has the address; same rules as login resolution).
      * - `contactStale` (remote escrow only): the sealed escrow contact is not the sign-in email.
      *   A UX hint from `escrowContactDigest`, never a security control.
-     * - `canRemove`: false for a placeholder account with usable escrow (change only).
+     * - `canRemove`: false while a promotion is recorded and escrow is usable (change only:
+     *   removal leaves T on its synthetic address, so the sealed contact has nowhere to go).
      *
      * - `pinChangeRequired` (with `confirmPin` only): a confirm would be refused (the PIN's
      *   confirm budget or the uncommitted-version cap is spent). Go straight to "choose a new
@@ -493,9 +489,9 @@ export const personalEmailProcedures = {
                 escrowUsable &&
                 expected !== undefined &&
                 (sealed ? sealed !== contactDigest(expected) : emailPrimary);
-            const placeholderEscrow = Boolean(
-                record && escrowUsable && replacedPlaceholder(record)
-            );
+            // A demote leaves T on its synthetic address, so with usable escrow the sealed
+            // contact would have nowhere to go: change only.
+            const placeholderEscrow = Boolean(record && escrowUsable);
             const nextStep =
                 contactStale && pin.enabled
                     ? ('confirmPin' as const)
@@ -995,11 +991,12 @@ export const personalEmailProcedures = {
             })
         ),
     /**
-     * Remove the personal email: demote (T's Firebase email and the contact method go back to
-     * their recorded values), then its `email:` sign-in link (under the same guard as the
+     * Remove the personal email: demote (the contact method goes back to its recorded value
+     * and T's Firebase email to its synthetic address; the school email then signs in only
+     * through the checked alias), then its `email:` sign-in link (under the same guard as the
      * deletion cascade), the recovery email when it is still this address, and last the
-     * identity fields. Always allowed, whatever the continuity policy, except on a placeholder
-     * account with usable escrow (`PRECONDITION_FAILED`, reason `placeholder_escrow`: the
+     * identity fields. Always allowed, whatever the continuity policy, except while a promotion
+     * is recorded and escrow is usable (`PRECONDITION_FAILED`, reason `placeholder_escrow`: the
      * sealed contact would have nowhere to go; change the address instead). Holds the same
      * per-account lock as `verifyPersonalEmail` and requires the same recent sign-in
      * (`recent_sign_in_required`). Returns `customToken` for T when its Firebase email changed
@@ -1021,7 +1018,7 @@ export const personalEmailProcedures = {
                 const record = identity.primaryEmail;
                 const done = { success: true as const, removed: true as const };
                 if (!address && !record) return done;
-                if (record && hasUsableEscrow(userKey) && replacedPlaceholder(record))
+                if (record && hasUsableEscrow(userKey))
                     throw new TRPCError({
                         code: 'PRECONDITION_FAILED',
                         message: 'This is how you sign in. You can switch to a different email.',

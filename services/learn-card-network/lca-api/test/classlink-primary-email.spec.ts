@@ -7,6 +7,7 @@ import {
     resolveOrCreateFirebaseUserByEmail,
 } from '../src/helpers/classlinkPrimaryEmail.helpers';
 import { createInMemoryAdminAuth } from '../src/helpers/firebaseAdminAuth.helpers';
+import { syntheticEmailForUid } from '../src/helpers/syntheticEmail.helpers';
 import { createFirebaseTokenForKeycloakUser } from '../src/helpers/firebase.helpers';
 import {
     getClassLinkIdentitiesCollection,
@@ -219,7 +220,7 @@ describe('school-email alias (resolveOrCreateFirebaseUserByEmail)', () => {
         ).resolves.toEqual({ status: 'blocked' });
         const demoted = await getClassLinkIdentitiesCollection().findOne({ identityKey });
         expect(demoted?.primaryEmail).toBeUndefined();
-        expect(fake.peek(T)?.email).toBe(school);
+        expect(fake.peek(T)?.email).toBe(syntheticEmailForUid(T));
         expect(
             (await mongodb.collection('userkeys').findOne({ primaryDid: did }))?.contactMethod
         ).toEqual({ type: 'email', value: school });

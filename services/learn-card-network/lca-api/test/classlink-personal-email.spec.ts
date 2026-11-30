@@ -611,7 +611,7 @@ describe('ClassLink personal email', () => {
             expect((await caller().getAccountContinuity()).reconcilePending).toBe(false);
             // The reservation went with the pending record.
             expect(await findAuthSubjectByIdentityKey(`email:${email}`)).toBeNull();
-            expect(firebaseEmail()).toBe(school);
+            expect(firebaseEmail()).toBe(syntheticEmailForUid('uid-test'));
             expect((await userKey())?.contactMethod).toEqual({ type: 'email', value: school });
             expect((await identity())?.primaryEmail).toBeUndefined();
         });
@@ -655,7 +655,7 @@ describe('ClassLink personal email', () => {
                 return original(...args);
             });
             expect(await errorOf(verify(email))).toMatchObject({ code: 'CONFLICT' });
-            expect(firebaseEmail()).toBe(school);
+            expect(firebaseEmail()).toBe(syntheticEmailForUid('uid-test'));
             expect(await findAuthSubjectByIdentityKey(`email:${email}`)).toBeNull();
             expect((await identity())?.primaryEmail).toBeUndefined();
             expect((await userKey())?.contactMethod).toEqual({
@@ -906,7 +906,7 @@ describe('ClassLink personal email', () => {
                         code: 'PRECONDITION_FAILED',
                         cause: { reason: 'busy' },
                     });
-                    expect(firebaseEmail()).toBe(school);
+                    expect(firebaseEmail()).toBe(syntheticEmailForUid('uid-test'));
                     expect((await identity())?.primaryEmail).toBeUndefined();
                     expect(await findAuthSubjectByIdentityKey(`email:${email}`)).toBeNull();
                     expect((await caller().getAccountContinuity()).reconcilePending).toBe(false);
@@ -1080,7 +1080,7 @@ describe('ClassLink personal email', () => {
                 expect((await caller().reconcilePersonalEmail()).changed).toBe(true);
                 expect(await findAuthSubjectByIdentityKey(`email:${email}`)).toBeNull();
                 expect(await findAuthSubjectByIdentityKey(`email:${other}`)).toBeNull();
-                expect(firebaseEmail()).toBe(school);
+                expect(firebaseEmail()).toBe(syntheticEmailForUid('uid-test'));
             });
 
             it('A, then B, then C committed: neither A nor B stays reserved', async () => {
@@ -1425,9 +1425,8 @@ describe('ClassLink personal email', () => {
                 send.mockClear();
                 await caller().removePersonalEmail();
                 expect(noticeRecipients()).toEqual([email, school]);
-                expect(notices()[0]?.templateModel).toMatchObject({
-                    maskedEmail: 's******@example.edu',
-                });
+                // T is back on its synthetic address, which is never shown.
+                expect(notices()[0]?.templateModel).not.toHaveProperty('maskedEmail');
             });
 
             it('a failing notice never fails the change', async () => {
@@ -1506,7 +1505,7 @@ describe('ClassLink personal email', () => {
             );
             expect(await caller().reconcilePersonalEmail()).toMatchObject({ changed: true });
             // T and the contact no longer keep the replaced personal address.
-            expect(firebaseEmail()).toBe(school);
+            expect(firebaseEmail()).toBe(syntheticEmailForUid('uid-test'));
             expect((await userKey())?.contactMethod).toEqual({ type: 'email', value: school });
             expect((await identity())?.primaryEmail).toBeUndefined();
         });
@@ -1539,7 +1538,7 @@ describe('ClassLink personal email', () => {
             });
         });
 
-        it('remove restores trusted school email / synthetic when untrusted, and restores the synthetic contact', async () => {
+        it('remove puts T on the synthetic address (never the school email) and restores the contact', async () => {
             await verify(email);
             expect(await caller().removePersonalEmail()).toEqual({
                 success: true,
@@ -1547,8 +1546,8 @@ describe('ClassLink personal email', () => {
                 customToken: 'e2e-custom-token-uid-test',
             });
             expect(e2eAdminAuth.peek('uid-test')).toMatchObject({
-                email: school,
-                emailVerified: true,
+                email: syntheticEmailForUid('uid-test'),
+                emailVerified: false,
             });
             expect((await userKey())?.contactMethod).toEqual({ type: 'email', value: school });
 
@@ -1576,7 +1575,14 @@ describe('ClassLink personal email', () => {
             expect((await identity())?.primaryEmail).toBeUndefined();
         });
 
-        describe('a restored school address passes the school rules (LC-2409 review)', () => {
+        describe('after a demote the school address signs in only through the checked alias (LC-2409 review)', () => {
+            beforeEach(async () => {
+                // ClassLink sign-in links the verified school email subject (trusted domain).
+                await getOrCreateAuthSubjectLinkedTo(`email:${school}`, 'same-subject', {
+                    email: school,
+                    emailVerified: true,
+                });
+            });
             const DAY = 24 * 60 * 60 * 1000;
             const setIdentity = (fields: Record<string, unknown>) =>
                 getClassLinkIdentitiesCollection().updateOne(
@@ -1607,14 +1613,23 @@ describe('ClassLink personal email', () => {
                 } as typeof own & {});
             };
 
-            it('an eligible school address is restored and still signs in to T', async () => {
+            it('an eligible school address is not restored but still signs in to T (alias)', async () => {
                 await verify(email);
                 await caller().removePersonalEmail();
-                expect(e2eAdminAuth.peek('uid-test')).toMatchObject({
-                    email: school,
-                    emailVerified: true,
-                });
+                expect(firebaseEmail()).toBe(syntheticEmailForUid('uid-test'));
                 expect(await loginUid(school)).toBe('uid-test');
+                expect(await caller().reconcilePersonalEmail()).toEqual({ changed: false });
+            });
+
+            it('a school email subject that is not linked to the identity does not sign in after a demote', async () => {
+                await verify(email);
+                await caller().removePersonalEmail();
+                await getAuthSubjectsCollection().updateOne(
+                    { identityKey: `email:${school}` },
+                    { $set: { subject: 'someone-else' } }
+                );
+                expect(firebaseEmail()).toBe(syntheticEmailForUid('uid-test'));
+                expect(await loginUid(school)).toBe('missing');
             });
 
             it('a recycled school address (two identities) is not restored', async () => {
@@ -1682,30 +1697,35 @@ describe('ClassLink personal email', () => {
                 expect(await loginUid(school)).toBe('missing');
             });
 
-            it('a personal previous address is still restored', async () => {
+            it('a previous address of unknown origin (no longer classifiable as school) is not restored', async () => {
                 await verify(email);
+                // E.g. the old school address after a rename and a domain change: nothing left
+                // says it was a school address, so it must not come back as a sign-in email.
                 await getClassLinkIdentitiesCollection().updateOne(
                     { firebaseUid: 'uid-test' },
-                    { $set: { 'primaryEmail.prevFirebaseEmail': 'own@example.org' } }
+                    { $set: { 'primaryEmail.prevFirebaseEmail': 'old@retired-district.example' } }
                 );
                 await caller().removePersonalEmail();
-                expect(e2eAdminAuth.peek('uid-test')).toMatchObject({
-                    email: 'own@example.org',
-                    emailVerified: true,
-                });
-                expect(await loginUid('own@example.org')).toBe('uid-test');
+                expect(firebaseEmail()).toBe(syntheticEmailForUid('uid-test'));
+                expect(await loginUid('old@retired-district.example')).toBe('missing');
+                expect(await caller().reconcilePersonalEmail()).toEqual({ changed: false });
             });
 
-            it('a restored school address that later becomes ineligible is not repaired away', async () => {
+            it('the school address stops signing in once it becomes ineligible after a demote', async () => {
                 await verify(email);
                 await caller().removePersonalEmail();
-                expect(firebaseEmail()).toBe(school);
+                expect(await loginUid(school)).toBe('uid-test');
                 await setIdentity({
                     lastAuthTime: new Date(Date.now() - 400 * DAY),
                     lastFirebaseSignIn: { uid: 'uid-test', at: new Date() },
                 });
-                expect(await caller().reconcilePersonalEmail()).toEqual({ changed: false });
-                expect(firebaseEmail()).toBe(school);
+                expect(await loginUid(school)).toBe('missing');
+                // Recycled after the demote: two identities with the address.
+                await setIdentity({ lastAuthTime: new Date() });
+                expect(await loginUid(school)).toBe('uid-test');
+                await addRecycledIdentity();
+                expect(await loginUid(school)).toBe('missing');
+                expect(firebaseEmail()).toBe(syntheticEmailForUid('uid-test'));
             });
         });
 
@@ -1719,6 +1739,15 @@ describe('ClassLink personal email', () => {
                 success: true,
                 removed: true,
             });
+        });
+
+        it('remove refuses any promoted account with escrow (T would be left on the placeholder)', async () => {
+            await verify(email);
+            await enrollEscrow();
+            const error = await errorOf(caller().removePersonalEmail());
+            expect(error?.cause?.reason).toBe('placeholder_escrow');
+            expect(firebaseEmail()).toBe(email);
+            expect(await caller().getAccountContinuity()).toMatchObject({ canRemove: false });
         });
 
         it('remove refuses placeholder with escrow', async () => {
@@ -1766,7 +1795,7 @@ describe('ClassLink personal email', () => {
             // Once the lock is released, a retry removes B everywhere.
             await caller().removePersonalEmail();
             expect(await findAuthSubjectByIdentityKey('email:second@example.com')).toBeNull();
-            expect(firebaseEmail()).toBe(school);
+            expect(firebaseEmail()).toBe(syntheticEmailForUid('uid-test'));
             expect(await caller().getPersonalEmail()).toEqual({ verified: false });
         });
     });
@@ -1988,7 +2017,7 @@ describe('ClassLink personal email', () => {
             });
         });
 
-        it('matching digest gives done; stale after removal gives confirmPin', async () => {
+        it('matching digest gives done; a stale digest gives confirmPin', async () => {
             vi.mocked(isEscrowRemoteMode).mockReturnValue(true);
             await verifyEmail();
             await escrowWithPin();
@@ -1996,14 +2025,14 @@ describe('ClassLink personal email', () => {
             expect(await caller().getAccountContinuity()).toMatchObject({
                 contactStale: false,
                 nextStep: 'done',
+                canRemove: false,
             });
-            await caller().removePersonalEmail();
-            // The sign-in email is the school email again; the copy still seals the personal one.
+            // The copy still seals the school address the promotion replaced.
+            await setKey({ escrowContactDigest: contactDigest(school) });
             expect(await caller().getAccountContinuity()).toMatchObject({
-                emailPrimary: false,
+                emailPrimary: true,
                 contactStale: true,
                 nextStep: 'confirmPin',
-                // The client's same-session gate needs T even without a promotion.
                 primaryUid: 'uid-test',
                 pinChangeRequired: false,
             });
@@ -2131,7 +2160,7 @@ describe('ClassLink personal email', () => {
             it('T holding an address a completed demote took off it is reported and repaired', async () => {
                 await verifyEmail();
                 await caller().removePersonalEmail();
-                expect(e2eAdminAuth.peek('uid-test')?.email).toBe(school);
+                expect(e2eAdminAuth.peek('uid-test')?.email).toBe(syntheticEmailForUid('uid-test'));
                 expect((await caller().getAccountContinuity()).reconcilePending).toBe(false);
                 // A promote write that outlived the lock lands after the demote, and its
                 // reservation was abandoned.
@@ -2153,7 +2182,7 @@ describe('ClassLink personal email', () => {
                     changed: true,
                     customToken: 'e2e-custom-token-uid-test',
                 });
-                expect(e2eAdminAuth.peek('uid-test')?.email).toBe(school);
+                expect(e2eAdminAuth.peek('uid-test')?.email).toBe(syntheticEmailForUid('uid-test'));
                 expect(await findAuthSubjectByIdentityKey(`email:${email}`)).toBeNull();
                 expect((await caller().getAccountContinuity()).reconcilePending).toBe(false);
                 expect(await caller().reconcilePersonalEmail()).toEqual({ changed: false });
@@ -2309,7 +2338,7 @@ describe('ClassLink personal email', () => {
                 nextStep: 'email',
                 reconcilePending: false,
             });
-            expect(e2eAdminAuth.peek('uid-test')?.email).toBe(school);
+            expect(e2eAdminAuth.peek('uid-test')?.email).toBe(syntheticEmailForUid('uid-test'));
             expect((await userKey())?.contactMethod).toEqual({ type: 'email', value: school });
             const stored = await getClassLinkIdentitiesCollection().findOne({
                 firebaseUid: 'uid-test',

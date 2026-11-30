@@ -324,7 +324,11 @@ export const classlinkRouter = t.router({
                         trustedEmail: emailTrusted && !emailHeldElsewhere ? email : undefined,
                         // The deterministic user can outlive its identity row (deleteMyData).
                         isNew: !existing && emailUser?.uid !== ownUid,
-                        personalEmailPrimary: Boolean(existing?.primaryEmail),
+                        // Promoted, or demoted off this uid (LC-2409 review): the school email
+                        // stays off T and signs in only through the checked alias.
+                        personalEmailPrimary: Boolean(
+                            existing?.primaryEmail || existing?.demotedPrimaryEmail?.uid === uid
+                        ),
                     });
                 let subject = existing?.subject;
                 if (!subject) {

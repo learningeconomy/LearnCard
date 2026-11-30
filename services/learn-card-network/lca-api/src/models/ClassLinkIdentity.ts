@@ -54,7 +54,8 @@ export interface MongoClassLinkIdentityType {
     /**
      * The personal email promoted to the account's sign-in email (LC-2409). `pending` is
      * written before any Firebase write and `active` is the completion marker; demote, remove
-     * and the continuity reconcile act on both. `prev*` are what demote restores exactly.
+     * and the continuity reconcile act on both. Demote restores `prevContactMethod` exactly and
+     * puts T on its synthetic address (never `prevFirebaseEmail`).
      */
     primaryEmail?: ClassLinkPrimaryEmail;
     /** A demote that could not run (busy lock or failure); the continuity reconcile retries it. */
@@ -63,7 +64,8 @@ export interface MongoClassLinkIdentityType {
      * The last completed demote (LC-2409): the uid it restored, the promoted addresses it took
      * off that uid and the recorded previous Firebase email. With no `primaryEmail`, a uid that
      * holds one of `emails` again (a promote write that outlived the lock) is drift, repaired by
-     * the continuity reconcile back to `prevFirebaseEmail` (`resolveRestoredEmail` rules).
+     * the continuity reconcile back to the synthetic address (`restoredSignInEmail`).
+     * `prevFirebaseEmail` is kept for the record only; it is never restored.
      */
     demotedPrimaryEmail?: {
         uid: string;
@@ -80,7 +82,10 @@ export interface ClassLinkPrimaryEmail {
     email: string;
     /** The Firebase uid that holds it (`identity.firebaseUid` at promotion, called T). */
     uid: string;
-    /** T's Firebase email before the promotion (null: none). */
+    /**
+     * T's Firebase email before the promotion (null: none). Told when the sign-in email
+     * changes; never restored (a demote puts T on its synthetic address).
+     */
     prevFirebaseEmail: string | null;
     /** The account's contact method before the promotion. */
     prevContactMethod?: { type: 'email' | 'phone'; value: string };

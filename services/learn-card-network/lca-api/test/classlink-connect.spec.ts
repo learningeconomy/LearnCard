@@ -620,9 +620,9 @@ describe('School Connect', () => {
                 return original(key, value);
             });
             await expect(caller().connect(exchange)).resolves.toMatchObject({ isStudent: true });
-            // Demote first (school email back), then the release (synthetic).
+            // The demote puts T on its synthetic address (never the school email back), so
+            // the release that follows has nothing left to do.
             expect(firebase.updateUser.mock.calls).toEqual([
-                [classLinkUid(), { email: 'student@example.edu', emailVerified: true }],
                 [
                     classLinkUid(),
                     { email: `${classLinkUid()}@users.classlink.invalid`, emailVerified: false },

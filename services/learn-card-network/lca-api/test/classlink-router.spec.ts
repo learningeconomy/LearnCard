@@ -478,6 +478,29 @@ describe('ClassLink sign-in broker', () => {
         await expect(caller().exchangeCode(exchange)).resolves.toEqual({ token: `custom-${uid}` });
         expect(firebase.updateUser).toHaveBeenCalledOnce();
     });
+    it('does not put the school email back on T after a personal-email demote (LC-2409 review)', async () => {
+        await caller().exchangeCode(exchange);
+        // A removed personal email left T on its synthetic address.
+        await getClassLinkIdentitiesCollection().updateOne(
+            { identityKey },
+            {
+                $set: {
+                    demotedPrimaryEmail: {
+                        uid,
+                        emails: ['own@example.com'],
+                        prevFirebaseEmail: 'student@example.edu',
+                        at: new Date(),
+                    },
+                },
+            }
+        );
+        firebase.updateUser.mockClear();
+        firebase.getUser.mockResolvedValue({ uid, email: syntheticEmailForUid(uid) });
+        firebase.getUserByEmail.mockRejectedValue({ code: 'auth/user-not-found' });
+        await expect(caller().exchangeCode(exchange)).resolves.toEqual({ token: `custom-${uid}` });
+        // The school email signs in only through the checked alias, never as T's own email.
+        expect(firebase.updateUser).not.toHaveBeenCalled();
+    });
     it('drops cached "not a student" answers when a fresh identity binds to an existing account', async () => {
         // e.g. the identity was re-created after deleteMyData; the wallet already exists.
         await getUserKeysCollection().insertOne({
