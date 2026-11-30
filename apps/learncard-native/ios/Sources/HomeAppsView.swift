@@ -27,7 +27,7 @@ struct HomeView: View {
     var body: some View {
         BrandRefreshScrollView(scope: "home", refresh: {
             await store.refresh()
-            if !store.isSharedDemo { await store.inbox.load() }
+            await store.inbox.load()
             await consumer.loadInstalled()
         }) {
             VStack(alignment: .leading, spacing: NativeLayout.sectionGap) {
@@ -35,8 +35,7 @@ struct HomeView: View {
                     PageHeading(title: "Home", accent: Palette.flairYellow)
                     HomeGreeting(name: profileName)
                 }
-                if !store.isSharedDemo,
-                   store.inboxCount > 0 || store.snapshot == nil || !store.inbox.loaded || store.inbox.error != nil {
+                if store.inboxCount > 0 || store.snapshot == nil || !store.inbox.loaded || store.inbox.error != nil {
                     inboxCard
                 }
                 passportSection

@@ -111,13 +111,26 @@ import XCTest
         XCTAssertTrue(app.staticTexts["page-title-home"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["home-create"].exists)
         app.buttons["nav-inbox"].tap()
-        XCTAssertTrue(app.staticTexts["Inbox is paused"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["inbox-scan"].exists)
+        let offer = app.buttons["offer-detail-inbox-offer"]
+        XCTAssertTrue(offer.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["inbox-refresh"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["inbox-people"].exists)
+        capture(app, "Shared demo Inbox with a credential offer")
+        offer.tap()
+        XCTAssertEqual(app.buttons["credential-verification"].label, "Signature verified")
+        app.buttons["claim"].tap()
+        XCTAssertTrue(app.alerts["Done"].waitForExistence(timeout: 5))
+        app.alerts["Done"].buttons["Done"].tap()
+        XCTAssertFalse(offer.exists)
+        let skip = app.buttons["connection-prompt-skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        skip.tap()
         app.buttons["nav-apps"].tap()
         XCTAssertTrue(app.staticTexts["page-title-apps"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["apps-data-sharing"].exists)
 
         app.buttons["nav-collection"].tap()
+        XCTAssertTrue(app.buttons["credential-detail-inbox-offer"].exists)
         let credential = app.buttons["credential-detail-rich"]
         XCTAssertTrue(credential.waitForExistence(timeout: 5))
         credential.tap()

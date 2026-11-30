@@ -276,7 +276,7 @@ public final class NativeAccountController {
             store?.consumer.lock(); store?.families.lock(); store?.inbox.lock(); store?.people.lock(); store?.intake.lock(); store?.learner.lock(); store?.careers.lock(); store = nil; claims.lock()
         }
         if state.phase == "ready", let runtime {
-            let store = isSharedDemo ? NativeAppStore(service: runtime.credentialService, isLive: true, isSharedDemo: true, consumerService: runtime.consumerService)
+            let store = isSharedDemo ? NativeAppStore(service: runtime.credentialService, isLive: true, isSharedDemo: true, consumerService: runtime.consumerService, inboxService: runtime.inboxService, peopleService: runtime.peopleService)
                 : NativeAppStore(service: runtime.credentialService, isLive: true, consumerService: runtime.consumerService, familyService: runtime.familyService, inboxService: runtime.inboxService, peopleService: runtime.peopleService, intakeService: runtime.intakeService, learnerService: runtime.learnerService, careerService: runtime.careerService)
             self.store = store
             await store.refresh()

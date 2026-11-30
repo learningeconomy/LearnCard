@@ -93,6 +93,8 @@ import LearnCardNativeSDK
     var claimService: (any ClaimService)? { FixtureClaimService(service: credentialService) }
     let consumerService: any ConsumerAppService = DemoConsumerAppService()
     let familyService: any FamilyService = DemoFamilyService()
+    let inboxService: any InboxService
+    let peopleService: any PeopleService
     private var disposed = false
     private var failSaveOnce: Bool
     private let scenario: String
@@ -100,7 +102,16 @@ import LearnCardNativeSDK
     private var pendingBackupID: String?
     init(vault: KeychainVault, scenario: String, approveOnCheck: Bool, failSaveOnce: Bool) {
         self.vault = vault; self.scenario = scenario; self.approveOnCheck = approveOnCheck; self.failSaveOnce = failSaveOnce
-        credentialService = scenario == "shared-demo" ? CredentialDetailFixture() : DemoCredentialService()
+        if scenario == "shared-demo" {
+            let people = DemoPeopleService()
+            credentialService = CredentialDetailFixture(includeInboxOffer: true)
+            inboxService = DemoInboxService(people: people)
+            peopleService = people
+        } else {
+            credentialService = DemoCredentialService()
+            inboxService = UnavailableInboxService()
+            peopleService = UnavailablePeopleService()
+        }
     }
     private func signupState() async throws -> AccountState? {
         let resetDone = try await vault.read("reset-done") != nil

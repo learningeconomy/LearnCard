@@ -11,26 +11,14 @@ struct InboxView: View {
     private var updates: [InboxItem] { store.inbox.updates(excluding: Set((store.snapshot?.offers ?? []).map(\.id))) }
 
     var body: some View {
-        Group {
-            if store.isSharedDemo {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        heading
-                        notice(title: NativeText.text("access.webDemoInboxTitle"), detail: NativeText.text("access.webDemoInbox"))
-                            .accessibilityIdentifier("shared-demo-inbox")
-                    }.padding(20)
-                }
-            } else {
-                personalInbox
-            }
-        }
+        timeline
         .background(SectionBackground(tint: Palette.inboxCanvas))
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 60 } action: { _, value in scrolled = value; onScrollStateChange(value) }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Palette.inboxCanvas, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .task { if !store.isSharedDemo && !store.inbox.loaded { await store.inbox.load() } }
+        .task { if !store.inbox.loaded { await store.inbox.load() } }
     }
 
     private var heading: some View { PageHeading(title: "Inbox", accent: Palette.flairPink) }
@@ -44,16 +32,18 @@ struct InboxView: View {
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 24))
     }
 
-    private var personalInbox: some View {
+    private var timeline: some View {
         BrandRefreshScrollView(scope: "inbox", refresh: { await store.refreshInbox() }) {
             VStack(alignment: .leading, spacing: 16) {
                 heading
                 CredentialActivityStatus(store: store, inbox: true)
-                Button(action: scan) {
-                    Label(NativeText.text("claims.title"), systemImage: "qrcode.viewfinder").font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 50).foregroundStyle(Palette.ink)
-                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18))
-                }.accessibilityIdentifier("inbox-scan")
+                if !store.isSharedDemo {
+                    Button(action: scan) {
+                        Label(NativeText.text("claims.title"), systemImage: "qrcode.viewfinder").font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 50).foregroundStyle(Palette.ink)
+                            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18))
+                    }.accessibilityIdentifier("inbox-scan")
+                }
                 NavigationLink { PeopleView(appStore: store, initialScope: .requests) } label: {
                     DrawnSettingsRow(title: NativeText.text("people.title"), symbol: .people, tint: Palette.lilacCard, subtitle: NativeText.text("people.inboxBody"))
                 }.buttonStyle(CredentialPressStyle()).background(Palette.surface, in: RoundedRectangle(cornerRadius: 22)).accessibilityIdentifier("inbox-people")

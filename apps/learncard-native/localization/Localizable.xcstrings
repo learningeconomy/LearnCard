@@ -17476,64 +17476,6 @@
         }
       }
     },
-    "access.webDemoInboxTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inbox is paused"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La bandeja de entrada está en pausa"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La boîte de réception est en pause"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "البريد الوارد متوقف مؤقتًا"
-          }
-        }
-      }
-    },
-    "access.webDemoInbox": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use your own account to receive credentials and messages."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usa tu propia cuenta para recibir credenciales y mensajes."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utilisez votre compte pour recevoir des justificatifs et des messages."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "استخدم حسابك لاستلام بيانات الاعتماد والرسائل."
-          }
-        }
-      }
-    },
     "access.sendCode": {
       "extractionState": "manual",
       "localizations": {

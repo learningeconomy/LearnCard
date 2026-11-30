@@ -112,8 +112,15 @@ let sharedDemo = false;
 const sharedDemoCommands = new Set([
     'snapshot',
     'more',
+    'credentialOffers',
     'credentialStatus',
+    'claim',
     'share',
+    'inboxList',
+    'inboxAction',
+    'peopleList',
+    'peopleProfile',
+    'peopleAction',
     'appsBrowse',
     'appsInstalled',
 ]);
@@ -495,13 +502,23 @@ const readCredentialOffers = async (cachedIDs: string[] = []) => {
     if (!current) throw new Error('Sign in first');
     const cached = new Set(cachedIDs.slice(0, 30));
     const ids = new Set<string>();
-    const credentials = [];
+    const unread: Record<string, unknown>[] = [];
     const incoming = await current.invoke.getIncomingCredentials();
     for (const record of incoming.slice(0, 30)) {
         const id = string(record.uri);
         if (!id || ids.has(id)) continue;
         ids.add(id);
-        if (!cached.has(id)) credentials.push(await display({ ...record, title: '' }));
+        if (!cached.has(id)) unread.push({ ...record, title: '' });
+    }
+    const credentials = [];
+    // Hydrate several offers at a time without issuing 30 reads on app launch.
+    const batchSize = 4;
+    for (let index = 0; index < unread.length; index += batchSize) {
+        credentials.push(
+            ...(await Promise.all(
+                unread.slice(index, index + batchSize).map(record => display(record))
+            ))
+        );
     }
     if (wallet !== current) throw new Error('Account changed');
     return { ids: [...ids], credentials };
@@ -526,7 +543,7 @@ const snapshot = async (more = false) => {
     cursor = page.cursor;
     if (page.hasMore && page.cursor) visitedCollectionCursors.add(page.cursor);
     hasMore = page.hasMore;
-    const offers = sharedDemo ? [] : (await readCredentialOffers()).credentials;
+    const { credentials: offers } = await readCredentialOffers();
     if (!sharedDemo && !more) void syncImportedCredentials();
     return { credentials: collection, offers, activity, hasMore };
 };

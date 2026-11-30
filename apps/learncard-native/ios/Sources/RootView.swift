@@ -114,7 +114,7 @@ struct RootView: View {
         }
         .task {
             if store.snapshot == nil { await store.refresh() }
-            if !store.isSharedDemo && !store.inbox.loaded { await store.inbox.load() }
+            if !store.inbox.loaded { await store.inbox.load() }
         }
         .onChange(of: credentialPush.arrivalRevision) { _, _ in
             // Isolated demo builds have no account root.
@@ -122,7 +122,7 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                if account != nil && !store.isSharedDemo { store.requestCredentialOfferRefresh() }
+                if account != nil { store.requestCredentialOfferRefresh() }
             } else {
                 store.cancelCredentialOfferRefresh()
                 store.dismissCredentialArrival()

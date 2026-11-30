@@ -3,12 +3,23 @@ import Foundation
 import LearnCardNativeCore
 import LearnCardNativeSDK
 
-/// Isolated display/publication states for --demo only. Never reads an identity or publishes a real link.
+/// Isolated credential display, sharing, and intake states for simulator tests.
 actor CredentialDetailFixture: CredentialService {
     private let demo = DemoCredentialService()
+    private let offer: Credential?
+    private var acceptedOffer = false
     private var attempts = 0
     private var request: String?
     private var statusAttempts: [String: Int] = [:]
+
+    init(includeInboxOffer: Bool = false) {
+        offer = includeInboxOffer ? Credential(
+            id: "detail-inbox-offer", title: "Community service offer", issuer: "Community Skills Lab",
+            summary: "A sample offer for simulator checks.", kind: .achievement, date: .now,
+            isSample: false, signedPayload: "{\"isolatedDisplayFixture\":true}", signatureState: .verified
+        ) : nil
+    }
+
     func snapshot() -> CollectionSnapshot {
         var details = CredentialDetails()
         details.criteria = [CredentialNarrative(text: String(repeating: "Complete supervised community work, reflect on your progress, and demonstrate thoughtful leadership in a team. ", count: 6) + "Finish with a project reflection.", url: URL(string: "https://example.org/criteria"))]
@@ -33,7 +44,9 @@ actor CredentialDetailFixture: CredentialService {
             Credential(id: "detail-\(name)", title: "Status example: \(name)", issuer: "Example issuer", summary: "Isolated lifecycle fixture; no issuer status is changed.", kind: .achievement,
                 date: .now.addingTimeInterval(Double(-300 - offset)), isSample: false, signatureState: .verified)
         }
-        return CollectionSnapshot(credentials: [rich, unavailable, failed] + statuses, offers: [], activity: [])
+        let incoming = offer.map { [$0] } ?? []
+        return CollectionSnapshot(credentials: [rich, unavailable, failed] + statuses + (acceptedOffer ? incoming : []),
+                                  offers: acceptedOffer ? [] : incoming, activity: [])
     }
     func credentialStatus(credentialID: String) async throws -> CredentialStatusCheck {
         statusAttempts[credentialID, default: 0] += 1
@@ -49,7 +62,11 @@ actor CredentialDetailFixture: CredentialService {
         return CredentialStatusCheck(state: state, source: [.active, .revoked, .suspended].contains(state) ? .network : nil,
             checkedAt: [.active, .revoked, .suspended].contains(state) ? .now : nil, purposes: [.revocation, .suspension])
     }
-    func claim(offerID: String) async throws -> CollectionSnapshot { throw AccountError.unavailable }
+    func claim(offerID: String) async throws -> CollectionSnapshot {
+        guard offerID == offer?.id, !acceptedOffer else { throw AccountError.unavailable }
+        acceptedOffer = true
+        return snapshot()
+    }
     func create(title: String, summary: String, kind: CredentialKind) async throws -> CollectionSnapshot { try await demo.create(title: title, summary: summary, kind: kind) }
     func create(draft: CredentialDraft) async throws -> CollectionSnapshot { try await demo.create(draft: draft) }
     func creations(cursor: String?) async throws -> CreationPage { CreationPage(credentials: []) }
