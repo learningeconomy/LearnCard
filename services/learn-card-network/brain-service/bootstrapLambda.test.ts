@@ -8,7 +8,10 @@ const mocks = vi.hoisted(() => ({
     migrate: vi.fn(),
 }));
 
-vi.mock('@learncard/service-config', () => ({ bootstrapLambda: mocks.bootstrap }));
+vi.mock('@learncard/service-config', async importOriginal => ({
+    ...(await importOriginal<typeof import('@learncard/service-config')>()),
+    bootstrapLambda: mocks.bootstrap,
+}));
 vi.mock('./src/config/stageConfig', () => ({ base: {}, stages: { dev: {}, production: {} } }));
 vi.mock('./src/helpers/consentflow-legacy-migration.helpers', () => ({
     migrateLegacyConsentFlowContracts: mocks.migrate,
@@ -107,4 +110,19 @@ it('retries a failed migration and serves concurrent and subsequent healthy requ
         lambda.trpcHandler({} as APIGatewayProxyEventV2, {} as Context, vi.fn())
     ).resolves.toEqual({ statusCode: 200 });
     expect(mocks.migrate).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+    ['trpcHandler', 200],
+    ['openApiHandler', 204],
+] as const)('%s answers a CORS preflight without bootstrapping', async (handler, statusCode) => {
+    const lambda = await import('./lambda');
+    const preflight = { requestContext: { http: { method: 'OPTIONS' } } } as APIGatewayProxyEventV2;
+    await expect(lambda[handler](preflight, {} as Context, vi.fn())).resolves.toMatchObject({
+        statusCode,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+    });
+    expect(mocks.getApp).not.toHaveBeenCalled();
+    expect(mocks.migrate).not.toHaveBeenCalled();
+    expect(mocks.handler).not.toHaveBeenCalled();
 });

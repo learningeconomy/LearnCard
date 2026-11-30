@@ -1,4 +1,9 @@
-import { bootstrapLambda } from '@learncard/service-config';
+import type { APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
+import {
+    bootstrapLambda,
+    CORS_PREFLIGHT_RESPONSE,
+    isCorsPreflight,
+} from '@learncard/service-config';
 import type * as LambdaApplication from './lambdaApp';
 
 import { base, stages } from './src/config/stageConfig';
@@ -35,11 +40,28 @@ const getReadyApplication = async () => {
     return application;
 };
 
+const PREFLIGHT_RESPONSE: APIGatewayProxyStructuredResultV2 = CORS_PREFLIGHT_RESPONSE;
+
+// API Gateway routes OPTIONS to these handlers (ANY routes). Answer preflights here, before the
+// secrets bundle, app import and migration check, with the same response lambdaApp returns.
+const OPENAPI_PREFLIGHT_RESPONSE: APIGatewayProxyStructuredResultV2 = {
+    statusCode: 204,
+    headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    },
+};
+
 export const trpcHandler = async (...args: Parameters<LambdaApp['trpcHandler']>) =>
-    (await getReadyApplication()).trpcHandler(...args);
+    isCorsPreflight(args[0])
+        ? PREFLIGHT_RESPONSE
+        : (await getReadyApplication()).trpcHandler(...args);
 
 export const openApiHandler = async (...args: Parameters<LambdaApp['openApiHandler']>) =>
-    (await getReadyApplication()).openApiHandler(...args);
+    isCorsPreflight(args[0])
+        ? OPENAPI_PREFLIGHT_RESPONSE
+        : (await getReadyApplication()).openApiHandler(...args);
 
 export const _trpcHandler = async (...args: Parameters<LambdaApp['_trpcHandler']>) =>
     (await getReadyApplication())._trpcHandler(...args);
