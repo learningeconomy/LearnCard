@@ -111,4 +111,38 @@ describe('AppSelect', () => {
         fireEvent.click(trigger);
         expect(screen.queryByRole('radiogroup')).toBeNull();
     });
+    describe('menu placement', () => {
+        const triggerBox = { top: 400, left: 200, width: 300, height: 40 };
+        const content = () =>
+            document.querySelector<HTMLElement>('.app-select-popover .app-popover-content');
+
+        const openWith = async (init: MouseEventInit) => {
+            render(<Harness />);
+            const trigger = screen.getByRole('button', { name: 'Category' });
+            vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
+                ...triggerBox,
+                right: triggerBox.left + triggerBox.width,
+                bottom: triggerBox.top + triggerBox.height,
+                x: triggerBox.left,
+                y: triggerBox.top,
+                toJSON: () => ({}),
+            });
+            fireEvent.click(trigger, init);
+            await screen.findByRole('radiogroup', { name: 'Category' });
+            await waitFor(() => expect(content()?.style.top).not.toBe(''));
+            // `calc(<top>px + var(--offset-y, 0px))`
+            return Number(/calc\((-?[\d.]+)px/.exec(content()!.style.top)?.[1]);
+        };
+
+        it('anchors a keyboard-opened menu (Enter / Space: detail 0, no pointer) to the button', async () => {
+            const top = await openWith({ detail: 0, clientX: 0, clientY: 0 });
+            expect(top).toBeGreaterThanOrEqual(triggerBox.top);
+        });
+
+        it('keeps a pointer-opened menu at the pointer', async () => {
+            const top = await openWith({ detail: 1, clientX: 250, clientY: 60 });
+            expect(top).toBeLessThan(triggerBox.top);
+            expect(top).toBeGreaterThanOrEqual(60);
+        });
+    });
 });

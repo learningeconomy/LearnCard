@@ -24,6 +24,13 @@ export type AppSelectProps = {
 };
 
 /**
+ * A click from Enter or Space has `detail` 0 and no pointer position (`clientX` / `clientY` are 0), so
+ * a keyboard-opened menu anchors to the select button (the event's target) instead.
+ */
+const openedByKeyboard = (event: Event | null): boolean =>
+    (event as MouseEvent | null)?.detail === 0;
+
+/**
  * App-owned replacement for `IonSelect interface="popover"` (@ionic/core 8.7.2) with single
  * selection: a full-width button showing the selected text and Ionic's select icon (md
  * `caret-down-sharp`, ios `chevron-expand`), opening an `AppPopover` of radio rows centred on the
@@ -101,7 +108,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
             <AppPopover
                 isOpen={openEvent !== null}
                 event={openEvent}
-                reference="event"
+                reference={openedByKeyboard(openEvent) ? 'trigger' : 'event'}
                 alignment="center"
                 className="app-select-popover"
                 onDidDismiss={() => setOpenEvent(null)}
