@@ -23,6 +23,7 @@ import {
 import { getContractRequestInvite } from '@accesslayer/contract-request-invite/read';
 import { acceptContractRequestOnLiveConsent } from '@helpers/live-referral.helpers';
 import { environment } from '@environment';
+import { reserveProfileFieldRevision } from '@accesslayer/profile/update';
 import {
     smartResumeFingerprint,
     publishSmartResume,
@@ -41,6 +42,7 @@ import {
     ConsentFlowContractDetailsValidator,
     ConsentFlowContractQueryValidator,
     ConsentFlowTermsValidator,
+    ProfileFieldGenerationValidator,
     ConsentFlowExternalGrantExpectationValidator,
     ConsentFlowTermsQueryValidator,
     PaginationOptionsValidator,
@@ -210,6 +212,13 @@ const assertLatestContractApproval = (
 };
 
 export const contractsRouter = t.router({
+    // No category, value, URI or device clock is needed to reserve a revision.
+    reserveProfileFieldRevision: profileRoute
+        .meta({ requiredScope: 'contracts-data:write' })
+        .input(z.void())
+        .output(z.number().int().positive().max(Number.MAX_SAFE_INTEGER))
+        .mutation(({ ctx }) => reserveProfileFieldRevision(ctx.user.profile.profileId)),
+
     createConsentFlowContract: profileRoute
         .meta({
             openapi: {
@@ -1981,12 +1990,13 @@ export const contractsRouter = t.router({
                 automatic: z.boolean().optional(),
                 audienceVersion: z.number().int().nonnegative().optional(),
                 categories: z.record(z.string(), z.string().array()),
+                fieldGenerations: z.record(z.string(), ProfileFieldGenerationValidator).optional(),
             })
         )
         .output(z.boolean())
         .mutation(async ({ ctx, input }) => {
             const { profile } = ctx.user;
-            const { termsUri, categories, audienceVersion, automatic } = input;
+            const { termsUri, categories, audienceVersion, automatic, fieldGenerations } = input;
 
             // Verify the terms exist and belong to this profile
             const relationship = await getContractTermsByUri(termsUri);
@@ -2071,7 +2081,8 @@ export const contractsRouter = t.router({
                 categories,
                 audienceVersion,
                 ctx.domain,
-                automatic
+                automatic,
+                fieldGenerations
             );
 
             return result;

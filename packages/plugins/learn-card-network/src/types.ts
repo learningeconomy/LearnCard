@@ -893,12 +893,17 @@ export type LearnCardNetworkPluginMethods = {
 
     verifyConsent: (uri: string, profileId: string) => Promise<boolean>;
 
+    /** Reserve a clock-independent revision for a new profile answer before preparing it for consent. */
+    reserveProfileFieldRevision: () => Promise<number>;
+
     syncCredentialsToContract: (
         termsUri: string,
         categories: Record<string, string[]>,
         audienceVersion?: number,
         /** Require current category-wide consent for automatic delivery. Omit for explicit selections. */
-        automatic?: boolean
+        automatic?: boolean,
+        /** Source generations for automatically synchronized profile fields. */
+        fieldGenerations?: Record<string, string>
     ) => Promise<boolean>;
 
     deleteCredentialFromAllContracts: (deletedUris: string[]) => Promise<{

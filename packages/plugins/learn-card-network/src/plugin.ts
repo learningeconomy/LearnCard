@@ -3080,12 +3080,18 @@ export async function getLearnCardNetworkPlugin(
                 return client.contracts.verifyConsent.query({ uri, profileId });
             },
 
+            reserveProfileFieldRevision: async () => {
+                await ensureUser();
+                return client.contracts.reserveProfileFieldRevision.mutate();
+            },
+
             syncCredentialsToContract: async (
                 _learnCard,
                 termsUri,
                 categories,
                 audienceVersion,
-                automatic
+                automatic,
+                fieldGenerations?: Record<string, string>
             ) => {
                 await ensureUser();
 
@@ -3094,6 +3100,7 @@ export async function getLearnCardNetworkPlugin(
                     categories,
                     audienceVersion,
                     automatic,
+                    fieldGenerations,
                 });
             },
 
