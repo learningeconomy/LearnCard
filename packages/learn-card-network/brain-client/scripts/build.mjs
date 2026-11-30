@@ -7,10 +7,6 @@ import fs from 'fs/promises';
 // leaves the CJS bundle requiring helper dependencies that the client does not declare.
 // Default esbuild resolution selects the ESM helpers build and tree-shakes unused code.
 // Keep declared tRPC dependencies external in every format, preserving their module identity.
-// @learncard/types is declared too: bundling it put a second copy of every types zod schema
-// in each consumer, all built at import (a measurable chunk of Lambda cold start).
-const external = ['@trpc/client', '@trpc/server', '@learncard/types'];
-
 const configurations = [
     {
         keepNames: true,
@@ -18,7 +14,7 @@ const configurations = [
         sourcemap: 'external',
         tsconfig: 'tsconfig.json',
         entryPoints: ['src/index.ts'],
-        external,
+        external: ['@trpc/client', '@trpc/server'],
         format: 'cjs',
         outfile: 'dist/brain-client.cjs.development.cjs',
     },
@@ -29,7 +25,7 @@ const configurations = [
         tsconfig: 'tsconfig.json',
         entryPoints: ['src/index.ts'],
         minify: true,
-        external,
+        external: ['@trpc/client', '@trpc/server'],
         format: 'cjs',
         outfile: 'dist/brain-client.cjs.production.min.cjs',
     },
@@ -40,7 +36,7 @@ const configurations = [
         tsconfig: 'tsconfig.json',
         entryPoints: ['src/index.ts'],
         format: 'esm',
-        external,
+        external: ['@trpc/client', '@trpc/server'],
         outfile: 'dist/brain-client.esm.js',
     },
 ];
