@@ -656,9 +656,11 @@ describe('native smoke runners', () => {
         expect(swift).toContain('"wallet-heading"');
         expect(swift).toContain('demo@learningeconomy.io');
         expect(swift).toContain("label == 'Credential card'");
+        expect(swift).toContain('credential-preview-content-');
         expect(espresso).toContain('login-email-submit');
         expect(espresso).toContain('wallet-heading');
-        expect(espresso).toContain("[aria-label='Credential card']");
+        expect(espresso).toContain('#credential-card-0 button');
+        expect(espresso).toContain('credential-preview-content-');
         expect(espresso).toContain('forceJavascriptEnabled');
         const gradle = readFileSync(
             resolve(here, '../../android/app/build.gradle.template'),
