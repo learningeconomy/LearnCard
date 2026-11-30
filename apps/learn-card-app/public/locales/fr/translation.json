@@ -1909,10 +1909,8 @@
     },
     "profile": {
         "developerProgram": {
-            "invitation": "Envie de créer avec LearnCard ? Passez au rôle Développeur pour découvrir les outils de développement.",
-            "chooseRole": "Devenir développeur",
             "confirmTitle": "Passer au rôle Développeur ?",
-            "confirmDescription": "Votre rôle actuel sera remplacé par Développeur pour vous permettre de découvrir les outils de développement.",
+            "confirmDescription": "Envie de créer avec LearnCard ? Passez au rôle Développeur pour accéder aux outils de développement et commencer à créer. Cela remplacera votre rôle actuel.",
             "confirmAction": "Passer à Développeur",
             "saving": "Modification...",
             "saveError": "Impossible d’enregistrer votre rôle. Réessayez.",
