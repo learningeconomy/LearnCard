@@ -2913,6 +2913,10 @@ export async function getLearnCardNetworkPlugin(
                 });
             },
 
+            reconcileReferralAudience: async (_learnCard, input) => {
+                await ensureUser();
+                return client.contracts.reconcileReferralAudience.mutate(input);
+            },
             addContractRecipient: async (_learnCard, contractUri, recipient) => {
                 await ensureUser();
                 return client.contracts.addContractRecipient.mutate({ contractUri, recipient });
@@ -2952,6 +2956,15 @@ export async function getLearnCardNetworkPlugin(
                 return client.contracts.getConsentedDataForContract.query({ uri, ...options });
             },
 
+            createReadableDeliveryRecipient: async (_learnCard, input) => {
+                return client.readableDelivery.createRecipient.mutate(input);
+            },
+            disableReadableDelivery: async (_learnCard, profileId) => {
+                return client.readableDelivery.disable.mutate({ profileId });
+            },
+            getReadableDeliveryData: async (_learnCard, input) => {
+                return client.readableDelivery.read.mutate(input);
+            },
             getConsentFlowDataForDid: async (_learnCard, did, options = {}) => {
                 await ensureUser();
 
@@ -3071,12 +3084,18 @@ export async function getLearnCardNetworkPlugin(
                 return client.contracts.verifyConsent.query({ uri, profileId });
             },
 
+            reserveProfileFieldRevision: async () => {
+                await ensureUser();
+                return client.contracts.reserveProfileFieldRevision.mutate();
+            },
+
             syncCredentialsToContract: async (
                 _learnCard,
                 termsUri,
                 categories,
                 audienceVersion,
-                automatic
+                automatic,
+                fieldGenerations?: Record<string, string>
             ) => {
                 await ensureUser();
 
@@ -3085,6 +3104,7 @@ export async function getLearnCardNetworkPlugin(
                     categories,
                     audienceVersion,
                     automatic,
+                    fieldGenerations,
                 });
             },
 

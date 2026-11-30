@@ -11,11 +11,13 @@ import * as m from '../../paraglide/messages.js';
 
 type DeveloperRoleConfirmationProps = {
     onClose: () => void;
+    onComplete: () => void;
     saving: { current: boolean };
 };
 
 const DeveloperRoleConfirmation: React.FC<DeveloperRoleConfirmationProps> = ({
     onClose,
+    onComplete,
     saving,
 }) => {
     const { initWallet } = useWallet();
@@ -109,7 +111,7 @@ const DeveloperRoleConfirmation: React.FC<DeveloperRoleConfirmationProps> = ({
                     query.queryKey[0] === 'getProfile' && query.queryKey[2] === profile.profileId,
             });
             await persistQueryCacheNow(queryClient);
-            if (isSameAccount() && mounted.current) onClose();
+            if (isSameAccount() && mounted.current) onComplete();
         } catch {
             if (isSameAccount() && mounted.current) setError(roleSaved.current ? 'sync' : 'save');
         } finally {

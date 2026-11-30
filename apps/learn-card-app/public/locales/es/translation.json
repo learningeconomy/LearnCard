@@ -1909,10 +1909,8 @@
     },
     "profile": {
         "developerProgram": {
-            "invitation": "¿Te interesa crear con LearnCard? Cambia al rol de Desarrollador para explorar las herramientas de desarrollo.",
-            "chooseRole": "Convertirme en desarrollador",
             "confirmTitle": "¿Cambiar a Desarrollador?",
-            "confirmDescription": "Tu rol actual se reemplazará por Desarrollador para que puedas explorar las herramientas de desarrollo.",
+            "confirmDescription": "¿Te interesa crear con LearnCard? Cambia al rol de Desarrollador para acceder a las herramientas de desarrollo y empezar a crear. Esto reemplazará tu rol actual.",
             "confirmAction": "Cambiar a Desarrollador",
             "saving": "Cambiando...",
             "saveError": "No pudimos guardar tu rol. Inténtalo de nuevo.",
@@ -2367,7 +2365,8 @@
             "email": "correo electrónico",
             "profilePicture": "foto de perfil"
         },
-        "retryPublication": "Tus opciones para compartir están guardadas. Inténtalo de nuevo para terminar de enviarlas."
+        "retryPublication": "Tus opciones para compartir están guardadas. Inténtalo de nuevo para terminar de enviarlas.",
+        "readableDeliveryDisclosure": "LearnCard puede leer la información que seleccionas en nombre de {{organizations}}."
     },
     "recovery": {
         "pin": {
@@ -4323,7 +4322,22 @@
             },
             "expires": "Caduca"
         },
+        "profileFields": {
+            "unavailable": "Campo no disponible",
+            "permission": "Permiso",
+            "off": "Mantener privado",
+            "once": "Permitir una vez",
+            "live": "Mantener actualizado",
+            "choose": "Elige una opción",
+            "selfDescribe": "Prefiero describirme",
+            "enterAnswer": "Escribe tu respuesta",
+            "error": "Algo salió mal. Inténtalo de nuevo.",
+            "retry": "Reintentar",
+            "loading": "Cargando…",
+            "saving": "Guardando…"
+        },
         "consentAudience": {
+            "fullCredential": "{{organizations}} puede recibir una copia completa de cada credencial que selecciones, incluidos tus datos y la firma del emisor, si la hay.",
             "title": "Revisa quién recibe tus datos",
             "description": "La información que elijas estará disponible para todas las personas que aparecen a continuación.",
             "confirm": "Confirmar uso compartido",

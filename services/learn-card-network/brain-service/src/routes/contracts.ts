@@ -1,4 +1,7 @@
 import {
+    ReferralAudienceContractUpdateValidator,
+    ReferralAudienceInputValidator,
+    ReferralAudienceResultValidator,
     SendContractRequestValidator,
     SendContractRequestResultValidator,
     ContractRequestFieldsValidator,
@@ -23,6 +26,7 @@ import {
 import { getContractRequestInvite } from '@accesslayer/contract-request-invite/read';
 import { acceptContractRequestOnLiveConsent } from '@helpers/live-referral.helpers';
 import { environment } from '@environment';
+import { reserveProfileFieldRevision } from '@accesslayer/profile/update';
 import {
     smartResumeFingerprint,
     publishSmartResume,
@@ -30,6 +34,7 @@ import {
 import { uploadSmartResume } from '@helpers/smartResume.helpers';
 import { isConsentExpiryActive } from '@helpers/consent-expiry.helpers';
 import { TRPCError } from '@trpc/server';
+import { getDeliveryDisclosures } from '@accesslayer/readable-delivery';
 import { z } from 'zod';
 
 import { t, profileRoute, credentialProfileRoute, openRoute, guardianGatedRoute } from '@routes';
@@ -40,6 +45,7 @@ import {
     ConsentFlowContractDetailsValidator,
     ConsentFlowContractQueryValidator,
     ConsentFlowTermsValidator,
+    ProfileFieldGenerationValidator,
     ConsentFlowExternalGrantExpectationValidator,
     ConsentFlowTermsQueryValidator,
     PaginationOptionsValidator,
@@ -147,6 +153,7 @@ import { ProfileType } from 'types/profile';
 import {
     getRecipientsForContract,
     addRecipientToContract,
+    reconcileReferralAudience,
     removeRecipientFromContract,
     canReadContractData,
     canReadContractConnections,
@@ -209,6 +216,13 @@ const assertLatestContractApproval = (
 };
 
 export const contractsRouter = t.router({
+    // No category, value, URI or device clock is needed to reserve a revision.
+    reserveProfileFieldRevision: profileRoute
+        .meta({ requiredScope: 'contracts-data:write' })
+        .input(z.void())
+        .output(z.number().int().positive().max(Number.MAX_SAFE_INTEGER))
+        .mutation(({ ctx }) => reserveProfileFieldRevision(ctx.user.profile.profileId)),
+
     createConsentFlowContract: profileRoute
         .meta({
             openapi: {
@@ -223,6 +237,7 @@ export const contractsRouter = t.router({
         })
         .input(
             z.object({
+                referralProgram: z.string().trim().min(1).max(100).optional(),
                 contract: ConsentFlowContractValidator,
                 name: z.string(),
                 subtitle: z.string().optional(),
@@ -353,6 +368,7 @@ export const contractsRouter = t.router({
                 contract,
                 ownerProfileId: ctx.user.profile.profileId,
                 recipientIds,
+                referralProgram: input.referralProgram,
                 writerIds: writers,
                 autoboosts: preparedAutoBoosts,
                 name,
@@ -368,6 +384,20 @@ export const contractsRouter = t.router({
 
             return constructUri('contract', createdContract.id, ctx.domain);
         }),
+
+    reconcileReferralAudience: profileRoute
+        .meta({ requiredScope: 'contracts:write' })
+        .input(ReferralAudienceInputValidator)
+        .output(ReferralAudienceResultValidator)
+        .mutation(({ ctx, input }) =>
+            reconcileReferralAudience(
+                getIdFromUri(input.contractUri),
+                ctx.user.profile.profileId,
+                input.recipients,
+                input.dryRun,
+                input.expectedRecipients
+            )
+        ),
 
     addContractRecipient: profileRoute
         .meta({
@@ -452,10 +482,19 @@ export const contractsRouter = t.router({
 
             const autoboosts = await getAutoBoostsForContract(result.contract.id, ctx.domain);
             const recipients = await getRecipientsForContract(result.contract.id);
+            const readableDeliveryRecipients = await getDeliveryDisclosures(
+                [
+                    result.contractOwner.profileId,
+                    ...recipients.map(recipient => recipient.profileId),
+                ],
+                ctx.domain
+            );
 
             return {
                 owner: updateDidForProfile(ctx.domain, result.contractOwner),
+                readableDeliveryRecipients,
                 contract: result.contract.contract,
+                referralProgram: result.contract.referralProgram,
                 name: result.contract.name,
                 subtitle: result.contract.subtitle,
                 description: result.contract.description,
@@ -499,6 +538,7 @@ export const contractsRouter = t.router({
                 reconsentDeadline: z.string().datetime().optional(),
                 dryRun: z.boolean().optional(),
                 expectedVersion: z.number().int().positive().optional(),
+                referralAudience: ReferralAudienceContractUpdateValidator.optional(),
             })
         )
         .output(ConsentFlowContractUpdateResultValidator)
@@ -651,6 +691,7 @@ export const contractsRouter = t.router({
                 cursor: nextCursor,
                 records: contracts.map(({ contract, autoBoosts }) => ({
                     contract: contract.contract,
+                    referralProgram: contract.referralProgram,
                     name: contract.name,
                     subtitle: contract.subtitle,
                     description: contract.description,
@@ -1972,12 +2013,13 @@ export const contractsRouter = t.router({
                 automatic: z.boolean().optional(),
                 audienceVersion: z.number().int().nonnegative().optional(),
                 categories: z.record(z.string(), z.string().array()),
+                fieldGenerations: z.record(z.string(), ProfileFieldGenerationValidator).optional(),
             })
         )
         .output(z.boolean())
         .mutation(async ({ ctx, input }) => {
             const { profile } = ctx.user;
-            const { termsUri, categories, audienceVersion, automatic } = input;
+            const { termsUri, categories, audienceVersion, automatic, fieldGenerations } = input;
 
             // Verify the terms exist and belong to this profile
             const relationship = await getContractTermsByUri(termsUri);
@@ -2062,7 +2104,8 @@ export const contractsRouter = t.router({
                 categories,
                 audienceVersion,
                 ctx.domain,
-                automatic
+                automatic,
+                fieldGenerations
             );
 
             return result;

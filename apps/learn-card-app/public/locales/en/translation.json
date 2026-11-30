@@ -1955,10 +1955,8 @@
     },
     "profile": {
         "developerProgram": {
-            "invitation": "Interested in building with LearnCard? Switch to the Developer role to explore developer tools.",
-            "chooseRole": "Become a Developer",
             "confirmTitle": "Switch to Developer?",
-            "confirmDescription": "Your current role will be replaced with Developer so you can explore developer tools.",
+            "confirmDescription": "Interested in building with LearnCard? Switch to the Developer role to access developer tools and start building. This will replace your current role.",
             "confirmAction": "Switch to Developer",
             "saving": "Switching...",
             "saveError": "We couldn’t save your role. Please try again.",
@@ -2413,7 +2411,8 @@
             "email": "email",
             "profilePicture": "profile picture"
         },
-        "retryPublication": "Your sharing choices are saved. Try again to finish sending them."
+        "retryPublication": "Your sharing choices are saved. Try again to finish sending them.",
+        "readableDeliveryDisclosure": "LearnCard can read your selected information on behalf of {{organizations}}."
     },
     "recovery": {
         "cancel": {
@@ -4375,7 +4374,22 @@
             },
             "expires": "Expires"
         },
+        "profileFields": {
+            "unavailable": "Field unavailable",
+            "permission": "Permission",
+            "off": "Keep private",
+            "once": "Allow once",
+            "live": "Keep updated",
+            "choose": "Choose an option",
+            "selfDescribe": "Prefer to self-describe",
+            "enterAnswer": "Enter your answer",
+            "error": "Something went wrong. Please try again.",
+            "retry": "Try again",
+            "loading": "Loading…",
+            "saving": "Saving…"
+        },
         "consentAudience": {
+            "fullCredential": "{{organizations}} can receive a complete copy of each credential you select, including your details and any issuer signature.",
             "title": "Review who receives your data",
             "description": "Your selected information will be available to everyone listed below.",
             "confirm": "Confirm Sharing",
