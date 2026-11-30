@@ -54,7 +54,7 @@
     "types": "./dist/index.d.ts",
     "dependencies": {
         "@noble/hashes": "^1.8.0",
-        "@sd-jwt/decode": "^0.19.0",
+        "@sd-jwt/core": "^0.20.0",
         "@learncard/types": "workspace:*",
         "@trpc/server": "11.8.0",
         "luxon": "^3.7.2",
