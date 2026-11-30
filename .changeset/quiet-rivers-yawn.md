@@ -1,5 +1,4 @@
 ---
-"@learncard/create-http-bridge": patch
 "@learncard/network-brain-service": patch
 "@learncard/lca-api-service": patch
 "@learncard/learn-cloud-service": patch
