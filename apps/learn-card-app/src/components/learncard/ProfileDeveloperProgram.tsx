@@ -55,11 +55,7 @@ const ProfileDeveloperProgram: React.FC = () => {
                         className="block h-[30px] w-[30px] text-grayscale-900"
                     />
                 }
-                mainText={
-                    isDeveloper
-                        ? m['launchpad.becomeAnApp.developerProgram']()
-                        : m['profile.developerProgram.chooseRole']()
-                }
+                mainText={m['launchpad.becomeAnApp.developerProgram']()}
                 onClick={isDeveloper ? handleOpenProgram : handleBecomeDeveloper}
             />
         </div>

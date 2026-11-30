@@ -1909,7 +1909,6 @@
     },
     "profile": {
         "developerProgram": {
-            "chooseRole": "Acceder a herramientas de desarrollo",
             "confirmTitle": "¿Cambiar a Desarrollador?",
             "confirmDescription": "¿Te interesa crear con LearnCard? Cambia al rol de Desarrollador para acceder a las herramientas de desarrollo y empezar a crear. Esto reemplazará tu rol actual.",
             "confirmAction": "Cambiar a Desarrollador",

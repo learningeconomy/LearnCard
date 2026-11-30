@@ -21,13 +21,15 @@ const state = vi.hoisted(() => ({
     updateProfile: vi.fn(),
     getProfile: vi.fn(),
     persist: vi.fn(),
+    closeAllModals: vi.fn(),
+    newModalWithToken: vi.fn(),
 }));
 
 vi.mock('learn-card-base', () => ({
     ModalTypes: { Center: 'center' },
     useModal: () => ({
-        closeAllModals: vi.fn(),
-        newModalWithToken: vi.fn(),
+        closeAllModals: state.closeAllModals,
+        newModalWithToken: state.newModalWithToken,
         forceCloseModalByToken: vi.fn(),
     }),
     useGetProfile: () => {
@@ -185,6 +187,10 @@ describe('Developer role confirmation', () => {
                 displayName: 'Alice',
             });
             expect(queryClient.getQueryState(publicKey)?.isInvalidated).toBe(true);
+            // The label stays the same after saving, but the action must switch to direct access.
+            fireEvent.click(screen.getByRole('button', { name: 'Developer Program' }));
+            expect(state.closeAllModals).toHaveBeenCalledOnce();
+            expect(state.newModalWithToken).not.toHaveBeenCalled();
         }
     );
 

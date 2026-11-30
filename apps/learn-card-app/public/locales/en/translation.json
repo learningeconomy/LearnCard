@@ -1955,7 +1955,6 @@
     },
     "profile": {
         "developerProgram": {
-            "chooseRole": "Access Developer Tools",
             "confirmTitle": "Switch to Developer?",
             "confirmDescription": "Interested in building with LearnCard? Switch to the Developer role to access developer tools and start building. This will replace your current role.",
             "confirmAction": "Switch to Developer",

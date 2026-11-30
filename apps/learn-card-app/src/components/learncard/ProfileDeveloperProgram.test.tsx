@@ -83,7 +83,7 @@ describe('profile Developer Program entry', () => {
             renderEntry();
             expect(
                 screen.getByRole('button', {
-                    name: role === 'developer' ? 'Developer Program' : 'Access Developer Tools',
+                    name: 'Developer Program',
                 })
             ).toBeTruthy();
         }
@@ -154,10 +154,9 @@ describe('profile Developer Program entry', () => {
     it.each(['learner', 'teacher', null])('invites a %s to confirm a role change', role => {
         state.role = role;
         renderEntry();
-        expect(screen.queryByRole('button', { name: 'Developer Program' })).toBeNull();
-        expect(screen.getByRole('button', { name: 'Access Developer Tools' })).toBeTruthy();
-        const button = screen.getByRole('button', { name: 'Access Developer Tools' });
-        expect(button.textContent).toBe('Access Developer Tools');
+        expect(screen.getByRole('button', { name: 'Developer Program' })).toBeTruthy();
+        const button = screen.getByRole('button', { name: 'Developer Program' });
+        expect(button.textContent).toBe('Developer Program');
         button.focus();
         expect(document.activeElement).toBe(button);
         fireEvent.click(button);

@@ -115,7 +115,7 @@ describe('Developer Program settings placement', () => {
         role => {
             state.role = role;
             renderProfile();
-            const name = role === 'developer' ? 'Developer Program' : /^Access Developer Tools/;
+            const name = 'Developer Program';
             const entry = screen.getByRole('button', { name });
             const list = entry.parentElement!.parentElement!;
             const rows = within(list).getAllByRole('button');
@@ -141,16 +141,12 @@ describe('Developer Program settings placement', () => {
             state.role = role;
             state.profileType = 'child';
             renderProfile();
-            expect(
-                screen.queryByRole('button', { name: /Developer Program|Access Developer Tools/ })
-            ).toBeNull();
+            expect(screen.queryByRole('button', { name: 'Developer Program' })).toBeNull();
         }
     );
 
     it('does not offer the active account’s Developer Program when previewing another family member', () => {
         renderProfile(MyLearnCardModalViewModeEnum.child);
-        expect(
-            screen.queryByRole('button', { name: /Developer Program|Access Developer Tools/ })
-        ).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Developer Program' })).toBeNull();
     });
 });
