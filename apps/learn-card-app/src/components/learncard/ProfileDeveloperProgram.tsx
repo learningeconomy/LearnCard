@@ -53,7 +53,7 @@ const ProfileDeveloperProgram: React.FC = () => {
                     <IonIcon
                         icon={codeSlashOutline}
                         aria-hidden="true"
-                        className="block h-[30px] w-[30px] text-grayscale-900"
+                        className="block h-[30px] w-[30px] text-grayscale-700"
                     />
                 }
                 mainText={m['launchpad.becomeAnApp.developerProgram']()}
