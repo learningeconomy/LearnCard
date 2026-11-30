@@ -3,7 +3,6 @@ import type { Context, APIGatewayProxyResultV2, APIGatewayProxyEventV2 } from 'a
 import { awsLambdaRequestHandler } from '@trpc/server/adapters/aws-lambda';
 import * as Sentry from '@sentry/serverless';
 
-import app from './src/openapi';
 import didWebApp from './src/dids';
 import { appRouter, createContext } from './src/app';
 import { getEmptyLearnCard } from './src/helpers/learnCard.helpers';
@@ -59,9 +58,15 @@ Sentry.AWSLambda.init({
     ],
 });
 
-export const swaggerUiHandler = serverlessHttp(toServerlessApplication(app), {
-    basePath: '/docs',
-});
+// ./src/openapi builds the whole OpenAPI document (every route's zod schemas) when it loads,
+// and only the /docs function serves it, so load it on that function's first request.
+let swaggerUiProxy: Promise<ReturnType<typeof serverlessHttp>> | undefined;
+export const swaggerUiHandler: ReturnType<typeof serverlessHttp> = async (event, context) => {
+    swaggerUiProxy ??= import('./src/openapi').then(({ default: app }) =>
+        serverlessHttp(toServerlessApplication(app), { basePath: '/docs' })
+    );
+    return (await swaggerUiProxy)(event, context);
+};
 export const didWebHandler = serverlessHttp(toServerlessApplication(didWebApp));
 
 export const _openApiHandler = createOpenApiAwsLambdaHandler({

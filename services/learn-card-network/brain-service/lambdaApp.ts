@@ -9,7 +9,6 @@ import type {
 import { awsLambdaRequestHandler } from '@trpc/server/adapters/aws-lambda';
 import * as Sentry from '@sentry/serverless';
 
-import app from './src/openapi';
 import skillsViewerApp from './src/skills-viewer';
 import statusListsApp from './src/status-lists';
 import credentialRefreshApp from './src/credential-refresh';
@@ -52,9 +51,15 @@ startSkillEmbeddingBackfill().catch(err =>
     console.error('Skill embedding backfill startup error:', err)
 );
 
-export const swaggerUiHandler = serverlessHttp(toServerlessApplication(app), {
-    basePath: '/docs',
-});
+// ./src/openapi builds the whole OpenAPI document (every route's zod schemas) when it loads,
+// and only the /docs function serves it, so load it on that function's first request.
+let swaggerUiProxy: Promise<ReturnType<typeof serverlessHttp>> | undefined;
+export const swaggerUiHandler: ReturnType<typeof serverlessHttp> = async (event, context) => {
+    swaggerUiProxy ??= import('./src/openapi').then(({ default: app }) =>
+        serverlessHttp(toServerlessApplication(app), { basePath: '/docs' })
+    );
+    return (await swaggerUiProxy)(event, context);
+};
 
 export const skillsViewerHandler = serverlessHttp(toServerlessApplication(skillsViewerApp));
 
