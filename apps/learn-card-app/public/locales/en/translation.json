@@ -1954,6 +1954,14 @@
         }
     },
     "profile": {
+        "developerProgram": {
+            "confirmTitle": "Switch to Developer?",
+            "confirmDescription": "Interested in building with LearnCard? Switch to the Developer role to access developer tools and start building. This will replace your current role.",
+            "confirmAction": "Switch to Developer",
+            "saving": "Switching...",
+            "saveError": "We couldn’t save your role. Please try again.",
+            "syncError": "Your role is now Developer, but we couldn’t refresh this device. Please try again."
+        },
         "age": "Age:",
         "back": "Back",
         "close": "Close",
@@ -2279,6 +2287,8 @@
         "previewCredentials": "Preview {{count}} Credentials"
     },
     "consentFlow": {
+        "referralUpdated": "Referral updated",
+        "referralUpdatedDescription": "Your connection has a new referral.",
         "aiPassportReauthenticationRequired": "Go back to AI Passport and sign in again.",
         "reviewChanged": "The sharing details changed. Review them before connecting again.",
         "guardianApprovalRequired": "Ask a current account manager to approve this connection, then try again.",
@@ -2409,7 +2419,8 @@
         "suggested": "Suggested",
         "suggestedCredential": "This app suggested a credential for you to accept.",
         "dismissed": "Dismissed",
-        "dismissedCredential": "You dismissed a suggested credential."
+        "dismissedCredential": "You dismissed a suggested credential.",
+        "readableDeliveryDisclosure": "LearnCard can read your selected information on behalf of {{organizations}}."
     },
     "recovery": {
         "cancel": {
@@ -4371,7 +4382,22 @@
             },
             "expires": "Expires"
         },
+        "profileFields": {
+            "unavailable": "Field unavailable",
+            "permission": "Permission",
+            "off": "Keep private",
+            "once": "Allow once",
+            "live": "Keep updated",
+            "choose": "Choose an option",
+            "selfDescribe": "Prefer to self-describe",
+            "enterAnswer": "Enter your answer",
+            "error": "Something went wrong. Please try again.",
+            "retry": "Try again",
+            "loading": "Loading…",
+            "saving": "Saving…"
+        },
         "consentAudience": {
+            "fullCredential": "{{organizations}} can receive a complete copy of each credential you select, including your details and any issuer signature.",
             "title": "Review who receives your data",
             "description": "Your selected information will be available to everyone listed below.",
             "confirm": "Confirm Sharing",
@@ -10505,6 +10531,8 @@
         "accountChanged": "Sending completed, but your account changed. Return to the requesting application to continue."
     },
     "contractRequests": {
+        "acceptReferral": "Accept Referral",
+        "referralOnlyDescription": "Add this referral to your existing connection with {{contractName}}.",
         "label": "Connect",
         "referred": "{{referrer}} has referred you to {{owner}}.",
         "invitation": "{{owner}} would like to connect.",
@@ -10637,6 +10665,7 @@
     },
     "announcements": {
         "title": "Product announcements",
+        "description": "Choose how to receive news and announcements from app administrators.",
         "email": "Email",
         "push": "Push notifications",
         "loading": "Loading preferences…",
