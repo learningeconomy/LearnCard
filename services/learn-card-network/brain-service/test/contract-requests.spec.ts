@@ -953,6 +953,46 @@ describe('generic contract requests and correlated events', () => {
         expect(terms.referral).toMatchObject({ requestId: replacement.requestId });
     });
 
+    it.each(['omits', 'supplies'] as const)(
+        'renews expired withdrawn consent when the learner %s a new expiry',
+        async expiryInput => {
+            const uri = await create();
+            await send(uri);
+            const consents = learner.clients.fullAuth.contracts;
+            const consent = { contractUri: uri, terms: normalFullTerms, audienceVersion: 2 };
+            const { termsUri } = await consents.consentToContract({
+                ...consent,
+                expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+            });
+            await consents.withdrawConsent({ uri: termsUri });
+            await neogma.queryRunner.run(
+                'MATCH (t:ConsentFlowTerms {id: $id}) SET t.expiresAt = $past',
+                { id: id(termsUri), past: '2000-01-01T00:00:00.000Z' }
+            );
+
+            const replacement = await send(uri, recipient, 'new-referral');
+            const nextExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+            await expect(
+                consents.consentToContract({
+                    ...consent,
+                    expectedRequestId: replacement.requestId,
+                    ...(expiryInput === 'supplies' ? { expiresAt: nextExpiry } : {}),
+                })
+            ).resolves.toEqual({ termsUri });
+            expect(await status(uri)).toMatchObject({ ...replacement, status: 'accepted' });
+            expect((await getContractTermsByUri(termsUri))!.terms).toMatchObject({
+                status: 'live',
+                expiresAt: expiryInput === 'supplies' ? nextExpiry : '',
+                referral: { requestId: replacement.requestId },
+            });
+            const shared = await owner.clients.fullAuth.contracts.getConsentedDataForContract({
+                uri,
+            });
+            expect(shared.records).toHaveLength(1);
+            expect(shared.records[0]?.personal).toEqual(normalFullTerms.read.personal);
+        }
+    );
+
     it('permits a new request after the accepted version of a one-time grant expires', async () => {
         const uri = await create();
         const original = await send(uri);
@@ -1278,6 +1318,24 @@ describe('generic contract requests and correlated events', () => {
                 shareLink: 'https://synthetic.example/insights',
             })
         ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    });
+
+    it('rejects requests to a retired contract and preserves its accepted request', async () => {
+        const uri = await create();
+        const original = await send(uri, recipient);
+        await accept(uri);
+        await owner.clients.fullAuth.contracts.deleteConsentFlowContract({ uri });
+
+        await expect(send(uri, recipient, 'new-referral')).rejects.toMatchObject({
+            code: 'CONFLICT',
+        });
+        const sender = recipient.clients.fullAuth.contracts;
+        await expect(
+            sender.sendContractRequest({ contractUri: uri, targetEmail: 'retired@example.com' })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(
+            sender.getContractRequest({ contractUri: uri, requestId: original.requestId })
+        ).resolves.toMatchObject({ status: 'accepted' });
     });
 
     it('commits state through a transport outage, retries with the same delivery key, and leases overlapping workers', async () => {

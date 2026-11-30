@@ -1,7 +1,7 @@
 import { ACCEPTED_VERSION_PREDICATE } from './consent-expiry.helpers';
 
 /**
- * Shared by the locked sends and the invite lookup after checking the sender and active terms.
+ * Shared by the locked sends and the invite lookup after checking the sender and existing consent.
  * An invitation bound to a prior consent cannot block a fresh request.
  */
 export const contractRequestReplacementWhere = (
@@ -37,6 +37,11 @@ export const activeRequestTermsWhere = (now: string): string => `
             ELSE datetime(accepted.expiresAt) <= ${now} END
     }
 `;
+
+/** Terms awaiting approval must use the contract review flow, even after expiry. */
+export const requestBlockingTermsWhere = (now: string): string => `(
+    terms.status IN ['needs_reconsent', 'suspended'] OR (${activeRequestTermsWhere(now)})
+)`;
 
 const liveReferralTermsWhere = `
     terms.status = 'live' AND coalesce(terms.oneTime, false) = false

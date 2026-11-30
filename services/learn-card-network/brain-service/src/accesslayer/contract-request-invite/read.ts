@@ -9,11 +9,11 @@ import {
     recentContractRequestTimes,
 } from '@helpers/contract-request-cap.helpers';
 import {
-    activeRequestTermsWhere,
     contractRequestReplacementWhere,
     inviteHasNeverAttached,
     liveReferralSenderWhere,
     newLiveReferralReferenceWhere,
+    requestBlockingTermsWhere,
 } from '@helpers/contract-request-replacement.helpers';
 
 /** `closed`: an attached invite whose request has been resolved. */
@@ -104,7 +104,7 @@ export const getPendingContractRequestInvitesForProfile = async (
                 MATCH (contract)-[:CREATED_BY|CAN_WRITE|SHARES_DATA_WITH]->(:Profile {profileId: invite.requestedBy})
              }
          OPTIONAL MATCH (profile)-[:CREATED_BY]->(terms:ConsentFlowTerms)-[:CONSENTS_TO]->(contract)
-             WHERE ${activeRequestTermsWhere('datetime($now)')}
+             WHERE ${requestBlockingTermsWhere('datetime($now)')}
          WITH contract, invite, profile, terms, coalesce(terms.lastConsentTransactionId, terms.id) AS referralConsentId
          WHERE terms IS NULL OR (${liveReferralSenderWhere('invite.requestedBy')} AND
              ${newLiveReferralReferenceWhere('invite.externalReferenceId')})
