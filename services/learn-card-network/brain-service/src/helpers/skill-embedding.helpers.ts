@@ -1,7 +1,7 @@
 import { environment } from '@environment';
 import { z } from 'zod';
 import { createHash, randomUUID } from 'crypto';
-import { GoogleGenAI } from '@google/genai';
+import type { GoogleGenAI } from '@google/genai';
 import cache from '@cache';
 
 import { getSkillEmbeddingCandidates } from '@accesslayer/skill/read';
@@ -135,7 +135,11 @@ const embedWithLegacyGoogle: LegacyGoogleEmbed = async texts => {
     if (texts.length === 0) return [];
     if (legacyEmbedOverride) return legacyEmbedOverride(texts);
 
-    googleClient ??= new GoogleGenAI({ apiKey: environment.SKILL_EMBEDDING_GOOGLE_API_KEY });
+    // Imported on first use: @google/genai (and google-auth-library under it) costs tens of ms
+    // of cold start, and only the legacy Google embedding path needs it.
+    googleClient ??= new (await import('@google/genai')).GoogleGenAI({
+        apiKey: environment.SKILL_EMBEDDING_GOOGLE_API_KEY,
+    });
 
     const response = await googleClient.models.embedContent({
         model: getLegacyGoogleModel(),
