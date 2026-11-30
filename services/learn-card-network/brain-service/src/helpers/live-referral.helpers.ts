@@ -133,7 +133,6 @@ const applyLiveReferral = async (
             OPTIONAL MATCH (contract)-[previous:PREVIOUS_VISIBLE_REQUEST]->(target)
             MERGE (contract)-[request:REQUESTED_FOR]->(target)
             ${parkEmailRequestCypher('request', 'target', 'park AND NOT retry')}
-            // Either send order can leave a direct referral displaced by email acceptance.
             FOREACH (displaced IN CASE WHEN NOT $direct AND NOT retry THEN
                 [prior IN [CASE WHEN promote THEN request END, previous]
                     WHERE prior.liveReferral = true AND prior.status = 'accepted'
