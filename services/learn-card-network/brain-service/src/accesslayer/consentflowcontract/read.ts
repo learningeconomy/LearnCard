@@ -3,6 +3,7 @@ import { inviteViewerWhere } from '@accesslayer/contract-request-invite/read';
 import { QueryBuilder, BindParam } from 'neogma';
 
 import { getIdFromUri } from '@helpers/uri.helpers';
+import { pendingLiveReferralConsentWhere } from '@helpers/contract-request-replacement.helpers';
 import { visibleRequestCypher } from '@helpers/contract-request-visibility.helpers';
 import { ConsentFlowContract, ConsentFlowInstance, Profile } from '@models';
 import { DbContractType, DbContractValidator } from 'types/consentflowcontract';
@@ -252,6 +253,7 @@ export const getRequestedForForUser = async (
         .where(
             `r IS NOT NULL AND NOT coalesce(r.requestHistoryOnly, false) AND
              ($requestId IS NULL OR r.requestId = $requestId) AND
+             (p.profileId <> $viewerProfileId OR ${pendingLiveReferralConsentWhere}) AND
              (p.profileId = $viewerProfileId OR ${requestManagerWhere} OR (${requestingRecipientWhere}))`
         );
     const result = await query.return(['p', 'r']).run();
@@ -264,6 +266,7 @@ export const getRequestedForForUser = async (
             profile: p.properties,
             status: effectiveRequestStatus(r.properties?.status ?? null, r.properties ?? {}),
             readStatus: r.properties?.readStatus ?? null,
+            referralOnly: r.properties?.liveReferral === true,
             addressedByEmail: r.properties?.addressedByEmail === true,
         };
     });
@@ -280,6 +283,7 @@ export const getAllRequestsForTargetProfile = async (targetProfileId: string) =>
         .match('(c)-[r:REQUESTED_FOR|PENDING_EMAIL_REQUEST]->(p:Profile)')
         .where(
             `p.profileId = $targetProfileId AND NOT coalesce(r.requestHistoryOnly, false)
+             AND ${pendingLiveReferralConsentWhere}
              AND coalesce(r.status, '') <> 'expired' AND
              NOT (r.status = 'pending' AND r.expiresAt IS NOT NULL AND r.expiresAt <= $now)`
         )
@@ -346,6 +350,7 @@ export const getContractRequestById = async (
 };
 
 export type StoredContractRequest = ContractRequestFields & {
+    liveReferral?: boolean;
     status?: 'pending' | 'accepted' | 'denied' | 'cancelled' | 'expired' | null;
     readStatus?: 'unseen' | 'seen' | null;
     addressedByEmail?: boolean;
