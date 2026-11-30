@@ -53,9 +53,14 @@ const configurations = [
         sourcemap: 'external',
         tsconfig: 'tsconfig.json',
         plugins: [nodeResolveExternal()],
-        entryPoints: ['src/index.ts'],
+        entryPoints: { 'sss-key-manager.esm': 'src/index.ts' },
         format: 'esm',
-        outfile: 'dist/sss-key-manager.esm.js',
+        // Splitting keeps lazily imported modules (the Nitro attestation verifier and its
+        // @peculiar/x509 / cborg imports) in their own chunk. Without it, esbuild hoists their
+        // external imports to the top of the bundle, so every consumer loads them at startup.
+        splitting: true,
+        outdir: 'dist',
+        chunkNames: 'chunks/[name]-[hash]',
     },
 ];
 
