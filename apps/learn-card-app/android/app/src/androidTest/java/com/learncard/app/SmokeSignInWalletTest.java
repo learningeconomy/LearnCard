@@ -26,7 +26,9 @@ import static androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
 import static androidx.test.espresso.web.sugar.Web.onWebView;
 import static androidx.test.espresso.web.webdriver.DriverAtoms.findElement;
+import static androidx.test.espresso.web.webdriver.DriverAtoms.getText;
 import static androidx.test.espresso.web.webdriver.DriverAtoms.webClick;
+import static androidx.test.espresso.web.webdriver.DriverAtoms.webScrollIntoView;
 import static androidx.test.espresso.web.webdriver.Locator.CSS_SELECTOR;
 import static androidx.test.espresso.web.webdriver.Locator.ID;
 import static org.hamcrest.Matchers.allOf;
@@ -42,7 +44,7 @@ public class SmokeSignInWalletTest {
     public ActivityScenarioRule<MainActivity> activity = new ActivityScenarioRule<>(MainActivity.class);
 
     @Test
-    public void signsInWithDemoEmailAndShowsACredentialCard() {
+    public void signsInWithDemoEmailAndOpensCredentialDetails() {
         UiDevice device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
         UiObject2 email = device.wait(
             Until.findObject(By.res(Pattern.compile("(?:.*:id/)?login-email")).clazz(EditText.class)),
@@ -60,9 +62,24 @@ public class SmokeSignInWalletTest {
                 .perform(webClick())
         );
         until(120, web -> web.withElement(findElement(ID, "wallet-heading")));
-        until(120, web ->
-            web.withElement(findElement(CSS_SELECTOR, "[aria-label='Credential card']"))
-        );
+        until(120, web -> {
+            Web.WebInteraction<Void> cardButton = web.withElement(
+                findElement(CSS_SELECTOR, "#credential-card-0 button")
+            );
+            if (!Boolean.TRUE.equals(cardButton.perform(webScrollIntoView()).get())) {
+                throw new IllegalStateException("The credential card could not be scrolled into view");
+            }
+            cardButton.perform(webClick());
+        });
+        until(30, web -> {
+            String details = web.withElement(findElement(
+                CSS_SELECTOR,
+                "[role='dialog'][aria-modal='true'] [id^='credential-preview-content-']"
+            )).perform(getText()).get();
+            if (details == null || details.trim().isEmpty()) {
+                throw new IllegalStateException("Credential details did not load");
+            }
+        });
     }
 
     private static void until(long budgetSeconds, WebStep step) {

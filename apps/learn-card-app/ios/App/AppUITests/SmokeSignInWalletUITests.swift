@@ -1,7 +1,7 @@
 import XCTest
 
 final class SmokeSignInWalletUITests: XCTestCase {
-    func testDemoEmailSignInShowsPassportAndCredentialCard() {
+    func testDemoEmailSignInOpensCredentialDetails() {
         continueAfterFailure = false
 
         let app = XCUIApplication()
@@ -53,17 +53,38 @@ final class SmokeSignInWalletUITests: XCTestCase {
 
         let card = web.descendants(matching: .any).matching(
             NSPredicate(
-                format: "identifier BEGINSWITH 'credential-card-' OR label == 'Credential card'"
+                format: "identifier == 'credential-card-0' OR label == 'Credential card'"
             )
         ).firstMatch
-
-        // The demo profile can render the categories above Recently Added.
-        if !card.waitForExistence(timeout: 10) {
-            for _ in 0..<5 {
-                web.swipeUp()
-                if card.waitForExistence(timeout: 3) { break }
-            }
-        }
         XCTAssertTrue(card.waitForExistence(timeout: 60), "Passport did not show a credential card")
+
+        let openCredential = card.buttons.firstMatch
+        // An offscreen card can already exist in the WebView accessibility tree.
+        for _ in 0..<8 {
+            if openCredential.isHittable { break }
+            web.swipeUp()
+        }
+        XCTAssertTrue(openCredential.isHittable, "The credential card could not be scrolled into view")
+        openCredential.tap()
+
+        let details = web.descendants(matching: .any).matching(
+            NSPredicate(
+                format: "identifier BEGINSWITH %@ OR label IN %@",
+                argumentArray: [
+                    "credential-preview-content-",
+                    [
+                        "Credential details", "Detalles de la credencial",
+                        "Détails du justificatif", "تفاصيل بيانات الاعتماد",
+                    ],
+                ]
+            )
+        ).firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 30), "Credential details did not open")
+        XCTAssertTrue(details.frame.intersects(web.frame), "Credential details were offscreen")
+
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Credential details opened"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
     }
 }

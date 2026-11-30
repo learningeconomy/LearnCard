@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { BoostPreviewTabsEnum } from '../../../boost-preview-tabs/boost-preview-tabs.helpers';
 import { boostPreviewStore } from 'learn-card-base';
 import { Capacitor } from '@capacitor/core';
@@ -126,6 +126,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
     isPreview = false,
 }) => {
     const { track } = useAnalytics();
+    const previewContentId = useId();
     // A preview flag must not hide verification of an already signed credential.
     const isUnsignedPreview =
         isPreview && !credential?.proof && !credential?.boostCredential?.proof;
@@ -447,7 +448,11 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
                 }}
             >
                 <div className="flex h-full">
-                    <section className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0">
+                    <section
+                        id={`credential-preview-content-${previewContentId}`}
+                        aria-label={m['nativeCredentials.credentialDetails']()}
+                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0"
+                    >
                         <div
                             className={`w-full ${previewWrapperPaddingClass} flex flex-col items-center justify-center overflow-x-auto ${boostPreviewWrapperCustomClass} ${
                                 isCertificate && !isStandaloneCourse
