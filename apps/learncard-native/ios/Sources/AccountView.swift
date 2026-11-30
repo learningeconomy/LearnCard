@@ -12,48 +12,40 @@ struct AccountView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     PageHeading(title: NativeText.literal("Your account"), identifier: "account")
-                    NavigationLink { EditAccountProfileView(account: account) } label: {
-                        HStack(spacing: 16) {
-                            ProfileArtwork(url: account?.state?.profileImage, size: 68)
-                                .padding(7).background(Palette.portfolioCard, in: RoundedRectangle(cornerRadius: 18))
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(account?.state?.profileName ?? "Native Lab").font(.title3.bold()).foregroundStyle(Palette.ink)
-                                Text(account?.state?.profileId.map { "@\($0)" } ?? NativeText.literal("Unsigned samples"))
-                                    .font(.subheadline).foregroundStyle(Palette.secondary)
-                                Text(NativeText.literal("Edit profile")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.green)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "chevron.forward").font(.subheadline).foregroundStyle(Palette.secondary)
-                        }.padding(16).background(Palette.surface, in: RoundedRectangle(cornerRadius: 22))
-                    }.accessibilityIdentifier("account-edit-profile")
+                    if store.isSharedDemo {
+                        profileSummary
+                    } else {
+                        NavigationLink { EditAccountProfileView(account: account) } label: { profileSummary }
+                            .accessibilityIdentifier("account-edit-profile")
+                    }
                     VStack(spacing: 0) {
-                        NavigationLink { PeopleView(appStore: store) } label: { DrawnSettingsRow(title: NativeText.text("people.title"), symbol: .people, tint: Palette.lilacCard) }.accessibilityIdentifier("account-people")
-                        divider
-                        NavigationLink { FamiliesView(appStore: store) } label: { DrawnSettingsRow(title: NativeText.text("family.title"), symbol: .family, tint: Palette.blueCard) }.accessibilityIdentifier("account-families")
-                        divider
-                        NavigationLink { DataSharingView(consumer: store.consumer) } label: { DrawnSettingsRow(title: "Data Sharing", symbol: .sharing, tint: Palette.studiesCard) }.accessibilityIdentifier("account-data-sharing")
-                        divider
-                        NavigationLink { AccountSecurityView(account: account) } label: { DrawnSettingsRow(title: "Recovery & security", symbol: .security, tint: Palette.pinkCard) }.accessibilityIdentifier("account-security")
-                        divider
+                        if !store.isSharedDemo { personalSettings }
                         NavigationLink { NativeLanguageView() } label: { DrawnSettingsRow(title: "App language", symbol: .language, tint: Palette.lilacCard) }.accessibilityIdentifier("account-language")
                         divider
-                        Link(destination: URL(string: "https://staging.learncard.app/notifications")!) { DrawnSettingsRow(title: "Notifications", symbol: .notifications, tint: Palette.portfolioCard, web: true) }
-                        divider
+                        if !store.isSharedDemo {
+                            Link(destination: URL(string: "https://staging.learncard.app/notifications")!) { DrawnSettingsRow(title: "Notifications", symbol: .notifications, tint: Palette.portfolioCard, web: true) }
+                            divider
+                        }
                         Link(destination: URL(string: "https://docs.learncard.com")!) { DrawnSettingsRow(title: "Help", symbol: .help, tint: Palette.cyanCard, web: true) }
                     }.background(Palette.surface, in: RoundedRectangle(cornerRadius: 22))
                     if let account {
-                        NavigationLink { StagingResetView(account: account) } label: {
-                            DrawnSettingsRow(title: NativeText.text("reset.title"), symbol: .forget, tint: Palette.pinkCard,
-                                             subtitle: NativeText.text("reset.subtitle"), destructive: true)
-                        }.background(Palette.surface, in: RoundedRectangle(cornerRadius: 22)).accessibilityIdentifier("account-staging-reset")
+                        if !store.isSharedDemo {
+                            NavigationLink { StagingResetView(account: account) } label: {
+                                DrawnSettingsRow(title: NativeText.text("reset.title"), symbol: .forget, tint: Palette.pinkCard,
+                                                 subtitle: NativeText.text("reset.subtitle"), destructive: true)
+                            }.background(Palette.surface, in: RoundedRectangle(cornerRadius: 22)).accessibilityIdentifier("account-staging-reset")
+                        }
                         VStack(spacing: 0) {
                             Button { dismiss(); Task { await account.signOut(forget: false) } } label: {
                                 DrawnSettingsRow(title: "Sign out", symbol: .signOut, tint: Palette.pinkCard)
                             }.accessibilityIdentifier("account-sign-out")
-                            divider
-                            Button { showForget = true } label: {
-                                DrawnSettingsRow(title: "Forget this device", symbol: .forget, tint: Palette.pinkCard,
-                                                 subtitle: NativeText.text("account.forget.caption"), destructive: true)
-                            }.accessibilityIdentifier("account-forget-device")
+                            if !store.isSharedDemo {
+                                divider
+                                Button { showForget = true } label: {
+                                    DrawnSettingsRow(title: "Forget this device", symbol: .forget, tint: Palette.pinkCard,
+                                                     subtitle: NativeText.text("account.forget.caption"), destructive: true)
+                                }.accessibilityIdentifier("account-forget-device")
+                            }
                         }.background(Palette.surface, in: RoundedRectangle(cornerRadius: 22))
                     } else { Text(NativeText.literal("Sample mode")).font(.footnote).foregroundStyle(Palette.secondary) }
                 }.padding(20).buttonStyle(CredentialPressStyle())
@@ -75,6 +67,37 @@ struct AccountView: View {
             #endif
             .presentationDetents([.large]).presentationDragIndicator(.visible).presentationBackground(Palette.paper)
     }
+
+    private var profileSummary: some View {
+        let subtitle = store.isSharedDemo ? NativeText.text("access.webDemoPassport")
+            : account?.state?.profileId.map { "@\($0)" } ?? NativeText.literal("Unsigned samples")
+        return HStack(spacing: 16) {
+            ProfileArtwork(url: account?.state?.profileImage, size: 68)
+                .padding(7).background(Palette.portfolioCard, in: RoundedRectangle(cornerRadius: 18))
+            VStack(alignment: .leading, spacing: 5) {
+                Text(account?.state?.profileName ?? "Native Lab").font(.title3.bold()).foregroundStyle(Palette.ink)
+                Text(subtitle).font(.subheadline).foregroundStyle(Palette.secondary)
+                if !store.isSharedDemo {
+                    Text(NativeText.literal("Edit profile")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.green)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if !store.isSharedDemo {
+                Image(systemName: "chevron.forward").font(.subheadline).foregroundStyle(Palette.secondary)
+            }
+        }.padding(16).background(Palette.surface, in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    @ViewBuilder private var personalSettings: some View {
+        NavigationLink { PeopleView(appStore: store) } label: { DrawnSettingsRow(title: NativeText.text("people.title"), symbol: .people, tint: Palette.lilacCard) }.accessibilityIdentifier("account-people")
+        divider
+        NavigationLink { FamiliesView(appStore: store) } label: { DrawnSettingsRow(title: NativeText.text("family.title"), symbol: .family, tint: Palette.blueCard) }.accessibilityIdentifier("account-families")
+        divider
+        NavigationLink { DataSharingView(consumer: store.consumer) } label: { DrawnSettingsRow(title: "Data Sharing", symbol: .sharing, tint: Palette.studiesCard) }.accessibilityIdentifier("account-data-sharing")
+        divider
+        NavigationLink { AccountSecurityView(account: account) } label: { DrawnSettingsRow(title: "Recovery & security", symbol: .security, tint: Palette.pinkCard) }.accessibilityIdentifier("account-security")
+        divider
+    }
+
     private var divider: some View { Divider().padding(.leading, 74) }
 }
 

@@ -27,7 +27,7 @@ public struct AccountState: Decodable, Sendable {
 @MainActor
 public final class AccountRuntime: NSObject, WKNavigationDelegate {
     private let webView: WKWebView
-    private let bridge: AccountBridge
+    private let bridge: AccountBridge?
     private let transport = StagingTransport(accountHost: true)
     private let resources = Bundle.module.resourceURL!
     private var loading: CheckedContinuation<Void, Error>?
@@ -37,13 +37,21 @@ public final class AccountRuntime: NSObject, WKNavigationDelegate {
     private var ready = false
     private let commands = AccountCommandQueue()
 
-    public init(user: FirebaseUser, vault: KeychainVault, firebase: FirebaseSession) {
-        bridge = AccountBridge(user: user, vault: vault, firebase: firebase)
+    public convenience init(user: FirebaseUser, vault: KeychainVault, firebase: FirebaseSession) {
+        self.init(bridge: AccountBridge(user: user, vault: vault, firebase: firebase))
+    }
+
+    static func sharedDemo() -> AccountRuntime { AccountRuntime(bridge: nil) }
+
+    private init(bridge: AccountBridge?) {
+        self.bridge = bridge
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.limitsNavigationsToAppBoundDomains = true
         config.preferences.inactiveSchedulingPolicy = .none
-        config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "accountNative")
+        if let bridge {
+            config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "accountNative")
+        }
         config.userContentController.addScriptMessageHandler(transport, contentWorld: .page, name: "accountTransport")
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
@@ -63,10 +71,10 @@ public final class AccountRuntime: NSObject, WKNavigationDelegate {
             webView.loadFileURL(page, allowingReadAccessTo: resources)
         }
         let wasm = try Data(contentsOf: resources.appendingPathComponent("didkit.wasm"))
-        let user = try JSONSerialization.jsonObject(with: JSONEncoder().encode(bridge.user))
-        let state: AccountState = try await command("initialize", input: ["user": user, "wasmBase64": wasm.base64EncodedString()])
-        ready = state.phase == "ready"
-        return state
+        var input: [String: Any] = ["wasmBase64": wasm.base64EncodedString()]
+        guard let bridge else { return try await command("initializeSharedDemo", input: input) }
+        input["user"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(bridge.user))
+        return try await command("initialize", input: input)
     }
 
     public func recover(method: String, phrase: String = "", fileContents: String = "", password: String = "", emailShare: String = "") async throws -> AccountState {
@@ -144,7 +152,7 @@ public final class AccountRuntime: NSObject, WKNavigationDelegate {
         disposed = true; ready = false
         commands.dispose()
         deadline?.cancel(); deadline = nil
-        bridge.invalidate(); transport.stop()
+        bridge?.invalidate(); transport.stop()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
         webView.stopLoading()
         loading?.resume(throwing: AccountError.cancelled); loading = nil

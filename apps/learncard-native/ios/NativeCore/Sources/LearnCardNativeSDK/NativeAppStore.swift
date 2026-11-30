@@ -25,6 +25,7 @@ public final class NativeAppStore {
     public var notice: String?
     public var openInboxRequested = false
     public let isLive: Bool
+    public let isSharedDemo: Bool
     public let consumer: ConsumerAppsStore
     public let families: FamiliesStore
     public let inbox: InboxStore
@@ -117,9 +118,10 @@ public final class NativeAppStore {
                                          activity: current.activity, hasMore: current.hasMore))
     }
 
-    public init(service: any CredentialService = DemoCredentialService(), isLive: Bool = false, consumerService: (any ConsumerAppService)? = nil, familyService: (any FamilyService)? = nil, inboxService: (any InboxService)? = nil, peopleService: (any PeopleService)? = nil, intakeService: (any IntakeService)? = nil, learnerService: (any LearnerService)? = nil, careerService: (any CareerService)? = nil) {
+    public init(service: any CredentialService = DemoCredentialService(), isLive: Bool = false, isSharedDemo: Bool = false, consumerService: (any ConsumerAppService)? = nil, familyService: (any FamilyService)? = nil, inboxService: (any InboxService)? = nil, peopleService: (any PeopleService)? = nil, intakeService: (any IntakeService)? = nil, learnerService: (any LearnerService)? = nil, careerService: (any CareerService)? = nil) {
         self.service = service
         self.isLive = isLive
+        self.isSharedDemo = isSharedDemo
         careers = CareerStore(service: careerService ?? (isLive ? UnavailableCareerService() : DemoCareerService()))
         learner = LearnerStore(service: learnerService ?? (isLive ? UnavailableLearnerService() : DemoLearnerService(credentials: service)))
         let demoConsumer = consumerService as? DemoConsumerAppService ?? DemoConsumerAppService()

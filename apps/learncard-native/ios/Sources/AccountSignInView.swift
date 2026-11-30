@@ -16,7 +16,7 @@ struct AccountRootView: View {
     init(account: AccountController? = nil) { _account = State(initialValue: account ?? AccountController(signInClient: SystemNativeSignInClient())) }
 
     private var pushOwner: String? {
-        guard account.phase == "ready" else { return nil }
+        guard account.phase == "ready", !account.isSharedDemo else { return nil }
         return account.state?.profileDid
     }
 
@@ -30,15 +30,21 @@ struct AccountRootView: View {
         Group {
             if ["resetting", "reset_pending"].contains(account.phase) { StagingResetProgressView(account: account) }
             else if let store = account.store, !account.busy || store.snapshot != nil || store.error != nil {
-                if account.activation.needsWelcome, account.claims.link == nil, !account.claims.isPresented {
+                if !account.isSharedDemo, account.activation.needsWelcome, account.claims.link == nil, !account.claims.isPresented {
                     LearnerWelcomeView(add: { account.activation.finish(openIntake: true) }, explore: { account.activation.finish() })
                 } else { RootView(store: store, account: account) }
             }
             else { AccountSignInView(account: account) }
         }
-        .modifier(ClaimPresentation(flow: account.claims, store: account.store, recipient: account.state?.profileId))
+        .modifier(ClaimPresentation(flow: account.claims, store: account.store, enabled: !account.isSharedDemo, recipient: account.state?.profileId))
         .onChange(of: account.claims.link) { _, link in if link != nil { account.activation.finish() } }
         .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--web-demo") {
+                await account.resume(openSharedDemo: true)
+                return
+            }
+            #endif
             await account.resume()
             if ProcessInfo.processInfo.arguments.contains("--request-test-code"), account.phase == "signIn" { await account.sendCode() }
         }
@@ -46,7 +52,7 @@ struct AccountRootView: View {
             if let owner = pushOwner { await credentialPush.start(for: owner) }
         }
         .onChange(of: credentialPush.arrivalRevision) { _, _ in
-            if scenePhase == .active { account.store?.requestCredentialOfferRefresh() }
+            if scenePhase == .active, !account.isSharedDemo { account.store?.requestCredentialOfferRefresh() }
         }
         .task(id: requestedPush) {
             guard let requested = requestedPush, requested != registeredPush else { return }
@@ -100,6 +106,7 @@ struct AccountSignInView: View {
     private var supportedPhase: Bool { signingIn || account.phase == "code" || recovering }
 
     private var transitionMode: AccountMotionMode {
+        if account.isSharedDemo { return .reconnect }
         if sendingCode { return .sending }
         return switch account.phase {
         case "signIn", "idle": .sending
@@ -115,7 +122,7 @@ struct AccountSignInView: View {
         NavigationStack {
             if (account.busy && !signupPhase) || account.phase == "loading" || account.phase == "locked" {
                 AccountTransitionView(mode: transitionMode, busy: account.busy,
-                                      error: account.error, canSignOut: account.user != nil,
+                                      error: account.error, canSignOut: account.user != nil || account.isSharedDemo,
                                       hasPendingClaim: account.claims.link != nil,
                                       retry: { Task { await account.resume() } },
                                       signOut: { Task { await account.signOut(forget: false) } },
@@ -268,8 +275,9 @@ struct AccountSignInView: View {
     private var actionTray: some View {
         Group {
             if signingIn {
-                PrimaryButton(title: NativeText.text("access.sendCode"), disabled: FirebaseSession.normalizedEmail(account.email) == nil, fill: Palette.selection) { sendCode() }
-                    .accessibilityIdentifier("send-sign-in-code")
+                PrimaryButton(title: NativeText.text(account.isSharedDemoEmail ? "access.openWebDemo" : "access.sendCode"),
+                              disabled: FirebaseSession.normalizedEmail(account.email) == nil, fill: Palette.selection) { sendCode() }
+                    .accessibilityIdentifier(account.isSharedDemoEmail ? "open-web-demo" : "send-sign-in-code")
             } else if account.phase == "code" {
                 PrimaryButton(title: NativeText.text("access.signIn"), disabled: code.count != 6, fill: Palette.selection) {
                     let value = code; code = ""; focused = nil; Task { await account.verify(value) }

@@ -75,6 +75,7 @@ beforeAll(async () => {
 // actions return friendly envelopes; a missing handler throws before that boundary.
 test.each([
     'initialize',
+    'initializeSharedDemo',
     'recover',
     'snapshot',
     'credentialOffers',
@@ -96,7 +97,7 @@ test.each([
         const reply = JSON.parse(await account.call(method, {}));
         expect(reply.ok).toBe(false);
         expect(reply.error).toBe(
-            method === 'initialize'
+            method === 'initialize' || method === 'initializeSharedDemo'
                 ? 'connection'
                 : method === 'recover'
                   ? 'recovery'

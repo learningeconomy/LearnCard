@@ -91,6 +91,7 @@ public final class NativeAccountController {
     private let signInClient: (any NativeSignInClient)?
     private var providerExchange: Task<FirebaseUser, any Error>?
     private let makeHost: @MainActor (FirebaseUser) throws -> any AccountHost
+    private let makeSharedDemoHost: (@MainActor () -> any AccountHost)?
     private let forgetAccount: @MainActor (String) async throws -> Void
     private let uploadProfilePhoto: @Sendable (Data) async throws -> URL
     private var uploadedPhoto: (jpeg: Data, url: URL)?
@@ -104,6 +105,10 @@ public final class NativeAccountController {
     public private(set) var user: FirebaseUser?
     public private(set) var phase = "loading"
     public var email = ""
+    public private(set) var isSharedDemo = false
+    public var isSharedDemoEmail: Bool {
+        makeSharedDemoHost != nil && FirebaseSession.normalizedEmail(email) == "demo@learningeconomy.io"
+    }
     public private(set) var busy = false
     public private(set) var signInProvider: NativeSignInProvider?
     public var signInProviders: [NativeSignInProvider] { session == nil ? [] : signInClient?.providers ?? [] }
@@ -118,7 +123,7 @@ public final class NativeAccountController {
         self.init(session: firebase, signInClient: signInClient, makeHost: { user in
             guard let firebase else { throw AccountError.unavailable }
             return AccountRuntime(user: user, vault: vault, firebase: firebase)
-        }, forgetAccount: { id in try await vault.forgetAccount(userID: id) },
+        }, makeSharedDemoHost: { AccountRuntime.sharedDemo() }, forgetAccount: { id in try await vault.forgetAccount(userID: id) },
                   activation: LearnerActivationStore(storage: PreferenceLearnerActivationStorage()))
         if firebase == nil { error = "Couldn't open sign-in. Please try again." }
     }
@@ -126,6 +131,7 @@ public final class NativeAccountController {
     public init(session: (any AccountSession)?,
                 signInClient: (any NativeSignInClient)? = nil,
                 makeHost: @escaping @MainActor (FirebaseUser) throws -> any AccountHost,
+                makeSharedDemoHost: (@MainActor () -> any AccountHost)? = nil,
                 forgetAccount: @escaping @MainActor (String) async throws -> Void,
                 claims: NativeClaimStore? = nil,
                 activation: LearnerActivationStore = LearnerActivationStore(),
@@ -133,16 +139,21 @@ public final class NativeAccountController {
         self.claims = claims ?? NativeClaimStore()
         self.activation = activation
         self.session = session; self.makeHost = makeHost; self.forgetAccount = forgetAccount
+        self.makeSharedDemoHost = makeSharedDemoHost
         self.signInClient = signInClient
         self.uploadProfilePhoto = uploadProfilePhoto
         email = session?.testEmail ?? ""
     }
 
-    public func resume() async {
+    public func resume(openSharedDemo: Bool = false) async {
         guard !endingSession else { return }
         if signedOut { phase = "signIn"; return }
         await perform {
             let expected = self.generation
+            if openSharedDemo || self.isSharedDemo {
+                try await self.connectSharedDemo(generation: expected)
+                return
+            }
             guard let session = self.session else { throw AccountError.unavailable }
             let user = try await session.resume()
             try self.check(expected)
@@ -154,6 +165,11 @@ public final class NativeAccountController {
     public func sendCode() async {
         await perform {
             let expected = self.generation
+            if self.isSharedDemoEmail, ["signIn", "idle"].contains(self.phase), self.user == nil {
+                self.signedOut = false
+                try await self.connectSharedDemo(generation: expected)
+                return
+            }
             guard let session = self.session else { throw AccountError.unavailable }
             try await session.sendCode(email: self.email)
             try self.check(expected)
@@ -212,6 +228,26 @@ public final class NativeAccountController {
         try await apply(state)
     }
 
+    private func connectSharedDemo(generation expected: Int) async throws {
+        guard let makeSharedDemoHost else { throw AccountError.unavailable }
+        isSharedDemo = true; accountID = nil; phase = "loading"
+        claims.clear()
+        runtime?.dispose()
+        let host = makeSharedDemoHost()
+        runtime = host
+        do {
+            let state = try await host.initialize()
+            try check(expected)
+            guard state.phase == "ready" else { throw AccountError.unavailable }
+            try await apply(state)
+        } catch {
+            try check(expected)
+            host.dispose(); runtime = nil
+            isSharedDemo = false; phase = "signIn"
+            throw error
+        }
+    }
+
     public func recover(method: String, phrase: String, fileContents: String, password: String, emailShare: String) async {
         await perform {
             let expected = self.generation
@@ -232,7 +268,8 @@ public final class NativeAccountController {
             store?.consumer.lock(); store?.families.lock(); store?.inbox.lock(); store?.people.lock(); store?.intake.lock(); store?.learner.lock(); store?.careers.lock(); store = nil; claims.lock()
         }
         if state.phase == "ready", let runtime {
-            let store = NativeAppStore(service: runtime.credentialService, isLive: true, consumerService: runtime.consumerService, familyService: runtime.familyService, inboxService: runtime.inboxService, peopleService: runtime.peopleService, intakeService: runtime.intakeService, learnerService: runtime.learnerService, careerService: runtime.careerService)
+            let store = isSharedDemo ? NativeAppStore(service: runtime.credentialService, isLive: true, isSharedDemo: true, consumerService: runtime.consumerService)
+                : NativeAppStore(service: runtime.credentialService, isLive: true, consumerService: runtime.consumerService, familyService: runtime.familyService, inboxService: runtime.inboxService, peopleService: runtime.peopleService, intakeService: runtime.intakeService, learnerService: runtime.learnerService, careerService: runtime.careerService)
             self.store = store
             await store.refresh()
             try check(expected)
@@ -382,7 +419,7 @@ public final class NativeAccountController {
         var saved = false
         await perform {
             let expected = self.generation
-            guard self.phase == "ready", let runtime = self.runtime else { throw AccountError.unavailable }
+            guard self.phase == "ready", !self.isSharedDemo, let runtime = self.runtime else { throw AccountError.unavailable }
             let image: ProfileImageUpdate
             switch photo {
             case .unchanged: self.uploadedPhoto = nil; image = .unchanged
@@ -408,7 +445,7 @@ public final class NativeAccountController {
     }
 
     public func setCredentialPushRegistration(token: String, enabled: Bool) async throws {
-        guard phase == "ready", !endingSession, let runtime = runtime as? AccountRuntime else {
+        guard phase == "ready", !isSharedDemo, !endingSession, let runtime = runtime as? AccountRuntime else {
             throw AccountError.unavailable
         }
         let expected = generation
@@ -420,10 +457,13 @@ public final class NativeAccountController {
     /// an earlier reply cannot reopen the account or keep the SDK's keys in memory.
     public func signOut(forget: Bool) async {
         guard !endingSession else { return }
+        let demo = isSharedDemo
+        isSharedDemo = false
         endingSession = true; signedOut = true
         claims.clear()
         lock(); busy = true; phase = "signIn"
         defer { endingSession = false; busy = false; phase = "signIn" }
+        if demo { return }
         do {
             guard let session else { throw AccountError.unavailable }
             // Forget local access even when token cleanup fails, and attempt both cleanups.

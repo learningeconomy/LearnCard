@@ -232,11 +232,13 @@ final class FirebaseProviderTests: XCTestCase {
     nonisolated let testEmail = "native-test@example.invalid"
     let user = FirebaseUser(id: "same-uid", email: "canonical@example.com")
     var exchanges = 0
+    var sentEmails: [String] = []
+    var signOuts = 0
     var authenticated = false
     var pauseExchange = false
     var exchangeReply: CheckedContinuation<Void, Never>?
     func resume() async throws -> FirebaseUser? { authenticated ? user : nil }
-    func sendCode(email: String) async throws {}
+    func sendCode(email: String) async throws { sentEmails.append(email) }
     func verify(code: String) async throws -> FirebaseUser { user }
     func signIn(credential: NativeSignInCredential) async throws -> FirebaseUser {
         exchanges += 1
@@ -244,7 +246,7 @@ final class FirebaseProviderTests: XCTestCase {
         try Task.checkCancellation()
         authenticated = true; return user
     }
-    func signOut() async throws { authenticated = false }
+    func signOut() async throws { signOuts += 1; authenticated = false }
 }
 @MainActor private final class ProviderHost: AccountHost {
     let credentialService: any CredentialService = DemoCredentialService()
@@ -261,6 +263,58 @@ final class FirebaseProviderTests: XCTestCase {
 }
 
 @MainActor final class ProviderLifecycleTests: XCTestCase {
+    func testSharedDemoEmailSkipsFirebaseAndReopensAfterBackgrounding() async {
+        let session = ProviderSession()
+        var demoHosts = 0
+        let account = NativeAccountController(session: session, makeHost: { _ in
+            XCTFail("Demo must never connect a Firebase user")
+            return ProviderHost("ready")
+        }, makeSharedDemoHost: {
+            demoHosts += 1
+            return ProviderHost("ready")
+        }, forgetAccount: { _ in XCTFail("Demo must never delete account access") })
+
+        await account.resume()
+        account.email = " DEMO@LEARNINGECONOMY.IO "
+        XCTAssertTrue(account.isSharedDemoEmail)
+        await account.sendCode()
+        XCTAssertTrue(account.isSharedDemo)
+        XCTAssertEqual(account.phase, "ready")
+        XCTAssertTrue(account.store?.isLive == true)
+        XCTAssertNil(account.user)
+        XCTAssertTrue(session.sentEmails.isEmpty)
+
+        await account.activityChanged(.background)
+        XCTAssertNil(account.store)
+        await account.activityChanged(.active)
+        XCTAssertEqual(account.phase, "ready")
+        XCTAssertEqual(demoHosts, 2)
+        await account.signOut(forget: true)
+        XCTAssertEqual(account.phase, "signIn")
+        XCTAssertFalse(account.isSharedDemo)
+        XCTAssertEqual(session.signOuts, 0)
+
+        account.email = "demo+test@learningeconomy.io"
+        XCTAssertFalse(account.isSharedDemoEmail)
+        await account.sendCode()
+        XCTAssertEqual(account.phase, "code")
+        XCTAssertEqual(session.sentEmails, ["demo+test@learningeconomy.io"])
+    }
+
+    func testDebugDemoLaunchPreservesSavedFirebaseSession() async {
+        let session = ProviderSession(); session.authenticated = true
+        let account = NativeAccountController(session: session, makeHost: { _ in
+            XCTFail("The explicit demo launch must not open the saved Firebase user")
+            return ProviderHost("ready")
+        }, makeSharedDemoHost: { ProviderHost("ready") }, forgetAccount: { _ in })
+        await account.resume(openSharedDemo: true)
+        XCTAssertTrue(account.isSharedDemo)
+        XCTAssertNil(account.user)
+        await account.signOut(forget: false)
+        XCTAssertTrue(session.authenticated)
+        XCTAssertEqual(session.signOuts, 0)
+    }
+
     func testProviderSuccessEntersExistingReadyRecoverySignupAndApprovalGates() async {
         for phase in ["ready", "needs_recovery", "needs_setup", "pending_approval"] {
             let provider = ProviderGate(), session = ProviderSession()

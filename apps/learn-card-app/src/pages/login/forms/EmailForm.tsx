@@ -39,7 +39,10 @@ import {
     useVerifyLoginVerificationCode,
 } from 'learn-card-base/react-query/mutations/firebase';
 
-import { generatePK } from 'apps/learn-card-app/src/helpers/privateKeyHelpers';
+import {
+    generateWebDemoKey,
+    WEB_DEMO_EMAIL,
+} from 'apps/learn-card-app/src/helpers/privateKeyHelpers';
 import LoginErrorMessage from './LoginErrorMessage';
 import AppStoreDownloadButtons from '../appStoreButtons/AppStoreDownloadButtons';
 import AccessibleCodeInput from './AccessibleCodeInput';
@@ -283,8 +286,7 @@ const EmailForm: React.FC<EmailFormProps> = ({
     const handleDemoLogin = async () => {
         setIsLoading(true);
         try {
-            const dummyString = email + 'password123';
-            const pk = await generatePK(dummyString);
+            const pk = await generateWebDemoKey(email);
 
             const dummyUser = {
                 uid: 'demo',
@@ -341,7 +343,7 @@ const EmailForm: React.FC<EmailFormProps> = ({
 
         if (currentStep === EmailFormStepsEnum.email) {
             if (validate()) {
-                if (email?.toLowerCase() === 'demo@learningeconomy.io') {
+                if (email?.toLowerCase() === WEB_DEMO_EMAIL) {
                     handleDemoLogin();
                     return;
                 } else {

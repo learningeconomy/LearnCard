@@ -47,6 +47,10 @@ struct CollectionView: View {
         BrandRefreshScrollView(scope: "passport", refresh: { await store.refresh() }) {
             VStack(alignment: .leading, spacing: 18) {
                 PageHeading(title: "Passport", identifier: "collection", accent: Palette.flairBlue)
+                if store.isSharedDemo {
+                    Text(NativeText.text("access.webDemoPassport")).font(.subheadline).foregroundStyle(Palette.secondary)
+                        .accessibilityIdentifier("shared-demo-passport")
+                }
                 CredentialActivityStatus(store: store)
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").foregroundStyle(searchMode ? Palette.green : Palette.secondary)
@@ -269,7 +273,7 @@ struct CollectionView: View {
                         .frame(maxWidth: .infinity, minHeight: 50).foregroundStyle(Palette.ink)
                         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Palette.line, lineWidth: 1.5))
                 }.buttonStyle(CredentialPressStyle()).accessibilityIdentifier("collection-empty-view-all")
-            } else if !partial {
+            } else if !partial && !store.isSharedDemo {
                 VStack(spacing: 8) {
                     PrimaryButton(title: NativeText.text("claims.title"), fill: Palette.selection, action: scan)
                         .accessibilityIdentifier("collection-empty-scan")

@@ -60,7 +60,7 @@ struct AppsView: View {
                 }
                 if !discover {
                     if !consumer.installedApps.isEmpty { AppsDiscoverRow(action: showDiscover) }
-                    learnCardTools
+                    if !store.isSharedDemo { learnCardTools }
                 }
             }.padding(NativeLayout.pageInset)
         }.background(Palette.appsCanvas).scrollDismissesKeyboard(.interactively)
@@ -142,7 +142,7 @@ struct AppsView: View {
             }
             LazyVStack(spacing: 16) {
                 ForEach(visibleApps.filter { !discover || !$0.featured || $0.id != visibleApps.first(where: \.featured)?.id }) { app in
-                    ConsumerAppRow(app: app, installed: consumer.isInstalled(app.id), busy: consumer.actionBusy || launchingApp != nil, opening: launchingApp == app.id,
+                    ConsumerAppRow(app: app, installed: !store.isSharedDemo && consumer.isInstalled(app.id), busy: consumer.actionBusy || launchingApp != nil, opening: launchingApp == app.id,
                                    detail: { selected = app }, open: { Task { await open(app) } })
                 }
             }
@@ -234,18 +234,7 @@ struct ConsumerAppDetailView: View {
                 }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
                     .background(AppPanelSurface(accent: Palette.tealCard)).accessibilityIdentifier("app-detail-identity")
                 if let error = consumer.error { ConsumerErrorCard(error: error) { consumer.error = nil } }
-                if !app.launchable { Text(ConsumerAppError.unsupported.errorDescription ?? "").font(.subheadline).foregroundStyle(Palette.secondary) }
-                ConsumerActionButton(title: NativeText.text(consumer.error == .changed && consumer.isInstalled(app.id) ? "consent.title" : consumer.isInstalled(app.id) ? "apps.open" : "apps.add"), busy: reviewing || consumer.actionBusy, disabled: !app.launchable) {
-                    Task {
-                        let reviewAccess = consumer.error == .changed
-                        consumer.error = nil; reviewing = true; defer { reviewing = false }
-                        do {
-                            if consumer.isInstalled(app.id) && !reviewAccess { launch = try await consumer.launch(app) }
-                            else if let next = try await consumer.review(app) { review = next }
-                            else { _ = await consumer.add(app) }
-                        } catch { consumer.fail(error) }
-                    }
-                }.accessibilityIdentifier("app-detail-action")
+                if !store.isSharedDemo { appAction }
                 if let host = app.host { Text(host).font(.caption).foregroundStyle(Palette.secondary).environment(\.layoutDirection, .leftToRight) }
                 VStack(alignment: .leading, spacing: 12) {
                     Text(NativeText.text("apps.about")).font(.title3.bold()).foregroundStyle(Palette.ink)
@@ -281,9 +270,13 @@ struct ConsumerAppDetailView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if let url = app.privacyURL { Link(NativeText.text("apps.privacy"), destination: url) }
                     if let url = app.termsURL { Link(NativeText.text("apps.terms"), destination: url) }
-                    NavigationLink { DataSharingView(consumer: consumer) } label: { Label(NativeText.text("sharing.title"), systemImage: "lock") }
+                    if !store.isSharedDemo {
+                        NavigationLink { DataSharingView(consumer: consumer) } label: {
+                            Label(NativeText.text("sharing.title"), systemImage: "lock")
+                        }
+                    }
                 }.font(.subheadline).foregroundStyle(Palette.selection)
-                if consumer.isInstalled(app.id) {
+                if !store.isSharedDemo && consumer.isInstalled(app.id) {
                     Button(NativeText.text("apps.remove"), role: .destructive) { confirmRemove = true }
                         .accessibilityIdentifier("app-remove").disabled(consumer.actionBusy)
                 }
@@ -302,6 +295,21 @@ struct ConsumerAppDetailView: View {
                 Button(NativeText.text("common.cancel"), role: .cancel) {}
             } message: { Text(NativeText.text("apps.removeMessage")) }
     }
+    @ViewBuilder private var appAction: some View {
+        if !app.launchable { Text(ConsumerAppError.unsupported.errorDescription ?? "").font(.subheadline).foregroundStyle(Palette.secondary) }
+        ConsumerActionButton(title: NativeText.text(consumer.error == .changed && consumer.isInstalled(app.id) ? "consent.title" : consumer.isInstalled(app.id) ? "apps.open" : "apps.add"), busy: reviewing || consumer.actionBusy, disabled: !app.launchable) {
+            Task {
+                let reviewAccess = consumer.error == .changed
+                consumer.error = nil; reviewing = true; defer { reviewing = false }
+                do {
+                    if consumer.isInstalled(app.id) && !reviewAccess { launch = try await consumer.launch(app) }
+                    else if let next = try await consumer.review(app) { review = next }
+                    else { _ = await consumer.add(app) }
+                } catch { consumer.fail(error) }
+            }
+        }.accessibilityIdentifier("app-detail-action")
+    }
+
     private var sampleBrowser: Bool {
         #if DEBUG
         return !store.isLive || ProcessInfo.processInfo.arguments.contains("--account-fixture")

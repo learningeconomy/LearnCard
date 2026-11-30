@@ -26,53 +26,24 @@ struct HomeView: View {
 
     var body: some View {
         BrandRefreshScrollView(scope: "home", refresh: {
-            await store.refresh(); await store.inbox.load(); await consumer.loadInstalled()
+            await store.refresh()
+            if !store.isSharedDemo { await store.inbox.load() }
+            await consumer.loadInstalled()
         }) {
             VStack(alignment: .leading, spacing: NativeLayout.sectionGap) {
                 VStack(alignment: .leading, spacing: 6) {
                     PageHeading(title: "Home", accent: Palette.flairYellow)
                     HomeGreeting(name: profileName)
                 }
-                if store.inboxCount > 0 || store.snapshot == nil || !store.inbox.loaded || store.inbox.error != nil { inboxCard }
+                if !store.isSharedDemo,
+                   store.inboxCount > 0 || store.snapshot == nil || !store.inbox.loaded || store.inbox.error != nil {
+                    inboxCard
+                }
                 passportSection
                 if summary.content == .records || summary.content == .partial { quickActions }
-                VStack(spacing: 0) {
-                    NavigationLink { PeopleView(appStore: store) } label: {
-                        DrawnSettingsRow(title: NativeText.text("people.title"), symbol: .people, tint: Palette.lilacCard, subtitle: NativeText.text("people.homeBody"))
-                    }.accessibilityIdentifier("home-people")
-                    rowDivider
-                    NavigationLink { DataSharingView(consumer: consumer) } label: {
-                        DrawnSettingsRow(title: NativeText.text("sharing.title"), symbol: .sharing, tint: Palette.tealCard, subtitle: NativeText.text("sharing.intro"))
-                    }.accessibilityIdentifier("home-data-sharing")
-                }.buttonStyle(CredentialPressStyle()).background(Palette.surface, in: RoundedRectangle(cornerRadius: NativeLayout.surfaceRadius))
+                if !store.isSharedDemo { profileLinks }
                 appsSection
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(NativeText.text("learner.more")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                        .headingFlair(Palette.flairPink)
-                    VStack(spacing: 0) {
-                        NavigationLink { BuildLearnCardView(appStore: store, receive: intake) } label: {
-                            DrawnSettingsRow(title: NativeText.text("build.title"), symbol: .credential, tint: Palette.portfolioCard, subtitle: NativeText.text("build.homeBody"))
-                        }.accessibilityIdentifier("home-build")
-                        rowDivider
-                        NavigationLink { FamiliesView(appStore: store) } label: {
-                            DrawnSettingsRow(title: NativeText.text("family.title"), symbol: .family, tint: Palette.familyCard, subtitle: NativeText.text("family.subtitle"))
-                        }.accessibilityIdentifier("home-families")
-                        rowDivider
-                        Button(action: welcome) {
-                            DrawnSettingsRow(title: NativeText.text("learner.guide"), symbol: .help, tint: Palette.blueCard)
-                        }.accessibilityIdentifier("home-welcome")
-                    }.buttonStyle(CredentialPressStyle()).background(Palette.surface, in: RoundedRectangle(cornerRadius: NativeLayout.surfaceRadius))
-                    VStack(spacing: 0) {
-                        Button(action: create) {
-                            DrawnSettingsRow(title: NativeText.text("home.create"), symbol: .pencil, tint: Palette.pinkCard, subtitle: NativeText.text("home.createBody"))
-                        }.accessibilityIdentifier("home-create")
-                        rowDivider
-                        NavigationLink { CreationsView(store: store) } label: {
-                            DrawnSettingsRow(title: "Your creations", symbol: .credential, tint: Palette.studiesCard, subtitle: NativeText.text("home.creationsBody"))
-                        }.accessibilityIdentifier("home-creations")
-                    }.buttonStyle(CredentialPressStyle()).background(Palette.surface, in: RoundedRectangle(cornerRadius: 24))
-                    if !(store.snapshot?.activity.isEmpty ?? true) { HomeSessionActivity(items: store.snapshot?.activity ?? []) }
-                }
+                if !store.isSharedDemo { learnerTools }
             }.padding(NativeLayout.pageInset).frame(maxWidth: 760).frame(maxWidth: .infinity)
         }.foregroundStyle(Palette.ink)
         .background(SectionBackground(tint: Palette.homeCanvas))
@@ -80,6 +51,48 @@ struct HomeView: View {
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Palette.homeCanvas, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
         .task { await consumer.loadInstalled() }
+    }
+
+    private var profileLinks: some View {
+        VStack(spacing: 0) {
+            NavigationLink { PeopleView(appStore: store) } label: {
+                DrawnSettingsRow(title: NativeText.text("people.title"), symbol: .people, tint: Palette.lilacCard, subtitle: NativeText.text("people.homeBody"))
+            }.accessibilityIdentifier("home-people")
+            rowDivider
+            NavigationLink { DataSharingView(consumer: consumer) } label: {
+                DrawnSettingsRow(title: NativeText.text("sharing.title"), symbol: .sharing, tint: Palette.tealCard, subtitle: NativeText.text("sharing.intro"))
+            }.accessibilityIdentifier("home-data-sharing")
+        }.buttonStyle(CredentialPressStyle()).background(Palette.surface, in: RoundedRectangle(cornerRadius: NativeLayout.surfaceRadius))
+    }
+
+    private var learnerTools: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(NativeText.text("learner.more")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                .headingFlair(Palette.flairPink)
+            VStack(spacing: 0) {
+                NavigationLink { BuildLearnCardView(appStore: store, receive: intake) } label: {
+                    DrawnSettingsRow(title: NativeText.text("build.title"), symbol: .credential, tint: Palette.portfolioCard, subtitle: NativeText.text("build.homeBody"))
+                }.accessibilityIdentifier("home-build")
+                rowDivider
+                NavigationLink { FamiliesView(appStore: store) } label: {
+                    DrawnSettingsRow(title: NativeText.text("family.title"), symbol: .family, tint: Palette.familyCard, subtitle: NativeText.text("family.subtitle"))
+                }.accessibilityIdentifier("home-families")
+                rowDivider
+                Button(action: welcome) {
+                    DrawnSettingsRow(title: NativeText.text("learner.guide"), symbol: .help, tint: Palette.blueCard)
+                }.accessibilityIdentifier("home-welcome")
+            }.buttonStyle(CredentialPressStyle()).background(Palette.surface, in: RoundedRectangle(cornerRadius: NativeLayout.surfaceRadius))
+            VStack(spacing: 0) {
+                Button(action: create) {
+                    DrawnSettingsRow(title: NativeText.text("home.create"), symbol: .pencil, tint: Palette.pinkCard, subtitle: NativeText.text("home.createBody"))
+                }.accessibilityIdentifier("home-create")
+                rowDivider
+                NavigationLink { CreationsView(store: store) } label: {
+                    DrawnSettingsRow(title: "Your creations", symbol: .credential, tint: Palette.studiesCard, subtitle: NativeText.text("home.creationsBody"))
+                }.accessibilityIdentifier("home-creations")
+            }.buttonStyle(CredentialPressStyle()).background(Palette.surface, in: RoundedRectangle(cornerRadius: 24))
+            if !(store.snapshot?.activity.isEmpty ?? true) { HomeSessionActivity(items: store.snapshot?.activity ?? []) }
+        }
     }
 
     private var rowDivider: some View { Divider().padding(.leading, 74) }
@@ -95,7 +108,10 @@ struct HomeView: View {
                         Text(NativeText.text("learner.emptyBody")).font(.body).foregroundStyle(Palette.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                PrimaryButton(title: NativeText.text("learner.firstAdd"), fill: Palette.selection, action: add).accessibilityIdentifier("home-first-add")
+                if !store.isSharedDemo {
+                    PrimaryButton(title: NativeText.text("learner.firstAdd"), fill: Palette.selection, action: add)
+                        .accessibilityIdentifier("home-first-add")
+                }
             }.padding(18).background(Palette.surface, in: RoundedRectangle(cornerRadius: 26))
         case .records:
             VStack(alignment: .leading, spacing: 12) {
@@ -133,7 +149,10 @@ struct HomeView: View {
     }
     private var quickActions: some View {
         (textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))) {
-            quickAction("claims.title", subtitle: "build.scanBody", image: "DrawnScan", tint: Palette.blueCard, action: receive).accessibilityIdentifier("receive")
+            if !store.isSharedDemo {
+                quickAction("claims.title", subtitle: "build.scanBody", image: "DrawnScan", tint: Palette.blueCard, action: receive)
+                    .accessibilityIdentifier("receive")
+            }
             quickAction("learner.share", subtitle: "learner.shareBody", image: "LearnerPlane", tint: Palette.portfolioCard, action: share)
                 .disabled(summary.content != .records && summary.content != .partial).opacity(summary.content == .records || summary.content == .partial ? 1 : 0.5).accessibilityIdentifier("home-share")
         }

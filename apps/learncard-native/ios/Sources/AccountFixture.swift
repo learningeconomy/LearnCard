@@ -19,14 +19,22 @@ import LearnCardNativeSDK
         }
         let session = FixtureSession(vault: vault, scenario: scenario, reset: arguments.contains("--fixture-reset"))
         let hostScenario = scenario == "oauth-signup" ? "signup" : scenario == "oauth-approval" ? "pending-approval" : scenario
+        let makeSharedDemoHost: (@MainActor () -> any AccountHost)?
+        if scenario == "shared-demo" {
+            makeSharedDemoHost = { FixtureHost(vault: vault, scenario: scenario, approveOnCheck: false, failSaveOnce: false) }
+        } else {
+            makeSharedDemoHost = nil
+        }
         let account = AccountController(session: session, signInClient: scenario.hasPrefix("oauth-") ? FixtureSignInClient(scenario: scenario) : nil,
                                  makeHost: { _ in FixtureHost(vault: vault, scenario: hostScenario, approveOnCheck: arguments.contains("--fixture-approve-after-check"), failSaveOnce: arguments.contains("--profile-save-failure")) },
+                                 makeSharedDemoHost: makeSharedDemoHost,
                                  forgetAccount: { _ in try await vault.remove("fixture-remembered") },
                                  claims: NativeClaimStore(journal: KeychainClaimJournal(vault: vault)), activation: activation, uploadProfilePhoto: { data in
                                      let url = FileManager.default.temporaryDirectory.appendingPathComponent("synthetic-profile-photo.jpg")
                                      try data.write(to: url); return url
                                  })
         if scenario == "oauth-cancel" { account.email = "" }
+        if scenario == "shared-demo" { account.email = "demo@learningeconomy.io" }
         return account
     }
 }
@@ -45,7 +53,7 @@ import LearnCardNativeSDK
             reset = false
             try await vault.remove("fixture-auth"); try await vault.remove("fixture-remembered")
             for key in ["profile-name", "profile-bio", "profile-image", "signup-draft", "signup-prepared", "signup-backup", "signup-confirmed", "signup-parent-sent", "signup-approved", "reset-pending", "reset-failed", "reset-done"] { try await vault.remove(key) }
-            if scenario != "sign-in" && !scenario.hasPrefix("oauth-") { try await vault.write(Data("synthetic".utf8), key: "fixture-auth") }
+            if scenario != "sign-in" && scenario != "shared-demo" && !scenario.hasPrefix("oauth-") { try await vault.write(Data("synthetic".utf8), key: "fixture-auth") }
             if scenario == "ready" || scenario == "learner-welcome" || scenario.hasPrefix("reset-") { try await vault.write(Data("synthetic".utf8), key: "fixture-remembered") }
             if scenario == "reset-pending" { try await vault.write(Data("synthetic".utf8), key: "reset-pending") }
         }
@@ -82,7 +90,7 @@ import LearnCardNativeSDK
 
 @MainActor private final class FixtureHost: AccountHost {
     let vault: KeychainVault
-    let credentialService: any CredentialService = DemoCredentialService()
+    let credentialService: any CredentialService
     var claimService: (any ClaimService)? { FixtureClaimService(service: credentialService) }
     let consumerService: any ConsumerAppService = DemoConsumerAppService()
     let familyService: any FamilyService = DemoFamilyService()
@@ -93,6 +101,7 @@ import LearnCardNativeSDK
     private var pendingBackupID: String?
     init(vault: KeychainVault, scenario: String, approveOnCheck: Bool, failSaveOnce: Bool) {
         self.vault = vault; self.scenario = scenario; self.approveOnCheck = approveOnCheck; self.failSaveOnce = failSaveOnce
+        credentialService = scenario == "shared-demo" ? CredentialDetailFixture() : DemoCredentialService()
     }
     private func signupState() async throws -> AccountState? {
         let resetDone = try await vault.read("reset-done") != nil
@@ -149,6 +158,7 @@ import LearnCardNativeSDK
     }
     func initialize() async throws -> AccountState {
         guard !disposed else { throw AccountError.cancelled }
+        if scenario == "shared-demo" { return AccountState(phase: "ready", profileName: "Demo") }
         if try await vault.read("reset-pending") != nil { return AccountState(phase: "reset_pending", reset: StagingResetProgress(stage: "profile", profileId: "fixture")) }
         if let state = try await signupState() { return state }
         guard try await vault.read("fixture-remembered") != nil else { return AccountState(phase: "needs_recovery", methods: ["email"]) }

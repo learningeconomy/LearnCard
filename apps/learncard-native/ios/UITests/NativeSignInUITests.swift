@@ -89,6 +89,43 @@ import XCTest
         XCTAssertTrue(app.buttons["send-sign-in-code"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["sign-in-apple"].exists); XCTAssertFalse(app.buttons["sign-in-google"].exists)
     }
+    func testSharedWebDemoUsesNormalTabsAndCredentialShare() {
+        let app = launch("shared-demo")
+        let openDemo = app.buttons["open-web-demo"]
+        XCTAssertTrue(openDemo.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["send-sign-in-code"].exists)
+        openDemo.tap()
+        XCTAssertTrue(app.staticTexts["shared-demo-passport"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["account"].isHittable)
+        XCTAssertTrue(app.buttons["shared-demo-share"].isHittable)
+        for tab in ["home", "collection", "inbox", "apps"] {
+            XCTAssertTrue(app.buttons["nav-\(tab)"].isHittable)
+        }
+        capture(app, "Shared web demo in the normal Passport shell")
+
+        app.buttons["nav-home"].tap()
+        XCTAssertTrue(app.staticTexts["page-title-home"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["home-create"].exists)
+        app.buttons["nav-inbox"].tap()
+        XCTAssertTrue(app.staticTexts["Inbox is paused"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["inbox-scan"].exists)
+        app.buttons["nav-apps"].tap()
+        XCTAssertTrue(app.staticTexts["page-title-apps"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["apps-data-sharing"].exists)
+
+        app.buttons["nav-collection"].tap()
+        let credential = app.buttons["credential-detail-rich"]
+        XCTAssertTrue(credential.waitForExistence(timeout: 5))
+        credential.tap()
+        XCTAssertEqual(app.buttons["credential-verification"].label, "Signature verified")
+        XCTAssertFalse(app.buttons["credential-more-options"].exists)
+        XCTAssertTrue(app.otherElements["bottom-navigation"].exists)
+        app.buttons["share"].tap()
+        let create = app.buttons["credential-share-create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        XCTAssertEqual(create.label, "Create sharing link")
+        capture(app, "Shared web demo uses the live credential sharing surface")
+    }
     func testPendingClaimReturnsToReviewAfterProviderSignInAndRecovery() {
         let app = launch("oauth-recovery"); assertProviders(app)
         let scan = app.buttons["signed-out-scan"]

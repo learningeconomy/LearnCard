@@ -76,7 +76,7 @@ struct CredentialDetailView: View {
                 if credential.sampleBundleID != nil {
                     Text(NativeText.text("build.sampleNotice")).font(.subheadline).foregroundStyle(Palette.secondary)
                 }
-                if !isCreation && !isOffer, let payload = credential.signedPayload {
+                if !store.isSharedDemo && !isCreation && !isOffer, let payload = credential.signedPayload {
                     VStack(alignment: .leading, spacing: 10) {
                         Button { showExport.toggle() } label: {
                             HStack {

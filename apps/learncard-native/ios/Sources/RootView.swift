@@ -22,13 +22,19 @@ struct RootView: View {
     @State private var showExisting = false
     @State private var showShare = false
     @State private var offer: Credential?
-    @State private var selectedTab = 3
+    @State private var selectedTab: Int
     @State private var discoverApps = false
     @State private var appsEntry = 0
     @State private var passportEntry = 0
     @State private var compactBrands = Array(repeating: false, count: 4)
     @State private var showFamilyReview = false
     @State private var dockedKeyboardVisible = false
+
+    init(store: AppStore, account: AccountController? = nil) {
+        self.store = store
+        self.account = account
+        _selectedTab = State(initialValue: store.isSharedDemo ? 0 : 3)
+    }
 
     var body: some View {
         // Reserve the tray's real height outside TabView. An inset around TabView
@@ -106,14 +112,17 @@ struct RootView: View {
         .onChange(of: selectedTab) { _, tab in
             if tab == 1 { store.dismissCredentialArrival() }
         }
-        .task { if store.snapshot == nil { await store.refresh() }; if !store.inbox.loaded { await store.inbox.load() } }
+        .task {
+            if store.snapshot == nil { await store.refresh() }
+            if !store.isSharedDemo && !store.inbox.loaded { await store.inbox.load() }
+        }
         .onChange(of: credentialPush.arrivalRevision) { _, _ in
             // Isolated demo builds have no account root.
             if account == nil, scenePhase == .active { store.requestCredentialOfferRefresh() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                if account != nil { store.requestCredentialOfferRefresh() }
+                if account != nil && !store.isSharedDemo { store.requestCredentialOfferRefresh() }
             } else {
                 store.cancelCredentialOfferRefresh()
                 store.dismissCredentialArrival()
@@ -225,14 +234,19 @@ struct RootView: View {
 
     private func headerControls(tab: Int) -> some View {
         HStack(spacing: 0) {
-            Button { showActions = true } label: {
+            Button {
+                if store.isSharedDemo { showShare = true }
+                else { showActions = true }
+            } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "plus").font(.system(size: 19, weight: .semibold))
-                    Text(NativeText.text("learner.add")).font(.subheadline.weight(.semibold))
+                    Image(systemName: store.isSharedDemo ? "square.and.arrow.up" : "plus").font(.system(size: 19, weight: .semibold))
+                    Text(NativeText.text(store.isSharedDemo ? "access.webDemoShare" : "learner.add")).font(.subheadline.weight(.semibold))
                 }.foregroundStyle(Palette.cardInk).padding(.horizontal, 11).frame(minHeight: 40)
                     .background(Palette.blueCard, in: RoundedRectangle(cornerRadius: 14))
                     .padding(2).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(NativeText.text("learner.addTitle")).accessibilityIdentifier("create")
+            }.buttonStyle(.plain)
+                .accessibilityLabel(NativeText.text(store.isSharedDemo ? "learner.share" : "learner.addTitle"))
+                .accessibilityIdentifier(store.isSharedDemo ? "shared-demo-share" : "create")
             Button { showAccount = true } label: {
                 ProfileArtwork(url: account?.state?.profileImage)
                     .frame(width: 44, height: 44).contentShape(Rectangle())

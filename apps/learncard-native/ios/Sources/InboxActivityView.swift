@@ -11,9 +11,43 @@ struct InboxView: View {
     private var updates: [InboxItem] { store.inbox.updates(excluding: Set((store.snapshot?.offers ?? []).map(\.id))) }
 
     var body: some View {
+        Group {
+            if store.isSharedDemo {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        heading
+                        notice(title: NativeText.text("access.webDemoInboxTitle"), detail: NativeText.text("access.webDemoInbox"))
+                            .accessibilityIdentifier("shared-demo-inbox")
+                    }.padding(20)
+                }
+            } else {
+                personalInbox
+            }
+        }
+        .background(SectionBackground(tint: Palette.inboxCanvas))
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 60 } action: { _, value in scrolled = value; onScrollStateChange(value) }
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Palette.inboxCanvas, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .task { if !store.isSharedDemo && !store.inbox.loaded { await store.inbox.load() } }
+    }
+
+    private var heading: some View { PageHeading(title: "Inbox", accent: Palette.flairPink) }
+
+    private func notice(title: String, detail: String) -> some View {
+        VStack(spacing: 14) {
+            Image("InboxIllustration").resizable().scaledToFit().frame(width: 160, height: 120).accessibilityHidden(true)
+            Text(title).font(.title3.weight(.semibold)).foregroundStyle(Palette.ink)
+            Text(detail).font(.subheadline).foregroundStyle(Palette.secondary)
+        }.multilineTextAlignment(.center).padding(24).frame(maxWidth: .infinity)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    private var personalInbox: some View {
         BrandRefreshScrollView(scope: "inbox", refresh: { await store.refreshInbox() }) {
             VStack(alignment: .leading, spacing: 16) {
-                PageHeading(title: "Inbox", accent: Palette.flairPink)
+                heading
                 CredentialActivityStatus(store: store, inbox: true)
                 Button(action: scan) {
                     Label(NativeText.text("claims.title"), systemImage: "qrcode.viewfinder").font(.headline)
@@ -56,21 +90,9 @@ struct InboxView: View {
                         .disabled(store.inbox.loading || store.inbox.busyID != nil).frame(maxWidth: .infinity).padding(12)
                 }
                 if store.snapshot?.offers.isEmpty == true && store.inbox.loaded && updates.isEmpty && store.inbox.error == nil && store.inbox.loadError == nil && store.refreshError == nil && !store.inbox.loading && store.credentialActivity != .refreshing && !store.sampleSyncBusy {
-                    VStack(spacing: 14) {
-                        Image("InboxIllustration").resizable().scaledToFit().frame(width: 160, height: 120).accessibilityHidden(true)
-                        Text(NativeText.literal("You're all caught up")).font(.title3.weight(.semibold)).foregroundStyle(Palette.ink)
-                        Text(NativeText.text("inbox.empty.detail")).font(.subheadline).foregroundStyle(Palette.secondary)
-                    }.multilineTextAlignment(.center).padding(24).frame(maxWidth: .infinity)
-                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 24))
+                    notice(title: NativeText.literal("You're all caught up"), detail: NativeText.text("inbox.empty.detail"))
                 }
             }.padding(20)
         }
-        .background(SectionBackground(tint: Palette.inboxCanvas))
-        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 60 } action: { _, value in scrolled = value; onScrollStateChange(value) }
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Palette.inboxCanvas, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .task { if !store.inbox.loaded { await store.inbox.load() } }
     }
 }

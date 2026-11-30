@@ -7,6 +7,7 @@ import {
     type PreparedShare,
 } from '../../../apps/learn-card-app/src/components/share-links/shareLinkFlow';
 import type { ShareLinkOperationKeyInput } from '@learncard/types';
+import { generateWebDemoKey } from '../../learn-card-app/src/helpers/privateKeyHelpers';
 import {
     buildNativeTemplate,
     fingerprintNativeDraft,
@@ -107,6 +108,15 @@ globalThis.fetch = async (input, options) => {
 for (const level of ['debug', 'log', 'info', 'warn', 'error'] as const) console[level] = () => {};
 
 let coordinator: AuthCoordinator;
+let sharedDemo = false;
+const sharedDemoCommands = new Set([
+    'snapshot',
+    'more',
+    'credentialStatus',
+    'share',
+    'appsBrowse',
+    'appsInstalled',
+]);
 let strategy: ReturnType<typeof createSSSStrategy>;
 let wallet: import('./consumer-apps').ConsumerWallet | undefined;
 let wasm: Uint8Array;
@@ -516,8 +526,8 @@ const snapshot = async (more = false) => {
     cursor = page.cursor;
     if (page.hasMore && page.cursor) visitedCollectionCursors.add(page.cursor);
     hasMore = page.hasMore;
-    const { credentials: offers } = await readCredentialOffers();
-    if (!more) void syncImportedCredentials();
+    const offers = sharedDemo ? [] : (await readCredentialOffers()).credentials;
+    if (!sharedDemo && !more) void syncImportedCredentials();
     return { credentials: collection, offers, activity, hasMore };
 };
 
@@ -656,6 +666,27 @@ const commands = {
     },
     resetStatus: async () =>
         (await resetCommands.resetStatus()) ?? stateDTO(coordinator.getState()),
+    initializeSharedDemo: async (input: { wasmBase64: string }) => {
+        if (coordinator || sharedDemo || typeof input?.wasmBase64 !== 'string')
+            throw new Error('Demo session unavailable');
+        sharedDemo = true;
+        const demoWallet = await initLearnCard({
+            seed: await generateWebDemoKey(),
+            didkit: Uint8Array.from(atob(input.wasmBase64), char => char.charCodeAt(0)),
+            network: 'https://staging.network.learncard.com/trpc',
+            trustedBoostRegistry: '',
+            cloud: {
+                url: 'https://staging.cloud.learncard.com/trpc',
+                automaticallyAssociateDids: false,
+            },
+            allowRemoteContexts: false,
+        });
+        const profile = await demoWallet.invoke.getProfile();
+        if (!profile || profile.approved === false) throw new Error('Demo profile unavailable');
+        wallet = demoWallet;
+        myProfileName = profile.displayName || 'Demo';
+        return { phase: 'ready', methods: [], profileName: myProfileName };
+    },
     initialize: async (input: { wasmBase64: string; user: NativeUser }) => {
         user = input.user;
         resetCompleted = false;
@@ -1015,6 +1046,8 @@ Object.defineProperty(globalThis, 'LearnCardAccount', {
         call: async (method: string, input: unknown) => {
             if (!Object.hasOwn(commands, method)) throw new Error('Command refused');
             try {
+                if (sharedDemo && !sharedDemoCommands.has(method))
+                    throw new Error('Command unavailable in the shared demo');
                 return JSON.stringify({
                     ok: true,
                     value: await (
@@ -1048,7 +1081,8 @@ Object.defineProperty(globalThis, 'LearnCardAccount', {
                                             method.startsWith('samples') ||
                                             method.startsWith('privacy')
                                           ? consumerErrorCode(error)
-                                          : method === 'initialize'
+                                          : method === 'initialize' ||
+                                              method === 'initializeSharedDemo'
                                             ? 'connection'
                                             : method === 'recover'
                                               ? 'recovery'
