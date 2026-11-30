@@ -63,8 +63,10 @@ custom:
     prune:
         automatic: true
         number: 3
+    cacheInstanceSize:
+        dev: cache.t3.micro
     config:
-        CACHE_INSTANCE_SIZE: ${env:SERVERLESS_CACHE_INSTANCE_SIZE, 'cache.t2.micro'}
+        CACHE_INSTANCE_SIZE: ${env:SERVERLESS_CACHE_INSTANCE_SIZE, self:custom.cacheInstanceSize.${sls:stage}, 'cache.t2.micro'}
     esbuild:
         # serverless-esbuild does not support Bun as a Lambda artifact packager.
         # Bun remains the repo installer/runner; pnpm is used only for packaging externals.
