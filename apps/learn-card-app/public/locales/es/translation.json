@@ -1909,10 +1909,9 @@
     },
     "profile": {
         "developerProgram": {
-            "invitation": "¿Te interesa crear con LearnCard? Cambia al rol de Desarrollador para explorar las herramientas de desarrollo.",
-            "chooseRole": "Convertirme en desarrollador",
+            "chooseRole": "Acceder a herramientas de desarrollo",
             "confirmTitle": "¿Cambiar a Desarrollador?",
-            "confirmDescription": "Tu rol actual se reemplazará por Desarrollador para que puedas explorar las herramientas de desarrollo.",
+            "confirmDescription": "¿Te interesa crear con LearnCard? Cambia al rol de Desarrollador para acceder a las herramientas de desarrollo y empezar a crear. Esto reemplazará tu rol actual.",
             "confirmAction": "Cambiar a Desarrollador",
             "saving": "Cambiando...",
             "saveError": "No pudimos guardar tu rol. Inténtalo de nuevo.",
