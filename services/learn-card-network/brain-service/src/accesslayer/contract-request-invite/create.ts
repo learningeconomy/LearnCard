@@ -33,7 +33,7 @@ export type CreateContractRequestInviteInput = {
  * still pending. That keeps the answer the same whether or not the email belongs to an account,
  * including after the expiry date and before the daily job has marked anything.
  * A new invite also records the integration `request_sent` event (no subject), in the same
- * statement. Returns null when the sender has no role on the contract or the contract has expired.
+ * statement. Returns null when the sender has no role or the contract is expired or retired.
  */
 export const createContractRequestInvite = async (
     input: CreateContractRequestInviteInput
@@ -57,7 +57,7 @@ export const createContractRequestInvite = async (
         ),
         input.contractId
     ).raw(`
-        WITH contract WHERE EXISTS {
+        WITH contract WHERE coalesce(contract.status, 'active') <> 'retired' AND EXISTS {
             MATCH (contract)-[:CREATED_BY|CAN_WRITE|SHARES_DATA_WITH]->(:Profile {profileId: $senderProfileId})
         } AND CASE WHEN contract.expiresAt IS NULL OR trim(contract.expiresAt) = '' THEN true ELSE datetime(contract.expiresAt) > datetime($now) END
         OPTIONAL MATCH (contract)-[:HAS_REQUEST_INVITE]->(existing:ContractRequestInvite)
@@ -67,7 +67,7 @@ export const createContractRequestInvite = async (
                 existing.expiresAt > $now AND
                 (existing.status = 'pending' OR
                  (existing.status = 'attached' AND EXISTS {
-                    MATCH (contract)-[request:REQUESTED_FOR]->(:Profile)
+                    MATCH (contract)-[request:REQUESTED_FOR|PENDING_EMAIL_REQUEST]->(:Profile)
                     WHERE request.requestId = existing.id AND request.status = 'pending'
                  }))
         WITH contract, existing ORDER BY existing.requestedAt DESC
