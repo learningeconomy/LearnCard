@@ -13,7 +13,12 @@ const nodeResolveExternal = (bundleEsmOnly = false) =>
             ];
             if (bundleEsmOnly && esmOnly.some(segment => resolved.includes(segment)))
                 return resolved;
-            if (resolved.includes('node_modules')) {
+            // @learncard/types is a declared dependency, but as a workspace symlink it resolves outside
+            // node_modules and got inlined, giving consumers a second copy of every types zod schema.
+            if (
+                resolved.includes('node_modules') ||
+                resolved.includes(`${path.sep}learn-card-types${path.sep}`)
+            ) {
                 return { external: true };
             }
             return resolved;
