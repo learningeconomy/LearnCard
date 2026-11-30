@@ -17,6 +17,9 @@ import {
 import { fanOutIntegrationEvents } from '@helpers/integration-events.helpers';
 import * as notifications from '@helpers/notifications.helpers';
 import * as requestCap from '@helpers/contract-request-cap.helpers';
+import { suspendExpiredConsentFlowTerms } from '@helpers/consentflow-deadline.helpers';
+import { getContractTermsByUri } from '@accesslayer/consentflowcontract/relationships/read';
+import { getIdFromUri } from '@helpers/uri.helpers';
 
 const actor = async (role: string) => {
     const user = await getUser(randomBytes(32).toString('hex'));
@@ -117,6 +120,71 @@ describe('integration events for contract request invites', () => {
     it('accepts request_expired as an integration event type', () => {
         expect(IntegrationEventTypeValidator.safeParse('request_expired').success).toBe(true);
     });
+
+    it.each(['needs_reconsent', 'suspended'] as const)(
+        'preserves accepted referrals and blocks new requests while terms are %s',
+        async blockedStatus => {
+            const manager = owner.clients.fullAuth.contracts;
+            const sender = recipient.clients.fullAuth.contracts;
+            const consents = learner.clients.fullAuth.contracts;
+            const target = { targetProfileId: learner.profileId };
+            const directInput = { contractUri, ...target, externalReferenceId: 'new-referral' };
+            vi.spyOn(requestCap, 'getContractRequestCap').mockReturnValue(1);
+            const original = await manager.sendContractRequest({ contractUri, ...target });
+            const { termsUri } = await consents.consentToContract({
+                contractUri,
+                terms: normalFullTerms,
+                expectedRequestId: original.requestId,
+                audienceVersion: (await manager.getConsentFlowContract({ uri: contractUri }))
+                    .audienceVersion,
+            });
+            const deadline = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+            await manager.updateConsentFlowContract({
+                uri: contractUri,
+                changes: { name: 'Updated partner services' },
+                reason: 'Review the new request identity.',
+                reconsentDeadline: deadline,
+            });
+            if (blockedStatus === 'suspended') {
+                await suspendExpiredConsentFlowTerms(deadline);
+                await neogma.queryRunner.run(
+                    'MATCH (t:ConsentFlowTerms {id: $id}) SET t.expiresAt = $past',
+                    { id: getIdFromUri(termsUri), past: '2000-01-01T00:00:00.000Z' }
+                );
+            }
+            expect((await getContractTermsByUri(termsUri))!.terms).toMatchObject({
+                status: blockedStatus,
+                referral: { requestId: original.requestId },
+            });
+
+            await expect(sender.sendContractRequest(directInput)).rejects.toMatchObject({
+                code: 'CONFLICT',
+            });
+            const email = randomEmail();
+            await addEmail(learner.profileId, email);
+            const invitation = await send(email);
+            const emailView = await sender.getContractRequest({
+                contractUri,
+                requestId: invitation.requestId,
+            });
+            expect(emailView).toMatchObject({ status: 'pending' });
+            expect(emailView.target).toEqual({ email });
+            expect(await consents.getAllContractRequestsForProfile(target)).toEqual([
+                expect.objectContaining({ requestId: original.requestId, status: 'accepted' }),
+            ]);
+            await expect(
+                manager.getContractRequest({ contractUri, requestId: original.requestId })
+            ).resolves.toMatchObject({ status: 'accepted' });
+            expect(await feed(recipientIntegration, invitation.requestId)).toEqual([
+                expect.objectContaining({ type: 'request_sent', subjectProfileId: undefined }),
+            ]);
+
+            await consents.withdrawConsent({ uri: termsUri });
+            await expect(sender.sendContractRequest(directInput)).resolves.toMatchObject({
+                status: 'pending',
+            });
+        }
+    );
 
     it('sends the same request_sent record whether or not the email has an account', async () => {
         const unknown = await send(randomEmail());

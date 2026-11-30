@@ -1,7 +1,7 @@
 import { ACCEPTED_VERSION_PREDICATE } from './consent-expiry.helpers';
 
 /**
- * Shared by the locked send and the invite lookup. Callers separately exclude live consent.
+ * Shared by the locked send and the invite lookup. Callers separately check existing consent.
  * Keep the LC-2372 exception for a sender replacing their own email-addressed request.
  */
 export const contractRequestReplacementWhere = (sender: string, isEmailSend: string): string => `
@@ -31,3 +31,8 @@ export const activeRequestTermsWhere = (now: string): string => `
             ELSE datetime(accepted.expiresAt) <= ${now} END
     }
 `;
+
+/** Terms awaiting approval must use the contract review flow, even after expiry. */
+export const requestBlockingTermsWhere = (now: string): string => `(
+    terms.status IN ['needs_reconsent', 'suspended'] OR (${activeRequestTermsWhere(now)})
+)`;

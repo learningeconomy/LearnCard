@@ -1328,9 +1328,7 @@ export const contractsRouter = t.router({
                 contractDetails.contract
             );
             const now = Date.now();
-            const expiredTerms =
-                previousTerms?.status === 'live' &&
-                !isConsentExpiryActive(previousTerms.expiresAt, now);
+            const expiredTerms = !isConsentExpiryActive(previousTerms?.expiresAt, now);
             // An older accepted version can have its own expiry. A missing legacy version
             // record follows the request write's fallback to the Terms' own expiry.
             const acceptedVersion =
@@ -1341,7 +1339,8 @@ export const contractsRouter = t.router({
                       )
                     : undefined;
             const expiredLiveConsent =
-                expiredTerms || !isConsentExpiryActive(acceptedVersion?.expiresAt, now);
+                previousTerms?.status === 'live' &&
+                (expiredTerms || !isConsentExpiryActive(acceptedVersion?.expiresAt, now));
 
             if (isSmartResume || !expiredLiveConsent || !expectedRequestId)
                 assertLatestContractApproval(

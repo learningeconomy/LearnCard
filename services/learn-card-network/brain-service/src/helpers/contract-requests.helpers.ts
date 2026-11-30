@@ -32,9 +32,9 @@ import {
     recentContractRequestTimes,
 } from './contract-request-cap.helpers';
 import {
-    activeRequestTermsWhere,
     contractRequestReplacementWhere,
     inviteHasNeverAttached,
+    requestBlockingTermsWhere,
 } from './contract-request-replacement.helpers';
 import {
     requestEventCypher,
@@ -156,12 +156,13 @@ export const createRequestForProfile = async (
         input.contractId
     ).raw(`
         MATCH (target:Profile {profileId: $targetProfileId})
-        WITH contract, target WHERE $targetProfileId <> $senderProfileId AND EXISTS {
+        WITH contract, target WHERE coalesce(contract.status, 'active') <> 'retired'
+        AND $targetProfileId <> $senderProfileId AND EXISTS {
             MATCH (contract)-[:CREATED_BY|CAN_WRITE|SHARES_DATA_WITH]->(:Profile {profileId: $senderProfileId})
         } AND CASE WHEN contract.expiresAt IS NULL OR trim(contract.expiresAt) = '' THEN true ELSE datetime(contract.expiresAt) > datetime.realtime() END
         AND NOT EXISTS {
             MATCH (target)-[:CREATED_BY]->(terms:ConsentFlowTerms)-[:CONSENTS_TO]->(contract)
-            WHERE ${activeRequestTermsWhere('datetime.realtime()')}
+            WHERE ${requestBlockingTermsWhere('datetime.realtime()')}
         }
         OPTIONAL MATCH (contract)-[existing:REQUESTED_FOR]->(target)
         WITH contract, target, existing,

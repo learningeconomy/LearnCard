@@ -9,9 +9,9 @@ import {
     recentContractRequestTimes,
 } from '@helpers/contract-request-cap.helpers';
 import {
-    activeRequestTermsWhere,
     contractRequestReplacementWhere,
     inviteHasNeverAttached,
+    requestBlockingTermsWhere,
 } from '@helpers/contract-request-replacement.helpers';
 
 /** `closed`: an attached invite whose request has been resolved. */
@@ -95,6 +95,7 @@ export const getPendingContractRequestInvitesForProfile = async (
          MATCH (contract:ConsentFlowContract)-[:HAS_REQUEST_INVITE]->(invite:ContractRequestInvite)
          WHERE invite.email IN emails AND invite.status = 'pending' AND invite.expiresAt > $now
              AND invite.requestedBy <> $profileId AND ${inviteHasNeverAttached}
+             AND coalesce(contract.status, 'active') <> 'retired'
              AND CASE WHEN contract.expiresAt IS NULL OR trim(contract.expiresAt) = '' THEN true
                       ELSE datetime(contract.expiresAt) > datetime($now) END
              AND EXISTS {
@@ -102,7 +103,7 @@ export const getPendingContractRequestInvitesForProfile = async (
              }
              AND NOT EXISTS {
                 MATCH (profile)-[:CREATED_BY]->(terms:ConsentFlowTerms)-[:CONSENTS_TO]->(contract)
-                WHERE ${activeRequestTermsWhere('datetime($now)')}
+                WHERE ${requestBlockingTermsWhere('datetime($now)')}
              }
          OPTIONAL MATCH (contract)-[existing:REQUESTED_FOR]->(profile)
          WITH contract, invite, profile AS target, existing
