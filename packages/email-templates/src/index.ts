@@ -21,8 +21,17 @@ export type { TenantBranding } from './branding';
 export { resolveCatalogLocale } from './i18n';
 export type { NotificationLocale } from './i18n';
 
-// Email rendering
-export { renderEmail } from './render';
+// Email rendering. React, @react-email and every template (prismjs and prettier
+// come with them) load on the first render, not when a service imports this barrel
+// for branding or tenant helpers: that eager load cost every Lambda cold start ~140 ms.
+import type * as RenderModule from './render';
+
+export const renderEmail: typeof RenderModule.renderEmail = async (
+    templateId,
+    branding,
+    data,
+    locale
+) => (await import('./render')).renderEmail(templateId, branding, data, locale);
 export type { RenderedEmail, TemplateId, TemplateDataMap } from './render';
 export type {
     VerificationCodeData,
