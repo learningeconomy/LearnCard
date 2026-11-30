@@ -17,10 +17,10 @@ COPY --from=jdbc --chown=keycloak:keycloak /jdbc/providers/ /opt/keycloak/provid
 # before `kc.sh build` runs. Pin by digest so a compromised/rotated release asset fails the
 # build instead of silently changing behavior; bump both the version and the checksum
 # together (see infra/keycloak/README.md).
-ADD --checksum=sha256:4091dee2a1ec9e0771bef4bd46005197d86b0a2b1f25198c41738476b1d102bb \
+ADD --checksum=sha256:f9ebd7f211dbadf6816b3291aced0f5e9cee2fd136145ce052c57ca84696380c \
     --chown=keycloak:keycloak \
-    https://github.com/klausbetz/apple-identity-provider-keycloak/releases/download/1.17.0/apple-identity-provider-1.17.0.jar \
-    /opt/keycloak/providers/apple-identity-provider-1.17.0.jar
+    https://github.com/klausbetz/apple-identity-provider-keycloak/releases/download/1.18.0/apple-identity-provider-1.18.0.jar \
+    /opt/keycloak/providers/apple-identity-provider-1.18.0.jar
 
 ENV KC_DB=postgres \
     KC_DB_DRIVER=software.amazon.jdbc.Driver \
