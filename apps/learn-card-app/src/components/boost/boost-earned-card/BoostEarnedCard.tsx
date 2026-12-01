@@ -506,12 +506,14 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
     }
 
     if (!useWrapper) {
+        const canOpenCredential = Boolean(cred) && !showSkeleton;
         return (
             <ErrorBoundary fallback={<div>Something went wrong</div>}>
                 <BoostGenericCardWrapper
                     lifecycleStatus={lifecycleStatus}
+                    openDisabled={!canOpenCredential}
                     innerOnClick={
-                        cred && !showSkeleton
+                        canOpenCredential
                             ? () => {
                                   resetIonicModalBackground();
                                   presentModal();

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import isEqual from 'lodash-es/isEqual';
 
@@ -211,6 +211,7 @@ const BoostPreview: React.FC<BoostPreviewProps> = ({
     sharedOriginal = false,
 }) => {
     const { track } = useAnalytics();
+    const previewContentId = useId();
     const unwrappedCredential = unwrapBoostCredential(_credential);
     const { credentialWithEdits } = useGetCredentialWithEdits(
         sharedOriginal ? undefined : unwrappedCredential
@@ -453,7 +454,11 @@ const BoostPreview: React.FC<BoostPreviewProps> = ({
                 }}
             >
                 <div className="flex h-full">
-                    <section className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0">
+                    <section
+                        id={`credential-preview-content-${previewContentId}`}
+                        aria-label={m['nativeCredentials.credentialDetails']()}
+                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0"
+                    >
                         <div
                             className={`w-full flex flex-col items-center justify-center overflow-x-auto ${boostPreviewWrapperCustomClass} ${
                                 isCertificate ? 'certificate-display-zoom' : ''

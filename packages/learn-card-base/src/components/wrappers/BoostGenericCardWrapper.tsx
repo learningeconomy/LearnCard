@@ -29,6 +29,7 @@ type BoostGenericCardWrapperProps = {
     onCheckClick?: () => void;
     customThumbComponent?: React.ReactNode;
     innerOnClick?: () => void;
+    openDisabled?: boolean;
     bgImgSrc?: string;
     issuerName?: string;
     customIssuerName?: React.ReactNode | undefined;
@@ -67,6 +68,7 @@ export const BoostGenericCardWrapper: React.FC<BoostGenericCardWrapperProps> = (
     checkStatus,
     customThumbComponent,
     innerOnClick,
+    openDisabled,
     bgImgSrc,
     issuerName,
     customIssuerName,
@@ -119,6 +121,7 @@ export const BoostGenericCardWrapper: React.FC<BoostGenericCardWrapperProps> = (
     return (
         <BoostGenericCard
             innerOnClick={innerOnClick}
+            openDisabled={openDisabled}
             onCheckClick={onCheckClick}
             showChecked={showChecked}
             checkStatus={checkStatus}
