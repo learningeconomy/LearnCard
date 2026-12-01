@@ -174,8 +174,13 @@ export const createReceivedCredentialRelationship = async (
         { credentialId: credential.id, profileId: to.profileId, properties }
     );
 
-    const dismissedCount = result.records[0]?.get('dismissedCount');
-    if (Number(dismissedCount?.toNumber?.() ?? dismissedCount ?? 0) > 0) {
+    const { dismissedCount } = (result.records[0]?.toObject() ?? {}) as {
+        dismissedCount?: { toNumber?: () => number } | number;
+    };
+    const dismissed =
+        typeof dismissedCount === 'number' ? dismissedCount : (dismissedCount?.toNumber?.() ?? 0);
+
+    if (dismissed > 0) {
         throw new TRPCError({
             code: 'BAD_REQUEST',
             message: 'Credential has been dismissed',
