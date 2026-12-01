@@ -1,3 +1,4 @@
+import type { StoredOAuthClient } from '../v1/store/port';
 /**
  * Domain types for the HCP OAuth Authorization Server (Draft 3 §13).
  *
@@ -22,16 +23,8 @@ export type HcpAccessTokenClaims = {
     jti: string;
 };
 
-export type HcpOAuthClient = {
-    client_id: string;
-    client_secret?: string;
-    client_name?: string;
-    redirect_uris: string[];
-    grant_types: string[];
-    response_types: string[];
-    token_endpoint_auth_method: string;
-    created_at: number;
-};
+/** A registered OAuth client, as the HCP store keeps it (no secret: public clients). */
+export type HcpOAuthClient = StoredOAuthClient;
 
 export type PendingAuthorization = {
     requestId: string;

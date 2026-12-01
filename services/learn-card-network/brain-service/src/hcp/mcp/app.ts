@@ -52,7 +52,7 @@ export const createConfiguredHcpMcpServer = (
 };
 
 export const createHcpMcpApp = (options: CreateHcpMcpAppOptions): Express => {
-    const sessions = options.sessions ?? createMemoryOAuthSessionStore();
+    const sessions = options.sessions ?? createMemoryOAuthSessionStore(options.store);
     const issuerUrl = options.issuerUrl.replace(/\/$/, '');
     const resourceUrl = (options.resourceUrl ?? options.issuerUrl).replace(/\/$/, '');
     const mcpPath = options.mcpPath ?? HCP_MCP_PATH;

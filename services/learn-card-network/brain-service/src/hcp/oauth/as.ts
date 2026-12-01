@@ -59,6 +59,10 @@ export type AsError = {
 export type AsOk<T> = { ok: true; data: T };
 export type AsResult<T> = AsOk<T> | AsError;
 
+/** Every `invalid_client` says why and what to do, so a client can recover. */
+const UNKNOWN_CLIENT =
+    'unknown client_id: this server has no registration for it; register again (POST /oauth/register) and retry';
+
 const fail = (status: number, error: string, error_description?: string): AsError => ({
     ok: false,
     status,
@@ -140,7 +144,7 @@ export const beginAuthorize = async (
     }
 
     const client = await deps.sessions.getClient(query.client_id);
-    if (!client) return fail(400, 'invalid_client');
+    if (!client) return fail(400, 'invalid_client', UNKNOWN_CLIENT);
     if (!exactRedirect(client, query.redirect_uri)) {
         return fail(400, 'invalid_request', 'redirect_uri must match exactly');
     }
@@ -340,7 +344,7 @@ export const exchangeToken = async (
     }
 
     const client = await deps.sessions.getClient(body.client_id);
-    if (!client) return fail(401, 'invalid_client');
+    if (!client) return fail(401, 'invalid_client', UNKNOWN_CLIENT);
 
     const record = await deps.sessions.takeCode(body.code);
     if (!record || record.clientId !== body.client_id || record.redirectUri !== body.redirect_uri) {

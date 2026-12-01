@@ -100,6 +100,21 @@ export type EventPosition = { timestamp: string; eventId: string };
  * adapter writes change and event in one transaction: both commit or neither does,
  * and a change that does not happen (a `false` result) writes no event.
  */
+/**
+ * An OAuth client the HCP authorization server registered (RFC 7591 dynamic client
+ * registration). Public metadata only: clients are public (PKCE), with no secret.
+ */
+export type StoredOAuthClient = {
+    client_id: string;
+    client_name?: string;
+    redirect_uris: string[];
+    grant_types: string[];
+    response_types: string[];
+    token_endpoint_auth_method: string;
+    /** Seconds since the epoch. */
+    created_at: number;
+};
+
 export interface HcpV1Store {
     /** Inserts a new entry, its first version and `event`. */
     insertEntry(entry: EntryRecord, event: StoredEvent): Promise<void>;
@@ -166,4 +181,11 @@ export interface HcpV1Store {
      * is deleted; nothing of the subject remains, not even the audit log.
      */
     deleteSubjectData(subjectDid: string): Promise<void>;
+
+    /**
+     * Saves a registered OAuth client so it outlives the process. Client ids are
+     * fresh per registration; saving an existing id replaces its metadata.
+     */
+    saveOAuthClient(client: StoredOAuthClient): Promise<void>;
+    getOAuthClient(clientId: string): Promise<StoredOAuthClient | null>;
 }

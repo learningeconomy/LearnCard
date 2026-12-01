@@ -111,7 +111,7 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
     const typedConsent = options.devTypedConsent === true;
     const issuerUrl = options.issuerUrl.replace(/\/$/, '');
     const resourceUrl = (options.resourceUrl ?? options.issuerUrl).replace(/\/$/, '');
-    const sessions = options.sessions ?? createMemoryOAuthSessionStore();
+    const sessions = options.sessions ?? createMemoryOAuthSessionStore(options.store);
     const tokenConfig: TokenSignerConfig = {
         secret: options.tokenSecret,
         issuerUrl,

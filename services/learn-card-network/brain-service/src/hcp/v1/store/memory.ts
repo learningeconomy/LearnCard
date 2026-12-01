@@ -9,6 +9,7 @@ import type {
     HcpV1Store,
     StoredEvent,
     StoredGrant,
+    StoredOAuthClient,
 } from './port';
 import type { EntryStatus, GrantStatus } from '../schemas';
 
@@ -28,6 +29,7 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
     const versions = new Map<string, EntryVersion[]>();
     const refs = new Map<string, string>();
     const grants = new Map<string, StoredGrant>();
+    const oauthClients = new Map<string, StoredOAuthClient>();
     const events: StoredEvent[] = [];
 
     /**
@@ -207,6 +209,15 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
             for (const id of grantIds) grants.delete(id);
             for (let i = events.length - 1; i >= 0; i -= 1)
                 if (events[i]!.subjectDid === subjectDid) events.splice(i, 1);
+        },
+
+        async saveOAuthClient(client): Promise<void> {
+            oauthClients.set(client.client_id, clone(client));
+        },
+
+        async getOAuthClient(clientId): Promise<StoredOAuthClient | null> {
+            const client = oauthClients.get(clientId);
+            return client ? clone(client) : null;
         },
     };
 };

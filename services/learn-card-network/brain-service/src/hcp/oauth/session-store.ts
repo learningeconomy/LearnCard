@@ -1,11 +1,15 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
+import type { HcpV1Store } from '../v1/store/port';
 import type { AuthorizationCodeRecord, HcpOAuthClient, PendingAuthorization } from './types';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const PENDING_TTL_MS = 15 * 60 * 1000;
 
-/** Ephemeral AS state (clients, pending auth, codes). Not the HCP grant store. */
+/**
+ * AS state. Registered clients outlive the process when backed by the HCP store;
+ * pending authorizations and codes are short-lived and stay in memory.
+ */
 export type HcpOAuthSessionStore = {
     saveClient(client: HcpOAuthClient): Promise<void>;
     getClient(clientId: string): Promise<HcpOAuthClient | null>;
@@ -16,7 +20,17 @@ export type HcpOAuthSessionStore = {
     takeCode(code: string): Promise<AuthorizationCodeRecord | null>;
 };
 
-export const createMemoryOAuthSessionStore = (): HcpOAuthSessionStore => {
+/** Where registered clients live: the HCP store the AS already uses. */
+export type OAuthClientStore = Pick<HcpV1Store, 'saveOAuthClient' | 'getOAuthClient'>;
+
+/**
+ * Pending authorizations and codes in memory. Clients go to `clientStore` when given
+ * (so a restart does not strand registered clients with `invalid_client`), else to
+ * memory too (unit tests).
+ */
+export const createMemoryOAuthSessionStore = (
+    clientStore?: OAuthClientStore
+): HcpOAuthSessionStore => {
     const clients = new Map<string, HcpOAuthClient>();
     const pending = new Map<string, PendingAuthorization>();
     const codes = new Map<string, AuthorizationCodeRecord>();
@@ -35,9 +49,11 @@ export const createMemoryOAuthSessionStore = (): HcpOAuthSessionStore => {
 
     return {
         async saveClient(client) {
-            clients.set(client.client_id, client);
+            if (clientStore) await clientStore.saveOAuthClient(client);
+            else clients.set(client.client_id, client);
         },
         async getClient(clientId) {
+            if (clientStore) return clientStore.getOAuthClient(clientId);
             return clients.get(clientId) ?? null;
         },
         async savePending(record) {

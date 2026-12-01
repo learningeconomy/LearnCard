@@ -13,7 +13,11 @@ This unit ships:
 
 - Protected Resource Metadata at `/.well-known/oauth-protected-resource` (RFC 9728 / §13.5)
 - Authorization Server Metadata at `/.well-known/oauth-authorization-server`
-- Dynamic client registration, Authorization Code + PKCE
+- Dynamic client registration, Authorization Code + PKCE. Registered clients are kept
+  in the HCP store the AS uses (`HcpV1OAuthClient` nodes in Neo4j), so a restart does
+  not strand them; pending requests and codes are short-lived and stay in memory. An
+  unknown `client_id` gets `invalid_client` with an `error_description` that says to
+  register again.
 - DID-authenticated consent in the LearnCard app (below)
 - RS probe `GET /hcp/oauth/v1/probe` (bearer to grant metadata; not an MCP tool)
 
