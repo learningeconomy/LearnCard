@@ -9,7 +9,16 @@ import type { AuthGateState } from './authStatus';
 
 const mockUseAuthStatus = vi.fn<() => AuthGateState>();
 
+const mockProfileFetchStatus = vi.fn<() => 'fetching' | 'paused' | 'idle'>(() => 'fetching');
+let mockConnectivity: 'unknown' | 'online' | 'offline' = 'unknown';
+
 vi.mock('./useAuthStatus', () => ({ useAuthStatus: () => mockUseAuthStatus() }));
+vi.mock('../react-query/queries/queries', () => ({
+    useGetProfile: () => ({ fetchStatus: mockProfileFetchStatus() }),
+}));
+vi.mock('../stores/connectivityStore', () => ({
+    connectivityStore: { use: { status: () => mockConnectivity } },
+}));
 
 import { useIsProfileRestoring } from './useIsProfileRestoring';
 
@@ -19,7 +28,27 @@ const restoring = (state: AuthGateState) => {
 };
 
 describe('useIsProfileRestoring', () => {
-    beforeEach(() => mockUseAuthStatus.mockReset());
+    beforeEach(() => {
+        mockUseAuthStatus.mockReset();
+        mockProfileFetchStatus.mockReset().mockReturnValue('fetching');
+        mockConnectivity = 'unknown';
+    });
+
+    it('is false when the loading profile request is paused (offline, nothing cached)', () => {
+        mockProfileFetchStatus.mockReturnValue('paused');
+        expect(restoring({ tag: 'ready', profile: { tag: 'loading' } })).toBe(false);
+    });
+
+    it('is false when the device is offline while the profile is still loading', () => {
+        mockConnectivity = 'offline';
+        expect(restoring({ tag: 'ready', profile: { tag: 'loading' } })).toBe(false);
+    });
+
+    it('is still true while the session itself is resolving offline', () => {
+        mockConnectivity = 'offline';
+        mockProfileFetchStatus.mockReturnValue('idle');
+        expect(restoring({ tag: 'resolving' })).toBe(true);
+    });
 
     it('is true while a ready wallet is waiting on its own profile', () => {
         expect(restoring({ tag: 'ready', profile: { tag: 'loading' } })).toBe(true);
