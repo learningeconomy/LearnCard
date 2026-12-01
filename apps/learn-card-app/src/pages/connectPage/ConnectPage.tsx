@@ -1,13 +1,14 @@
 import React from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('connect-page');
 
 import MainHeader from '../../components/main-header/MainHeader';
 
 import * as m from '../../paraglide/messages.js';
-import { useWallet, usePathQuery, useIsLoggedIn } from 'learn-card-base';
+import { useWallet, usePathQuery, useIsLoggedIn, switchedProfileStore } from 'learn-card-base';
+import currentUserStore from 'learn-card-base/stores/currentUserStore';
 import { getAnonymousNetworkClient } from 'learn-card-base/helpers/anonymousNetworkClient';
 import { useAuthSettled } from '../../providers/useAuthSettled';
 
@@ -22,6 +23,21 @@ const profileIdFromDid = (did: string | null): string | undefined => {
     return did.match(/(users:)(.*)/)?.[2] || undefined;
 };
 
+const PROFILE_QUERY = 'connectPageProfile';
+const ANONYMOUS = 'anonymous';
+
+/**
+ * Who is reading the profile. The API filters a signed-in read by the viewer's relationships and
+ * blocks, so every signed-in identity (including a switched-to managed profile) gets its own key.
+ */
+const useViewerKey = (): string => {
+    const isLoggedIn = useIsLoggedIn();
+    const authSettled = useAuthSettled();
+    const uid = currentUserStore.use.currentUser()?.uid ?? '';
+    const switchedDid = switchedProfileStore.use.switchedDid() ?? '';
+    return authSettled && isLoggedIn ? `signed-in:${uid}:${switchedDid}` : ANONYMOUS;
+};
+
 /**
  * Renders before sign-in settles (routing/authGate). Until then, and for signed-out visitors, the
  * profile is read through the no-auth client: nothing here builds a wallet or writes to the network
@@ -29,30 +45,38 @@ const profileIdFromDid = (did: string | null): string | undefined => {
  * their wallet (connections can see more), and AddContactView shows the actions for them.
  */
 const ConnectPage: React.FC = () => {
-    const isLoggedIn = useIsLoggedIn();
     const authSettled = useAuthSettled();
+    const viewer = useViewerKey();
     const { initWallet } = useWallet();
     const navigate = useNavigate();
+    const queryClient = useQueryClient();
     const query = usePathQuery();
     const { profileId: profileIdParam } = useParams() as { profileId?: string };
 
     const profileId = profileIdParam || profileIdFromDid(query.get('did'));
-    const viewer = authSettled && isLoggedIn ? 'signed-in' : 'anonymous';
+
+    // Another signed-in identity's copy may hold contacts this viewer can't see: drop it.
+    React.useEffect(() => {
+        queryClient.removeQueries({
+            queryKey: [PROFILE_QUERY],
+            predicate: ({ queryKey }) => queryKey[2] !== ANONYMOUS && queryKey[2] !== viewer,
+        });
+    }, [queryClient, viewer]);
 
     const {
         data: profile,
         isPending,
         isPlaceholderData,
     } = useQuery<NetworkContact | null>({
-        queryKey: ['connectPageProfile', profileId, viewer],
+        queryKey: [PROFILE_QUERY, profileId, viewer],
         queryFn: async () => {
             try {
                 const result =
-                    viewer === 'signed-in'
-                        ? await (await initWallet()).invoke.getProfile(profileId)
-                        : await getAnonymousNetworkClient().profile.getOtherProfile.query({
+                    viewer === ANONYMOUS
+                        ? await getAnonymousNetworkClient().profile.getOtherProfile.query({
                               profileId: profileId!,
-                          });
+                          })
+                        : await (await initWallet()).invoke.getProfile(profileId);
                 // Private or missing profiles can come back as an empty object-like payload.
                 // Treat anything without a profileId as "not found".
                 return result?.profileId ? result : null;
@@ -62,14 +86,21 @@ const ConnectPage: React.FC = () => {
             }
         },
         enabled: Boolean(profileId),
-        // Keep the public profile on screen while a signed-in viewer's copy loads.
-        placeholderData: keepPreviousData,
+        // Keep the public profile of this same person on screen while the signed-in copy loads.
+        // Never carry a profile across targets (its Request connection would go to the old
+        // person) or across signed-in viewers (it was filtered for someone else).
+        placeholderData: (previous, previousQuery) =>
+            previousQuery?.queryKey[1] === profileId && previousQuery?.queryKey[2] === ANONYMOUS
+                ? previous
+                : undefined,
     });
 
     // A profile only connections can see isn't found anonymously: keep loading until the signed-in
     // read (if any) is back rather than flashing "not found".
     const loading =
         Boolean(profileId) && (isPending || (!profile && (!authSettled || isPlaceholderData)));
+    // Actions act on the displayed profile, so they wait for this viewer's own read.
+    const actionsPending = !authSettled || isPlaceholderData;
 
     return (
         <AppPage className="bg-white">
@@ -95,7 +126,7 @@ const ConnectPage: React.FC = () => {
                         handleCancel={() => navigate('/')}
                         customContainerClass="mb-20"
                         mode={AddContactViewMode.requestConnection}
-                        actionsPending={!authSettled}
+                        actionsPending={actionsPending}
                     />
                 )}
             </AppContent>

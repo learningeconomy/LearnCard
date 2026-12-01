@@ -11,10 +11,13 @@ const mocks = vi.hoisted(() => ({
     initWallet: vi.fn(),
     walletGetProfile: vi.fn(),
     anonymousGetProfile: vi.fn(),
+    profileId: 'ai-passport',
+    uid: 'parent-uid',
+    switchedDid: undefined as string | undefined,
 }));
 
 vi.mock('react-router', () => ({
-    useParams: () => ({ profileId: 'ai-passport' }),
+    useParams: () => ({ profileId: mocks.profileId }),
     useNavigate: () => vi.fn(),
 }));
 vi.mock('learn-card-base', () => ({
@@ -22,6 +25,10 @@ vi.mock('learn-card-base', () => ({
     useWallet: () => ({ initWallet: mocks.initWallet }),
     usePathQuery: () => new URLSearchParams(),
     useIsLoggedIn: () => mocks.isLoggedIn,
+    switchedProfileStore: { use: { switchedDid: () => mocks.switchedDid } },
+}));
+vi.mock('learn-card-base/stores/currentUserStore', () => ({
+    default: { use: { currentUser: () => (mocks.uid ? { uid: mocks.uid } : null) } },
 }));
 vi.mock('learn-card-base/helpers/anonymousNetworkClient', () => ({
     getAnonymousNetworkClient: () => ({
@@ -74,6 +81,9 @@ describe('ConnectPage before sign-in settles', () => {
         vi.clearAllMocks();
         mocks.authSettled = false;
         mocks.isLoggedIn = false;
+        mocks.profileId = 'ai-passport';
+        mocks.uid = 'parent-uid';
+        mocks.switchedDid = undefined;
         mocks.anonymousGetProfile.mockResolvedValue({
             profileId: 'ai-passport',
             displayName: 'AI Passport',
@@ -123,5 +133,94 @@ describe('ConnectPage before sign-in settles', () => {
 
         await waitFor(() => expect(mocks.anonymousGetProfile).toHaveBeenCalled());
         expect(screen.queryByText('Unable to find user')).toBeNull();
+    });
+});
+
+const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>(r => {
+        resolve = r;
+    });
+    return { promise, resolve };
+};
+
+describe('ConnectPage for a signed-in viewer', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.authSettled = true;
+        mocks.isLoggedIn = true;
+        mocks.profileId = 'ai-passport';
+        mocks.uid = 'parent-uid';
+        mocks.switchedDid = undefined;
+        mocks.anonymousGetProfile.mockResolvedValue({
+            profileId: 'ai-passport',
+            displayName: 'AI Passport',
+        });
+        mocks.initWallet.mockResolvedValue({ invoke: { getProfile: mocks.walletGetProfile } });
+    });
+
+    it("drops the parent's copy after switching to a managed profile", async () => {
+        mocks.walletGetProfile.mockResolvedValueOnce({
+            profileId: 'ai-passport',
+            displayName: 'Private contact (parent view)',
+        });
+        const { rerenderPage } = renderPage();
+        expect(await screen.findByText('Private contact (parent view)')).toBeTruthy();
+
+        const childRead = deferred<object>();
+        mocks.walletGetProfile.mockReturnValueOnce(childRead.promise);
+        mocks.switchedDid = 'did:web:network:users:child';
+        rerenderPage();
+
+        // The parent-filtered profile must not stay on screen for the child.
+        await waitFor(() => expect(screen.queryByText('Private contact (parent view)')).toBeNull());
+        expect(mocks.walletGetProfile).toHaveBeenCalledTimes(2);
+
+        childRead.resolve({});
+        expect(await screen.findByText('Unable to find user')).toBeTruthy();
+    });
+
+    it('does not offer the previous person while the next profile loads', async () => {
+        mocks.walletGetProfile.mockResolvedValueOnce({
+            profileId: 'ai-passport',
+            displayName: 'Ada',
+        });
+        const { rerenderPage } = renderPage();
+        expect(await screen.findByText('Ada')).toBeTruthy();
+        expect(screen.getByText('actions ready')).toBeTruthy();
+
+        const nextRead = deferred<object>();
+        mocks.walletGetProfile.mockReturnValueOnce(nextRead.promise);
+        mocks.profileId = 'grace';
+        rerenderPage();
+
+        await waitFor(() => expect(mocks.walletGetProfile).toHaveBeenCalledWith('grace'));
+        expect(screen.queryByText('Ada')).toBeNull();
+        expect(screen.queryByText('actions ready')).toBeNull();
+
+        nextRead.resolve({ profileId: 'grace', displayName: 'Grace' });
+        expect(await screen.findByText('Grace')).toBeTruthy();
+        expect(screen.getByText('actions ready')).toBeTruthy();
+    });
+
+    it('holds the actions on the public placeholder until the signed-in read resolves', async () => {
+        mocks.authSettled = false;
+        mocks.isLoggedIn = false;
+        const { rerenderPage } = renderPage();
+        expect(await screen.findByText('AI Passport')).toBeTruthy();
+
+        const signedInRead = deferred<object>();
+        mocks.walletGetProfile.mockReturnValueOnce(signedInRead.promise);
+        mocks.authSettled = true;
+        mocks.isLoggedIn = true;
+        rerenderPage();
+
+        await waitFor(() => expect(mocks.walletGetProfile).toHaveBeenCalled());
+        expect(screen.getByText('AI Passport')).toBeTruthy();
+        expect(screen.getByText('actions pending')).toBeTruthy();
+
+        signedInRead.resolve({ profileId: 'ai-passport', displayName: 'AI Passport (signed in)' });
+        expect(await screen.findByText('AI Passport (signed in)')).toBeTruthy();
+        expect(screen.getByText('actions ready')).toBeTruthy();
     });
 });
