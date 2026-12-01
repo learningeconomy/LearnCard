@@ -215,7 +215,7 @@ const run = async (): Promise<void> => {
             `Device Farm project ${project.projectId} (${project.source}, ${DEVICE_FARM_REGION})`
         );
         const runs = parseSmokeRuns(process.env.SMOKE_RUNS ?? '1');
-        const sha = process.env.GITHUB_SHA ?? 'local';
+        const sha = process.env.SMOKE_SOURCE_SHA ?? process.env.GITHUB_SHA ?? 'local';
         const runId = process.env.GITHUB_RUN_ID
             ? `${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT ?? '1'}`
             : randomUUID();
@@ -355,14 +355,17 @@ const patchNativeConfig = async (platform: string | undefined): Promise<void> =>
     if (platform !== 'android' && platform !== 'ios') {
         throw new Error('Usage: devicefarm-smoke.ts patch-native-config <android|ios>');
     }
-    const configPath = fileURLToPath(
-        new URL(
-            platform === 'ios'
-                ? '../ios/App/App/capacitor.config.json'
-                : '../android/app/src/main/assets/capacitor.config.json',
-            import.meta.url
-        )
-    );
+    // The trusted workflow can patch a separate, reviewed source checkout.
+    const configPath =
+        process.argv[4] ??
+        fileURLToPath(
+            new URL(
+                platform === 'ios'
+                    ? '../ios/App/App/capacitor.config.json'
+                    : '../android/app/src/main/assets/capacitor.config.json',
+                import.meta.url
+            )
+        );
     const config = JSON.parse(await readFile(configPath, 'utf8')) as Record<string, unknown>;
     await writeFile(
         configPath,

@@ -2,6 +2,27 @@
 
 The LearnCard pilot runs every Monday, Wednesday, and Friday at 9:17 a.m. Eastern and on demand from `main` against staging. The release workflow has no dependency on this check. The defaults run Espresso on one physical Android device and XCUITest on one physical iPhone. The workflow reports test outcomes and temporary pool deletion per platform.
 
+## Test a reviewed PR commit
+
+After this workflow change is merged to `main`, select **main** in **Native smoke (AWS Device Farm) → Run workflow**. Leave `pr_number` and `reviewed_sha` empty for the usual main smoke, or provide both for an explicitly reviewed PR:
+
+```bash
+gh workflow run native-smoke-devicefarm.yml --ref main \
+  -f pr_number=2034 \
+  -f reviewed_sha=<full-40-character-approved-head-sha> \
+  -f runs=1 -f android_framework=espresso
+```
+
+The PR must be open, belong to this repository (no forks), and target `main`. Its current head must match the supplied lowercase SHA. A GitHub account of type `User` with current write, maintain, or admin permission, other than the PR author, must have an active **Approve** review on that exact commit. Accounts of type `Bot` are excluded, but automation submitting reviews under a maintainer's `User` account also counts: the API does not establish whether a person or automation submitted that review. **Approving the PR also authorizes building that commit with the signing credentials.** Reviewers and review automation must apply that trust decision before submitting **Approve**; use **Comment** for feedback that does not authorize credentialed execution. A later dismissal or request for changes invalidates that review; outstanding maintainer requests for changes block the run. API failures fail authorization. Draft PRs are eligible without merging or changing draft status.
+
+Authorization runs in a separate job without signing secrets or AWS credentials. Both native jobs depend on its success and check out the pinned source into `candidate/`. The workflow and Device Farm controller, video download, and cleanup code come from the dispatch's immutable main commit in `control/`. The source SHA, workflow SHA, PR number, and approving login are retained in the job summary and `devicefarm-source` artifact. Device Farm run names identify the source SHA rather than the workflow SHA. A new PR head requires approval of the new SHA and a new dispatch; moving the PR branch after authorization does not change the pinned run.
+
+**Trust boundary:** approval authorizes execution of the selected commit's dependency install hooks, native build/signing scripts, and tests. It is not a sandbox for untrusted PR code. The reviewer must inspect that executable surface before approving. Existing development-signing and staging inputs remain available only in the protected native jobs; their OIDC context still runs from `main`. The main-only GitHub environment policy and AWS role trust do not need widening. Approval is checked when the target is authorized, not continuously throughout a running job; cancel the dispatch if that authorization needs to be withdrawn afterward.
+
+The `candidate/` and `control/` directories run in the same native job under the same runner account. The candidate's install/build code runs before the controller and can modify `control/` or other runner state. Separate checkouts identify the intended source and controller revisions; they do not enforce isolation. The approving account's trust decision is what authorizes this execution.
+
+This adds source selection to the existing **LearnCard Debug sign-in/credential smoke** only. It does not add ScoutPass builds, keyboard scenarios, release-build qualification, or OTA publication. A selected PR must contain the native smoke targets used by the workflow. Extend coverage separately before treating a successful smoke as evidence for those scenarios.
+
 ## Provisioning
 
 1. In the pilot AWS account, confirm the GitHub Actions OIDC provider already exists and allows the `sts.amazonaws.com` audience. Deploy `role.yml` in `us-west-2` with the existing Device Farm pilot project ID. The stack needs `CAPABILITY_IAM`. The `RoleArn` output is the value of `DEVICEFARM_SMOKE_ROLE_ARN`.
