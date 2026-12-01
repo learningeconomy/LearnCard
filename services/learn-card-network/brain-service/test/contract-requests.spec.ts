@@ -1842,7 +1842,7 @@ describe('generic contract requests and correlated events', () => {
         expect(delivered.every(n => n.to.profileId !== recipient.profileId)).toBe(true);
     });
 
-    it('delivers outcome-specific retry and queued messages without leaking stale selections', async () => {
+    it('delivers current outcome messages but skips queued attaches after removal', async () => {
         const uri = await create();
         const { termsUri } = await accept(uri);
         await flush(uri);
@@ -1881,11 +1881,15 @@ describe('generic contract requests and correlated events', () => {
         });
 
         const transport = vi.spyOn(notifications, 'sendNotification').mockResolvedValue(true);
+        queuedAttach.from = { profileId: learner.profileId, did: learner.learnCard.id.did() };
         await deliverQueuedNotification(JSON.stringify(queuedAttach));
         expect(transport.mock.calls.at(-1)![0].data?.transaction?.outcomeChange).toEqual({
             uri: outcome,
             remove: false,
         });
+        expect(transport.mock.calls.at(-1)![0].message?.body).toContain(
+            `${learner.profileId} added an outcome to`
+        );
 
         delivered.length = 0;
         await learner.clients.fullAuth.contracts.updateReferralOutcome({
@@ -1904,14 +1908,12 @@ describe('generic contract requests and correlated events', () => {
         });
         expect(JSON.stringify(queuedRemoval.message)).not.toContain(outcome);
 
-        // Already-queued legacy copy is corrected and its stale attach URI is filtered at delivery.
-        queuedAttach.message = { title: 'New Consent Transaction', body: 'synced 0 credentials' };
+        transport.mockClear();
         await deliverQueuedNotification(JSON.stringify(queuedAttach));
-        const staleDelivery = transport.mock.calls.at(-1)![0];
-        expect(staleDelivery.data?.transaction?.outcomeChange).toBeUndefined();
-        expect(staleDelivery.message?.title).toBe('Referral outcome added');
+        expect(transport).not.toHaveBeenCalled();
         queuedRemoval.message = { title: 'New Consent Transaction', body: 'updated terms' };
         await deliverQueuedNotification(JSON.stringify(queuedRemoval));
+        expect(transport).toHaveBeenCalledTimes(1);
         const removalDelivery = transport.mock.calls.at(-1)![0];
         expect(removalDelivery.data?.transaction?.outcomeChange).toEqual({
             uri: outcome,
@@ -1920,7 +1922,7 @@ describe('generic contract requests and correlated events', () => {
         expect(removalDelivery.message?.title).toBe('Referral outcome removed');
     });
 
-    it('filters an outcome attach from an outbox retry after it is removed', async () => {
+    it('skips outbox retries for removed outcome attaches', async () => {
         const uri = await create();
         const { termsUri } = await accept(uri);
         await flush(uri);
@@ -1941,11 +1943,13 @@ describe('generic contract requests and correlated events', () => {
         });
         delivered.length = 0;
         await due(event.id);
-        await dispatchContractEvents({ eventId: event.id });
-        const retried = delivered.find(n => n.to.profileId === recipient.profileId)!;
-        expect(retried.message?.title).toBe('Referral outcome added');
-        expect(retried.data?.transaction?.outcomeChange).toBeUndefined();
-        expect(JSON.stringify(retried)).not.toContain(outcome);
+        const summary = await dispatchContractEvents({ eventId: event.id });
+        expect(summary).toMatchObject({ delivered: 0, pending: 0, skipped: 3 });
+        expect(delivered).toEqual([]);
+        const retried = (await eventRows(uri)).find(
+            row => row.get('e').properties.id === event.id
+        )!;
+        expect(retried.get('e').properties.payload).toBeUndefined();
     });
 
     it('filters queued old personal/credential payloads after edits and blocks them after withdrawal', async () => {

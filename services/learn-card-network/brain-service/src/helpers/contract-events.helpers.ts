@@ -316,20 +316,20 @@ export const authorizeContractNotification = async (
         return false;
     const outcome = notification.data?.transaction?.outcomeChange;
     if (outcome) {
+        if (!outcome.remove && !terms.terms.outcomes?.includes(outcome.uri)) return false;
+        const { from } = notification;
         // Queued messages may have been rendered with the old generic sync/update copy.
         notification.message = getNotificationMessage(
             outcome.remove ? 'consentFlowOutcomeRemoved' : 'consentFlowOutcomeAttached',
             resolveRecipientLocale(notification.to),
             {
                 consenter:
-                    typeof notification.from === 'object'
-                        ? notification.from.displayName
-                        : undefined,
+                    typeof from === 'string'
+                        ? from
+                        : from.displayName || from.profileId || from.did,
                 contractName: relationship.contract.name,
             }
         );
-        if (!outcome.remove && !terms.terms.outcomes?.includes(outcome.uri))
-            delete notification.data!.transaction!.outcomeChange;
     }
     const personal = notification.data?.transaction?.terms?.read.personal;
     if (personal)
