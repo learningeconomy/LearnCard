@@ -5,12 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContractRequest, PendingContractRequests } from './ContractRequest';
 import FullScreenConsentFlow from '../../pages/consentFlow/FullScreenConsentFlow';
 import { setLocale } from '../../paraglide/runtime.js';
+import { TenantConfigProvider } from 'learn-card-base/config/TenantConfigProvider';
+import { DEFAULT_LEARNCARD_TENANT_CONFIG } from 'learn-card-base/config/tenantDefaults';
 
 const state = vi.hoisted(() => ({
     status: {
         requestId: 'req-1',
         requestedBy: 'referrer',
         status: 'pending',
+        referralOnly: false,
         readStatus: 'seen',
         message: 'Career support',
     },
@@ -51,6 +54,7 @@ const state = vi.hoisted(() => ({
         needsGuardianConsent: false,
     },
     getStatus: vi.fn(),
+    acceptReferral: vi.fn(),
     getContract: vi.fn(),
     seen: vi.fn(),
     deny: vi.fn(),
@@ -71,6 +75,7 @@ const initWallet = async () => ({
         getContract: state.getContract,
         markContractRequestAsSeen: state.seen,
         denyContractRequest: state.deny,
+        consentToContract: state.acceptReferral,
     },
 });
 vi.mock('learn-card-base', () => ({
@@ -105,7 +110,10 @@ vi.mock('learn-card-base', () => ({
 vi.mock('launchdarkly-react-client-sdk', () => ({
     useFlags: () => ({ enableContractRequests: state.flags }),
 }));
-vi.mock('learn-card-base/config/TenantConfigProvider', () => ({ useBrandingConfig: () => ({}) }));
+vi.mock('learn-card-base/config/TenantConfigProvider', async importOriginal => ({
+    ...(await importOriginal<typeof import('learn-card-base/config/TenantConfigProvider')>()),
+    useBrandingConfig: () => ({}),
+}));
 vi.mock('../../pages/consentFlow/FullScreenConsentFlow', () => ({
     default: (props: { beforeSubmit?: () => Promise<void> }) => {
         state.beforeSubmit = props.beforeSubmit;
@@ -113,6 +121,14 @@ vi.mock('../../pages/consentFlow/FullScreenConsentFlow', () => ({
     },
 }));
 vi.mock('@ionic/react', () => ({ IonIcon: () => null }));
+vi.mock('../network-prompts/hooks/useLCNGatedAction', () => ({
+    default: () => ({ gate: async () => ({ prompted: false }) }),
+}));
+vi.mock('../../hooks/useGuardianGate', () => ({
+    useGuardianGate: () => ({
+        guardedAction: async (action: () => Promise<void>) => await action(),
+    }),
+}));
 const show = (element = <ContractRequest contractUri={state.contract.uri} requestId="req-1" />) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
     const view = render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
@@ -130,6 +146,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     setLocale('en');
     state.status.status = 'pending';
+    state.status.referralOnly = false;
     state.status.readStatus = 'seen';
     state.contract.expiresAt = '';
     state.contract.needsGuardianConsent = false;
@@ -147,12 +164,44 @@ beforeEach(() => {
         return true;
     });
     state.confirm.mockResolvedValue(true);
+    state.acceptReferral.mockImplementation(async () => {
+        state.status.status = 'accepted';
+        return { termsUri: 'terms-uri' };
+    });
 });
 afterEach(() => {
     cleanup();
     vi.useRealTimers();
 });
 describe('referral actions', () => {
+    it('accepts a referral for the existing connection without showing the sharing flow', async () => {
+        state.status.referralOnly = true;
+        show();
+        fireEvent.click(await screen.findByRole('button', { name: 'Accept Referral' }));
+
+        await waitFor(() => expect(state.acceptReferral).toHaveBeenCalledOnce());
+        expect(state.acceptReferral).toHaveBeenCalledWith(
+            state.contract.uri,
+            expect.objectContaining({
+                expectedRequestId: 'req-1',
+                terms: {
+                    read: { personal: {}, credentials: { categories: {} } },
+                    write: { personal: {}, credentials: { categories: {} } },
+                },
+            })
+        );
+        expect(state.modal).not.toHaveBeenCalled();
+        await screen.findByText('Referral updated');
+    });
+
+    it('identifies the existing connection and shows the referrer message before acceptance', async () => {
+        state.status.referralOnly = true;
+        show(<ContractRequest contractUri={state.contract.uri} requestId="req-1" details />);
+
+        await screen.findByText(/Partner services/);
+        expect(screen.getByText('Career support')).toBeInTheDocument();
+    });
+
     it.each(['cancelled', 'accepted'])(
         'keeps initial consent pending-only when request becomes %s',
         async status => {
@@ -286,7 +335,7 @@ describe('referral actions', () => {
         show(<ContractRequest contractUri={state.contract.uri} requestId="req-1" details />);
         fireEvent.click(await screen.findByText('Decline'));
         expect(await screen.findByText('Declined')).toBeVisible();
-        expect(state.deny).toHaveBeenCalledWith(state.contract.uri);
+        expect(state.deny).toHaveBeenCalledWith(state.contract.uri, 'req-1');
         expect(state.toast).toHaveBeenCalled();
         expect(screen.queryByText('Accept & Connect')).toBeNull();
     });
@@ -367,6 +416,42 @@ describe('referral actions', () => {
         expect(screen.getByText(/Custom Partner Category/)).not.toHaveTextContent('Achievement');
         expect(screen.getByText(/Custom Partner Category/)).not.toHaveTextContent('image');
     });
+    it('shows tenant field labels in invitation details with a safe fallback', async () => {
+        const key = 'VerifiableData:vetpass:military-profile:branch';
+        state.getContract.mockResolvedValue({
+            ...state.contract,
+            contract: {
+                ...state.contract.contract,
+                read: {
+                    personal: {},
+                    credentials: {
+                        categories: {
+                            [key]: {},
+                            'VerifiableData:vetpass:military-profile:old': {},
+                        },
+                    },
+                },
+            },
+        });
+        show(
+            <TenantConfigProvider
+                config={{
+                    ...DEFAULT_LEARNCARD_TENANT_CONFIG,
+                    tenantId: 'vetpass',
+                    verifiableDataSchemas: {
+                        'military-profile': {
+                            label: 'Military profile',
+                            fields: { branch: { label: 'Branch of service', type: 'text' } },
+                        },
+                    },
+                }}
+            >
+                <ContractRequest contractUri={state.contract.uri} requestId="req-1" details />
+            </TenantConfigProvider>
+        );
+        expect(await screen.findByText('Branch of service and Field unavailable')).toBeVisible();
+        expect(screen.queryByText(/VerifiableData:/)).toBeNull();
+    });
     it('fails closed on status read errors and supports retry', async () => {
         state.getStatus.mockRejectedValueOnce(new Error('private technical error'));
         show();
@@ -409,7 +494,15 @@ describe('referral actions', () => {
             state.status.readStatus = 'seen';
         });
         show();
-        await waitFor(() => expect(state.seen).toHaveBeenCalledWith(state.contract.uri, 'learner'));
+        await waitFor(() =>
+            expect(state.seen).toHaveBeenCalledWith(state.contract.uri, 'learner', 'req-1')
+        );
+        expect(state.getStatus).toHaveBeenCalledWith(
+            'learner',
+            undefined,
+            state.contract.uri,
+            'req-1'
+        );
     });
     it('suppresses expired and replaced invitations', async () => {
         state.contract.expiresAt = '2020-01-01T00:00:00Z';
