@@ -21,6 +21,7 @@ import { HCP_MCP_TOOL_NAMES, createHcpMcpTools } from './tools';
 import { CONTEXT_ACCESS_DETAIL_TYPE, type AccessDetail } from '../v1/schemas';
 import { scopesForAccess } from '../v1/scopes';
 import { resolveBearerToGrant } from '../oauth/rs';
+import { DEFAULT_SCOPES_SUPPORTED } from '../oauth/metadata';
 import type { TokenSignerConfig } from '../oauth/tokens';
 
 const TOKEN_SECRET = 'unit-test-hcp-mcp-secret-32bytes!!!!';
@@ -335,6 +336,13 @@ describe('HCP MCP Unit 2 HTTP (bearer)', () => {
             params: {},
         });
         expect(res.status).toBe(401);
+        const challenge = res.headers.get('www-authenticate') ?? '';
+        expect(challenge).toMatch(/^Bearer /);
+        expect(challenge).toContain('error="invalid_token"');
+        expect(challenge).toContain(`scope="${[...DEFAULT_SCOPES_SUPPORTED].join(' ')}"`);
+        expect(challenge).toContain(
+            `resource_metadata="${baseUrl}/.well-known/oauth-protected-resource"`
+        );
     });
 
     it('lists the six tools when authorized', async () => {
@@ -403,6 +411,9 @@ describe('HCP MCP Unit 2 HTTP (bearer)', () => {
             params: {},
         });
         expect(res.status).toBe(401);
+        expect(res.headers.get('www-authenticate')).toContain(
+            `scope="${[...DEFAULT_SCOPES_SUPPORTED].join(' ')}"`
+        );
 
         const resolved = await resolveBearerToGrant(
             harness.deps,

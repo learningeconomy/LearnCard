@@ -27,6 +27,7 @@ import {
     type HcpOAuthSessionStore,
 } from './session-store';
 import { mintAccessToken, type TokenSignerConfig } from './tokens';
+import { defaultScopes } from './metadata';
 import type { HcpOAuthClient, PendingAuthorization } from './types';
 
 export type AsDeps = {
@@ -38,7 +39,7 @@ export type AsDeps = {
     now?: () => Date;
     /** The LearnCard app whose `/hcp/connect` takes the person's consent. */
     consentAppUrl: string;
-    /** Scopes the AS issues (the PRM list). An empty request gets all of them. */
+    /** Scopes the AS issues (the PRM list). An empty request gets `defaultScopes`. */
     scopesSupported: readonly string[];
     /** Dev/test only: authorize redirects to the local typed form instead of the app. */
     typedConsent?: boolean;
@@ -59,6 +60,9 @@ export type AsError = {
 export type AsOk<T> = { ok: true; data: T };
 export type AsResult<T> = AsOk<T> | AsError;
 
+/** RFC 9207: the `iss` on every authorization response, as in AS metadata. */
+const issuerOf = (deps: AsDeps): string => deps.tokens.issuerUrl.replace(/\/$/, '');
+
 /** Every `invalid_client` says why and what to do, so a client can recover. */
 const UNKNOWN_CLIENT =
     'unknown client_id: this server has no registration for it; register again (POST /oauth/register) and retry';
@@ -72,6 +76,7 @@ const fail = (status: number, error: string, error_description?: string): AsErro
 
 /** An OAuth error for a validated request, sent to its registered redirect_uri. */
 const failToClient = (
+    deps: AsDeps,
     request: { redirectUri: string; state: string | null },
     error: string,
     error_description?: string
@@ -80,11 +85,36 @@ const failToClient = (
     url.searchParams.set('error', error);
     if (error_description) url.searchParams.set('error_description', error_description);
     if (request.state) url.searchParams.set('state', request.state);
+    url.searchParams.set('iss', issuerOf(deps));
     return { ok: false, status: 302, error, error_description, redirectUrl: url.toString() };
 };
 
-const exactRedirect = (client: HcpOAuthClient, redirectUri: string): boolean =>
-    client.redirect_uris.includes(redirectUri);
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
+
+const loopbackWithoutPort = (uri: string): string | null => {
+    try {
+        const url = new URL(uri);
+        if (url.protocol !== 'http:' || !LOOPBACK_HOSTS.has(url.hostname)) return null;
+        url.port = '';
+        return url.toString();
+    } catch {
+        return null;
+    }
+};
+
+/**
+ * Exact match, except that a loopback redirect (http 127.0.0.1, [::1] or localhost)
+ * matches on any port (RFC 8252 §7.3): native clients bind an ephemeral port at
+ * request time. Scheme, host, path and query must still match.
+ */
+const redirectMatches = (client: HcpOAuthClient, redirectUri: string): boolean => {
+    if (client.redirect_uris.includes(redirectUri)) return true;
+    const requested = loopbackWithoutPort(redirectUri);
+    return (
+        requested !== null &&
+        client.redirect_uris.some(registered => loopbackWithoutPort(registered) === requested)
+    );
+};
 
 export const registerClient = async (
     deps: AsDeps,
@@ -145,14 +175,15 @@ export const beginAuthorize = async (
 
     const client = await deps.sessions.getClient(query.client_id);
     if (!client) return fail(400, 'invalid_client', UNKNOWN_CLIENT);
-    if (!exactRedirect(client, query.redirect_uri)) {
-        return fail(400, 'invalid_request', 'redirect_uri must match exactly');
+    if (!redirectMatches(client, query.redirect_uri)) {
+        return fail(400, 'invalid_request', 'redirect_uri must match a registered redirect_uri');
     }
 
     const requested = parseScopeString(query.scope);
     if (!requested.every(scope => deps.scopesSupported.includes(scope))) {
         // Client and redirect_uri are validated: the client hears it (§4.1.2.1).
         return failToClient(
+            deps,
             { redirectUri: query.redirect_uri, state: query.state },
             'invalid_scope',
             'scope names a scope this provider does not issue'
@@ -189,7 +220,9 @@ export const beginAuthorize = async (
             clientId: client.client_id,
             clientName: client.client_name || client.client_id,
             clientDid: deriveOAuthClientDid(deps.tokens.issuerUrl, client.client_id),
-            scope: (requested.length > 0 ? requested : [...deps.scopesSupported].sort()).join(' '),
+            scope: (requested.length > 0 ? requested : defaultScopes(deps.scopesSupported)).join(
+                ' '
+            ),
         }
     );
     const consentUrl = new URL(`${deps.consentAppUrl.replace(/\/$/, '')}/hcp/connect`);
@@ -216,10 +249,12 @@ export const completeConsent = async (
     if (!pending) return fail(400, 'invalid_request', 'unknown or expired request_id');
     try {
         const result = await bindPending(deps, pending, input);
-        return result.ok ? result : failToClient(pending, result.error, result.error_description);
+        return result.ok
+            ? result
+            : failToClient(deps, pending, result.error, result.error_description);
     } catch (error) {
         console.error('hcp-oauth consent', error);
-        return failToClient(pending, 'server_error');
+        return failToClient(deps, pending, 'server_error');
     }
 };
 
@@ -273,6 +308,7 @@ const bindPending = async (
     const url = new URL(pending.redirectUri);
     url.searchParams.set('code', code);
     if (pending.state) url.searchParams.set('state', pending.state);
+    url.searchParams.set('iss', issuerOf(deps));
     return { ok: true, data: { redirectUrl: url.toString() } };
 };
 
@@ -297,7 +333,7 @@ export const completeConsentFromAssertion = async (
     if ('denied' in claims) {
         const pending = await deps.sessions.takePending(claims.requestId);
         if (!pending) return fail(400, 'invalid_request', 'unknown or expired request_id');
-        return failToClient(pending, 'access_denied', 'the person did not allow access');
+        return failToClient(deps, pending, 'access_denied', 'the person did not allow access');
     }
     return completeConsent(deps, {
         requestId: claims.requestId,

@@ -23,6 +23,7 @@ import {
     type AsDeps,
 } from './as';
 import {
+    bearerChallenge,
     buildAuthorizationServerMetadata,
     buildProtectedResourceMetadata,
     DEFAULT_SCOPES_SUPPORTED,
@@ -252,7 +253,10 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
             if (!token) {
                 res.set(
                     'WWW-Authenticate',
-                    `Bearer realm="hcp", resource_metadata="${resourceUrl}/.well-known/oauth-protected-resource"`
+                    bearerChallenge({
+                        scope: scopesSupported,
+                        resourceMetadataUrl: `${resourceUrl}/.well-known/oauth-protected-resource`,
+                    })
                 );
                 return jsonError(res, 401, 'invalid_token', 'Bearer token required');
             }
@@ -260,7 +264,11 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
             if (!resolved.ok) {
                 res.set(
                     'WWW-Authenticate',
-                    `Bearer realm="hcp", error="${resolved.error}", resource_metadata="${resourceUrl}/.well-known/oauth-protected-resource"`
+                    bearerChallenge({
+                        error: resolved.error,
+                        scope: scopesSupported,
+                        resourceMetadataUrl: `${resourceUrl}/.well-known/oauth-protected-resource`,
+                    })
                 );
                 return jsonError(res, resolved.status, resolved.error);
             }

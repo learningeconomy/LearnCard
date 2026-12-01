@@ -12,6 +12,7 @@ import {
     subject,
 } from '../v1/service/test-harness';
 import { createHcpOAuthApp } from './app';
+import { DEFAULT_SCOPES_SUPPORTED } from './metadata';
 import { completeConsent } from './as';
 import { createCodeChallenge, createCodeVerifier } from './pkce';
 import { createMemoryOAuthSessionStore, type HcpOAuthSessionStore } from './session-store';
@@ -214,6 +215,9 @@ describe('HCP OAuth Unit 1 (AS + PRM + RS probe)', () => {
         expect(body.code_challenge_methods_supported).toEqual(['S256']);
         expect(body.token_endpoint_auth_methods_supported).toEqual(['none']);
         expect(body).not.toHaveProperty('revocation_endpoint');
+        // RFC 9207, and no non-standard require_resource.
+        expect(body.authorization_response_iss_parameter_supported).toBe(true);
+        expect(body).not.toHaveProperty('require_resource');
     });
 
     it('issues a grant-bound token via PKCE and resolves probe without grantId in body', async () => {
@@ -228,11 +232,16 @@ describe('HCP OAuth Unit 1 (AS + PRM + RS probe)', () => {
 
         const missing = await fetch(`${baseUrl}/hcp/oauth/v1/probe`);
         expect(missing.status).toBe(401);
+        const prm = `resource_metadata="${baseUrl}/.well-known/oauth-protected-resource"`;
+        const scope = `scope="${[...DEFAULT_SCOPES_SUPPORTED].join(' ')}"`;
+        expect(missing.headers.get('www-authenticate')).toContain(scope);
+        expect(missing.headers.get('www-authenticate')).toContain(prm);
 
         const bad = await fetch(`${baseUrl}/hcp/oauth/v1/probe`, {
             headers: { authorization: 'Bearer not-a-token' },
         });
         expect(bad.status).toBe(401);
+        expect(bad.headers.get('www-authenticate')).toContain(scope);
 
         const probe = await fetch(`${baseUrl}/hcp/oauth/v1/probe`, {
             headers: { authorization: `Bearer ${tokenBody.access_token}` },
@@ -520,6 +529,7 @@ describe('HCP OAuth pending-request consumption is atomic', () => {
         await sessions.savePending(pendingFor('req-atomic-2'));
         const deps = {
             sessions,
+            tokens: { issuerUrl: 'http://as.test' },
             store: {
                 getGrant: async () => null,
             },

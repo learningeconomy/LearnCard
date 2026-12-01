@@ -155,6 +155,8 @@ describe('HCP OAuth DID-authenticated consent', () => {
         expect(`${url.origin}${url.pathname}`).toBe(redirectUri);
         expect(url.searchParams.get('error')).toBe(error);
         expect(url.searchParams.get('state')).toBe('st');
+        // RFC 9207: error redirects name this AS too.
+        expect(url.searchParams.get('iss')).toBe(baseUrl);
         expect(url.searchParams.has('code')).toBe(false);
         if (description) expect(url.searchParams.get('error_description')).toBe(description);
         return url;
@@ -204,6 +206,43 @@ describe('HCP OAuth DID-authenticated consent', () => {
         return { clientId, verifier, ticket, approval, assertion };
     };
 
+    it('matches a loopback redirect_uri on any port, and nothing else loosely (RFC 8252 §7.3)', async () => {
+        const status = async (registered: string, requested: string) => {
+            const clientId = await register(registered);
+            const { res } = await authorize({
+                clientId,
+                redirectUri: requested,
+                verifier: createCodeVerifier(),
+            });
+            return res.status;
+        };
+        // Loopback: any port, with or without one registered.
+        expect(await status('http://127.0.0.1/cb-loop', 'http://127.0.0.1:51234/cb-loop')).toBe(
+            302
+        );
+        expect(await status('http://127.0.0.1:3000/cb', 'http://127.0.0.1:4000/cb')).toBe(302);
+        expect(await status('http://[::1]/cb', 'http://[::1]:61000/cb')).toBe(302);
+        expect(await status('http://localhost:8080/cb', 'http://localhost:9090/cb')).toBe(302);
+        // Scheme, host and path still match exactly.
+        expect(await status('http://127.0.0.1/cb', 'http://127.0.0.1:5000/other')).toBe(400);
+        expect(await status('http://127.0.0.1/cb', 'http://localhost:5000/cb')).toBe(400);
+        expect(await status('http://127.0.0.1/cb', 'https://127.0.0.1:5000/cb')).toBe(400);
+        expect(await status('http://127.0.0.1/cb?a=1', 'http://127.0.0.1:5000/cb?a=2')).toBe(400);
+        // Not loopback: the port is part of the exact match.
+        expect(await status('https://app.example/cb', 'https://app.example:8443/cb')).toBe(400);
+        expect(await status('http://127.0.0.2/cb', 'http://127.0.0.2:5000/cb')).toBe(400);
+    });
+
+    it('names this AS with iss on the authorization response (RFC 9207)', async () => {
+        const { assertion } = await approved({ redirectUri: 'http://127.0.0.1/cb-iss' });
+        const res = await complete(assertion);
+        expect(res.status).toBe(302);
+        const url = new URL(res.headers.get('location')!);
+        expect(url.searchParams.get('code')).toBeTruthy();
+        expect(url.searchParams.get('state')).toBe('st');
+        expect(url.searchParams.get('iss')).toBe(baseUrl);
+    });
+
     it('hands authorize off to the app with a signed ticket naming client, DID and scopes', async () => {
         const clientId = await register('http://127.0.0.1/cb-ticket', 'Claude Code');
         const { res, location } = await authorize({
@@ -226,14 +265,25 @@ describe('HCP OAuth DID-authenticated consent', () => {
         expect(claims.exp! - claims.iat!).toBe(600);
     });
 
-    it('fills an empty scope with every PRM scope, and refuses scopes it does not issue', async () => {
+    it('fills an empty or missing scope with the minimal read set, and refuses scopes it does not issue', async () => {
         const clientId = await register('http://127.0.0.1/cb-default');
-        const { location } = await authorize({
+        for (const scope of [undefined, '']) {
+            const { location } = await authorize({
+                clientId,
+                redirectUri: 'http://127.0.0.1/cb-default',
+                verifier: createCodeVerifier(),
+                ...(scope === undefined ? {} : { scope }),
+            });
+            expect(decodeJwt(ticketFrom(location)).scope).toBe('hcp:general_preferences:read');
+        }
+        // An explicit request still gets what it names.
+        const { location: wide } = await authorize({
             clientId,
             redirectUri: 'http://127.0.0.1/cb-default',
+            scope: [...DEFAULT_SCOPES_SUPPORTED].join(' '),
             verifier: createCodeVerifier(),
         });
-        expect(decodeJwt(ticketFrom(location)).scope).toBe(
+        expect(decodeJwt(ticketFrom(wide)).scope).toBe(
             [...DEFAULT_SCOPES_SUPPORTED].sort().join(' ')
         );
 

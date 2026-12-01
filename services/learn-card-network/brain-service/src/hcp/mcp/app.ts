@@ -10,7 +10,6 @@
  */
 import { type Express, type Request, type Response } from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import { createMcpServer, type McpServerInfo, type McpToolDefinition } from '@learncard/mcp';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
@@ -18,7 +17,8 @@ import { createHcpOAuthApp, type CreateHcpOAuthAppOptions } from '../oauth/app';
 import { createMemoryOAuthSessionStore } from '../oauth/session-store';
 import type { TokenSignerConfig } from '../oauth/tokens';
 import type { HcpV1Deps } from '../v1/service/deps';
-import { createHcpVerifyAccessToken } from './auth-bridge';
+import { DEFAULT_SCOPES_SUPPORTED } from '../oauth/metadata';
+import { createHcpVerifyAccessToken, requireHcpBearer } from './auth-bridge';
 import { buildHcpConfiguration, buildHcpMcpExtension, HCP_MCP_EXTENSION_ID } from './discovery';
 import { createHcpMcpTools } from './tools';
 
@@ -79,9 +79,9 @@ export const createHcpMcpApp = (options: CreateHcpMcpAppOptions): Express => {
 
     app.post(
         mcpPath,
-        requireBearerAuth({
-            verifier: { verifyAccessToken },
-            requiredScopes: [],
+        requireHcpBearer({
+            verifyAccessToken,
+            scope: options.scopesSupported ?? DEFAULT_SCOPES_SUPPORTED,
             resourceMetadataUrl: metadataUrl,
         }),
         async (req: Request, res: Response) => {

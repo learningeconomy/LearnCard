@@ -23,10 +23,21 @@ This unit ships:
 
 MCP tools + Unit 3 conformance live under `../mcp/`. Official `conformsTo` Part URIs remain unclaimed (see `../mcp/CONFORMANCE.md`).
 
+## Spec and client compatibility
+
+- A loopback `redirect_uri` (`http` on 127.0.0.1, `[::1]` or `localhost`) matches a
+  registered one on any port (RFC 8252 §7.3); scheme, host, path and query must
+  match. Other redirect URIs match exactly.
+- Authorization responses and error redirects carry `iss` (RFC 9207); AS metadata
+  says `authorization_response_iss_parameter_supported: true`.
+- Every 401/403 Bearer challenge (MCP endpoint and probe) names `scope` (the PRM
+  `scopes_supported`) and `resource_metadata`.
+
 ## Consent (DID-authenticated)
 
 1. `GET /oauth/authorize` validates the client, redirect URI, PKCE and scopes (each must
-   be in the PRM `scopes_supported`; an empty `scope` means all of them), keeps the
+   be in the PRM `scopes_supported`; an empty or missing `scope` means the minimal read
+   set, `hcp:general_preferences:read`), keeps the
    pending request, and redirects to `<consentAppUrl>/hcp/connect?oauth_request=<ticket>`.
 2. The ticket is an HS256 JWT under the token secret: `typ` `hcp-oauth-request`, `iss`
    = this AS, `aud` `urn:learncard:hcp:oauth-consent`, 10 minutes, with `request_id`,

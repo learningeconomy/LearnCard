@@ -2,12 +2,19 @@
  * Bridge Unit 1 `resolveBearerToGrant` into `@learncard/mcp` AuthInfo, and cap
  * live grant.access to the token∩grant scopes for service calls (Critic P1).
  */
+import type { Request, RequestHandler, Response } from 'express';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
+import {
+    InsufficientScopeError,
+    type OAuthError,
+    ServerError,
+} from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { InvalidTokenError } from '@learncard/mcp';
 
 import { isRegisteredCategory, type AccessDetail } from '../v1/schemas';
 import type { HcpV1Deps } from '../v1/service/deps';
 import type { HcpV1Store } from '../v1/store/port';
+import { bearerChallenge } from '../oauth/metadata';
 import { resolveBearerToGrant } from '../oauth/rs';
 import type { TokenSignerConfig } from '../oauth/tokens';
 import type { ResolvedHcpGrantAuth } from '../oauth/types';
@@ -115,5 +122,51 @@ export const requireHcpAuth = (
         subjectDid,
         scopes: authInfo.scopes ?? [],
         token: authInfo.token,
+    };
+};
+
+/**
+ * Bearer auth for the MCP endpoint: like the SDK's `requireBearerAuth`, but every
+ * 401/403 challenge names `scope` (the scopes this resource offers) next to
+ * `resource_metadata`, without making any scope mandatory for the request.
+ */
+export const requireHcpBearer = (options: {
+    verifyAccessToken: (token: string) => Promise<AuthInfo>;
+    scope: readonly string[];
+    resourceMetadataUrl: string;
+}): RequestHandler => {
+    const challenge = (res: Response, status: 401 | 403, error: OAuthError) => {
+        res.set(
+            'WWW-Authenticate',
+            bearerChallenge({
+                error: error.errorCode,
+                errorDescription: error.message,
+                scope: options.scope,
+                resourceMetadataUrl: options.resourceMetadataUrl,
+            })
+        );
+        res.status(status).json(error.toResponseObject());
+    };
+    return async (req, res, next) => {
+        try {
+            const [type, token] = (req.headers.authorization ?? '').split(' ');
+            if (!req.headers.authorization)
+                throw new InvalidTokenError('Missing Authorization header');
+            if (type?.toLowerCase() !== 'bearer' || !token)
+                throw new InvalidTokenError(
+                    "Invalid Authorization header format, expected 'Bearer TOKEN'"
+                );
+            const auth = await options.verifyAccessToken(token);
+            if (typeof auth.expiresAt !== 'number' || Number.isNaN(auth.expiresAt))
+                throw new InvalidTokenError('Token has no expiration time');
+            if (auth.expiresAt < Date.now() / 1000)
+                throw new InvalidTokenError('Token has expired');
+            (req as Request & { auth?: AuthInfo }).auth = auth;
+            next();
+        } catch (error) {
+            if (error instanceof InvalidTokenError) return challenge(res, 401, error);
+            if (error instanceof InsufficientScopeError) return challenge(res, 403, error);
+            res.status(500).json(new ServerError('Internal Server Error').toResponseObject());
+        }
     };
 };
