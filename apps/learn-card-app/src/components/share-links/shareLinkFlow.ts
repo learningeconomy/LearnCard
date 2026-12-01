@@ -598,7 +598,7 @@ export const proofState = (result: VerificationCheck): ProofState =>
 
 /** Share adapter: retain detailed CLR evidence while supplying legacy non-CLR badges. */
 export const verifyCredentialTree = async (
-    wallet: ShareWallet,
+    verify: ShareWallet['invoke']['verifyCredential'],
     credential: VC,
     budget: VerificationBudget,
     onUpdate?: (snapshot: ClrVerificationSnapshot) => void,
@@ -608,17 +608,17 @@ export const verifyCredentialTree = async (
     const isClr = types.includes('ClrCredential');
     const result = await verifyClrCredentialTree(
         normalizeClrCredential(credential),
-        value =>
-            isClr
-                ? wallet.invoke.verifyCredential(value as VC, {}, false)
-                : wallet.invoke.verifyCredential(value as VC),
+        value => verify(value as VC),
         budget,
         isClr ? onUpdate : undefined,
         certification
     );
     const outcomes = [result.outer];
-    if (result.certification === 'failed') return 'failed';
-    let incomplete = result.outer.proof !== 'verified' || result.certification === 'unavailable';
+    if (result.certification === 'failed' || result.certificationAuthenticity === 'mismatched-id')
+        return 'failed';
+    let incomplete =
+        result.outer.proof !== 'verified' ||
+        (certification !== undefined && result.certificationAuthenticity !== 'trusted');
     while (outcomes.length) {
         const node = outcomes.pop()!;
         if (

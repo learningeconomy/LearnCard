@@ -32,10 +32,15 @@ export interface ClrCredentialVerification {
     descendants: ClrCredentialVerification[];
 }
 
+export type ClrCertificationAuthenticity =
+    'trusted' | 'unlisted' | 'missing-id' | 'mismatched-id' | 'unavailable';
+
 export interface ClrVerificationSnapshot {
     outer: ClrCredentialVerification;
     /** SDK verdict for a certified envelope, never attributed to the CLR publisher. */
     certification?: 'checking' | 'verified' | 'failed' | 'unavailable';
+    /** Boost association and issuer trust, checked separately after the envelope verifies. */
+    certificationAuthenticity?: ClrCertificationAuthenticity;
     /** Keys are the normalizer's unique canonical IDs, never raw credential IDs/aliases. */
     records: Readonly<Record<string, ClrCredentialVerification>>;
     complete: boolean;
@@ -45,6 +50,5 @@ export type ClrCredentialVerifier = (credential: ClrJsonObject) => Promise<Verif
 
 export interface ClrCertificationCheck {
     credential: ClrJsonObject;
-    /** Verify the unchanged envelope only, without aggregating inner Boost checks. */
-    verify: ClrCredentialVerifier;
+    checkAuthenticity: (credential: ClrJsonObject) => Promise<ClrCertificationAuthenticity>;
 }

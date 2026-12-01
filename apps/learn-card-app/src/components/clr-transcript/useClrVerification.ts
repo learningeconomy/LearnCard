@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { VC } from '@learncard/types';
 import type { ClrTranscriptDisplayModel } from 'learn-card-base/helpers/credentials/clr/renderer';
-import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import {
     boundedVerification,
     createClrVerificationSnapshot,
@@ -11,7 +10,7 @@ import {
     verifyClrCredentialTree,
 } from 'learn-card-base/helpers/credentials/clr/verification';
 import type { ClrVerificationSnapshot } from 'learn-card-base/helpers/credentials/clr/verification.types';
-import { verifyClrCertification } from './verifyClrCertification';
+import { createClrCertificationCheck, getClrCredentialVerifier } from './verifyClrCredential';
 
 export interface ClrVerificationSession {
     getSnapshot: () => ClrVerificationSnapshot;
@@ -74,25 +73,19 @@ export const useClrVerification = (
                 budget.cancel();
             };
         }
-        // Verification needs issuer public keys, not the learner's account/session.
-        // Reuse the anonymous share-link client; never trigger account recovery.
-        void boundedVerification(getBespokeLearnCard('a'), budget)
-            .then(async wallet => {
+        // The verifier uses only public issuer keys, not the learner's account.
+        void boundedVerification(getClrCredentialVerifier(), budget)
+            .then(verify => {
                 if (!current) return;
-                if (!wallet?.invoke?.verifyCredential)
-                    throw new Error('Wallet credential verifier unavailable');
-                const result = await verifyClrCredentialTree(
+                return verifyClrCredentialTree(
                     model.canonical,
-                    credential => wallet.invoke.verifyCredential(credential as VC, {}, false),
+                    verify,
                     budget,
                     next => {
                         if (current) localSession.update(next);
                     },
-                    certifiedWrapper
-                        ? { credential: certifiedWrapper, verify: verifyClrCertification }
-                        : undefined
+                    certifiedWrapper && createClrCertificationCheck(certifiedWrapper)
                 );
-                if (current) localSession.update(result);
             })
             .catch(() => {
                 if (current)

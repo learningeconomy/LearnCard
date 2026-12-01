@@ -159,7 +159,7 @@ describe('CLR verification presentation', () => {
             />
         );
         expect(
-            screen.getByText('Credential certification: Could not verify right now')
+            screen.getByText('Certification signature and status: Could not verify right now')
         ).toBeVisible();
         expect(screen.getByTestId('clr-outer-verification')).toHaveTextContent(
             'Verified · Issued by State agency'
@@ -173,7 +173,7 @@ describe('CLR verification presentation', () => {
                 retry={retry}
             />
         );
-        expect(screen.getByText('Credential certification: Verified')).toBeVisible();
+        expect(screen.getByText('Certification signature and status: Verified')).toBeVisible();
     });
 
     it.each([

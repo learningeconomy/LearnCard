@@ -60,8 +60,8 @@ const loadedRegistries = new Map<string, Promise<TrustedBoostRegistryEntry[] | u
 export const loadTrustedBoostRegistry = async (
     url: string | undefined,
     timeoutMs = TRUSTED_BOOST_REGISTRY_TIMEOUT_MS
-): Promise<readonly TrustedBoostRegistryEntry[]> => {
-    if (!url) return DEFAULT_TRUSTED_BOOST_REGISTRY;
+): Promise<{ entries: readonly TrustedBoostRegistryEntry[]; incomplete: boolean }> => {
+    if (!url) return { entries: DEFAULT_TRUSTED_BOOST_REGISTRY, incomplete: false };
 
     let pending = loadedRegistries.get(url);
     if (!pending) {
@@ -70,10 +70,10 @@ export const loadTrustedBoostRegistry = async (
     }
 
     const registry = await pending;
-    if (registry) return registry;
+    if (registry) return { entries: registry, incomplete: false };
 
     if (loadedRegistries.get(url) === pending) loadedRegistries.delete(url);
-    return DEFAULT_TRUSTED_BOOST_REGISTRY;
+    return { entries: DEFAULT_TRUSTED_BOOST_REGISTRY, incomplete: true };
 };
 
 /** Test hook: forget loaded registries. */

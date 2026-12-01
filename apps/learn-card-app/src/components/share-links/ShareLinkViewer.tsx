@@ -59,7 +59,10 @@ import {
     ClrTranscriptSurface,
 } from 'learn-card-base/helpers/credentials/clr/renderer';
 import { ClrRenderer } from '../clr-renderer/ClrRenderer';
-import { verifyClrCertification } from '../clr-transcript/verifyClrCertification';
+import {
+    createClrCertificationCheck,
+    getClrCredentialVerifier,
+} from '../clr-transcript/verifyClrCredential';
 
 type Ready = {
     payload: SharePayload;
@@ -434,8 +437,27 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                 for (let index = 0; index < members.length; index++) {
                     if (cancelled) return;
                     const clr = clrModels.get(index);
+                    const verifyClr = clr
+                        ? await boundedVerification(getClrCredentialVerifier(), budget).catch(
+                              () => undefined
+                          )
+                        : undefined;
+                    if (cancelled) return;
+                    if (clr && !verifyClr) {
+                        setProofs(previous =>
+                            previous.map((value, i) => (i === index ? 'unavailable' : value))
+                        );
+                        setClrVerifications(previous => ({
+                            ...previous,
+                            [index]: createUnavailableClrVerificationSnapshot(
+                                clr.model.canonical,
+                                !!clr.certifiedWrapper
+                            ),
+                        }));
+                        continue;
+                    }
                     const result = await verifyCredentialTree(
-                        wallet,
+                        verifyClr ?? (value => wallet.invoke.verifyCredential(value)),
                         clr?.boost ?? members[index],
                         budget,
                         snapshot => {
@@ -445,9 +467,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                     [index]: snapshot,
                                 }));
                         },
-                        clr?.certifiedWrapper
-                            ? { credential: clr.certifiedWrapper, verify: verifyClrCertification }
-                            : undefined
+                        clr?.certifiedWrapper && createClrCertificationCheck(clr.certifiedWrapper)
                     );
                     if (!cancelled)
                         setProofs(previous =>

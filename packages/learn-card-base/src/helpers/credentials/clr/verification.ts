@@ -403,9 +403,12 @@ export const verifyClrCredentialTree = async (
     // The wrapper and signed records share the same four worker slots and deadline.
     let cursor = wrapper ? -1 : 0;
     let certification: ClrVerificationSnapshot['certification'] = wrapper ? 'checking' : undefined;
+    let certificationAuthenticity: ClrVerificationSnapshot['certificationAuthenticity'];
     const publish = (complete: boolean): ClrVerificationSnapshot => {
         const snapshot = snapshotOf(model, outer, all, complete);
         if (certification) snapshot.certification = certification;
+        if (certificationAuthenticity)
+            snapshot.certificationAuthenticity = certificationAuthenticity;
         if (!budget.cancelled()) onUpdate?.(snapshot);
         return snapshot;
     };
@@ -418,12 +421,24 @@ export const verifyClrCredentialTree = async (
                 if (index === -1 && wrapper) {
                     try {
                         const result = await boundedVerification(
-                            wrapper.verify(wrapper.credential),
+                            verify(wrapper.credential),
                             budget
                         );
                         certification = certificationVerdict(wrapper.credential, result);
                     } catch {
                         certification = 'unavailable';
+                    }
+                    if (certification === 'verified') {
+                        try {
+                            certificationAuthenticity = budget.expired()
+                                ? 'unavailable'
+                                : await boundedVerification(
+                                      wrapper.checkAuthenticity(wrapper.credential),
+                                      budget
+                                  );
+                        } catch {
+                            certificationAuthenticity = 'unavailable';
+                        }
                     }
                     publish(false);
                     continue;

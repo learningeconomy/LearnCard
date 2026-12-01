@@ -27,6 +27,14 @@ import type {
 import { ClrRecordDrawerSection } from './ClrRecordDrawerSection';
 import { ClrDrawerIdentifier } from './ClrDrawerIdentifier';
 
+const boostAuthenticityLabels = {
+    trusted: m['clrRenderer.certificationTrusted'],
+    unlisted: m['clrRenderer.certificationUnlisted'],
+    'missing-id': m['clrRenderer.certificationMissingId'],
+    'mismatched-id': m['clrRenderer.certificationMismatchedId'],
+    unavailable: m['clrRenderer.registryUnavailable'],
+} as const;
+
 /** Signature, lifecycle and learner binding are separate facts, even when several fail. */
 const statusText = (node: ClrCredentialVerification): string => {
     if (node.proof === 'checking') return m['clrRenderer.checkingVerification']();
@@ -497,6 +505,7 @@ export const ClrVerificationSummary = ({
         headline += ` · ${m['clrRenderer.certifyingIssuers']({ count: differentIssuers.size })}`;
     const retryable =
         snapshot.certification === 'unavailable' ||
+        snapshot.certificationAuthenticity === 'unavailable' ||
         snapshot.outer.proof === 'unavailable' ||
         snapshot.outer.lifecycle === 'unavailable' ||
         exceptions.some(
@@ -526,14 +535,24 @@ export const ClrVerificationSummary = ({
     const hasDepth = differentIssuers.size > 0;
     const certification = snapshot.certification;
     if (!entries.length && snapshot.outer.proof === 'unsigned' && !certification) return null;
-    const certificationStatus =
-        certification === 'verified'
-            ? m['clrRenderer.verifiedLabel']()
-            : certification === 'failed'
-              ? m['shareLinks.failed']()
-              : certification === 'unavailable'
-                ? m['clrRenderer.couldNotVerify']()
-                : m['clrRenderer.checkingVerification']();
+    const certificationSummary = certification
+        ? m['clrRenderer.certificationSummary']({
+              status:
+                  certification === 'verified'
+                      ? m['clrRenderer.verifiedLabel']()
+                      : certification === 'failed'
+                        ? m['shareLinks.failed']()
+                        : certification === 'unavailable'
+                          ? m['clrRenderer.couldNotVerify']()
+                          : m['clrRenderer.checkingVerification'](),
+          })
+        : '';
+    const authenticity = snapshot.certificationAuthenticity;
+    const authenticitySummary = authenticity
+        ? m['clrRenderer.certificationAuthenticity']({
+              status: boostAuthenticityLabels[authenticity](),
+          })
+        : '';
     return (
         <section data-testid="clr-verification-summary" className="flex flex-col gap-2.5">
             <p
@@ -553,21 +572,41 @@ export const ClrVerificationSummary = ({
                     {headline}
                 </span>
             </p>
-            {certification && (
-                <p
-                    role="status"
-                    className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium ${
+            {certificationSummary && (
+                <div
+                    className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm ${
                         certification === 'failed'
                             ? 'border-red-100 bg-red-50 text-red-700'
                             : 'border-grayscale-200 bg-grayscale-10 text-grayscale-900'
                     }`}
                 >
-                    <IonIcon aria-hidden="true" icon={shieldOutline} className="size-4 shrink-0" />
-                    {m['clrRenderer.certificationSummary']({ status: certificationStatus })}
-                </p>
+                    <IonIcon
+                        aria-hidden="true"
+                        icon={shieldOutline}
+                        className="mt-0.5 size-4 shrink-0"
+                    />
+                    <div className="min-w-0 space-y-1">
+                        <p className="font-medium">{certificationSummary}</p>
+                        {authenticitySummary && (
+                            <p
+                                className={
+                                    authenticity === 'mismatched-id'
+                                        ? 'text-red-700'
+                                        : 'text-grayscale-700'
+                                }
+                            >
+                                {authenticitySummary}
+                            </p>
+                        )}
+                    </div>
+                </div>
             )}
             <span className="sr-only" role="status" aria-live="polite">
-                {snapshot.complete ? headline : ''}
+                {snapshot.complete
+                    ? [headline, certificationSummary, authenticitySummary]
+                          .filter(Boolean)
+                          .join(' · ')
+                    : ''}
             </span>
             {hasDepth && (
                 <div className="flex flex-col gap-2">

@@ -90,12 +90,13 @@ as invalid because one district record failed. Passing a snapshot to
 Snapshots retain each occurrence's own issuer name, image and verification methods;
 these are display metadata, not registry trust.
 
-Verify a certified wrapper unchanged with the base SDK verifier in the same
-pass. The VerifyBoost extension aggregates inner results, so its combined
-response cannot establish the wrapper's own proof, validity, or status.
-Resolver and status outages leave certification unconfirmed and retryable.
-A shared wrapper never qualifies as verified unless both the wrapper and
-the enclosed CLR pass.
+Verify the original signed wrapper, publisher and records with the base SDK
+verifier. VerifyBoost's combined result can mix inner proof failures and registry
+policy with the wrapper's own signature and status. Once the wrapper checks pass,
+check the signed Boost IDs and wrapper issuer against the Boost trust registry
+separately. A shared wrapper requires both authenticity and a verified CLR;
+mismatched IDs fail, while missing IDs or unconfirmed registry trust prevent
+an all-clear. Resolution, status and registry outages can be retried.
 
 Use one `createVerificationBudget()` per pass (30 seconds), including a share's
 holder presentation and selected members. Work is bounded to four credential

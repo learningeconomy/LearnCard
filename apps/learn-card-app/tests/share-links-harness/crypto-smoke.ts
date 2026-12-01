@@ -57,12 +57,23 @@ assert.equal(
     'verified'
 );
 assert.equal(
-    await verifyCredentialTree(adapter, credential, createVerificationBudget()),
+    await verifyCredentialTree(
+        adapter.invoke.verifyCredential,
+        credential,
+        createVerificationBudget()
+    ),
     'verified'
 );
 const tampered = structuredClone(credential);
 tampered.credentialSubject = { id: 'did:example:someone-else' };
-assert.equal(await verifyCredentialTree(adapter, tampered, createVerificationBudget()), 'failed');
+assert.equal(
+    await verifyCredentialTree(
+        adapter.invoke.verifyCredential,
+        tampered,
+        createVerificationBudget()
+    ),
+    'failed'
+);
 const recovery = await wallet.invoke.decryptDagJwe<{
     selection: { ref: string }[];
     latest: { key: string };
@@ -107,7 +118,11 @@ for (const credentials of [[credentialV2], [credential, credentialV2]]) {
     );
     for (const vc of credentials)
         assert.equal(
-            await verifyCredentialTree(mixedAdapter, vc, createVerificationBudget()),
+            await verifyCredentialTree(
+                mixedAdapter.invoke.verifyCredential,
+                vc,
+                createVerificationBudget()
+            ),
             'verified'
         );
 }

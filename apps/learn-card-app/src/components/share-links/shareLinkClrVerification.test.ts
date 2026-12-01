@@ -6,7 +6,7 @@ import {
     type ClrVerificationSnapshot,
 } from 'learn-card-base/helpers/credentials/clr/verification';
 import { normalizeClrCredential } from 'learn-card-base/helpers/credentials/clr/normalize';
-import { shareWallet, verifyCredentialTree } from './shareLinkFlow';
+import { verifyCredentialTree } from './shareLinkFlow';
 
 const child = (name: string, subject = 'did:example:learner') => ({
     '@context': ['https://www.w3.org/ns/credentials/v2'],
@@ -39,7 +39,7 @@ describe('share CLR verification adapter', () => {
         const updates: ClrVerificationSnapshot[] = [];
         expect(
             await verifyCredentialTree(
-                shareWallet({ invoke: { verifyCredential } }),
+                verifyCredential,
                 credential,
                 createVerificationBudget(),
                 snapshot => updates.push(snapshot)
@@ -87,15 +87,16 @@ describe('share CLR verification adapter', () => {
                 statusListIndex: checkedStatus.statusListIndex,
             },
         } as VC;
-        const verifyCredential = async () => valid;
+        const verifyCredential = async (value: VC) =>
+            value === wrapper ? { ...valid, ...outcome } : valid;
         const updates: ClrVerificationSnapshot[] = [];
         await expect(
             verifyCredentialTree(
-                shareWallet({ invoke: { verifyCredential } }),
+                verifyCredential,
                 credential,
                 createVerificationBudget(),
                 snapshot => updates.push(snapshot),
-                { credential: wrapper, verify: async () => ({ ...valid, ...outcome }) }
+                { credential: wrapper, checkAuthenticity: async () => 'trusted' }
             )
         ).resolves.toBe(state);
         expect(updates.at(-1)).toMatchObject({
@@ -105,6 +106,37 @@ describe('share CLR verification adapter', () => {
         });
     });
 
+    it.each([
+        ['mismatched-id', 'failed'],
+        ['missing-id', 'unavailable'],
+        ['unlisted', 'unavailable'],
+        ['unavailable', 'unavailable'],
+        ['trusted', 'verified'],
+    ] as const)(
+        'gates the share on %s authenticity separately from proof',
+        async (authenticity, state) => {
+            const credential = clr();
+            const updates: ClrVerificationSnapshot[] = [];
+            await expect(
+                verifyCredentialTree(
+                    async () => valid,
+                    credential,
+                    createVerificationBudget(),
+                    next => updates.push(next),
+                    {
+                        credential: { ...credential, boostCredential: credential },
+                        checkAuthenticity: async () => authenticity,
+                    }
+                )
+            ).resolves.toBe(state);
+            expect(updates.at(-1)).toMatchObject({
+                certification: 'verified',
+                certificationAuthenticity: authenticity,
+                outer: { proof: 'verified' },
+            });
+        }
+    );
+
     it('keeps a returned DID-resolution failure neutral', async () => {
         const verifyCredential = vi.fn(async (value: VC) =>
             value.name === 'first'
@@ -112,11 +144,7 @@ describe('share CLR verification adapter', () => {
                 : valid
         );
         expect(
-            await verifyCredentialTree(
-                shareWallet({ invoke: { verifyCredential } }),
-                clr(),
-                createVerificationBudget()
-            )
+            await verifyCredentialTree(verifyCredential, clr(), createVerificationBudget())
         ).toBe('unavailable');
     });
 
@@ -124,7 +152,7 @@ describe('share CLR verification adapter', () => {
         const updates: ClrVerificationSnapshot[] = [];
         expect(
             await verifyCredentialTree(
-                shareWallet({ invoke: { verifyCredential: async () => valid } }),
+                async () => valid,
                 clr([child('other learner', 'did:example:other')]),
                 createVerificationBudget(),
                 snapshot => updates.push(snapshot)
@@ -142,28 +170,17 @@ describe('share CLR verification adapter', () => {
             type: ['VerifiableCredential'],
         } as VC;
         expect(
-            await verifyCredentialTree(
-                shareWallet({ invoke: { verifyCredential: async () => valid } }),
-                credential,
-                createVerificationBudget()
-            )
+            await verifyCredentialTree(async () => valid, credential, createVerificationBudget())
         ).toBe('verified');
     });
 
     it.each(['Credential is expired', 'Credential is not valid yet'])(
         'fails an ordinary share when the verifier reports %s despite a valid signature',
         async error => {
-            const wallet = shareWallet({
-                invoke: {
-                    verifyCredential: async () => ({
-                        ...valid,
-                        errors: [`expiration error: ${error}`],
-                    }),
-                },
-            });
+            const verify = async () => ({ ...valid, errors: [`expiration error: ${error}`] });
             expect(
                 await verifyCredentialTree(
-                    wallet,
+                    verify,
                     child('ordinary') as unknown as VC,
                     createVerificationBudget()
                 )
@@ -176,14 +193,13 @@ describe('share CLR verification adapter', () => {
         const verifyCredential = vi
             .fn()
             .mockResolvedValue({ checks: [], warnings: [], errors: ['DID resolution failed'] });
-        const wallet = shareWallet({ invoke: { verifyCredential } });
-        expect(await verifyCredentialTree(wallet, ordinary, createVerificationBudget())).toBe(
-            'failed'
-        );
+        expect(
+            await verifyCredentialTree(verifyCredential, ordinary, createVerificationBudget())
+        ).toBe('failed');
         verifyCredential.mockRejectedValue(new Error('network'));
-        expect(await verifyCredentialTree(wallet, ordinary, createVerificationBudget())).toBe(
-            'unavailable'
-        );
+        expect(
+            await verifyCredentialTree(verifyCredential, ordinary, createVerificationBudget())
+        ).toBe('unavailable');
     });
 
     it.each([{ ...child('unsigned'), proof: undefined }, 'encoded.jwt'])(
@@ -198,11 +214,7 @@ describe('share CLR verification adapter', () => {
             } as unknown as VC;
             const verifyCredential = vi.fn(async () => valid);
             expect(
-                await verifyCredentialTree(
-                    shareWallet({ invoke: { verifyCredential } }),
-                    ordinary,
-                    createVerificationBudget()
-                )
+                await verifyCredentialTree(verifyCredential, ordinary, createVerificationBudget())
             ).toBe('unavailable');
             expect(verifyCredential).toHaveBeenCalledTimes(1);
         }

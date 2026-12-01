@@ -127,13 +127,20 @@ export interface MaterializedClrVerificationFixture {
     close: () => Promise<void>;
 }
 
+const fixtureBoostId = 'lc:network:unlisted.example/trpc:boost:transcript';
+const fixtureBoostIdContext = {
+    boostId: { '@id': 'https://docs.learncard.com/definitions#boostId', '@type': '@id' },
+};
+
 /** Uses actual LearnCard/DIDKit proofs and a live ephemeral DID-web/status server. */
 export const createClrVerificationFixture = async ({
     invalidDates = false,
     certification,
+    directBoost = false,
 }: {
     invalidDates?: boolean;
-    certification?: 'valid' | 'tampered';
+    certification?: 'valid' | 'tampered' | 'mismatched-id';
+    directBoost?: boolean;
 } = {}): Promise<MaterializedClrVerificationFixture> => {
     const server = await startLocalClrFixtureServer();
     try {
@@ -170,11 +177,23 @@ export const createClrVerificationFixture = async ({
                         : undefined;
                 return [
                     issuer,
-                    (credential: Record<string, unknown>) =>
-                        wallet.invoke.issueCredential(
-                            (dates ? { ...credential, ...dates } : credential) as never,
-                            { verificationMethod: `${issuer}#assertion-key` }
-                        ),
+                    (credential: Record<string, unknown>) => {
+                        const draft = dates ? { ...credential, ...dates } : credential;
+                        if (
+                            (certification || directBoost) &&
+                            Array.isArray(draft.type) &&
+                            draft.type.includes('ClrCredential')
+                        ) {
+                            draft['@context'] = [
+                                ...(draft['@context'] as unknown[]),
+                                fixtureBoostIdContext,
+                            ];
+                            draft.boostId = fixtureBoostId;
+                        }
+                        return wallet.invoke.issueCredential(draft as never, {
+                            verificationMethod: `${issuer}#assertion-key`,
+                        });
+                    },
                 ];
             })
         );
@@ -207,6 +226,7 @@ export const createClrVerificationFixture = async ({
             ? await signers[issuerDids[1]]!({
                   '@context': [
                       'https://www.w3.org/ns/credentials/v2',
+                      fixtureBoostIdContext,
                       {
                           CertifiedBoostCredential:
                               'https://docs.learncard.com/definitions#certifiedBoostCredential',
@@ -218,6 +238,10 @@ export const createClrVerificationFixture = async ({
                   ],
                   type: ['VerifiableCredential', 'CertifiedBoostCredential'],
                   issuer: issuerDids[1],
+                  boostId:
+                      certification === 'mismatched-id'
+                          ? `${fixtureBoostId}-other`
+                          : fixtureBoostId,
                   credentialSubject: { id: learnerDid },
                   boostCredential: credential,
               })

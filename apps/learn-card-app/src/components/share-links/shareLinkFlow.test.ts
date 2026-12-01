@@ -345,7 +345,7 @@ describe('recipient validation', () => {
             .mockResolvedValueOnce({ checks: [], warnings: [], errors: ['invalid signature'] });
         expect(
             await verifyCredentialTree(
-                wallet,
+                wallet.invoke.verifyCredential,
                 {
                     ...fixtureCredential,
                     credentialSubject: { verifiableCredential: [fixtureCredential] },
@@ -381,7 +381,7 @@ describe('shared verification budget', () => {
             const wallet = mockWallet();
             vi.mocked(wallet.invoke.verifyCredential).mockReturnValue(new Promise(() => {}));
             const checking = verifyCredentialTree(
-                wallet,
+                wallet.invoke.verifyCredential,
                 fixtureCredential,
                 createVerificationBudget()
             );
@@ -415,7 +415,7 @@ describe('shared verification budget', () => {
                 .mockResolvedValueOnce({ checks: ['proof'], warnings: [], errors: [] })
                 .mockReturnValueOnce(new Promise(() => {}));
             const checking = verifyCredentialTree(
-                wallet,
+                wallet.invoke.verifyCredential,
                 {
                     ...fixtureCredential,
                     credentialSubject: { verifiableCredential: [fixtureCredential] },
@@ -434,13 +434,21 @@ describe('shared verification budget', () => {
             const wallet = mockWallet();
             vi.mocked(wallet.invoke.verifyCredential).mockReturnValue(new Promise(() => {}));
             const budget = createVerificationBudget();
-            const first = verifyCredentialTree(wallet, fixtureCredential, budget);
+            const first = verifyCredentialTree(
+                wallet.invoke.verifyCredential,
+                fixtureCredential,
+                budget
+            );
             await vi.advanceTimersByTimeAsync(30_001);
             expect(await first).toBe('unavailable');
             const calls = vi.mocked(wallet.invoke.verifyCredential).mock.calls.length;
-            expect(await verifyCredentialTree(wallet, fixtureCredential, budget)).toBe(
-                'unavailable'
-            );
+            expect(
+                await verifyCredentialTree(
+                    wallet.invoke.verifyCredential,
+                    fixtureCredential,
+                    budget
+                )
+            ).toBe('unavailable');
             expect(vi.mocked(wallet.invoke.verifyCredential).mock.calls.length).toBe(calls);
         } finally {
             vi.useRealTimers();
@@ -455,7 +463,11 @@ describe('shared verification budget', () => {
             })
         );
         const budget = createVerificationBudget();
-        const checking = verifyCredentialTree(wallet, fixtureCredential, budget);
+        const checking = verifyCredentialTree(
+            wallet.invoke.verifyCredential,
+            fixtureCredential,
+            budget
+        );
         budget.cancel();
         resolveVerification({ checks: ['proof'], warnings: [], errors: [] } as VerificationCheck);
         expect(await checking).toBe('unavailable');
@@ -472,7 +484,7 @@ describe('shared verification budget', () => {
             );
         const budget = createVerificationBudget();
         const checking = verifyCredentialTree(
-            wallet,
+            wallet.invoke.verifyCredential,
             {
                 ...fixtureCredential,
                 credentialSubject: { verifiableCredential: [fixtureCredential] },

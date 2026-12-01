@@ -16,6 +16,9 @@ test.beforeEach(async ({ page }) => {
         /^https:\/\/registries\.learncard\.com\/(?:known|untrusted)-did-registries\.json$/,
         route => route.fulfill({ status: 200, json: [] })
     );
+    await page.route('**/trusted-app-registry.json', route =>
+        route.fulfill({ status: 200, json: [] })
+    );
 });
 
 const openFixture = async (page: Page, credential: VC) => {
@@ -307,7 +310,7 @@ test('shows failed certification alongside a valid transcript publisher @mocked'
         /^Verified · Issued by/,
         { timeout: 30_000 }
     );
-    await expect(summary).toContainText('Credential certification: Verification failed');
+    await expect(summary).toContainText('Certification signature and status: Verification failed');
     await page.screenshot({ path: testInfo.outputPath('wrapped-clr-certification.png') });
 });
 
@@ -324,6 +327,35 @@ test('does not blame a valid certification for an inner transcript validity fail
         /^Not yet valid · Issued by/,
         { timeout: 30_000 }
     );
-    await expect(summary).toContainText('Credential certification: Verified');
+    await expect(summary).toContainText('Certification signature and status: Verified');
+    await expect(summary).toContainText('Boost authenticity: Issuer is not in the trust registry');
+    await expect(summary.getByRole('button', { name: 'Retry verification' })).toHaveCount(0);
+});
+
+test('reports mismatched signed Boost IDs separately from valid proofs @mocked', async ({
+    page,
+}) => {
+    const fixture = await createClrVerificationFixture({ certification: 'mismatched-id' });
+    liveServers.add(fixture.close);
+    const summary = await openFixture(page, fixture.credential);
+    await expect(summary.getByTestId('clr-outer-verification')).toContainText(
+        /^Verified · Issued by/,
+        { timeout: 30_000 }
+    );
+    await expect(summary).toContainText('Certification signature and status: Verified');
+    await expect(summary).toContainText('Boost authenticity: Boost IDs do not match');
+    await expect(summary.getByRole('button', { name: 'Retry verification' })).toHaveCount(0);
+});
+
+test('shows a direct Boost transcript proof even when its network is unlisted @mocked', async ({
+    page,
+}) => {
+    const fixture = await createClrVerificationFixture({ directBoost: true });
+    liveServers.add(fixture.close);
+    const summary = await openFixture(page, fixture.credential);
+    await expect(summary.getByTestId('clr-outer-verification')).toContainText(
+        /^Verified · Issued by/,
+        { timeout: 30_000 }
+    );
     await expect(summary.getByRole('button', { name: 'Retry verification' })).toHaveCount(0);
 });
