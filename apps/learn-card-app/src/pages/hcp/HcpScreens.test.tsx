@@ -402,7 +402,11 @@ describe('HCP my info', () => {
         expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
         fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-        expect(state.mutate).toHaveBeenNthCalledWith(1, { kind: 'accept', entryId: 'e1' });
+        expect(state.mutate).toHaveBeenNthCalledWith(1, {
+            kind: 'accept',
+            entryId: 'e1',
+            version: 1,
+        });
         expect(state.mutate).toHaveBeenNthCalledWith(2, { kind: 'dismiss', entryId: 'e1' });
     });
 });

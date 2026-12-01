@@ -703,10 +703,14 @@ describe('HCP v1 router (hcp.v1.*)', () => {
         );
         expect(suggested?.content).toMatchObject({ value: 'Pass algebra in June' });
 
-        await expect(asAgent.entries.accept({ entryId: suggested!.id })).rejects.toMatchObject({
+        await expect(
+            asAgent.entries.accept({ entryId: suggested!.id, version: suggested!.record.version })
+        ).rejects.toMatchObject({
             code: 'FORBIDDEN',
         });
-        await expect(own.entries.accept({ entryId: suggested!.id })).resolves.toMatchObject({
+        await expect(
+            own.entries.accept({ entryId: suggested!.id, version: suggested!.record.version })
+        ).resolves.toMatchObject({
             record: { status: 'active' },
         });
         expect((await query()).entries).toHaveLength(1);

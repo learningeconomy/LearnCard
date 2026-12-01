@@ -694,6 +694,7 @@ describe('HCP v1 entries: suggestions (LC-2423)', () => {
         const [entry] = (await listOwnEntries(h.deps, subject, {})).entries;
         const accepted = (await acceptSuggestion(h.deps, subject, {
             entryId: entry!.id,
+            version: entry!.record.version,
         })) as Entry;
         expect(accepted.record.status).toBe('active');
         expect(await statusOf(h, entry!.id)).toBe('active');
@@ -709,7 +710,10 @@ describe('HCP v1 entries: suggestions (LC-2423)', () => {
         ).toHaveLength(1);
 
         // Accepting again is a no-op.
-        await acceptSuggestion(h.deps, subject, { entryId: entry!.id });
+        await acceptSuggestion(h.deps, subject, {
+            entryId: entry!.id,
+            version: entry!.record.version,
+        });
         expect(
             await h.store.listEvents(
                 SUBJECT_DID,
@@ -717,6 +721,53 @@ describe('HCP v1 entries: suggestions (LC-2423)', () => {
                 { limit: 10 }
             )
         ).toHaveLength(1);
+    });
+
+    it('refuses to accept a suggestion revised after the person reviewed it', async () => {
+        const h = makeHarness();
+        const suggester = await issueGrant(h.deps, { actions: ['read', 'write'] });
+        const mine = (await createEntry(
+            h.deps,
+            client,
+            entryInput({ grantId: suggester })
+        )) as Disclosure;
+        const [reviewed] = (await listOwnEntries(h.deps, subject, {})).entries;
+        expect(reviewed!.record.version).toBe(1);
+
+        // The client revises while the person is still looking at version 1.
+        await reviseEntry(h.deps, client, revision({ grantId: suggester, ref: mine.ref }));
+
+        const before = await h.snapshot();
+        await expect(
+            acceptSuggestion(h.deps, subject, { entryId: reviewed!.id, version: 1 })
+        ).rejects.toMatchObject({ type: 'version-conflict' });
+        expect(await h.snapshot()).toEqual(before);
+        expect(await statusOf(h, reviewed!.id)).toBe('suggested');
+
+        // Re-reviewing the new version succeeds, and the audit event names it.
+        const accepted = (await acceptSuggestion(h.deps, subject, {
+            entryId: reviewed!.id,
+            version: 2,
+        })) as Entry;
+        expect(accepted.record).toMatchObject({ status: 'active', version: 2 });
+        const events = await h.store.listEvents(
+            SUBJECT_DID,
+            { eventTypes: [SUGGESTION_ACCEPTED_EVENT] },
+            { limit: 10 }
+        );
+        expect(events).toHaveLength(1);
+        expect(events[0]!.data).toMatchObject({ version: 2 });
+    });
+
+    it('does not let a stale version pass the no-op accept of an active entry', async () => {
+        const h = makeHarness();
+        const suggester = await issueGrant(h.deps, { actions: ['read', 'write'] });
+        await createEntry(h.deps, client, entryInput({ grantId: suggester }));
+        const [entry] = (await listOwnEntries(h.deps, subject, {})).entries;
+        await acceptSuggestion(h.deps, subject, { entryId: entry!.id, version: 1 });
+        await expect(
+            acceptSuggestion(h.deps, subject, { entryId: entry!.id, version: 7 })
+        ).rejects.toMatchObject({ type: 'version-conflict' });
     });
 
     it('lets the subject dismiss a suggestion by withdrawing it', async () => {
@@ -728,7 +779,10 @@ describe('HCP v1 entries: suggestions (LC-2423)', () => {
         await withdrawEntry(h.deps, subject, { entryId: entry!.id, reason: 'Not me' });
         expect(await statusOf(h, entry!.id)).toBe('deleted');
         await expect(
-            acceptSuggestion(h.deps, subject, { entryId: entry!.id })
+            acceptSuggestion(h.deps, subject, {
+                entryId: entry!.id,
+                version: entry!.record.version,
+            })
         ).rejects.toMatchObject({ type: 'malformed-request' });
     });
 
@@ -774,7 +828,10 @@ describe('HCP v1 entries: suggestions (LC-2423)', () => {
         await createEntry(h.deps, client, entryInput({ grantId: suggester }));
         const [entry] = (await listOwnEntries(h.deps, subject, {})).entries;
         await expect(
-            acceptSuggestion(h.deps, client, { entryId: entry!.id })
+            acceptSuggestion(h.deps, client, {
+                entryId: entry!.id,
+                version: entry!.record.version,
+            })
         ).rejects.toMatchObject(DENIED);
     });
 

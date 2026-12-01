@@ -26,7 +26,7 @@ export type HcpChange =
     | { kind: 'edit'; input: Omit<HcpReviseRequest, 'grantId'> }
     | { kind: 'remove'; entryId: string }
     // LC-2423: an app's suggestion waits for the person to accept or dismiss it.
-    | { kind: 'accept'; entryId: string }
+    | { kind: 'accept'; entryId: string; version: number }
     | { kind: 'dismiss'; entryId: string }
     | { kind: 'allow'; input: HcpGrantRequest }
     | { kind: 'revoke'; grantId: string };
@@ -114,7 +114,10 @@ export const useHcpChange = () => {
                         reason: 'Removed by the person',
                     });
                 case 'accept':
-                    return hcp.entries.accept.mutate({ entryId: change.entryId });
+                    return hcp.entries.accept.mutate({
+                        entryId: change.entryId,
+                        version: change.version,
+                    });
                 case 'dismiss':
                     return hcp.entries.withdraw.mutate({
                         entryId: change.entryId,

@@ -282,6 +282,33 @@ export const describeHcpV1StoreContract = (
             });
         });
 
+        it('transitions status only at the expected version', async () => {
+            await store.insertEntry(entry('urn:uuid:v'), audit());
+            expect(
+                await store.transitionEntryStatus(
+                    'urn:uuid:v',
+                    ['active'],
+                    'deleted',
+                    at(3),
+                    audit(),
+                    2
+                )
+            ).toBe(false);
+            expect((await store.getEntry(SUBJECT, 'urn:uuid:v'))?.header.status).toBe('active');
+            // The rejected attempt wrote no event.
+            expect(await store.listEvents(SUBJECT, {}, { limit: 10 })).toHaveLength(1);
+            expect(
+                await store.transitionEntryStatus(
+                    'urn:uuid:v',
+                    ['active'],
+                    'deleted',
+                    at(4),
+                    audit(),
+                    1
+                )
+            ).toBe(true);
+        });
+
         it('keeps one stable ref per grant and entry, and resolves it only under that grant', async () => {
             const first = await store.refFor('urn:uuid:g1', 'urn:uuid:e1', 'ref-a');
             const again = await store.refFor('urn:uuid:g1', 'urn:uuid:e1', 'ref-b');

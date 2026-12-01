@@ -320,11 +320,16 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
         });
     },
 
-    async transitionEntryStatus(entryId, from, to, at, event): Promise<boolean> {
+    async transitionEntryStatus(entryId, from, to, at, event, expectedVersion): Promise<boolean> {
         return write(async tx => {
             const locked = await tx.run(LOCK_ENTRY, { entryId });
             const row = locked.records[0];
             if (!row || !from.includes(str(props(row.get('e')).status) as never)) return false;
+            if (
+                expectedVersion !== undefined &&
+                num(props(row.get('e')).version) !== expectedVersion
+            )
+                return false;
             await tx.run(
                 `MATCH (e:HcpV1ContextEntry {id: $entryId}) SET e.status = $to, e.updatedAt = $at`,
                 { entryId, to, at }

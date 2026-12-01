@@ -407,7 +407,11 @@ export type ListEntriesResult = z.infer<typeof ListEntriesResultSchema>;
 // ---------------------------------------------------------------------------
 
 /** LearnCard addition (LC-2423), Context Subject only. */
-export const AcceptSuggestionInputSchema = z.object({ entryId: Id });
+export const AcceptSuggestionInputSchema = z.object({
+    entryId: Id,
+    /** The entry version the person reviewed. Acceptance fails if the entry has since been revised. */
+    version: z.number().int().min(1),
+});
 export type AcceptSuggestionInput = z.infer<typeof AcceptSuggestionInputSchema>;
 
 export const GrantActionSchema = z.enum(['read', 'write']);

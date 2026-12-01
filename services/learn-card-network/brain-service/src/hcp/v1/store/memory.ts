@@ -110,10 +110,12 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
             from: readonly EntryStatus[],
             to,
             at,
-            event
+            event,
+            expectedVersion?: number
         ): Promise<boolean> {
             const header = headers.get(entryId);
             if (!header || !from.includes(header.status)) return false;
+            if (expectedVersion !== undefined && header.version !== expectedVersion) return false;
             checkEvent(event);
             headers.set(entryId, { ...header, status: to, updatedAt: at });
             events.push(clone(event));
