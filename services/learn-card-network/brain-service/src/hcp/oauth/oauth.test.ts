@@ -12,6 +12,7 @@ import {
     subject,
 } from '../v1/service/test-harness';
 import { createHcpOAuthApp } from './app';
+import { completeConsent } from './as';
 import { createCodeChallenge, createCodeVerifier } from './pkce';
 import { createMemoryOAuthSessionStore, type HcpOAuthSessionStore } from './session-store';
 import type { PendingAuthorization } from './types';
@@ -486,5 +487,62 @@ describe('HCP OAuth consent HTML escaping (P3)', () => {
         expect(html).toContain('value="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"');
         expect(html).not.toContain(`value="${evilId}"`);
         expect(html).not.toMatch(/<img src=x onerror=/i);
+    });
+});
+
+describe('HCP OAuth pending-request consumption is atomic', () => {
+    const pendingFor = (requestId: string, createdAt = Date.now()): PendingAuthorization => ({
+        requestId,
+        clientId: 'hcp_oauth_atomic_test',
+        redirectUri: 'http://127.0.0.1/cb-atomic',
+        state: null,
+        codeChallenge: 'challenge',
+        codeChallengeMethod: 'S256',
+        scope: null,
+        resource: null,
+        createdAt,
+    });
+
+    it('lets exactly one of many concurrent takePending calls win', async () => {
+        const sessions = createMemoryOAuthSessionStore();
+        await sessions.savePending(pendingFor('req-atomic'));
+
+        const results = await Promise.all(
+            Array.from({ length: 10 }, () => sessions.takePending('req-atomic'))
+        );
+
+        expect(results.filter(Boolean)).toHaveLength(1);
+        expect(await sessions.getPending('req-atomic')).toBeNull();
+    });
+
+    it('lets exactly one of two concurrent completeConsent calls proceed', async () => {
+        const sessions = createMemoryOAuthSessionStore();
+        await sessions.savePending(pendingFor('req-atomic-2'));
+        const deps = {
+            sessions,
+            store: {
+                getGrant: async () => null,
+            },
+        } as unknown as Parameters<typeof completeConsent>[0];
+
+        const input = { requestId: 'req-atomic-2', subjectDid: 'did:example:a', grantId: 'g' };
+        const [a, b] = await Promise.all([
+            completeConsent(deps, input),
+            completeConsent(deps, input),
+        ]);
+
+        const rejected = [a, b].filter(
+            r =>
+                !r.ok &&
+                r.error === 'invalid_request' &&
+                r.error_description === 'unknown or expired request_id'
+        );
+        expect(rejected).toHaveLength(1);
+    });
+
+    it('rejects and discards an expired pending request', async () => {
+        const sessions = createMemoryOAuthSessionStore();
+        await sessions.savePending(pendingFor('req-old', Date.now() - 16 * 60 * 1000));
+        expect(await sessions.takePending('req-old')).toBeNull();
     });
 });

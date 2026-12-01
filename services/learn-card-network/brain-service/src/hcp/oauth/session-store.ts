@@ -55,8 +55,11 @@ export const createMemoryOAuthSessionStore = (): HcpOAuthSessionStore => {
             return record;
         },
         async takePending(requestId) {
-            const record = await this.getPending(requestId);
-            if (record) pending.delete(requestId);
+            // No await between lookup, expiry check and delete: concurrent takers cannot both win.
+            const record = pending.get(requestId);
+            if (!record) return null;
+            pending.delete(requestId);
+            if (record.createdAt + PENDING_TTL_MS <= Date.now()) return null;
             return record;
         },
         async saveCode(record) {
