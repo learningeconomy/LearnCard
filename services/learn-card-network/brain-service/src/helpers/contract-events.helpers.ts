@@ -314,6 +314,23 @@ export const authorizeContractNotification = async (
         !expiryActive(relationship.contract.expiresAt)
     )
         return false;
+    const outcome = notification.data?.transaction?.outcomeChange;
+    if (outcome) {
+        if (!outcome.remove && !terms.terms.outcomes?.includes(outcome.uri)) return false;
+        const { from } = notification;
+        // Queued messages may have been rendered with the old generic sync/update copy.
+        notification.message = getNotificationMessage(
+            outcome.remove ? 'consentFlowOutcomeRemoved' : 'consentFlowOutcomeAttached',
+            resolveRecipientLocale(notification.to),
+            {
+                consenter:
+                    typeof from === 'string'
+                        ? from
+                        : from.displayName || from.profileId || from.did,
+                contractName: relationship.contract.name,
+            }
+        );
+    }
     const personal = notification.data?.transaction?.terms?.read.personal;
     if (personal)
         for (const [key, value] of Object.entries(personal))

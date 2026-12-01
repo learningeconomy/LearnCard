@@ -1,4 +1,25 @@
 {
+    "referralOutcomes": {
+        "add": "Añadir un resultado",
+        "count": "Resultados seleccionados: {{count}}",
+        "title": "Resultados de la derivación",
+        "description": "Comparte un archivo de credencial solo con los destinatarios de esta derivación.",
+        "privacy": "Esto no activa la sincronización ni comparte el archivo con otras derivaciones.",
+        "file": "Archivo del resultado",
+        "hint": "Una credencial JSON de hasta 1 MB.",
+        "sharing": "Compartiendo resultado…",
+        "removing": "Eliminando…",
+        "remove": "Eliminar resultado {{number}}",
+        "outcome": "Resultado {{number}}",
+        "empty": "Todavía no hay resultados adjuntos.",
+        "added": "Resultado compartido con esta derivación.",
+        "removed": "Resultado eliminado de esta derivación.",
+        "error": "No se pudo actualizar esta derivación. Comprueba tu conexión e inténtalo de nuevo.",
+        "fileError": "Elige un archivo JSON con una credencial de hasta 1 MB.",
+        "limit": "Puedes adjuntar hasta {{count}} resultados a esta derivación.",
+        "unavailable": "Conéctate a esta derivación y revisa los cambios pendientes antes de añadir un resultado.",
+        "loading": "Cargando derivación…"
+    },
     "classlinkPersonalEmail": {
         "title": "Añade un correo personal",
         "body": "Para conservar tu cuenta cuando dejes la escuela.",
@@ -1909,10 +1930,8 @@
     },
     "profile": {
         "developerProgram": {
-            "invitation": "¿Te interesa crear con LearnCard? Cambia al rol de Desarrollador para explorar las herramientas de desarrollo.",
-            "chooseRole": "Convertirme en desarrollador",
             "confirmTitle": "¿Cambiar a Desarrollador?",
-            "confirmDescription": "Tu rol actual se reemplazará por Desarrollador para que puedas explorar las herramientas de desarrollo.",
+            "confirmDescription": "¿Te interesa crear con LearnCard? Cambia al rol de Desarrollador para acceder a las herramientas de desarrollo y empezar a crear. Esto reemplazará tu rol actual.",
             "confirmAction": "Cambiar a Desarrollador",
             "saving": "Cambiando...",
             "saveError": "No pudimos guardar tu rol. Inténtalo de nuevo.",
@@ -2367,7 +2386,8 @@
             "email": "correo electrónico",
             "profilePicture": "foto de perfil"
         },
-        "retryPublication": "Tus opciones para compartir están guardadas. Inténtalo de nuevo para terminar de enviarlas."
+        "retryPublication": "Tus opciones para compartir están guardadas. Inténtalo de nuevo para terminar de enviarlas.",
+        "readableDeliveryDisclosure": "LearnCard puede leer la información que seleccionas en nombre de {{organizations}}."
     },
     "recovery": {
         "pin": {
@@ -4323,7 +4343,22 @@
             },
             "expires": "Caduca"
         },
+        "profileFields": {
+            "unavailable": "Campo no disponible",
+            "permission": "Permiso",
+            "off": "Mantener privado",
+            "once": "Permitir una vez",
+            "live": "Mantener actualizado",
+            "choose": "Elige una opción",
+            "selfDescribe": "Prefiero describirme",
+            "enterAnswer": "Escribe tu respuesta",
+            "error": "Algo salió mal. Inténtalo de nuevo.",
+            "retry": "Reintentar",
+            "loading": "Cargando…",
+            "saving": "Guardando…"
+        },
         "consentAudience": {
+            "fullCredential": "{{organizations}} puede recibir una copia completa de cada credencial que selecciones, incluidos tus datos y la firma del emisor, si la hay.",
             "title": "Revisa quién recibe tus datos",
             "description": "La información que elijas estará disponible para todas las personas que aparecen a continuación.",
             "confirm": "Confirmar uso compartido",

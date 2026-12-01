@@ -1,3 +1,4 @@
+import { useContractProfileFieldLabel } from '../../hooks/useContractProfileFieldLabel';
 import React, { useCallback, useEffect, useState } from 'react';
 import { IonIcon } from '@ionic/react';
 import {
@@ -30,14 +31,13 @@ import { localizeContractPersonalField } from '../../i18n/contractPersonalField'
 import { ContractAudience } from './ContractAudience';
 import useLCNGatedAction from '../network-prompts/hooks/useLCNGatedAction';
 import { useGuardianGate } from '../../hooks/useGuardianGate';
+import { AddReferralOutcomeButton } from './AddReferralOutcomeButton';
 
 const isExpired = (expiresAt?: string): boolean =>
     Boolean(
         expiresAt?.trim() &&
         (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now())
     );
-const categoryLabel = (category: string): string =>
-    localizeCategoryTitle(contractCategoryNameToCategoryMetadata(category)?.title ?? category);
 const formatLabels = (labels: string[]): string =>
     labels.length
         ? new Intl.ListFormat(getLocale(), { style: 'long', type: 'conjunction' }).format(labels)
@@ -77,6 +77,10 @@ export const ContractRequest: React.FC<RequestProps> = ({
     const { guardedAction } = useGuardianGate();
     const { presentToast } = useToast();
     const branding = useBrandingConfig();
+    const getProfileFieldLabel = useContractProfileFieldLabel();
+    const categoryLabel = (category: string): string =>
+        getProfileFieldLabel(category) ??
+        localizeCategoryTitle(contractCategoryNameToCategoryMetadata(category)?.title ?? category);
     const [busyAction, setBusyAction] = useState<'accept' | 'decline' | 'dismiss' | 'retry' | null>(
         null
     );
@@ -467,6 +471,16 @@ export const ContractRequest: React.FC<RequestProps> = ({
                     </div>
                 )}
             </div>
+            {status?.status === 'accepted' && contract && !expired && !request.isError && (
+                <div className="shrink-0 px-6 py-4">
+                    <AddReferralOutcomeButton
+                        contractUri={contractUri}
+                        onComplete={() => void refresh()}
+                        disabled={busy}
+                        beforeSubmit={requireEnabled}
+                    />
+                </div>
+            )}
             {(pending || details) && !request.isPending && (
                 <footer
                     className={

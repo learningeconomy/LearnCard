@@ -23,3 +23,13 @@ it('does not select a deployed stage for an unknown local stage', async () => {
     applyBrainServiceStageConfig('unregistered-self-hosted-stage');
     expect(process.env.DOMAIN_NAME).toBe('');
 });
+
+it.each([
+    ['dev', 'https://staging.cloud.learncard.com'],
+    ['production', 'https://cloud.learncard.com'],
+])('loads the trusted LearnCloud origin for %s readable delivery', async (stage, expected) => {
+    const { applyBrainServiceStageConfig } = await import('./stageConfig');
+    vi.stubEnv('READABLE_DELIVERY_CLOUD_URL', '');
+    applyBrainServiceStageConfig(stage);
+    expect(process.env.READABLE_DELIVERY_CLOUD_URL).toBe(expected);
+});

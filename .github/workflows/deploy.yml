@@ -780,7 +780,12 @@ jobs:
                   fi
 
             - name: Deploy Brain Service Lambda
-              run: bunx nx serverless-deploy network-brain-service --stage ${{ vars.SERVERLESS_STAGE }} --region ${{ vars.SERVERLESS_REGION }}
+              run: |
+                  # Serverless uses the stage default only when the override is unset.
+                  if [[ -z "${SERVERLESS_CACHE_INSTANCE_SIZE:-}" ]]; then
+                      unset SERVERLESS_CACHE_INSTANCE_SIZE
+                  fi
+                  bunx nx serverless-deploy network-brain-service --stage ${{ vars.SERVERLESS_STAGE }} --region ${{ vars.SERVERLESS_REGION }}
               env:
                   # serverless-esbuild invokes pnpm despite the Bun packageManager; remove once that boundary is gone.
                   COREPACK_ENABLE_STRICT: '0'
@@ -928,7 +933,12 @@ jobs:
                   fi
 
             - name: Deploy LearnCloud Lambda
-              run: bunx nx serverless-deploy learn-cloud-service --stage ${{ vars.SERVERLESS_STAGE }} --region ${{ vars.SERVERLESS_REGION }}
+              run: |
+                  # Serverless uses the stage default only when the override is unset.
+                  if [[ -z "${SERVERLESS_CACHE_INSTANCE_SIZE:-}" ]]; then
+                      unset SERVERLESS_CACHE_INSTANCE_SIZE
+                  fi
+                  bunx nx serverless-deploy learn-cloud-service --stage ${{ vars.SERVERLESS_STAGE }} --region ${{ vars.SERVERLESS_REGION }}
               env:
                   # serverless-esbuild invokes pnpm despite the Bun packageManager; remove once that boundary is gone.
                   COREPACK_ENABLE_STRICT: '0'
