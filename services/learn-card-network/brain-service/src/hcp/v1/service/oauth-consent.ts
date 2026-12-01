@@ -199,8 +199,8 @@ const completeUrlFor = (config: OAuthConsentConfig, assertion: string): string =
  * Allow gets a full OAUTH_GRANT_DURATION_MS. This only *adds* a grant: it never
  * revokes one. The brain cannot see whether the AS's pending request is still live
  * (a replayed or failed approval must not cost the person a working grant), so
- * superseding earlier grants is the AS's job, after it has issued the code
- * (supersedeEarlierGrants).
+ * superseding earlier grants is the AS's job, after a successful token exchange
+ * (supersedeEarlierOAuthGrants).
  */
 export const approveOAuthRequest = async (
     deps: HcpV1Deps,
@@ -258,68 +258,55 @@ export const denyOAuthRequest = async (
     return { completeUrl: completeUrlFor(config, assertion) };
 };
 
-/** Serializes supersession per subject + client so overlapping re-logins run one at a time. */
-const supersedeChains = new Map<string, Promise<unknown>>();
-
-const serialized = async <T>(chainKey: string, task: () => Promise<T>): Promise<T> => {
-    const previous = supersedeChains.get(chainKey) ?? Promise.resolve();
-    const run = previous.then(task, task);
-    const tail = run.catch(() => undefined);
-    supersedeChains.set(chainKey, tail);
-    try {
-        return await run;
-    } finally {
-        if (supersedeChains.get(chainKey) === tail) supersedeChains.delete(chainKey);
-    }
-};
-
 /**
- * Called by the AS only after it accepted the request and saved the authorization
- * code for `accepted`. Revokes the subject's earlier active direct grants to the same
- * client with exactly the same scopes as superseded (each its own audited transition),
- * so a re-login neither keeps the minutes the old grant had left nor piles up
- * duplicates. Other grants are left alone, and so is any grant issued after `accepted`
- * (an overlapping sign-in still awaiting its own completion). Runs serialized per
- * subject + client.
+ * Called by the AS only after a successful code-to-token exchange for `accepted`.
+ * Revokes the subject's earlier active direct grants to the same client with exactly
+ * the same scopes as superseded (each its own audited transition), so a re-login
+ * neither keeps the minutes the old grant had left nor piles up duplicates. Other
+ * grants are left alone, and so is any grant issued at or after `accepted` (an
+ * overlapping sign-in), so concurrent exchanges converge on the newest grant. Each
+ * revocation is the store's conditional active->revoked transition, so this is
+ * idempotent and needs no lock: a retry, or a second instance, revokes nothing twice.
  */
 export const supersedeEarlierOAuthGrants = async (
     deps: Pick<HcpV1Deps, 'store' | 'now' | 'newId' | 'providerId' | 'contracts'>,
     accepted: StoredGrant,
     initiatorDid: string
-): Promise<string[]> =>
-    serialized(`${accepted.subjectDid}\n${accepted.client.id}`, async () => {
-        const full = deps as HcpV1Deps;
-        const wanted = scopesForAccess(accepted.access);
-        const earlier = (
-            await Promise.all(
-                (await deps.store.listGrants(accepted.subjectDid, 'active')).map(stored =>
-                    asItStands(full, stored)
-                )
+): Promise<string[]> => {
+    const full = deps as HcpV1Deps;
+    const wanted = scopesForAccess(accepted.access);
+    const earlier = (
+        await Promise.all(
+            (await deps.store.listGrants(accepted.subjectDid, 'active')).map(stored =>
+                asItStands(full, stored)
             )
-        ).filter(
-            stored =>
-                stored.grantId !== accepted.grantId &&
-                stored.status === 'active' &&
-                stored.source.type === 'direct' &&
-                stored.client.id === accepted.client.id &&
-                stored.issuedAt < accepted.issuedAt &&
-                sameScopes(scopesForAccess(stored.access), wanted)
-        );
-        for (const stored of earlier) {
-            const at = deps.now().toISOString();
-            await deps.store.transitionGrantStatus(stored.grantId, 'revoked', at, {
-                eventId: urn(deps.newId()),
-                eventType: 'grant.revoked',
-                timestamp: at,
-                subjectDid: accepted.subjectDid,
-                providerId: deps.providerId,
-                initiator: { role: 'management-client', id: initiatorDid },
-                entryId: null,
-                categories: [],
-                purpose: null,
-                grantId: stored.grantId,
-                data: { reason: 'superseded', supersededBy: accepted.grantId },
-            });
-        }
-        return earlier.map(stored => stored.grantId);
-    });
+        )
+    ).filter(
+        stored =>
+            stored.grantId !== accepted.grantId &&
+            stored.status === 'active' &&
+            stored.source.type === 'direct' &&
+            stored.client.id === accepted.client.id &&
+            stored.issuedAt < accepted.issuedAt &&
+            sameScopes(scopesForAccess(stored.access), wanted)
+    );
+    const revoked: string[] = [];
+    for (const stored of earlier) {
+        const at = deps.now().toISOString();
+        const changed = await deps.store.transitionGrantStatus(stored.grantId, 'revoked', at, {
+            eventId: urn(deps.newId()),
+            eventType: 'grant.revoked',
+            timestamp: at,
+            subjectDid: accepted.subjectDid,
+            providerId: deps.providerId,
+            initiator: { role: 'management-client', id: initiatorDid },
+            entryId: null,
+            categories: [],
+            purpose: null,
+            grantId: stored.grantId,
+            data: { reason: 'superseded', supersededBy: accepted.grantId },
+        });
+        if (changed) revoked.push(stored.grantId);
+    }
+    return revoked;
+};

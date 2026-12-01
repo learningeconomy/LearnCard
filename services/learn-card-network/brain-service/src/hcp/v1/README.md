@@ -47,9 +47,9 @@ Wire types live in `schemas.ts`; read it alongside this table.
 
 `oauth.approve` is the DID-authenticated consent step for the HCP OAuth AS
 (`../oauth/`): it verifies the AS's signed request ticket, issues a fresh 1-hour grant
-from the caller to the OAuth client's DID (revoking an earlier one to the same client
-with the same scopes as superseded), and returns the AS URL that completes the
-sign-in. `oauth.deny` verifies the ticket, issues nothing, and returns the AS URL that
+from the caller to the OAuth client's DID, and returns the AS URL that completes the
+sign-in. It never revokes anything: an earlier grant to the same client with the same
+scopes is revoked as superseded only by the AS, after a successful token exchange. `oauth.deny` verifies the ticket, issues nothing, and returns the AS URL that
 answers the client `access_denied`. It needs `HCP_OAUTH_ISSUER_URL` (the AS base URL) and `HCP_OAUTH_TOKEN_SECRET`
 (the AS's HS256 secret); without them it fails with `PRECONDITION_FAILED`. See
 `service/oauth-consent.ts`.

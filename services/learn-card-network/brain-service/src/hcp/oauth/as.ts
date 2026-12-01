@@ -266,13 +266,6 @@ const bindPending = async (
         expiresAt: Date.now() + CODE_TTL_MS,
     });
 
-    // The request was accepted and the new grant is usable (its code is saved): only now
-    // does an earlier grant for the same client and scopes give way. Any failure above
-    // returns before this point and leaves the working grant untouched.
-    if (input.bindClient) {
-        await supersedeEarlierOAuthGrants(deps.hcp, grant, input.subjectDid);
-    }
-
     const url = new URL(pending.redirectUri);
     url.searchParams.set('code', code);
     if (pending.state) url.searchParams.set('state', pending.state);
@@ -380,6 +373,20 @@ export const exchangeToken = async (
             scope: record.scope || scopesForAccess(grant.access).join(' '),
         }
     );
+
+    // Only a successful exchange makes the new grant the one the client uses, so only now
+    // does an earlier grant for the same client and scopes give way (an abandoned code or
+    // a failed exchange leaves it working). Each revocation is a conditional
+    // active->revoked transition of a strictly older grant, so retries are no-ops and
+    // overlapping exchanges converge on the newest grant without a lock. A failure here
+    // does not undo the token; the next exchange retries it.
+    if (grant.client.id === deriveOAuthClientDid(deps.tokens.issuerUrl, body.client_id)) {
+        try {
+            await supersedeEarlierOAuthGrants(deps.hcp, grant, grant.subjectDid);
+        } catch (error) {
+            console.error('hcp-oauth supersede', error);
+        }
+    }
 
     return {
         ok: true,

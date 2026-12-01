@@ -31,9 +31,8 @@ MCP tools + Unit 3 conformance live under `../mcp/`. Official `conformsTo` Part 
 3. The signed-in person taps Allow. The app calls `hcp.v1.oauth.approve({ ticket })` on
    the brain (DID auth + challenge). The brain verifies the ticket, issues a grant from
    the caller to `client_did` for exactly those scopes (temporary 1h, purpose
-   `https://learncard.com/hcp/purposes/app-access`, writes land as suggestions),
-   revokes an earlier active grant to the same client with the same scopes as
-   superseded (so a re-login gets a full hour), and returns
+   `https://learncard.com/hcp/purposes/app-access`, writes land as suggestions;
+   it revokes nothing), and returns
    `<issuer>/oauth/consent/complete?assertion=<jwt>`. Don't allow calls
    `hcp.v1.oauth.deny({ ticket })`: it issues nothing and returns the same URL with a
    denial assertion (`error` `access_denied`, no `grant_id`). Either way the URL comes
@@ -51,6 +50,14 @@ MCP tools + Unit 3 conformance live under `../mcp/`. Official `conformsTo` Part 
    waiting. An unknown client, unregistered `redirect_uri`, unknown/expired/replayed
    `request_id` or an assertion that does not verify names nothing it can trust: those
    answer JSON 400 and redirect nowhere.
+
+Re-login (supersede): only a successful `/oauth/token` exchange revokes the person's
+earlier active direct grants to the same client with exactly the same scopes, as
+`superseded`. Approving, an issued but unredeemed code, or a failed exchange revokes
+nothing, so the working grant survives. Only grants issued strictly before the
+exchanged one are revoked, each by the store's conditional active->revoked transition,
+so retries are no-ops and overlapping exchanges (even on separate instances) converge
+on the newest grant without a lock.
 
 OAuth client DID (`deriveOAuthClientDid`): `did:web:<issuer host, port as %3A>:hcp:oauth-clients:<client_id>`.
 Keyless: the client never signs, the AS mints its tokens, and no DID document is

@@ -16,8 +16,10 @@ import { appRouter, createContext } from '../src/app';
 import {
     OAUTH_REQUEST_AUDIENCE,
     signOAuthRequestTicket,
+    supersedeEarlierOAuthGrants,
     verifyConsentAssertion,
 } from '../src/hcp/v1/service/oauth-consent';
+import { createNeo4jHcpV1DepsFactory } from '../src/hcp/v1/neo4j-deps';
 import { getClient, getUser } from './helpers/getClient';
 
 const PURPOSE = 'https://purpose.example/tutoring';
@@ -1011,7 +1013,7 @@ describe('HCP v1 OAuth consent (hcp.v1.oauth.approve)', () => {
         expect(audit.events.map(e => e.eventType)).toEqual(['grant.issued']);
 
         // Same client and scopes again: approving only adds a grant. Superseding the
-        // earlier one is the AS's job once it has issued the code (see consent.test.ts),
+        // earlier one is the AS's job after a successful token exchange (consent.test.ts),
         // so a replayed or failed approval can never revoke the working grant.
         const again = await subject.clients.fullAuth.hcp.v1.oauth.approve({
             ticket: await ticket(),
@@ -1051,13 +1053,51 @@ describe('HCP v1 OAuth consent (hcp.v1.oauth.approve)', () => {
             const remaining = new Date(grants[0]!.expiresAt!).getTime() - Date.now();
             expect(remaining).toBeGreaterThan(HOUR - 5000);
             expect(remaining).toBeLessThanOrEqual(HOUR);
-            // Approving revokes nothing; the AS supersedes the first grant on completion.
+            // Approving revokes nothing; the AS supersedes the first grant at token exchange.
             const firstNow = await subject.clients.fullAuth.hcp.v1.grants.get({
                 grantId: first.grantId,
             });
             expect(firstNow.status).toBe('active');
         } finally {
             vi.useRealTimers();
+        }
+    });
+
+    it('overlapping supersedes from two instances converge on the newest grant, once each', async () => {
+        const realNow = Date.now();
+        const approveAt = async (offsetMs: number) => {
+            vi.useFakeTimers({ now: realNow + offsetMs, toFake: ['Date'] });
+            try {
+                return (
+                    await subject.clients.fullAuth.hcp.v1.oauth.approve({ ticket: await ticket() })
+                ).grantId;
+            } finally {
+                vi.useRealTimers();
+            }
+        };
+        const base = await approveAt(0);
+        const a = await approveAt(1000);
+        const b = await approveAt(2000);
+
+        // Two brain instances (separate deps, same Neo4j), both exchanging at once.
+        const one = createNeo4jHcpV1DepsFactory()();
+        const two = createNeo4jHcpV1DepsFactory()();
+        const grantOf = async (grantId: string) => (await one.store.getGrant(grantId))!;
+        const subjectDid = subject.learnCard.id.did();
+        const [byA, byB, byBAgain] = await Promise.all([
+            supersedeEarlierOAuthGrants(one, await grantOf(a), subjectDid),
+            supersedeEarlierOAuthGrants(two, await grantOf(b), subjectDid),
+            supersedeEarlierOAuthGrants(one, await grantOf(b), subjectDid),
+        ]);
+
+        expect((await grantOf(b)).status).toBe('active');
+        expect((await grantOf(a)).status).toBe('revoked');
+        expect((await grantOf(base)).status).toBe('revoked');
+        // Every older grant was revoked by exactly one call.
+        expect([...byA, ...byB, ...byBAgain].sort()).toEqual([a, base].sort());
+        for (const grantId of [a, base]) {
+            const audit = await subject.clients.fullAuth.hcp.v1.audit.list({ grantId });
+            expect(audit.events.filter(e => e.eventType === 'grant.revoked')).toHaveLength(1);
         }
     });
 
