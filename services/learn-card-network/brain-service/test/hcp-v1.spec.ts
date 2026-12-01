@@ -20,6 +20,9 @@ import {
     verifyConsentAssertion,
 } from '../src/hcp/v1/service/oauth-consent';
 import { createNeo4jHcpV1DepsFactory } from '../src/hcp/v1/neo4j-deps';
+import { resolveBearerToGrant } from '../src/hcp/oauth/rs';
+import { mintAccessToken } from '../src/hcp/oauth/tokens';
+import { minimalContract, minimalTerms } from './helpers/contract';
 import { getClient, getUser } from './helpers/getClient';
 
 const PURPOSE = 'https://purpose.example/tutoring';
@@ -500,6 +503,104 @@ describe('HCP v1 router (hcp.v1.*)', () => {
             'MATCH (t:ConsentFlowTerms)-[:CONSENTS_TO]->(c:ConsentFlowContract) RETURN count(t) AS n'
         );
         expect(Number(terms.records[0]?.get('n'))).toBe(0);
+    });
+
+    it("ties a contract grant to the person's live terms: withdrawn or expired → 401", async () => {
+        await neogma.queryRunner.run(
+            'MATCH (n) WHERE n:ConsentFlowContract OR n:ConsentFlowContractVersion OR n:ConsentFlowTerms DETACH DELETE n'
+        );
+        const operator = await getUser('f'.repeat(64));
+        await operator.clients.fullAuth.profile.createProfile({
+            profileId: 'hcp-operator',
+            displayName: 'Tutor Co',
+        });
+        const own = subject.clients.fullAuth.hcp.v1;
+        const agentDid = agent.learnCard.id.did();
+        const contractUri = await operator.clients.fullAuth.contracts.createConsentFlowContract({
+            name: 'Demo Tutor',
+            contract: {
+                ...minimalContract,
+                hcp: {
+                    agents: [agentDid],
+                    categories: ['education_learner_profile', 'goals_and_constraints'],
+                    actions: ['read' as const],
+                    purposes: [{ code: PURPOSE, description: 'Tutoring' }],
+                    duration: '4h' as const,
+                },
+            },
+        });
+        const { termsUri } = await subject.clients.fullAuth.contracts.consentToContract({
+            contractUri,
+            terms: minimalTerms,
+        });
+        const source = { type: 'consentflow' as const, contractUri, contractVersion: 1, termsUri };
+
+        // Someone else's terms do not tie a grant.
+        const stranger = await getUser('d'.repeat(64));
+        await stranger.clients.fullAuth.profile.createProfile({ profileId: 'hcp-stranger' });
+        const { termsUri: theirs } = await stranger.clients.fullAuth.contracts.consentToContract({
+            contractUri,
+            terms: minimalTerms,
+        });
+        await expect(
+            own.grants.create({ client: { id: agentDid }, source: { ...source, termsUri: theirs } })
+        ).rejects.toMatchObject({ hcp: { type: 'malformed-request' } });
+
+        // The selection narrows the contract's access.
+        const grant = await own.grants.create({
+            client: { id: agentDid },
+            access: [
+                {
+                    actions: ['read', 'write'],
+                    categories: ['goals_and_constraints', 'general_preferences'],
+                    purposes: [{ code: PURPOSE, description: 'Tutoring' }],
+                },
+            ],
+            source,
+        });
+        expect(grant.source).toEqual(source);
+        expect(grant.access.flatMap(detail => detail.categories)).toEqual([
+            'goals_and_constraints',
+        ]);
+        expect(grant.access.flatMap(detail => detail.actions)).toEqual(['read']);
+
+        const deps = createNeo4jHcpV1DepsFactory()();
+        const tokens = {
+            secret: 'integration-hcp-terms-secret-32bytes!!!',
+            issuerUrl: 'http://as.test',
+            resourceUrl: 'http://rs.test/mcp',
+        };
+        const bearer = async () => {
+            const { accessToken } = await mintAccessToken(tokens, {
+                grantId: grant.grantId,
+                clientDid: agentDid,
+                oauthClientId: 'client-1',
+                scope: 'hcp:goals_and_constraints:read',
+            });
+            return resolveBearerToGrant(deps, tokens, accessToken);
+        };
+        const setTermsExpiry = (expiresAt: string | null) =>
+            neogma.queryRunner.run(
+                'MATCH (t:ConsentFlowTerms) WHERE t.id = $id SET t.expiresAt = $expiresAt',
+                { id: termsUri.split(':').pop(), expiresAt }
+            );
+
+        expect(await bearer()).toMatchObject({ ok: true });
+
+        await setTermsExpiry(new Date(Date.now() - 1000).toISOString());
+        expect(await bearer()).toEqual({ ok: false, status: 401, error: 'revoked_grant' });
+        await setTermsExpiry(new Date(Date.now() + 60 * 60 * 1000).toISOString());
+        expect(await bearer()).toMatchObject({ ok: true });
+
+        await subject.clients.fullAuth.contracts.withdrawConsent({ uri: termsUri });
+        expect(await bearer()).toEqual({ ok: false, status: 401, error: 'revoked_grant' });
+        await expect(
+            agent.clients.fullAuth.hcp.v1.entries.query({
+                grantId: grant.grantId,
+                query: 'plan',
+                purpose: PURPOSE,
+            })
+        ).rejects.toMatchObject({ hcp: { type: 'scope-denied' } });
     });
 
     it('rejects malformed requests at the boundary', async () => {

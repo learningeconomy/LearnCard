@@ -444,6 +444,11 @@ export const GrantSourceSchema = z.discriminatedUnion('type', [
         type: z.literal('consentflow'),
         contractUri: z.string().min(1).max(2048),
         contractVersion: z.number().int().positive(),
+        /**
+         * LearnCard addition: the person's ConsentFlow terms for this contract. When set,
+         * the grant works only while those terms are live and unexpired.
+         */
+        termsUri: z.string().min(1).max(2048).optional(),
     }),
 ]);
 export type GrantSource = z.infer<typeof GrantSourceSchema>;
@@ -483,6 +488,8 @@ export const CreateGrantInputSchema = z
                     type: z.literal('consentflow'),
                     contractUri: ContractUri,
                     contractVersion: z.number().int().positive(),
+                    /** The person's live terms for this contract; ties the grant to them. */
+                    termsUri: z.string().min(1).max(2048).optional(),
                 }),
             ])
             .default({ type: 'direct' }),

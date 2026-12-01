@@ -2,6 +2,7 @@
  * Resource-server side: bearer → live grant without a grantId in the request body.
  */
 import { settleGrantExpiry } from '../v1/auth';
+import { effectiveGrant } from '../v1/service/contracts';
 import type { HcpV1Deps } from '../v1/service/deps';
 import { toGrant } from '../v1/service/grants';
 import { parseScopeString } from './scopes';
@@ -30,8 +31,11 @@ export const resolveBearerToGrant = async (
         return { ok: false, status: 401, error: 'invalid_token' };
     }
 
-    // Full deps shape is only needed for settleGrantExpiry's urn/newId/providerId.
-    const settled = await settleGrantExpiry(deps as HcpV1Deps, stored);
+    // A contract grant's live access (contract section, linked terms) is read fresh, so
+    // withdrawn or expired terms stop the token at once. Full deps shape is only needed
+    // for settleGrantExpiry's urn/newId/providerId.
+    const full = deps as HcpV1Deps;
+    const settled = await settleGrantExpiry(full, await effectiveGrant(full, stored));
     if (settled.status !== 'active' || settled.access.length === 0) {
         return { ok: false, status: 401, error: 'revoked_grant' };
     }

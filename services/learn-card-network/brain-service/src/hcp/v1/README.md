@@ -215,6 +215,11 @@ contractVersion } })` issues the grant. Only the agent DID and the version the
   from the contract. A contract that moved past that version is `version-conflict`;
   an agent the contract does not name, or a contract without an HCP section (gone,
   retired or expired), is `malformed-request`.
+- Two optional fields tie the grant to the person's consent. `access` is the
+  person's selection: it is intersected with the contract's section, never wider,
+  and a selection with nothing offered is `malformed-request`. `source.termsUri`
+  names the person's ConsentFlow terms for this contract; at create they must be
+  the subject's, for this contract, `live` and unexpired, else `malformed-request`.
 - The grant stores the resolved access, `source.contractUri` and
   `source.contractVersion` (its pin). `ongoing` is `persistent`; the others are
   `temporary`, capped by the contract's `expiresAt`.
@@ -222,7 +227,11 @@ contractVersion } })` issues the grant. Only the agent DID and the version the
   (`service/contracts.ts` `effectiveGrant`, from `resolveActor` and the grant views):
   categories, actions and purposes are intersected, a shorter duration or the
   contract expiry pulls in the end, and a contract that is gone, retired, expired,
-  without its section, or no longer naming the agent leaves no access. So a narrowing
+  without its section, or no longer naming the agent leaves no access. With
+  `source.termsUri`, terms that are withdrawn, gone, not `live` or past `expiresAt`
+  also leave no access, read fresh each time (no cache). The OAuth resource server
+  (`oauth/rs.ts`) applies the same view, so such a bearer token gets 401
+  `revoked_grant`. So a narrowing
   (`relaxed`) version applies to existing grants at once, and a widening version
   reaches no further than the pin. A later version that adds back something the pin
   already held reaches the grant again: the person allowed it.

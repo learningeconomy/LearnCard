@@ -4,7 +4,10 @@
  * from the brain, it is named here.
  */
 import { environment } from '@environment';
-import { getContractDetailsByUri } from '@accesslayer/consentflowcontract/relationships/read';
+import {
+    getContractDetailsByUri,
+    getContractTermsByUri,
+} from '@accesslayer/consentflowcontract/relationships/read';
 import { getServerDidWebDID } from '@helpers/learnCard.helpers';
 import { getUriParts } from '@helpers/uri.helpers';
 
@@ -38,6 +41,25 @@ export const contracts: HcpContracts = {
             status: contract.status ?? 'active',
             expiresAt: contract.expiresAt ?? null,
             hcp: contract.contract.hcp ?? null,
+        };
+    },
+    terms: async termsUri => {
+        const isTerms = (() => {
+            try {
+                return getUriParts(termsUri).type === 'terms';
+            } catch {
+                return false;
+            }
+        })();
+        if (!isTerms) return null;
+        const details = await getContractTermsByUri(termsUri);
+        if (!details) return null;
+        return {
+            uri: termsUri,
+            consenterDid: details.consenter.did,
+            contractId: details.contract.id,
+            status: details.terms.status,
+            expiresAt: details.terms.expiresAt ?? null,
         };
     },
 };

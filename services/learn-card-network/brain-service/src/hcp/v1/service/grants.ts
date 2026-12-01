@@ -17,7 +17,16 @@ import {
     type Grant,
     type GrantStatus,
 } from '../schemas';
-import { contractAccess, DURATION_MS, earlier, effectiveGrant, usableContract } from './contracts';
+import {
+    contractAccess,
+    DURATION_MS,
+    earlier,
+    effectiveGrant,
+    liveTerms,
+    namesContract,
+    narrow,
+    usableContract,
+} from './contracts';
 import { urn, type HcpV1Caller, type HcpV1Deps } from './deps';
 import { contractChanged, malformed, scopeDenied } from './errors';
 
@@ -88,12 +97,15 @@ const directTerms = (input: DirectGrantInput, now: Date): GrantTerms => ({
 const NO_HCP_OFFER = 'The contract does not offer HCP access.';
 
 /**
- * LC-2421: the grant a contract's HCP section gives the named client. Access,
- * duration and the client's name come from the contract, never from the request;
- * the request only says which agent and which version the person reviewed.
+ * LC-2421: the grant a contract's HCP section gives the named client. Duration and the
+ * client's name come from the contract, never from the request. The request says which
+ * agent and which version the person reviewed, optionally which of the offered access
+ * they selected (intersected with the contract's section, never wider), and optionally
+ * the person's live terms for the contract, which the grant then depends on.
  */
 const contractTerms = async (
     deps: HcpV1Deps,
+    subjectDid: string,
     input: ContractGrantInput,
     now: Date
 ): Promise<GrantTerms> => {
@@ -103,11 +115,24 @@ const contractTerms = async (
     if (contract.version !== input.source.contractVersion) throw contractChanged();
     if (!contract.hcp.agents.includes(input.client.id))
         throw malformed('The contract does not name this client.');
+    const { termsUri } = input.source;
+    if (termsUri !== undefined) {
+        const terms = await deps.contracts.terms(termsUri);
+        if (
+            !liveTerms(terms, now) ||
+            terms.consenterDid !== subjectDid ||
+            !namesContract(contract.uri, terms.contractId)
+        )
+            throw malformed("termsUri does not name this person's live terms for this contract.");
+    }
+    const granted = input.access ? narrow(normalizeAccess(input.access), access) : access;
+    if (granted.length === 0)
+        throw malformed('The selected access is not offered by the contract.');
 
     const ms = DURATION_MS[contract.hcp.duration];
     return {
         client: { id: input.client.id, name: contract.name },
-        access: normalizeAccess(access),
+        access: normalizeAccess(granted),
         grantType: ms === null ? 'persistent' : 'temporary',
         // Capped by the contract's expiry. A persistent grant has none (Draft 3 §6.1.5);
         // the contract's expiry still ends its access when it passes.
@@ -119,6 +144,7 @@ const contractTerms = async (
             type: 'consentflow',
             contractUri: contract.uri,
             contractVersion: contract.version,
+            ...(termsUri !== undefined ? { termsUri } : {}),
         },
         // Contract HCP sections are read-only (LC-2421), so contract grants never write.
         canWrite: false,
@@ -127,11 +153,13 @@ const contractTerms = async (
 
 const termsFor = async (
     deps: HcpV1Deps,
+    subjectDid: string,
     input: CreateGrantInput,
     now: Date
 ): Promise<GrantTerms> => {
     const { source, client, access } = input;
-    if (source.type === 'consentflow') return contractTerms(deps, { ...input, source }, now);
+    if (source.type === 'consentflow')
+        return contractTerms(deps, subjectDid, { ...input, source }, now);
     // The schema requires both for direct grants; this narrows the type.
     if (!client.name || !access) throw malformed('A direct grant names its client and access.');
     return directTerms(
@@ -147,7 +175,7 @@ export const createGrant = async (
 ): Promise<Grant> => {
     const subjectDid = requireSubject(caller);
     const now = deps.now();
-    const terms = await termsFor(deps, input, now);
+    const terms = await termsFor(deps, subjectDid, input, now);
 
     const issuedAt = now.toISOString();
     const grant: StoredGrant = {
