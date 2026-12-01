@@ -183,7 +183,7 @@ export const createReceivedCredentialRelationship = async (
     if (dismissed > 0) {
         throw new TRPCError({
             code: 'BAD_REQUEST',
-            message: 'Credential has been dismissed',
+            message: 'Credential was dismissed',
         });
     }
 };

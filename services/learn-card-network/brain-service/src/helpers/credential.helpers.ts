@@ -135,13 +135,7 @@ export const acceptCredential = async (
     // request whose response was interrupted or whose local follow-up failed.
     const alreadyReceived = Boolean(await getCredentialReceivedByProfile(id, profile));
 
-    // LC-2423: a dismissed delivery can no longer be claimed (an already-accepted one is
-    // never dismissed, so retries keep working). createReceivedCredentialRelationship
-    // enforces the same rule atomically at the write.
-    if (!alreadyReceived && pendingVc.relationship.status === 'dismissed') {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Credential has been dismissed' });
-    }
-
+    // createReceivedCredentialRelationship also enforces the dismissed rule atomically.
     if (!alreadyReceived) {
         await createReceivedCredentialRelationship(
             profile,

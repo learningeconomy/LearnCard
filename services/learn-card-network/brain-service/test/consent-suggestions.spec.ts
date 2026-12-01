@@ -245,7 +245,7 @@ describe('LC-2423 contract write suggestions', () => {
 
         await expect(
             learner.clients.fullAuth.credential.acceptCredential({ uri })
-        ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'Credential has been dismissed' });
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'Credential was dismissed' });
 
         const received = await learner.clients.fullAuth.credential.receivedCredentials();
         expect(received.map(item => item.uri)).not.toContain(uri);
