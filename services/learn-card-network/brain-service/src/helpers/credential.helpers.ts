@@ -123,19 +123,13 @@ export const acceptCredential = async (
             message: 'Credential is suspended',
         });
     }
-    // A dismissed suggestion stays dismissed. An already-received credential never reaches
-    // this status, so retried acceptance of a claimed credential still succeeds.
-    if (pendingVc.relationship.status === 'dismissed') {
-        throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: 'Credential was dismissed',
-        });
-    }
     // Acceptance is idempotent so clients can safely recover after a completed
     // request whose response was interrupted or whose local follow-up failed.
     const alreadyReceived = Boolean(await getCredentialReceivedByProfile(id, profile));
 
-    // createReceivedCredentialRelationship also enforces the dismissed rule atomically.
+    // A dismissed suggestion stays dismissed: createReceivedCredentialRelationship refuses it
+    // under the credential lock, in the same statement as the write. A retried acceptance of
+    // an already-received credential skips the write and still succeeds.
     if (!alreadyReceived) {
         await createReceivedCredentialRelationship(
             profile,
