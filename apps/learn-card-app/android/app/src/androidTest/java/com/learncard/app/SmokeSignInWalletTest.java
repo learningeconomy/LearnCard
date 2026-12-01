@@ -31,11 +31,15 @@ import static androidx.test.espresso.web.webdriver.DriverAtoms.webClick;
 import static androidx.test.espresso.web.webdriver.DriverAtoms.webScrollIntoView;
 import static androidx.test.espresso.web.webdriver.Locator.CSS_SELECTOR;
 import static androidx.test.espresso.web.webdriver.Locator.ID;
+import static androidx.test.espresso.web.webdriver.Locator.XPATH;
 import static org.hamcrest.Matchers.allOf;
 import static org.junit.Assert.assertNotNull;
 
 @RunWith(AndroidJUnit4.class)
 public class SmokeSignInWalletTest {
+    private static final String CREDENTIAL_TITLE = "Capstone Project";
+    private static final String CREDENTIAL_ISSUER = "Hill Valley High School";
+
     private interface WebStep {
         void run(Web.WebInteraction<Void> web);
     }
@@ -62,24 +66,44 @@ public class SmokeSignInWalletTest {
                 .perform(webClick())
         );
         until(120, web -> web.withElement(findElement(ID, "wallet-heading")));
+        until(30, web -> scrollAndClick(
+            web.withElement(findElement(ID, "wallet-credentials-see-all"))
+        ));
         until(120, web -> {
-            Web.WebInteraction<Void> cardButton = web.withElement(
-                findElement(CSS_SELECTOR, "#credential-card-0 button")
-            );
-            if (!Boolean.TRUE.equals(cardButton.perform(webScrollIntoView()).get())) {
-                throw new IllegalStateException("The credential card could not be scrolled into view");
+            Web.WebInteraction<Void> cardButton;
+            try {
+                cardButton = web.withElement(findElement(
+                    XPATH,
+                    "//*[@id='wallet-all-credentials']//*[@data-testid='credential-card']//button[not(@disabled)"
+                        + " and .//*[normalize-space(.)='" + CREDENTIAL_TITLE + "']"
+                        + " and .//*[normalize-space(.)='" + CREDENTIAL_ISSUER + "']]"
+                ));
+            } catch (RuntimeException cardNotReady) {
+                // Reaching the end of the list lets the modal load the next page, if any.
+                web.withElement(findElement(ID, "wallet-credentials-end")).perform(webScrollIntoView());
+                throw cardNotReady;
             }
-            cardButton.perform(webClick());
+            scrollAndClick(cardButton);
         });
         until(30, web -> {
             String details = web.withElement(findElement(
                 CSS_SELECTOR,
                 "[role='dialog'][aria-modal='true'] [id^='credential-preview-content-']"
             )).perform(getText()).get();
-            if (details == null || details.trim().isEmpty()) {
-                throw new IllegalStateException("Credential details did not load");
+            if (details == null || !details.contains(CREDENTIAL_TITLE)
+                || !details.contains(CREDENTIAL_ISSUER)) {
+                throw new IllegalStateException(
+                    "The details for " + CREDENTIAL_TITLE + " from " + CREDENTIAL_ISSUER + " did not load"
+                );
             }
         });
+    }
+
+    private static void scrollAndClick(Web.WebInteraction<Void> button) {
+        if (!Boolean.TRUE.equals(button.perform(webScrollIntoView()).get())) {
+            throw new IllegalStateException("The button could not be scrolled into view");
+        }
+        button.perform(webClick());
     }
 
     private static void until(long budgetSeconds, WebStep step) {

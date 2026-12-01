@@ -6,6 +6,7 @@ import type { VC } from '@learncard/types';
 
 type CardWrapperProps = {
     innerOnClick?: () => void;
+    openDisabled?: boolean;
     optionsTriggerOnClick?: () => void;
     dateDisplay?: string;
     title?: string;
@@ -70,13 +71,14 @@ vi.mock('learn-card-base', () => ({
     BoostPageViewMode: { Card: 'card', List: 'list' },
     BoostGenericCardWrapper: ({
         innerOnClick,
+        openDisabled,
         optionsTriggerOnClick,
         dateDisplay,
         title,
         issuerName,
     }: CardWrapperProps) => (
         <div>
-            <button type="button" onClick={innerOnClick}>
+            <button type="button" disabled={openDisabled} onClick={innerOnClick}>
                 Open credential
             </button>
             <div>{dateDisplay}</div>
@@ -257,8 +259,8 @@ describe('BoostEarnedCard', () => {
         expect(screen.getByRole('heading').textContent).toBe('Animation 101');
     });
 
-    it('does not expose card options while the credential is loading', () => {
-        render(
+    it('disables opening and hides card options while the credential is loading', () => {
+        const { rerender } = render(
             <BoostEarnedCard
                 credential={credential}
                 record={{ uri: 'urn:credential:achievement' }}
@@ -269,6 +271,23 @@ describe('BoostEarnedCard', () => {
         );
 
         expect(screen.queryByRole('button', { name: 'Card options' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Open credential' })).toHaveProperty(
+            'disabled',
+            true
+        );
+
+        rerender(
+            <BoostEarnedCard
+                credential={credential}
+                record={{ uri: 'urn:credential:achievement' }}
+                categoryType="Achievement"
+                useWrapper={false}
+            />
+        );
+        const openCredential = screen.getByRole('button', { name: 'Open credential' });
+        expect(openCredential).toHaveProperty('disabled', false);
+        fireEvent.click(openCredential);
+        expect(mocks.newModal).toHaveBeenCalledOnce();
     });
 
     it.each([

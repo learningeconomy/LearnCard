@@ -53,6 +53,7 @@ export const AllCredentialsModal: React.FC<{ onClose: () => void }> = ({ onClose
             </div>
 
             <div
+                id="wallet-all-credentials"
                 role="region"
                 aria-label={m['passport.activity.allCreds']()}
                 // Keyboard users need a tab stop to scroll records outside the viewport.
@@ -94,7 +95,12 @@ export const AllCredentialsModal: React.FC<{ onClose: () => void }> = ({ onClose
                         </div>
                     </div>
                 ))}
-                <div role="presentation" ref={sentinelRef} />
+                <div
+                    id="wallet-credentials-end"
+                    role="presentation"
+                    className="h-px"
+                    ref={sentinelRef}
+                />
                 {isFetching && !isPending && !isError && (
                     <div
                         role="status"

@@ -1,6 +1,9 @@
 import XCTest
 
 final class SmokeSignInWalletUITests: XCTestCase {
+    private let credentialTitle = "Capstone Project"
+    private let credentialIssuer = "Hill Valley High School"
+
     func testDemoEmailSignInOpensCredentialDetails() {
         continueAfterFailure = false
 
@@ -51,23 +54,41 @@ final class SmokeSignInWalletUITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 120), "Passport did not load after demo sign-in")
 
-        let card = web.descendants(matching: .any).matching(
+        let seeAll = web.buttons.matching(
             NSPredicate(
-                format: "identifier == 'credential-card-0' OR label == 'Credential card'"
+                format: "identifier == %@ OR label IN %@",
+                argumentArray: [
+                    "wallet-credentials-see-all",
+                    ["See all", "Ver todo", "Voir tout", "عرض الكل"],
+                ]
             )
         ).firstMatch
+        XCTAssertTrue(scrollToTappable(seeAll, in: web), "See all credentials was not tappable")
+        seeAll.tap()
 
-        let openCredential = card.buttons.firstMatch
-        // Wait briefly for cards to load, then scroll even if WebKit has not exposed the card.
-        _ = openCredential.waitForExistence(timeout: 10)
-        for _ in 0..<8 {
-            if openCredential.isHittable { break }
-            web.swipeUp()
-            if !openCredential.exists {
-                _ = openCredential.waitForExistence(timeout: 2)
-            }
-        }
-        XCTAssertTrue(openCredential.isHittable, "The credential card could not be scrolled into view")
+        let allCredentials = web.otherElements.matching(
+            NSPredicate(
+                format: "identifier == %@ OR label IN %@",
+                argumentArray: [
+                    "wallet-all-credentials",
+                    [
+                        "All credentials", "Todas las credenciales",
+                        "Tous les justificatifs", "جميع الشهادات",
+                    ],
+                ]
+            )
+        ).firstMatch
+        XCTAssertTrue(allCredentials.waitForExistence(timeout: 30), "All credentials did not open")
+        let openCredential = allCredentials.buttons.matching(
+            NSPredicate(
+                format: "label CONTAINS %@ AND label CONTAINS %@",
+                credentialTitle, credentialIssuer
+            )
+        ).firstMatch
+        XCTAssertTrue(
+            scrollToTappable(openCredential, in: allCredentials),
+            "The staging credential \(credentialTitle) did not become tappable"
+        )
         openCredential.tap()
 
         let details = web.descendants(matching: .any).matching(
@@ -82,12 +103,35 @@ final class SmokeSignInWalletUITests: XCTestCase {
                 ]
             )
         ).firstMatch
-        XCTAssertTrue(details.waitForExistence(timeout: 30), "Credential details did not open")
-        XCTAssertTrue(details.frame.intersects(web.frame), "Credential details were offscreen")
+        let title = details.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", credentialTitle)
+        ).firstMatch
+        let issuer = details.descendants(matching: .staticText).matching(
+            NSPredicate(format: "label CONTAINS %@", credentialIssuer)
+        ).firstMatch
+        let contentLoaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            title.exists && title.frame.intersects(web.frame) &&
+                issuer.exists && issuer.frame.intersects(web.frame)
+        }, object: nil)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [contentLoaded], timeout: 30), .completed,
+            "The details for \(credentialTitle) from \(credentialIssuer) did not appear"
+        )
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Credential details opened"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    private func scrollToTappable(_ button: XCUIElement, in container: XCUIElement) -> Bool {
+        let tappable = NSPredicate { _, _ in button.exists && button.isEnabled && button.isHittable }
+        for _ in 0..<8 {
+            let ready = XCTNSPredicateExpectation(predicate: tappable, object: nil)
+            if XCTWaiter.wait(for: [ready], timeout: 3) == .completed { return true }
+            container.swipeUp()
+        }
+        let ready = XCTNSPredicateExpectation(predicate: tappable, object: nil)
+        return XCTWaiter.wait(for: [ready], timeout: 10) == .completed
     }
 }
