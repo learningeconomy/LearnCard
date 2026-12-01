@@ -102,6 +102,15 @@ export default async function verifyReferralOutcomes(v: VerificationContext) {
         return ReadableDeliveryPageValidator.parse(await response.json());
     };
     await v.step(page, 'consent-referral-outcome', async () => {
+        const editor = page.getByRole('dialog', { name: /^Edit Access$/i });
+        const expectCleanEditor = async () => {
+            await expect(editor.getByTestId('consent-privacy-and-data')).toBeVisible();
+            await expect(
+                editor.getByRole('button', { name: 'Add an outcome', exact: true })
+            ).toBeEnabled();
+            await expect(editor.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+        };
+
         await page.goto('/privacy-and-data?insets=47,34');
         await page.getByRole('button', { name: new RegExp(name) }).click();
         await page.getByRole('button', { name: /^Edit Access$/i }).click();
@@ -167,11 +176,8 @@ export default async function verifyReferralOutcomes(v: VerificationContext) {
         });
         await otherLearner.invoke.detachReferralOutcome(otherConsent.uri, uri, audienceVersion);
         await page.getByRole('button', { name: 'Close', exact: true }).click();
-        await expect(page.getByTestId('consent-privacy-and-data')).toBeVisible();
-        await page
-            .getByRole('dialog', { name: /^Edit Access$/i })
-            .getByRole('button', { name: 'Back', exact: true })
-            .click();
+        await expectCleanEditor();
+        await editor.getByRole('button', { name: 'Back', exact: true }).click();
         await expect(
             page
                 .getByRole('dialog', { name: 'App details', exact: true })
@@ -191,7 +197,7 @@ export default async function verifyReferralOutcomes(v: VerificationContext) {
         await page.getByRole('button', { name: 'Remove outcome 1', exact: true }).click();
         await expect(page.getByText('Outcome removed from this referral.')).toBeVisible();
         await page.getByRole('button', { name: 'Close', exact: true }).click();
-        await expect(page.getByTestId('consent-privacy-and-data')).toBeVisible();
+        await expectCleanEditor();
         expect((await readDelivery()).records).toEqual([]);
         expect(
             (await learner.invoke.getConsentedContracts()).records.find(

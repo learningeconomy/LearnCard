@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { cloneDeep, isEqual } from 'lodash-es';
+import { cloneDeep, isEqual, omit } from 'lodash-es';
 import { Updater, useImmer } from 'use-immer';
 
 import {
@@ -242,7 +242,8 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
         }
     };
 
-    const isUpdated = !isEqual(initialTerms, terms);
+    // Outcomes are saved separately; refreshing them doesn't change the permission draft.
+    const isUpdated = !isEqual(omit(initialTerms, 'outcomes'), omit(terms, 'outcomes'));
 
     const handleToggleAnonymize = () => {
         const nextAnonymize = !readTerms.anonymize;
