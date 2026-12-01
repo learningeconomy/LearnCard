@@ -5,6 +5,7 @@ import { DbTermsValidator } from 'types/consentflowcontract';
 import { neogma } from '@instance';
 import { environment } from '@environment';
 import {
+    CONTRACT_REFERRAL_UPDATED_NOTIFICATION,
     ConsentFlowTransactionValidator,
     ConsentFlowWebhookMetadataValidator,
     ConsentFlowContractNotificationDataValidator,
@@ -29,8 +30,9 @@ import { ensureContractEventMaintenance } from './contract-event-maintenance.hel
 import { fanOutIntegrationEvents } from './integration-events.helpers';
 import { updateDidForProfile } from './did.helpers';
 import { buildContractUpdatePreview } from '@learncard/helpers';
+import { storedContractRequestTimes } from './contract-request-cap.helpers';
 
-type EventKind = ConsentFlowWebhookMetadata['event'] | 'contract_updated';
+type EventKind = ConsentFlowWebhookMetadata['event'] | 'contract_updated' | 'referral_attached';
 const defaultDomain = (): string => environment.DOMAIN_NAME ?? 'network.learncard.com';
 
 const MAX_DELIVERY_ATTEMPTS = 12;
@@ -58,11 +60,13 @@ export const appendConsentEvent = (
         transaction,
         domain = defaultDomain(),
         messageKey,
+        expectedRequestId,
     }: {
         consenterProfileId: string;
         transaction: ConsentFlowTransaction;
         domain?: string;
         messageKey: NotificationMessageKey;
+        expectedRequestId?: string;
     }
 ): QueryBuilder => {
     const kind: EventKind =
@@ -79,14 +83,63 @@ export const appendConsentEvent = (
         eventKind: kind,
         eventMessageKey: messageKey,
         eventPayload: JSON.stringify(transaction),
+        eventRequestId: expectedRequestId ?? null,
     });
+    // Independent consent restores the public request and leaves the unreviewed invite redacted.
     return query.raw(`
         WITH contract, terms, transaction
         MATCH (consenter:Profile {profileId: $eventConsenter})
         OPTIONAL MATCH (contract)-[request:REQUESTED_FOR]->(consenter)
-        WITH contract, terms, transaction, consenter, request,
-            request.status = 'pending' AND (request.expiresAt IS NULL OR request.expiresAt > transaction.date) AS requestOpen
-        SET terms.\`referral.requestId\` = CASE WHEN request.requestId IS NOT NULL AND (request.status = 'accepted' OR (requestOpen AND $eventKind IN ['consent_created', 'consent_updated']))
+        OPTIONAL MATCH (contract)-[previous:PREVIOUS_VISIBLE_REQUEST]->(consenter)
+        OPTIONAL MATCH (contract)-[reviewed:PENDING_EMAIL_REQUEST]->(consenter)
+            WHERE reviewed.requestId = $eventRequestId AND transaction.action IN ['consent', 'reconsent']
+        WITH contract, terms, transaction, consenter, request, previous,
+            coalesce(transaction.action IN ['consent', 'reconsent'] AND $eventRequestId IS NULL
+                AND request.addressedByEmail = true AND request.status <> 'accepted', false) AS restoreVisible,
+            reviewed
+        OPTIONAL MATCH (contract)-[:HAS_REQUEST_INVITE]->(invite:ContractRequestInvite)
+            WHERE restoreVisible AND invite.id = request.requestId
+        FOREACH (_ IN CASE WHEN invite IS NOT NULL THEN [1] ELSE [] END |
+            SET invite += {status: request.status, attachedProfileId: null, attachedAt: null})
+        WITH contract, terms, transaction, consenter, request, previous, restoreVisible, reviewed,
+            ${storedContractRequestTimes('profile', 'request')} AS profileTimes,
+            ${storedContractRequestTimes('email', 'request')} AS emailTimes
+        CALL {
+            WITH contract, transaction, consenter, request, reviewed
+            WITH contract, transaction, consenter AS target, request, reviewed
+            WHERE reviewed IS NOT NULL AND request.requestId IS NOT NULL
+                AND request.status IN ['pending', 'denied', 'cancelled']
+                AND NOT coalesce(request.addressedByEmail, false)
+            MERGE (contract)-[closed:CLOSED_DIRECT_REQUEST {requestId: request.requestId}]->(target)
+            ON CREATE SET closed = request{.requestId, .requestedBy, .externalReferenceId,
+                .message, .requestedAt, .readStatus,
+                status: CASE WHEN request.status = 'pending' THEN 'cancelled' ELSE request.status END}
+            WITH contract, target, closed AS request, transaction, request.status = 'pending' AS wasPending
+            CALL {
+                WITH contract, target, request, transaction, wasPending
+                WITH contract, target, request, transaction WHERE wasPending
+                ${requestEventWriteCypher({
+                    kind: "'request_cancelled'",
+                    actor: 'target.profileId',
+                    domain: '$eventDomain',
+                    now: 'transaction.date',
+                })}
+            }
+        }
+        FOREACH (_ IN CASE WHEN restoreVisible THEN [1] ELSE [] END |
+            SET request = coalesce(properties(previous), {requestHistoryOnly: true})
+            SET request.profileRequestTimes = profileTimes, request.emailRequestTimes = emailTimes)
+        FOREACH (_ IN CASE WHEN reviewed IS NOT NULL THEN [1] ELSE [] END |
+            SET request = properties(reviewed)
+            SET request.profileRequestTimes = profileTimes, request.emailRequestTimes = emailTimes
+            DELETE reviewed)
+        WITH contract, terms, transaction, consenter, request, previous, restoreVisible,
+            request.status = 'pending' AND coalesce(request.liveReferral, false) = false
+                AND (request.expiresAt IS NULL OR request.expiresAt > transaction.date)
+                AND (NOT coalesce(request.addressedByEmail, false) OR request.requestId = $eventRequestId) AS requestOpen
+        SET terms.lastConsentTransactionId = CASE WHEN transaction.action IN ['consent', 'reconsent']
+            THEN transaction.id ELSE terms.lastConsentTransactionId END,
+            terms.\`referral.requestId\` = CASE WHEN request.requestId IS NOT NULL AND (request.status = 'accepted' OR (requestOpen AND $eventKind IN ['consent_created', 'consent_updated']))
             THEN request.requestId ELSE terms.\`referral.requestId\` END,
             terms.\`referral.requestedBy\` = CASE WHEN request.requestId IS NOT NULL AND (request.status = 'accepted' OR (requestOpen AND $eventKind IN ['consent_created', 'consent_updated']))
             THEN request.requestedBy ELSE terms.\`referral.requestedBy\` END,
@@ -95,16 +148,27 @@ export const appendConsentEvent = (
             transaction.\`referral.requestId\` = terms.\`referral.requestId\`,
             transaction.\`referral.requestedBy\` = terms.\`referral.requestedBy\`,
             transaction.\`referral.externalReferenceId\` = terms.\`referral.externalReferenceId\`
-        WITH contract, terms, transaction, consenter, request,
+        WITH contract, terms, transaction, consenter, request, previous, restoreVisible,
             request.requestId IS NOT NULL AND coalesce(requestOpen, false) AND $eventKind IN ['consent_created', 'consent_updated'] AS requestAccepted
         FOREACH (_ IN CASE WHEN $eventKind = 'consent_created' THEN [1] ELSE [] END |
             MERGE (contract)-[accepted:REQUESTED_FOR]->(consenter)
             ON CREATE SET accepted.status = 'accepted', accepted.readStatus = 'unseen'
-            SET accepted.status = CASE WHEN accepted.requestId IS NULL OR (accepted.status = 'pending' AND
-                (accepted.expiresAt IS NULL OR accepted.expiresAt > transaction.date))
-                THEN 'accepted' ELSE accepted.status END)
+            SET accepted.status = CASE WHEN accepted.requestId IS NULL THEN 'accepted' ELSE accepted.status END,
+                accepted.readStatus = CASE WHEN accepted.requestHistoryOnly = true THEN 'unseen' ELSE accepted.readStatus END,
+                accepted.requestHistoryOnly = null)
         FOREACH (_ IN CASE WHEN requestAccepted THEN [1] ELSE [] END |
             SET request.status = 'accepted')
+        FOREACH (_ IN CASE WHEN (requestAccepted OR restoreVisible) AND previous IS NOT NULL THEN [1] ELSE [] END |
+            DELETE previous)
+        WITH contract, terms, transaction, consenter, requestAccepted
+        CALL {
+            WITH contract, transaction, consenter
+            WITH contract, transaction, consenter WHERE transaction.action IN ['consent', 'reconsent']
+            MATCH (contract)-[parked:PENDING_EMAIL_REQUEST]->(consenter)
+            MATCH (contract)-[:HAS_REQUEST_INVITE]->(remaining:ContractRequestInvite {id: parked.requestId})
+            SET remaining += {status: parked.status, attachedProfileId: null, attachedAt: null}
+            DELETE parked
+        }
         WITH contract, terms, transaction, requestAccepted
         MATCH (contract)-[:CREATED_BY]->(owner:Profile)
         OPTIONAL MATCH (contract)-[:SHARES_DATA_WITH]->(recipient:Profile)
@@ -136,32 +200,42 @@ export const appendConsentEvent = (
  * request_sent written when the invite attaches is not fanned out: integrations already got one,
  * without a subject, when the invite was created.
  */
-export const requestEventCypher = `
-    WITH contract, request, target
+const requestEventWriteCypher = ({
+    kind = '$eventKind',
+    actor = '$eventFrom',
+    domain = '$domain',
+    now = '$now',
+}: { kind?: string; actor?: string; domain?: string; now?: string } = {}): string => `
+    WITH contract, request, target, ${kind} AS kind, ${actor} AS actor,
+        ${domain} AS domain, ${now} AS now
     MATCH (contract)-[:CREATED_BY]->(owner:Profile)
-    MERGE (event:ConsentFlowEvent {id: CASE WHEN $eventKind = 'request_sent' THEN request.requestId ELSE request.requestId + ':' + request.status END})
-    ON CREATE SET event += {contractId: contract.id, fromId: $eventFrom,
-        ownerId: owner.profileId, domain: $domain, kind: $eventKind, createdAt: $now,
+    MERGE (event:ConsentFlowEvent {id: CASE WHEN kind = 'request_sent' THEN request.requestId ELSE request.requestId + ':' + request.status END})
+    ON CREATE SET event += {contractId: contract.id, fromId: actor,
+        ownerId: owner.profileId, domain: domain, kind: kind, createdAt: now,
         requestId: request.requestId, requestedBy: request.requestedBy,
         externalReferenceId: request.externalReferenceId, message: request.message, fanoutCreated: false, cleanupPending: true,
         targetId: target.profileId,
-        integrationFanoutPending: CASE WHEN $eventKind = 'request_sent' AND coalesce(request.addressedByEmail, false) THEN null ELSE true END,
+        integrationFanoutPending: CASE WHEN kind = 'request_sent' AND coalesce(request.addressedByEmail, false) THEN null ELSE true END,
         subjectHidden: CASE WHEN coalesce(request.addressedByEmail, false) THEN true ELSE null END,
-        hideActor: coalesce(request.addressedByEmail, false) AND $eventFrom = target.profileId}
-    WITH request, event, owner, target,
+        hideActor: coalesce(request.addressedByEmail, false) AND actor = target.profileId}
+    WITH request, event, owner, target, kind, actor, now,
         CASE WHEN coalesce(event.fanoutCreated, false) THEN []
-            WHEN $eventKind = 'request_cancelled' AND coalesce(request.addressedByEmail, false)
-                AND $eventFrom <> target.profileId THEN []
-            WHEN $eventKind = 'request_sent' THEN [target.profileId]
+            WHEN kind = 'request_cancelled' AND coalesce(request.addressedByEmail, false)
+                AND actor <> target.profileId THEN []
+            WHEN kind = 'request_sent' THEN [target.profileId]
             ELSE [owner.profileId] + CASE WHEN request.requestedBy <> owner.profileId
                 THEN [request.requestedBy] ELSE [] END END AS deliveries
-    FOREACH (recipientId IN [id IN deliveries WHERE id IS NOT NULL AND id <> $eventFrom] |
+    FOREACH (recipientId IN [id IN deliveries WHERE id IS NOT NULL AND id <> actor] |
     MERGE (event)-[:HAS_DELIVERY]->(delivery:ConsentFlowEventDelivery {id: event.id + ':' + recipientId})
-    ON CREATE SET delivery += {toId: recipientId, state: 'pending', nextAttemptAt: $now,
+    ON CREATE SET delivery += {toId: recipientId, state: 'pending', nextAttemptAt: now,
         eventCreatedAt: event.createdAt, attempts: 0,
-        role: CASE WHEN $eventKind = 'request_sent' THEN 'target'
+        role: CASE WHEN kind = 'request_sent' THEN 'target'
             WHEN recipientId = owner.profileId THEN 'owner' ELSE 'requester' END})
     SET event.fanoutCreated = true
+`;
+
+export const requestEventCypher = `
+    ${requestEventWriteCypher()}
     RETURN DISTINCT request, event.id AS eventId
 `;
 
@@ -183,6 +257,7 @@ type StoredEvent = {
     requestAccepted?: boolean;
     /** True when the target of an email-addressed request made this decision. */
     hideActor?: boolean;
+    targetId?: string;
 };
 type StoredDelivery = {
     id: string;
@@ -203,7 +278,8 @@ export const authorizeContractNotification = async (
     if (metadata.event === 'request_sent') {
         const request = await getStoredContractRequest(
             getIdFromUri(metadata.contractUri),
-            notification.to.profileId ?? ''
+            notification.to.profileId ?? '',
+            { mode: 'internal', requestId: metadata.requestId }
         );
         return request?.requestId === metadata.requestId && request?.status === 'pending';
     }
@@ -238,6 +314,23 @@ export const authorizeContractNotification = async (
         !expiryActive(relationship.contract.expiresAt)
     )
         return false;
+    const outcome = notification.data?.transaction?.outcomeChange;
+    if (outcome) {
+        if (!outcome.remove && !terms.terms.outcomes?.includes(outcome.uri)) return false;
+        const { from } = notification;
+        // Queued messages may have been rendered with the old generic sync/update copy.
+        notification.message = getNotificationMessage(
+            outcome.remove ? 'consentFlowOutcomeRemoved' : 'consentFlowOutcomeAttached',
+            resolveRecipientLocale(notification.to),
+            {
+                consenter:
+                    typeof from === 'string'
+                        ? from
+                        : from.displayName || from.profileId || from.did,
+                contractName: relationship.contract.name,
+            }
+        );
+    }
     const personal = notification.data?.transaction?.terms?.read.personal;
     if (personal)
         for (const [key, value] of Object.entries(personal))
@@ -268,6 +361,35 @@ const buildNotification = async (
         getContractById(event.contractId),
     ]);
     if (!from || !to || !owner) return null;
+    if (event.kind === 'referral_attached') {
+        if (delivery.role !== 'target' || delivery.toId !== event.targetId || !contract)
+            return null;
+        const sender = updateDidForProfile(event.domain, from);
+        return {
+            type: LCNNotificationTypeEnumValidator.enum.CONSENT_FLOW_TRANSACTION,
+            from: {
+                ...stripSensitiveProfileListFields(
+                    sanitizeProfileForTier(sender, 'unauthenticated')
+                ),
+                did: sender.did,
+            },
+            to: { did: to.did, profileId: to.profileId },
+            sent: event.createdAt,
+            message: getNotificationMessage(
+                'contractReferralAttached',
+                resolveRecipientLocale(to),
+                {
+                    contractName: contract.name || '',
+                }
+            ),
+            data: {
+                metadata: {
+                    type: CONTRACT_REFERRAL_UPDATED_NOTIFICATION,
+                    deliveryKey: delivery.id,
+                },
+            },
+        };
+    }
     if (event.kind === 'contract_updated') {
         if (!contract) return null;
         const data = ConsentFlowContractNotificationDataValidator.parse(

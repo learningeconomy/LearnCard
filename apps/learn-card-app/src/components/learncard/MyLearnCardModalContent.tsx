@@ -807,10 +807,6 @@ const MyLearnCardModal: React.FC<MyLearnCardModalProps> = ({
                         <div className="p-[15px] flex flex-col gap-[10px]">
                             <LearnCardIdView user={user} />
 
-                            {viewMode === MyLearnCardModalViewModeEnum.guardian && (
-                                <ProfileDeveloperProgram />
-                            )}
-
                             <SwitchAccountButton
                                 handleAccountSwitcher={handleSwitchAccountsClick}
                             />
@@ -881,6 +877,9 @@ const MyLearnCardModal: React.FC<MyLearnCardModalProps> = ({
                                 per destination by privacy eligibility. */}
                             {viewMode === MyLearnCardModalViewModeEnum.guardian && (
                                 <FeedbackSettingsRows />
+                            )}
+                            {viewMode === MyLearnCardModalViewModeEnum.guardian && (
+                                <ProfileDeveloperProgram />
                             )}
                         </div>
 

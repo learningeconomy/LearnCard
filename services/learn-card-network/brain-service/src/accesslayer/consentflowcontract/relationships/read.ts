@@ -611,6 +611,8 @@ const matchesConsentedDataQuery = (
         ([key, required]) => required === (term.terms.read.personal?.[key] != null)
     ) &&
     Object.entries(query.credentials?.categories ?? {}).every(([name, required]) => {
+        // Outcome covers both native selections and the legacy category with that name.
+        if (name === 'Outcome' && term.terms.outcomes?.length) return required;
         const category = term.terms.read.credentials.categories[name];
         const shared =
             term.terms.read.credentials.sharing !== false &&
@@ -635,6 +637,11 @@ const projectConsentedData = (
                 ? (category.shared ?? [])
                 : []
         ),
+        // Selected outcomes are independent of the global category-sharing switch.
+        ...(term.terms.outcomes?.length &&
+        shouldIncludeCategory(query.credentials?.categories, 'Outcome')
+            ? { selected: term.terms.outcomes.map(uri => ({ category: 'Outcome' as const, uri })) }
+            : {}),
     },
     personal: term.terms.read.personal ?? {},
 });
@@ -693,7 +700,7 @@ const getPermittedContractData = async (
         required,
     }));
     const sharedCategories = Object.entries(query.credentials?.categories ?? {})
-        .filter(([, required]) => required)
+        .filter(([name, required]) => required && name !== 'Outcome')
         .map(([name]) => ({
             sharingKey: `terms.read.credentials.categories.${name}.sharing`,
             sharedKey: `terms.read.credentials.categories.${name}.shared`,
@@ -994,19 +1001,24 @@ AND ${contractWhereClause}
                         },
                     },
                 },
-                credentials: Object.entries(term.terms.read.credentials.categories).flatMap(
-                    ([category, { shared, sharing, shareUntil }]) => {
-                        if (
-                            term.terms.read.credentials.sharing === false ||
-                            !sharing ||
-                            !isConsentExpiryActive(shareUntil, now) ||
-                            !shouldIncludeCategory(params.credentials?.categories, category)
-                        )
-                            return [];
-
-                        return shared?.map(uri => ({ category, uri })) ?? [];
-                    }
-                ),
+                credentials: [
+                    ...Object.entries(term.terms.read.credentials.categories).flatMap(
+                        ([category, { shared, sharing, shareUntil }]) => {
+                            if (
+                                term.terms.read.credentials.sharing === false ||
+                                !sharing ||
+                                !isConsentExpiryActive(shareUntil, now) ||
+                                !shouldIncludeCategory(params.credentials?.categories, category)
+                            )
+                                return [];
+                            return shared?.map(uri => ({ category, uri })) ?? [];
+                        }
+                    ),
+                    // Outcomes are independent of category sharing, but respect the query projection.
+                    ...(shouldIncludeCategory(params.credentials?.categories, 'Outcome')
+                        ? (term.terms.outcomes ?? []).map(uri => ({ category: 'Outcome', uri }))
+                        : []),
+                ],
                 personal: term.terms.read.personal,
             });
             if (records.length >= limit) {

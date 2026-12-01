@@ -6,6 +6,8 @@ import {
     useGetCurrentLCNUser,
     walletStore,
 } from 'learn-card-base';
+import { useIsProfileRestoring } from 'learn-card-base/auth-status/useIsProfileRestoring';
+import { SkeletonBlock } from 'learn-card-base/components/skeleton/SkeletonBlock';
 import { useTenantBrandingAssets, DEFAULT_BRAND_MARK } from '../../config/brandingAssets';
 import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
 
@@ -21,6 +23,8 @@ const LearnCardIdView: React.FC<LearnCardIdViewProps> = ({ user }) => {
     const currentUser = useCurrentUser();
     const { currentLCNUser } = useGetCurrentLCNUser();
     const { brandMark } = useTenantBrandingAssets();
+    // Someone else's ID (`user`) never waits on our own profile.
+    const restoring = useIsProfileRestoring() && !user;
 
     const { displayName, profileId } = currentLCNUser ?? {};
 
@@ -41,24 +45,39 @@ const LearnCardIdView: React.FC<LearnCardIdViewProps> = ({ user }) => {
                 className="flex gap-[10px] px-[10px] py-[27.5px] bg-contain items-center bg-grayscale-900"
                 style={{ ...backgroundStyles, color: displayStyles?.fontColor }}
             >
-                <UserProfilePicture
-                    customContainerClass="h-[80px] w-[80px] shrink-0 text-[40px]"
-                    customImageClass="h-[80px] w-[80px] shrink-0 text-[40px] object-cover"
-                    customSize={120}
-                    user={
-                        user ?? {
-                            displayName: idName,
-                            image: currentLCNUser?.image || currentUser?.profileImage,
+                {restoring ? (
+                    <SkeletonBlock className="h-[80px] w-[80px] shrink-0 rounded-full" />
+                ) : (
+                    <UserProfilePicture
+                        customContainerClass="h-[80px] w-[80px] shrink-0 text-[40px]"
+                        customImageClass="h-[80px] w-[80px] shrink-0 text-[40px] object-cover"
+                        customSize={120}
+                        user={
+                            user ?? {
+                                displayName: idName,
+                                image: currentLCNUser?.image || currentUser?.profileImage,
+                            }
                         }
-                    }
-                />
+                    />
+                )}
 
                 <div className="flex flex-col items-start pr-[10px] overflow-hidden text-white">
-                    <span className="font-notoSans font-[600] text-[17px] leading-[24px] tracking-[0.25px]">
-                        {idName}
-                    </span>
-                    {!hasParentSwitchedProfiles && !user && (
-                        <span className="font-notoSans font-[600] text-[12px]">@{profileId}</span>
+                    {restoring ? (
+                        <span aria-busy="true" className="flex flex-col gap-2">
+                            <SkeletonBlock className="h-[17px] w-32 rounded-md" />
+                            <SkeletonBlock className="h-[12px] w-20 rounded-md" />
+                        </span>
+                    ) : (
+                        <>
+                            <span className="font-notoSans font-[600] text-[17px] leading-[24px] tracking-[0.25px]">
+                                {idName}
+                            </span>
+                            {!hasParentSwitchedProfiles && !user && (
+                                <span className="font-notoSans font-[600] text-[12px]">
+                                    @{profileId}
+                                </span>
+                            )}
+                        </>
                     )}
 
                     {/* {issuedDateOverride || (

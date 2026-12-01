@@ -3,6 +3,8 @@ import { User } from 'lucide-react';
 
 import * as m from '../../../paraglide/messages.js';
 
+import { SkeletonBlock } from 'learn-card-base/components/skeleton/SkeletonBlock';
+
 import { getTimeOfDay } from '../helpers/greeting';
 
 type DashboardHeaderCardProps = {
@@ -20,6 +22,8 @@ type DashboardHeaderCardProps = {
     unreadCount?: number;
     qrCodeAction?: React.ReactNode;
     roleSwitcher?: React.ReactNode;
+    /** The signed-in user's profile hasn't loaded yet, so the avatar and name are placeholders. */
+    profileLoading?: boolean;
 };
 
 const getInitials = (name: string): string => {
@@ -60,6 +64,7 @@ const DashboardHeaderCard: React.FC<DashboardHeaderCardProps> = ({
     unreadCount = 0,
     qrCodeAction,
     roleSwitcher,
+    profileLoading = false,
 }) => {
     const initials = getInitials(displayName);
     const timeOfDay = getTimeOfDay();
@@ -91,17 +96,18 @@ const DashboardHeaderCard: React.FC<DashboardHeaderCardProps> = ({
         </div>
     );
 
-    const avatar =
-        profileImage && !imageFailed ? (
-            <img
-                src={profileImage}
-                alt={displayName || m['dashboard.header.profileAlt']()}
-                onError={() => setImageFailed(true)}
-                className="w-[60px] h-[60px] rounded-full object-cover border-2 border-white shadow-soft-bottom bg-grayscale-100"
-            />
-        ) : (
-            initialsAvatar
-        );
+    const avatar = profileLoading ? (
+        <SkeletonBlock className="w-[60px] h-[60px] rounded-full border-2 border-white shadow-soft-bottom" />
+    ) : profileImage && !imageFailed ? (
+        <img
+            src={profileImage}
+            alt={displayName || m['dashboard.header.profileAlt']()}
+            onError={() => setImageFailed(true)}
+            className="w-[60px] h-[60px] rounded-full object-cover border-2 border-white shadow-soft-bottom bg-grayscale-100"
+        />
+    ) : (
+        initialsAvatar
+    );
 
     const descriptorRoleContent =
         descriptor || roleSwitcher || roleFallback ? (
@@ -148,7 +154,7 @@ const DashboardHeaderCard: React.FC<DashboardHeaderCardProps> = ({
             <div className="relative p-2.5">
                 <div className="flex items-center gap-4">
                     <div className="shrink-0 relative">
-                        {onAvatarClick ? (
+                        {onAvatarClick && !profileLoading ? (
                             <button
                                 type="button"
                                 onClick={onAvatarClick}
@@ -186,9 +192,15 @@ const DashboardHeaderCard: React.FC<DashboardHeaderCardProps> = ({
 
                     <div className="flex-1 min-w-0 desktop:pe-12">
                         <p className="text-sm text-grayscale-600 leading-tight">{greeting}</p>
-                        <h1 className="text-xl font-semibold text-grayscale-900 leading-tight truncate">
-                            {displayName || m['dashboard.header.welcome']()}
-                        </h1>
+                        {profileLoading ? (
+                            <h1 aria-busy="true" className="py-[3px]">
+                                <SkeletonBlock className="h-[20px] w-40 max-w-full rounded-md" />
+                            </h1>
+                        ) : (
+                            <h1 className="text-xl font-semibold text-grayscale-900 leading-tight truncate">
+                                {displayName || m['dashboard.header.welcome']()}
+                            </h1>
+                        )}
                     </div>
                 </div>
                 {descriptorRoleContent}

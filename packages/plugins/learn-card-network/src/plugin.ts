@@ -2913,6 +2913,10 @@ export async function getLearnCardNetworkPlugin(
                 });
             },
 
+            reconcileReferralAudience: async (_learnCard, input) => {
+                await ensureUser();
+                return client.contracts.reconcileReferralAudience.mutate(input);
+            },
             addContractRecipient: async (_learnCard, contractUri, recipient) => {
                 await ensureUser();
                 return client.contracts.addContractRecipient.mutate({ contractUri, recipient });
@@ -2952,6 +2956,15 @@ export async function getLearnCardNetworkPlugin(
                 return client.contracts.getConsentedDataForContract.query({ uri, ...options });
             },
 
+            createReadableDeliveryRecipient: async (_learnCard, input) => {
+                return client.readableDelivery.createRecipient.mutate(input);
+            },
+            disableReadableDelivery: async (_learnCard, profileId) => {
+                return client.readableDelivery.disable.mutate({ profileId });
+            },
+            getReadableDeliveryData: async (_learnCard, input) => {
+                return client.readableDelivery.read.mutate(input);
+            },
             getConsentFlowDataForDid: async (_learnCard, did, options = {}) => {
                 await ensureUser();
 
@@ -3071,12 +3084,18 @@ export async function getLearnCardNetworkPlugin(
                 return client.contracts.verifyConsent.query({ uri, profileId });
             },
 
+            reserveProfileFieldRevision: async () => {
+                await ensureUser();
+                return client.contracts.reserveProfileFieldRevision.mutate();
+            },
+
             syncCredentialsToContract: async (
                 _learnCard,
                 termsUri,
                 categories,
                 audienceVersion,
-                automatic
+                automatic,
+                fieldGenerations?: Record<string, string>
             ) => {
                 await ensureUser();
 
@@ -3085,6 +3104,25 @@ export async function getLearnCardNetworkPlugin(
                     categories,
                     audienceVersion,
                     automatic,
+                    fieldGenerations,
+                });
+            },
+            attachReferralOutcome: async (_learnCard, termsUri, uri, audienceVersion) => {
+                await ensureUser();
+                return client.contracts.updateReferralOutcome.mutate({
+                    termsUri,
+                    uri,
+                    audienceVersion,
+                    remove: false,
+                });
+            },
+            detachReferralOutcome: async (_learnCard, termsUri, uri, audienceVersion) => {
+                await ensureUser();
+                return client.contracts.updateReferralOutcome.mutate({
+                    termsUri,
+                    uri,
+                    audienceVersion,
+                    remove: true,
                 });
             },
 
@@ -3104,9 +3142,9 @@ export async function getLearnCardNetworkPlugin(
                 await ensureUser();
                 return client.contracts.getContractRequest.query({ contractUri, requestId });
             },
-            denyContractRequest: async (_learnCard, contractUri) => {
+            denyContractRequest: async (_learnCard, contractUri, requestId) => {
                 await ensureUser();
-                return client.contracts.denyContractRequest.mutate({ contractUri });
+                return client.contracts.denyContractRequest.mutate({ contractUri, requestId });
             },
             sendAiInsightsContractRequest: async (
                 _learnCard,
@@ -3150,7 +3188,8 @@ export async function getLearnCardNetworkPlugin(
                 _learnCard,
                 targetProfileId,
                 contractId,
-                contractUri
+                contractUri,
+                requestId
             ) => {
                 await ensureUser();
 
@@ -3158,6 +3197,7 @@ export async function getLearnCardNetworkPlugin(
                     targetProfileId,
                     contractId: contractId ?? null,
                     contractUri: contractUri ?? null,
+                    requestId,
                 });
             },
 
@@ -3192,12 +3232,18 @@ export async function getLearnCardNetworkPlugin(
                 });
             },
 
-            markContractRequestAsSeen: async (_learnCard, contractUri, targetProfileId) => {
+            markContractRequestAsSeen: async (
+                _learnCard,
+                contractUri,
+                targetProfileId,
+                requestId
+            ) => {
                 await ensureUser();
 
                 return client.contracts.markContractRequestAsSeen.mutate({
                     contractUri,
                     targetProfileId,
+                    requestId,
                 });
             },
 

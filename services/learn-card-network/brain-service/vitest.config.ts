@@ -16,6 +16,9 @@ export default createVitestConfig(brainServicePreset, {
             NEO4J_SKIP_INDICES: 'true',
         },
         include: [
+            'src/accesslayer/readable-delivery.test.ts',
+            'src/helpers/readable-delivery*.test.ts',
+            'src/helpers/referral-outcome-uri.helpers.test.ts',
             'test/credential-share-previews.spec.ts',
             'test/share-link-*.unit.spec.ts',
             'test/share-content-client.*.spec.ts',
