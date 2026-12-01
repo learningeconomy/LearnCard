@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useHistory } from 'react-router-dom';
 import { PendingContractRequests } from '../contract-requests/ContractRequest';
 import { ContractAudience } from '../contract-requests/ContractAudience';
+import { AddReferralOutcomeButton } from '../contract-requests/AddReferralOutcomeButton';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('manage-data-sharing-modal');
 
@@ -324,7 +325,13 @@ type ContractDetailViewProps = {
     onUpdate?: () => Promise<unknown> | void;
 };
 
-export const ContractDetailView: React.FC<ContractDetailViewProps> = ({ contract, onUpdate }) => {
+export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
+    contract: initialContract,
+    onUpdate,
+}) => {
+    const { data: currentContracts } = useConsentedContracts();
+    const contract =
+        currentContracts?.find(record => record.uri === initialContract.uri) ?? initialContract;
     const contractDetails = contract.contract;
     const { closeModal, newModal } = useModal();
     const { initWallet } = useWallet();
@@ -496,6 +503,12 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({ contract
                     </div>
 
                     <div className="shrink-0 flex flex-col gap-2.5 px-6 py-5 border-t border-grayscale-100">
+                        {contract.status === 'live' && (
+                            <AddReferralOutcomeButton
+                                contractUri={contractUri}
+                                onComplete={() => void onUpdate?.()}
+                            />
+                        )}
                         {redirectUrl && (
                             <button
                                 onClick={handleOpenApp}
@@ -590,8 +603,9 @@ const PermissionsList: React.FC<{ contract: ConsentedContract }> = ({ contract }
 
     const hasReadCategories = acceptedReadCategories.length > 0;
     const hasWriteCategories = acceptedWriteCategories.length > 0;
+    const outcomeCount = contract.terms?.outcomes?.length ?? 0;
 
-    if (!hasReadCategories && !hasWriteCategories) {
+    if (!hasReadCategories && !hasWriteCategories && !outcomeCount) {
         return (
             <p className="text-sm text-grayscale-500 italic">
                 {m['dataSharing.noDataPermissions']()}
@@ -609,6 +623,11 @@ const PermissionsList: React.FC<{ contract: ConsentedContract }> = ({ contract }
                         {m['dataSharing.readAccess']()}
                     </span>
                 </div>
+                {outcomeCount > 0 && (
+                    <p className="mb-2 text-xs text-grayscale-700">
+                        {m['referralOutcomes.count']({ count: outcomeCount })}
+                    </p>
+                )}
 
                 {hasReadCategories ? (
                     <div className="flex flex-wrap gap-1.5">
@@ -628,11 +647,11 @@ const PermissionsList: React.FC<{ contract: ConsentedContract }> = ({ contract }
                             );
                         })}
                     </div>
-                ) : (
+                ) : !outcomeCount ? (
                     <p className="text-xs text-cyan-600 italic">
                         {m['dataSharing.noReadPermissions']()}
                     </p>
-                )}
+                ) : null}
             </div>
 
             {/* Write Permissions */}

@@ -31,6 +31,7 @@ import { localizeContractPersonalField } from '../../i18n/contractPersonalField'
 import { ContractAudience } from './ContractAudience';
 import useLCNGatedAction from '../network-prompts/hooks/useLCNGatedAction';
 import { useGuardianGate } from '../../hooks/useGuardianGate';
+import { AddReferralOutcomeButton } from './AddReferralOutcomeButton';
 
 const isExpired = (expiresAt?: string): boolean =>
     Boolean(
@@ -470,6 +471,16 @@ export const ContractRequest: React.FC<RequestProps> = ({
                     </div>
                 )}
             </div>
+            {status?.status === 'accepted' && contract && !expired && !request.isError && (
+                <div className="shrink-0 px-6 py-4">
+                    <AddReferralOutcomeButton
+                        contractUri={contractUri}
+                        onComplete={() => void refresh()}
+                        disabled={busy}
+                        beforeSubmit={requireEnabled}
+                    />
+                </div>
+            )}
             {(pending || details) && !request.isPending && (
                 <footer
                     className={
