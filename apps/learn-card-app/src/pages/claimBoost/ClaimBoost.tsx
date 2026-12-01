@@ -418,6 +418,8 @@ const ClaimBoost: React.FC<{
     }, [boost, vc, isClaimed, boostUri, track]);
 
     const handleClaimBoost = async () => {
+        // The footer and the card's Join button both land here: nothing runs while restoring.
+        if (!authSettled) return;
         if (claimBusyRef.current || isClaimed || !boost || !boostUri || !challenge) return;
         if (claimProgress.status === 'terminal' || claimProgress.status === 'context-changed')
             return;
@@ -868,6 +870,18 @@ const ClaimBoost: React.FC<{
         isIssuerViewSelected ||
         getVCDisplayCardVariant(displayCredential, category ?? undefined) !== 'ribbon';
 
+    // Shared by the footer and the credential card's Join button.
+    const claimDisabled =
+        !authSettled ||
+        loading ||
+        isClaimLoading ||
+        isCheckingDuplicate ||
+        isClaimed ||
+        (!vc &&
+            (!boost ||
+                claimProgress.status === 'terminal' ||
+                claimProgress.status === 'context-changed'));
+
     const renderClaimCredentialDisplay = (credentialToDisplay: VC) => (
         <AccessibleCredentialCard
             label={getCredentialName(credentialToDisplay) || m['claim.modal.credentialFallback']()}
@@ -884,6 +898,7 @@ const ClaimBoost: React.FC<{
                 hideFrontFaceDetails={false}
                 claimStatusText={actionButtonText}
                 handleClaim={handleClaimBoost}
+                claimDisabled={claimDisabled}
             />
         </AccessibleCredentialCard>
     );
@@ -926,16 +941,7 @@ const ClaimBoost: React.FC<{
                     handleDetails: isMobile ? () => openDetailsSideModal() : undefined,
                     handleClaim: vc ? handleClaimRawCredential : handleClaimBoostAction,
                     claimBtnText: actionButtonText,
-                    disableClaimButton:
-                        !authSettled ||
-                        loading ||
-                        isClaimLoading ||
-                        isCheckingDuplicate ||
-                        isClaimed ||
-                        (!vc &&
-                            (!boost ||
-                                claimProgress.status === 'terminal' ||
-                                claimProgress.status === 'context-changed')),
+                    disableClaimButton: claimDisabled,
                     useFullCloseButton: !isMobile,
                 }}
             >

@@ -214,8 +214,21 @@ vi.mock('../../components/accessibility/AccessibleCredentialCard', () => ({
     default: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock('learn-card-base/components/vcmodal/VCDisplayCardWrapper2', () => ({
-    default: () => <div>Credential preview</div>,
+    default: (props: { handleClaim?: () => void; claimDisabled?: boolean }) => {
+        cardProps.current = props;
+        return (
+            <div>
+                Credential preview
+                <button type="button" onClick={props.handleClaim} disabled={props.claimDisabled}>
+                    Join on card
+                </button>
+            </div>
+        );
+    },
 }));
+const cardProps: { current: { handleClaim?: () => void; claimDisabled?: boolean } } = {
+    current: {},
+};
 vi.mock('../../components/render-method/RenderMethodDisplay', () => ({ default: () => null }));
 vi.mock(
     'learn-card-base/components/boost/claimBoostLoggedOutPrompt/ClaimBoostLoggedOutPrompt',
@@ -315,6 +328,21 @@ describe('ClaimBoost recovery', () => {
         expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
         expect(mocks.initWallet).not.toHaveBeenCalled();
         expect(mocks.verifyCredential).not.toHaveBeenCalled();
+    });
+
+    it("disables the card's Join like the footer and ignores its handler while restoring", async () => {
+        mocks.authSettled = false;
+        await renderClaim();
+
+        expect(screen.getByRole('button', { name: 'Join on card' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
+
+        // A click that reaches the shared handler anyway (stale render, keyboard) does nothing.
+        await act(async () => {
+            await cardProps.current.handleClaim?.();
+        });
+        expect(mocks.requestDuplicateResolution).not.toHaveBeenCalled();
+        expect(mocks.initWallet).not.toHaveBeenCalled();
     });
 
     it('does not turn unused count cache entries into a failed claim', async () => {

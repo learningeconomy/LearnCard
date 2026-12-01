@@ -56,6 +56,7 @@ type VCDisplayCardWrapper2Props = {
     hideFrontFaceDetails?: boolean;
     onMediaClick?: (url: string) => void;
     handleClaim?: () => void;
+    claimDisabled?: boolean;
     claimStatusText?: string;
     bottomButton?: React.ReactNode;
     categoryType?: BoostCategoryOptionsEnum;
@@ -112,6 +113,7 @@ export const VCDisplayCardWrapper2: React.FC<VCDisplayCardWrapper2Props> = ({
     bottomButton,
     claimStatusText,
     handleClaim,
+    claimDisabled,
     categoryType,
     customLinkedCredentialsComponent,
     useCurrentUserName,
@@ -334,6 +336,7 @@ export const VCDisplayCardWrapper2: React.FC<VCDisplayCardWrapper2Props> = ({
                         formatDid(issuerDid!),
                 }}
                 handleClaim={handleClaim}
+                claimDisabled={claimDisabled}
                 isFront={isFrontOverride}
                 claimStatusText={claimStatusText}
                 hideFrontFaceDetails={hideFrontFaceDetails}
