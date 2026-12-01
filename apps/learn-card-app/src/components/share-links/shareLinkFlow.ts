@@ -49,6 +49,7 @@ import {
     boundedVerification,
     verifyClrCredentialTree,
     isClrRecordConfirmed,
+    type ClrCertificationCheck,
     type ClrVerificationSnapshot,
     type VerificationBudget,
 } from 'learn-card-base/helpers/credentials/clr/verification';
@@ -601,7 +602,7 @@ export const verifyCredentialTree = async (
     credential: VC,
     budget: VerificationBudget,
     onUpdate?: (snapshot: ClrVerificationSnapshot) => void,
-    certifiedWrapper?: VC
+    certification?: ClrCertificationCheck
 ): Promise<ProofState> => {
     const types = Array.isArray(credential.type) ? credential.type : [credential.type];
     const isClr = types.includes('ClrCredential');
@@ -613,7 +614,7 @@ export const verifyCredentialTree = async (
                 : wallet.invoke.verifyCredential(value as VC),
         budget,
         isClr ? onUpdate : undefined,
-        certifiedWrapper
+        certification
     );
     const outcomes = [result.outer];
     if (result.certification === 'failed') return 'failed';

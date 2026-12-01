@@ -2,6 +2,7 @@ import type { VerificationCheck } from '@learncard/types';
 import { getSingleClrSubject } from './selectors';
 import type { ClrJsonObject, ClrNormalizedModel } from './types';
 import type {
+    ClrCertificationCheck,
     ClrCredentialVerification,
     ClrCredentialVerifier,
     ClrSubjectBinding,
@@ -248,11 +249,7 @@ const NOT_YET_VALID = /^expiration error: Credential is not valid yet$/i;
 const STATUS_ERROR =
     /status list|credentialstatus|revocation|suspension|credential (?:is |has been )?(?:revoked|suspended)/i;
 
-const hasActiveStatusEvidence = (
-    credential: ClrJsonObject,
-    result: VerificationCheck,
-    allowAdditionalEntries = false
-): boolean => {
+const hasActiveStatusEvidence = (credential: ClrJsonObject, result: VerificationCheck): boolean => {
     const status = result.status;
     if (
         !status?.length ||
@@ -262,11 +259,10 @@ const hasActiveStatusEvidence = (
     const declaredStatus = Array.isArray(credential.credentialStatus)
         ? credential.credentialStatus
         : [credential.credentialStatus];
-    // The VerifyBoost plugin may append inner status evidence to the wrapper result.
-    // Do not accept a bare flag or status evidence for a different entry.
+    // A bare flag or evidence for a different entry is not an all-clear.
     return (
         declaredStatus.length > 0 &&
-        (allowAdditionalEntries || status.length === declaredStatus.length) &&
+        status.length === declaredStatus.length &&
         declaredStatus.every(declared => {
             if (!object(declared)) return false;
             const legacy = declared.type === 'RevocationList2020Status';
@@ -290,15 +286,16 @@ const hasActiveStatusEvidence = (
 };
 
 const certificationVerdict = (credential: ClrJsonObject, result: VerificationCheck) => {
-    if (result.errors.length || result.status?.some(entry => entry.isSet)) return 'failed';
-    if (
-        !result.checks.includes('proof') ||
-        result.warnings.length ||
-        (credential.credentialStatus !== undefined &&
-            !hasActiveStatusEvidence(credential, result, true))
-    )
-        return 'unavailable';
-    return 'verified';
+    const { proof, lifecycle, validity } = classifyClrVerification(
+        initialNode(credential, '', 'not-applicable'),
+        credential,
+        result
+    );
+    if (proof === 'invalid' || lifecycle === 'revoked' || lifecycle === 'suspended' || validity)
+        return 'failed';
+    return proof === 'verified' && lifecycle !== 'unavailable' && !result.errors.length
+        ? 'verified'
+        : 'unavailable';
 };
 
 export const classifyClrVerification = (
@@ -399,15 +396,13 @@ export const verifyClrCredentialTree = async (
     verify: ClrCredentialVerifier,
     budget: VerificationBudget = createVerificationBudget(),
     onUpdate?: (snapshot: ClrVerificationSnapshot) => void,
-    certifiedWrapper?: ClrJsonObject
+    wrapper?: ClrCertificationCheck
 ): Promise<ClrVerificationSnapshot> => {
     const { outer, all } = discover(model);
     const signed = all.filter(occurrence => occurrence.node.proof === 'checking');
     // The wrapper and signed records share the same four worker slots and deadline.
-    let cursor = certifiedWrapper ? -1 : 0;
-    let certification: ClrVerificationSnapshot['certification'] = certifiedWrapper
-        ? 'checking'
-        : undefined;
+    let cursor = wrapper ? -1 : 0;
+    let certification: ClrVerificationSnapshot['certification'] = wrapper ? 'checking' : undefined;
     const publish = (complete: boolean): ClrVerificationSnapshot => {
         const snapshot = snapshotOf(model, outer, all, complete);
         if (certification) snapshot.certification = certification;
@@ -415,15 +410,18 @@ export const verifyClrCredentialTree = async (
         return snapshot;
     };
     publish(false);
-    const workCount = signed.length + (certifiedWrapper ? 1 : 0);
+    const workCount = signed.length + (wrapper ? 1 : 0);
     await Promise.all(
         Array.from({ length: Math.min(VERIFY_CONCURRENCY, workCount) }, async () => {
             while (cursor < signed.length && !budget.expired()) {
                 const index = cursor++;
-                if (index === -1 && certifiedWrapper) {
+                if (index === -1 && wrapper) {
                     try {
-                        const result = await boundedVerification(verify(certifiedWrapper), budget);
-                        certification = certificationVerdict(certifiedWrapper, result);
+                        const result = await boundedVerification(
+                            wrapper.verify(wrapper.credential),
+                            budget
+                        );
+                        certification = certificationVerdict(wrapper.credential, result);
                     } catch {
                         certification = 'unavailable';
                     }

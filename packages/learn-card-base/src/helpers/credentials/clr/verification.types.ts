@@ -42,3 +42,9 @@ export interface ClrVerificationSnapshot {
 }
 
 export type ClrCredentialVerifier = (credential: ClrJsonObject) => Promise<VerificationCheck>;
+
+export interface ClrCertificationCheck {
+    credential: ClrJsonObject;
+    /** Verify the unchanged envelope only, without aggregating inner Boost checks. */
+    verify: ClrCredentialVerifier;
+}

@@ -300,7 +300,7 @@ test('shows signed validity failures without treating them as signature errors @
 test('shows failed certification alongside a valid transcript publisher @mocked', async ({
     page,
 }, testInfo) => {
-    const fixture = await createClrVerificationFixture({ tamperCertification: true });
+    const fixture = await createClrVerificationFixture({ certification: 'tampered' });
     liveServers.add(fixture.close);
     const summary = await openFixture(page, fixture.credential);
     await expect(page.getByTestId('clr-outer-verification')).toContainText(
@@ -309,4 +309,21 @@ test('shows failed certification alongside a valid transcript publisher @mocked'
     );
     await expect(summary).toContainText('Credential certification: Verification failed');
     await page.screenshot({ path: testInfo.outputPath('wrapped-clr-certification.png') });
+});
+
+test('does not blame a valid certification for an inner transcript validity failure @mocked', async ({
+    page,
+}) => {
+    const fixture = await createClrVerificationFixture({
+        invalidDates: true,
+        certification: 'valid',
+    });
+    liveServers.add(fixture.close);
+    const summary = await openFixture(page, fixture.credential);
+    await expect(summary.getByTestId('clr-outer-verification')).toContainText(
+        /^Not yet valid · Issued by/,
+        { timeout: 30_000 }
+    );
+    await expect(summary).toContainText('Credential certification: Verified');
+    await expect(summary.getByRole('button', { name: 'Retry verification' })).toHaveCount(0);
 });

@@ -90,10 +90,12 @@ as invalid because one district record failed. Passing a snapshot to
 Snapshots retain each occurrence's own issuer name, image and verification methods;
 these are display metadata, not registry trust.
 
-For a certified wrapper, verify the original wrapper with the SDK in the same
-pass. Keep its certification verdict separate from the inner CLR publisher and
-records. A shared wrapper never qualifies as verified unless both the
-certification and the enclosed CLR pass.
+Verify a certified wrapper unchanged with the base SDK verifier in the same
+pass. The VerifyBoost extension aggregates inner results, so its combined
+response cannot establish the wrapper's own proof, validity, or status.
+Resolver and status outages leave certification unconfirmed and retryable.
+A shared wrapper never qualifies as verified unless both the wrapper and
+the enclosed CLR pass.
 
 Use one `createVerificationBudget()` per pass (30 seconds), including a share's
 holder presentation and selected members. Work is bounded to four credential

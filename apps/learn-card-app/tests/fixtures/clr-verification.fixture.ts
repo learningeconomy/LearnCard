@@ -130,10 +130,10 @@ export interface MaterializedClrVerificationFixture {
 /** Uses actual LearnCard/DIDKit proofs and a live ephemeral DID-web/status server. */
 export const createClrVerificationFixture = async ({
     invalidDates = false,
-    tamperCertification = false,
+    certification,
 }: {
     invalidDates?: boolean;
-    tamperCertification?: boolean;
+    certification?: 'valid' | 'tampered';
 } = {}): Promise<MaterializedClrVerificationFixture> => {
     const server = await startLocalClrFixtureServer();
     try {
@@ -203,8 +203,8 @@ export const createClrVerificationFixture = async ({
             revokedStatusList: statusList,
             duplicateValidChild: !invalidDates,
         });
-        const wrapper = tamperCertification
-            ? await signers[publisherDid]!({
+        const wrapper = certification
+            ? await signers[issuerDids[1]]!({
                   '@context': [
                       'https://www.w3.org/ns/credentials/v2',
                       {
@@ -217,16 +217,17 @@ export const createClrVerificationFixture = async ({
                       },
                   ],
                   type: ['VerifiableCredential', 'CertifiedBoostCredential'],
-                  issuer: publisherDid,
+                  issuer: issuerDids[1],
                   credentialSubject: { id: learnerDid },
                   boostCredential: credential,
               })
             : undefined;
         server.resetCounters();
         return {
-            credential: wrapper
-                ? { ...wrapper, credentialSubject: { id: `${learnerDid}-tampered` } }
-                : credential,
+            credential:
+                wrapper && certification === 'tampered'
+                    ? { ...wrapper, credentialSubject: { id: `${learnerDid}-tampered` } }
+                    : (wrapper ?? credential),
             statusList,
             didDocuments,
             issuerDids,

@@ -59,6 +59,7 @@ import {
     ClrTranscriptSurface,
 } from 'learn-card-base/helpers/credentials/clr/renderer';
 import { ClrRenderer } from '../clr-renderer/ClrRenderer';
+import { verifyClrCertification } from '../clr-transcript/verifyClrCertification';
 
 type Ready = {
     payload: SharePayload;
@@ -445,6 +446,8 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                 }));
                         },
                         clr?.certifiedWrapper
+                            ? { credential: clr.certifiedWrapper, verify: verifyClrCertification }
+                            : undefined
                     );
                     if (!cancelled)
                         setProofs(previous =>

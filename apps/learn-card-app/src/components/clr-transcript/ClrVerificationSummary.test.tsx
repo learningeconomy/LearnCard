@@ -149,6 +149,33 @@ describe('CLR verification presentation', () => {
         }
     );
 
+    it('offers a retry when certification is unavailable but the publisher verified', () => {
+        const retry = vi.fn();
+        const view = render(
+            <ClrVerificationSummary
+                publisherDid={publisher}
+                snapshot={{ ...snapshot({}), certification: 'unavailable' }}
+                retry={retry}
+            />
+        );
+        expect(
+            screen.getByText('Credential certification: Could not verify right now')
+        ).toBeVisible();
+        expect(screen.getByTestId('clr-outer-verification')).toHaveTextContent(
+            'Verified · Issued by State agency'
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Retry verification' }));
+        expect(retry).toHaveBeenCalledOnce();
+        view.rerender(
+            <ClrVerificationSummary
+                publisherDid={publisher}
+                snapshot={{ ...snapshot({}), certification: 'verified' }}
+                retry={retry}
+            />
+        );
+        expect(screen.getByText('Credential certification: Verified')).toBeVisible();
+    });
+
     it.each([
         ['expired', 'Expired', 'Expired records: 1'],
         ['not-yet-valid', 'Not yet valid', 'Records not yet valid: 1'],

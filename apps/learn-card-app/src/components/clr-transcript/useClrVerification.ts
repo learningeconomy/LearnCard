@@ -11,6 +11,7 @@ import {
     verifyClrCredentialTree,
 } from 'learn-card-base/helpers/credentials/clr/verification';
 import type { ClrVerificationSnapshot } from 'learn-card-base/helpers/credentials/clr/verification.types';
+import { verifyClrCertification } from './verifyClrCertification';
 
 export interface ClrVerificationSession {
     getSnapshot: () => ClrVerificationSnapshot;
@@ -88,6 +89,8 @@ export const useClrVerification = (
                         if (current) localSession.update(next);
                     },
                     certifiedWrapper
+                        ? { credential: certifiedWrapper, verify: verifyClrCertification }
+                        : undefined
                 );
                 if (current) localSession.update(result);
             })

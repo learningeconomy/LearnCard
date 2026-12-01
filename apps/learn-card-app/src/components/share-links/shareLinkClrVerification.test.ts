@@ -66,6 +66,8 @@ describe('share CLR verification adapter', () => {
             { checks: ['proof', 'status'], status: [{ ...checkedStatus, isSet: true }] },
             'failed',
         ],
+        ['DID outage', { errors: ['Unable to resolve DID: network timeout'] }, 'unavailable'],
+        ['status outage', { errors: ['Unable to fetch status list'] }, 'unavailable'],
         [
             'missing wrapper status',
             { checks: ['proof', 'status'], status: [{ ...checkedStatus, statusListIndex: '2' }] },
@@ -85,8 +87,7 @@ describe('share CLR verification adapter', () => {
                 statusListIndex: checkedStatus.statusListIndex,
             },
         } as VC;
-        const verifyCredential = async (value: VC) =>
-            value === wrapper ? { ...valid, ...outcome } : valid;
+        const verifyCredential = async () => valid;
         const updates: ClrVerificationSnapshot[] = [];
         await expect(
             verifyCredentialTree(
@@ -94,7 +95,7 @@ describe('share CLR verification adapter', () => {
                 credential,
                 createVerificationBudget(),
                 snapshot => updates.push(snapshot),
-                wrapper
+                { credential: wrapper, verify: async () => ({ ...valid, ...outcome }) }
             )
         ).resolves.toBe(state);
         expect(updates.at(-1)).toMatchObject({

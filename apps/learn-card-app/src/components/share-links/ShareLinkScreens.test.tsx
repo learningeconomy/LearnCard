@@ -808,7 +808,7 @@ describe('recipient screen', () => {
                 expect.anything(),
                 expect.any(Function),
                 // The original signed wrapper is still part of the credential check.
-                wrapped
+                expect.objectContaining({ credential: wrapped })
             )
         );
         const endorsementElement = await screen.findByText('Public endorsement');
