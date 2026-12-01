@@ -353,7 +353,6 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                 {isPostConsent && (
                     <AddReferralOutcomeButton
                         contractUri={contractDetails.uri}
-                        onComplete={onSaved}
                         disabled={updatingTerms || isUpdated}
                     />
                 )}

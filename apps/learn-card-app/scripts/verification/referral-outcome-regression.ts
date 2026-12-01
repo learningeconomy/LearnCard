@@ -104,6 +104,7 @@ export default async function verifyReferralOutcomes(v: VerificationContext) {
     await v.step(page, 'consent-referral-outcome', async () => {
         await page.goto('/privacy-and-data?insets=47,34');
         await page.getByRole('button', { name: new RegExp(name) }).click();
+        await page.getByRole('button', { name: /^Edit Access$/i }).click();
         await page.getByRole('button', { name: 'Add an outcome', exact: true }).click();
         await expect(page.getByRole('heading', { name: 'Referral outcomes' })).toBeVisible();
         await expect(page.getByTestId('outcome-audience')).toContainText(recipient.displayName);
@@ -166,6 +167,11 @@ export default async function verifyReferralOutcomes(v: VerificationContext) {
         });
         await otherLearner.invoke.detachReferralOutcome(otherConsent.uri, uri, audienceVersion);
         await page.getByRole('button', { name: 'Close', exact: true }).click();
+        await expect(page.getByTestId('consent-privacy-and-data')).toBeVisible();
+        await page
+            .getByRole('dialog', { name: /^Edit Access$/i })
+            .getByRole('button', { name: 'Back', exact: true })
+            .click();
         await expect(
             page
                 .getByRole('dialog', { name: 'App details', exact: true })
@@ -177,12 +183,15 @@ export default async function verifyReferralOutcomes(v: VerificationContext) {
             'Selected outcomes: 1'
         );
         await page.getByRole('button', { name: new RegExp(name) }).click();
+        await page.getByRole('button', { name: /^Edit Access$/i }).click();
         await page.getByRole('button', { name: 'Add an outcome', exact: true }).click();
         await expect(
             page.getByRole('button', { name: 'Remove outcome 1', exact: true })
         ).toBeVisible();
         await page.getByRole('button', { name: 'Remove outcome 1', exact: true }).click();
         await expect(page.getByText('Outcome removed from this referral.')).toBeVisible();
+        await page.getByRole('button', { name: 'Close', exact: true }).click();
+        await expect(page.getByTestId('consent-privacy-and-data')).toBeVisible();
         expect((await readDelivery()).records).toEqual([]);
         expect(
             (await learner.invoke.getConsentedContracts()).records.find(
