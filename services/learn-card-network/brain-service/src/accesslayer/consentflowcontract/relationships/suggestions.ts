@@ -18,12 +18,16 @@ export const dismissContractSuggestion = async (
     const received = Credential.getRelationshipByAlias('credentialReceived').name;
     const now = new Date().toISOString();
 
+    // Takes the same credential lock as the claim write (createReceivedCredentialRelationship)
+    // before checking it is unclaimed, so a concurrent claim and dismiss cannot both succeed.
     const result = await neogma.queryRunner.run(
         `MATCH (:Profile {profileId: $profileId})-[:${createdBy}]-(terms:ConsentFlowTerms)
                <-[:${isFor}]-(suggestion:ConsentFlowTransaction {action: 'suggest'})
                <-[:${issuedVia}]-(credential:Credential {id: $credentialId})
-         WHERE NOT (credential)-[:${received}]->()
          WITH terms, suggestion, credential LIMIT 1
+         SET credential.claimLock = true REMOVE credential.claimLock
+         WITH terms, suggestion, credential
+         WHERE NOT (credential)-[:${received}]->()
          OPTIONAL MATCH (credential)-[:${issuedVia}]->(existing:ConsentFlowTransaction {action: 'dismiss'})
          WITH terms, suggestion, credential, count(existing) AS dismissed
          FOREACH (_ IN CASE WHEN dismissed = 0 THEN [1] ELSE [] END |

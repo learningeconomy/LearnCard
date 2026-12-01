@@ -251,9 +251,12 @@ grants are always `false`) decides, through the `WritePolicy` seam
 - Suggested entries are invisible to every client read (`query`, `get`), including
   the suggesting client's, until the person accepts. The subject sees them in
   `entries.list` and export.
-- `entries.accept({ entryId })` (subject only) moves a suggestion to `active` and
-  records `https://learncard.com/hcp/v1/events/suggestion-accepted`. Accepting an
-  active entry is a no-op; anything else is `malformed-request`.
+- `entries.accept({ entryId, version })` (subject only) moves a suggestion to `active`
+  and records `https://learncard.com/hcp/v1/events/suggestion-accepted` naming the
+  accepted `version`. `version` is the one the person reviewed; if the entry has been
+  revised since, accept fails with `version-conflict` and nothing changes, so the
+  person re-reviews. Accepting an active entry at its current version is a no-op;
+  anything else is `malformed-request`.
 - Dismiss is `entries.withdraw` by the subject. A client without `canWrite` may
   revise or withdraw only suggested entries (in categories it can write), never
   active ones.

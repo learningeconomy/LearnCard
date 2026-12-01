@@ -145,7 +145,13 @@ const SuggestedEntryRow: React.FC<{ entry: HcpEntry }> = ({ entry }) => {
             <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button
                     type="button"
-                    onClick={() => change.mutate({ kind: 'accept', entryId: entry.id })}
+                    onClick={() =>
+                        change.mutate({
+                            kind: 'accept',
+                            entryId: entry.id,
+                            version: entry.record.version,
+                        })
+                    }
                     disabled={change.isPending}
                     className="py-1.5 px-3 rounded-[20px] bg-grayscale-900 text-white text-sm disabled:opacity-50"
                 >

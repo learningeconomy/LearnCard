@@ -121,13 +121,17 @@ export interface HcpV1Store {
         at: string,
         event: StoredEvent
     ): Promise<boolean>;
-    /** Sets status only when the current status is in `from`. Returns whether it changed. */
+    /**
+     * Sets status only when the current status is in `from` and, when `expectedVersion` is
+     * given, the entry is still at that version (one atomic check). Returns whether it changed.
+     */
     transitionEntryStatus(
         entryId: string,
         from: readonly EntryStatus[],
         to: EntryStatus,
         at: string,
-        event: StoredEvent
+        event: StoredEvent,
+        expectedVersion?: number
     ): Promise<boolean>;
 
     /** The grant-scoped ref for an entry: the existing one, or `candidate` stored as new. */

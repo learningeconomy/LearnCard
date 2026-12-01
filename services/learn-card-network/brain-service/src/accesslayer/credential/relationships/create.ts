@@ -4,6 +4,7 @@ import {
 } from '@helpers/contract-write-mode.helpers';
 import { termsReferralSnapshotCypher } from '@helpers/consent-referral.helpers';
 import { QueryBuilder, BindParam } from 'neogma';
+import { neogma } from '@instance';
 import type { Transaction } from 'neo4j-driver';
 import type { ConsentFlowExternalGrantExpectation } from '@learncard/types';
 import { v4 as uuid } from 'uuid';
@@ -157,25 +158,38 @@ export const createReceivedCredentialRelationship = async (
         date: new Date().toISOString(),
         ...(metadata ? { metadata } : {}),
     });
+    const sent = Profile.getRelationshipByAlias('credentialSent').name;
+    const received = Credential.getRelationshipByAlias('credentialReceived').name;
 
-    await new QueryBuilder(new BindParam({ params: properties }))
-        .match({
-            related: [
-                { model: Credential, where: { id: credential.id }, identifier: 'credential' },
-            ],
-        })
-        .match({
-            related: [
-                { model: Profile, where: { profileId: to.profileId }, identifier: 'profile' },
-            ],
-        })
-        .create(
-            `(credential)-[r:${
-                Credential.getRelationshipByAlias('credentialReceived').name
-            }]->(profile)`
-        )
-        .set('r = $params')
-        .run(transaction);
+    // LC-2423: claim and dismiss are mutually exclusive. The dismissed check lives in the same
+    // statement as the write, after the credential's write lock (dismissContractSuggestion
+    // takes the same lock), so a stale second device cannot claim a dismissed delivery,
+    // even concurrently.
+    const result = await (transaction ?? neogma.queryRunner).run(
+        `MATCH (credential:Credential {id: $credentialId})
+         MATCH (profile:Profile {profileId: $profileId})
+         SET credential.claimLock = true REMOVE credential.claimLock
+         WITH credential, profile
+         OPTIONAL MATCH ()-[dismissedDelivery:${sent} {to: $profileId, status: 'dismissed'}]->(credential)
+         WITH credential, profile, count(dismissedDelivery) AS dismissedCount
+         FOREACH (_ IN CASE WHEN dismissedCount = 0 THEN [1] ELSE [] END |
+             CREATE (credential)-[r:${received}]->(profile) SET r = $properties)
+         RETURN dismissedCount`,
+        { credentialId: credential.id, profileId: to.profileId, properties }
+    );
+
+    const { dismissedCount } = (result.records[0]?.toObject() ?? {}) as {
+        dismissedCount?: { toNumber?: () => number } | number;
+    };
+    const dismissed =
+        typeof dismissedCount === 'number' ? dismissedCount : (dismissedCount?.toNumber?.() ?? 0);
+
+    if (dismissed > 0) {
+        throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'Credential was dismissed',
+        });
+    }
 };
 
 export const setDefaultClaimedRole = async (

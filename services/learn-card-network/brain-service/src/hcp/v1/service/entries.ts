@@ -682,6 +682,7 @@ export const acceptSuggestion = async (
     const actor = await resolveActor(deps, caller, undefined);
     if (actor.kind !== 'subject') throw scopeDenied();
     const record = await resolveEntry(deps, actor, input);
+    if (record.header.version !== input.version) throw versionConflict();
     if (record.header.status === 'active') return view(deps, actor, record, record.current, []);
     if (record.header.status !== 'suggested')
         throw malformed('Only a suggested entry can be accepted.');
@@ -693,8 +694,9 @@ export const acceptSuggestion = async (
         'active',
         at,
         entryEvent(deps, actor, SUGGESTION_ACCEPTED_EVENT, at, record, {
-            version: record.header.version,
-        })
+            version: input.version,
+        }),
+        input.version
     );
     if (!accepted) throw versionConflict();
 

@@ -113,9 +113,9 @@ describe('HCP hooks', () => {
     it('accepts a suggestion and dismisses one by withdrawing it (LC-2423)', async () => {
         const { hcp, wrapper } = setup();
         const { result } = renderHook(() => useHcpChange(), { wrapper });
-        await act(() => result.current.mutateAsync({ kind: 'accept', entryId: 'e1' }));
+        await act(() => result.current.mutateAsync({ kind: 'accept', entryId: 'e1', version: 3 }));
         await act(() => result.current.mutateAsync({ kind: 'dismiss', entryId: 'e2' }));
-        expect(hcp.entries.accept.mutate).toHaveBeenCalledWith({ entryId: 'e1' });
+        expect(hcp.entries.accept.mutate).toHaveBeenCalledWith({ entryId: 'e1', version: 3 });
         expect(hcp.entries.withdraw.mutate).toHaveBeenCalledWith({
             entryId: 'e2',
             reason: 'Suggestion dismissed by the person',

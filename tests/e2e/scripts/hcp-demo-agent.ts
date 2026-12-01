@@ -380,7 +380,7 @@ const suggestSmoke = async (): Promise<void> => {
         entry => entry.record.status === 'suggested'
     );
     if (!listed) throw new Error("the suggestion is missing from the person's list");
-    await mine.entries.accept.mutate({ entryId: listed.id });
+    await mine.entries.accept.mutate({ entryId: listed.id, version: listed.record.version });
     const afterAccept = await read(hcp, suggesting.grantId);
     step(`person accepted; agent now reads ${afterAccept.length} entry`);
     if (afterAccept.length !== 1) throw new Error('the accepted suggestion is not readable');
