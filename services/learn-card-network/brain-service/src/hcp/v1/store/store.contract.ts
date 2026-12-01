@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { GENERAL_CONTEXT_PROFILE, type Category, type EntryStatus } from '../schemas';
 import type { EntryRecord, EntryVersion, HcpV1Store, StoredEvent, StoredGrant } from './port';
+import { NOT_DELETED } from './port';
 
 const SUBJECT = 'did:key:z6MkSubjectContract';
 const OTHER_SUBJECT = 'did:key:z6MkOtherContract';
@@ -201,7 +202,8 @@ export const describeHcpV1StoreContract = (
                     version('urn:uuid:v', 2),
                     'active',
                     at(9),
-                    audit()
+                    audit(),
+                    NOT_DELETED
                 )
             ).toBe(true);
             expect(
@@ -211,7 +213,8 @@ export const describeHcpV1StoreContract = (
                     version('urn:uuid:v', 2),
                     'active',
                     at(9),
-                    audit()
+                    audit(),
+                    NOT_DELETED
                 )
             ).toBe(false);
 
@@ -237,7 +240,8 @@ export const describeHcpV1StoreContract = (
                         version('urn:uuid:race', 2),
                         'active',
                         at(9),
-                        audit()
+                        audit(),
+                        NOT_DELETED
                     )
                 )
             );
@@ -245,6 +249,90 @@ export const describeHcpV1StoreContract = (
             expect((await store.listVersions(SUBJECT)).length).toBe(2);
             // One event for the insert, one for the single winning revision.
             expect(await store.listEvents(SUBJECT, {}, { limit: 10 })).toHaveLength(2);
+        });
+
+        it('keeps an accepted suggestion: a stale suggest-only revise or withdraw does not apply (LC-2423)', async () => {
+            await store.insertEntry(entry('urn:uuid:acc', { status: 'suggested' }), audit());
+            // A suggestion may still be revised as a suggestion.
+            expect(
+                await store.appendVersion(
+                    'urn:uuid:acc',
+                    1,
+                    version('urn:uuid:acc', 2),
+                    'suggested',
+                    at(2),
+                    audit(),
+                    ['suggested']
+                )
+            ).toBe(true);
+            // The subject accepts version 2: status changes, version does not.
+            expect(
+                await store.transitionEntryStatus(
+                    'urn:uuid:acc',
+                    ['suggested'],
+                    'active',
+                    at(3),
+                    audit(),
+                    2
+                )
+            ).toBe(true);
+
+            // Writes that read the entry before the accept carry version 2 and expect a suggestion.
+            expect(
+                await store.appendVersion(
+                    'urn:uuid:acc',
+                    2,
+                    version('urn:uuid:acc', 3),
+                    'suggested',
+                    at(4),
+                    audit(),
+                    ['suggested']
+                )
+            ).toBe(false);
+            expect(
+                await store.transitionEntryStatus(
+                    'urn:uuid:acc',
+                    ['suggested'],
+                    'deleted',
+                    at(4),
+                    audit()
+                )
+            ).toBe(false);
+
+            expect((await store.getEntry(SUBJECT, 'urn:uuid:acc'))?.header).toMatchObject({
+                status: 'active',
+                version: 2,
+                updatedAt: at(3),
+            });
+            expect(await store.getEntryVersion('urn:uuid:acc', 3)).toBeNull();
+            // Insert, revise, accept: nothing from the refused writes.
+            expect(await store.listEvents(SUBJECT, {}, { limit: 10 })).toHaveLength(3);
+        });
+
+        it('appends a version only from an allowed status', async () => {
+            await store.insertEntry(entry('urn:uuid:gone'), audit());
+            await store.transitionEntryStatus(
+                'urn:uuid:gone',
+                ['active'],
+                'deleted',
+                at(2),
+                audit()
+            );
+            expect(
+                await store.appendVersion(
+                    'urn:uuid:gone',
+                    1,
+                    version('urn:uuid:gone', 2),
+                    'active',
+                    at(3),
+                    audit(),
+                    NOT_DELETED
+                )
+            ).toBe(false);
+            expect((await store.getEntry(SUBJECT, 'urn:uuid:gone'))?.header).toMatchObject({
+                status: 'deleted',
+                version: 1,
+            });
         });
 
         it('transitions status only from an allowed status', async () => {
@@ -465,7 +553,8 @@ export const describeHcpV1StoreContract = (
                         version('urn:uuid:e', 8),
                         'active',
                         at(9),
-                        audit({ eventId: 'urn:uuid:skipped' })
+                        audit({ eventId: 'urn:uuid:skipped' }),
+                        NOT_DELETED
                     )
                 ).toBe(false);
                 expect(
@@ -496,7 +585,8 @@ export const describeHcpV1StoreContract = (
                         version('urn:uuid:e', 2),
                         'active',
                         at(9),
-                        dup()
+                        dup(),
+                        NOT_DELETED
                     )
                 ).rejects.toThrow();
                 expect(await store.getEntry(SUBJECT, 'urn:uuid:e')).toEqual(before);
@@ -541,7 +631,8 @@ export const describeHcpV1StoreContract = (
                     version(id, 2, subjectDid),
                     'active',
                     at(5),
-                    audit({ subjectDid })
+                    audit({ subjectDid }),
+                    NOT_DELETED
                 );
                 const grantId = `urn:uuid:${tag}-g`;
                 await store.insertGrant(grant(grantId, { subjectDid }), audit({ subjectDid }));

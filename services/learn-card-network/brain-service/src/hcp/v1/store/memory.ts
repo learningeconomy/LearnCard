@@ -97,9 +97,18 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
                 .map(clone);
         },
 
-        async appendVersion(entryId, expectedVersion, next, status, at, event): Promise<boolean> {
+        async appendVersion(
+            entryId,
+            expectedVersion,
+            next,
+            status,
+            at,
+            event,
+            from
+        ): Promise<boolean> {
             const header = headers.get(entryId);
-            if (!header || header.version !== expectedVersion) return false;
+            if (!header || header.version !== expectedVersion || !from.includes(header.status))
+                return false;
             checkEvent(event);
             versions.get(entryId)!.push(clone(next));
             headers.set(entryId, { ...header, version: next.version, status, updatedAt: at });

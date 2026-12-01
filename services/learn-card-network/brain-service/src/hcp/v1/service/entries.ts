@@ -10,6 +10,7 @@ import {
     type Actor,
 } from '../auth';
 import type { EntryRecord, EntryVersion, StoredEvent } from '../store/port';
+import { NOT_DELETED } from '../store/port';
 import {
     orderCategories,
     READ_DENIED_EVENT,
@@ -44,16 +45,6 @@ export const MAX_ENTRIES_CEILING = 20;
  * TODO(before real users): page through every entry instead of capping (README).
  */
 export const QUERY_CANDIDATE_LIMIT = 500;
-
-const NOT_DELETED: readonly EntryStatus[] = [
-    'active',
-    'suggested',
-    'deprecated',
-    'conflicted',
-    'expired',
-    'revoked',
-    'suspended',
-];
 
 type EntryName = { ref?: string; entryId?: string };
 
@@ -619,7 +610,10 @@ export const reviseEntry = async (
             entryEvent(deps, actor, 'context.revised', at, record, {
                 version: next.version,
                 reason: input.reason,
-            })
+            }),
+            // A suggest-only revise needs the entry still suggested at write time: an accept
+            // in between changes the status, not the version (LC-2423).
+            decision.kind === 'suggest' ? ['suggested'] : NOT_DELETED
         ))
     )
         throw versionConflict();
@@ -654,13 +648,22 @@ export const withdrawEntry = async (
     if (!mayWriteDirectly(actor) && record.header.status === 'active') throw scopeDenied();
 
     const at = deps.now().toISOString();
-    await deps.store.transitionEntryStatus(
+    // A suggest-only client withdraws only a suggestion. The allowed status is checked in
+    // the store's atomic write, so a stale withdraw cannot delete an entry the subject
+    // accepted after this request read it (LC-2423).
+    const suggestOnly = !mayWriteDirectly(actor);
+    const withdrawn = await deps.store.transitionEntryStatus(
         record.header.id,
-        NOT_DELETED,
+        suggestOnly ? ['suggested'] : NOT_DELETED,
         'deleted',
         at,
         entryEvent(deps, actor, 'context.withdrawn', at, record, { reason: input.reason })
     );
+    if (!withdrawn && suggestOnly) {
+        // Idempotent for an entry already withdrawn; refused for one accepted meanwhile.
+        const now = await deps.store.getEntry(actor.subjectDid, record.header.id);
+        if (now?.header.status !== 'deleted') throw scopeDenied();
+    }
 
     return {
         ...(actor.kind === 'client' ? { ref: input.ref } : { entryId: record.header.id }),

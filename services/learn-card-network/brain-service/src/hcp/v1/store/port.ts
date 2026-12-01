@@ -95,11 +95,17 @@ export type EventFilter = {
 /** Keyset position: events strictly older than this (timestamp, eventId) pair. */
 export type EventPosition = { timestamp: string; eventId: string };
 
-/**
- * Every lifecycle change takes the audit event that records it (Draft 3 §8.1). The
- * adapter writes change and event in one transaction: both commit or neither does,
- * and a change that does not happen (a `false` result) writes no event.
- */
+/** Every status but `deleted`: what a writer may change. */
+export const NOT_DELETED: readonly EntryStatus[] = [
+    'active',
+    'suggested',
+    'deprecated',
+    'conflicted',
+    'expired',
+    'revoked',
+    'suspended',
+];
+
 /**
  * An OAuth client the HCP authorization server registered (RFC 7591 dynamic client
  * registration). Public metadata only: clients are public (PKCE), with no secret.
@@ -115,6 +121,11 @@ export type StoredOAuthClient = {
     created_at: number;
 };
 
+/**
+ * Every lifecycle change takes the audit event that records it (Draft 3 §8.1). The
+ * adapter writes change and event in one transaction: both commit or neither does,
+ * and a change that does not happen (a `false` result) writes no event.
+ */
 export interface HcpV1Store {
     /** Inserts a new entry, its first version and `event`. */
     insertEntry(entry: EntryRecord, event: StoredEvent): Promise<void>;
@@ -134,7 +145,9 @@ export interface HcpV1Store {
         next: EntryVersion,
         status: EntryStatus,
         at: string,
-        event: StoredEvent
+        event: StoredEvent,
+        /** The entry's status must be one of these, checked with the version (LC-2423). */
+        from: readonly EntryStatus[]
     ): Promise<boolean>;
     /**
      * Sets status only when the current status is in `from` and, when `expectedVersion` is
