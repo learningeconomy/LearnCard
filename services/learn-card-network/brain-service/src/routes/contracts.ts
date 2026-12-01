@@ -1454,9 +1454,8 @@ export const contractsRouter = t.router({
                 }
             }
 
-            if (previousTerms?.terms.outcomes !== undefined)
-                terms.outcomes = previousTerms.terms.outcomes;
-            else delete terms.outcomes;
+            // Outcome selections can only be attached through updateReferralOutcome.
+            delete terms.outcomes;
             if (!areTermsValid(terms, contractDetails.contract.contract)) {
                 throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid Terms for Contract' });
             }

@@ -191,6 +191,56 @@ describe('consented data boundaries', () => {
         for (const response of await readAll(contractUri)) expect(response.records).toEqual([]);
     });
 
+    it.each(['fresh consent', 'version review'] as const)(
+        'does not restore withdrawn outcomes through %s',
+        async path => {
+            const { contractUri, termsUri } = await consent();
+            const uri = 'lc:cloud:cloud.learncard.com:credential:withdrawn-outcome';
+            const learnerContracts = learner.clients.fullAuth.contracts;
+            await learnerContracts.updateReferralOutcome({ termsUri, uri });
+            for (const response of await readAll(contractUri))
+                expect(JSON.stringify(response.records)).toContain(uri);
+
+            await learnerContracts.withdrawConsent({ uri: termsUri });
+            const history = await learnerContracts.getConsentedContracts();
+            const withdrawn = history.records.find(record => record.uri === termsUri);
+            expect(withdrawn?.status).toBe('withdrawn');
+            expect(withdrawn?.terms.outcomes).toBeUndefined();
+            for (const response of await readAll(contractUri)) expect(response.records).toEqual([]);
+
+            const terms = { ...normalFullTerms, outcomes: [uri] };
+            if (path === 'version review') {
+                // Simulate a term withdrawn before the active selections were cleared.
+                await neogma.queryRunner.run(
+                    'MATCH (terms:ConsentFlowTerms {id:$id}) SET terms.`terms.outcomes` = [$uri]',
+                    { id: termsUri.split(':').at(-1)!, uri }
+                );
+                await learnerContracts.updateConsentedContractTerms({
+                    uri: termsUri,
+                    terms,
+                    acceptVersion: 1,
+                });
+            } else {
+                await learnerContracts.consentToContract({ contractUri, terms });
+            }
+
+            for (const response of await readAll(contractUri)) {
+                expect(response.records).toHaveLength(1);
+                expect(JSON.stringify(response.records)).not.toContain(uri);
+            }
+            const audit = await learnerContracts.getTermsTransactionHistory({ uri: termsUri });
+            expect(audit.records).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({ action: 'withdraw' }),
+                    expect.objectContaining({ outcomeChange: { uri, remove: false } }),
+                ])
+            );
+            await expect(learnerContracts.updateReferralOutcome({ termsUri, uri })).resolves.toBe(
+                true
+            );
+        }
+    );
+
     it.each(['terms', 'contract'] as const)('excludes expired %s on every route', async kind => {
         const past = '2000-01-01T00:00:00.000Z';
         const { contractUri, termsUri } = await consent({
@@ -708,6 +758,11 @@ describe('consented data boundaries', () => {
         await learner.clients.fullAuth.contracts.updateConsentedContractTerms({
             uri: termsUri,
             terms,
+        });
+        await learner.clients.fullAuth.contracts.updateConsentedContractTerms({
+            uri: termsUri,
+            terms,
+            acceptVersion: 1,
         });
         await learner.clients.fullAuth.contracts.syncCredentialsToContract({
             termsUri,

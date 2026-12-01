@@ -226,6 +226,10 @@ export const reconsentTerms = async (
                         params: {
                             ...newFlat,
                             ...removedProperties,
+                            // Older withdrawals may have left active selections on the terms.
+                            ...(relationship.terms.status === 'withdrawn'
+                                ? { 'terms.outcomes': null }
+                                : {}),
                             ...(smartResumeFingerprint
                                 ? {
                                       smartResumeFingerprint,
@@ -870,6 +874,7 @@ export const withdrawTerms = async (
                     identifier: 'terms',
                 })
                 .set('terms.status = "withdrawn"')
+                .set('terms.`terms.outcomes` = null')
                 .set('terms.nextShareUntil = null')
                 .set('terms.mutationVersion = coalesce(terms.mutationVersion, 0) + 1')
                 .with('terms, contract')
