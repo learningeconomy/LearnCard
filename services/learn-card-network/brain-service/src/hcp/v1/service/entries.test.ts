@@ -822,6 +822,78 @@ describe('HCP v1 entries: suggestions (LC-2423)', () => {
         expect(await statusOf(h, suggestedId)).toBe('deleted');
     });
 
+    describe('a stale suggest-only write that lands after the accept (LC-2423)', () => {
+        /** The suggester read the suggestion, then the subject accepted it. */
+        const acceptedUnderStaleRead = async () => {
+            const h = makeHarness();
+            const suggester = await issueGrant(h.deps, { actions: ['read', 'write'] });
+            const mine = (await createEntry(
+                h.deps,
+                client,
+                entryInput({ grantId: suggester })
+            )) as Disclosure;
+            const [own] = (await listOwnEntries(h.deps, subject, {})).entries;
+            const staleRecord = await h.store.getEntry(SUBJECT_DID, own!.id);
+            await acceptSuggestion(h.deps, subject, { entryId: own!.id, version: 1 });
+            // The client's request still sees the suggestion it read before the accept.
+            let stale = true;
+            const store = new Proxy(h.store, {
+                get(target, prop, receiver) {
+                    if (prop === 'getEntry')
+                        return async (subjectDid: string, entryId: string) => {
+                            if (stale && entryId === own!.id) {
+                                stale = false;
+                                return staleRecord;
+                            }
+                            return target.getEntry(subjectDid, entryId);
+                        };
+                    const value = Reflect.get(target, prop, receiver);
+                    return typeof value === 'function' ? value.bind(target) : value;
+                },
+            });
+            return { h, deps: { ...h.deps, store }, suggester, ref: mine.ref, entryId: own!.id };
+        };
+
+        it('a stale withdraw leaves the accepted entry active', async () => {
+            const { h, deps, suggester, ref, entryId } = await acceptedUnderStaleRead();
+            await expect(
+                withdrawEntry(deps, client, { grantId: suggester, ref, reason: 'oops' })
+            ).rejects.toMatchObject(DENIED);
+            expect(await statusOf(h, entryId)).toBe('active');
+            expect(
+                await h.store.listEvents(
+                    SUBJECT_DID,
+                    { eventTypes: ['context.withdrawn'] },
+                    { limit: 10 }
+                )
+            ).toEqual([]);
+        });
+
+        it('a stale revise does not turn the accepted entry back into a suggestion', async () => {
+            const { h, deps, suggester, ref, entryId } = await acceptedUnderStaleRead();
+            await expect(
+                reviseEntry(deps, client, revision({ grantId: suggester, ref }))
+            ).rejects.toMatchObject({ type: 'version-conflict' });
+            expect(await statusOf(h, entryId)).toBe('active');
+            expect((await h.store.getEntry(SUBJECT_DID, entryId))?.header.version).toBe(1);
+        });
+
+        it('withdrawing an already-withdrawn suggestion still succeeds', async () => {
+            const h = makeHarness();
+            const suggester = await issueGrant(h.deps, { actions: ['read', 'write'] });
+            const mine = (await createEntry(
+                h.deps,
+                client,
+                entryInput({ grantId: suggester })
+            )) as Disclosure;
+            const input = { grantId: suggester, ref: mine.ref, reason: 'oops' };
+            await withdrawEntry(h.deps, client, input);
+            await expect(withdrawEntry(h.deps, client, input)).resolves.toMatchObject({
+                status: 'deleted',
+            });
+        });
+    });
+
     it('lets only the subject accept', async () => {
         const h = makeHarness();
         const suggester = await issueGrant(h.deps, { actions: ['read', 'write'] });

@@ -15,6 +15,7 @@ import { neogma } from '@instance';
 import type {
     EntryHeader,
     EntryRecord,
+    EntryStatus,
     EntryVersion,
     HcpV1Store,
     StoredEvent,
@@ -298,11 +299,16 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
         return result.records.map(row => toVersion(props(row.get('v'))));
     },
 
-    async appendVersion(entryId, expectedVersion, next, status, at, event): Promise<boolean> {
+    async appendVersion(entryId, expectedVersion, next, status, at, event, from): Promise<boolean> {
         return write(async tx => {
             const locked = await tx.run(LOCK_ENTRY, { entryId });
             const row = locked.records[0];
-            if (!row || num(props(row.get('e')).version) !== expectedVersion) return false;
+            if (!row) return false;
+            const current = props(row.get('e'));
+            // Checked under the entry lock: a concurrent accept or withdraw changes the status
+            // without a new version, so the version alone does not prove the status held.
+            if (num(current.version) !== expectedVersion) return false;
+            if (!from.includes(str(current.status) as EntryStatus)) return false;
             await tx.run(
                 `MATCH (e:HcpV1ContextEntry {id: $entryId})
                 CREATE (v:HcpV1EntryVersion) SET v = $version
