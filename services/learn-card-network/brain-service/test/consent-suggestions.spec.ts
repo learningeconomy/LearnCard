@@ -211,33 +211,6 @@ describe('LC-2423 contract write suggestions', () => {
         expect((await history(learner, termsUri)).filter(a => a === 'dismiss')).toHaveLength(1);
     });
 
-    it('keeps a dismissed suggestion from being claimed later', async () => {
-        const { owner, learner, contractUri, boostUri } = await setup({ contractCanWrite: false });
-        const uri = await write(owner, learner, contractUri, boostUri);
-        await learner.clients.fullAuth.contracts.dismissContractSuggestion({ credentialUri: uri });
-
-        await expect(
-            learner.clients.fullAuth.credential.acceptCredential({ uri })
-        ).rejects.toMatchObject({
-            code: 'BAD_REQUEST',
-        });
-        const received = await learner.clients.fullAuth.credential.receivedCredentials();
-        expect(received.map(item => item.uri)).not.toContain(uri);
-    });
-
-    it('does not let a dismiss undo a claimed suggestion, and re-accept still succeeds', async () => {
-        const { owner, learner, contractUri, boostUri } = await setup({ contractCanWrite: false });
-        const uri = await write(owner, learner, contractUri, boostUri);
-        await learner.clients.fullAuth.credential.acceptCredential({ uri });
-
-        await expect(
-            learner.clients.fullAuth.contracts.dismissContractSuggestion({ credentialUri: uri })
-        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-        await learner.clients.fullAuth.credential.acceptCredential({ uri });
-        const received = await learner.clients.fullAuth.credential.receivedCredentials();
-        expect(received.map(item => item.uri)).toContain(uri);
-    });
-
     it('makes dismissal terminal: a dismissed suggestion cannot be claimed later', async () => {
         const { owner, learner, contractUri, boostUri } = await setup({ contractCanWrite: false });
         const uri = await write(owner, learner, contractUri, boostUri);

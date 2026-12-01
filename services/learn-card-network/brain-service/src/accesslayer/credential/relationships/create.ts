@@ -162,10 +162,14 @@ export const createReceivedCredentialRelationship = async (
     const received = Credential.getRelationshipByAlias('credentialReceived').name;
 
     // LC-2423: claim and dismiss are mutually exclusive. The dismissed check lives in the same
-    // statement as the write, so a stale second device cannot claim a dismissed delivery.
+    // statement as the write, after the credential's write lock (dismissContractSuggestion
+    // takes the same lock), so a stale second device cannot claim a dismissed delivery,
+    // even concurrently.
     const result = await (transaction ?? neogma.queryRunner).run(
         `MATCH (credential:Credential {id: $credentialId})
          MATCH (profile:Profile {profileId: $profileId})
+         SET credential.claimLock = true REMOVE credential.claimLock
+         WITH credential, profile
          OPTIONAL MATCH ()-[dismissedDelivery:${sent} {to: $profileId, status: 'dismissed'}]->(credential)
          WITH credential, profile, count(dismissedDelivery) AS dismissedCount
          FOREACH (_ IN CASE WHEN dismissedCount = 0 THEN [1] ELSE [] END |
