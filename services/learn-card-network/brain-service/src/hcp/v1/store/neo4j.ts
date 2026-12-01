@@ -11,11 +11,11 @@
  */
 import { int, type ManagedTransaction, type Node } from 'neo4j-driver';
 import { neogma } from '@instance';
+import type { EntryStatus } from '../schemas';
 
 import type {
     EntryHeader,
     EntryRecord,
-    EntryStatus,
     EntryVersion,
     HcpV1Store,
     StoredEvent,
