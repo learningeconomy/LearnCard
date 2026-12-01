@@ -28,6 +28,8 @@ import {
 import { SubheaderTypeEnum } from '../../components/main-subheader/MainSubHeader.types';
 import AiFeatureLinks from '../../components/ai-feature-links/AiFeatureLinks';
 
+import { useIsProfileRestoring } from 'learn-card-base/auth-status/useIsProfileRestoring';
+import { SkeletonBlock } from 'learn-card-base/components/skeleton/SkeletonBlock';
 import { LearnCardRolesEnum } from '../../components/onboarding/onboarding.helpers';
 import { m } from '../../paraglide/messages.js';
 
@@ -46,6 +48,7 @@ const SkillsPage: React.FC = () => {
     const { alignments } = useAlignments();
 
     const managedFrameworksExist = frameworks?.length > 0;
+    const profileRestoring = useIsProfileRestoring();
 
     const [selectedTab, setSelectedTab] = useState<TabEnum>(TabEnum.MY_HUB);
 
@@ -66,7 +69,13 @@ const SkillsPage: React.FC = () => {
         lcNetworkProfile?.role === LearnCardRolesEnum.developer ||
         managedFrameworksExist;
 
+    // The admin tab and the plus button's menu depend on the role. While the profile restores the
+    // role is unknown, so hold a placeholder for the tab row instead of letting it pop in.
+    const roleGatePending = profileRestoring && !showAdminPanel;
+
     const handlePlusButton = () => {
+        if (roleGatePending) return;
+
         if (showAdminPanel) {
             newModal(<SkillsHubPlusOptionsModal />, undefined, {
                 desktop: ModalTypes.Cancel,
@@ -109,8 +118,11 @@ const SkillsPage: React.FC = () => {
                         <button
                             type="button"
                             aria-label="plus-button"
+                            aria-busy={roleGatePending || undefined}
                             onClick={handlePlusButton}
-                            className="flex items-center justify-center h-fit w-fit p-[8px] rounded-full"
+                            className={`flex items-center justify-center h-fit w-fit p-[8px] rounded-full transition-opacity ${
+                                roleGatePending ? 'opacity-40 cursor-default' : ''
+                            }`}
                         >
                             <Plus className="h-[20px] w-[20px]" />
                         </button>
@@ -119,6 +131,16 @@ const SkillsPage: React.FC = () => {
                 <IonContent fullscreen className="skills-page" color={backgroundSecondaryColor}>
                     <div className="flex relative justify-center items-center w-full pb-[30px]">
                         <div className="w-full max-w-[600px] flex items-center justify-center flex-wrap text-center ion-padding mt-[30px] px-[20px]">
+                            {roleGatePending && (
+                                <div
+                                    aria-busy="true"
+                                    data-testid="skills-tabs-skeleton"
+                                    className="flex items-center justify-start gap-[10px] w-full mb-[10px]"
+                                >
+                                    <SkeletonBlock className="h-[34px] w-[100px] rounded-[5px]" />
+                                    <SkeletonBlock className="h-[34px] w-[110px] rounded-[5px]" />
+                                </div>
+                            )}
                             {showAdminPanel && (
                                 <div
                                     className={`flex items-center justify-start w-full ${

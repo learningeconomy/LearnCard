@@ -26,6 +26,8 @@ import { issueCredentialWithSigningAuthority } from '@helpers/signingAuthority.h
 import { getProfileByProfileId } from '@accesslayer/profile/read';
 import { injectObv3AlignmentsIntoCredentialForBoost } from '@services/skills-provider/inject';
 import { removeRequestedForRelationship } from './delete';
+import { parkEmailRequestCypher } from '@helpers/contract-request-visibility.helpers';
+import { storedContractRequestTimes } from '@helpers/contract-request-cap.helpers';
 import {
     lockContractAudience,
     audienceVersionWhere,
@@ -33,6 +35,39 @@ import {
     assertAudienceMutation,
     runAudienceMutation,
 } from './recipients';
+
+/** Keep profile generations when an older client edits terms without the new field. */
+export const preserveProfileFieldGenerations = (
+    current: ConsentFlowTermsType,
+    next: ConsentFlowTermsType
+): ConsentFlowTermsType => {
+    const merged = structuredClone(next);
+    for (const [category, previous] of Object.entries(
+        current.read?.credentials?.categories ?? {}
+    )) {
+        if (!category.startsWith('VerifiableData:') || !previous.fieldGeneration) continue;
+        // A missing category is disabled, but its fence must survive a later re-enable.
+        const grant = (merged.read.credentials.categories[category] ??= {});
+        if (!grant.fieldGeneration) {
+            // Do not attach the current generation to a different unversioned answer.
+            if (
+                (grant.sharing || (grant.shared?.length ?? 0) > 0) &&
+                JSON.stringify(grant.shared ?? []) !== JSON.stringify(previous.shared ?? [])
+            ) {
+                throw new TRPCError({
+                    code: 'CONFLICT',
+                    message: 'Profile field generation is required to change the shared answer.',
+                });
+            }
+            grant.fieldGeneration = previous.fieldGeneration;
+        } else if (grant.fieldGeneration < previous.fieldGeneration)
+            throw new TRPCError({
+                code: 'CONFLICT',
+                message: 'Profile field generation is stale.',
+            });
+    }
+    return merged;
+};
 
 /** Category edits must not rewrite separately selected outcomes or flatten their atomic array. */
 const flattenEditableTerms = (terms: ConsentFlowTermsType) => {
@@ -141,6 +176,7 @@ export const reconsentTerms = async (
     },
     domain: string
 ): Promise<boolean> => {
+    terms = preserveProfileFieldGenerations(relationship.terms.terms, terms);
     const currentVersion = Number(relationship.contract.currentVersion ?? 1);
     const version = acceptVersion ?? currentVersion;
     if (!Number.isInteger(version) || version !== currentVersion) {
@@ -252,6 +288,7 @@ export const reconsentTerms = async (
                 transaction,
                 domain: domain,
                 messageKey: 'consentFlowTransactionReconsented',
+                expectedRequestId,
             }
         ).return('terms.id AS id')
     );
@@ -450,6 +487,7 @@ export const updateTerms = async (
             message: 'User has not yet approved the latest version of this contract',
         });
     }
+    terms = preserveProfileFieldGenerations(relationship.terms.terms, terms);
     const effectiveOneTime = oneTime ?? relationship.terms.oneTime ?? false;
 
     const transaction = {
@@ -880,7 +918,8 @@ export const syncCredentialsToContract = async (
     categories: Record<string, string[]>,
     audienceVersion?: number,
     domain?: string,
-    automatic = false
+    automatic = false,
+    fieldGenerations?: Record<string, string>
 ): Promise<boolean> => {
     if (
         relationship.terms.status === 'needs_reconsent' ||
@@ -937,18 +976,40 @@ export const syncCredentialsToContract = async (
             };
         }
 
-        // Make sure shared array exists
-        if (!updatedTerms.read.credentials.categories[category].shared) {
-            updatedTerms.read.credentials.categories[category].shared = [];
+        const grant = updatedTerms.read.credentials.categories[category];
+        if (category.startsWith('VerifiableData:')) {
+            if (credentialUris.length !== 1) {
+                throw new TRPCError({
+                    code: 'BAD_REQUEST',
+                    message: 'Expected one answer per profile field.',
+                });
+            }
+            const incomingGeneration = fieldGenerations?.[category];
+            if (
+                grant.fieldGeneration &&
+                !incomingGeneration &&
+                (automatic || JSON.stringify(grant.shared ?? []) !== JSON.stringify(credentialUris))
+            ) {
+                throw new TRPCError({
+                    code: 'CONFLICT',
+                    message: 'Profile field generation is required to change the shared answer.',
+                });
+            }
+            if (
+                incomingGeneration &&
+                grant.fieldGeneration &&
+                incomingGeneration < grant.fieldGeneration
+            ) {
+                throw new TRPCError({
+                    code: 'CONFLICT',
+                    message: 'Profile field generation is stale.',
+                });
+            }
+            if (incomingGeneration) grant.fieldGeneration = incomingGeneration;
+            grant.shared = credentialUris;
+        } else {
+            grant.shared = [...new Set([...(grant.shared ?? []), ...credentialUris])];
         }
-
-        // Add the credential URIs to the shared array of the category
-        updatedTerms.read.credentials.categories[category].shared = [
-            ...new Set([
-                ...(updatedTerms.read.credentials.categories[category].shared || []),
-                ...credentialUris,
-            ]),
-        ];
     }
 
     // Use flattenObject for both the query params and transaction properties to handle Neo4j limitations
@@ -1131,8 +1192,8 @@ export const markLegacyContractRequestSeen = async (
         `MATCH (contract:ConsentFlowContract {id: $id})
         SET contract.audienceLock = coalesce(contract.audienceLock, 0) + 1
         WITH contract
-        MATCH (contract)-[r:REQUESTED_FOR]->(:Profile {profileId: $profileId})
-        WHERE r.requestId IS NULL
+        MATCH (contract)-[r:REQUESTED_FOR|PREVIOUS_VISIBLE_REQUEST]->(:Profile {profileId: $profileId})
+        WHERE r.requestId IS NULL AND NOT coalesce(r.requestHistoryOnly, false)
         SET r.readStatus = 'seen'`,
         { id, profileId }
     );
@@ -1142,7 +1203,8 @@ export const upsertRequestedForRelationship = async (
     id: string,
     profileId: string,
     status?: 'pending' | 'accepted' | 'denied',
-    readStatus?: 'seen' | 'unseen' | null
+    readStatus?: 'seen' | 'unseen' | null,
+    preservePendingEmail = false
 ) => {
     const cypher = `
         MATCH (contract:ConsentFlowContract {id: $id})
@@ -1150,16 +1212,37 @@ export const upsertRequestedForRelationship = async (
         WITH contract
         MATCH (profile:Profile {profileId: $profileId})
         OPTIONAL MATCH (contract)-[existing:REQUESTED_FOR]->(profile)
-        WITH contract, profile, existing WHERE existing.requestId IS NULL
+        OPTIONAL MATCH (contract)-[previous:PREVIOUS_VISIBLE_REQUEST]->(profile)
+        WITH contract, profile, existing, previous,
+            coalesce($preservePendingEmail AND existing.addressedByEmail = true AND existing.status <> 'accepted', false) AS restoreVisible,
+            ${storedContractRequestTimes('profile')} AS profileTimes,
+            ${storedContractRequestTimes('email')} AS emailTimes
+        WHERE CASE WHEN restoreVisible THEN previous.requestId IS NULL ELSE existing.requestId IS NULL END
+        ${parkEmailRequestCypher('existing', 'profile', "restoreVisible AND existing.status = 'pending'")}
+        WITH contract, profile, existing, previous, restoreVisible, profileTimes, emailTimes
+        OPTIONAL MATCH (contract)-[:HAS_REQUEST_INVITE]->(invite:ContractRequestInvite)
+            WHERE restoreVisible AND existing.status <> 'pending' AND invite.id = existing.requestId
+        FOREACH (_ IN CASE WHEN invite IS NOT NULL THEN [1] ELSE [] END |
+            SET invite += {status: existing.status, attachedProfileId: null, attachedAt: null})
         MERGE (contract)-[r:REQUESTED_FOR]->(profile)
+        FOREACH (_ IN CASE WHEN restoreVisible THEN [1] ELSE [] END |
+            SET r = coalesce(properties(previous), {})
+            SET r.profileRequestTimes = profileTimes, r.emailRequestTimes = emailTimes)
+        FOREACH (_ IN CASE WHEN restoreVisible AND previous IS NOT NULL THEN [1] ELSE [] END |
+            DELETE previous)
+        SET r.requestHistoryOnly = null
         ${status !== undefined ? 'SET r.status = $status' : ''}
         ${readStatus !== undefined ? 'SET r.readStatus = $readStatus' : ''}
         RETURN r
     `;
 
-    const params: any = { id, profileId };
-    if (status !== undefined) params.status = status;
-    if (readStatus !== undefined) params.readStatus = readStatus;
+    const params = {
+        id,
+        profileId,
+        preservePendingEmail,
+        ...(status !== undefined ? { status } : {}),
+        ...(readStatus !== undefined ? { readStatus } : {}),
+    };
 
     const result = await neogma.queryRunner.run(cypher, params);
     if (!result.records.length)

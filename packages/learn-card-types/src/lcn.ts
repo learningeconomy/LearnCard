@@ -999,6 +999,32 @@ export const ConsentFlowContractChangesValidator = z.object({
 });
 export type ConsentFlowContractChanges = z.input<typeof ConsentFlowContractChangesValidator>;
 
+/** Owner-only inspection or atomic replacement of a referral's pre-consent audience. */
+export const ReferralAudienceInputValidator = z.object({
+    contractUri: z.string(),
+    recipients: z.array(z.string().min(1)).max(50),
+    dryRun: z.boolean().default(true),
+    // Guard membership rather than disclosure-version changes to the same recipients.
+    expectedRecipients: z.array(z.string().min(1)).optional(),
+});
+export type ReferralAudienceInput = z.input<typeof ReferralAudienceInputValidator>;
+// The versioned update may also replace an unchanged, pre-consent referral audience.
+export const ReferralAudienceContractUpdateValidator = ReferralAudienceInputValidator.pick({
+    recipients: true,
+}).extend({
+    expectedRecipients: z.array(z.string().min(1)),
+    allowReconsent: z.boolean().default(false),
+});
+export type ReferralAudienceContractUpdate = z.input<
+    typeof ReferralAudienceContractUpdateValidator
+>;
+export const ReferralAudienceResultValidator = z.object({
+    changed: z.boolean(),
+    frozen: z.boolean(),
+    writers: z.array(z.string()),
+});
+export type ReferralAudienceResult = z.infer<typeof ReferralAudienceResultValidator>;
+
 export const ConsentFlowContractDetailsValidator = z.object({
     readableDeliveryRecipients: z
         .array(
@@ -1011,6 +1037,7 @@ export const ConsentFlowContractDetailsValidator = z.object({
             })
         )
         .optional(),
+    referralProgram: z.string().optional(),
     contract: ConsentFlowContractValidator,
     owner: LCNProfileValidator,
     name: z.string(),
@@ -1118,6 +1145,7 @@ export const ConsentFlowWebhookMetadataValidator = z.object({
 export type ConsentFlowWebhookMetadata = z.infer<typeof ConsentFlowWebhookMetadataValidator>;
 
 export const ConsentFlowContractRequestForProfileValidator = ContractRequestFieldsValidator.extend({
+    referralOnly: z.boolean().optional(),
     profile: LCNProfileValidator,
     status: ConsentFlowContractRequestStatusValidator,
     readStatus: ConsentFlowContractRequestReadStatusValidator.optional(),
@@ -1192,11 +1220,27 @@ export const PaginatedConsentFlowDataValidator = PaginationResponseValidator.ext
 });
 export type PaginatedConsentFlowData = z.infer<typeof PaginatedConsentFlowDataValidator>;
 
+/**
+ * Clock-independent, fixed-width server revision and opaque source digest.
+ * Legacy ISO generations sort below every reserved revision and remain readable.
+ */
+export const ProfileFieldGenerationValidator = z.string().refine(value => {
+    if (/^r:\d{16}:[0-9a-f]{64}$/.test(value)) {
+        const revision = Number(value.slice(2, 18));
+        return Number.isSafeInteger(revision) && revision > 0;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z:[0-9a-f]{64}$/.test(value)) return false;
+    const timestamp = value.slice(0, 24);
+    const date = new Date(timestamp);
+    return Number.isFinite(date.getTime()) && date.toISOString() === timestamp;
+}, 'Invalid profile field generation');
+
 export const ConsentFlowTermValidator = z.object({
     sharing: z.boolean().optional(),
     shared: z.string().array().optional(),
     shareAll: z.boolean().optional(),
     shareUntil: z.string().optional(),
+    fieldGeneration: ProfileFieldGenerationValidator.optional(),
 });
 export type ConsentFlowTerm = z.infer<typeof ConsentFlowTermValidator>;
 
@@ -1387,6 +1431,7 @@ export const ConsentFlowTransactionActionValidator = z.enum([
     'withdraw',
     'write',
     'reconsent',
+    'referral',
 ]);
 export type ConsentFlowTransactionAction = z.infer<typeof ConsentFlowTransactionActionValidator>;
 
@@ -1568,6 +1613,8 @@ export const LCNNotificationInboxValidator = z.object({
 
 export type LCNNotificationInbox = z.infer<typeof LCNNotificationInboxValidator>;
 
+export const CONTRACT_REFERRAL_UPDATED_NOTIFICATION = 'contract-referral-updated';
+
 export const LCNNotificationMetadataValidator = z
     .object({
         connectionPrompt: LCNConnectionPromptMetadataValidator.optional(),
@@ -1614,6 +1661,10 @@ export const LCNNotificationValidator = z.object({
 });
 
 export type LCNNotification = z.infer<typeof LCNNotificationValidator>;
+
+export const isReferralUpdateNotification = (notification: LCNNotification): boolean =>
+    notification.type === 'CONSENT_FLOW_TRANSACTION' &&
+    notification.data?.metadata?.type === CONTRACT_REFERRAL_UPDATED_NOTIFICATION;
 
 export const AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX = 'auth-grant:';
 export const ACT_AS_HEADER = 'X-LearnCard-Act-As';
@@ -2307,6 +2358,7 @@ export const IntegrationEventTypeValidator = z.enum([
     'request_denied',
     'request_cancelled',
     'request_expired',
+    'referral_attached',
     'consent_created',
     'consent_updated',
     'consent_withdrawn',

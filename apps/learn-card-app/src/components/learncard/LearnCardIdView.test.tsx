@@ -7,6 +7,7 @@ import LearnCardIdView from './LearnCardIdView';
 const state = vi.hoisted(() => ({
     currentUser: { name: 'Lil Demo', profileImage: 'https://example.com/local-child.png' },
     currentLCNUser: { profileId: 'child', displayName: '', image: '' },
+    restoring: false,
 }));
 vi.mock('learn-card-base', () => ({
     useCurrentUser: () => state.currentUser,
@@ -15,6 +16,9 @@ vi.mock('learn-card-base', () => ({
     UserProfilePicture,
 }));
 vi.mock('learn-card-base/hooks/useGetCurrentUser', () => ({ default: () => state.currentUser }));
+vi.mock('learn-card-base/auth-status/useIsProfileRestoring', () => ({
+    useIsProfileRestoring: () => state.restoring,
+}));
 vi.mock('learn-card-base/helpers/web3AuthHelpers', () => ({
     transformWeb3AuthProfileImage: (image: string) => image,
 }));
@@ -37,6 +41,7 @@ describe('sidebar profile identity', () => {
             profileImage: 'https://example.com/local-child.png',
         };
         state.currentLCNUser = { profileId: 'child', displayName: '', image: '' };
+        state.restoring = false;
     });
     afterEach(() => {
         cleanup();
@@ -100,5 +105,28 @@ describe('sidebar profile identity', () => {
         );
         expect(screen.getByText('Bea')).toBeTruthy();
         expect(screen.queryByRole('img', { name: 'user' })).toBeNull();
+    });
+
+    it('shows skeletons instead of an empty name and avatar while the profile restores', () => {
+        state.currentUser = { name: '', profileImage: '' };
+        state.currentLCNUser = undefined as unknown as typeof state.currentLCNUser;
+        state.restoring = true;
+
+        render(<LearnCardIdView />);
+
+        expect(screen.getAllByTestId('skeleton-block').length).toBeGreaterThan(0);
+        expect(screen.queryByRole('img', { name: 'user' })).toBeNull();
+        expect(screen.queryByText(/^@/)).toBeNull();
+    });
+
+    it('never waits on our own profile to show someone else’s ID', () => {
+        state.restoring = true;
+
+        render(
+            <LearnCardIdView user={{ displayName: 'Someone Else', profileId: 'else' } as never} />
+        );
+
+        expect(screen.getByText('Someone Else')).toBeTruthy();
+        expect(screen.queryByTestId('skeleton-block')).toBeNull();
     });
 });

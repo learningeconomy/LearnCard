@@ -1930,10 +1930,8 @@
     },
     "profile": {
         "developerProgram": {
-            "invitation": "Envie de créer avec LearnCard ? Passez au rôle Développeur pour découvrir les outils de développement.",
-            "chooseRole": "Devenir développeur",
             "confirmTitle": "Passer au rôle Développeur ?",
-            "confirmDescription": "Votre rôle actuel sera remplacé par Développeur pour vous permettre de découvrir les outils de développement.",
+            "confirmDescription": "Envie de créer avec LearnCard ? Passez au rôle Développeur pour accéder aux outils de développement et commencer à créer. Cela remplacera votre rôle actuel.",
             "confirmAction": "Passer à Développeur",
             "saving": "Modification...",
             "saveError": "Impossible d’enregistrer votre rôle. Réessayez.",
@@ -2264,6 +2262,8 @@
         "previewCredentials": "Aperçu de {{count}} justificatifs"
     },
     "consentFlow": {
+        "referralUpdated": "Orientation mise à jour",
+        "referralUpdatedDescription": "Votre connexion a une nouvelle orientation.",
         "aiPassportReauthenticationRequired": "Retournez sur AI Passport et reconnectez-vous.",
         "reviewChanged": "Les modalités de partage ont changé. Vérifiez-les avant de vous reconnecter.",
         "guardianApprovalRequired": "Demandez à un gestionnaire actuel du compte d’approuver cette connexion, puis réessayez.",
@@ -4342,6 +4342,20 @@
                 "suspended": "Suspendu"
             },
             "expires": "Expire"
+        },
+        "profileFields": {
+            "unavailable": "Champ indisponible",
+            "permission": "Autorisation",
+            "off": "Garder privé",
+            "once": "Autoriser une fois",
+            "live": "Tenir à jour",
+            "choose": "Choisir une option",
+            "selfDescribe": "Je préfère me décrire",
+            "enterAnswer": "Saisissez votre réponse",
+            "error": "Une erreur est survenue. Veuillez réessayer.",
+            "retry": "Réessayer",
+            "loading": "Chargement…",
+            "saving": "Enregistrement…"
         },
         "consentAudience": {
             "fullCredential": "{{organizations}} peut recevoir une copie complète de chaque justificatif que vous sélectionnez, y compris vos informations et toute signature de l’émetteur.",
@@ -10478,6 +10492,8 @@
         "accountChanged": "L’envoi est terminé, mais vous avez changé de compte. Retournez dans l’application à l’origine de la demande pour continuer."
     },
     "contractRequests": {
+        "acceptReferral": "Accepter l’orientation",
+        "referralOnlyDescription": "Ajoutez cette orientation à votre connexion existante avec {{contractName}}.",
         "label": "Connexion",
         "referred": "{{referrer}} vous a recommandé à {{owner}}.",
         "invitation": "{{owner}} souhaite vous contacter.",
@@ -10599,6 +10615,7 @@
     },
     "announcements": {
         "title": "Annonces du produit",
+        "description": "Choisissez comment recevoir les actualités et les annonces des administrateurs de l’application.",
         "email": "E-mail",
         "push": "Notifications push",
         "loading": "Chargement des préférences…",
