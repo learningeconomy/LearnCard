@@ -241,6 +241,33 @@ describe('consented data boundaries', () => {
         }
     );
 
+    it('starts fresh without outcomes when renewing a consumed one-time consent', async () => {
+        const { contractUri, termsUri } = await consent();
+        const uri = 'lc:cloud:cloud.learncard.com:credential:one-time-outcome';
+        const learnerContracts = learner.clients.fullAuth.contracts;
+        await learnerContracts.updateReferralOutcome({ termsUri, uri });
+        await learnerContracts.updateConsentedContractTerms({
+            uri: termsUri,
+            terms: normalFullTerms,
+            oneTime: true,
+        });
+        expect((await learnerContracts.getConsentedContracts()).records[0]?.status).toBe(
+            'consumed'
+        );
+        for (const response of await readAll(contractUri))
+            expect(JSON.stringify(response.records)).toContain(uri);
+
+        await learnerContracts.consentToContract({
+            contractUri,
+            terms: normalFullTerms,
+            oneTime: false,
+        });
+        for (const response of await readAll(contractUri)) {
+            expect(response.records).toHaveLength(1);
+            expect(JSON.stringify(response.records)).not.toContain(uri);
+        }
+    });
+
     it.each(['terms', 'contract'] as const)('excludes expired %s on every route', async kind => {
         const past = '2000-01-01T00:00:00.000Z';
         const { contractUri, termsUri } = await consent({

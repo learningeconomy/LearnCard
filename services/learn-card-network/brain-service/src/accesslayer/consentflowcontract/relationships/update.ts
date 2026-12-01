@@ -226,8 +226,8 @@ export const reconsentTerms = async (
                         params: {
                             ...newFlat,
                             ...removedProperties,
-                            // Older withdrawals may have left active selections on the terms.
-                            ...(relationship.terms.status === 'withdrawn'
+                            // Do not restore selections from a consent that is no longer live.
+                            ...(relationship.terms.status !== 'live'
                                 ? { 'terms.outcomes': null }
                                 : {}),
                             ...(smartResumeFingerprint
