@@ -4,12 +4,13 @@
  */
 import type { Request, RequestHandler, Response } from 'express';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
+// The SDK's error classes; `@learncard/mcp` re-exports the same InvalidTokenError.
 import {
     InsufficientScopeError,
+    InvalidTokenError,
     type OAuthError,
     ServerError,
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import { InvalidTokenError } from '@learncard/mcp';
 
 import { isRegisteredCategory, type AccessDetail } from '../v1/schemas';
 import type { HcpV1Deps } from '../v1/service/deps';
