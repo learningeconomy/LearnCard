@@ -188,8 +188,9 @@ const AppListingPage: React.FC = () => {
     useEffect(() => {
         // Only run once per mount
         if (didAutoTriggerRef.current) return;
-        // Must be logged in with resolved install status, listing loaded, intent matching
-        if (!isLoggedIn) return;
+        // Must be signed in (and restored) with resolved install status, listing loaded, intent
+        // matching. A disabled install query isn't "loading", so check authSettled explicitly.
+        if (!authSettled || !isLoggedIn) return;
         if (isCheckingInstalled) return;
         if (!listing) return;
         if (installIntent?.listingId !== listingId) return;
@@ -226,6 +227,7 @@ const AppListingPage: React.FC = () => {
     }, [
         installIntent,
         isOnboardingOpen,
+        authSettled,
         isLoggedIn,
         isCheckingInstalled,
         listing,
@@ -612,8 +614,10 @@ const AppListingPage: React.FC = () => {
 
     // An installed listing is a transient entry page. Installation still requires consent.
     useEffect(() => {
+        // A persisted "installed" result must not launch before the account has restored.
         if (
             !launchRequested ||
+            !authSettled ||
             !isLoggedIn ||
             isCheckingInstalled ||
             !isInstalled ||
@@ -626,6 +630,7 @@ const AppListingPage: React.FC = () => {
         launchRequested,
         listingId,
         location.search,
+        authSettled,
         isLoggedIn,
         isCheckingInstalled,
         isInstalled,

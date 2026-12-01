@@ -27,6 +27,11 @@ type BrowseOptions = {
 };
 
 const FIVE_MINUTES = 1000 * 60 * 5;
+/**
+ * Listing and install count change rarely and route loaders prefetch them; a short window lets the
+ * page reuse a loader's completed request when its chunk arrives instead of refetching both.
+ */
+const LISTING_FRESHNESS = 1000 * 30;
 
 export const browseAppStoreQuery = (options?: BrowseOptions) =>
     queryOptions({
@@ -82,6 +87,7 @@ export const publicListingQuery = (listingId: string) =>
         queryFn: async (): Promise<AppStoreListing | null> =>
             (await publicAppStore().getPublicListing.query({ listingId })) ?? null,
         enabled: !!listingId,
+        staleTime: LISTING_FRESHNESS,
     });
 
 export const installCountQuery = (listingId: string) =>
@@ -90,6 +96,7 @@ export const installCountQuery = (listingId: string) =>
         queryFn: (): Promise<number> =>
             publicAppStore().getListingInstallCount.query({ listingId }),
         enabled: !!listingId,
+        staleTime: LISTING_FRESHNESS,
     });
 
 /** The signed-in user's installed apps; needs their wallet. */

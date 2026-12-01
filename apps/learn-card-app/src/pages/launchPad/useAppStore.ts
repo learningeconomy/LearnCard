@@ -2,6 +2,8 @@ import { useCallback, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useIsLoggedIn, useWallet } from 'learn-card-base';
 
+import { useAuthSettled } from '../../providers/useAuthSettled';
+
 import {
     browseAppStoreQuery,
     curatedListQuery,
@@ -55,6 +57,7 @@ export const mapTabToCategory = (tab: string): string | undefined => {
 export const useAppStore = () => {
     const { initWallet } = useWallet();
     const isLoggedIn = useIsLoggedIn();
+    const authSettled = useAuthSettled();
     const queryClient = useQueryClient();
 
     // Public listings (browse, featured carousel, curated list) need no wallet: appStoreQueries.
@@ -86,8 +89,9 @@ export const useAppStore = () => {
                 return wallet.invoke.isAppInstalled(listingId);
             },
             // Signed-out visitors have no installs. The listing page renders before sign-in
-            // settles, and starting the wallet here would race the auth coordinator's start-up.
-            enabled: !!listingId && isLoggedIn,
+            // settles, and useIsLoggedIn() can already be true from the persisted user while the
+            // wallet restores: starting the wallet here would race the auth coordinator.
+            enabled: !!listingId && isLoggedIn && authSettled,
         });
     };
 
