@@ -1,5 +1,11 @@
 # @learncard/network-brain-client
 
+## 1.8.0
+
+### Minor Changes
+
+- [#2091](https://github.com/learningeconomy/LearnCard/pull/2091) [`e168ad0d0e550700733b28eee656e7e375f0871d`](https://github.com/learningeconomy/LearnCard/commit/e168ad0d0e550700733b28eee656e7e375f0871d) Thanks [@gerardopar](https://github.com/gerardopar)! - Add conditional writes to the encrypted LearnCloud index so concurrent profile field updates preserve the latest answer.
+
 ## 1.7.0
 
 ### Minor Changes
