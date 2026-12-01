@@ -1493,8 +1493,19 @@ export type LearnCardNetworkPlugin = Plugin<
     LearnCardNetworkPluginDependentMethods
 >;
 
+/** Registry and signed Boost ID evidence, not a signature or status check. */
+export type BoostAuthenticity =
+    | { state: 'trusted'; registry: TrustedBoostRegistryEntry }
+    | { state: 'unlisted' | 'missing-id' | 'mismatched-id' | 'unavailable' };
+
 /** @group VerifyBoostPlugin Plugin */
-export type VerifyBoostPlugin = Plugin<'VerifyBoost', any, VerifyExtension>;
+export type VerifyBoostPlugin = Plugin<
+    'VerifyBoost',
+    never,
+    VerifyExtension & {
+        checkBoostAuthenticity(credential: VC): Promise<BoostAuthenticity | undefined>;
+    }
+>;
 
 /** @group VerifyBoostPlugin Plugin */
 export type TrustedBoostRegistryEntry = {
