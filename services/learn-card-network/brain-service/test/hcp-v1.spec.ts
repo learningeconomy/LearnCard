@@ -1006,22 +1006,22 @@ describe('HCP v1 OAuth consent (hcp.v1.oauth.approve)', () => {
         const audit = await subject.clients.fullAuth.hcp.v1.audit.list({ grantId: result.grantId });
         expect(audit.events.map(e => e.eventType)).toEqual(['grant.issued']);
 
-        // Same client and scopes again: a fresh grant supersedes the earlier one.
+        // Same client and scopes again: approving only adds a grant. Superseding the
+        // earlier one is the AS's job once it has issued the code (see consent.test.ts),
+        // so a replayed or failed approval can never revoke the working grant.
         const again = await subject.clients.fullAuth.hcp.v1.oauth.approve({
             ticket: await ticket(),
         });
         expect(again.grantId).not.toBe(result.grantId);
         const after = await subject.clients.fullAuth.hcp.v1.grants.list();
-        expect(after.map(g => g.grantId)).toEqual([again.grantId]);
-        const revoked = await subject.clients.fullAuth.hcp.v1.grants.list({ status: 'revoked' });
-        expect(revoked.map(g => g.grantId)).toEqual([result.grantId]);
-        const supersededAudit = await subject.clients.fullAuth.hcp.v1.audit.list({
+        expect(after.map(g => g.grantId).sort()).toEqual([again.grantId, result.grantId].sort());
+        expect(await subject.clients.fullAuth.hcp.v1.grants.list({ status: 'revoked' })).toEqual(
+            []
+        );
+        const firstAudit = await subject.clients.fullAuth.hcp.v1.audit.list({
             grantId: result.grantId,
         });
-        expect(supersededAudit.events.map(e => [e.eventType, e.data])).toEqual([
-            ['grant.revoked', { reason: 'superseded', supersededBy: again.grantId }],
-            ['grant.issued', expect.anything()],
-        ]);
+        expect(firstAudit.events.map(e => e.eventType)).toEqual(['grant.issued']);
     });
 
     it('re-login near expiry gets a full hour, persisted in Neo4j', async () => {
@@ -1040,15 +1040,18 @@ describe('HCP v1 OAuth consent (hcp.v1.oauth.approve)', () => {
             const second = await subject.clients.fullAuth.hcp.v1.oauth.approve({
                 ticket: await ticket(),
             });
-            const grants = await subject.clients.fullAuth.hcp.v1.grants.list();
-            expect(grants.map(g => g.grantId)).toEqual([second.grantId]);
+            const grants = (await subject.clients.fullAuth.hcp.v1.grants.list()).filter(
+                g => g.grantId === second.grantId
+            );
+            expect(grants).toHaveLength(1);
             const remaining = new Date(grants[0]!.expiresAt!).getTime() - Date.now();
             expect(remaining).toBeGreaterThan(HOUR - 5000);
             expect(remaining).toBeLessThanOrEqual(HOUR);
+            // Approving revokes nothing; the AS supersedes the first grant on completion.
             const firstNow = await subject.clients.fullAuth.hcp.v1.grants.get({
                 grantId: first.grantId,
             });
-            expect(firstNow.status).toBe('revoked');
+            expect(firstNow.status).toBe('active');
         } finally {
             vi.useRealTimers();
         }

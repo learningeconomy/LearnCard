@@ -590,12 +590,18 @@ describe('HCP OAuth DID-authenticated consent', () => {
                 scope,
                 verifier: createCodeVerifier(),
             });
-            return approveOAuthRequest(
+            const approval = await approveOAuthRequest(
                 harness.deps,
                 subject,
                 { ticket: ticketFrom(location) },
                 config
             );
+            // Superseding happens when the AS completes the request, not at approval.
+            const done = await complete(
+                new URL(approval.completeUrl).searchParams.get('assertion')
+            );
+            expect(done.status).toBe(302);
+            return approval;
         };
         const expiresInMs = async (grantId: string) =>
             new Date((await harness.store.getGrant(grantId))!.expiresAt!).getTime() -
@@ -627,6 +633,138 @@ describe('HCP OAuth DID-authenticated consent', () => {
         expect(wider.grantId).not.toBe(second.grantId);
         // A grant with different scopes is left alone, not revoked.
         expect((await harness.store.getGrant(second.grantId))!.status).toBe('active');
+    });
+
+    describe('replacement is retry-safe', () => {
+        const SCOPE = 'hcp:general_preferences:read';
+        const statusOf = async (grantId: string) => (await harness.store.getGrant(grantId))!.status;
+
+        /** A started sign-in: registered client + pending request + signed ticket. */
+        const start = async (clientId: string, redirectUri: string) => {
+            const verifier = createCodeVerifier();
+            const { location } = await authorize({ clientId, redirectUri, scope: SCOPE, verifier });
+            return { ticket: ticketFrom(location), verifier };
+        };
+        const approve = (ticket: string) =>
+            approveOAuthRequest(harness.deps, subject, { ticket }, config);
+        const assertionOf = (approval: { completeUrl: string }) =>
+            new URL(approval.completeUrl).searchParams.get('assertion');
+        /** A finished sign-in that leaves a working grant. */
+        const working = async (clientId: string, redirectUri: string) => {
+            const { ticket } = await start(clientId, redirectUri);
+            const approval = await approve(ticket);
+            expect((await complete(assertionOf(approval))).status).toBe(302);
+            return approval.grantId;
+        };
+
+        it('approving revokes nothing: a ticket that is never completed leaves the working grant alone', async () => {
+            const redirectUri = 'http://127.0.0.1/cb-approve-only';
+            const clientId = await register(redirectUri);
+            const first = await working(clientId, redirectUri);
+            harness.advance(1000);
+
+            const { ticket } = await start(clientId, redirectUri);
+            const abandoned = await approve(ticket);
+
+            expect(abandoned.grantId).not.toBe(first);
+            expect(await statusOf(first)).toBe('active');
+        });
+
+        it('a reused ticket cannot cost the person the grant that worked', async () => {
+            const redirectUri = 'http://127.0.0.1/cb-reuse';
+            const clientId = await register(redirectUri);
+            const older = await working(clientId, redirectUri);
+            harness.advance(1000);
+
+            const { ticket } = await start(clientId, redirectUri);
+            const first = await approve(ticket);
+            harness.advance(1000);
+            const replay = await approve(ticket); // same ticket, second Allow
+
+            expect((await complete(assertionOf(first))).status).toBe(302);
+            expect(await statusOf(older)).toBe('revoked');
+            expect(await statusOf(first.grantId)).toBe('active');
+
+            // The replay's request was already used: it fails and revokes nothing.
+            const rejected = await complete(assertionOf(replay));
+            expect(rejected.status).toBe(400);
+            expect(await statusOf(first.grantId)).toBe('active');
+        });
+
+        it('replaying a completed assertion revokes nothing', async () => {
+            const redirectUri = 'http://127.0.0.1/cb-replay';
+            const clientId = await register(redirectUri);
+            const { ticket } = await start(clientId, redirectUri);
+            const approval = await approve(ticket);
+            const assertion = assertionOf(approval);
+            expect((await complete(assertion)).status).toBe(302);
+            harness.advance(1000);
+            const newer = await working(clientId, redirectUri);
+            // The first grant was superseded by `newer`; replaying its assertion must not
+            // resurrect anything or revoke `newer`.
+            expect((await complete(assertion)).status).toBe(400);
+            expect(await statusOf(newer)).toBe('active');
+        });
+
+        it('a failed completion leaves the working grant intact', async () => {
+            const redirectUri = 'http://127.0.0.1/cb-failed';
+            const clientId = await register(redirectUri);
+            const older = await working(clientId, redirectUri);
+            harness.advance(1000);
+
+            const { ticket } = await start(clientId, redirectUri);
+            const approval = await approve(ticket);
+            const spy = vi
+                .spyOn(harness.store, 'getGrant')
+                .mockRejectedValueOnce(new Error('boom'));
+            const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            try {
+                expectErrorRedirect(
+                    await complete(assertionOf(approval)),
+                    redirectUri,
+                    'server_error'
+                );
+            } finally {
+                spy.mockRestore();
+                quiet.mockRestore();
+            }
+            expect(await statusOf(older)).toBe('active');
+        });
+
+        it("overlapping re-logins: the newest wins and neither revokes the other's newer grant", async () => {
+            const redirectUri = 'http://127.0.0.1/cb-overlap';
+            const clientId = await register(redirectUri);
+            const base = await working(clientId, redirectUri);
+            harness.advance(1000);
+
+            const a = await approve((await start(clientId, redirectUri)).ticket);
+            harness.advance(1000);
+            const b = await approve((await start(clientId, redirectUri)).ticket);
+
+            // The older sign-in finishes last, concurrently with the newer one.
+            const [doneB, doneA] = await Promise.all([
+                complete(assertionOf(b)),
+                complete(assertionOf(a)),
+            ]);
+            expect(doneA.status).toBe(302);
+            expect(doneB.status).toBe(302);
+            expect(await statusOf(b.grantId)).toBe('active');
+            expect(await statusOf(a.grantId)).toBe('revoked');
+            expect(await statusOf(base)).toBe('revoked');
+            const audit = await listAudit(harness.deps, subject, { grantId: a.grantId, limit: 50 });
+            expect(audit.events.filter(e => e.eventType === 'grant.revoked')).toHaveLength(1);
+        });
+
+        it('sign-ins issued in the same instant never revoke each other', async () => {
+            const redirectUri = 'http://127.0.0.1/cb-same-instant';
+            const clientId = await register(redirectUri);
+            harness.advance(1000);
+            const a = await approve((await start(clientId, redirectUri)).ticket);
+            const b = await approve((await start(clientId, redirectUri)).ticket);
+            await Promise.all([complete(assertionOf(a)), complete(assertionOf(b))]);
+            expect(await statusOf(a.grantId)).toBe('active');
+            expect(await statusOf(b.grantId)).toBe('active');
+        });
     });
 
     it("re-consent cuts off the old grant's token, and revoking the new grant cuts off its own", async () => {
@@ -661,6 +799,7 @@ describe('HCP OAuth DID-authenticated consent', () => {
 
         const old = await login();
         expect((await resolve(old.token)).ok).toBe(true);
+        harness.advance(1000);
         const fresh = await login();
         expect(await resolve(old.token)).toEqual({
             ok: false,

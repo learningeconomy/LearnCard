@@ -11,7 +11,11 @@ import type { HcpV1Store } from '../v1/store/port';
 import { settleGrantExpiry } from '../v1/auth';
 import type { HcpV1Deps } from '../v1/service/deps';
 import { toGrant } from '../v1/service/grants';
-import { signOAuthRequestTicket, verifyConsentAssertion } from '../v1/service/oauth-consent';
+import {
+    signOAuthRequestTicket,
+    supersedeEarlierOAuthGrants,
+    verifyConsentAssertion,
+} from '../v1/service/oauth-consent';
 import { deriveOAuthClientDid } from './client-did';
 import { verifyPkceS256 } from './pkce';
 import { scopesForAccess, parseScopeString } from './scopes';
@@ -261,6 +265,13 @@ const bindPending = async (
         resource,
         expiresAt: Date.now() + CODE_TTL_MS,
     });
+
+    // The request was accepted and the new grant is usable (its code is saved): only now
+    // does an earlier grant for the same client and scopes give way. Any failure above
+    // returns before this point and leaves the working grant untouched.
+    if (input.bindClient) {
+        await supersedeEarlierOAuthGrants(deps.hcp, grant, input.subjectDid);
+    }
 
     const url = new URL(pending.redirectUri);
     url.searchParams.set('code', code);
