@@ -11,11 +11,15 @@ const {
     resolvePdfDocumentResourceMock,
     revokeUrlsMock,
     getVideoMetadataMock,
+    useDeviceTypeByWidthMock,
+    detailsSideBarMock,
 } = vi.hoisted(() => ({
     getFilestackPreviewUrlMock: vi.fn(),
     resolvePdfDocumentResourceMock: vi.fn(),
     revokeUrlsMock: vi.fn(),
     getVideoMetadataMock: vi.fn(),
+    useDeviceTypeByWidthMock: vi.fn(),
+    detailsSideBarMock: vi.fn(),
 }));
 
 vi.mock('swiper/react', () => ({
@@ -36,7 +40,7 @@ vi.mock('learn-card-base', () => ({
     DisplayTypeEnum: { Media: 'media' },
     getLogger: () => ({ error: vi.fn() }),
     getVideoMetadata: getVideoMetadataMock,
-    useDeviceTypeByWidth: () => ({ isMobile: true }),
+    useDeviceTypeByWidth: useDeviceTypeByWidthMock,
     useModal: () => ({ closeModal: vi.fn() }),
 }));
 
@@ -74,7 +78,12 @@ vi.mock('../../../../pages/ids/view-id/IdDetails/helpers/pdfDocumentResource.hel
     resolvePdfDocumentResource: resolvePdfDocumentResourceMock,
 }));
 
-vi.mock('./BoostDetailsSideBar', () => ({ default: () => null }));
+vi.mock('./BoostDetailsSideBar', () => ({
+    default: (props: { verificationCredential?: VC }) => {
+        detailsSideBarMock(props);
+        return null;
+    },
+}));
 vi.mock('./helpers/MediaCollapseButton', () => ({ default: () => null }));
 vi.mock('./helpers/MediaLoader', () => ({ default: () => <div>Loading document</div> }));
 vi.mock('../../../svgs/SlimCaretLeft', () => ({ default: () => null }));
@@ -137,6 +146,8 @@ describe('BoostMediaPreview', () => {
         getFilestackPreviewUrlMock.mockReset();
         resolvePdfDocumentResourceMock.mockReset();
         revokeUrlsMock.mockReset();
+        useDeviceTypeByWidthMock.mockReturnValue({ isMobile: true });
+        detailsSideBarMock.mockClear();
 
         resolvePdfDocumentResourceMock.mockResolvedValue({
             metadata: { type: 'application/pdf' },
@@ -148,6 +159,27 @@ describe('BoostMediaPreview', () => {
             },
         });
     });
+
+    it('passes the original verification credential to the desktop details panel', async () => {
+        useDeviceTypeByWidthMock.mockReturnValue({ isMobile: false });
+        const verificationCredential: VC = { ...credential, name: 'Original signed name' };
+        const { container } = render(
+            <BoostMediaPreview
+                credential={credential}
+                verificationCredential={verificationCredential}
+                openDetailsSideModal={vi.fn()}
+                handleShareBoost={vi.fn()}
+                onDotsClick={vi.fn()}
+                verifications={[]}
+            />
+        );
+
+        expect(detailsSideBarMock.mock.lastCall?.[0].verificationCredential).toBe(
+            verificationCredential
+        );
+        await waitFor(() => expect(container.querySelector('iframe')).toBeTruthy());
+    });
+
     it('previews an embedded PDF attachment without sending it to Filestack', async () => {
         // Resolver behavior is shared by attachment and raw-artifact sources.
 

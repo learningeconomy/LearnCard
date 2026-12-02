@@ -331,6 +331,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
         return (
             <BoostMediaPreview
                 credential={credential}
+                verificationCredential={credential}
                 openDetailsSideModal={openDetailsSideModal}
                 handleShareBoost={handleShareBoost}
                 onDotsClick={onDotsClick}

@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
     boostDisplayName: vi.fn<() => string>(),
     fullPage: vi.fn(),
     displayCard: vi.fn(),
+    media: vi.fn(),
 }));
 
 vi.mock('learn-card-base', () => ({
@@ -141,9 +142,10 @@ vi.mock('./BoostDetailsSideMenu', () => ({ default: () => null }));
 vi.mock('./VerifiedChildCLRFooter', () => ({ default: () => <div>Verified child CLR</div> }));
 vi.mock('../../../boost-endorsements/EndorsementBadge', () => ({ default: () => null }));
 vi.mock('./BoostMediaPreview', () => ({
-    default: ({ onDotsClick }: MenuProps) => (
-        <div>{onDotsClick && <button type="button">Media options</button>}</div>
-    ),
+    default: (props: MenuProps & { verificationCredential?: VC }) => {
+        mocks.media(props);
+        return <div>{props.onDotsClick && <button type="button">Media options</button>}</div>;
+    },
 }));
 vi.mock('../../../clr-transcript/surfaces/ClrTranscriptFullPage', () => ({
     default: (props: unknown) => {
@@ -296,7 +298,7 @@ describe('NonBoostPreview', () => {
         expect(detailsElement.props.shareCredentialUri).toBe('lc:credential:record-a');
     });
 
-    it('keeps credential options available for media previews', () => {
+    it('keeps options and the original verification credential available for media previews', () => {
         render(
             <NonBoostPreview
                 credential={credential}
@@ -315,6 +317,7 @@ describe('NonBoostPreview', () => {
         );
 
         expect(screen.getByRole('button', { name: 'Media options' })).toBeTruthy();
+        expect(mocks.media.mock.lastCall?.[0].verificationCredential).toBe(credential);
     });
 
     it('uses the CLR course presentation for an eligible standalone Course credential', () => {
