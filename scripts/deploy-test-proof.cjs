@@ -4,6 +4,7 @@ const { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } = require(
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
+const { taskDependencyId } = require('./nx-task-dependency.cjs');
 
 const FILE = 'queue-test-proof.json';
 const LIMIT = 128 * 1024;
@@ -61,7 +62,10 @@ function selection(document) {
         requireProof(task.id === id && !task.continuous, 'unsupported-test-scope');
         requireProof(
             Array.isArray(prerequisites[id]) &&
-                prerequisites[id].every(dependency => Object.hasOwn(tasks, dependency)),
+                prerequisites[id].every(edge => {
+                    const dependency = taskDependencyId(edge);
+                    return dependency !== undefined && Object.hasOwn(tasks, dependency);
+                }),
             'unsupported-test-scope'
         );
         requireProof(['build', 'test'].includes(task.target?.target), 'unsupported-test-scope');
@@ -111,7 +115,11 @@ function reusableSelection(document) {
                 );
                 requireProof(Array.isArray(dependencies[id]), 'unsupported-test-scope');
                 closure.add(id);
-                for (const dependency of dependencies[id]) visit(dependency);
+                for (const edge of dependencies[id]) {
+                    const dependency = taskDependencyId(edge);
+                    requireProof(dependency !== undefined, 'unsupported-test-scope');
+                    visit(dependency);
+                }
             };
             visit(testId);
             const subset = {

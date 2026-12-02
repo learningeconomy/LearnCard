@@ -30,6 +30,9 @@
         }
     },
     "defaultBase": "main",
+    "affected": {
+        "legacy": true
+    },
     "namedInputs": {
         "sdkBuild": [
             "{projectRoot}/src/**/*",

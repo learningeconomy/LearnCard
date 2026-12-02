@@ -2,6 +2,7 @@ const { appendFileSync, readFileSync } = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const { join } = require('node:path');
 const { loadNxGraph, isProse, isConfigOrUnknownPath } = require('./mock-e2e-ci.cjs');
+const { taskDependencyId } = require('./nx-task-dependency.cjs');
 
 const brainTasks = [
     'test:integration',
@@ -98,13 +99,14 @@ const decideFromGraph = (paths, { graph, tasks, workspaceConfig = {} }) => {
             const seenTasks = new Set();
             const visitTask = id => {
                 if (seenTasks.has(id)) return;
+                if (!id || !Object.hasOwn(tasks.tasks, id))
+                    throw new Error('Missing prerequisite task');
                 seenTasks.add(id);
                 const task = tasks.tasks[id];
-                if (!task) throw new Error('Missing prerequisite task');
                 visit(task.target.project);
                 if (!Array.isArray(tasks.dependencies[id]))
                     throw new Error('Missing task dependencies');
-                for (const dependency of tasks.dependencies[id]) visitTask(dependency);
+                for (const edge of tasks.dependencies[id]) visitTask(taskDependencyId(edge));
             };
             group.tasks.forEach(visitTask);
             const run = changed.some(name => required.has(name));
