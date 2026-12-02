@@ -48,6 +48,7 @@ type BoostDetailsSideBarProps = {
     categoryType?: CredentialCategoryEnum;
     customSkillsComponent?: React.ReactNode;
     verificationItems: VerificationItem[];
+    verificationCredential?: VC;
     customLinkedCredentialsComponent?: React.ReactNode;
     displayType?: DisplayTypeEnum;
     existingEndorsements?: VC[];
@@ -65,6 +66,7 @@ const BoostDetailsSideBar: React.FC<BoostDetailsSideBarProps> = ({
     categoryType,
     customSkillsComponent,
     verificationItems,
+    verificationCredential,
     customLinkedCredentialsComponent,
     displayType,
     existingEndorsements = [],
@@ -247,7 +249,10 @@ const BoostDetailsSideBar: React.FC<BoostDetailsSideBarProps> = ({
                     ) : (
                         verificationItems &&
                         verificationItems?.length > 0 && (
-                            <VerificationsBox verificationItems={verificationItems} />
+                            <VerificationsBox
+                                verificationItems={verificationItems}
+                                verificationCredential={verificationCredential}
+                            />
                         )
                     )}
                 </>

@@ -95,9 +95,12 @@ export type BoostPreviewProps = {
     sharedOriginal?: boolean;
 };
 
-export const useVerification = (credential: VC, enabled = true) => {
+const useVerification = (credential: VC, enabled = true) => {
     const [verificationCredential, setVerificationCredential] = useState(credential);
-    const [vcVerifications, setVCVerifications] = useState<VerificationItem[]>([]);
+    const [verificationResult, setVerificationResult] = useState<{
+        credential: VC;
+        items: VerificationItem[];
+    }>();
     const { initWallet } = useWallet();
 
     // A reissued or modified payload can keep the same ID and proof.
@@ -107,6 +110,7 @@ export const useVerification = (credential: VC, enabled = true) => {
 
     useEffect(() => {
         if (!enabled) return;
+        let cancelled = false;
         const verify = async () => {
             const wallet = await initWallet();
             const verifications = await wallet?.invoke?.verifyCredential(
@@ -114,11 +118,21 @@ export const useVerification = (credential: VC, enabled = true) => {
                 {},
                 true
             );
-            setVCVerifications(prettifyVerificationItems(verifications ?? []));
+            if (!cancelled) {
+                setVerificationResult({
+                    credential: verificationCredential,
+                    items: prettifyVerificationItems(verifications ?? []),
+                });
+            }
         };
         verify();
+        return () => {
+            cancelled = true;
+        };
     }, [verificationCredential, enabled]);
-    return vcVerifications;
+    return enabled && verificationResult?.credential === verificationCredential
+        ? verificationResult
+        : undefined;
 };
 
 const RibbonCategory: React.FC<{ categoryType: BoostCategoryOptionsEnum }> = ({ categoryType }) => {
@@ -240,7 +254,7 @@ const BoostPreview: React.FC<BoostPreviewProps> = ({
     const { data: knownDIDRegistry } = useKnownDIDRegistry(profileID);
 
     // Verify the original signed payload. Display edits create a new object on each render.
-    const vcVerifications = useVerification(
+    const verificationResult = useVerification(
         unwrappedCredential,
         !sharedOriginal && !isUnsignedPreview && !skipVerification
     );
@@ -267,7 +281,7 @@ const BoostPreview: React.FC<BoostPreviewProps> = ({
     } else if (showVerifications && verificationItems && verificationItems.length > 0) {
         verifications = verificationItems;
     } else if (showVerifications) {
-        verifications = vcVerifications;
+        verifications = verificationResult?.items ?? [];
     }
 
     // Reflect the authoritative revoked/suspended status in the side-panel verifications
@@ -275,6 +289,11 @@ const BoostPreview: React.FC<BoostPreviewProps> = ({
     verifications = applyLifecycleStatusToVerifications(verifications, lifecycleStatus);
 
     const detailVerificationItems = isClrChildCredential ? verificationItems : verifications;
+    // A legacy wrapper's inner proof or externally supplied rows don't establish this pairing.
+    const verificationCredential =
+        !isClrChildCredential && !verificationItems?.length && unwrappedCredential === _credential
+            ? verificationResult?.credential
+            : undefined;
 
     const selectedCredential = credential;
     const isCertificate =
@@ -315,6 +334,7 @@ const BoostPreview: React.FC<BoostPreviewProps> = ({
                 shareCredentialUri={boostUri}
                 categoryType={categoryType}
                 verificationItems={detailVerificationItems}
+                verificationCredential={verificationCredential}
                 customLinkedCredentialsComponent={customLinkedCredentialsComponent}
                 displayType={displayType}
                 existingEndorsements={existingEndorsements}
@@ -355,6 +375,7 @@ const BoostPreview: React.FC<BoostPreviewProps> = ({
                 handleShareBoost={handleShareBoost}
                 onDotsClick={onDotsClick}
                 verifications={verifications}
+                verificationCredential={verificationCredential}
                 handleCloseModal={handleCloseModal}
             />
         );
@@ -489,6 +510,7 @@ const BoostPreview: React.FC<BoostPreviewProps> = ({
                             shareCredentialUri={boostUri}
                             categoryType={categoryType}
                             verificationItems={detailVerificationItems}
+                            verificationCredential={verificationCredential}
                             customLinkedCredentialsComponent={customLinkedCredentialsComponent}
                             displayType={displayType}
                             existingEndorsements={existingEndorsements}

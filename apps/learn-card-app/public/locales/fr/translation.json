@@ -4754,6 +4754,11 @@
     },
     "verification": {
         "title": "Vérifications des identifiants",
+        "boostAssociation": {
+            "check": "Authenticité :",
+            "notVerified": "Non vérifié",
+            "absent": "Ce justificatif ne comporte aucun lien signé avec le réseau LearnCard."
+        },
         "viewJson": "Voir json",
         "hideJson": "Masquer json",
         "status": {
