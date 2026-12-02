@@ -1,7 +1,7 @@
 import { useFlags } from 'launchdarkly-react-client-sdk';
 import ShareLinkCreate from '../../share-links/ShareLinkCreate';
 /* eslint-disable @typescript-eslint/no-explicit-any -- legacy credential shapes and callback APIs are intentionally untyped. */
-import React, { useId } from 'react';
+import React from 'react';
 import moment from 'moment';
 import { ErrorBoundary } from 'react-error-boundary';
 import { getLocale } from '../../../paraglide/runtime.js';
@@ -143,7 +143,7 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
     displayIssuerAsSubject = false,
     renderPreviewTrigger,
 }) => {
-    const instanceId = useId();
+    const instanceId = React.useId();
     const { newModal, closeModal, closeAllModals } = useModal({
         mobile: ModalTypes.FullScreen,
         desktop: ModalTypes.FullScreen,
