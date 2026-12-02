@@ -83,7 +83,12 @@ export const brainServiceEnvironmentShape = {
      * default). See src/hcp/v1/service/oauth-tenants.ts.
      */
     HCP_OAUTH_TENANTS: optionalEnvironmentString,
-    /** LC-2464: KMS key (ECC_NIST_P256, SIGN_VERIFY) that signs HCP OAuth JWTs. */
+    /**
+     * LC-2464: KMS key (ECC_NIST_P256, SIGN_VERIFY) that signs HCP OAuth JWTs. Set it in
+     * stage config next to HCP_OAUTH_TENANTS, as the alias serverless.yml declares
+     * (`alias/<service>-<stage>-hcp-oauth-signing`). Not in the provider env: that block is
+     * at its size budget. With public tenants and no key, the AS refuses to start.
+     */
     HCP_OAUTH_KMS_KEY_ID: optionalEnvironmentString,
     /** LC-2464: serve RFC 7591 registration on the AS ("false" turns it off). */
     HCP_OAUTH_DCR_ENABLED: optionalEnvironmentString,

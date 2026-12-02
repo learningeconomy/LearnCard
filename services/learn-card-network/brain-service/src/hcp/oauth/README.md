@@ -118,6 +118,10 @@ brain's `hcpAuth` Lambda, picked by exact `Host`; any other host gets 404.
 ```
 
 `resource` defaults to `<issuer>/mcp` and `consentPath` to `/connect-app`.
+Set `HCP_OAUTH_KMS_KEY_ID` in the same stage config to the key alias that
+`serverless.yml` declares (`alias/<service>-<stage>-hcp-oauth-signing`). It is not in the
+provider env, which is at its size budget; with public tenants and no key the AS
+refuses to start rather than sign locally.
 
 - Access tokens: ES256, header `typ: at+jwt` (RFC 9068), 15 minutes, `kid` = the RFC
   7638 thumbprint of the KMS public key, published at `/.well-known/jwks.json`.

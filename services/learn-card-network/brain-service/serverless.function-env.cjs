@@ -46,9 +46,6 @@ exports.provider = ({ options = {}, env = process.env } = {}) => ({
     CONFIG_TENANT: env.CONFIG_TENANT || 'learncard',
     PORT: String(options.httpPort || '3000'),
     READABLE_DELIVERY_KMS_KEY_ARN: { 'Fn::GetAtt': ['ReadableDeliveryKey', 'Arn'] },
-    // LC-2464: HCP OAuth ES256 signing key (KMS). Signing stays off until HCP_OAUTH_TENANTS
-    // names a tenant in stage config.
-    HCP_OAUTH_KMS_KEY_ID: { 'Fn::GetAtt': ['HcpOAuthSigningKey', 'Arn'] },
     REDIS_HOST: { 'Fn::GetAtt': ['ElasticCacheCluster', 'RedisEndpoint.Address'] },
     REDIS_PORT: { 'Fn::GetAtt': ['ElasticCacheCluster', 'RedisEndpoint.Port'] },
     NOTIFICATIONS_QUEUE_URL: '${construct:notifications-queue.queueUrl}',
