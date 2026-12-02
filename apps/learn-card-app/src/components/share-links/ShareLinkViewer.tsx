@@ -18,7 +18,7 @@ import {
     bookmarkOutline,
 } from 'ionicons/icons';
 import { Clipboard } from '@capacitor/clipboard';
-import type { ShareLinkPublicState, SharePayload } from '@learncard/types';
+import type { ShareLinkPublicState, SharePayload, VC } from '@learncard/types';
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import {
     buildShareLinkUrl,

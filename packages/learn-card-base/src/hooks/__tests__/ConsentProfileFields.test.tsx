@@ -88,7 +88,7 @@ it('offers preset genders and stores the text entered through Prefer to self-des
     const confirm = renderFields(
         requestProfileFields('demo', 'profile', schemas, ['gender'], true)
     );
-    const select = await screen.findByRole('combobox', { name: 'Gender', exact: true });
+    const select = await screen.findByRole('combobox', { name: 'Gender' });
     expect(Array.from((select as HTMLSelectElement).options, option => option.text)).toEqual([
         'Choose an option',
         'Man',

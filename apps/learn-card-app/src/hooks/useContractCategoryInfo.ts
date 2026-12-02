@@ -13,6 +13,7 @@ export const useContractCategoryInfo = (
 
     return {
         IconComponent: User,
+        iconSrc: undefined,
         title,
         plural: title,
         iconClassName: 'text-grayscale-700',
