@@ -49,6 +49,12 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
     -w /workspace/services/learn-card-network/brain-service "$BUN_IMAGE" \
     bun --conditions=development scripts/export-openapi.ts /schema/openapi.json
 
+# The Python backend cannot represent a null-only `type`, but handles the
+# equivalent `enum: [null]`. Normalize the temporary schema, never the API document.
+docker run --rm --network none --user "$(id -u):$(id -g)" \
+    -v "$ROOT:/workspace:ro" -v "$SCHEMA_DIR:/schema" \
+    "$BUN_IMAGE" bun /workspace/packages/open-api-lcn-clients/prepare-python-openapi.ts /schema/openapi.json
+
 VERSION="$(docker run --rm --network none "$GENERATOR_IMAGE" version)"
 [[ "$VERSION" == '7.25.0' ]] || { echo "Unexpected generator version: $VERSION" >&2; exit 1; }
 
