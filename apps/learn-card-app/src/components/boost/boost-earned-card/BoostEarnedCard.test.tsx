@@ -7,6 +7,7 @@ import type { VC } from '@learncard/types';
 type CardWrapperProps = {
     innerOnClick?: () => void;
     openDisabled?: boolean;
+    openButtonAttributes?: Pick<React.ComponentPropsWithoutRef<'button'>, 'id' | 'aria-label'>;
     optionsTriggerOnClick?: () => void;
     dateDisplay?: string;
     title?: string;
@@ -72,13 +73,19 @@ vi.mock('learn-card-base', () => ({
     BoostGenericCardWrapper: ({
         innerOnClick,
         openDisabled,
+        openButtonAttributes,
         optionsTriggerOnClick,
         dateDisplay,
         title,
         issuerName,
     }: CardWrapperProps) => (
         <div>
-            <button type="button" disabled={openDisabled} onClick={innerOnClick}>
+            <button
+                {...openButtonAttributes}
+                type="button"
+                disabled={openDisabled}
+                onClick={innerOnClick}
+            >
                 Open credential
             </button>
             <div>{dateDisplay}</div>
@@ -260,18 +267,23 @@ describe('BoostEarnedCard', () => {
     });
 
     it('disables opening and hides card options while the credential is loading', () => {
+        const getOpenButtonAttributes = vi.fn(() => ({
+            id: 'wallet-open-capstone-project',
+            'aria-label': 'Open Capstone Project',
+        }));
         const { rerender } = render(
             <BoostEarnedCard
                 credential={credential}
                 record={{ uri: 'urn:credential:achievement' }}
                 categoryType="Achievement"
                 useWrapper={false}
+                getOpenButtonAttributes={getOpenButtonAttributes}
                 loading
             />
         );
 
         expect(screen.queryByRole('button', { name: 'Card options' })).toBeNull();
-        expect(screen.getByRole('button', { name: 'Open credential' })).toHaveProperty(
+        expect(screen.getByRole('button', { name: 'Open Capstone Project' })).toHaveProperty(
             'disabled',
             true
         );
@@ -282,9 +294,18 @@ describe('BoostEarnedCard', () => {
                 record={{ uri: 'urn:credential:achievement' }}
                 categoryType="Achievement"
                 useWrapper={false}
+                getOpenButtonAttributes={getOpenButtonAttributes}
             />
         );
-        const openCredential = screen.getByRole('button', { name: 'Open credential' });
+        const openCredential = screen.getByRole('button', { name: 'Open Capstone Project' });
+        expect(getOpenButtonAttributes).toHaveBeenCalledWith(
+            credential,
+            expect.objectContaining({
+                title: 'Example Achievement',
+                issuerName: 'Example University',
+            })
+        );
+        expect(openCredential.id).toBe('wallet-open-capstone-project');
         expect(openCredential).toHaveProperty('disabled', false);
         fireEvent.click(openCredential);
         expect(mocks.newModal).toHaveBeenCalledOnce();
