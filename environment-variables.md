@@ -286,6 +286,30 @@ bun run env:compare-backup
 bun run env:compare-infisical
 ```
 
+### AI Passport backend
+
+`services/ai-passport-backend` is covered by `env:pull`, but its shared secrets are not in the
+"LearnCard" project. They live in the Infisical **secret-management** project
+(`d9fdd58f-d499-4644-8cb4-55faf414af68`, `dev` environment, root path). The `ai-passport` target
+has that project ID built in, so it ignores `.infisical.json`. You need access to that project and
+an `infisical login` session.
+
+```bash
+infisical login
+bun run env:pull --only=ai-passport
+```
+
+This starts from `services/ai-passport-backend/.env.example` (or your existing `.env`) and writes
+`services/ai-passport-backend/.env`. Only keys declared in `.env.example`, including commented-out
+ones such as `AWS_BEARER_TOKEN_BEDROCK` and `CAREER_ONE_STOP_CONFIG`, are copied from Infisical, and
+blank Infisical values are skipped. Unrelated secrets in the shared project never reach the file.
+Local Bedrock setup stays a single variable (`AWS_BEARER_TOKEN_BEDROCK`): no MFA and no AWS profile.
+`bun run env:pull` without `--only` also pulls this target, so run `infisical login` first or use
+`--only` to pull a single service. `--projectId=<id>` overrides the project for every target.
+
+Run `bun run --cwd services/ai-passport-backend scripts/check-env.ts` to confirm the generated
+file passes the backend's startup validation.
+
 ### Backup and Compare Workflow
 
 Use the backup command when you want a quick snapshot of the current generated

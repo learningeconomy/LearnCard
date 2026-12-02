@@ -14,7 +14,17 @@
     docker-compose up -d
     ```
 
-3. Start the backend service:
+3. Generate `.env` from Infisical (needs access to the `secret-management` project), from the repo root:
+
+    ```
+    infisical login
+    bun run env:pull --only=ai-passport
+    ```
+
+    Or copy `.env.example` to `.env` and fill it in by hand. See
+    [environment-variables.md](../../environment-variables.md#ai-passport-backend).
+
+4. Start the backend service:
     ```
     bun run dev
     ```
