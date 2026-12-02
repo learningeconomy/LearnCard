@@ -195,7 +195,10 @@ describe('narrowAccessToScopes', () => {
         const prefs = narrowed.find(d => d.categories.includes('general_preferences'));
         expect(prefs?.actions).toEqual(['read']);
         expect(prefs?.categories).toEqual(['general_preferences']);
-        const custom = narrowed.find(d => d.categories.includes('https://school.example/custom'));
+        const customCategory = 'https://school.example/custom';
+        const custom = narrowed.find(d =>
+            d.categories.some(category => category === customCategory)
+        );
         expect(custom?.actions).toEqual(['read', 'write']);
         expect(custom?.categories).toEqual(['https://school.example/custom']);
     });

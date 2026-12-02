@@ -29,6 +29,7 @@ import {
     DEFAULT_SCOPES_SUPPORTED,
 } from './metadata';
 import { hcpOAuthEnvironment } from './environment';
+import { createHcpHttpRateLimiter, type HcpHttpRateLimitOptions } from './rate-limit';
 import { extractBearer, resolveBearerToGrant } from './rs';
 import { createMemoryOAuthSessionStore, type HcpOAuthSessionStore } from './session-store';
 import type { TokenSignerConfig } from './tokens';
@@ -52,6 +53,12 @@ export type CreateHcpOAuthAppOptions = {
      * Refused when NODE_ENV is production.
      */
     devTypedConsent?: boolean;
+    /**
+     * Override the per-IP HTTP rate limit applied to `/oauth/authorize` and
+     * `/.well-known/oauth-authorization-server` (and to `POST /mcp` on the MCP app).
+     * Tests pass a low `limit` to assert 429. Defaults are 100 requests / 60s.
+     */
+    rateLimit?: HcpHttpRateLimitOptions;
 };
 
 const jsonError = (res: Response, status: number, error: string, description?: string) => {
@@ -134,12 +141,13 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
     const app = express();
     app.use(express.json());
     app.use(express.urlencoded({ extended: false }));
+    const httpRateLimit = createHcpHttpRateLimiter(options.rateLimit);
 
     app.get('/.well-known/oauth-protected-resource', (_req, res) => {
         res.json(buildProtectedResourceMetadata({ issuerUrl, resourceUrl }, scopesSupported));
     });
 
-    app.get('/.well-known/oauth-authorization-server', (_req, res) => {
+    app.get('/.well-known/oauth-authorization-server', httpRateLimit, (_req, res) => {
         res.json(buildAuthorizationServerMetadata({ issuerUrl, resourceUrl }, scopesSupported));
     });
 
@@ -154,7 +162,7 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
         }
     });
 
-    app.get('/oauth/authorize', async (req, res, next) => {
+    app.get('/oauth/authorize', httpRateLimit, async (req, res, next) => {
         try {
             const result = await beginAuthorize(asDeps, {
                 client_id: typeof req.query.client_id === 'string' ? req.query.client_id : null,
