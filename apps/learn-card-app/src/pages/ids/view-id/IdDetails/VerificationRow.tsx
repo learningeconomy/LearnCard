@@ -75,10 +75,7 @@ const VerificationRow: React.FC<VerificationRowProps> = ({
         ? m['verification.boostAssociation.notVerified']()
         : statusLabel || verification.status;
     const checkLabel = resolveKey(CHECK_KEYS, verification.check);
-    const translateMessage = (msg?: string): string =>
-        missingBoostAssociation
-            ? m['verification.boostAssociation.absent']()
-            : resolveKey(MESSAGE_KEYS, msg);
+    const translateMessage = (msg?: string): string => resolveKey(MESSAGE_KEYS, msg);
 
     const getIcon = () => {
         if (missingBoostAssociation) {
@@ -96,8 +93,7 @@ const VerificationRow: React.FC<VerificationRowProps> = ({
     };
 
     const isFailed = verification.status === VerificationStatusEnum.Failed;
-    const messageOnlyOverride =
-        missingBoostAssociation || verification.check === verification.message;
+    const messageOnlyOverride = verification.check === verification.message;
 
     let primaryText = verification.check
         ? `${checkLabel}: ${translateMessage(verification.message)}`
@@ -136,24 +132,34 @@ const VerificationRow: React.FC<VerificationRowProps> = ({
                 />
             )}
 
-            <span className="flex gap-[4px] text-grayscale-900 text-[14px]">
-                {isFailed && translateMessage(verification.message ?? verification.details ?? '')}
-                {!isFailed && verification.check && !messageOnlyOverride && (
-                    <>
-                        <span className="font-notoSans font-[600] text-[14px]">
-                            {capitalize(checkLabel)}:
-                        </span>
+            {missingBoostAssociation ? (
+                <p className="font-notoSans text-grayscale-900 text-[14px] text-start">
+                    <strong className="font-[600]">
+                        {m['verification.boostAssociation.check']()}
+                    </strong>{' '}
+                    {m['verification.boostAssociation.absent']()}
+                </p>
+            ) : (
+                <span className="flex gap-[4px] text-grayscale-900 text-[14px]">
+                    {isFailed &&
+                        translateMessage(verification.message ?? verification.details ?? '')}
+                    {!isFailed && verification.check && !messageOnlyOverride && (
+                        <>
+                            <span className="font-notoSans font-[600] text-[14px]">
+                                {capitalize(checkLabel)}:
+                            </span>
+                            <span className="font-notoSans text-[14px]">
+                                {translateMessage(verification.message)}
+                            </span>
+                        </>
+                    )}
+                    {!isFailed && (!verification.check || messageOnlyOverride) && (
                         <span className="font-notoSans text-[14px]">
                             {translateMessage(verification.message)}
                         </span>
-                    </>
-                )}
-                {!isFailed && (!verification.check || messageOnlyOverride) && (
-                    <span className="font-notoSans text-[14px]">
-                        {translateMessage(verification.message)}
-                    </span>
-                )}
-            </span>
+                    )}
+                </span>
+            )}
         </div>
     );
 };

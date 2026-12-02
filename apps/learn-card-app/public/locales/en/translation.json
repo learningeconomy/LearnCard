@@ -4799,6 +4799,7 @@
     "verification": {
         "title": "Credential Verifications",
         "boostAssociation": {
+            "check": "Authenticity:",
             "notVerified": "Not verified",
             "absent": "This credential has no signed LearnCard Network association."
         },
