@@ -585,11 +585,15 @@ export type LCAPluginMethods = {
         providerType: AuthProviderType
     ) => Promise<{ success: boolean }>;
 
+    /**
+     * Delete the account's key record, its ClassLink data and (Firebase) its Firebase user.
+     * Needs a recent sign-in. `firebaseUserDeleted: false` means the client deletes it.
+     */
     deleteUserKey: (
         authToken: string,
         providerType: AuthProviderType,
         challenge: string
-    ) => Promise<{ success: boolean }>;
+    ) => Promise<{ success: boolean; firebaseUserDeleted?: boolean }>;
 
     deleteMyClassLinkData: () => Promise<{ deleted: number }>;
 };

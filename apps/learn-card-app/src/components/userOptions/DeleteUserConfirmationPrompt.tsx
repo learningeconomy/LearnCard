@@ -1,9 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { useSignInAdapter } from 'learn-card-base';
-import { getLogger, useDeleteMyClassLinkData, getContactEmail } from 'learn-card-base';
+import {
+    getLogger,
+    useDeleteMyClassLinkData,
+    useDeleteServerAccount,
+    getContactEmail,
+} from 'learn-card-base';
 const log = getLogger('delete-user-confirmation-prompt');
 
 import useFirebase from '../../hooks/useFirebase';
+import { useAppAuth } from '../../providers/AuthCoordinatorProvider';
+import { deleteAccount } from './deleteAccount';
 import { useWallet } from 'learn-card-base';
 import { useCurrentUser, useModal } from 'learn-card-base';
 import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
@@ -30,6 +37,8 @@ const DeleteUserConfirmationPrompt: React.FC<{
     const { removeAllVCsFromWallet, initWallet } = useWallet();
     const { deleteFirebaseUser } = useFirebase();
     const { mutateAsync: deleteMyClassLinkData } = useDeleteMyClassLinkData();
+    const { mutateAsync: deleteServerAccount } = useDeleteServerAccount();
+    const { authProvider, forgetDevice } = useAppAuth();
     const currentUser = useCurrentUser();
     const { newModal } = useModal();
     const authToken = getAuthToken();
@@ -93,18 +102,24 @@ const DeleteUserConfirmationPrompt: React.FC<{
                 confirmationStore.set.showConfirmation(true);
                 setIsLoading(false);
             } else {
-                const userDeleted = await deleteFirebaseUser();
+                // lca-api deletes the key record, ClassLink data and Firebase user together,
+                // so signing in again with the same login starts a new account.
+                const userDeleted = await deleteAccount({
+                    authProvider,
+                    deleteServerAccount,
+                    deleteFirebaseUser,
+                    deleteMyClassLinkData,
+                    log,
+                });
 
                 if (userDeleted.success) {
-                    // Only after Firebase deletion succeeds: on auth/requires-recent-login the
-                    // account must keep its ClassLink link. Uses DID auth (the wallet still
-                    // works) and is idempotent; lca-api also cascades it server-side, so a
-                    // failure is logged and deletion still completes.
-                    await deleteMyClassLinkData().catch(error =>
-                        log.error('classlink.cleanup.failed', error)
-                    );
                     await removeAllVCsFromWallet();
                     await handleLCNetworkProfileDelete();
+                    // The key share belongs to the deleted account: a later sign-in on this
+                    // device must not rebuild it.
+                    await forgetDevice().catch(error =>
+                        log.error('account.deletion.forget_device', error)
+                    );
                     newModal(<DeleteAccountModal />, { sectionClassName: 'max-w-[350px]!' });
                     handleLogout(e);
                     confirmationStore.set.showConfirmation(true);

@@ -53,6 +53,28 @@ export const useSendLoginVerificationCode = (opts?: { showAlert?: boolean }) => 
     });
 };
 
+/**
+ * Delete the signed-in account on lca-api (`keys.deleteUserKey`): its key record, ClassLink
+ * data and Firebase user. Rejects with the server's tRPC error (`NOT_FOUND` when the account
+ * has no key record, `PRECONDITION_FAILED` when the sign-in is not recent).
+ */
+export const useDeleteServerAccount = () => {
+    const { initWallet } = useWallet();
+
+    return useMutation<
+        { success: boolean; firebaseUserDeleted?: boolean },
+        Error,
+        { authToken: string; providerType: 'firebase' | 'keycloak' | 'supertokens' | 'oidc' }
+    >({
+        mutationFn: async ({ authToken, providerType }) => {
+            const wallet = await initWallet();
+            if (!wallet?.invoke?.deleteUserKey) throw new Error('Wallet unavailable');
+            // The DID challenge rides on the request's DID-Auth VP; the body field is unused.
+            return wallet.invoke.deleteUserKey(authToken, providerType, 'account-deletion');
+        },
+    });
+};
+
 export const useDeleteMyClassLinkData = () => {
     const { initWallet } = useWallet();
 
