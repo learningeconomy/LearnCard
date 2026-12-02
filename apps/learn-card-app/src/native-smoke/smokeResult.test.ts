@@ -28,15 +28,21 @@ describe('renderSmokeSummary', () => {
         expect(summary).toContain('## Native smoke — AWS Device Farm');
         expect(summary).toContain('| Platform | Device | Run | Result | Duration | Device Farm |');
         expect(summary).toContain('https://example.test/device-farm/job/session-ok');
-        expect(
-            renderSmokeSummary([
+        const withVideo = renderSmokeSummary(
+            [
                 {
                     platform: 'android',
                     device: passed.device,
                     runs: [{ ...passed, videoUrl: 'https://example.test/pass.mp4' }],
                 },
-            ])
-        ).toContain('[video](https://example.test/pass.mp4)');
+            ],
+            [],
+            { android: 'https://github.com/example/repo/actions/runs/1/artifacts/2' }
+        );
+        expect(withVideo).toContain(
+            '[GitHub evidence](https://github.com/example/repo/actions/runs/1/artifacts/2)'
+        );
+        expect(withVideo).not.toContain('https://example.test/pass.mp4');
         expect(summary).toContain('android: 1/1 passed.');
         const hostile = renderSmokeSummary([
             {

@@ -1,6 +1,13 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const {
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    writeFileSync,
+} = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { test } = require('node:test');
@@ -110,6 +117,92 @@ test('the trusted CLI patches the selected config without needing a candidate co
             if (platform === 'android')
                 assert.equal(config.android.webContentsDebuggingEnabled, true);
         }
+    } finally {
+        rmSync(temporary, { recursive: true, force: true });
+    }
+});
+
+test('collected evidence keeps the XCTest assertion and omits signed URLs from the uploaded report', () => {
+    const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-evidence-'));
+    try {
+        const script = join(root, 'apps/learn-card-app/scripts/devicefarm-smoke.ts');
+        const mock = join(temporary, 'fetch.js');
+        const source = join(temporary, 'private.json');
+        const results = join(temporary, 'results');
+        const report = join(results, 'ios.json');
+        const evidence = join(temporary, 'evidence');
+        const output = join(temporary, 'github-output');
+        const message = 'XCTAssertTrue failed - Credential did not become tappable';
+        mkdirSync(results);
+        writeFileSync(
+            mock,
+            `globalThis.fetch = async url => new Response(url.includes('log.txt') ? ${JSON.stringify(
+                `irrelevant device log\n/tmp/SmokeUITests.swift:88: error: ${message} token=secret-value\n`
+            )} : 'video')`
+        );
+        writeFileSync(
+            source,
+            JSON.stringify({
+                platform: 'ios',
+                device: 'iPhone 16',
+                cleanup: { status: 'deleted', poolArn: 'pool' },
+                runs: [
+                    {
+                        platform: 'ios',
+                        device: 'iPhone 16',
+                        run: 1,
+                        status: 'failed',
+                        durationSeconds: 675,
+                        buildId: 'run',
+                        sessionUrl: 'https://example.test/console',
+                        failedTest: 'opensCredential',
+                        videoUrl: 'https://example.test/video.mp4?X-Amz-Signature=secret-value',
+                        automationLogUrl:
+                            'https://example.test/log.txt?X-Amz-Signature=secret-value',
+                    },
+                ],
+            })
+        );
+        execFileSync('bun', ['--preload', mock, script, 'evidence'], {
+            env: {
+                ...process.env,
+                SMOKE_OUT: source,
+                SMOKE_REPORT_OUT: report,
+                SMOKE_EVIDENCE_DIR: evidence,
+            },
+        });
+        assert.deepEqual(readdirSync(evidence).sort(), [
+            'ios-run-1-iPhone-16-failure.txt',
+            'ios-run-1-iPhone-16.mp4',
+        ]);
+        const excerpt = readFileSync(join(evidence, 'ios-run-1-iPhone-16-failure.txt'), 'utf8');
+        const uploaded = readFileSync(report, 'utf8');
+        assert.ok(excerpt.includes(message));
+        assert.doesNotMatch(excerpt, /secret-value|irrelevant device log|SmokeUITests.swift/);
+        assert.doesNotMatch(uploaded, /secret-value|videoUrl|automationLogUrl/);
+        assert.throws(
+            () =>
+                execFileSync('bun', [script, 'summarize', results], {
+                    env: {
+                        ...process.env,
+                        GITHUB_OUTPUT: output,
+                        SMOKE_IOS_EVIDENCE_URL:
+                            'https://github.com/example/repo/actions/runs/1/artifacts/2',
+                    },
+                    encoding: 'utf8',
+                }),
+            error => {
+                assert.equal(error.status, 1);
+                assert.ok(error.stdout.includes(message));
+                assert.match(error.stdout, /GitHub evidence.*artifacts\/2/);
+                return true;
+            }
+        );
+        assert.ok(
+            readFileSync(output, 'utf8').includes(
+                `failure_reason=ios — opensCredential — ${message}`
+            )
+        );
     } finally {
         rmSync(temporary, { recursive: true, force: true });
     }
