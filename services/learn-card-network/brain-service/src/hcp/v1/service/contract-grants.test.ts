@@ -78,7 +78,7 @@ describe('HCP v1 contract grants (LC-2421)', () => {
         ]);
     });
 
-    it('ignores any access or name in the request', async () => {
+    it('ignores any name in the request, and never widens past the contract', async () => {
         const h = makeHarness();
         publish(h, contract());
         const input = CreateGrantInputSchema.parse({
@@ -92,7 +92,13 @@ describe('HCP v1 contract grants (LC-2421)', () => {
             ],
             source: { type: 'consentflow', contractUri: URI, contractVersion: 1 },
         });
-        const grant = await createGrant(h.deps, subject, input);
+        // Nothing asked for is offered, so the selection is refused rather than widened.
+        await expect(createGrant(h.deps, subject, input)).rejects.toMatchObject({
+            type: 'malformed-request',
+        });
+
+        const named = CreateGrantInputSchema.parse({ ...input, access: undefined });
+        const grant = await createGrant(h.deps, subject, named);
         expect(grant.client.name).toBe('Demo Tutor');
         expect(grant.access.flatMap(detail => detail.actions)).toEqual(['read']);
         expect(grant.access.flatMap(detail => detail.categories)).not.toContain('health_context');

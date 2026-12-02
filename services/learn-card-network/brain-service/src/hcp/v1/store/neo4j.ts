@@ -20,6 +20,7 @@ import type {
     HcpV1Store,
     StoredEvent,
     StoredGrant,
+    StoredOAuthClient,
 } from './port';
 
 export const HCP_V1_LABELS = [
@@ -28,6 +29,7 @@ export const HCP_V1_LABELS = [
     'HcpV1EntryRef',
     'HcpV1Grant',
     'HcpV1Event',
+    'HcpV1OAuthClient',
 ] as const;
 
 const SCHEMA_QUERIES = [
@@ -37,6 +39,7 @@ const SCHEMA_QUERIES = [
     'CREATE CONSTRAINT hcp_v1_ref IF NOT EXISTS FOR (n:HcpV1EntryRef) REQUIRE (n.grantId, n.ref) IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_grant_id IF NOT EXISTS FOR (n:HcpV1Grant) REQUIRE n.grantId IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_event_id IF NOT EXISTS FOR (n:HcpV1Event) REQUIRE n.eventId IS UNIQUE',
+    'CREATE CONSTRAINT hcp_v1_oauth_client_id IF NOT EXISTS FOR (n:HcpV1OAuthClient) REQUIRE n.clientId IS UNIQUE',
     'CREATE INDEX hcp_v1_entry_subject IF NOT EXISTS FOR (n:HcpV1ContextEntry) ON (n.subjectDid, n.updatedAt)',
     'CREATE INDEX hcp_v1_version_subject IF NOT EXISTS FOR (n:HcpV1EntryVersion) ON (n.subjectDid)',
     'CREATE INDEX hcp_v1_grant_subject IF NOT EXISTS FOR (n:HcpV1Grant) ON (n.subjectDid, n.status)',
@@ -469,5 +472,28 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
                     subjectDid,
                 });
         });
+    },
+
+    async saveOAuthClient(client): Promise<void> {
+        await write(tx =>
+            tx.run(
+                `MERGE (c:HcpV1OAuthClient {clientId: $clientId})
+                 SET c.metadata = $metadata, c.createdAt = $createdAt`,
+                { clientId: client.client_id, metadata: json(client), createdAt: client.created_at }
+            )
+        );
+    },
+
+    async getOAuthClient(clientId): Promise<StoredOAuthClient | null> {
+        const result = await read(tx =>
+            tx.run(
+                `MATCH (c:HcpV1OAuthClient {clientId: $clientId}) RETURN c.metadata AS metadata`,
+                {
+                    clientId,
+                }
+            )
+        );
+        const row = result.records[0];
+        return row ? parse<StoredOAuthClient>(row.get('metadata')) : null;
     },
 });

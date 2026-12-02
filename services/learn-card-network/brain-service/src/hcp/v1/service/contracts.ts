@@ -12,7 +12,7 @@ import type { ConsentFlowContractHcp } from '@learncard/types';
 
 import { AccessDetailSchema, orderCategories, type AccessDetail } from '../schemas';
 import type { StoredGrant } from '../store/port';
-import type { HcpContract, HcpV1Deps } from './deps';
+import type { HcpContract, HcpTerms, HcpV1Deps } from './deps';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -32,6 +32,16 @@ export const usableContract = (contract: HcpContract | null, now: Date): UsableC
     if (contract.expiresAt !== null && Date.parse(contract.expiresAt) <= now.getTime()) return null;
     return contract as UsableContract;
 };
+
+/** Terms still in force: live and unexpired. */
+export const liveTerms = (terms: HcpTerms | null, now: Date): terms is HcpTerms =>
+    terms !== null &&
+    terms.status === 'live' &&
+    (terms.expiresAt === null || Date.parse(terms.expiresAt) > now.getTime());
+
+/** Whether `contractUri` names the contract with this id (`...:contract:<id>`). */
+export const namesContract = (contractUri: string, contractId: string): boolean =>
+    contractUri.endsWith(`:${contractId}`);
 
 /** The access a contract's HCP section grants, or null when it is not valid HCP access. */
 export const contractAccess = (hcp: ConsentFlowContractHcp): AccessDetail[] | null => {
@@ -58,7 +68,7 @@ const contractLimit = (contract: UsableContract, issuedAt: string): string | nul
 };
 
 /** The pinned access, never wider than `current`: each detail intersected with it. */
-const narrow = (pinned: AccessDetail[], current: AccessDetail[]): AccessDetail[] =>
+export const narrow = (pinned: AccessDetail[], current: AccessDetail[]): AccessDetail[] =>
     pinned.flatMap(detail =>
         current.flatMap(bound => {
             const codes = new Set(bound.purposes.map(purpose => purpose.code));
@@ -78,11 +88,17 @@ const narrow = (pinned: AccessDetail[], current: AccessDetail[]): AccessDetail[]
  * access is narrowed by the contract's current HCP section; a temporary grant's
  * expiry is pulled in by a shorter duration or the contract's expiry. It has no
  * access when the contract is gone, retired, expired or without its HCP section, no
- * longer names the client, or (persistent grants) its duration or expiry has passed.
+ * longer names the client, its linked terms are withdrawn, not live or expired, or
+ * (persistent grants) its duration or expiry has passed. Read fresh on every use.
  */
 export const effectiveGrant = async (deps: HcpV1Deps, grant: StoredGrant): Promise<StoredGrant> => {
     if (grant.source.type !== 'consentflow') return grant;
     const now = deps.now();
+    if (
+        grant.source.termsUri !== undefined &&
+        !liveTerms(await deps.contracts.terms(grant.source.termsUri), now)
+    )
+        return { ...grant, access: [] };
     const contract = usableContract(await deps.contracts.current(grant.source.contractUri), now);
     if (!contract || !contract.hcp.agents.includes(grant.client.id))
         return { ...grant, access: [] };
