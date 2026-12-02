@@ -10,16 +10,16 @@ test-suite repos. They are the source that [canivc.com](https://canivc.com) rend
 
 ## What changed vs. the current live manifests
 
--   **Endpoint** repointed from the legacy `https://bridge.learncard.com/...` to
-    `https://vc-api.network.learncard.com/...` (this service). The legacy
-    `bridge.learncard.com` can be retired once these PRs merge and green.
--   **DID** is `did:key:z6Mkk16aKmGEVkeFu83FsP5bwELFWNf6hqRQhJxxSjrndyFv`, derived from
-    this service's own `SEED` (a fresh seed — the legacy bridge's seed was not
-    recovered, which is fine: canivc regenerates from this manifest, so the only
-    requirement is that `id` matches the endpoint's `/did`). The `SEED` MUST be stored
-    (Infisical `/LearnCard/vc-api-service`) and kept stable — changing it changes the
-    DID and breaks these manifests. Verify: `curl https://vc-api.network.learncard.com/did`.
--   **Verifier `id`** filled in (was empty string).
+- **Endpoint** repointed from the legacy `https://bridge.learncard.com/...` to
+  `https://vc-api.network.learncard.com/...` (this service). The legacy
+  `bridge.learncard.com` can be retired once these PRs merge and green.
+- **DID** is `did:key:z6Mkk16aKmGEVkeFu83FsP5bwELFWNf6hqRQhJxxSjrndyFv`, derived from
+  this service's own `SEED` (a fresh seed — the legacy bridge's seed was not
+  recovered, which is fine: canivc regenerates from this manifest, so the only
+  requirement is that `id` matches the endpoint's `/did`). The `SEED` MUST be stored
+  (Infisical `/LearnCard/vc-api-service`) and kept stable — changing it changes the
+  DID and breaks these manifests. Verify: `curl https://vc-api.network.learncard.com/did`.
+- **Verifier `id`** filled in (was empty string).
 
 ## Cutover steps
 
@@ -28,7 +28,7 @@ test-suite repos. They are the source that [canivc.com](https://canivc.com) rend
 3. Open a PR to each repo replacing `implementations/LearnCard.json` with the matching
    file here.
 4. Wait for the suites to re-run; confirm parity on canivc.com.
-5. Retire `bridge.learncard.com` / deprecate `@learncard/create-http-bridge`.
+5. Retire the `bridge.learncard.com` domain if it is still live. `@learncard/create-http-bridge` has been removed from this monorepo.
 
 ## Running the suites locally
 
@@ -67,11 +67,11 @@ suite forwards into the issue request (`issuer.settings.options`).
 
 Validation status (run against production, post-#1444):
 
--   **Issuer: 16/16 pass.** Confirmed our endpoint emits `DataIntegrityProof` +
-    `eddsa-rdfc-2022`. The previous failures (`DATA_LOSS_DETECTION_ERROR` and
-    `cryptosuiteString` subtype typing) were fixed by the DIDKit/`ssi` interop
-    fix (#1444).
--   **Verifier: 15/15 pass**, including `previousProof` chain validation.
+- **Issuer: 16/16 pass.** Confirmed our endpoint emits `DataIntegrityProof` +
+  `eddsa-rdfc-2022`. The previous failures (`DATA_LOSS_DETECTION_ERROR` and
+  `cryptosuiteString` subtype typing) were fixed by the DIDKit/`ssi` interop
+  fix (#1444).
+- **Verifier: 15/15 pass**, including `previousProof` chain validation.
 
 ## Tag expansion (follow-up)
 

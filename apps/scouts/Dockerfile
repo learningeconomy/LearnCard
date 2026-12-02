@@ -75,7 +75,6 @@ COPY examples/app-store-apps/3-mozilla-social-badges-app/package.json examples/a
 COPY examples/app-store-apps/4-request-learner-context-app/package.json examples/app-store-apps/4-request-learner-context-app/
 COPY examples/app-store-apps/5-northstar-learning/package.json examples/app-store-apps/5-northstar-learning/
 COPY packages/holder-continuity-bundle/package.json packages/holder-continuity-bundle/
-COPY packages/learn-card-bridge-http/package.json packages/learn-card-bridge-http/
 COPY packages/learn-card-cli/package.json packages/learn-card-cli/
 COPY packages/learn-card-partner-connect-sdk/package.json packages/learn-card-partner-connect-sdk/
 COPY packages/plugins/claimable-boosts/package.json packages/plugins/claimable-boosts/
