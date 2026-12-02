@@ -171,7 +171,14 @@ jobs:
 
             - name: Install workspace dependencies
               working-directory: candidate
-              run: bun install --frozen-lockfile && bunx nx build learn-card-app
+              run: &build_workspace_dependencies |
+                  bun install --frozen-lockfile
+                  if bun -e 'const { targets } = await Bun.file("apps/learn-card-app/project.json").json(); process.exit(targets?.["build-dependencies"] ? 0 : 1)'; then
+                      bunx nx run learn-card-app:build-dependencies
+                  else
+                      # An older reviewed source can predate the dependency-only target.
+                      bunx nx build learn-card-app
+                  fi
 
             - name: Install app dependencies
               working-directory: candidate/apps/learn-card-app
@@ -316,9 +323,10 @@ jobs:
               uses: oven-sh/setup-bun@v2
               with:
                   bun-version: 1.4.4
+                  no-cache: true
 
-            - name: Setup Bun cache
-              uses: actions/cache@v6
+            - name: Restore Bun package cache
+              uses: actions/cache/restore@v6
               with:
                   path: ~/.bun/install/cache
                   key: ${{ runner.os }}-bun-${{ hashFiles('candidate/bun.lock') }}
@@ -327,7 +335,7 @@ jobs:
 
             - name: Install workspace dependencies
               working-directory: candidate
-              run: bun install --frozen-lockfile && bunx nx build learn-card-app
+              run: *build_workspace_dependencies
 
             - name: Install app dependencies
               working-directory: candidate/apps/learn-card-app

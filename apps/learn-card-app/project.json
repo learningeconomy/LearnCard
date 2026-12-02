@@ -21,6 +21,10 @@
                 "script": "build"
             }
         },
+        "build-dependencies": {
+            "executor": "nx:noop",
+            "dependsOn": ["^build"]
+        },
         "docker-build": {
             "executor": "nx:run-script",
             "inputs": ["source"],

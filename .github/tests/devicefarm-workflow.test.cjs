@@ -93,6 +93,75 @@ test('native jobs depend on authorization and separate source from the trusted c
     assert.match(workflow.jobs.report.if, /needs\.resolve-target\.result == 'success'/);
 });
 
+test('native jobs share one Bun cache writer and one staging web build each', () => {
+    const android = workflow.jobs.android.steps;
+    const ios = workflow.jobs.ios.steps;
+    const androidBun = android.find(step => step.uses === 'oven-sh/setup-bun@v2');
+    const iosBun = ios.find(step => step.uses === 'oven-sh/setup-bun@v2');
+    const writeCache = android.find(step => step.uses === 'actions/cache@v6');
+    const restoreCache = ios.find(step => step.uses === 'actions/cache/restore@v6');
+    assert.equal(iosBun.with['no-cache'], true);
+    assert.equal(androidBun.with['no-cache'], undefined);
+    assert.equal(iosBun.with['bun-version'], androidBun.with['bun-version']);
+    assert.deepEqual(restoreCache.with, writeCache.with);
+    assert.equal(
+        ios.some(step => step.uses === 'actions/cache@v6'),
+        false
+    );
+
+    for (const steps of [android, ios]) {
+        const webBuilds = steps.filter(step => step.run === 'bun run build');
+        assert.equal(webBuilds.length, 1);
+        assert.equal(webBuilds[0]['working-directory'], 'candidate/apps/learn-card-app');
+        assert.ok(webBuilds[0].env.VITE_NODE_ENV);
+    }
+});
+
+test('the dependency step builds only prerequisites when supported and honors older candidates', () => {
+    const step = steps => steps.find(item => item.name === 'Install workspace dependencies').run;
+    const install = step(workflow.jobs.android.steps);
+    assert.equal(step(workflow.jobs.ios.steps), install);
+    const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-build-dependencies-'));
+    try {
+        const realBun = execFileSync('bun', ['-p', 'process.execPath'], {
+            encoding: 'utf8',
+        }).trim();
+        const projectDir = join(temporary, 'apps/learn-card-app');
+        mkdirSync(projectDir, { recursive: true });
+        writeFileSync(
+            join(temporary, 'bun'),
+            '#!/bin/sh\nif [ "$1" = install ]; then printf "%s\\n" "$*"; else exec "$REAL_BUN" "$@"; fi\n',
+            { mode: 0o700 }
+        );
+        writeFileSync(join(temporary, 'bunx'), '#!/bin/sh\nprintf "%s\\n" "$*"\n', {
+            mode: 0o700,
+        });
+        const env = {
+            ...process.env,
+            PATH: `${temporary}${delimiter}${process.env.PATH}`,
+            REAL_BUN: realBun,
+        };
+        const project = join(projectDir, 'project.json');
+        for (const [targets, expected] of [
+            [
+                { 'build-dependencies': { executor: 'nx:noop' } },
+                'nx run learn-card-app:build-dependencies',
+            ],
+            [{ build: { executor: 'nx:run-script' } }, 'nx build learn-card-app'],
+        ]) {
+            writeFileSync(project, JSON.stringify({ targets }));
+            const output = execFileSync('bash', ['-e', '-c', install], {
+                cwd: temporary,
+                env,
+                encoding: 'utf8',
+            });
+            assert.equal(output, `install --frozen-lockfile\n${expected}\n`);
+        }
+    } finally {
+        rmSync(temporary, { recursive: true, force: true });
+    }
+});
+
 test('the trusted CLI patches the selected config without needing a candidate controller', () => {
     const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-config-'));
     try {

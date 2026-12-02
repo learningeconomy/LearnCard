@@ -31,6 +31,12 @@ This adds source selection to the existing **LearnCard Debug sign-in/credential 
 
 Scheduled runs and the default dispatch request a one-hour OIDC session. Jobs request six hours for repeated tests or when Android runs both frameworks in sequence, leaving time to delete the temporary device pool.
 
+## Build and cache timings
+
+Each platform builds the LearnCard workspace dependencies before building the configured staging web bundle once. A reviewed source older than the dependency-only target uses its existing full Nx build before the staging build. The Android job writes the Bun caches and iOS restores the shared package cache. A cache miss still installs from the lockfile.
+
+For a timing comparison, use equivalent staging source, the same Espresso and XCUITest settings, and comparable devices. Record the package cache match, workspace dependency build, staging web build, native packaging, Device Farm step, and job completion separately. Compare AWS metered minutes separately from GitHub elapsed time.
+
 ## Slack
 
 The **Notify Slack** job uses the repository's `SLACK_BOT_TOKEN` and `DEVICEFARM_SMOKE_SLACK_CHANNEL_ID` repository variable. The bot needs `chat:write` and access to the configured channel. Set the variable after confirming the channel. A configured delivery reports its own outcome in Actions. Scheduled failures and every manual completion send a notification. The notification includes platform results, the first available failure reason, and a link to the summary.
