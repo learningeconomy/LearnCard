@@ -64,3 +64,76 @@ test('channel creation propagates CLI failures to the workflow', t => {
         assert.deepEqual(args.slice(-4), ['channel', 'add', 'staging', 'com.learncard.app']);
     }
 });
+
+test('preview teardown provides Capacitor configuration and reports CLI failure', t => {
+    const workflow = yaml.load(readFileSync(path.join(workflows, 'preview-teardown.yml'), 'utf8'));
+    const step = workflow.jobs['teardown-capgo'].steps.find(
+        item => item.name === 'Delete Capgo channel'
+    );
+    assert.ok(step);
+    assert.equal(step.id, 'delete_capgo');
+    assert.notEqual(step['continue-on-error'], true);
+
+    const dir = mkdtempSync(path.join(tmpdir(), 'capgo-teardown-contract-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const bashEnv = path.join(dir, 'bash-env');
+    const argsFile = path.join(dir, 'args');
+    writeFileSync(
+        bashEnv,
+        `bunx() {
+            node -e 'const c = require(process.cwd() + "/capacitor.config.json"); if (c.appId !== "com.learncard.app") process.exit(2)' || return 2
+            printf '%s\\n' "$@" > "$ARGS_FILE"
+            return "$CLI_EXIT"
+        }\n`
+    );
+    for (const exitCode of [0, 1]) {
+        const result = spawnSync('bash', ['-e', '-c', step.run], {
+            cwd: root,
+            env: {
+                ...process.env,
+                BASH_ENV: bashEnv,
+                RUNNER_TEMP: dir,
+                ARGS_FILE: argsFile,
+                CLI_EXIT: String(exitCode),
+                PR_NUMBER: '123',
+                CAPGO_TOKEN: 'test-token',
+            },
+            encoding: 'utf8',
+        });
+        assert.equal(result.status, exitCode, result.stderr);
+        const args = readFileSync(argsFile, 'utf8').trim().split('\n');
+        assert.deepEqual(args.slice(-4), ['channel', 'delete', 'pr-123', 'com.learncard.app']);
+    }
+});
+
+test('preview teardown comment reflects the channel deletion outcome', async () => {
+    const workflow = yaml.load(readFileSync(path.join(workflows, 'preview-teardown.yml'), 'utf8'));
+    const step = workflow.jobs['teardown-capgo'].steps.find(
+        item => item.name === 'Post Capgo teardown comment'
+    );
+    assert.ok(step);
+    assert.match(step.if, /always\(\)/);
+    assert.match(step.if, /steps\.delete_capgo\.outcome\s*!=\s*'skipped'/);
+    const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+    for (const outcome of ['success', 'failure']) {
+        let body;
+        const script = step.with.script.replace('${{ steps.delete_capgo.outcome }}', outcome);
+        await new AsyncFunction('github', 'context', script)(
+            {
+                rest: {
+                    issues: {
+                        createComment: async comment => {
+                            body = comment.body;
+                        },
+                    },
+                },
+            },
+            {
+                payload: { pull_request: { number: 123, merged: false }, action: 'closed' },
+                repo: { owner: 'owner', repo: 'repo' },
+            }
+        );
+        if (outcome === 'success') assert.match(body, /Channel `pr-123` deleted\./);
+        else assert.match(body, /Could not delete channel `pr-123`/);
+    }
+});
