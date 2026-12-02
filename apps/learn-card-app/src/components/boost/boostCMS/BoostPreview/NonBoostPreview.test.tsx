@@ -2,7 +2,12 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { VerificationStatusEnum, type VC, type VerificationItem } from '@learncard/types';
+import {
+    MISSING_BOOST_ID_WARNING,
+    VerificationStatusEnum,
+    type VC,
+    type VerificationItem,
+} from '@learncard/types';
 import { BoostCategoryOptionsEnum, DisplayTypeEnum } from 'learn-card-base';
 
 type MenuProps = {
@@ -94,7 +99,10 @@ vi.mock('learn-card-base/stores/boostPreviewStore', () => ({
     BoostPreviewDisplayViewEnum: { Issuer: 'issuer', Default: 'default' },
 }));
 vi.mock('learn-card-base/helpers/credentialHelpers', () => ({
-    unwrapBoostCredential: (credential: VC) => credential,
+    unwrapBoostCredential: (credential: VC) =>
+        credential.type.includes('CertifiedBoostCredential')
+            ? (credential.boostCredential ?? credential)
+            : credential,
     getAchievementType: () => 'Certification',
     getCredentialName: () => 'Video of first badge',
     isBoostCredential: (credential: VC) => credential.type.includes('CertifiedBoostCredential'),
@@ -480,6 +488,51 @@ describe.each([
         }
     );
 });
+
+it.each([false, true])(
+    'pairs the mobile Boost details with a direct verification input (wrapped: %s)',
+    async wrapped => {
+        const direct: VC = { ...credential, type: ['VerifiableCredential', 'BoostCredential'] };
+        const input: VC = wrapped
+            ? {
+                  ...credential,
+                  type: ['VerifiableCredential', 'CertifiedBoostCredential'],
+                  boostCredential: direct,
+              }
+            : direct;
+        const warnings: VerificationItem[] = [
+            {
+                check: 'Boost Authenticity',
+                status: VerificationStatusEnum.Error,
+                message: MISSING_BOOST_ID_WARNING,
+            },
+        ];
+        mocks.newModal.mockClear();
+        mocks.verify.mockReset().mockResolvedValue(warnings);
+        render(
+            <BoostPreview
+                credential={input}
+                verificationItems={[]}
+                categoryType={BoostCategoryOptionsEnum.achievement}
+                customThumbComponent={null}
+                customBodyCardComponent={null}
+                customFooterComponent={null}
+                customIssueHistoryComponent={null}
+                isEarnedBoost
+            />
+        );
+
+        await waitFor(() =>
+            expect(mocks.displayCard.mock.lastCall?.[0].verificationItems).toEqual(warnings)
+        );
+        expect(mocks.verify).toHaveBeenCalledWith(direct, {}, true);
+        fireEvent.click(screen.getByRole('button', { name: 'Footer details' }));
+
+        const details = mocks.newModal.mock.lastCall?.[0];
+        expect(details.props.verificationItems).toEqual(warnings);
+        expect(details.props.verificationCredential).toBe(wrapped ? undefined : direct);
+    }
+);
 
 it('verifies an earned Boost once on open and again only when its signed credential changes', async () => {
     const proof = {

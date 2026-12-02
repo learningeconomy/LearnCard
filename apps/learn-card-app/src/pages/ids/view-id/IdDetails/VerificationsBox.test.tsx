@@ -1,7 +1,12 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { VerificationStatusEnum, type VC, type VerificationItem } from '@learncard/types';
+import {
+    MISSING_BOOST_ID_WARNING,
+    VerificationStatusEnum,
+    type VC,
+    type VerificationItem,
+} from '@learncard/types';
 
 import VerificationsBox from './VerificationsBox';
 
@@ -27,7 +32,7 @@ const standaloneCredential: VC = {
 const missingAssociation: VerificationItem = {
     check: 'Boost Authenticity',
     status: VerificationStatusEnum.Error,
-    message: 'Boost Authenticity could not be verified: Boost ID metadata is missing.',
+    message: MISSING_BOOST_ID_WARNING,
 };
 
 describe('Boost authenticity in the wallet verification panel', () => {

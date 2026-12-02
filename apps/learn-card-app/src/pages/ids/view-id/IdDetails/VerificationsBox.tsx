@@ -4,7 +4,12 @@ import VerificationRow from './VerificationRow';
 import InfoBox from './InfoBox';
 import InfoIcon from 'learn-card-base/svgs/InfoIcon';
 
-import { VC, VerificationItem, VerificationStatusEnum } from '@learncard/types';
+import {
+    MISSING_BOOST_ID_WARNING,
+    VC,
+    VerificationItem,
+    VerificationStatusEnum,
+} from '@learncard/types';
 import { prettifyVerificationItems } from 'learn-card-base/helpers/verificationPrettifier';
 
 import useTheme from '../../../../theme/hooks/useTheme';
@@ -15,9 +20,6 @@ type VerificationsBoxProps = {
     /** Original payload used for verification, including any signed network association. */
     verificationCredential?: VC;
 };
-
-const MISSING_BOOST_ID_WARNING =
-    'Boost Authenticity could not be verified: Boost ID metadata is missing.';
 
 const VerificationsBox: React.FC<VerificationsBoxProps> = ({
     verificationItems,
@@ -69,7 +71,6 @@ const VerificationsBox: React.FC<VerificationsBoxProps> = ({
                     missingBoostAssociation={
                         isStandaloneBoostCredential &&
                         verification.status === VerificationStatusEnum.Error &&
-                        verification.check === 'Boost Authenticity' &&
                         verification.message === MISSING_BOOST_ID_WARNING
                     }
                 />

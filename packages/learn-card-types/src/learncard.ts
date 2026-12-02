@@ -71,6 +71,9 @@ export const VerificationCheckValidator = z.object({
 });
 export type VerificationCheck = z.infer<typeof VerificationCheckValidator>;
 
+export const MISSING_BOOST_ID_WARNING =
+    'Boost Authenticity could not be verified: Boost ID metadata is missing.';
+
 export const VerificationStatusValidator = z.enum(['Success', 'Failed', 'Error']);
 export type VerificationStatus = z.infer<typeof VerificationStatusValidator>;
 export const VerificationStatusEnum = VerificationStatusValidator.enum;
