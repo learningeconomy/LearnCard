@@ -33,10 +33,17 @@ export type AllowFromTermsResult = { granted: number };
  * Issues an HCP grant to each agent the contract names (or only `client`, when a link
  * picked one) from the person's live terms. Nothing is granted when the terms chose no
  * HCP categories. An agent the contract does not name is an error.
+ *
+ * `existingOnly` re-issues only for agents that already hold an active grant under this
+ * contract, so editing terms later never reaches an agent the person did not connect.
  */
 export const allowHcpFromTerms = async (
     wallet: BespokeLearnCard,
-    { contractUri, client }: { contractUri: string; client?: string | null }
+    {
+        contractUri,
+        client,
+        existingOnly = false,
+    }: { contractUri: string; client?: string | null; existingOnly?: boolean }
 ): Promise<AllowFromTermsResult> => {
     const terms = await findLiveTerms(wallet, contractUri);
     if (!terms) throw new Error('No live ConsentFlow terms for this contract');
@@ -48,7 +55,19 @@ export const allowHcpFromTerms = async (
     if (client && !offer.agents.includes(client)) {
         throw new Error('This contract does not name that app');
     }
-    const agents = client ? [client] : offer.agents;
+    let agents = client ? [client] : offer.agents;
+    if (existingOnly) {
+        const holders = new Set(
+            (await hcp.grants.list.query({ status: 'active' }))
+                .filter(
+                    grant =>
+                        grant.source.type === 'consentflow' &&
+                        grant.source.contractUri === contractUri
+                )
+                .map(grant => grant.client.id)
+        );
+        agents = agents.filter(agent => holders.has(agent));
+    }
     for (const agent of agents) {
         await hcp.grants.create.mutate({
             client: { id: agent },

@@ -210,7 +210,11 @@ describe('ConsentFlowPrivacyAndData HCP access (LC-2421)', () => {
         expect(state.updateTerms.mock.calls[0][0].hcp).toEqual({
             categories: ['goals_and_constraints', 'health_context'],
         });
-        expect(state.allowHcp.mock.calls[0][1]).toEqual({ contractUri: 'lc:contract:insights' });
+        // Only agents that already hold a grant: never the contract's other agents.
+        expect(state.allowHcp.mock.calls[0][1]).toEqual({
+            contractUri: 'lc:contract:insights',
+            existingOnly: true,
+        });
         expect(state.updateTerms.mock.invocationCallOrder[0]).toBeLessThan(
             state.allowHcp.mock.invocationCallOrder[0]
         );

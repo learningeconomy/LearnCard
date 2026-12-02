@@ -9,6 +9,7 @@ const AGENT_B = 'did:key:z6MkAgentB';
 type Hcp = ReturnType<typeof makeHcp>;
 const makeHcp = (agents = [AGENT_A, AGENT_B]) => ({
     grants: {
+        list: { query: vi.fn().mockResolvedValue([]) },
         offer: { query: vi.fn().mockResolvedValue({ contractUri: CONTRACT, version: 4, agents }) },
         create: { mutate: vi.fn().mockResolvedValue({ grantId: 'g' }) },
     },
@@ -108,5 +109,65 @@ describe('allowHcpFromTerms', () => {
         await expect(allowHcpFromTerms(w, { contractUri: CONTRACT })).rejects.toThrow(
             /No live ConsentFlow terms/
         );
+    });
+});
+
+describe('allowHcpFromTerms existingOnly', () => {
+    const live = () => ({
+        records: [record('live', { categories: ['health_context'] })],
+        hasMore: false,
+    });
+    const grant = (id: string, source: object, client = id) => ({
+        grantId: `g-${id}`,
+        client: { id: client, name: client },
+        source,
+    });
+    const consentflow = { type: 'consentflow', contractUri: CONTRACT, contractVersion: 3 };
+
+    it('re-issues only for agents that already hold a grant under this contract', async () => {
+        const hcp = makeHcp([AGENT_A, AGENT_B]);
+        hcp.grants.list.query.mockResolvedValue([
+            grant(AGENT_A, consentflow),
+            grant(AGENT_B, { type: 'direct' }),
+        ]);
+        const { wallet: w } = wallet([live()], hcp);
+        expect(await allowHcpFromTerms(w, { contractUri: CONTRACT, existingOnly: true })).toEqual({
+            granted: 1,
+        });
+        expect(hcp.grants.list.query).toHaveBeenCalledWith({ status: 'active' });
+        expect(hcp.grants.create.mutate.mock.calls.map(([i]) => i.client.id)).toEqual([AGENT_A]);
+    });
+
+    it('ignores grants under another contract', async () => {
+        const hcp = makeHcp([AGENT_A]);
+        hcp.grants.list.query.mockResolvedValue([
+            grant(AGENT_A, { ...consentflow, contractUri: 'lc:contract:other' }),
+        ]);
+        const { wallet: w } = wallet([live()], hcp);
+        expect(await allowHcpFromTerms(w, { contractUri: CONTRACT, existingOnly: true })).toEqual({
+            granted: 0,
+        });
+        expect(hcp.grants.create.mutate).not.toHaveBeenCalled();
+    });
+
+    it('connecting as one agent, then re-enabling a category, grants only that agent', async () => {
+        // A contract that names two agents; the person connects through a link for AGENT_A.
+        const hcp = makeHcp([AGENT_A, AGENT_B]);
+        const held: ReturnType<typeof grant>[] = [];
+        hcp.grants.create.mutate.mockImplementation(async (input: { client: { id: string } }) => {
+            held.push(grant(input.client.id, consentflow));
+            return { grantId: `g-${input.client.id}` };
+        });
+        hcp.grants.list.query.mockImplementation(async () => held);
+        const { wallet: w } = wallet([live(), live()], hcp);
+
+        await allowHcpFromTerms(w, { contractUri: CONTRACT, client: AGENT_A });
+        expect(held.map(g => g.client.id)).toEqual([AGENT_A]);
+
+        // Privacy & data: a category switched back on.
+        await allowHcpFromTerms(w, { contractUri: CONTRACT, existingOnly: true });
+        const created = hcp.grants.create.mutate.mock.calls.map(([i]) => i.client.id);
+        expect(created).toEqual([AGENT_A, AGENT_A]);
+        expect(created).not.toContain(AGENT_B);
     });
 });

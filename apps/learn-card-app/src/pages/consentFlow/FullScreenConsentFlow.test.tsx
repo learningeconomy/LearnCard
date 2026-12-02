@@ -554,6 +554,30 @@ describe('guardian approval at the consent submission boundary', () => {
             expect(success).not.toHaveBeenCalled();
         });
 
+        it('keeps the review open when finishing the grant fails for someone who had already consented, and a retry succeeds', async () => {
+            state.child = false;
+            state.consent.mockRejectedValue(
+                new Error("You've already consented to this contract!")
+            );
+            state.allowHcp
+                .mockRejectedValueOnce(new Error('HCP is down'))
+                .mockResolvedValueOnce({ granted: 1 });
+            const success = vi.fn();
+            showFlow({ contractDetails: hcpContract, successCallback: success });
+            fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+            await waitFor(() =>
+                expect(state.presentToast).toHaveBeenCalledWith(
+                    expect.any(String),
+                    expect.objectContaining({ type: 'error' })
+                )
+            );
+            expect(success).not.toHaveBeenCalled();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+            await waitFor(() => expect(success).toHaveBeenCalledOnce());
+            expect(state.allowHcp).toHaveBeenCalledTimes(2);
+        });
+
         it('leaves contracts without an HCP section alone', async () => {
             state.child = false;
             const success = vi.fn();

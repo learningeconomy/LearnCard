@@ -603,8 +603,11 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                     contractDetails.contract
                                 ).some(category => !before.includes(category));
                                 if (added) {
+                                    // Only agents the person already connected: editing terms
+                                    // here must not reach the contract's other agents.
                                     await allowHcpFromTerms(await initWallet(), {
                                         contractUri: contractDetails.uri,
+                                        existingOnly: true,
                                     });
                                     void queryClient.invalidateQueries({ queryKey: ['hcp'] });
                                 }
