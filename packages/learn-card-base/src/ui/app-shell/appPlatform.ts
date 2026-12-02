@@ -10,11 +10,14 @@
  *   `AppRippleEffect`, so the tap-click ripple half is not ported.
  *
  * The Android hardware back button is handled by the overlay stack's Capacitor `backButton`
- * listener (`overlayStack.ts`). Not ported, because nothing in LearnCard used them once the Ionic
- * components were gone: the status-bar tap (it scrolls `ion-content` elements), input shims (`ion-input` only) and the
- * keyboard assist events (`keyboardVisibility` listens to Capacitor directly).
+ * listener (`overlayStack.ts`). Ionic's iOS input scroll assist is replaced by
+ * `keyboardScrollAssist.ts`, started here on native iOS. Not ported, because nothing in LearnCard
+ * used them once the Ionic components were gone: the status-bar tap (it scrolls `ion-content`
+ * elements), the other input shims (hide caret, input blurring) and the keyboard assist events
+ * (`keyboardVisibility` listens to Capacitor directly).
  */
 import type { IonMode } from './ionMode';
+import { startKeyboardScrollAssist } from './keyboardScrollAssist';
 
 type Win = Window & {
     cordova?: unknown;
@@ -260,5 +263,6 @@ export const initAppPlatform = (config: { mode?: IonMode } = {}): IonMode => {
     root.classList.add(mode);
     startFocusVisible();
     startTapClick();
+    if (isPlatform('ios') && isPlatform('capacitor')) startKeyboardScrollAssist();
     return mode;
 };
