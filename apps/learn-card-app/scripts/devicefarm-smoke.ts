@@ -28,8 +28,9 @@ import {
 } from '../src/native-smoke/deviceFarmSmoke';
 import { patchSmokeCapacitorConfig } from '../src/native-smoke/patchSmokeNativeConfig';
 import {
-    automationFailureLines,
+    collectSmokeLogDiagnostics,
     safeSmokeText,
+    type SmokeLogDiagnostics,
     type SmokeResultFile,
 } from '../src/native-smoke/smokeResult';
 
@@ -319,7 +320,7 @@ const run = async (): Promise<void> => {
 };
 
 const summarize = async (root: string): Promise<void> => {
-    const { markdown, failed, failureReason } = summarizeDeviceFarm(
+    const { markdown, failed, failureAlerts } = summarizeDeviceFarm(
         await readJsonTree(root),
         undefined,
         {
@@ -330,9 +331,13 @@ const summarize = async (root: string): Promise<void> => {
     console.log(markdown);
     await writeSummary(markdown);
     if (process.env.GITHUB_OUTPUT) {
-        await writeFile(process.env.GITHUB_OUTPUT, `failure_reason=${failureReason}\n`, {
-            flag: 'a',
-        });
+        await writeFile(
+            process.env.GITHUB_OUTPUT,
+            `failure_alerts=${JSON.stringify(failureAlerts)}\n`,
+            {
+                flag: 'a',
+            }
+        );
     }
     if (failed) process.exitCode = 1;
 };
@@ -359,43 +364,67 @@ const downloadFailureSuffix = (error: unknown): string => {
     return error.name === 'TimeoutError' ? ' (timed out)' : '';
 };
 
-const readAutomationExcerpt = async (url: string): Promise<string[]> => {
+const readAutomationLog = async (url: string): Promise<SmokeLogDiagnostics> => {
     const response = await fetchEvidence(url, 15_000);
     const reader = response.body?.getReader();
-    if (!reader) return [];
-    const maxExcerptLines = 5;
+    const diagnostics: SmokeLogDiagnostics = { assertions: new Set() };
+    if (!reader) return diagnostics;
     const maxPendingLineLength = 64 * 1024;
     const decoder = new TextDecoder();
-    const failures = new Set<string>();
     // undefined means a long, unfinished line is being skipped until its newline.
     let pending: string | undefined = '';
-    const collect = (text: string) => {
-        for (const line of automationFailureLines(text)) {
-            failures.add(line);
-            if (failures.size === maxExcerptLines) break;
-        }
-    };
     try {
-        while (failures.size < maxExcerptLines) {
+        while (true) {
             const { value, done } = await reader.read();
             const chunk = decoder.decode(value, { stream: !done });
             const lastNewline = chunk.lastIndexOf('\n');
             if (lastNewline >= 0) {
                 const start = pending === undefined ? chunk.indexOf('\n') + 1 : 0;
-                collect((pending ?? '') + chunk.slice(start, lastNewline + 1));
+                collectSmokeLogDiagnostics(
+                    (pending ?? '') + chunk.slice(start, lastNewline + 1),
+                    diagnostics
+                );
                 pending = chunk.slice(lastNewline + 1);
             } else if (pending !== undefined) {
                 pending += chunk;
             }
             if (pending !== undefined && pending.length > maxPendingLineLength) pending = undefined;
             if (done) {
-                if (pending && failures.size < maxExcerptLines) collect(pending);
+                if (pending) collectSmokeLogDiagnostics(pending, diagnostics);
                 break;
             }
         }
-        return [...failures];
+        return diagnostics;
     } finally {
         await reader.cancel();
+    }
+};
+
+const saveFailureScreenshot = async (url: string, prefix: string): Promise<void> => {
+    const response = await fetchEvidence(url, 15_000);
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('Empty screenshot');
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > 8 * 1024 * 1024) throw new Error('Screenshot exceeded size limit');
+            chunks.push(value);
+        }
+    } finally {
+        await reader.cancel().catch(() => undefined);
+    }
+    const image = Buffer.concat(chunks);
+    const magic = image.subarray(0, 8).toString('hex');
+    if (magic === '89504e470d0a1a0a') {
+        await writeFile(`${prefix}-failure.png`, image);
+    } else if (magic.startsWith('ffd8ff')) {
+        await writeFile(`${prefix}-failure.jpg`, image);
+    } else {
+        throw new Error('Unsupported screenshot format');
     }
 };
 
@@ -432,10 +461,16 @@ const saveEvidence = async (): Promise<void> => {
         }
         if (sample.automationLogUrl) {
             try {
-                const lines = await readAutomationExcerpt(sample.automationLogUrl);
-                if (lines.length) {
-                    sample.assertion = lines[0];
-                    await writeFile(`${prefix}-failure.txt`, `${lines.join('\n')}\n`);
+                const diagnostics = await readAutomationLog(sample.automationLogUrl);
+                sample.lastCheckpoint = diagnostics.lastCheckpoint;
+                if (sample.status !== 'passed') {
+                    sample.failedCheckpoint = diagnostics.failedCheckpoint;
+                    sample.failureClass ??= diagnostics.failureClass;
+                    const lines = [...diagnostics.assertions];
+                    if (lines.length) {
+                        sample.assertion = lines[0];
+                        await writeFile(`${prefix}-failure.txt`, `${lines.join('\n')}\n`);
+                    }
                 }
             } catch (error) {
                 (sample.evidenceWarnings ??= []).push(
@@ -443,8 +478,19 @@ const saveEvidence = async (): Promise<void> => {
                 );
             }
         }
+        if (sample.status !== 'passed' && sample.screenshotUrl) {
+            try {
+                await saveFailureScreenshot(sample.screenshotUrl, prefix);
+                sample.screenshotStatus = 'Failure screenshot downloaded';
+            } catch (error) {
+                sample.screenshotStatus = `Failure screenshot download failed${downloadFailureSuffix(error)}`;
+            }
+        } else if (sample.status !== 'passed' && sample.artifactLookupAttempted) {
+            sample.screenshotStatus = 'No named failure screenshot available';
+        }
         delete sample.videoUrl;
         delete sample.automationLogUrl;
+        delete sample.screenshotUrl;
         if (sample.detail) sample.detail = safeSmokeText(sample.detail);
     }
     if (result.cleanup?.status === 'failed')

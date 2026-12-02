@@ -4,6 +4,25 @@ export type SmokePlatform = 'android' | 'ios';
 
 export type SmokeRunStatus = 'passed' | 'failed' | 'error' | 'timed_out';
 
+const CHECKPOINTS = [
+    'app-launched',
+    'web-bundle-loaded',
+    'native-bridge-ready',
+    'demo-sign-in',
+    'wallet-rendered',
+    'credential-details-open',
+] as const;
+const FAILURE_CLASSES = ['app', 'test', 'backend/staging', 'infra'] as const;
+type SmokeCheckpoint = (typeof CHECKPOINTS)[number];
+type SmokeFailureClass = (typeof FAILURE_CLASSES)[number];
+
+export type SmokeFailureAlert = {
+    reason: string;
+    sessionUrl?: string | null;
+    evidenceUrl?: string;
+    evidenceLabel?: string;
+};
+
 /** One native smoke execution on one device. */
 export type SmokeDeviceRun = {
     platform: SmokePlatform;
@@ -16,11 +35,16 @@ export type SmokeDeviceRun = {
     sessionUrl: string | null;
     videoUrl?: string | null;
     automationLogUrl?: string | null;
+    screenshotUrl?: string | null;
     artifactLookupAttempted?: boolean;
     os?: string;
     failedTest?: string;
     assertion?: string;
+    lastCheckpoint?: SmokeCheckpoint;
+    failedCheckpoint?: SmokeCheckpoint;
+    failureClass?: SmokeFailureClass;
     videoStatus?: string;
+    screenshotStatus?: string;
     evidenceWarnings?: string[];
     detail: string | null;
 };
@@ -85,33 +109,87 @@ export const safeSmokeTestName = (value: string): string => {
     return method ?? safeSmokeText(value);
 };
 
-export const automationFailureLines = (log: string): string[] => {
-    const failures = new Set<string>();
-    for (const line of log.split(/\r?\n/)) {
-        const match = line.match(
-            /\b(XCTAssert\w* failed\b.*|(?:Assertion(?:Failed)?Error|IllegalStateException|NoMatchingViewException):\s*.+)/
-        );
-        if (match) failures.add(safeSmokeText(match[1]!));
-        if (failures.size === 5) break;
-    }
-    return [...failures];
+export type SmokeLogDiagnostics = {
+    assertions: Set<string>;
+    lastCheckpoint?: SmokeCheckpoint;
+    failedCheckpoint?: SmokeCheckpoint;
+    failureClass?: SmokeFailureClass;
 };
 
-export const smokeFailureReason = (files: SmokeResultFile[]): string => {
-    const run = files.flatMap(file => file.runs).find(sample => sample.status !== 'passed');
-    if (run) {
-        return [
-            safeSmokeText(run.platform),
-            run.failedTest ? safeSmokeTestName(run.failedTest) : '',
-            safeSmokeText(run.assertion || run.detail || run.status),
-        ]
-            .filter(Boolean)
-            .join(' — ')
-            .slice(0, 320);
+export const collectSmokeLogDiagnostics = (log: string, diagnostics: SmokeLogDiagnostics): void => {
+    for (const line of log.split(/\r?\n/)) {
+        const reached = /\bLC_SMOKE_CHECKPOINT ([\w-]+)(?=$|[\s'"])/.exec(line)?.[1];
+        const checkpoint = CHECKPOINTS.find(value => value === reached);
+        if (
+            checkpoint &&
+            (!diagnostics.lastCheckpoint ||
+                CHECKPOINTS.indexOf(checkpoint) > CHECKPOINTS.indexOf(diagnostics.lastCheckpoint))
+        ) {
+            diagnostics.lastCheckpoint = checkpoint;
+        }
+        const failure = /\bLC_SMOKE_FAILURE ([\w-]+) ([\w/]+)(?=$|[\s'"])/.exec(line);
+        if (failure) {
+            const failedCheckpoint = CHECKPOINTS.find(value => value === failure[1]);
+            const failureClass = FAILURE_CLASSES.find(value => value === failure[2]);
+            if (failedCheckpoint && failureClass) {
+                diagnostics.failedCheckpoint = failedCheckpoint;
+                diagnostics.failureClass = failureClass;
+            }
+        }
+        if (diagnostics.assertions.size >= 5) continue;
+        const match = line.match(
+            /\b(XCT(?:Assert\w* failed|Fail(?: failed)?)\b.*|(?:Assertion(?:Failed)?Error|IllegalStateException|NoMatchingViewException):\s*.+)/
+        );
+        if (match) diagnostics.assertions.add(safeSmokeText(match[1]!));
     }
-    const cleanup = files.find(file => file.cleanup?.status === 'failed');
-    return cleanup ? `${cleanup.platform} — device pool cleanup unconfirmed` : '';
 };
+
+const failureClassFor = (run: SmokeDeviceRun): SmokeFailureClass =>
+    run.failureClass ?? (run.status === 'failed' ? 'test' : 'infra');
+
+const evidenceLabel = (run: SmokeDeviceRun): string => {
+    const media = [
+        run.screenshotStatus === 'Failure screenshot downloaded' ? 'screenshot' : '',
+        run.videoStatus === 'Device Farm video downloaded' ? 'video' : '',
+    ].filter(Boolean);
+    return media.length ? `GitHub evidence (${media.join(' and ')})` : 'GitHub evidence';
+};
+
+export const smokeFailureAlerts = (
+    files: SmokeResultFile[],
+    missingPlatforms: SmokePlatform[],
+    evidenceUrls: Partial<Record<SmokePlatform, string>>
+): SmokeFailureAlert[] =>
+    EXPECTED_PLATFORMS.flatMap(platform => {
+        const file = files.find(candidate => candidate.platform === platform);
+        const run = file?.runs.find(sample => sample.status !== 'passed');
+        if (run) {
+            return [
+                {
+                    reason: [
+                        safeSmokeText(`${platform} · ${run.device}`),
+                        failureClassFor(run),
+                        run.failedCheckpoint ? `failed at ${run.failedCheckpoint}` : '',
+                        `last checkpoint: ${run.lastCheckpoint ?? 'unavailable'}`,
+                        run.failedTest ? safeSmokeTestName(run.failedTest) : '',
+                        safeSmokeText(run.assertion || run.detail || run.status),
+                    ]
+                        .filter(Boolean)
+                        .join(' — '),
+                    sessionUrl: run.sessionUrl,
+                    evidenceUrl: evidenceUrls[platform],
+                    evidenceLabel: evidenceLabel(run),
+                },
+            ];
+        }
+        if (missingPlatforms.includes(platform) || file?.runs.length === 0) {
+            return [{ reason: `${platform} — infra — no Device Farm result` }];
+        }
+        if (file && file.cleanup?.status !== 'deleted') {
+            return [{ reason: `${platform} — infra — device pool cleanup unconfirmed` }];
+        }
+        return [];
+    });
 
 const escapeMarkdown = (value: string): string =>
     value.replace(/[\\|`*_[\]<>@]/g, character => `\\${character}`);
@@ -129,8 +207,8 @@ export const renderSmokeSummary = (
     const lines = [
         '## Native smoke — AWS Device Farm',
         '',
-        '| Platform | Device | Run | Result | Duration | Device Farm |',
-        '| --- | --- | --- | --- | --- | --- |',
+        '| Platform | Device | Run | Result | Last checkpoint | Failed checkpoint | Failure class | Duration | Device Farm |',
+        '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ];
 
     const sorted = [...runs].sort((left, right) => {
@@ -139,7 +217,7 @@ export const renderSmokeSummary = (
     });
 
     if (sorted.length === 0) {
-        lines.push('| — | — | — | — | — | — |');
+        lines.push('| — | — | — | — | — | — | — | — | — |');
     }
 
     for (const run of sorted) {
@@ -148,22 +226,25 @@ export const renderSmokeSummary = (
         const link =
             [
                 run.sessionUrl ? `[run](${run.sessionUrl})` : '',
-                evidence ? `[GitHub evidence](${evidence})` : '',
+                evidence ? `[${evidenceLabel(run)}](${evidence})` : '',
             ]
                 .filter(Boolean)
                 .join(' · ') || 'n/a';
         const detail = run.assertion || run.detail;
         const result = detail && run.status !== 'passed' ? `${run.status} (${detail})` : run.status;
         const device = run.os ? `${run.device}, OS ${run.os}` : run.device;
+        const failureClass = run.status === 'passed' ? '—' : failureClassFor(run);
         lines.push(
-            `| ${escapeCell(run.platform)} | ${escapeCell(device)} | ${run.run} | ${escapeCell(result)} | ${duration} | ${link} |`
+            `| ${escapeCell(run.platform)} | ${escapeCell(device)} | ${run.run} | ${escapeCell(result)} | ${run.lastCheckpoint ?? 'unavailable'} | ${run.failedCheckpoint ?? '—'} | ${failureClass} | ${duration} | ${link} |`
         );
     }
 
     for (const run of sorted) {
-        const notes = [run.videoStatus, ...(run.evidenceWarnings ?? [])].flatMap(note =>
-            note ? [escapeCell(note)] : []
-        );
+        const notes = [
+            run.videoStatus,
+            run.screenshotStatus,
+            ...(run.evidenceWarnings ?? []),
+        ].flatMap(note => (note ? [escapeCell(note)] : []));
         if (run.failedTest) notes.unshift(escapeMarkdown(safeSmokeTestName(run.failedTest)));
         if (notes.length) lines.push('', `- ${run.platform} run ${run.run}: ${notes.join(' · ')}`);
     }
@@ -177,7 +258,7 @@ export const renderSmokeSummary = (
         const platformRuns = runs.filter(run => run.platform === platform);
         if (platformRuns.length === 0) {
             lines.push(
-                `${platform}: no result. The job failed before Device Farm reported a result.`
+                `${platform}: no result. Infrastructure stopped the job before Device Farm reported a result.`
             );
             continue;
         }
@@ -192,7 +273,7 @@ export const renderSmokeSummary = (
             lines.push(`- ${platform}: deletion confirmed for \`${cleanup.poolArn}\`.`);
         } else if (cleanup?.status === 'failed') {
             lines.push(
-                `- ${platform}: deletion unconfirmed for \`${cleanup.poolArn}\`. ${escapeCell(cleanup.detail)}`
+                `- ${platform}: deletion unconfirmed for \`${cleanup.poolArn}\` (infra). ${escapeCell(cleanup.detail)}`
             );
         } else {
             lines.push(`- ${platform}: no cleanup evidence.`);

@@ -33,13 +33,17 @@ Scheduled runs and the default dispatch request a one-hour OIDC session. Jobs re
 
 ## Slack
 
-The **Notify Slack** job uses the repository's `SLACK_BOT_TOKEN` and `DEVICEFARM_SMOKE_SLACK_CHANNEL_ID` repository variable. The bot needs `chat:write` and access to the configured channel. Set the variable after confirming the channel. A configured delivery reports its own outcome in Actions. Scheduled failures and every manual completion send a notification. The notification includes platform results, the first available failure reason, and a link to the summary.
+The **Notify Slack** job uses the repository's `SLACK_BOT_TOKEN` and `DEVICEFARM_SMOKE_SLACK_CHANNEL_ID` repository variable. The bot needs `chat:write` and access to the configured channel. Set the variable after confirming the channel. A configured delivery reports its own outcome in Actions. Scheduled failures and every manual completion send a notification. On failure, Slack includes the first failed sample per platform, its checkpoint and failure class, and links to the summary, Actions artifacts and Device Farm when available.
 
 ## Failure evidence
 
-The **Smoke summary** shows the Device Farm job message, failing test and assertion when available. The **GitHub evidence** link downloads the platform recording and a short redacted assertion excerpt from Actions. The summary also reports artifact lookup and download errors. Use the AWS console link for full device logs.
+Espresso and XCUITest mark app launch, rendered web sign-in UI, demo sign-in confirmed by the Passport heading, access to the credential list, and rendered Capstone Project details. The summary shows the last observed checkpoint and, on failure, the attempted checkpoint and class. A generic assertion or locator timeout is a test failure unless the test or provider supplies more specific evidence. A Device Farm setup or teardown failure is infrastructure. Only positive staging evidence should produce a `backend/staging` marker.
+
+The **GitHub evidence** link downloads the platform recording, a short redacted assertion excerpt, and the named failure screenshot where Device Farm exposes it. The native tests take screenshots outside the auth-entry interval. The collector selects only the explicitly named failure image and omits signed URLs from the report. Use the AWS console link for full device logs.
 
 Update the existing pilot CloudFormation stack with `role.yml` and `CAPABILITY_IAM` to enable suite and test lookups and test-level artifact reads. The added read access is scoped to the pilot project. The workflow can still report the job message with the older role.
+
+After the reporting change reaches `main`, verify a green combined run and a reviewed staging-only test revision that deliberately fails the credential-details assertion after the wallet checkpoint. Check that the failed run preserves the original assertion, displays the last and failed checkpoints and class, and links to a downloadable screenshot in Actions and Slack.
 
 ## Recovering an interrupted run
 

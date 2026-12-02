@@ -5,11 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import {
+    collectSmokeLogDiagnostics,
     renderSmokeSummary,
     safeSmokeTestName,
     safeSmokeText,
     smokeReportFailed,
     type SmokeDeviceRun,
+    type SmokeLogDiagnostics,
 } from './smokeResult';
 import { patchSmokeCapacitorConfig } from './patchSmokeNativeConfig';
 
@@ -32,7 +34,7 @@ describe('renderSmokeSummary', () => {
         ]);
 
         expect(summary).toContain('## Native smoke — AWS Device Farm');
-        expect(summary).toContain('| Platform | Device | Run | Result | Duration | Device Farm |');
+        expect(summary).toContain('| Last checkpoint | Failed checkpoint | Failure class |');
         expect(summary).toContain('https://example.test/device-farm/job/session-ok');
         const withVideo = renderSmokeSummary(
             [
@@ -62,6 +64,28 @@ describe('renderSmokeSummary', () => {
         expect(
             smokeReportFailed([{ platform: 'android', device: passed.device, runs: [passed] }])
         ).toBe(true);
+    });
+});
+
+describe('native smoke log markers', () => {
+    it('accepts explicit classification and checkpoint values and ignores unknown markers', () => {
+        const diagnostics: SmokeLogDiagnostics = { assertions: new Set() };
+        collectSmokeLogDiagnostics(
+            [
+                'INSTRUMENTATION_STATUS: stream=LC_SMOKE_CHECKPOINT web-bundle-loaded',
+                'LC_SMOKE_CHECKPOINT forged-checkpoint',
+                'LC_SMOKE_FAILURE demo-sign-in backend/staging',
+                'LC_SMOKE_FAILURE credential-details-open forged-class',
+            ].join('\n'),
+            diagnostics
+        );
+
+        expect(diagnostics).toEqual({
+            assertions: new Set(),
+            lastCheckpoint: 'web-bundle-loaded',
+            failedCheckpoint: 'demo-sign-in',
+            failureClass: 'backend/staging',
+        });
     });
 });
 

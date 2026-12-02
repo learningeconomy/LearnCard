@@ -122,7 +122,7 @@ test('the trusted CLI patches the selected config without needing a candidate co
     }
 });
 
-test('collected evidence keeps a late, split XCTest assertion and omits signed URLs', () => {
+test('collects green checkpoints, a late failure and its screenshot without exposing signed URLs', () => {
     const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-evidence-'));
     try {
         const script = join(root, 'apps/learn-card-app/scripts/devicefarm-smoke.ts');
@@ -134,16 +134,22 @@ test('collected evidence keeps a late, split XCTest assertion and omits signed U
         const output = join(temporary, 'github-output');
         const message = 'XCTAssertTrue failed - Credential did not become tappable';
         const failedTest = 'testDemoEmailSignInOpensCredentialDetails';
+        const png =
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=';
         mkdirSync(results);
         writeFileSync(
             mock,
-            `globalThis.fetch = async url => new Response(url.includes('log.txt')
+            `globalThis.fetch = async url => new Response(url.includes('screenshot.png')
+                ? Buffer.from(${JSON.stringify(png)}, 'base64')
+                : url.includes('passed.txt') ? 'LC_SMOKE_CHECKPOINT credential-details-open'
+                : url.includes('log.txt')
                 ? new ReadableStream({ start(controller) {
                     const encoder = new TextEncoder();
+                    controller.enqueue(encoder.encode('LC_SMOKE_CHECKPOINT web-bundle-loaded\\n'));
                     controller.enqueue(encoder.encode('irrelevant device log\\n'.repeat(30_000)));
                     controller.enqueue(encoder.encode('x'.repeat(65 * 1024)));
                     controller.enqueue(encoder.encode(${JSON.stringify(
-                        `\n/tmp/SmokeUITests.swift:88: error: ${message.slice(0, 10)}`
+                        `\nINSTRUMENTATION_STATUS: stream=LC_SMOKE_CHECKPOINT wallet-rendered\nLC_SMOKE_FAILURE credential-details-open test\n/tmp/SmokeUITests.swift:88: error: ${message.slice(0, 10)}`
                     )}));
                     controller.enqueue(encoder.encode(${JSON.stringify(
                         `${message.slice(10)} token=secret-value`
@@ -172,6 +178,8 @@ test('collected evidence keeps a late, split XCTest assertion and omits signed U
                         videoUrl: 'https://example.test/video.mp4?X-Amz-Signature=secret-value',
                         automationLogUrl:
                             'https://example.test/log.txt?X-Amz-Signature=secret-value',
+                        screenshotUrl:
+                            'https://example.test/screenshot.png?X-Amz-Signature=secret-value',
                     },
                     {
                         platform: 'ios',
@@ -188,6 +196,7 @@ test('collected evidence keeps a late, split XCTest assertion and omits signed U
                         status: 'passed',
                         buildId: 'no-video-run',
                         artifactLookupAttempted: true,
+                        automationLogUrl: 'https://example.test/passed.txt',
                     },
                 ],
             })
@@ -201,6 +210,7 @@ test('collected evidence keeps a late, split XCTest assertion and omits signed U
             },
         });
         assert.deepEqual(readdirSync(evidence).sort(), [
+            'ios-run-1-iPhone-16-failure.png',
             'ios-run-1-iPhone-16-failure.txt',
             'ios-run-1-iPhone-16.mp4',
         ]);
@@ -208,7 +218,17 @@ test('collected evidence keeps a late, split XCTest assertion and omits signed U
         const uploaded = readFileSync(report, 'utf8');
         assert.ok(excerpt.includes(message));
         assert.doesNotMatch(excerpt, /secret-value|irrelevant device log|SmokeUITests.swift/);
-        assert.doesNotMatch(uploaded, /secret-value|videoUrl|automationLogUrl/);
+        assert.doesNotMatch(uploaded, /secret-value|videoUrl|automationLogUrl|screenshotUrl/);
+        const [failed, , passed] = JSON.parse(uploaded).runs;
+        assert.equal(failed.lastCheckpoint, 'wallet-rendered');
+        assert.equal(failed.failedCheckpoint, 'credential-details-open');
+        assert.equal(failed.failureClass, 'test');
+        assert.equal(passed.lastCheckpoint, 'credential-details-open');
+        assert.equal(passed.failureClass, undefined);
+        assert.deepEqual(
+            readFileSync(join(evidence, 'ios-run-1-iPhone-16-failure.png')),
+            Buffer.from(png, 'base64')
+        );
         assert.throws(
             () =>
                 execFileSync('bun', [script, 'summarize', results], {
@@ -227,15 +247,73 @@ test('collected evidence keeps a late, split XCTest assertion and omits signed U
                 assert.match(error.stdout, /ios run 2: Video lookup was not attempted/);
                 assert.match(error.stdout, /ios run 3: No video returned by Device Farm/);
                 assert.match(error.stdout, /GitHub evidence.*artifacts\/2/);
+                assert.match(error.stdout, /wallet-rendered \| credential-details-open \| test/);
+                assert.match(error.stdout, /Failure screenshot downloaded/);
                 return true;
             }
         );
-        assert.ok(
-            readFileSync(output, 'utf8').includes(`failure_reason=ios — ${failedTest} — ${message}`)
+        const alerts = JSON.parse(readFileSync(output, 'utf8').trim().split('failure_alerts=')[1]);
+        const alert = alerts.find(item => item.reason.startsWith('ios'));
+        assert.match(
+            alert.reason,
+            /ios · iPhone 16 — test — failed at credential-details-open — last checkpoint: wallet-rendered/
         );
+        assert.ok(alert.reason.includes(`${failedTest} — ${message}`));
+        assert.equal(
+            alert.evidenceUrl,
+            'https://github.com/example/repo/actions/runs/1/artifacts/2'
+        );
+        assert.equal(alert.sessionUrl, 'https://example.test/console');
+        assert.equal(alerts[0].reason, 'android — infra — no Device Farm result');
     } finally {
         rmSync(temporary, { recursive: true, force: true });
     }
+});
+
+test('Slack links the named evidence and Device Farm run for a classified failure', () => {
+    const step = workflow.jobs['notify-slack'].steps.find(
+        item => item.name === 'Post to the configured Slack channel'
+    );
+    const script = step.run
+        .split("<<'JS'\n")[1]
+        .split('\nJS')[0]
+        .replace(
+            "import { escapeSlackText, postReleaseAlert } from './scripts/release-alerts/slack.mjs';",
+            "import { escapeSlackText } from './scripts/release-alerts/slack.mjs';\n" +
+                'const postReleaseAlert = async ({ text }) => console.log(text);'
+        );
+    const evidenceUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/2';
+    const sessionUrl =
+        'https://us-west-2.console.aws.amazon.com/devicefarm/home?region=us-west-2#/projects/abc/runs/def/jobs/00000';
+    const slack = execFileSync('node', ['--input-type=module'], {
+        input: script,
+        encoding: 'utf8',
+        cwd: root,
+        env: {
+            ...process.env,
+            GITHUB_SERVER_URL: 'https://github.com',
+            GITHUB_REPOSITORY: 'example/repo',
+            GITHUB_RUN_ID: '1',
+            FAILURE_ALERTS: JSON.stringify([
+                {
+                    reason: 'ios — test — failed at credential-details-open <@U123>',
+                    evidenceUrl,
+                    evidenceLabel: 'GitHub evidence (screenshot and video)',
+                    sessionUrl,
+                },
+                {
+                    reason: 'android — infra — no Device Farm result',
+                    evidenceUrl: 'https://example.test/screenshot.png?X-Amz-Signature=hidden',
+                    sessionUrl: 'https://example.test/fake-run',
+                },
+            ]),
+        },
+    });
+    assert.ok(slack.includes(`<${evidenceUrl}|GitHub evidence (screenshot and video)>`));
+    assert.ok(slack.includes(`<${sessionUrl}|Device Farm>`));
+    assert.ok(slack.includes('failed at credential-details-open &lt;@U123&gt;'));
+    assert.ok(slack.includes('android — infra — no Device Farm result'));
+    assert.doesNotMatch(slack, /X-Amz-Signature|fake-run/);
 });
 
 test('AWS CLI failures retain the redacted AWS diagnostic in stderr and the result', () => {

@@ -442,7 +442,7 @@ jobs:
         if: always() && needs.resolve-target.result == 'success'
         runs-on: ubuntu-latest
         outputs:
-            failure_reason: ${{ steps.summary.outputs.failure_reason }}
+            failure_alerts: ${{ steps.summary.outputs.failure_alerts }}
         steps:
             - uses: actions/checkout@v7
 
@@ -487,14 +487,23 @@ jobs:
                   ANDROID: ${{ needs.android.result }}
                   IOS: ${{ needs.ios.result }}
                   SUMMARY: ${{ needs.report.result }}
-                  FAILURE_REASON: ${{ needs.report.outputs.failure_reason }}
+                  FAILURE_ALERTS: ${{ needs.report.outputs.failure_alerts }}
               run: |
                   node --input-type=module <<'JS'
                   import { escapeSlackText, postReleaseAlert } from './scripts/release-alerts/slack.mjs';
 
-                  const { CHANNEL, SLACK_BOT_TOKEN, ANDROID, IOS, SUMMARY, FAILURE_REASON } = process.env;
+                  const { CHANNEL, SLACK_BOT_TOKEN, ANDROID, IOS, SUMMARY, FAILURE_ALERTS } = process.env;
                   const url = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
-                  const failure = FAILURE_REASON ? `\n${escapeSlackText(FAILURE_REASON)}` : '';
+                  const failure = JSON.parse(FAILURE_ALERTS || '[]').map(alert => {
+                      const links = [];
+                      if (/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+\/artifacts\/\d+$/.test(alert.evidenceUrl)) {
+                          links.push(`<${alert.evidenceUrl}|${escapeSlackText(alert.evidenceLabel || 'GitHub evidence')}>`);
+                      }
+                      if (/^https:\/\/us-west-2\.console\.aws\.amazon\.com\/devicefarm\/home\?region=us-west-2#\/projects\/[\da-f-]+\/runs\/[\da-f-]+(?:\/jobs\/[\da-f-]+)?$/i.test(alert.sessionUrl)) {
+                          links.push(`<${alert.sessionUrl}|Device Farm>`);
+                      }
+                      return `\n${escapeSlackText(alert.reason)}${links.length ? ` · ${links.join(' · ')}` : ''}`;
+                  }).join('');
                   await postReleaseAlert({
                       channel: CHANNEL,
                       token: SLACK_BOT_TOKEN,
