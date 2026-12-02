@@ -200,9 +200,10 @@ const CASES: Record<string, (report: Report) => React.ReactNode> = {
 
 const FixtureBody: React.FC = () => {
     const requested = new URLSearchParams(window.location.search).get('case') ?? 'resume';
-    // Own keys only: `?case=constructor` must not pick up an Object.prototype method.
-    const id = Object.prototype.hasOwnProperty.call(CASES, requested) ? requested : 'resume';
-    const render = CASES[id];
+    // A Map lookup, not `CASES[requested]`: `?case=constructor` must not reach Object.prototype.
+    const cases = new Map(Object.entries(CASES));
+    const id = cases.has(requested) ? requested : 'resume';
+    const render = cases.get(id) ?? CASES.resume;
     const [readouts, setReadouts] = useState<Record<string, string>>({});
     const report = useCallback<Report>(
         (key, value) => setReadouts(r => (r[key] === value ? r : { ...r, [key]: value })),
