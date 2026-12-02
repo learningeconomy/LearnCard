@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useHistory, useLocation } from 'react-router-dom';
 import queryString from 'query-string';
+import { useQueryClient } from '@tanstack/react-query';
+import { allowHcpFromTerms } from 'learn-card-base/hcp/allowFromTerms';
 
 import {
     isAlreadyConsentedError,
@@ -23,6 +25,7 @@ import { useGuardianGate } from '../../hooks/useGuardianGate';
 import ConsentFlowConnecting from './ConsentFlowConnecting';
 import ConsentFlowConfirmation from './ConsentFlowConfirmation';
 import ConsentFlowGetAnAdultPrompt from './ConsentFlowGetAnAdult';
+import { hasHcpSection } from './hcpTerms';
 import AiPassportAppProfileConnectedView from '../../components/ai-passport-apps/AiPassportAppProfileConnectedView/AiPassportAppProfileConnectedView';
 
 import {
@@ -67,6 +70,8 @@ type FullScreenConsentFlowProps = {
     /** Revalidate an accepted invitation when finishing its saved publication. */
     beforePublicationRetry?: () => Promise<void>;
     expectedRequestId?: string;
+    /** LC-2421: grant HCP access to only this agent DID, when a link picked one. */
+    hcpClient?: string | null;
     onCloseCallback?: () => void;
     onBackCallback?: () => void;
 };
@@ -87,10 +92,12 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
     beforeSubmit,
     beforePublicationRetry,
     expectedRequestId,
+    hcpClient,
     onCloseCallback,
     onBackCallback,
 }) => {
     const history = useHistory();
+    const queryClient = useQueryClient();
     const location = useLocation();
     const { initWallet } = useWallet();
     const [refreshedContract, setRefreshedContract] = useState<ConsentFlowContractDetails>();
@@ -158,6 +165,20 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
         recipientToken as string // For SmartResume only
     );
     const { refetch: fetchNewContractCredentials } = useSyncConsentFlow();
+
+    /**
+     * LC-2421: the person's terms are the source of truth for HCP access, so the grants
+     * are issued from them after consent. Also run when the terms already exist, so a
+     * retry after a failed grant finishes the job.
+     */
+    const allowHcp = async () => {
+        if (!contractDetails || !hasHcpSection(contractDetails.contract)) return;
+        await allowHcpFromTerms(await initWallet(), {
+            contractUri: contractDetails.uri,
+            client: hcpClient,
+        });
+        void queryClient.invalidateQueries({ queryKey: ['hcp'] });
+    };
 
     const handleSubmit = async (
         submit: (beforeSubmit: () => Promise<void>) => ReturnType<typeof consentToContract>,
@@ -263,6 +284,16 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
             const isAlreadyConsented = isAlreadyConsentedError(e);
 
             if (isAlreadyConsented) {
+                try {
+                    await allowHcp();
+                } catch {
+                    presentToast(m['error.generic'](), {
+                        type: ToastTypeEnum.Error,
+                        hasDismissButton: true,
+                    });
+                    setStep(ConsentFlowStep.confirmation);
+                    return;
+                }
                 successCallback?.();
 
                 if (isInlineInsightsRequest) {
@@ -331,15 +362,17 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
         terms: ConsentFlowTerms,
         shareDuration: { oneTimeShare: boolean; customDuration: string }
     ) =>
-        handleSubmit(beforeSubmit =>
-            consentToContract({
+        handleSubmit(async beforeSubmit => {
+            const result = await consentToContract({
                 terms,
                 expiresAt: shareDuration.customDuration,
                 oneTime: shareDuration.oneTimeShare,
                 expectedRequestId,
                 beforeSubmit,
-            })
-        );
+            });
+            await allowHcp();
+            return result;
+        });
 
     const handleNextStep = async () => {
         if (step === ConsentFlowStep.getAnAdult) {

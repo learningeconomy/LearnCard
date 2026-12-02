@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
     upload: vi.fn(),
     newModal: vi.fn(),
     presentToast: vi.fn(),
+    allowHcp: vi.fn(),
 }));
 
 vi.mock('../../paraglide/messages.js', async () => {
@@ -53,6 +54,9 @@ vi.mock('../../paraglide/messages.js', async () => {
     flatten(catalog);
     return messages;
 });
+vi.mock('learn-card-base/hcp/allowFromTerms', () => ({
+    allowHcpFromTerms: (...args: unknown[]) => state.allowHcp(...args),
+}));
 vi.mock('../../hooks/useContractRequestsEnabled', () => ({
     useContractRequestsEnabled: () => state.referralsEnabled,
 }));
@@ -492,6 +496,72 @@ describe('guardian approval at the consent submission boundary', () => {
         expect(screen.getByRole('button', { name: 'Connect' })).toBeTruthy();
         expect(state.presentToast.mock.calls[0][1].type).toBe('error');
         expect(state.newModal).not.toHaveBeenCalled();
+    });
+
+    describe('HCP access from ConsentFlow terms (LC-2421)', () => {
+        const hcpContract = {
+            ...contract,
+            contract: { hcp: { categories: ['health.sleep'] } },
+        } as unknown as ConsentFlowContractDetails;
+
+        it('grants HCP access from the saved terms after consent', async () => {
+            state.child = false;
+            state.allowHcp.mockResolvedValue({ granted: 1 });
+            const success = vi.fn();
+            showFlow({
+                contractDetails: hcpContract,
+                hcpClient: 'did:key:z6MkAgent',
+                successCallback: success,
+            });
+            fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+            await waitFor(() => expect(success).toHaveBeenCalledOnce());
+            expect(state.consent).toHaveBeenCalledOnce();
+            expect(state.allowHcp).toHaveBeenCalledOnce();
+            expect(state.allowHcp.mock.calls[0][1]).toEqual({
+                contractUri: 'lc:contract',
+                client: 'did:key:z6MkAgent',
+            });
+            expect(state.consent.mock.invocationCallOrder[0]).toBeLessThan(
+                state.allowHcp.mock.invocationCallOrder[0]
+            );
+        });
+
+        it('finishes the grant when the person had already consented', async () => {
+            state.child = false;
+            state.allowHcp.mockResolvedValue({ granted: 1 });
+            state.consent.mockRejectedValueOnce(
+                new Error("You've already consented to this contract!")
+            );
+            const success = vi.fn();
+            showFlow({ contractDetails: hcpContract, successCallback: success });
+            fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+            await waitFor(() => expect(success).toHaveBeenCalledOnce());
+            expect(state.allowHcp).toHaveBeenCalledOnce();
+        });
+
+        it('does not report success when the grant fails, and a retry finishes it', async () => {
+            state.child = false;
+            state.allowHcp.mockRejectedValueOnce(new Error('HCP is down'));
+            const success = vi.fn();
+            showFlow({ contractDetails: hcpContract, successCallback: success });
+            fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+            await waitFor(() =>
+                expect(state.presentToast).toHaveBeenCalledWith(
+                    expect.any(String),
+                    expect.objectContaining({ type: 'error' })
+                )
+            );
+            expect(success).not.toHaveBeenCalled();
+        });
+
+        it('leaves contracts without an HCP section alone', async () => {
+            state.child = false;
+            const success = vi.fn();
+            showFlow({ successCallback: success });
+            fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+            await waitFor(() => expect(success).toHaveBeenCalledOnce());
+            expect(state.allowHcp).not.toHaveBeenCalled();
+        });
     });
 
     it('preserves the existing-consent callback for the explicit already-consented response', async () => {

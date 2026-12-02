@@ -26,6 +26,8 @@ import LockBroken from 'learn-card-base/svgs/LockBroken';
 import BrokenLink from '../../components/svgs/BrokenLink';
 import SlimCaretRight from '../../components/svgs/SlimCaretRight';
 import ConsentFlowPrivacyAndData from './ConsentFlowPrivacyAndData';
+import ConsentFlowHcpAccess from './ConsentFlowHcpAccess';
+import { hasHcpSection, needsHcpChoice } from './hcpTerms';
 import AiInsightsConsentFlowHeader from './AiInsights/AiInsightsConsentFlowHeader';
 import ContractPermissionsAndDetailsText from './ContractPermissionsAndDetailsText';
 import AiInsightsInlineConsentFlowRequest from './AiInsights/AiInsightsInlineConsentFlowRequest';
@@ -340,6 +342,13 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
                             app={app}
                             isPostConsent={isPostConsent}
                         />
+                        {!isPostConsent && hasHcpSection(contractDetails.contract) && (
+                            <ConsentFlowHcpAccess
+                                contractDetails={contractDetails}
+                                terms={terms}
+                                setTerms={setTerms}
+                            />
+                        )}
                     </div>
                 )}
 
@@ -395,7 +404,8 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
                 actionButtonDisabled={
                     isPreview ||
                     loadingShareAllCredentials ||
-                    (isSwitchedProfile && account.isLoading)
+                    (isSwitchedProfile && account.isLoading) ||
+                    (!isPostConsent && needsHcpChoice(terms, contractDetails.contract))
                 }
                 secondaryButtonText={secondaryButtonText}
                 onSecondaryButtonClick={closeModal}

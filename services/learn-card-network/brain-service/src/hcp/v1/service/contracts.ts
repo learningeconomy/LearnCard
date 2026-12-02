@@ -84,26 +84,43 @@ export const narrow = (pinned: AccessDetail[], current: AccessDetail[]): AccessD
     );
 
 /**
+ * The access limited to `categories`: details keep only those categories, and a detail
+ * left with none is dropped. Used for the categories a person chose in their terms.
+ */
+export const onlyCategories = (
+    access: AccessDetail[],
+    categories: readonly string[]
+): AccessDetail[] =>
+    access.flatMap(detail => {
+        const kept = detail.categories.filter(category => categories.includes(category));
+        return kept.length === 0 ? [] : [{ ...detail, categories: orderCategories(kept) }];
+    });
+
+/**
  * What a grant allows now. Direct grants are as stored. A contract grant's pinned
  * access is narrowed by the contract's current HCP section; a temporary grant's
  * expiry is pulled in by a shorter duration or the contract's expiry. It has no
  * access when the contract is gone, retired, expired or without its HCP section, no
  * longer names the client, its linked terms are withdrawn, not live or expired, or
- * (persistent grants) its duration or expiry has passed. Read fresh on every use.
+ * (persistent grants) its duration or expiry has passed. When the linked terms carry
+ * an HCP choice (`terms.hcp`), the access is also limited to the categories they name,
+ * so ConsentFlow terms are the source of truth. Read fresh on every use.
  */
 export const effectiveGrant = async (deps: HcpV1Deps, grant: StoredGrant): Promise<StoredGrant> => {
     if (grant.source.type !== 'consentflow') return grant;
     const now = deps.now();
-    if (
-        grant.source.termsUri !== undefined &&
-        !liveTerms(await deps.contracts.terms(grant.source.termsUri), now)
-    )
-        return { ...grant, access: [] };
+    let chosen: string[] | null = null;
+    if (grant.source.termsUri !== undefined) {
+        const terms = await deps.contracts.terms(grant.source.termsUri);
+        if (!liveTerms(terms, now)) return { ...grant, access: [] };
+        chosen = terms.hcpCategories;
+    }
     const contract = usableContract(await deps.contracts.current(grant.source.contractUri), now);
     if (!contract || !contract.hcp.agents.includes(grant.client.id))
         return { ...grant, access: [] };
 
-    const access = narrow(grant.access, contractAccess(contract.hcp) ?? []);
+    const offered = narrow(grant.access, contractAccess(contract.hcp) ?? []);
+    const access = chosen === null ? offered : onlyCategories(offered, chosen);
     const limit = contractLimit(contract, grant.issuedAt);
     if (grant.grantType === 'temporary')
         return { ...grant, access, expiresAt: earlier(grant.expiresAt, limit) };
