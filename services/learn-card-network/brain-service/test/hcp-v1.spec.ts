@@ -11,7 +11,7 @@ import { deleteProfile } from '@accesslayer/profile/delete';
 import { getProfileByProfileId } from '@accesslayer/profile/read';
 
 import { mutateCredentialStatus } from '@helpers/credential-status-mutation.helpers';
-import { sendCredential } from '@helpers/credential.helpers';
+import { acceptCredential, sendCredential } from '@helpers/credential.helpers';
 import { getUriParts } from '@helpers/uri.helpers';
 
 import { appRouter, createContext } from '../src/app';
@@ -944,8 +944,8 @@ describe('HCP v1 credentials (LC-2419)', () => {
     });
 
     /** A course credential the issuer signs for the subject and sends to their wallet. */
-    const receive = async (subjectId = subject.learnCard.id.did(), name = 'Intro to Python') => {
-        const credential = await agent.learnCard.invoke.issueCredential({
+    const issue = async (subjectId = subject.learnCard.id.did(), name = 'Intro to Python') =>
+        (await agent.learnCard.invoke.issueCredential({
             '@context': [
                 'https://www.w3.org/ns/credentials/v2',
                 'https://purl.imsglobal.org/spec/ob/v3p0/context-3.0.3.json',
@@ -967,11 +967,21 @@ describe('HCP v1 credentials (LC-2419)', () => {
                     criteria: { narrative: 'Finish every module.' },
                 },
             },
-        });
+        })) as unknown as Record<string, unknown>;
+
+    /** Issued, sent to the subject and accepted: held in their wallet on the network. */
+    const receive = async (subjectId = subject.learnCard.id.did(), name = 'Intro to Python') => {
+        const credential = await issue(subjectId, name);
         const from = await getProfileByProfileId('hcp-issuer');
         const to = await getProfileByProfileId('hcp-subject');
-        const uri = await sendCredential(from!, to!, credential, 'localhost:3000');
-        return { credential: credential as unknown as Record<string, unknown>, uri };
+        const uri = await sendCredential(
+            from!,
+            to!,
+            credential as unknown as Parameters<typeof sendCredential>[2],
+            'localhost:3000'
+        );
+        await acceptCredential(to!, uri, { skipNotification: true });
+        return { credential, uri };
     };
 
     const grantAgent = async () =>
@@ -1089,6 +1099,63 @@ describe('HCP v1 credentials (LC-2419)', () => {
         await own.credentials.dismiss({ sourceKey: item!.sourceKey!, uri: other.uri });
         const [again] = (await own.credentials.preview({ credentials: [other] })).items;
         expect(again?.state).toBe('dismissed');
+    });
+
+    it('ties the uri to the credential: refuses made-up uris and relabeled revoked credentials', async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const credential = await issue(undefined, 'Not in the wallet');
+        await expect(
+            own.credentials.add({
+                uri: 'lc:network:localhost%3A3000/trpc:credential:made-up',
+                credential,
+            })
+        ).rejects.toMatchObject({
+            hcp: {
+                type: 'malformed-request',
+                detail: expect.stringContaining('credential-not-held'),
+            },
+        });
+
+        const revoked = await receive(undefined, 'Revoked later');
+        await mutateCredentialStatus(
+            getUriParts(revoked.uri).id,
+            'hcp-subject',
+            'revocation',
+            true
+        );
+        for (const uri of [revoked.uri, 'lc:cloud:localhost%3A3000/trpc:credential:relabeled']) {
+            await expect(
+                own.credentials.add({ uri, credential: revoked.credential })
+            ).rejects.toMatchObject({
+                hcp: { type: 'malformed-request', detail: 'This credential is revoked.' },
+            });
+        }
+        expect((await own.entries.list()).entries).toEqual([]);
+
+        const first = await receive(undefined, 'First');
+        const second = await receive(undefined, 'Second');
+        await expect(
+            own.credentials.add({ uri: first.uri, credential: second.credential })
+        ).resolves.toMatchObject({ status: 'added' });
+        await expect(
+            own.credentials.add({ uri: second.uri, credential: await issue(undefined, 'Third') })
+        ).rejects.toMatchObject({
+            hcp: { detail: expect.stringContaining('credential-mismatch') },
+        });
+    });
+
+    it('adds an honest lc:cloud credential, untracked: no uri kept, so revoke and delete miss it', async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const credential = await issue(undefined, 'Stored in LearnCloud');
+        const uri = 'lc:cloud:learncard.example/trpc:credential:abc';
+        const { entryId } = await own.credentials.add({ uri, credential });
+        const links = await neogma.queryRunner.run(
+            'MATCH (l:HcpV1CredentialLink) RETURN l.sourceUri AS uri'
+        );
+        expect(links.records.map(r => r.get('uri'))).toEqual([null]);
+        await expect(own.credentials.status()).resolves.toEqual({ withdrawn: [], suspended: [] });
+        await expect(own.credentials.forget({ uris: [uri] })).resolves.toEqual({ withdrawn: [] });
+        expect((await own.entries.list()).entries.map(e => e.id)).toEqual([entryId]);
     });
 
     it('declares the credential category in discovery, and the delete cascade removes links', async () => {

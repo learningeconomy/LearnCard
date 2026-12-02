@@ -7,11 +7,13 @@ import type { VC } from '@learncard/types';
 
 import { getContractDetailsByUri } from '@accesslayer/consentflowcontract/relationships/read';
 import { getLifecycleStatusesForCredentialUris } from '@accesslayer/credential/read';
+import { neogma } from '@instance';
+import { isEncrypted } from '@learncard/helpers';
 import { getDidWeb } from '@helpers/did.helpers';
 import { getEmptyLearnCard, getServerDidWebDID } from '@helpers/learnCard.helpers';
-import { getUriParts } from '@helpers/uri.helpers';
+import { constructUri, getIdFromUri, getUriParts } from '@helpers/uri.helpers';
 
-import type { CredentialSources } from './credentials/service';
+import type { CredentialSources, HeldNetworkCredential } from './credentials/service';
 import type { HcpContracts } from './service/deps';
 
 /** The HCP Provider identifier: this brain instance's did:web. */
@@ -50,6 +52,24 @@ export const contracts: HcpContracts = {
 export const profileDidWeb = (domain: string, profileId: string): string =>
     getDidWeb(domain, profileId);
 
+/** Most credentials one search reads; past it the profile's remaining ones are not searched. */
+const HELD_SEARCH_LIMIT = 2000;
+
+const readable = (stored: unknown): Record<string, unknown> | null => {
+    if (typeof stored !== 'string') return null;
+    try {
+        const parsed: unknown = JSON.parse(stored);
+        return parsed &&
+            typeof parsed === 'object' &&
+            !Array.isArray(parsed) &&
+            !isEncrypted(parsed)
+            ? (parsed as Record<string, unknown>)
+            : null;
+    } catch {
+        return null;
+    }
+};
+
 /**
  * Credential checks for LC-2419. Proof only: lifecycle comes from the status the
  * revoke and suspend routes store, which also covers suspension.
@@ -67,4 +87,44 @@ export const credentialSources: CredentialSources = {
         }
     },
     lifecycle: (profileId, uris) => getLifecycleStatusesForCredentialUris(profileId, uris),
+    heldReadable: async ({ profileId, domain }, hint) => {
+        const result = await neogma.queryRunner.run(
+            `MATCH (:Profile { profileId: $profileId })<-[:CREDENTIAL_RECEIVED]-(credential:Credential)
+             WHERE $hint IS NULL OR credential.credential CONTAINS $hint
+             RETURN credential.id AS id, credential.credential AS stored
+             LIMIT toInteger($limit)`,
+            { profileId, hint: hint ?? null, limit: HELD_SEARCH_LIMIT }
+        );
+        const held: HeldNetworkCredential[] = [];
+        for (const record of result.records) {
+            const credential = readable(record.get('stored'));
+            if (credential)
+                held.push({
+                    uri: constructUri('credential', String(record.get('id')), domain),
+                    credential,
+                });
+        }
+        return held;
+    },
+    heldAt: async ({ profileId, domain }, uri) => {
+        let id: string;
+        try {
+            id = getIdFromUri(uri);
+        } catch {
+            return null;
+        }
+        const result = await neogma.queryRunner.run(
+            `MATCH (credential:Credential { id: $id })
+             WHERE EXISTS { (credential)-[:CREDENTIAL_RECEIVED]->(:Profile { profileId: $profileId }) }
+                OR EXISTS { ()-[:CREDENTIAL_SENT { to: $profileId }]->(credential) }
+             RETURN credential.credential AS stored`,
+            { id, profileId }
+        );
+        const record = result.records[0];
+        if (!record) return null;
+        return {
+            uri: constructUri('credential', id, domain),
+            credential: readable(record.get('stored')),
+        };
+    },
 };

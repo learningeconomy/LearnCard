@@ -67,7 +67,11 @@ export const credentialsProcedures = (
     const holderOf = (ctx: { user: User; domain: string }): CredentialHolder => {
         const profile = ctx.user.profile;
         if (!profile) throw scopeDenied();
-        return { profileId: profile.profileId, didWeb: didWebOf(ctx.domain, profile.profileId) };
+        return {
+            profileId: profile.profileId,
+            didWeb: didWebOf(ctx.domain, profile.profileId),
+            domain: ctx.domain,
+        };
     };
 
     return {
@@ -96,7 +100,7 @@ export const credentialsProcedures = (
                 meta(
                     'add',
                     'Add a credential to My info',
-                    'Context Subject only. Verifies the credential and that it was issued to the caller, then adds one person-declared entry drawn from it, with no credential in its evidence. Idempotent per credential.',
+                    'Context Subject only. Verifies the credential and that it was issued to the caller, ties it to the wallet credential it came from, then adds one person-declared entry drawn from it, with no credential in its evidence. Idempotent per credential.',
                     WRITE
                 )
             )
@@ -118,7 +122,7 @@ export const credentialsProcedures = (
             .input(DismissCredentialInputSchema)
             .output(DismissCredentialResultSchema)
             .mutation(({ ctx, input }) =>
-                dismissCredential(deps(), callerOf(ctx.user), holderOf(ctx), input)
+                dismissCredential(deps(), sources, callerOf(ctx.user), holderOf(ctx), input)
             ),
 
         status: route

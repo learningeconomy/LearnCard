@@ -18,7 +18,12 @@ import { NOT_DELETED } from '../store/port';
 import { urn, type HcpV1Caller, type HcpV1Deps, type SourceSettler } from '../service/deps';
 import { createEntry, withdrawEntry } from '../service/entries';
 import { malformed } from '../service/errors';
-import { mapCredential, type CredentialMapping, type SkipReason } from './mapping';
+import {
+    credentialSourceKey,
+    mapCredential,
+    type CredentialMapping,
+    type SkipReason,
+} from './mapping';
 
 export type LifecycleStatus = 'active' | 'revoked' | 'suspended';
 
@@ -28,10 +33,22 @@ export type CredentialSources = {
     verify(credential: Record<string, unknown>): Promise<boolean>;
     /** Lifecycle status of credentials the profile received, by URI; others omitted. */
     lifecycle(profileId: string, uris: string[]): Promise<Record<string, LifecycleStatus>>;
+    /**
+     * Plaintext credentials the profile accepted on this network, with their canonical
+     * URIs. `hint` narrows the search to credentials whose stored text contains it.
+     */
+    heldReadable(holder: CredentialHolder, hint?: string): Promise<HeldNetworkCredential[]>;
+    /**
+     * The credential the profile holds at a network URI: `credential` is null when it
+     * is stored encrypted (the brain cannot read it). Null when the profile holds none.
+     */
+    heldAt(holder: CredentialHolder, uri: string): Promise<HeldNetworkCredential | null>;
 };
 
-/** The signed-in holder. A credential binds to them by their did:key or LearnCard did:web. */
-export type CredentialHolder = { profileId: string; didWeb: string };
+export type HeldNetworkCredential = { uri: string; credential: Record<string, unknown> | null };
+
+/** The signed-in holder, on the brain `domain` they called. A credential binds to them by their did:key or LearnCard did:web. */
+export type CredentialHolder = { profileId: string; didWeb: string; domain: string };
 
 export type HeldCredential = { uri: string; credential: Record<string, unknown> };
 
@@ -57,6 +74,52 @@ export type PreviewItem = {
 const belongsTo = (mapping: CredentialMapping, subjectDid: string, holder: CredentialHolder) =>
     mapping.subjectIds.length > 0 &&
     mapping.subjectIds.every(id => id === subjectDid || id === holder.didWeb);
+
+const NETWORK_URI_PREFIX = 'lc:network:';
+
+/** Stable codes at the front of the `malformed-request` detail, for clients to branch on. */
+export const SOURCE_NOT_HELD = 'credential-not-held';
+export const SOURCE_MISMATCH = 'credential-mismatch';
+
+/**
+ * The credential a request names, tied to what the brain knows the profile holds.
+ * `uri` is the wallet URI to track (null when LearnCard cannot track it); `uris` is
+ * every held copy found, all of which must be live.
+ */
+type ResolvedSource = { uri: string | null; uris: string[] };
+
+/**
+ * The client's `uri` is a claim, not a fact. The credential's `sourceKey` is looked up
+ * across the credentials this profile holds on the network, and a match wins whatever
+ * URI was sent (so a revoked credential can't be relabeled). With no match, a
+ * network-style URI must be a credential the profile holds whose key matches. Anything
+ * else (lc:cloud, or a network credential stored encrypted) can't be read here, so it
+ * is accepted with no URI and no lifecycle tracking.
+ */
+const resolveSource = async (
+    sources: CredentialSources,
+    holder: CredentialHolder,
+    sourceKey: string,
+    submittedUri: string
+): Promise<ResolvedSource> => {
+    // A key that is a credential id appears verbatim in the stored text.
+    const hint = sourceKey.startsWith('sha256:')
+        ? undefined
+        : JSON.stringify(sourceKey).slice(1, -1);
+    const matches = (await sources.heldReadable(holder, hint)).filter(
+        held => held.credential !== null && credentialSourceKey(held.credential) === sourceKey
+    );
+    if (matches.length > 0) return { uri: matches[0]!.uri, uris: matches.map(m => m.uri) };
+
+    if (!submittedUri.startsWith(NETWORK_URI_PREFIX)) return { uri: null, uris: [] };
+
+    const held = await sources.heldAt(holder, submittedUri);
+    if (!held) throw malformed(`${SOURCE_NOT_HELD}: this credential isn't in your wallet.`);
+    if (held.credential === null) return { uri: null, uris: [] };
+    if (credentialSourceKey(held.credential) !== sourceKey)
+        throw malformed(`${SOURCE_MISMATCH}: that wallet entry is a different credential.`);
+    return { uri: held.uri, uris: [held.uri] };
+};
 
 /** A link whose entry is still held (any status but withdrawn). */
 const liveEntryId = async (
@@ -134,11 +197,16 @@ export const addCredential = async (
     const already = await liveEntryId(deps, subjectDid, existing);
     if (already) return { status: 'already-added', entryId: already };
 
+    const source = await resolveSource(sources, holder, mapping.sourceKey, input.uri);
     if (!(await sources.verify(input.credential)))
         throw malformed('This credential could not be verified.');
-    const status = (await sources.lifecycle(holder.profileId, [input.uri]))[input.uri];
-    if (status === 'revoked' || status === 'suspended')
-        throw malformed(`This credential is ${status}.`);
+    if (source.uris.length > 0) {
+        const found = await sources.lifecycle(holder.profileId, source.uris);
+        const status = source.uris
+            .map(uri => found[uri])
+            .find(s => s === 'revoked' || s === 'suspended');
+        if (status) throw malformed(`This credential is ${status}.`);
+    }
 
     const entry = await createEntry(
         deps,
@@ -171,7 +239,7 @@ export const addCredential = async (
             sourceKey: mapping.sourceKey,
             state: 'added',
             entryId,
-            sourceUri: input.uri,
+            sourceUri: source.uri,
             profileId: holder.profileId,
             createdAt: existing?.createdAt ?? at,
             updatedAt: at,
@@ -197,6 +265,7 @@ export const addCredential = async (
 /** Remembers that the person dismissed a suggested credential, so it is not suggested again. */
 export const dismissCredential = async (
     deps: HcpV1Deps,
+    sources: CredentialSources,
     caller: HcpV1Caller,
     holder: CredentialHolder,
     input: { sourceKey: string; uri: string }
@@ -205,6 +274,7 @@ export const dismissCredential = async (
     const existing = await deps.store.getCredentialLink(subjectDid, input.sourceKey);
     if (await liveEntryId(deps, subjectDid, existing))
         throw malformed('This credential is already in My info; remove the entry instead.');
+    const source = await resolveSource(sources, holder, input.sourceKey, input.uri);
     const at = deps.now().toISOString();
     const written = await deps.store.putCredentialLink(
         {
@@ -212,7 +282,7 @@ export const dismissCredential = async (
             sourceKey: input.sourceKey,
             state: 'dismissed',
             entryId: null,
-            sourceUri: input.uri,
+            sourceUri: source.uri,
             profileId: holder.profileId,
             createdAt: existing?.createdAt ?? at,
             updatedAt: at,

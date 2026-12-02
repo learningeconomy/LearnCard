@@ -22,9 +22,14 @@ import {
     type CredentialSources,
     type LifecycleStatus,
 } from './service';
+import { credentialSourceKey } from './mapping';
 import { badge } from './test-fixtures';
 
-const HOLDER = { profileId: 'holder', didWeb: 'did:web:brain.test:users:holder' };
+const HOLDER = {
+    profileId: 'holder',
+    didWeb: 'did:web:brain.test:users:holder',
+    domain: 'brain.test',
+};
 const URI = 'lc:network:brain.test/trpc:credential:cred-1';
 
 const held = (
@@ -44,6 +49,8 @@ const held = (
 };
 
 type FakeSources = CredentialSources & {
+    /** What the profile holds on the network by URI; null is stored encrypted (unreadable). */
+    held: Record<string, Record<string, unknown> | null>;
     valid: boolean;
     statuses: Record<string, LifecycleStatus>;
     lookups: string[][];
@@ -51,10 +58,17 @@ type FakeSources = CredentialSources & {
 
 const fakeSources = (): FakeSources => {
     const sources: FakeSources = {
+        held: {},
         valid: true,
         statuses: {},
         lookups: [],
         verify: async () => sources.valid,
+        heldReadable: async () =>
+            Object.entries(sources.held).flatMap(([uri, credential]) =>
+                credential ? [{ uri, credential }] : []
+            ),
+        heldAt: async (_holder, uri) =>
+            uri in sources.held ? { uri, credential: sources.held[uri]! } : null,
         lifecycle: async (_profileId, uris) => {
             sources.lookups.push(uris);
             return Object.fromEntries(
@@ -76,15 +90,18 @@ beforeEach(() => {
 
 const add = (
     credential: Record<string, unknown> = held(),
-    extra: { confirmSensitive?: boolean; uri?: string } = {}
-) =>
-    addCredential(h.deps, sources, subject, HOLDER, {
+    extra: { confirmSensitive?: boolean; uri?: string; hold?: boolean } = {}
+) => {
+    // By default the credential is in the holder's wallet at the uri it is sent with.
+    if (extra.hold !== false) sources.held[extra.uri ?? URI] = credential;
+    return addCredential(h.deps, sources, subject, HOLDER, {
         uri: extra.uri ?? URI,
         credential,
         ...(extra.confirmSensitive === undefined
             ? {}
             : { confirmSensitive: extra.confirmSensitive }),
     });
+};
 
 const entry = async (entryId: string) =>
     (
@@ -239,8 +256,9 @@ describe('addCredential', () => {
 
 describe('dismissCredential', () => {
     it('remembers the dismissal, and the person can still add it later', async () => {
-        const sourceKey = 'urn:uuid:11111111-1111-4111-8111-111111111111';
-        await dismissCredential(h.deps, subject, HOLDER, { sourceKey, uri: URI });
+        const sourceKey = credentialSourceKey(held());
+        sources.held[URI] = held();
+        await dismissCredential(h.deps, sources, subject, HOLDER, { sourceKey, uri: URI });
         const [item] = await previewCredentials(h.deps, subject, HOLDER, [
             { uri: URI, credential: held() },
         ]);
@@ -248,7 +266,7 @@ describe('dismissCredential', () => {
 
         await expect(add()).resolves.toMatchObject({ status: 'added' });
         await expect(
-            dismissCredential(h.deps, subject, HOLDER, { sourceKey, uri: URI })
+            dismissCredential(h.deps, sources, subject, HOLDER, { sourceKey, uri: URI })
         ).rejects.toMatchObject({ type: 'malformed-request' });
     });
 });
@@ -329,5 +347,111 @@ describe('subject only', () => {
         await expect(forgetCredentials(h.deps, client, { uris: [URI] })).rejects.toMatchObject({
             type: 'scope-denied',
         });
+    });
+});
+
+describe('the uri must be the credential the body is (Critic P1)', () => {
+    const MADE_UP = 'lc:network:brain.test/trpc:credential:made-up';
+    const link = async (credential: Record<string, unknown>) =>
+        h.deps.store.getCredentialLink(SUBJECT_DID, credentialSourceKey(credential));
+
+    it('refuses a network uri the profile does not hold', async () => {
+        const before = await h.snapshot();
+        await expect(add(held(), { uri: MADE_UP, hold: false })).rejects.toMatchObject({
+            type: 'malformed-request',
+            message: expect.stringContaining('credential-not-held'),
+        });
+        expect(await h.snapshot()).toEqual(before);
+    });
+
+    it('refuses a revoked credential sent with an unknown or unrelated uri', async () => {
+        const credential = held();
+        sources.held[URI] = credential;
+        sources.statuses[URI] = 'revoked';
+        const before = await h.snapshot();
+        // The key finds the credential the profile holds, whatever uri came with it.
+        for (const uri of [MADE_UP, 'lc:network:brain.test/trpc:credential:unrelated']) {
+            await expect(add(credential, { uri, hold: false })).rejects.toMatchObject({
+                type: 'malformed-request',
+                message: 'This credential is revoked.',
+            });
+        }
+        expect(await h.snapshot()).toEqual(before);
+    });
+
+    it('refuses a uri that points at a different credential than the body', async () => {
+        sources.held[URI] = held();
+        const other = held(SUBJECT_DID, {}, { id: 'urn:uuid:a-different-credential' });
+        const before = await h.snapshot();
+        await expect(add(other, { uri: URI, hold: false })).rejects.toMatchObject({
+            type: 'malformed-request',
+            message: expect.stringContaining('credential-mismatch'),
+        });
+        expect(await h.snapshot()).toEqual(before);
+    });
+
+    it('still withdraws or refuses a revoked network credential relabeled as lc:cloud', async () => {
+        const credential = held();
+        sources.held[URI] = credential;
+        sources.statuses[URI] = 'revoked';
+        await expect(
+            add(credential, { uri: 'lc:cloud:brain.test/trpc:credential:relabeled', hold: false })
+        ).rejects.toMatchObject({ message: 'This credential is revoked.' });
+
+        // Added while live, then revoked: the link follows the held copy, not the label.
+        sources.statuses[URI] = 'active';
+        const { entryId } = await add(credential, {
+            uri: 'lc:cloud:brain.test/trpc:credential:relabeled',
+            hold: false,
+        });
+        expect((await link(credential))?.sourceUri).toBe(URI);
+        sources.statuses[URI] = 'revoked';
+        expect(await credentialSourceStatus(h.deps, sources, subject)).toEqual({
+            withdrawn: [entryId],
+            suspended: [],
+        });
+    });
+
+    it('adds an honest lc:cloud credential, with no uri stored and no lifecycle tracking', async () => {
+        const credential = held();
+        const uri = 'lc:cloud:learncard.example:credential:abc';
+        const { entryId } = await add(credential, { uri, hold: false });
+        expect((await link(credential))?.sourceUri).toBeNull();
+        expect((await entry(entryId))?.record.status).toBe('active');
+        expect(await credentialSourceStatus(h.deps, sources, subject)).toEqual({
+            withdrawn: [],
+            suspended: [],
+        });
+        expect(sources.lookups).toEqual([]);
+    });
+
+    it('adds a network credential stored encrypted, untracked', async () => {
+        sources.held[URI] = null;
+        const credential = held();
+        await expect(add(credential, { uri: URI, hold: false })).resolves.toMatchObject({
+            status: 'added',
+        });
+        expect((await link(credential))?.sourceUri).toBeNull();
+    });
+
+    it('applies the same check to dismiss', async () => {
+        const credential = held();
+        const sourceKey = credentialSourceKey(credential);
+        await expect(
+            dismissCredential(h.deps, sources, subject, HOLDER, { sourceKey, uri: MADE_UP })
+        ).rejects.toMatchObject({ message: expect.stringContaining('credential-not-held') });
+
+        sources.held[URI] = held(SUBJECT_DID, {}, { id: 'urn:uuid:another' });
+        await expect(
+            dismissCredential(h.deps, sources, subject, HOLDER, { sourceKey, uri: URI })
+        ).rejects.toMatchObject({ message: expect.stringContaining('credential-mismatch') });
+
+        await expect(
+            dismissCredential(h.deps, sources, subject, HOLDER, {
+                sourceKey,
+                uri: 'lc:cloud:learncard.example:credential:abc',
+            })
+        ).resolves.toEqual({ status: 'dismissed' });
+        expect((await link(credential))?.sourceUri).toBeNull();
     });
 });

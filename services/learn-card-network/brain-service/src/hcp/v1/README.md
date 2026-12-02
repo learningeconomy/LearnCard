@@ -269,6 +269,15 @@ person writes themself are untouched. Code: `credentials/`.
 - The link stays internal: an `HcpV1CredentialLink` per subject and `sourceKey` (the
   credential id, else a sha256 of it without its proof) holds the entry id, the
   wallet URI and the profile id. No response discloses it (§7.4 withholds `source`).
+- The client's wallet `uri` is a claim, not a fact. `add` and `dismiss` look the
+  credential's `sourceKey` up among the credentials the profile holds on this network
+  (readable, accepted) and use that credential's URI and lifecycle, whatever URI came
+  with it. With no match, a network-style (`lc:network:`) URI must be a credential the
+  profile holds, with a matching key: otherwise `credential-not-held` or
+  `credential-mismatch` (a `malformed-request` whose detail starts with the code).
+  Credentials the brain can't read (`lc:cloud:`, or stored encrypted) are accepted with
+  no URI stored and no revocation tracking, so revoking or deleting them doesn't
+  withdraw the entry.
 - `credentials.preview` stages credentials (what each becomes, and whether it is
   already added or was dismissed) and writes nothing. `credentials.add` verifies the
   proof, checks the credential names the caller (the profile's did:key or its
