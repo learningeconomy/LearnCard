@@ -85,6 +85,9 @@ type BoostEarnedCardProps = {
     sizeMd?: number;
     sizeSm?: number;
     useWrapper?: boolean;
+    getOpenButtonAttributes?: (
+        credential: VC
+    ) => Pick<React.ComponentPropsWithoutRef<'button'>, 'id' | 'aria-label'> | undefined;
     showChecked?: boolean;
     verifierState?: boolean;
     hasBeenClicked?: boolean;
@@ -118,6 +121,7 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
     sizeSm = 4,
     sizeMd = 4,
     useWrapper = true,
+    getOpenButtonAttributes,
     onCheckMarkClick,
     initialCheckmarkState,
     showChecked,
@@ -512,6 +516,7 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
                 <BoostGenericCardWrapper
                     lifecycleStatus={lifecycleStatus}
                     openDisabled={!canOpenCredential}
+                    openButtonAttributes={credential && getOpenButtonAttributes?.(credential)}
                     innerOnClick={
                         canOpenCredential
                             ? () => {

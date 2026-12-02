@@ -3,6 +3,8 @@ import XCTest
 final class SmokeSignInWalletUITests: XCTestCase {
     private let credentialTitle = "Capstone Project"
     private let credentialIssuer = "Hill Valley High School"
+    private let credentialButtonID = "wallet-open-capstone-project"
+    private let credentialButtonLabel = "Open Capstone Project"
 
     func testDemoEmailSignInOpensCredentialDetails() {
         continueAfterFailure = false
@@ -63,45 +65,42 @@ final class SmokeSignInWalletUITests: XCTestCase {
                 ]
             )
         ).firstMatch
-        XCTAssertTrue(scrollToTappable(seeAll, in: web), "See all credentials was not tappable")
+        XCTAssertTrue(scrollToTappable(seeAll, in: web, timeout: 35), "See all credentials was not tappable")
         seeAll.tap()
 
         let allCredentials = web.otherElements.matching(
-            NSPredicate(
-                format: "identifier == %@ OR label IN %@",
-                argumentArray: [
-                    "wallet-all-credentials",
-                    [
-                        "All credentials", "Todas las credenciales",
-                        "Tous les justificatifs", "جميع الشهادات",
-                    ],
-                ]
-            )
+            NSCompoundPredicate(orPredicateWithSubpredicates: [
+                NSPredicate(format: "identifier == %@", "wallet-all-credentials"),
+                regionLabels([
+                    "All credentials", "Todas las credenciales",
+                    "Tous les justificatifs", "جميع الشهادات",
+                ]),
+            ])
         ).firstMatch
         XCTAssertTrue(allCredentials.waitForExistence(timeout: 30), "All credentials did not open")
-        let openCredential = allCredentials.buttons.matching(
+        // Some WKWebView versions expose the explicit accessible name but omit the DOM ID.
+        let openCredential = web.buttons.matching(
             NSPredicate(
-                format: "label CONTAINS %@ AND label CONTAINS %@",
-                credentialTitle, credentialIssuer
+                format: "identifier == %@ OR label == %@",
+                credentialButtonID, credentialButtonLabel
             )
         ).firstMatch
-        XCTAssertTrue(
-            scrollToTappable(openCredential, in: allCredentials),
-            "The staging credential \(credentialTitle) did not become tappable"
-        )
+        guard scrollToTappable(openCredential, in: allCredentials, timeout: 120) else {
+            XCTFail(openCredential.exists
+                ? "The staging credential \(credentialTitle) appeared but was not tappable"
+                : "The staging credential \(credentialTitle) was not found while scrolling All credentials")
+            return
+        }
         openCredential.tap()
 
         let details = web.descendants(matching: .any).matching(
-            NSPredicate(
-                format: "identifier BEGINSWITH %@ OR label IN %@",
-                argumentArray: [
-                    "credential-preview-content-",
-                    [
-                        "Credential details", "Detalles de la credencial",
-                        "Détails du justificatif", "تفاصيل بيانات الاعتماد",
-                    ],
-                ]
-            )
+            NSCompoundPredicate(orPredicateWithSubpredicates: [
+                NSPredicate(format: "identifier BEGINSWITH %@", "credential-preview-content-"),
+                regionLabels([
+                    "Credential details", "Detalles de la credencial",
+                    "Détails du justificatif", "تفاصيل بيانات الاعتماد",
+                ]),
+            ])
         ).firstMatch
         let title = details.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@", credentialTitle)
@@ -124,14 +123,40 @@ final class SmokeSignInWalletUITests: XCTestCase {
         add(screenshot)
     }
 
-    private func scrollToTappable(_ button: XCUIElement, in container: XCUIElement) -> Bool {
+    private func regionLabels(_ names: [String]) -> NSPredicate {
+        // WebKit can append the accessibility role to the name, e.g. "All credentials, region".
+        return NSCompoundPredicate(orPredicateWithSubpredicates: names.map { name in
+            NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, "\(name),")
+        })
+    }
+
+    private func scrollToTappable(
+        _ button: XCUIElement, in container: XCUIElement, timeout: TimeInterval
+    ) -> Bool {
+        let clock = ProcessInfo.processInfo
+        let deadline = clock.systemUptime + timeout
         let tappable = NSPredicate { _, _ in button.exists && button.isEnabled && button.isHittable }
-        for _ in 0..<8 {
+        while clock.systemUptime < deadline {
             let ready = XCTNSPredicateExpectation(predicate: tappable, object: nil)
-            if XCTWaiter.wait(for: [ready], timeout: 3) == .completed { return true }
-            container.swipeUp()
+            let wait = min(2, max(0, deadline - clock.systemUptime))
+            if XCTWaiter.wait(for: [ready], timeout: wait) == .completed { return true }
+            if clock.systemUptime >= deadline { break }
+
+            let viewport = container.frame
+            let frame = button.exists ? button.frame : .zero
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            // Give a visible loading card time to enable before scrolling again.
+            if !frame.isEmpty && viewport.contains(center) { continue }
+
+            let start = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48))
+            let end = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+            // Keep adjacent viewports overlapping and let the list fetch more near the end.
+            if !frame.isEmpty && center.y < viewport.minY {
+                end.press(forDuration: 0.03, thenDragTo: start)
+            } else {
+                start.press(forDuration: 0.03, thenDragTo: end)
+            }
         }
-        let ready = XCTNSPredicateExpectation(predicate: tappable, object: nil)
-        return XCTWaiter.wait(for: [ready], timeout: 10) == .completed
+        return false
     }
 }
