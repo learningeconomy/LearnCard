@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
     track: vi.fn(),
 }));
 
-vi.mock('react-router-dom', () => ({ useHistory: () => ({ replace: vi.fn() }) }));
+vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('learn-card-base/ui/chrome', async importOriginal => ({
     ...(await importOriginal<typeof import('learn-card-base/ui/chrome')>()),
     AppPage: ({ children }: React.PropsWithChildren) => <div>{children}</div>,

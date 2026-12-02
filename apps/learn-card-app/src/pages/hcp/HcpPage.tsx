@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 import { AppIcon } from 'learn-card-base/ui/icon';
 import { arrowBackOutline } from 'learn-card-base/icons/ionicons';
-import { useHistory, useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 
 import * as m from '../../paraglide/messages.js';
 import ActivitySection from './ActivitySection';
@@ -30,14 +30,14 @@ const tabLabel = (tab: HcpTab): string => {
 };
 
 export const HcpHeader: React.FC<{ title: string; subtitle?: string }> = ({ title, subtitle }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     return (
         <header className="mb-5">
             <button
                 type="button"
                 aria-label={m['common.back']()}
                 onClick={() =>
-                    history.length > 1 ? history.goBack() : history.push('/privacy-and-data')
+                    window.history.length > 1 ? navigate(-1) : navigate('/privacy-and-data')
                 }
                 className="mb-3 text-grayscale-700"
             >

@@ -1,7 +1,7 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, Route } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { BrandingEnum } from 'learn-card-base';
 
 import MyLearnCardModalContent from './MyLearnCardModalContent';
@@ -104,7 +104,10 @@ const renderProfile = (viewMode = MyLearnCardModalViewModeEnum.guardian): void =
                 hideEdit
                 hideShare
             />
-            <Route path="/app-store/developer" render={() => <h1>Developer portal</h1>} />
+            <Routes>
+                <Route path="/app-store/developer" element={<h1>Developer portal</h1>} />
+                <Route path="*" element={null} />
+            </Routes>
         </MemoryRouter>
     );
 };

@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
-import { useHistory, useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 
 import {
     useHcpChange,
@@ -34,7 +34,7 @@ const ContractConsent: React.FC<{ contractUri: string; client: string | null }> 
     contractUri,
     client,
 }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const change = useHcpChange();
     const offer = useHcpContractOffer(contractUri);
 
@@ -52,13 +52,13 @@ const ContractConsent: React.FC<{ contractUri: string; client: string | null }> 
                 change.mutate(
                     { kind: 'allow', input: contractGrantRequest(data, request.client.id) },
                     {
-                        onSuccess: () => history.replace('/hcp?tab=apps'),
+                        onSuccess: () => navigate('/hcp?tab=apps', { replace: true }),
                         // The contract may have changed since it loaded: show the current one.
                         onError: () => void offer.refetch(),
                     }
                 )
             }
-            onDeny={() => history.replace('/hcp')}
+            onDeny={() => navigate('/hcp', { replace: true })}
         />
     );
 };
@@ -70,7 +70,7 @@ const ContractConsent: React.FC<{ contractUri: string; client: string | null }> 
  * Only if the brain cannot answer Don't allow (e.g. a bad ticket) does it go to /hcp.
  */
 const OAuthConsent: React.FC<{ signIn: OAuthSignIn }> = ({ signIn }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const approve = useHcpOAuthApprove();
     const deny = useHcpOAuthDeny();
     const request = requestFromOAuth(
@@ -95,7 +95,7 @@ const OAuthConsent: React.FC<{ signIn: OAuthSignIn }> = ({ signIn }) => {
                     { ticket: signIn.ticket },
                     {
                         onSuccess: ({ completeUrl }) => window.location.assign(completeUrl),
-                        onError: () => history.replace('/hcp'),
+                        onError: () => navigate('/hcp', { replace: true }),
                     }
                 )
             }
@@ -106,7 +106,7 @@ const OAuthConsent: React.FC<{ signIn: OAuthSignIn }> = ({ signIn }) => {
 /** `/hcp/connect?...`: an app asks to see some of the person's info. */
 const HcpConnectPage: React.FC = () => {
     const location = useLocation();
-    const history = useHistory();
+    const navigate = useNavigate();
     const change = useHcpChange();
     const parsed = useMemo(() => parseConsentLink(location.search), [location.search]);
 
@@ -136,10 +136,13 @@ const HcpConnectPage: React.FC = () => {
                                             kind: 'allow',
                                             input: grantRequestFor(parsed.request, new Date()),
                                         },
-                                        { onSuccess: () => history.replace('/hcp?tab=apps') }
+                                        {
+                                            onSuccess: () =>
+                                                navigate('/hcp?tab=apps', { replace: true }),
+                                        }
                                     )
                                 }
-                                onDeny={() => history.replace('/hcp')}
+                                onDeny={() => navigate('/hcp', { replace: true })}
                             />
                         )}
                     </HcpProfileGate>

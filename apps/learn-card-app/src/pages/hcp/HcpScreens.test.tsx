@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, cleanup as cleanupScreen, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HcpEntry, HcpGrant } from 'learn-card-base/hcp/useHcp';
 
@@ -100,16 +100,18 @@ const consentUrl = `/hcp/connect?${new URLSearchParams({
 
 const renderAt = (url: string) => {
     let current = '';
+    const LocationProbe = () => {
+        const location = useLocation();
+        current = location.pathname + location.search;
+        return null;
+    };
     render(
         <MemoryRouter initialEntries={[url]}>
-            <Route exact path="/hcp/connect" component={HcpConnectPage} />
-            <Route
-                path="*"
-                render={({ location }) => {
-                    current = location.pathname + location.search;
-                    return null;
-                }}
-            />
+            <Routes>
+                <Route path="/hcp/connect" element={<HcpConnectPage />} />
+                <Route path="*" element={null} />
+            </Routes>
+            <LocationProbe />
         </MemoryRouter>
     );
     return { location: () => current };
@@ -259,7 +261,9 @@ describe('HCP contract consent (LC-2421)', () => {
         state.offerPending = true;
         const { unmount } = render(
             <MemoryRouter initialEntries={[contractUrl]}>
-                <Route exact path="/hcp/connect" component={HcpConnectPage} />
+                <Routes>
+                    <Route path="/hcp/connect" element={<HcpConnectPage />} />
+                </Routes>
             </MemoryRouter>
         );
         expect(screen.getByRole('status')).toBeTruthy();
@@ -435,8 +439,10 @@ describe('HCP without a LearnCard profile', () => {
     const renderRoute = (url: string) =>
         render(
             <MemoryRouter initialEntries={[url]}>
-                <Route exact path="/hcp" component={HcpPage} />
-                <Route exact path="/hcp/connect" component={HcpConnectPage} />
+                <Routes>
+                    <Route path="/hcp" element={<HcpPage />} />
+                    <Route path="/hcp/connect" element={<HcpConnectPage />} />
+                </Routes>
             </MemoryRouter>
         );
 
