@@ -150,7 +150,7 @@ const BoostPreview: React.FC<BoostPreviewProps> = ({
         <AppPage>
             <AppContent
                 fullscreen
-                className={`flex items-center justify-center ion-padding boost-cms-preview transition-colors [&::part(scroll)]:px-0 gradient-mask-b-90`}
+                className={`flex items-center justify-center ion-padding boost-cms-preview transition-colors [&>.app-content-scroll]:px-0 gradient-mask-b-90`}
             >
                 <AppRow
                     className={`flex flex-col items-center justify-center overflow-x-auto pb-32 ${boostPreviewWrapperCustomClass} ${

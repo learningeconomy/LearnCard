@@ -914,7 +914,7 @@ const ClaimBoost: React.FC<{
                         style={{
                             ...backgroundStyles,
                         }}
-                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0"
+                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview"
                     >
                         {/* <div
                         style={{

@@ -175,7 +175,7 @@ export const VCClaim: React.FC<{
         <AppPage>
             <AppContent
                 className={`flex items-center justify-center ion-padding boost-cms-preview ${
-                    shouldUseHostCardPadding ? '' : '[&::part(scroll)]:px-0'
+                    shouldUseHostCardPadding ? '' : '[&>.app-content-scroll]:px-0'
                 }`}
                 fullscreen
             >
@@ -361,7 +361,7 @@ export const VCModal = ({
         <AppPage>
             <AppContent
                 className={`flex items-center justify-center ion-padding boost-cms-preview ${
-                    shouldUseHostCardPadding ? '' : '[&::part(scroll)]:px-0'
+                    shouldUseHostCardPadding ? '' : '[&>.app-content-scroll]:px-0'
                 }`}
                 fullscreen
             >

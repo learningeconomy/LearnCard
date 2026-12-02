@@ -451,7 +451,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
                     <section
                         id={`credential-preview-content-${previewContentId}`}
                         aria-label={m['nativeCredentials.credentialDetails']()}
-                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0"
+                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview"
                     >
                         <div
                             className={`w-full ${previewWrapperPaddingClass} flex flex-col items-center justify-center overflow-x-auto ${boostPreviewWrapperCustomClass} ${

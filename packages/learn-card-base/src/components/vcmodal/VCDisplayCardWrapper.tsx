@@ -227,7 +227,7 @@ export const VCDisplayCardWrapper = ({
         <AppPage>
             <AppContent
                 className={`flex items-center justify-center ion-padding boost-cms-preview ${
-                    shouldUseHostCardPadding ? '' : '[&::part(scroll)]:px-0'
+                    shouldUseHostCardPadding ? '' : '[&>.app-content-scroll]:px-0'
                 }`}
                 fullscreen
             >
