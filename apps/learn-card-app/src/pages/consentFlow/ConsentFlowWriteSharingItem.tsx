@@ -135,7 +135,7 @@ const ConsentFlowWriteSharingItem: React.FC<ConsentFlowWriteSharingItemProps> = 
             {specialIcon ? (
                 specialIcon
             ) : iconSrc ? (
-                <img src={iconSrc} className="h-[30px] w-[30px] text-white" />
+                <img src={iconSrc} alt="" className="h-[30px] w-[30px] text-white" />
             ) : IconComponent ? (
                 <IconComponent className={`h-[30px] w-[30px] ${iconClassName}`} />
             ) : null}
