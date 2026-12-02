@@ -5,6 +5,7 @@ import InfoBox from './InfoBox';
 import RedXCircle from 'learn-card-base/svgs/RedXCircle';
 import WarningCircle from 'learn-card-base/svgs/WarningCircle';
 import CircleCheckmark from 'learn-card-base/svgs/CircleCheckmark';
+import AssociationInfoIcon from 'learn-card-base/svgs/InfoIcon';
 
 import { capitalize } from 'learn-card-base';
 import { getColorForVerificationStatus } from '../../../../components/creds-bundle/SharedBoostVerificationBlock';
@@ -12,6 +13,7 @@ import * as m from '../../../../paraglide/messages.js';
 
 type VerificationRowProps = {
     verification: VerificationItem;
+    missingBoostAssociation?: boolean;
 };
 
 // The verification items rendered here are run through `prettifyVerificationItems`
@@ -61,16 +63,28 @@ const statusTextClass = (status: VerificationStatusEnum): string => {
     }
 };
 
-const VerificationRow: React.FC<VerificationRowProps> = ({ verification }) => {
+const VerificationRow: React.FC<VerificationRowProps> = ({
+    verification,
+    missingBoostAssociation,
+}) => {
     const [showInfo, setShowInfo] = useState(false);
     const statusColor = getColorForVerificationStatus(verification.status);
 
     const statusLabel = resolveKey(STATUS_KEYS, String(verification.status).toLowerCase());
-    const statusText = statusLabel || verification.status;
-    const checkLabel = resolveKey(CHECK_KEYS, verification.check);
-    const translateMessage = (msg?: string): string => resolveKey(MESSAGE_KEYS, msg);
+    const statusText = missingBoostAssociation
+        ? m['verification.boostAssociation.notVerified']()
+        : statusLabel || verification.status;
+    const checkLabel = missingBoostAssociation
+        ? m['verification.boostAssociation.check']()
+        : resolveKey(CHECK_KEYS, verification.check);
+    const translateMessage = (msg?: string): string =>
+        missingBoostAssociation
+            ? m['verification.boostAssociation.absent']()
+            : resolveKey(MESSAGE_KEYS, msg);
 
     const getIcon = () => {
+        if (missingBoostAssociation) return <AssociationInfoIcon className="w-5 h-5" />;
+
         switch (verification.status) {
             case VerificationStatusEnum.Success:
                 return <CircleCheckmark />;
@@ -98,9 +112,11 @@ const VerificationRow: React.FC<VerificationRowProps> = ({ verification }) => {
     return (
         <div className="verification-row flex flex-col gap-[5px] font-poppins border-b border-grayscale-200 border-solid w-full py-[10px] last:border-0 last:pb-0">
             <span
-                className={`font-[700] text-[14px] font-notoSans flex items-center gap-[3px] select-none ${statusTextClass(
-                    verification.status
-                )}`}
+                className={`font-[700] text-[14px] font-notoSans flex items-center gap-[3px] select-none ${
+                    missingBoostAssociation
+                        ? 'text-grayscale-700'
+                        : statusTextClass(verification.status)
+                }`}
             >
                 {getIcon()}
                 {statusText}

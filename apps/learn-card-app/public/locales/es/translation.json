@@ -4746,6 +4746,11 @@
     },
     "verification": {
         "title": "Verificaciones de credenciales",
+        "boostAssociation": {
+            "check": "Autenticidad del Boost",
+            "notVerified": "Sin verificar",
+            "absent": "Esta credencial no tiene una vinculación firmada con LearnCard Network."
+        },
         "viewJson": "Ver json",
         "hideJson": "Ocultar json",
         "status": {

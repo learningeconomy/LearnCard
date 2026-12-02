@@ -4,7 +4,7 @@ import VerificationRow from './VerificationRow';
 import InfoBox from './InfoBox';
 import InfoIcon from 'learn-card-base/svgs/InfoIcon';
 
-import { VerificationItem } from '@learncard/types';
+import { VC, VerificationItem, VerificationStatusEnum } from '@learncard/types';
 import { prettifyVerificationItems } from 'learn-card-base/helpers/verificationPrettifier';
 
 import useTheme from '../../../../theme/hooks/useTheme';
@@ -12,9 +12,17 @@ import * as m from '../../../../paraglide/messages.js';
 
 type VerificationsBoxProps = {
     verificationItems: VerificationItem[];
+    /** Original payload used for verification, including any signed network association. */
+    verificationCredential?: VC;
 };
 
-const VerificationsBox: React.FC<VerificationsBoxProps> = ({ verificationItems }) => {
+const MISSING_BOOST_ID_WARNING =
+    'Boost Authenticity could not be verified: Boost ID metadata is missing.';
+
+const VerificationsBox: React.FC<VerificationsBoxProps> = ({
+    verificationItems,
+    verificationCredential,
+}) => {
     const [showInfo, setShowInfo] = useState(false);
 
     const { colors } = useTheme();
@@ -24,6 +32,12 @@ const VerificationsBox: React.FC<VerificationsBoxProps> = ({ verificationItems }
         () => prettifyVerificationItems(verificationItems),
         [verificationItems]
     );
+    const isStandaloneBoostCredential =
+        verificationCredential &&
+        verificationCredential.type.includes('BoostCredential') &&
+        !verificationCredential.type.includes('CertifiedBoostCredential') &&
+        !('boostId' in verificationCredential) &&
+        !('boostCredential' in verificationCredential);
 
     return (
         <div className="verifications-box bg-white flex flex-col items-start gap-[10px] rounded-[20px] shadow-bottom-2-4 px-[15px] py-[20px] w-full relative">
@@ -48,7 +62,16 @@ const VerificationsBox: React.FC<VerificationsBoxProps> = ({ verificationItems }
             )}
 
             {prettifiedItems.map((verification, index) => (
-                <VerificationRow key={index} verification={verification} />
+                <VerificationRow
+                    key={index}
+                    verification={verification}
+                    missingBoostAssociation={
+                        isStandaloneBoostCredential &&
+                        verification.status === VerificationStatusEnum.Error &&
+                        verification.check === 'Boost Authenticity' &&
+                        verification.message === MISSING_BOOST_ID_WARNING
+                    }
+                />
             ))}
         </div>
     );
