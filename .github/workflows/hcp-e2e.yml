@@ -3,6 +3,8 @@
 # Neo4j (container), the brain, the HCP OAuth AS + MCP sidecar and the app's Vite dev
 # server. Playwright starts the last three (apps/learn-card-app/playwright.hcp.config.ts).
 # No hosted services, no paid APIs; secrets are made fresh per run and masked.
+# PR-only on purpose: a main-capable trigger would also need an entry in
+# failure-notification.yml (see .github/tests/test-failure-notification.test.cjs).
 
 name: HCP E2E
 
@@ -15,10 +17,9 @@ on:
             - 'packages/**'
             - 'services/learn-card-network/brain-service/**'
             - 'bun.lock'
-    workflow_dispatch:
 
 concurrency:
-    group: hcp-e2e-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.head_ref || github.ref }}
+    group: hcp-e2e-${{ github.head_ref || github.ref }}
     cancel-in-progress: true
 
 permissions:
