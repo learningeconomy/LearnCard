@@ -303,6 +303,9 @@ This starts from `services/ai-passport-backend/.env.example` (or your existing `
 `services/ai-passport-backend/.env`. Only keys declared in `.env.example`, including commented-out
 ones such as `AWS_BEARER_TOKEN_BEDROCK` and `CAREER_ONE_STOP_CONFIG`, are copied from Infisical, and
 blank Infisical values are skipped. Unrelated secrets in the shared project never reach the file.
+If `CAREER_ONE_STOP_CONFIG` is absent but `CAREER_ONE_STOP_USER_ID` and `CAREER_ONE_STOP_API_KEY`
+are both set, the script writes `CAREER_ONE_STOP_CONFIG` as `USER_ID:API_KEY`. The backend only
+reads the combined variable.
 Local Bedrock setup stays a single variable (`AWS_BEARER_TOKEN_BEDROCK`): no MFA and no AWS profile.
 `bun run env:pull` without `--only` also pulls this target, so run `infisical login` first or use
 `--only` to pull a single service. `--projectId=<id>` overrides the project for every target.

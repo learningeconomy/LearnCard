@@ -347,6 +347,7 @@ if key_filter_file is not None:
 
 merged: OrderedDict[str, str] = parse_env_file(base_template)
 base_order = list(merged.keys())
+from_infisical: set[str] = set()
 
 
 def normalize_export_data(data) -> dict[str, str]:
@@ -389,8 +390,27 @@ for export_file in export_files:
         if allowed_keys is not None and (key not in allowed_keys or not value):
             # Filtered targets skip undeclared keys and blank values (a blank
             # AWS_BEARER_TOKEN_BEDROCK= line is treated as an empty token).
-            continue
+            # Keep CareerOneStop split keys so they can be composed below.
+            if key not in {"CAREER_ONE_STOP_USER_ID", "CAREER_ONE_STOP_API_KEY"} or not value:
+                continue
         merged[key] = "" if value is None else str(value)
+        from_infisical.add(key)
+
+
+# The backend reads CAREER_ONE_STOP_CONFIG as USER_ID:API_KEY. Infisical stores
+# the two parts separately; compose the combined key when Infisical does not
+# already provide it, even if .env.example has a placeholder.
+user_id = merged.get("CAREER_ONE_STOP_USER_ID") or ""
+api_key = merged.get("CAREER_ONE_STOP_API_KEY") or ""
+if (
+    (allowed_keys is None or "CAREER_ONE_STOP_CONFIG" in allowed_keys)
+    and "CAREER_ONE_STOP_CONFIG" not in from_infisical
+    and user_id
+    and api_key
+):
+    merged["CAREER_ONE_STOP_CONFIG"] = f"{user_id}:{api_key}"
+merged.pop("CAREER_ONE_STOP_USER_ID", None)
+merged.pop("CAREER_ONE_STOP_API_KEY", None)
 
 
 def quote_value(value: str) -> str:
