@@ -14,6 +14,17 @@ live deployed OpenAPI URL, start a service, or invoke a route handler. Export an
 generation run in network-disabled containers without inherited service
 credentials. Bun 1.4.4 and OpenAPI Generator 7.25.0 images are pinned by digest.
 
+The Python generator cannot handle a standalone OpenAPI `type: null`. Before
+code generation, `prepare-python-openapi.ts` rewrites standalone null-only
+schemas in the temporary export as the equivalent `enum: [null]`. It leaves
+nullable union branches alone and fails on contradictory null-only constraints.
+The served OpenAPI document and runtime validators remain unchanged. The
+generated HCP model is checked for required-field validation and null round trips.
+
+Pull requests and merge-queue entries run the pinned generation driver in the
+required `Test` job, regardless of changed paths. The Python contracts workflow
+also regenerates the client before running its contract and null-only model tests.
+
 Generation writes a sibling staging directory. Security dependency floors and
 all their postconditions run against that exact directory before generated
 `.github` metadata is removed or the old client is replaced. Output and floor

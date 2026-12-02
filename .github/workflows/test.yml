@@ -88,6 +88,18 @@ jobs:
                   username: ${{ secrets.DOCKERHUB_PULL_USERNAME }}
                   token: ${{ secrets.DOCKERHUB_PULL_TOKEN }}
 
+            # Test is a required branch-protection check. Regenerate on every
+            # PR and merge-group head because router schemas can be imported
+            # from anywhere, not just the brain-service routes directory.
+            - name: Test Python SDK schema compatibility
+              run: bun test packages/open-api-lcn-clients/prepare-python-openapi.test.ts
+
+            - name: Verify Python SDK generation
+              run: |
+                  output_parent=$(mktemp -d "$PWD/packages/open-api-lcn-clients/.sdk-check.XXXXXX")
+                  trap 'rm -rf "$output_parent"' EXIT
+                  bash packages/open-api-lcn-clients/generate-python.sh "$output_parent/python-client"
+
             - name: Test retry reporting contract
               env:
                   RETRY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
