@@ -122,6 +122,12 @@ jobs:
             contents: read
             pull-requests: write
         steps:
+            - name: Checkout Repo
+              uses: actions/checkout@v7
+              with:
+                  # Never execute a PR head's script with the staging token.
+                  ref: ${{ github.event.repository.default_branch }}
+
             - name: Delete Capgo channel
               id: delete_capgo
               env:
@@ -135,7 +141,14 @@ jobs:
                   cd "$RUNNER_TEMP/capgo-teardown"
                   printf '%s\n' '{"appId":"com.learncard.app","appName":"LearnCard","webDir":"build"}' > capacitor.config.json
                   echo "Deleting Capgo channel: $CHANNEL"
-                  bunx @capgo/cli@8.90.1 channel delete "$CHANNEL" com.learncard.app
+                  if bunx @capgo/cli@8.90.1 channel delete "$CHANNEL" com.learncard.app; then
+                      echo "result=deleted" >> "$GITHUB_OUTPUT"
+                  elif node "$GITHUB_WORKSPACE/scripts/verify-capgo-channel-absent.mjs" com.learncard.app "$CHANNEL"; then
+                      echo "result=absent" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "::error::Could not delete or verify the absence of $CHANNEL."
+                      exit 1
+                  fi
 
             - name: Post Capgo teardown comment
               if: always() && steps.delete_capgo.outcome != 'skipped'
@@ -146,10 +159,12 @@ jobs:
                       const reason = context.payload.action === 'closed'
                           ? (context.payload.pull_request.merged ? 'PR merged' : 'PR closed')
                           : 'capgo-preview label removed';
-                      const deleted = '${{ steps.delete_capgo.outcome }}' === 'success';
-                      const result = deleted
+                      const outcome = '${{ steps.delete_capgo.outputs.result }}';
+                      const result = outcome === 'deleted'
                           ? `Channel \`pr-${prNumber}\` deleted.`
-                          : `Could not delete channel \`pr-${prNumber}\`. Check the workflow run for details.`;
+                          : outcome === 'absent'
+                              ? `Channel \`pr-${prNumber}\` was already absent.`
+                              : `Could not delete channel \`pr-${prNumber}\`. Check the workflow run for details.`;
                       await github.rest.issues.createComment({
                           owner: context.repo.owner,
                           repo: context.repo.repo,

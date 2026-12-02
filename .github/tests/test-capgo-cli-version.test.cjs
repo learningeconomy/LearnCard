@@ -149,11 +149,12 @@ test('channel creation propagates CLI failures to the workflow', t => {
     }
 });
 
-test('preview teardown provides Capacitor configuration and reports CLI failure', t => {
+test('preview teardown distinguishes deletion, confirmed absence and verification failure', t => {
     const workflow = yaml.load(readFileSync(path.join(workflows, 'preview-teardown.yml'), 'utf8'));
-    const step = workflow.jobs['teardown-capgo'].steps.find(
-        item => item.name === 'Delete Capgo channel'
-    );
+    const steps = workflow.jobs['teardown-capgo'].steps;
+    const checkout = steps.find(item => item.uses?.startsWith('actions/checkout@'));
+    assert.equal(checkout?.with?.ref, '${{ github.event.repository.default_branch }}');
+    const step = steps.find(item => item.name === 'Delete Capgo channel');
     assert.ok(step);
     assert.equal(step.id, 'delete_capgo');
     assert.notEqual(step['continue-on-error'], true);
@@ -162,31 +163,61 @@ test('preview teardown provides Capacitor configuration and reports CLI failure'
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const bashEnv = path.join(dir, 'bash-env');
     const argsFile = path.join(dir, 'args');
+    const verifierArgs = path.join(dir, 'verifier-args');
+    const githubOutput = path.join(dir, 'output');
     writeFileSync(
         bashEnv,
         `bunx() {
-            node -e 'const c = require(process.cwd() + "/capacitor.config.json"); if (c.appId !== "com.learncard.app") process.exit(2)' || return 2
+            "$REAL_NODE" -e 'const c = require(process.cwd() + "/capacitor.config.json"); if (c.appId !== "com.learncard.app") process.exit(2)' || return 2
             printf '%s\\n' "$@" > "$ARGS_FILE"
             return "$CLI_EXIT"
+        }
+        node() {
+            printf '%s\\n' "$@" > "$VERIFIER_ARGS"
+            test "$CAPGO_TOKEN" = test-token || return 2
+            return "$VERIFY_EXIT"
         }\n`
     );
-    for (const exitCode of [0, 1]) {
+    for (const scenario of [
+        { cliExit: 0, verifyExit: 1, status: 0, output: 'deleted', verify: false },
+        { cliExit: 1, verifyExit: 0, status: 0, output: 'absent', verify: true },
+        { cliExit: 1, verifyExit: 1, status: 1, output: null, verify: true },
+    ]) {
+        writeFileSync(githubOutput, '');
+        rmSync(verifierArgs, { force: true });
         const result = spawnSync('bash', ['-e', '-c', step.run], {
             cwd: root,
             env: {
                 ...process.env,
                 BASH_ENV: bashEnv,
                 RUNNER_TEMP: dir,
+                GITHUB_WORKSPACE: root,
+                GITHUB_OUTPUT: githubOutput,
                 ARGS_FILE: argsFile,
-                CLI_EXIT: String(exitCode),
+                VERIFIER_ARGS: verifierArgs,
+                REAL_NODE: process.execPath,
+                CLI_EXIT: String(scenario.cliExit),
+                VERIFY_EXIT: String(scenario.verifyExit),
                 PR_NUMBER: '123',
                 CAPGO_TOKEN: 'test-token',
             },
             encoding: 'utf8',
         });
-        assert.equal(result.status, exitCode, result.stderr);
+        assert.equal(result.status, scenario.status, result.stderr || result.stdout);
         const args = readFileSync(argsFile, 'utf8').trim().split('\n');
         assert.deepEqual(args.slice(-4), ['channel', 'delete', 'pr-123', 'com.learncard.app']);
+        const outputs = readFileSync(githubOutput, 'utf8');
+        if (scenario.output) assert.match(outputs, new RegExp(`^result=${scenario.output}$`, 'm'));
+        else assert.doesNotMatch(outputs, /^result=(deleted|absent)$/m);
+        if (scenario.verify) {
+            assert.deepEqual(readFileSync(verifierArgs, 'utf8').trim().split('\n'), [
+                path.join(root, 'scripts/verify-capgo-channel-absent.mjs'),
+                'com.learncard.app',
+                'pr-123',
+            ]);
+        } else {
+            assert.throws(() => readFileSync(verifierArgs), { code: 'ENOENT' });
+        }
     }
 });
 
@@ -199,9 +230,14 @@ test('preview teardown comment reflects the channel deletion outcome', async () 
     assert.match(step.if, /always\(\)/);
     assert.match(step.if, /steps\.delete_capgo\.outcome\s*!=\s*'skipped'/);
     const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
-    for (const outcome of ['success', 'failure']) {
+    for (const result of ['deleted', 'absent', 'error']) {
         let body;
-        const script = step.with.script.replace('${{ steps.delete_capgo.outcome }}', outcome);
+        const script = step.with.script
+            .replaceAll(
+                '${{ steps.delete_capgo.outcome }}',
+                result === 'error' ? 'failure' : 'success'
+            )
+            .replaceAll('${{ steps.delete_capgo.outputs.result }}', result);
         await new AsyncFunction('github', 'context', script)(
             {
                 rest: {
@@ -217,7 +253,8 @@ test('preview teardown comment reflects the channel deletion outcome', async () 
                 repo: { owner: 'owner', repo: 'repo' },
             }
         );
-        if (outcome === 'success') assert.match(body, /Channel `pr-123` deleted\./);
+        if (result === 'deleted') assert.match(body, /Channel `pr-123` deleted\./);
+        else if (result === 'absent') assert.match(body, /already (?:absent|removed|deleted)/i);
         else assert.match(body, /Could not delete channel `pr-123`/);
     }
 });
