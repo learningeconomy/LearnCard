@@ -1,7 +1,8 @@
 /**
  * Ionicons 8.0.13 icon data (https://ionic.io/ionicons), MIT License, Copyright (c) 2015-present Ionic
  * (http://ionic.io/). Only the icons LearnCard uses, copied verbatim from `ionicons/icons` so the
- * apps no longer depend on the ionicons package. Render them with `AppIcon`.
+ * apps no longer depend on the ionicons package. Render them with `AppIcon`. License text:
+ * packages/learn-card-base/NOTICES.
  *
  * Add an icon by copying its `export const` line from ionicons 8.0.13 (`icons/index.mjs`).
  */
