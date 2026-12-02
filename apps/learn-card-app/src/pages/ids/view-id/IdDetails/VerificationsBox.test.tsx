@@ -43,6 +43,7 @@ describe('Boost authenticity in the wallet verification panel', () => {
         );
 
         expect(screen.getByText('Not verified')).toBeTruthy();
+        expect(screen.getByText('Authenticity:')).toBeTruthy();
         expect(
             screen.getByText('This credential has no signed LearnCard Network association.')
         ).toBeTruthy();
