@@ -9,6 +9,7 @@ on:
             - '.github/tests/test-sdk-security-floors.test.sh'
             - 'services/learn-card-network/brain-service/src/openapi.ts'
             - 'services/learn-card-network/brain-service/src/routes/**'
+            - 'services/learn-card-network/brain-service/src/hcp/**'
             - 'services/learn-card-network/brain-service/scripts/export-openapi.ts'
             - 'services/learn-card-network/brain-service/scripts/offline-schema-environment.ts'
             - 'services/learn-card-network/brain-service/scripts/verify-python-contracts.ts'
@@ -74,6 +75,10 @@ jobs:
               run: |
                   bun install --frozen-lockfile --ignore-scripts
                   python -m pip install --no-deps -r packages/open-api-lcn-clients/verification-requirements.txt
+            - name: Regenerate Python client from checked-out source
+              run: bash packages/open-api-lcn-clients/generate-python.sh
+            - name: Verify required null-only HCP fields
+              run: python packages/open-api-lcn-clients/tests/check_hcp_null_only.py
             - name: Export checked-out source without network or credentials
               run: |
                   docker run --rm --network none --user "$(id -u):$(id -g)" \
