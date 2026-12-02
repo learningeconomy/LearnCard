@@ -6,7 +6,15 @@ import {
     type Category,
     type Disclosure,
     type Entry,
+    type EvidenceItem,
 } from '../schemas';
+
+/**
+ * Draft 3 §4.2.2: v1 records no `verification`. Writes drop it; this keeps any held
+ * from before that out of every response.
+ */
+const emittedEvidence = (items: EvidenceItem[]): EvidenceItem[] =>
+    items.map(({ verification: _dropped, ...item }) => item);
 
 /** Draft 3 §4.2: the entry as the provider holds it, for `version` (default current). */
 export const toEntry = (header: EntryHeader, version: EntryVersion): Entry => ({
@@ -22,7 +30,7 @@ export const toEntry = (header: EntryHeader, version: EntryVersion): Entry => ({
         dimension: header.dimension,
         ...(header.permittedPurposes ? { permittedPurposes: header.permittedPurposes } : {}),
     },
-    evidence: version.evidence,
+    evidence: emittedEvidence(version.evidence),
     record: {
         // Status is the entry's; superseded versions keep the status the entry has now.
         status: header.status,
@@ -56,7 +64,7 @@ export const toDisclosure = (
     ref,
     version: version.version,
     content: version.content,
-    evidence: version.evidence,
+    evidence: emittedEvidence(version.evidence),
     assertion: version.assertion,
     classification: {
         categories: visibleCategories,

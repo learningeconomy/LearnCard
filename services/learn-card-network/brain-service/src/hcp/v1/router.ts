@@ -12,7 +12,9 @@ import { z } from 'zod';
 
 import { openRoute, privateScopedRoute, t } from '@routes';
 
-import { contracts, providerId } from './ports';
+import { credentialsProcedures } from './credentials/router';
+import { credentialSourceSettler } from './credentials/service';
+import { contracts, credentialSources, profileDidWeb, providerId } from './ports';
 import {
     ContractOfferInputSchema,
     ContractOfferSchema,
@@ -65,6 +67,7 @@ const depsFor = (): HcpV1Deps => ({
     providerId: providerId(),
     now: () => new Date(),
     newId: randomUUID,
+    settleSources: credentialSourceSettler(credentialSources),
 });
 
 const TRPC_CODES: Record<HcpV1ErrorType, TRPCError['code']> = {
@@ -131,6 +134,7 @@ const mapToCoreErrors = t.middleware(async ({ next }) => {
 
 /** Core-error mapping wraps the whole auth chain, so auth failures are mapped too. */
 const hcpRoute = t.procedure.use(mapToCoreErrors).concat(privateScopedRoute);
+export type HcpRoute = typeof hcpRoute;
 
 /**
  * The Context Subject is the profile's stored DID (normally its did:key), not the
@@ -393,6 +397,14 @@ export const hcpV1Router = t.router({
     entries: entriesRouter,
     grants: grantsRouter,
     audit: auditRouter,
+    credentials: t.router(
+        credentialsProcedures(hcpRoute, {
+            deps: depsFor,
+            sources: credentialSources,
+            callerOf,
+            didWebOf: profileDidWeb,
+        })
+    ),
 
     export: hcpRoute
         .meta({

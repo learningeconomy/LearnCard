@@ -125,6 +125,14 @@ const resolveEntry = async (
     return settleEntryExpiry(deps, record);
 };
 
+/** Runs the source settler when one is wired (credential-sourced entries). */
+const settleSources = (
+    deps: HcpV1Deps,
+    subjectDid: string,
+    records: EntryRecord[]
+): Promise<EntryRecord[]> =>
+    deps.settleSources ? deps.settleSources(deps, subjectDid, records) : Promise.resolve(records);
+
 /** Categories of the entry that any detail of the client's grant covers (Draft 3 §7.4). */
 const coveredCategories = (
     actor: Actor & { kind: 'client' },
@@ -217,7 +225,9 @@ const assertionAndProvenance = (
 export const createEntry = async (
     deps: HcpV1Deps,
     caller: HcpV1Caller,
-    input: CreateEntryInput
+    input: CreateEntryInput,
+    /** Extra `context.created` event data, e.g. that the entry came from a credential. */
+    options: { eventData?: Record<string, unknown> } = {}
 ): Promise<EntryView> => {
     const actor = await resolveActor(deps, caller, input.grantId);
     if (input.subject.id !== actor.subjectDid) throw scopeDenied();
@@ -269,6 +279,7 @@ export const createEntry = async (
     await deps.store.insertEntry(
         record,
         entryEvent(deps, actor, 'context.created', at, record, {
+            ...options.eventData,
             version: 1,
             ...(suggested ? { suggested: true } : {}),
         })
@@ -419,7 +430,11 @@ const runQuery = async (
             ...REGISTERED_CATEGORY_IDS,
             ...candidates.flatMap(record => record.header.categories),
         ]);
-    const settled = await Promise.all(candidates.map(record => settleEntryExpiry(deps, record)));
+    const settled = await settleSources(
+        deps,
+        actor.subjectDid,
+        await Promise.all(candidates.map(record => settleEntryExpiry(deps, record)))
+    );
 
     const reachable: { record: EntryRecord; visible: Category[] }[] = [];
     for (const record of settled) {
@@ -498,7 +513,10 @@ const runGet = async (
     input: GetEntryInput
 ): Promise<GetEntryResult> => {
     const actor = await resolveActor(deps, caller, input.grantId);
-    const record = await resolveEntry(deps, actor, input);
+    const [record] = await settleSources(deps, actor.subjectDid, [
+        await resolveEntry(deps, actor, input),
+    ]);
+    if (!record) throw scopeDenied();
 
     const version =
         input.version === undefined || input.version === record.header.version

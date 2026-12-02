@@ -1,8 +1,20 @@
 import React, { useState } from 'react';
 
 import { useHcpChange, useHcpEntries, type HcpEntry } from 'learn-card-base/hcp/useHcp';
+import {
+    useHcpCredentialChange,
+    useHcpCredentialStatus,
+    useHcpCredentialSuggestions,
+    type CredentialPreviewItem,
+} from 'learn-card-base/hcp/useHcpCredentials';
 import * as m from '../../paraglide/messages.js';
-import { categoryName, entryText, groupEntries, REGISTERED_CATEGORY_IDS } from './hcpModel';
+import {
+    categoryName,
+    CREDENTIAL_PROVENANCE_SOURCE,
+    entryText,
+    groupEntries,
+    REGISTERED_CATEGORY_IDS,
+} from './hcpModel';
 import { HcpEmpty, HcpError, HcpLoading, Spinner } from './HcpStates';
 
 const GENERAL_CONTEXT_PROFILE = 'https://hcp.example/spec/profiles/general-context/2.0';
@@ -44,6 +56,8 @@ const EntryForm: React.FC<{
                           expectedVersion: editing.entry.record.version,
                           // Keep the entry's own content profile; only the text changes.
                           content: { ...editing.entry.content, value },
+                          // Revise replaces evidence, and omitted means none (Draft 3 §5.2.4).
+                          evidence: editing.entry.evidence,
                           reason: 'Edited by the person',
                           record: { provenance: PROVENANCE },
                       },
@@ -175,20 +189,51 @@ const SuggestedEntryRow: React.FC<{ entry: HcpEntry }> = ({ entry }) => {
     );
 };
 
-const EntryRow: React.FC<{ entry: HcpEntry; onEdit: () => void }> = ({ entry, onEdit }) => {
+const EntryRow: React.FC<{
+    entry: HcpEntry;
+    onEdit: () => void;
+    /** LC-2419: the credential it came from, when My info found it in the wallet. */
+    credential?: CredentialPreviewItem;
+    suspended?: boolean;
+}> = ({ entry, onEdit, credential, suspended = false }) => {
     const change = useHcpChange();
     const [confirming, setConfirming] = useState(false);
     const expired = entry.record.status !== 'active';
     // Text is all this screen can edit; structured info from apps stays read-only here.
     const editable = typeof entry.content.value === 'string';
+    const fromCredential = entry.record.provenance?.source === CREDENTIAL_PROVENANCE_SOURCE;
 
     return (
         <li className="py-3 border-b border-grayscale-200 last:border-b-0">
+            {fromCredential && (
+                <p className="text-xs font-medium text-emerald-700 mb-1">
+                    {credential?.name
+                        ? m['hcp.credentials.fromNamedCredential']({ name: credential.name })
+                        : m['hcp.credentials.fromCredential']()}
+                </p>
+            )}
             <p className="text-sm text-grayscale-900 whitespace-pre-wrap break-words">
                 {entryText(entry)}
             </p>
             {expired && (
                 <p className="text-xs text-grayscale-500 mt-1">{m['hcp.info.notShared']()}</p>
+            )}
+            {suspended && !confirming && (
+                <div
+                    role="status"
+                    className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center gap-2"
+                >
+                    <p className="text-sm text-amber-900 flex-1">
+                        {m['hcp.credentials.suspended']()}
+                    </p>
+                    <button
+                        type="button"
+                        onClick={() => setConfirming(true)}
+                        className="py-1.5 px-3 rounded-[20px] bg-red-600 text-white text-sm"
+                    >
+                        {m['hcp.info.remove']()}
+                    </button>
+                </div>
             )}
             {confirming ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -253,8 +298,112 @@ const EntryRow: React.FC<{ entry: HcpEntry; onEdit: () => void }> = ({ entry, on
     );
 };
 
+type Suggestion = NonNullable<
+    ReturnType<typeof useHcpCredentialSuggestions>['data']
+>['suggestions'][number];
+
+/** LC-2419: one credential the brain would suggest. Nothing is written until Add. */
+const CredentialSuggestionRow: React.FC<{ suggestion: Suggestion }> = ({ suggestion }) => {
+    const change = useHcpCredentialChange();
+    const pending = change.isPending ? change.variables?.kind : undefined;
+    const { item, held } = suggestion;
+
+    return (
+        <li className="py-3 border-b border-grayscale-200 last:border-b-0">
+            <p className="text-xs font-medium text-emerald-700 mb-1">
+                {categoryName(item.category ?? '')}
+            </p>
+            <p className="text-sm text-grayscale-900 whitespace-pre-wrap break-words">
+                {item.statement}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button
+                    type="button"
+                    onClick={() => change.mutate({ kind: 'add', held })}
+                    disabled={change.isPending}
+                    className="py-1.5 px-3 rounded-[20px] bg-grayscale-900 text-white text-sm disabled:opacity-50"
+                >
+                    {pending === 'add' ? <Spinner /> : m['hcp.credentials.add']()}
+                </button>
+                <button
+                    type="button"
+                    onClick={() =>
+                        change.mutate({
+                            kind: 'dismiss',
+                            sourceKey: item.sourceKey!,
+                            uri: item.uri,
+                        })
+                    }
+                    disabled={change.isPending}
+                    className="py-1.5 px-3 rounded-[20px] border border-grayscale-300 text-sm text-grayscale-700 disabled:opacity-50"
+                >
+                    {pending === 'dismiss' ? <Spinner /> : m['hcp.info.dismiss']()}
+                </button>
+                {change.isError && (
+                    <p role="alert" className="basis-full text-sm text-red-700">
+                        {m['hcp.credentials.addFailed']()}
+                    </p>
+                )}
+            </div>
+        </li>
+    );
+};
+
+/** LC-2419: the backfill. A banner first; the staging list only when the person asks. */
+const CredentialSuggestions: React.FC<{ suggestions: Suggestion[] }> = ({ suggestions }) => {
+    const [state, setState] = useState<'banner' | 'review' | 'hidden'>('banner');
+    if (suggestions.length === 0 || state === 'hidden') return null;
+
+    if (state === 'banner')
+        return (
+            <div
+                role="status"
+                className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-3"
+            >
+                <p className="text-sm text-grayscale-900">
+                    {m['hcp.credentials.backfill']({ count: String(suggestions.length) })}
+                </p>
+                <div className="flex gap-2">
+                    <button
+                        type="button"
+                        onClick={() => setState('review')}
+                        className="py-1.5 px-3 rounded-[20px] bg-grayscale-900 text-white text-sm"
+                    >
+                        {m['hcp.credentials.review']()}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setState('hidden')}
+                        className="py-1.5 px-3 rounded-[20px] border border-grayscale-300 text-sm text-grayscale-700"
+                    >
+                        {m['hcp.credentials.notNow']()}
+                    </button>
+                </div>
+            </div>
+        );
+
+    return (
+        <section aria-label={m['hcp.credentials.suggestionsTitle']()}>
+            <h3 className="text-[15px] font-semibold text-grayscale-900">
+                {m['hcp.credentials.suggestionsTitle']()}
+            </h3>
+            <p className="text-sm text-grayscale-600 mb-1">
+                {m['hcp.credentials.suggestionsBody']()}
+            </p>
+            <ul className="bg-white rounded-2xl px-4 border border-emerald-200">
+                {suggestions.map(suggestion => (
+                    <CredentialSuggestionRow key={suggestion.item.uri} suggestion={suggestion} />
+                ))}
+            </ul>
+        </section>
+    );
+};
+
 const MyInfoSection: React.FC = () => {
     const entries = useHcpEntries();
+    const loaded = entries.isSuccess;
+    const credentialStatus = useHcpCredentialStatus(loaded);
+    const fromCredentials = useHcpCredentialSuggestions(loaded);
     const [editing, setEditing] = useState<Editing>({ kind: 'closed' });
     const close = () => setEditing({ kind: 'closed' });
 
@@ -262,9 +411,12 @@ const MyInfoSection: React.FC = () => {
     if (entries.isError) return <HcpError onRetry={() => void entries.refetch()} />;
 
     const groups = groupEntries(entries.data.entries);
+    const suspended = credentialStatus.data?.suspended;
+    const addedFrom = fromCredentials.data?.addedFrom;
 
     return (
         <div className="space-y-5">
+            <CredentialSuggestions suggestions={fromCredentials.data?.suggestions ?? []} />
             {editing.kind === 'closed' ? (
                 <button
                     type="button"
@@ -300,6 +452,8 @@ const MyInfoSection: React.FC = () => {
                                         key={entry.id}
                                         entry={entry}
                                         onEdit={() => setEditing({ kind: 'edit', entry })}
+                                        credential={addedFrom?.get(entry.id)}
+                                        suspended={suspended?.has(entry.id) ?? false}
                                     />
                                 )
                             )}

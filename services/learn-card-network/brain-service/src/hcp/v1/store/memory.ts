@@ -7,6 +7,7 @@ import type {
     EventFilter,
     EventPosition,
     HcpV1Store,
+    StoredCredentialLink,
     StoredEvent,
     StoredGrant,
 } from './port';
@@ -29,6 +30,9 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
     const refs = new Map<string, string>();
     const grants = new Map<string, StoredGrant>();
     const events: StoredEvent[] = [];
+    const links = new Map<string, StoredCredentialLink>();
+    const linkKey = (subjectDid: string, sourceKey: string): string =>
+        `${subjectDid}\u0000${sourceKey}`;
 
     /**
      * Mirrors the Neo4j unique constraint on eventId. Every lifecycle method checks
@@ -216,6 +220,26 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
             for (const id of grantIds) grants.delete(id);
             for (let i = events.length - 1; i >= 0; i -= 1)
                 if (events[i]!.subjectDid === subjectDid) events.splice(i, 1);
+            for (const [key, link] of [...links])
+                if (link.subjectDid === subjectDid) links.delete(key);
+        },
+
+        async getCredentialLink(subjectDid, sourceKey): Promise<StoredCredentialLink | null> {
+            const link = links.get(linkKey(subjectDid, sourceKey));
+            return link ? clone(link) : null;
+        },
+
+        async listCredentialLinks(subjectDid): Promise<StoredCredentialLink[]> {
+            return [...links.values()].filter(l => l.subjectDid === subjectDid).map(clone);
+        },
+
+        async putCredentialLink(link, expected): Promise<boolean> {
+            const key = linkKey(link.subjectDid, link.sourceKey);
+            const stored = links.get(key);
+            if (expected === null ? stored : !stored || stored.entryId !== expected.entryId)
+                return false;
+            links.set(key, clone(link));
+            return true;
         },
     };
 };

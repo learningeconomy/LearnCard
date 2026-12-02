@@ -3,10 +3,15 @@
  * `@instance` and the router's tRPC builders). Keep it small: if v1 needs more
  * from the brain, it is named here.
  */
+import type { VC } from '@learncard/types';
+
 import { getContractDetailsByUri } from '@accesslayer/consentflowcontract/relationships/read';
-import { getServerDidWebDID } from '@helpers/learnCard.helpers';
+import { getLifecycleStatusesForCredentialUris } from '@accesslayer/credential/read';
+import { getDidWeb } from '@helpers/did.helpers';
+import { getEmptyLearnCard, getServerDidWebDID } from '@helpers/learnCard.helpers';
 import { getUriParts } from '@helpers/uri.helpers';
 
+import type { CredentialSources } from './credentials/service';
 import type { HcpContracts } from './service/deps';
 
 /** The HCP Provider identifier: this brain instance's did:web. */
@@ -39,4 +44,27 @@ export const contracts: HcpContracts = {
             hcp: contract.contract.hcp ?? null,
         };
     },
+};
+
+/** A profile's LearnCard did:web on this brain, which LearnCard boosts name as subject. */
+export const profileDidWeb = (domain: string, profileId: string): string =>
+    getDidWeb(domain, profileId);
+
+/**
+ * Credential checks for LC-2419. Proof only: lifecycle comes from the status the
+ * revoke and suspend routes store, which also covers suspension.
+ */
+export const credentialSources: CredentialSources = {
+    verify: async credential => {
+        try {
+            const learnCard = await getEmptyLearnCard();
+            const result = await learnCard.invoke.verifyCredential(credential as VC, {
+                checks: ['proof'],
+            });
+            return result.errors.length === 0 && result.checks.includes('proof');
+        } catch {
+            return false;
+        }
+    },
+    lifecycle: (profileId, uris) => getLifecycleStatusesForCredentialUris(profileId, uris),
 };

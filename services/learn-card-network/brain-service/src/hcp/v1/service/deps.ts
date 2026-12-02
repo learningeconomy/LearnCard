@@ -1,6 +1,6 @@
 import type { ConsentFlowContractHcp } from '@learncard/types';
 
-import type { HcpV1Store } from '../store/port';
+import type { EntryRecord, HcpV1Store } from '../store/port';
 import type { ActivitySink, WritePolicy } from './seams';
 
 /** Everything the v1 service needs, passed in. No module-level state. */
@@ -14,7 +14,19 @@ export type HcpV1Deps = {
     providerId: string;
     now: () => Date;
     newId: () => string;
+    /**
+     * Settles entries drawn from credentials against those credentials' lifecycle
+     * before a read discloses them: one whose credential was revoked is withdrawn.
+     * Returns the records with their settled status. Absent: nothing to settle.
+     */
+    settleSources?: SourceSettler;
 };
+
+export type SourceSettler = (
+    deps: HcpV1Deps,
+    subjectDid: string,
+    records: EntryRecord[]
+) => Promise<EntryRecord[]>;
 
 /**
  * The authenticated caller, as the transport resolved it.

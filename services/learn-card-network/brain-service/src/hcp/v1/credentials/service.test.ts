@@ -1,0 +1,333 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { queryEntries } from '../service/entries';
+import { listOwnEntries } from '../service/governance';
+import {
+    client,
+    issueGrant,
+    makeHarness,
+    PURPOSE,
+    subject,
+    SUBJECT_DID,
+    type Harness,
+} from '../service/test-harness';
+import {
+    addCredential,
+    credentialSourceSettler,
+    credentialSourceStatus,
+    dismissCredential,
+    forgetCredentials,
+    previewCredentials,
+    REVOKED_REASON,
+    type CredentialSources,
+    type LifecycleStatus,
+} from './service';
+import { badge } from './test-fixtures';
+
+const HOLDER = { profileId: 'holder', didWeb: 'did:web:brain.test:users:holder' };
+const URI = 'lc:network:brain.test/trpc:credential:cred-1';
+
+const held = (
+    subjectId = SUBJECT_DID,
+    achievement: Record<string, unknown> = {},
+    overrides: Record<string, unknown> = {}
+) => {
+    const base = badge();
+    return badge({
+        credentialSubject: {
+            ...base.credentialSubject,
+            id: subjectId,
+            achievement: { ...base.credentialSubject.achievement, ...achievement },
+        },
+        ...overrides,
+    });
+};
+
+type FakeSources = CredentialSources & {
+    valid: boolean;
+    statuses: Record<string, LifecycleStatus>;
+    lookups: string[][];
+};
+
+const fakeSources = (): FakeSources => {
+    const sources: FakeSources = {
+        valid: true,
+        statuses: {},
+        lookups: [],
+        verify: async () => sources.valid,
+        lifecycle: async (_profileId, uris) => {
+            sources.lookups.push(uris);
+            return Object.fromEntries(
+                uris.filter(uri => sources.statuses[uri]).map(uri => [uri, sources.statuses[uri]!])
+            );
+        },
+    };
+    return sources;
+};
+
+let h: Harness;
+let sources: FakeSources;
+
+beforeEach(() => {
+    h = makeHarness();
+    sources = fakeSources();
+    h.deps.settleSources = credentialSourceSettler(sources);
+});
+
+const add = (
+    credential: Record<string, unknown> = held(),
+    extra: { confirmSensitive?: boolean; uri?: string } = {}
+) =>
+    addCredential(h.deps, sources, subject, HOLDER, {
+        uri: extra.uri ?? URI,
+        credential,
+        ...(extra.confirmSensitive === undefined
+            ? {}
+            : { confirmSensitive: extra.confirmSensitive }),
+    });
+
+const entry = async (entryId: string) =>
+    (
+        await listOwnEntries(h.deps, subject, {
+            statuses: ['active', 'suggested', 'expired', 'deleted'],
+        })
+    ).entries.find(e => e.id === entryId);
+
+describe('previewCredentials', () => {
+    it('stages what each credential would add, and writes nothing', async () => {
+        const before = await h.snapshot();
+        const items = await previewCredentials(h.deps, subject, HOLDER, [
+            { uri: URI, credential: held() },
+            { uri: 'lc:x:2', credential: held('did:key:z6MkSomeoneElse') },
+            {
+                uri: 'lc:x:3',
+                credential: held(
+                    SUBJECT_DID,
+                    {},
+                    { type: ['VerifiableCredential', 'EndorsementCredential'] }
+                ),
+            },
+        ]);
+
+        expect(items).toEqual([
+            {
+                uri: URI,
+                state: 'new',
+                sourceKey: 'urn:uuid:11111111-1111-4111-8111-111111111111',
+                name: 'Intro to Python',
+                category: 'education_learner_profile',
+                statement:
+                    'Earned "Intro to Python" (Course) from Example School, Mar 2025. Completed a 10-week Python course.',
+                autoSuggest: true,
+                sensitive: false,
+            },
+            { uri: 'lc:x:2', state: 'skipped', reason: 'not-yours' },
+            { uri: 'lc:x:3', state: 'skipped', reason: 'endorsement' },
+        ]);
+        expect(await h.snapshot()).toEqual(before);
+        expect(await h.store.listCredentialLinks(SUBJECT_DID)).toEqual([]);
+    });
+});
+
+describe('addCredential', () => {
+    it('adds an active person-declared entry with no credential in evidence', async () => {
+        const result = await add();
+        expect(result.status).toBe('added');
+
+        const added = await entry(result.entryId);
+        expect(added).toMatchObject({
+            content: {
+                value: 'Earned "Intro to Python" (Course) from Example School, Mar 2025. Completed a 10-week Python course.',
+                language: 'en',
+            },
+            classification: {
+                categories: ['education_learner_profile'],
+                dimension: 'https://school.example/achievements/python',
+            },
+            assertion: {
+                declarationType: 'person-declared',
+                basis: { drawnFrom: ['document'] },
+            },
+            evidence: [],
+            record: {
+                status: 'active',
+                provenance: {
+                    assertedBy: { id: SUBJECT_DID, assurance: 'authenticated' },
+                    // Asserted when the person accepted it, not when the credential was issued.
+                    assertedAt: '2026-11-16T20:00:00.000Z',
+                    source: 'learncard-credential',
+                },
+            },
+        });
+        // Nothing in the entry names the credential: the link is internal (Draft 3 §7.4).
+        expect(JSON.stringify(added)).not.toContain('urn:uuid:11111111');
+        expect(JSON.stringify(added)).not.toContain(URI);
+
+        const [created] = await h.store.listEvents(SUBJECT_DID, {}, { limit: 10 });
+        expect(created).toMatchObject({
+            eventType: 'context.created',
+            data: { fromCredential: true, version: 1 },
+        });
+        expect(await h.store.listCredentialLinks(SUBJECT_DID)).toEqual([
+            expect.objectContaining({
+                state: 'added',
+                entryId: result.entryId,
+                sourceUri: URI,
+                profileId: 'holder',
+            }),
+        ]);
+    });
+
+    it('dedupes on the credential: a second add returns the first entry', async () => {
+        const first = await add();
+        const again = await add();
+        expect(again).toEqual({ status: 'already-added', entryId: first.entryId });
+        expect((await listOwnEntries(h.deps, subject, {})).entries).toHaveLength(1);
+
+        const [item] = await previewCredentials(h.deps, subject, HOLDER, [
+            { uri: URI, credential: held() },
+        ]);
+        expect(item).toMatchObject({ state: 'added', entryId: first.entryId });
+    });
+
+    it('dedupes a credential without an id on its hash', async () => {
+        const { id: _id, ...noId } = held();
+        const first = await add(noId);
+        expect(await add({ ...noId, proof: { jws: 'other' } })).toEqual({
+            status: 'already-added',
+            entryId: first.entryId,
+        });
+    });
+
+    it("accepts the profile's LearnCard did:web as the credential subject", async () => {
+        await expect(add(held(HOLDER.didWeb))).resolves.toMatchObject({ status: 'added' });
+    });
+
+    it('refuses a credential issued to anyone else, unverifiable, revoked or suspended', async () => {
+        const before = await h.snapshot();
+        await expect(add(held('did:web:brain.test:users:someone'))).rejects.toMatchObject({
+            type: 'malformed-request',
+        });
+        sources.valid = false;
+        await expect(add()).rejects.toMatchObject({ type: 'malformed-request' });
+        sources.valid = true;
+        for (const status of ['revoked', 'suspended'] as const) {
+            sources.statuses[URI] = status;
+            await expect(add()).rejects.toMatchObject({
+                type: 'malformed-request',
+                message: `This credential is ${status}.`,
+            });
+        }
+        expect(await h.snapshot()).toEqual(before);
+    });
+
+    it('needs confirmation for health information', async () => {
+        const accommodation = held(SUBJECT_DID, { achievementType: 'ext:ExamAdjustments' });
+        await expect(add(accommodation)).rejects.toMatchObject({ type: 'malformed-request' });
+        const added = await add(accommodation, { confirmSensitive: true });
+        expect((await entry(added.entryId))?.classification.categories).toEqual(['health_context']);
+    });
+
+    it('adds the credential again after the person removed its entry', async () => {
+        const first = await add();
+        await forgetCredentials(h.deps, subject, { uris: [URI] });
+        const again = await add();
+        expect(again.status).toBe('added');
+        expect(again.entryId).not.toBe(first.entryId);
+    });
+});
+
+describe('dismissCredential', () => {
+    it('remembers the dismissal, and the person can still add it later', async () => {
+        const sourceKey = 'urn:uuid:11111111-1111-4111-8111-111111111111';
+        await dismissCredential(h.deps, subject, HOLDER, { sourceKey, uri: URI });
+        const [item] = await previewCredentials(h.deps, subject, HOLDER, [
+            { uri: URI, credential: held() },
+        ]);
+        expect(item?.state).toBe('dismissed');
+
+        await expect(add()).resolves.toMatchObject({ status: 'added' });
+        await expect(
+            dismissCredential(h.deps, subject, HOLDER, { sourceKey, uri: URI })
+        ).rejects.toMatchObject({ type: 'malformed-request' });
+    });
+});
+
+describe('credential lifecycle', () => {
+    const agentQuery = async (grantId: string) =>
+        (await queryEntries(h.deps, client, { grantId, query: 'python', purpose: PURPOSE }))
+            .entries;
+
+    it('withdraws the entry before an agent reads it once the credential is revoked', async () => {
+        const { entryId } = await add();
+        const grantId = await issueGrant(h.deps, { categories: ['education_learner_profile'] });
+        expect(await agentQuery(grantId)).toHaveLength(1);
+
+        sources.statuses[URI] = 'revoked';
+        expect(await agentQuery(grantId)).toEqual([]);
+        expect((await entry(entryId))?.record.status).toBe('deleted');
+
+        const withdrawn = (await h.store.listEvents(SUBJECT_DID, {}, { limit: 50 })).find(
+            e => e.eventType === 'context.withdrawn'
+        );
+        expect(withdrawn).toMatchObject({
+            entryId,
+            initiator: { role: 'hcp-provider', id: 'did:web:brain.test' },
+            data: { reason: REVOKED_REASON, source: 'credential' },
+        });
+    });
+
+    it('reports a suspended credential and leaves its entry alone', async () => {
+        const { entryId } = await add();
+        sources.statuses[URI] = 'suspended';
+        expect(await credentialSourceStatus(h.deps, sources, subject)).toEqual({
+            withdrawn: [],
+            suspended: [entryId],
+        });
+        expect((await entry(entryId))?.record.status).toBe('active');
+    });
+
+    it('status withdraws revoked entries for My info', async () => {
+        const { entryId } = await add();
+        sources.statuses[URI] = 'revoked';
+        expect(await credentialSourceStatus(h.deps, sources, subject)).toEqual({
+            withdrawn: [entryId],
+            suspended: [],
+        });
+        expect(await credentialSourceStatus(h.deps, sources, subject)).toEqual({
+            withdrawn: [],
+            suspended: [],
+        });
+    });
+
+    it('does not look anything up for entries not drawn from credentials', async () => {
+        const grantId = await issueGrant(h.deps, { categories: ['education_learner_profile'] });
+        await agentQuery(grantId);
+        expect(sources.lookups).toEqual([]);
+    });
+
+    it('withdraws the entry when the holder deletes the credential', async () => {
+        const { entryId } = await add();
+        expect(await forgetCredentials(h.deps, subject, { uris: [URI, 'lc:other'] })).toEqual({
+            withdrawn: [entryId],
+        });
+        expect((await entry(entryId))?.record.status).toBe('deleted');
+        expect(await forgetCredentials(h.deps, subject, { uris: [URI] })).toEqual({
+            withdrawn: [],
+        });
+    });
+});
+
+describe('subject only', () => {
+    it('refuses callers without a profile', async () => {
+        await expect(
+            previewCredentials(h.deps, client, HOLDER, [{ uri: URI, credential: held() }])
+        ).rejects.toMatchObject({ type: 'scope-denied' });
+        await expect(
+            addCredential(h.deps, sources, client, HOLDER, { uri: URI, credential: held() })
+        ).rejects.toMatchObject({ type: 'scope-denied' });
+        await expect(forgetCredentials(h.deps, client, { uris: [URI] })).rejects.toMatchObject({
+            type: 'scope-denied',
+        });
+    });
+});

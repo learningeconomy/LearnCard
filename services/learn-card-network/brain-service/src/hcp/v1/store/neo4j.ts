@@ -18,6 +18,7 @@ import type {
     EntryRecord,
     EntryVersion,
     HcpV1Store,
+    StoredCredentialLink,
     StoredEvent,
     StoredGrant,
 } from './port';
@@ -28,6 +29,7 @@ export const HCP_V1_LABELS = [
     'HcpV1EntryRef',
     'HcpV1Grant',
     'HcpV1Event',
+    'HcpV1CredentialLink',
 ] as const;
 
 const SCHEMA_QUERIES = [
@@ -37,6 +39,7 @@ const SCHEMA_QUERIES = [
     'CREATE CONSTRAINT hcp_v1_ref IF NOT EXISTS FOR (n:HcpV1EntryRef) REQUIRE (n.grantId, n.ref) IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_grant_id IF NOT EXISTS FOR (n:HcpV1Grant) REQUIRE n.grantId IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_event_id IF NOT EXISTS FOR (n:HcpV1Event) REQUIRE n.eventId IS UNIQUE',
+    'CREATE CONSTRAINT hcp_v1_credential_link IF NOT EXISTS FOR (n:HcpV1CredentialLink) REQUIRE (n.subjectDid, n.sourceKey) IS UNIQUE',
     'CREATE INDEX hcp_v1_entry_subject IF NOT EXISTS FOR (n:HcpV1ContextEntry) ON (n.subjectDid, n.updatedAt)',
     'CREATE INDEX hcp_v1_version_subject IF NOT EXISTS FOR (n:HcpV1EntryVersion) ON (n.subjectDid)',
     'CREATE INDEX hcp_v1_grant_subject IF NOT EXISTS FOR (n:HcpV1Grant) ON (n.subjectDid, n.status)',
@@ -103,6 +106,19 @@ const str = (value: unknown): string => value as string;
 const strOrNull = (value: unknown): string | null => (value as string | undefined) ?? null;
 const num = (value: unknown): number =>
     typeof value === 'number' ? value : (value as { toNumber(): number }).toNumber();
+
+const linkProps = (l: StoredCredentialLink): Props => ({ ...l });
+
+const toLink = (p: Props): StoredCredentialLink => ({
+    subjectDid: str(p.subjectDid),
+    sourceKey: str(p.sourceKey),
+    state: str(p.state) as StoredCredentialLink['state'],
+    entryId: strOrNull(p.entryId),
+    sourceUri: strOrNull(p.sourceUri),
+    profileId: str(p.profileId),
+    createdAt: str(p.createdAt),
+    updatedAt: str(p.updatedAt),
+});
 
 const headerProps = (h: EntryHeader): Props => ({
     id: h.id,
@@ -464,10 +480,56 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
                 'HcpV1ContextEntry',
                 'HcpV1Grant',
                 'HcpV1Event',
+                'HcpV1CredentialLink',
             ])
                 await tx.run(`MATCH (n:${label} {subjectDid: $subjectDid}) DETACH DELETE n`, {
                     subjectDid,
                 });
+        });
+    },
+
+    async getCredentialLink(subjectDid, sourceKey): Promise<StoredCredentialLink | null> {
+        const result = await read(tx =>
+            tx.run(
+                `MATCH (l:HcpV1CredentialLink {subjectDid: $subjectDid, sourceKey: $sourceKey}) RETURN l`,
+                { subjectDid, sourceKey }
+            )
+        );
+        const node = result.records[0]?.get('l');
+        return node ? toLink(props(node)) : null;
+    },
+
+    async listCredentialLinks(subjectDid): Promise<StoredCredentialLink[]> {
+        const result = await read(tx =>
+            tx.run(`MATCH (l:HcpV1CredentialLink {subjectDid: $subjectDid}) RETURN l`, {
+                subjectDid,
+            })
+        );
+        return result.records.map(r => toLink(props(r.get('l'))));
+    },
+
+    async putCredentialLink(link, expected): Promise<boolean> {
+        return write(async tx => {
+            if (expected === null) {
+                // MERGE under the unique constraint: of two racing creates, one writes.
+                const result = await tx.run(
+                    `MERGE (l:HcpV1CredentialLink {subjectDid: $link.subjectDid, sourceKey: $link.sourceKey})
+                    ON CREATE SET l = $link, l.created = true
+                    WITH l, coalesce(l.created, false) AS created
+                    REMOVE l.created
+                    RETURN created`,
+                    { link: linkProps(link) }
+                );
+                return Boolean(result.records[0]?.get('created'));
+            }
+            const result = await tx.run(
+                `MATCH (l:HcpV1CredentialLink {subjectDid: $link.subjectDid, sourceKey: $link.sourceKey})
+                WHERE (l.entryId IS NULL AND $expected IS NULL) OR l.entryId = $expected
+                SET l = $link
+                RETURN count(l) AS changed`,
+                { link: linkProps(link), expected: expected.entryId }
+            );
+            return num(result.records[0]!.get('changed')) > 0;
         });
     },
 });

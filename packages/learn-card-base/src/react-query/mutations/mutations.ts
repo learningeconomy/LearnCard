@@ -12,6 +12,7 @@ import { getLogger } from '../../logging/logger';
 import { connectionPromptKeys } from '../connectionPrompts';
 import { invalidateBoostRecipientQueries } from '../queries/queries';
 import { invalidateCredentialIndexQueries } from '../queries/credentialIndexCache';
+import { forgetHcpCredentials } from '../../hcp/forgetHcpCredentials';
 const log = getLogger('mutations');
 
 export const getDeletedUrisForCredentialRecord = (record: LCR): string[] => {
@@ -326,6 +327,9 @@ export const useDeleteCredentialRecord = () => {
                         log.error('Local delete completion callback failed:', error);
                     }
                 }
+
+                // LC-2419: entries drawn from this credential go with it. Not awaited.
+                void forgetHcpCredentials(wallet, [recordToDelete.uri, ...deletedUris]);
 
                 return {
                     uri: recordToDelete.uri,

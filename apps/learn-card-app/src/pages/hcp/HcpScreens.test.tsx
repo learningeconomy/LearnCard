@@ -25,6 +25,10 @@ const state = vi.hoisted(() => ({
     offer: undefined as unknown,
     offerPending: false,
     offerRefetch: vi.fn(),
+    credentialMutate: vi.fn(),
+    suggestions: [] as unknown[],
+    addedFrom: new Map<string, unknown>(),
+    suspended: new Set<string>(),
 }));
 
 vi.mock('learn-card-base', async () => {
@@ -74,6 +78,18 @@ vi.mock('learn-card-base/hcp/useHcp', () => ({
     }),
 }));
 
+vi.mock('learn-card-base/hcp/useHcpCredentials', () => ({
+    useHcpCredentialSuggestions: () => ({
+        data: { suggestions: state.suggestions, addedFrom: state.addedFrom },
+    }),
+    useHcpCredentialStatus: () => ({ data: { suspended: state.suspended } }),
+    useHcpCredentialChange: () => ({
+        mutate: state.credentialMutate,
+        isPending: false,
+        isError: false,
+    }),
+}));
+
 const CLIENT = 'did:key:z6MkDemoTutor';
 const consentUrl = `/hcp/connect?${new URLSearchParams({
     client: CLIENT,
@@ -101,6 +117,10 @@ const renderAt = (url: string) => {
 
 beforeEach(() => {
     state.mutate.mockReset();
+    state.credentialMutate.mockReset();
+    state.suggestions = [];
+    state.addedFrom = new Map();
+    state.suspended = new Set();
     state.grants = [];
     state.entries = [];
     state.events = [];
@@ -408,6 +428,99 @@ describe('HCP my info', () => {
             version: 1,
         });
         expect(state.mutate).toHaveBeenNthCalledWith(2, { kind: 'dismiss', entryId: 'e1' });
+    });
+
+    it('resends the entry evidence when the person edits it (Draft 3 §5.2.4)', () => {
+        const evidence = [{ type: 'VerifiableCredential', role: 'supports', id: 'urn:uuid:vc' }];
+        state.entries = [{ ...entry('e1', 'goals_and_constraints', 'Finish algebra'), evidence }];
+        render(<MyInfoSection />);
+        fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Finish geometry' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        expect(state.mutate).toHaveBeenCalledWith(
+            {
+                kind: 'edit',
+                input: expect.objectContaining({
+                    entryId: 'e1',
+                    content: expect.objectContaining({ value: 'Finish geometry' }),
+                    evidence,
+                }),
+            },
+            expect.anything()
+        );
+    });
+
+    describe('from credentials (LC-2419)', () => {
+        const held = { uri: 'lc:network:x:credential:1', credential: { id: 'urn:uuid:vc' } };
+        const suggestion = {
+            item: {
+                uri: held.uri,
+                state: 'new',
+                sourceKey: 'urn:uuid:vc',
+                name: 'Intro to Python',
+                category: 'education_learner_profile',
+                statement: 'Earned "Intro to Python" (Course) from Example School, Mar 2025.',
+                autoSuggest: true,
+                sensitive: false,
+            },
+            held,
+        };
+
+        it('shows a backfill banner, then the staging list; nothing is added until Add', () => {
+            state.suggestions = [suggestion];
+            render(<MyInfoSection />);
+            expect(screen.getByText(/Some of your credentials could go in My info/)).toBeTruthy();
+            expect(screen.queryByText(suggestion.item.statement)).toBeNull();
+            expect(state.credentialMutate).not.toHaveBeenCalled();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+            expect(
+                screen.getByRole('region', { name: 'Suggested from your credentials' })
+            ).toBeTruthy();
+            expect(screen.getByText(suggestion.item.statement)).toBeTruthy();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+            expect(state.credentialMutate).toHaveBeenNthCalledWith(1, { kind: 'add', held });
+            expect(state.credentialMutate).toHaveBeenNthCalledWith(2, {
+                kind: 'dismiss',
+                sourceKey: 'urn:uuid:vc',
+                uri: held.uri,
+            });
+        });
+
+        it('hides the banner for the visit on Not now', () => {
+            state.suggestions = [suggestion];
+            render(<MyInfoSection />);
+            fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+            expect(screen.queryByText(/Some of your credentials could go in My info/)).toBeNull();
+        });
+
+        it('tags an entry from a credential and offers Remove when the credential is suspended', () => {
+            state.entries = [
+                {
+                    ...entry('e1', 'education_learner_profile', suggestion.item.statement),
+                    record: {
+                        version: 1,
+                        status: 'active',
+                        provenance: { source: 'learncard-credential' },
+                    },
+                },
+            ];
+            state.addedFrom = new Map([['e1', suggestion.item]]);
+            state.suspended = new Set(['e1']);
+            render(<MyInfoSection />);
+            expect(screen.getByText('From your credential: Intro to Python')).toBeTruthy();
+            expect(screen.getByRole('status').textContent).toContain('suspended');
+
+            const removes = screen.getAllByRole('button', { name: 'Remove' });
+            fireEvent.click(removes[0]!);
+            fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+            expect(state.mutate).toHaveBeenCalledWith(
+                { kind: 'remove', entryId: 'e1' },
+                expect.anything()
+            );
+        });
     });
 });
 

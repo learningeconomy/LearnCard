@@ -5,7 +5,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { GENERAL_CONTEXT_PROFILE, type Category, type EntryStatus } from '../schemas';
-import type { EntryRecord, EntryVersion, HcpV1Store, StoredEvent, StoredGrant } from './port';
+import type {
+    EntryRecord,
+    EntryVersion,
+    HcpV1Store,
+    StoredCredentialLink,
+    StoredEvent,
+    StoredGrant,
+} from './port';
 import { NOT_DELETED } from './port';
 
 const SUBJECT = 'did:key:z6MkSubjectContract';
@@ -95,6 +102,21 @@ const event = (
     purpose: null,
     grantId: null,
     data: { version: 1 },
+    ...options,
+});
+
+const link = (
+    sourceKey: string,
+    options: Partial<StoredCredentialLink> = {}
+): StoredCredentialLink => ({
+    subjectDid: SUBJECT,
+    sourceKey,
+    state: 'added',
+    entryId: `urn:uuid:${sourceKey}-entry`,
+    sourceUri: `lc:network:example.com/trpc:credential:${sourceKey}`,
+    profileId: 'contract-profile',
+    createdAt: at(0),
+    updatedAt: at(0),
     ...options,
 });
 
@@ -602,6 +624,47 @@ export const describeHcpV1StoreContract = (
             });
         });
 
+        describe('credential links', () => {
+            it('creates a link once per subject and sourceKey', async () => {
+                expect(await store.putCredentialLink(link('a'), null)).toBe(true);
+                expect(
+                    await store.putCredentialLink(link('a', { entryId: 'urn:uuid:other' }), null)
+                ).toBe(false);
+                expect(
+                    await store.putCredentialLink(link('a', { subjectDid: OTHER_SUBJECT }), null)
+                ).toBe(true);
+
+                expect(await store.getCredentialLink(SUBJECT, 'a')).toEqual(link('a'));
+                expect(await store.getCredentialLink(SUBJECT, 'missing')).toBeNull();
+                expect(await store.listCredentialLinks(SUBJECT)).toEqual([link('a')]);
+            });
+
+            it('updates a link only from the expected entryId, null included', async () => {
+                await store.putCredentialLink(link('b'), null);
+                const dismissed = link('b', {
+                    state: 'dismissed',
+                    entryId: null,
+                    updatedAt: at(3),
+                });
+
+                expect(
+                    await store.putCredentialLink(dismissed, { entryId: 'urn:uuid:stale' })
+                ).toBe(false);
+                expect(
+                    await store.putCredentialLink(dismissed, { entryId: 'urn:uuid:b-entry' })
+                ).toBe(true);
+                expect(await store.getCredentialLink(SUBJECT, 'b')).toEqual(dismissed);
+
+                const readded = link('b', { entryId: 'urn:uuid:b2', updatedAt: at(4) });
+                expect(await store.putCredentialLink(readded, { entryId: 'urn:uuid:b' })).toBe(
+                    false
+                );
+                expect(await store.putCredentialLink(readded, { entryId: null })).toBe(true);
+                expect(await store.getCredentialLink(SUBJECT, 'b')).toEqual(readded);
+                expect(await store.putCredentialLink(link('none'), { entryId: null })).toBe(false);
+            });
+        });
+
         it("deletes all of one subject's data and nothing of another's", async () => {
             const seed = async (subjectDid: string, tag: string): Promise<void> => {
                 const id = `urn:uuid:${tag}-e`;
@@ -629,8 +692,14 @@ export const describeHcpV1StoreContract = (
             await seed(SUBJECT, 'mine');
             await seed(OTHER_SUBJECT, 'theirs');
 
+            await store.putCredentialLink(link('mine-cred'), null);
+            await store.putCredentialLink(link('theirs-cred', { subjectDid: OTHER_SUBJECT }), null);
+
             await store.deleteSubjectData(SUBJECT);
             await store.deleteSubjectData(SUBJECT);
+
+            expect(await store.listCredentialLinks(SUBJECT)).toEqual([]);
+            expect(await store.listCredentialLinks(OTHER_SUBJECT)).toHaveLength(1);
 
             expect(await store.getEntry(SUBJECT, 'urn:uuid:mine-e')).toBeNull();
             expect(await store.getEntryVersion('urn:uuid:mine-e', 1)).toBeNull();
