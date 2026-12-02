@@ -46,12 +46,14 @@ Mounted once in `src/app.ts` as `hcp`; every procedure is `hcp.v1.<area>.<op>`.
 Wire types live in `schemas.ts`; read it alongside this table.
 
 `oauth.approve` is the DID-authenticated consent step for the HCP OAuth AS
-(`../oauth/`): it verifies the AS's signed request ticket, issues a fresh 1-hour grant
-from the caller to the OAuth client's DID, and returns the AS URL that completes the
+(`../oauth/`): it verifies the AS's signed request ticket, issues a fresh grant from the
+caller to the OAuth client's DID (`duration` `1h`, `4h` (default) or `24h`; `ongoing`
+only with `confirmOngoing: true`, as a persistent grant), and returns the AS URL that completes the
 sign-in. It never revokes anything: an earlier grant to the same client with the same
 scopes is revoked as superseded only by the AS, after a successful token exchange. `oauth.deny` verifies the ticket, issues nothing, and returns the AS URL that
-answers the client `access_denied`. It needs `HCP_OAUTH_ISSUER_URL` (the AS base URL) and `HCP_OAUTH_TOKEN_SECRET`
-(the AS's HS256 secret); without them it fails with `PRECONDITION_FAILED`. See
+answers the client `access_denied`. It needs a signer (`HCP_OAUTH_KMS_KEY_ID`, or `HCP_OAUTH_TOKEN_SECRET` for a dev key)
+and at least one issuer (`HCP_OAUTH_TENANTS`, or `HCP_OAUTH_ISSUER_URL` for a local AS);
+without them it fails with `PRECONDITION_FAILED`. See
 `service/oauth-consent.ts`.
 
 ### Who is calling
@@ -373,7 +375,8 @@ The app's screens live in `apps/learn-card-app/src/pages/hcp/`, and their hooks 
 `getHcpClient()`, which is the authenticated tRPC client typed from `AppRouter`. The signed-in
 (or switched-to) profile is the Context Subject.
 
-- Routes: `/hcp` (tabs My info, Apps with access, Activity) and `/hcp/connect`.
+- Routes: `/hcp` (tabs My info, Apps with access, Activity) and `/hcp/connect`, plus
+  `/connect-app` (LC-2464, OAuth sign-in consent only, not behind `enableHcp`).
   Both sit behind the LaunchDarkly flag `enableHcp`. Vite dev builds always enable them.
   The entry point is a card on Privacy & data (`/privacy-and-data`).
 - Consent link: `/hcp/connect?client=<agent DID>&name=<app name>&categories=<slug or

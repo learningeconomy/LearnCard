@@ -5,7 +5,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { GENERAL_CONTEXT_PROFILE, type Category, type EntryStatus } from '../schemas';
-import type { EntryRecord, EntryVersion, HcpV1Store, StoredEvent, StoredGrant } from './port';
+import type {
+    EntryRecord,
+    EntryVersion,
+    HcpV1Store,
+    StoredEvent,
+    StoredGrant,
+    StoredRefreshToken,
+} from './port';
 import { NOT_DELETED } from './port';
 
 const SUBJECT = 'did:key:z6MkSubjectContract';
@@ -532,6 +539,91 @@ export const describeHcpV1StoreContract = (
             await store.saveOAuthClient(unnamed);
             expect(await store.getOAuthClient(client.client_id)).toEqual(unnamed);
             expect(await store.getOAuthClient('hcp_oauth_other')).toBeNull();
+        });
+
+        describe('refresh tokens (LC-2464)', () => {
+            const rt = (
+                hash: string,
+                options: Partial<StoredRefreshToken> = {}
+            ): StoredRefreshToken => ({
+                tokenHash: hash,
+                familyId: 'fam-1',
+                grantId: 'urn:uuid:rt-grant',
+                subjectDid: SUBJECT,
+                clientId: 'https://client.example/cimd.json',
+                resource: 'https://auth.example/mcp',
+                scope: 'hcp:general_preferences:read',
+                status: 'active',
+                issuedAt: at(1),
+                idleExpiresAt: at(100),
+                absoluteExpiresAt: at(200),
+                replacedByHash: null,
+                revokedReason: null,
+                ...options,
+            });
+
+            it('stores, reads back and refuses a duplicate hash', async () => {
+                expect(await store.getRefreshToken('h-none')).toBeNull();
+                await store.insertRefreshToken(rt('h1'));
+                expect(await store.getRefreshToken('h1')).toEqual(rt('h1'));
+                await expect(store.insertRefreshToken(rt('h1'))).rejects.toThrow();
+            });
+
+            it('rotates only an active token, once, even when raced', async () => {
+                await store.insertRefreshToken(rt('h1'));
+                const results = await Promise.all([
+                    store.rotateRefreshToken('h1', rt('h2'), at(2)),
+                    store.rotateRefreshToken('h1', rt('h3'), at(2)),
+                ]);
+                expect(results.filter(Boolean)).toHaveLength(1);
+                const winner = results[0] ? 'h2' : 'h3';
+                const loser = results[0] ? 'h3' : 'h2';
+                expect(await store.getRefreshToken('h1')).toMatchObject({
+                    status: 'rotated',
+                    replacedByHash: winner,
+                });
+                expect(await store.getRefreshToken(winner)).toMatchObject({ status: 'active' });
+                expect(await store.getRefreshToken(loser)).toBeNull();
+                expect(await store.rotateRefreshToken('h1', rt('h4'), at(3))).toBe(false);
+                expect(await store.rotateRefreshToken('h-none', rt('h5'), at(3))).toBe(false);
+            });
+
+            it('revokes a whole family, or everything for a grant, and nothing else', async () => {
+                await store.insertRefreshToken(rt('a1'));
+                await store.rotateRefreshToken('a1', rt('a2'), at(2));
+                await store.insertRefreshToken(rt('b1', { familyId: 'fam-2' }));
+                await store.insertRefreshToken(
+                    rt('c1', { familyId: 'fam-3', grantId: 'urn:uuid:other-grant' })
+                );
+                expect(await store.revokeRefreshFamily('fam-1', 'refresh_token_reuse', at(3))).toBe(
+                    2
+                );
+                expect(await store.revokeRefreshFamily('fam-1', 'again', at(4))).toBe(0);
+                expect(await store.getRefreshToken('a1')).toMatchObject({
+                    status: 'revoked',
+                    revokedReason: 'refresh_token_reuse',
+                });
+                expect(await store.getRefreshToken('b1')).toMatchObject({ status: 'active' });
+                expect(
+                    await store.revokeRefreshTokensForGrant(
+                        'urn:uuid:rt-grant',
+                        'grant_superseded',
+                        at(5)
+                    )
+                ).toBe(1);
+                expect(await store.getRefreshToken('b1')).toMatchObject({ status: 'revoked' });
+                expect(await store.getRefreshToken('c1')).toMatchObject({ status: 'active' });
+            });
+
+            it("deleteSubjectData removes the subject's refresh tokens only", async () => {
+                await store.insertRefreshToken(rt('mine'));
+                await store.insertRefreshToken(
+                    rt('theirs', { subjectDid: OTHER_SUBJECT, familyId: 'f9' })
+                );
+                await store.deleteSubjectData(SUBJECT);
+                expect(await store.getRefreshToken('mine')).toBeNull();
+                expect(await store.getRefreshToken('theirs')).not.toBeNull();
+            });
         });
 
         describe('writes each lifecycle change and its event atomically', () => {

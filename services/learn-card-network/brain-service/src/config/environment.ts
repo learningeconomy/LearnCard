@@ -74,10 +74,19 @@ export const brainServiceEnvironmentShape = {
     CAMPAIGN_QUEUE_URL: optionalEnvironmentUrl,
     CAMPAIGN_UNSUBSCRIBE_SECRET: optionalEnvironmentString,
     CAMPAIGN_APP_ORIGINS: optionalEnvironmentString,
-    /** HCP OAuth AS base URL that hcp.v1.oauth.approve completes sign-ins on (local AS only). */
+    /** Local dev only: the one HCP OAuth AS hcp.v1.oauth.approve completes sign-ins on. */
     HCP_OAUTH_ISSUER_URL: optionalEnvironmentUrl,
-    /** HS256 secret shared with that AS (request tickets, consent assertions). */
+    /** Local dev only: derives the ES256 dev signing key. Refused in production (LC-2464). */
     HCP_OAUTH_TOKEN_SECRET: optionalEnvironmentString,
+    /**
+     * LC-2464: JSON array of `auth.<tenant>` AS records (checked-in stage config, `[]` by
+     * default). See src/hcp/v1/service/oauth-tenants.ts.
+     */
+    HCP_OAUTH_TENANTS: optionalEnvironmentString,
+    /** LC-2464: KMS key (ECC_NIST_P256, SIGN_VERIFY) that signs HCP OAuth JWTs. */
+    HCP_OAUTH_KMS_KEY_ID: optionalEnvironmentString,
+    /** LC-2464: serve RFC 7591 registration on the AS ("false" turns it off). */
+    HCP_OAUTH_DCR_ENABLED: optionalEnvironmentString,
     POSTMARK_BROADCAST_STREAM: z.string().trim().min(1).default('broadcast'),
     CAMPAIGN_EMAIL_PAGE_SIZE: z.preprocess(
         value => (value === '' ? undefined : value),
