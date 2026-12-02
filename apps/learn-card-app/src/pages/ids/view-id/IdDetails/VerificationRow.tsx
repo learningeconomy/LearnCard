@@ -83,7 +83,9 @@ const VerificationRow: React.FC<VerificationRowProps> = ({
             : resolveKey(MESSAGE_KEYS, msg);
 
     const getIcon = () => {
-        if (missingBoostAssociation) return <AssociationInfoIcon className="w-5 h-5" />;
+        if (missingBoostAssociation) {
+            return <AssociationInfoIcon className="w-5 h-5" version="thinner" />;
+        }
 
         switch (verification.status) {
             case VerificationStatusEnum.Success:
