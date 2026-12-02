@@ -101,17 +101,14 @@ export const Routes: React.FC = () => {
     // The `backgroundLocation` state is the location that we were at when one of
     // it's what is displayed in the background when we open the modal route
     const background = (location.state as { background?: Location } | null)?.background;
-    const isModalRoute =
-        location.pathname.startsWith('/claim-credential/') ||
-        location.pathname.startsWith('/did-auth/') ||
-        location.pathname.startsWith('/share-creds/');
-    const switchLocation = background && isModalRoute ? background : location;
 
     return (
         <ChunkBoundary>
             <Suspense fallback={<LoadingPageDumb />}>
                 <GenericErrorBoundary>
-                    <SentryRoutes location={switchLocation}>
+                    {/* Pass only the modal background. In React Router 8 an explicit
+                        location makes every descendant see navigationType POP. */}
+                    <SentryRoutes location={background || undefined}>
                         <Route path="/login" element={<LoginPage />} />
                         <Route path="/acctmgmt/__/auth/action" element={<LoginPage />} />
                         <Route path="/share-boost" element={<ViewSharedBoost />} />
