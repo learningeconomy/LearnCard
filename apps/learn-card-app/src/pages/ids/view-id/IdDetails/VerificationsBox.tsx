@@ -34,6 +34,7 @@ const VerificationsBox: React.FC<VerificationsBoxProps> = ({
     );
     const isStandaloneBoostCredential =
         verificationCredential &&
+        Array.isArray(verificationCredential.type) &&
         verificationCredential.type.includes('BoostCredential') &&
         !verificationCredential.type.includes('CertifiedBoostCredential') &&
         !('boostId' in verificationCredential) &&
