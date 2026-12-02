@@ -1,7 +1,8 @@
 /**
- * Chunk groups for the production build (build.rollupOptions.output.manualChunks).
+ * Chunk groups for the production build (build.rollupOptions.output.codeSplitting). The vendor
+ * groups below are the first group; createCodeSplitting adds the app groups.
  *
- * Vite 8 bundles with Rolldown, which only accepts the function form. The old object form named
+ * Vite 8 bundles with Rolldown, which only accepts the function form for manual chunks. The old object form named
  * a few packages per vendor chunk and Rollup pulled in their static dependencies. This keeps the
  * same groups, plus three things the startup bundle needs under Rolldown:
  *
@@ -91,5 +92,106 @@ export const createManualChunks = ({ paraglideBaseLocale }: { paraglideBaseLocal
         const vendor = vendorChunkOf(id);
         if (!vendor || onlyLoadedLazily(id, vendor, meta)) return undefined;
         return vendor;
+    };
+};
+
+/** The parts of Rolldown's chunking context the boot group reads. */
+export type GraphMeta = {
+    getModuleInfo: (id: string) => { importedIds: readonly string[] } | null;
+};
+
+/** One `output.codeSplitting` group (the subset of Rolldown's options used here). */
+export type CodeSplittingGroup = {
+    name: string | ((id: string, meta: ChunkMeta & GraphMeta) => string | null);
+    test?: RegExp | ((id: string) => boolean);
+    tags?: '$initial'[];
+    priority: number;
+};
+
+export const APP_INITIAL_CHUNK = 'app-initial';
+export const APP_BOOT_CHUNK = 'app-boot';
+
+// Side-effect-free modules the startup graph imports but only lazy code uses. Under the
+// app-initial group, Rolldown would pull them into the entry as dependencies. Their own groups
+// keep them out, and they still load with the boot chunk that uses them.
+const LAZY_SHARED_CHUNKS: Record<string, RegExp> = {
+    'paraglide-dispatch': /[\\/]src[\\/]paraglide[\\/]messages\.js$/,
+    'learn-card-types': /[\\/]packages[\\/]learn-card-types[\\/]src[\\/]/,
+};
+
+/** Static-import closure of `roots`, minus `exclude`. Throws on a missing root, so renaming one fails the build. */
+export const staticClosure = (
+    roots: readonly string[],
+    meta: GraphMeta,
+    exclude: ReadonlySet<string> = new Set()
+): Set<string> => {
+    const seen = new Set<string>();
+    const stack = roots.map(root => {
+        if (!meta.getModuleInfo(root)) {
+            throw new Error(`[codeSplitting] chunk root is not in the module graph: ${root}`);
+        }
+        return root;
+    });
+    while (stack.length > 0) {
+        const id = stack.pop()!;
+        if (seen.has(id) || exclude.has(id)) continue;
+        const info = meta.getModuleInfo(id);
+        if (!info) continue;
+        seen.add(id);
+        stack.push(...info.importedIds);
+    }
+    return seen;
+};
+
+/**
+ * Creates build.rollupOptions.output.codeSplitting. Groups, highest priority first:
+ *
+ * 1. The vendor and Paraglide startup chunks from createManualChunks, unchanged.
+ * 2. Side-effect-free modules that only lazy code uses (LAZY_SHARED_CHUNKS).
+ * 3. `app-initial`: the rest of the entry's static graph, in one chunk instead of dozens.
+ * 4. `app-boot`: the static graph of `bootRoots`, the lazy modules every launch loads right after
+ *    the entry (FullApp, Routes, and the login, dashboard and wallet pages AppRouter preloads),
+ *    minus the static graph of `entryRoots`. Without this group, Rolldown splits that graph by
+ *    which lazy entries share each module, and a logged-out page load fetched ~400 chunks, most
+ *    under 4 KB. Subtracting the entry's graph also leaves out modules it imports that
+ *    tree-shaking moved to lazy chunks.
+ *
+ * Everything else (lazy routes and modals) keeps Rolldown's default chunking.
+ */
+export const createCodeSplitting = ({
+    paraglideBaseLocale,
+    entryRoots,
+    bootRoots,
+}: {
+    paraglideBaseLocale: string;
+    entryRoots: readonly string[];
+    bootRoots: readonly string[];
+}): { groups: CodeSplittingGroup[] } => {
+    const manualChunks = createManualChunks({ paraglideBaseLocale });
+    let boot: Set<string> | undefined;
+
+    return {
+        groups: [
+            { name: (id, meta) => manualChunks(id, meta) ?? null, priority: 4 },
+            ...Object.entries(LAZY_SHARED_CHUNKS).map(([name, test]) => ({
+                name,
+                test,
+                priority: 3,
+            })),
+            {
+                name: APP_INITIAL_CHUNK,
+                tags: ['$initial'],
+                test: (id: string) => !STYLESHEET.test(id),
+                priority: 2,
+            },
+            {
+                name: (id, meta) => {
+                    if (STYLESHEET.test(id)) return null;
+                    boot ??= staticClosure(bootRoots, meta, staticClosure(entryRoots, meta));
+                    return boot.has(id) ? APP_BOOT_CHUNK : null;
+                },
+                priority: 1,
+            },
+        ],
     };
 };

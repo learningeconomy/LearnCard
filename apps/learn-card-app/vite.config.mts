@@ -21,7 +21,7 @@ import {
     CHUNK_PREFETCH_ELEMENT_ID,
     type BundleChunk,
 } from './src/buildPlugins/chunkPrefetchList';
-import { createManualChunks } from './src/buildPlugins/vendorChunks';
+import { createCodeSplitting } from './src/buildPlugins/vendorChunks';
 import { parseLearnCardAppEnvironment } from './src/config/buildEnvironment';
 import { registryProxyDevServer } from '../../packages/learn-card-base/src/registry-proxy/registryProxyDevServer';
 
@@ -294,6 +294,16 @@ const chunkPrefetchList = (): Plugin => {
     };
 };
 
+// Lazy modules every launch loads right after the entry: the app shell, the route table, and
+// the pages AppRouter preloads (login, dashboard, wallet). Their static graphs share one chunk.
+const BOOT_ROOTS = [
+    'src/FullApp.tsx',
+    'src/Routes.tsx',
+    'src/pages/login/LoginPage.tsx',
+    'src/pages/dashboard/DashboardPage.tsx',
+    'src/pages/wallet/WalletPage.tsx',
+];
+
 const paraglideBaseLocale = (
     JSON.parse(readFileSync(path.join(__dirname, 'project.inlang/settings.json'), 'utf8')) as {
         baseLocale: string;
@@ -375,8 +385,12 @@ export default defineConfig(async ({ mode, command }) => {
             rollupOptions: {
                 onwarn: paraglideMissingKeyOnWarn,
                 output: {
-                    // Rolldown (Vite 8) only takes the function form. See vendorChunks.ts.
-                    manualChunks: createManualChunks({ paraglideBaseLocale }),
+                    // Vendor groups plus one initial and one boot chunk. See vendorChunks.ts.
+                    codeSplitting: createCodeSplitting({
+                        paraglideBaseLocale,
+                        entryRoots: [path.resolve(__dirname, 'src/index.tsx')],
+                        bootRoots: BOOT_ROOTS.map(file => path.resolve(__dirname, file)),
+                    }),
                 },
             },
         },

@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    APP_BOOT_CHUNK,
+    APP_INITIAL_CHUNK,
+    createCodeSplitting,
     createManualChunks,
+    staticClosure,
     packageOf,
     PARAGLIDE_MESSAGES_CHUNK,
     vendorChunkOf,
     type ChunkMeta,
     type ChunkModuleInfo,
+    type GraphMeta,
 } from './vendorChunks';
 
 const nm = (path: string) => `/repo/node_modules/${path}`;
@@ -100,5 +105,88 @@ describe('createManualChunks', () => {
         const chunk = manualChunks();
         expect(chunk(a, meta)).toBe('vendor-ionic');
         expect(chunk(b, meta)).toBe('vendor-ionic');
+    });
+});
+
+const graphFrom = (graph: Record<string, string[]>): ChunkMeta & GraphMeta => ({
+    getModuleInfo: id =>
+        id in graph ? { importers: [], dynamicImporters: [], importedIds: graph[id] } : null,
+});
+
+describe('staticClosure', () => {
+    it('follows static imports through cycles and stops at excluded modules', () => {
+        const meta = graphFrom({
+            [app('a.ts')]: [app('b.ts'), app('shared.ts')],
+            [app('b.ts')]: [app('a.ts'), app('c.ts')],
+            [app('c.ts')]: [],
+            [app('shared.ts')]: [app('deep.ts')],
+            [app('deep.ts')]: [],
+        });
+        expect(staticClosure([app('a.ts')], meta, new Set([app('shared.ts')]))).toEqual(
+            new Set([app('a.ts'), app('b.ts'), app('c.ts')])
+        );
+    });
+
+    it('fails the build when a root is missing from the graph', () => {
+        expect(() => staticClosure([app('Renamed.tsx')], graphFrom({}))).toThrow(
+            /chunk root is not in the module graph/
+        );
+    });
+});
+
+describe('createCodeSplitting', () => {
+    const entry = app('index.tsx');
+    const routes = app('Routes.tsx');
+    const meta = graphFrom({
+        [entry]: [app('config.ts'), nm('react/index.js')],
+        [app('config.ts')]: [],
+        [routes]: [
+            app('config.ts'),
+            app('pages/Wallet.tsx'),
+            app('Routes.scss'),
+            nm('react/index.js'),
+        ],
+        [app('pages/Wallet.tsx')]: [],
+        [app('Routes.scss')]: [],
+        [nm('react/index.js')]: [],
+        [app('pages/Lazy.tsx')]: [],
+    });
+    const { groups } = createCodeSplitting({
+        paraglideBaseLocale: 'en',
+        entryRoots: [entry],
+        bootRoots: [routes],
+    });
+    const nameOf = (group: (typeof groups)[number], id: string) =>
+        typeof group.name === 'string' ? group.name : group.name(id, meta);
+    const bootGroup = groups.find(group => group.priority === 1)!;
+
+    it('lists vendors first, then lazy shared modules, the initial chunk, and the boot chunk', () => {
+        expect(groups.map(group => group.priority)).toEqual([4, 3, 3, 2, 1]);
+        expect(nameOf(groups[0], nm('react/index.js'))).toBe('vendor-react');
+        expect(nameOf(groups[0], app('pages/Wallet.tsx'))).toBeNull();
+        expect(groups[3]).toMatchObject({ name: APP_INITIAL_CHUNK, tags: ['$initial'] });
+    });
+
+    it('keeps the Paraglide dispatcher and learn-card-types out of the startup chunks', () => {
+        const [dispatch, types] = [groups[1], groups[2]];
+        expect((dispatch.test as RegExp).test(app('paraglide/messages.js'))).toBe(true);
+        expect((dispatch.test as RegExp).test(app('paraglide/messages/en.js'))).toBe(false);
+        expect((types.test as RegExp).test('/repo/packages/learn-card-types/src/lcn.ts')).toBe(
+            true
+        );
+    });
+
+    it('puts the boot graph minus the entry graph in the boot chunk', () => {
+        expect(nameOf(bootGroup, routes)).toBe(APP_BOOT_CHUNK);
+        expect(nameOf(bootGroup, app('pages/Wallet.tsx'))).toBe(APP_BOOT_CHUNK);
+        expect(nameOf(bootGroup, app('config.ts'))).toBeNull();
+        expect(nameOf(bootGroup, app('pages/Lazy.tsx'))).toBeNull();
+        expect(nameOf(bootGroup, app('Routes.scss'))).toBeNull();
+    });
+
+    it('leaves stylesheets out of the initial chunk', () => {
+        const test = groups[3].test as (id: string) => boolean;
+        expect(test(app('index.scss'))).toBe(false);
+        expect(test(app('index.tsx'))).toBe(true);
     });
 });
