@@ -74,9 +74,7 @@ const VerificationRow: React.FC<VerificationRowProps> = ({
     const statusText = missingBoostAssociation
         ? m['verification.boostAssociation.notVerified']()
         : statusLabel || verification.status;
-    const checkLabel = missingBoostAssociation
-        ? m['verification.boostAssociation.check']()
-        : resolveKey(CHECK_KEYS, verification.check);
+    const checkLabel = resolveKey(CHECK_KEYS, verification.check);
     const translateMessage = (msg?: string): string =>
         missingBoostAssociation
             ? m['verification.boostAssociation.absent']()
@@ -98,7 +96,8 @@ const VerificationRow: React.FC<VerificationRowProps> = ({
     };
 
     const isFailed = verification.status === VerificationStatusEnum.Failed;
-    const messageOnlyOverride = verification.check === verification.message; // only show message if check and message are identical
+    const messageOnlyOverride =
+        missingBoostAssociation || verification.check === verification.message;
 
     let primaryText = verification.check
         ? `${checkLabel}: ${translateMessage(verification.message)}`
