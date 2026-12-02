@@ -89,9 +89,16 @@ export const credentialSources: CredentialSources = {
     lifecycle: (profileId, uris) => getLifecycleStatusesForCredentialUris(profileId, uris),
     heldReadable: async ({ profileId, domain }, hint) => {
         const result = await neogma.queryRunner.run(
-            `MATCH (:Profile { profileId: $profileId })<-[:CREDENTIAL_RECEIVED]-(credential:Credential)
-             WHERE $hint IS NULL OR credential.credential CONTAINS $hint
-             RETURN credential.id AS id, credential.credential AS stored
+            `MATCH (credential:Credential)
+             WHERE ($hint IS NULL OR credential.credential CONTAINS $hint)
+               AND (
+                 EXISTS { (credential)-[:CREDENTIAL_RECEIVED]->(:Profile { profileId: $profileId }) }
+                 OR EXISTS {
+                     (sender)-[:CREDENTIAL_SENT { to: $profileId }]->(credential)
+                     WHERE sender:Profile OR sender:AppStoreListing
+                 }
+               )
+             RETURN DISTINCT credential.id AS id, credential.credential AS stored
              LIMIT toInteger($limit)`,
             { profileId, hint: hint ?? null, limit: HELD_SEARCH_LIMIT }
         );

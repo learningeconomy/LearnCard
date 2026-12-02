@@ -108,6 +108,12 @@ export type StoredCredentialLink = {
     entryId: string | null;
     /** The holder's wallet URI for the credential, for its lifecycle status. */
     sourceUri: string | null;
+    /**
+     * Wallet URI used only to match a delete from this person's wallet. Set when
+     * `sourceUri` is null (lc:cloud, or stored encrypted). Never used for lifecycle,
+     * and never shown to clients.
+     */
+    forgetUri: string | null;
     /** The profile that holds the credential, for its lifecycle status. */
     profileId: string;
     createdAt: string;

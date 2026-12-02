@@ -115,6 +115,7 @@ const toLink = (p: Props): StoredCredentialLink => ({
     state: str(p.state) as StoredCredentialLink['state'],
     entryId: strOrNull(p.entryId),
     sourceUri: strOrNull(p.sourceUri),
+    forgetUri: strOrNull(p.forgetUri),
     profileId: str(p.profileId),
     createdAt: str(p.createdAt),
     updatedAt: str(p.updatedAt),

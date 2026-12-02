@@ -984,6 +984,44 @@ describe('HCP v1 credentials (LC-2419)', () => {
         return { credential, uri };
     };
 
+    /** Issued and sent, but not accepted: pending in the holder's inbox. */
+    const pending = async (subjectId = subject.learnCard.id.did(), name = 'Intro to Python') => {
+        const credential = await issue(subjectId, name);
+        const from = await getProfileByProfileId('hcp-issuer');
+        const to = await getProfileByProfileId('hcp-subject');
+        const uri = await sendCredential(
+            from!,
+            to!,
+            credential as unknown as Parameters<typeof sendCredential>[2],
+            'localhost:3000'
+        );
+        return { credential, uri };
+    };
+
+    /** A real credential whose stored copy is a JWE the brain cannot read. */
+    const receiveEncrypted = async (
+        subjectId = subject.learnCard.id.did(),
+        name = 'Encrypted Python'
+    ) => {
+        const credential = await issue(subjectId, name);
+        const jwe = {
+            protected: 'eyJhbGciOiJkaXIifQ',
+            iv: 'AAAAAAAA',
+            ciphertext: 'BBBBBBBB',
+            tag: 'CCCCCCCC',
+        };
+        const from = await getProfileByProfileId('hcp-issuer');
+        const to = await getProfileByProfileId('hcp-subject');
+        const uri = await sendCredential(
+            from!,
+            to!,
+            jwe as unknown as Parameters<typeof sendCredential>[2],
+            'localhost:3000'
+        );
+        await acceptCredential(to!, uri, { skipNotification: true });
+        return { credential, uri };
+    };
+
     const grantAgent = async () =>
         (
             await subject.clients.fullAuth.hcp.v1.grants.create({
@@ -1144,18 +1182,69 @@ describe('HCP v1 credentials (LC-2419)', () => {
         });
     });
 
-    it('adds an honest lc:cloud credential, untracked: no uri kept, so revoke and delete miss it', async () => {
+    it('adds an honest lc:cloud credential untracked, and forgets it by the submitted uri', async () => {
         const own = subject.clients.fullAuth.hcp.v1;
         const credential = await issue(undefined, 'Stored in LearnCloud');
         const uri = 'lc:cloud:learncard.example/trpc:credential:abc';
         const { entryId } = await own.credentials.add({ uri, credential });
         const links = await neogma.queryRunner.run(
-            'MATCH (l:HcpV1CredentialLink) RETURN l.sourceUri AS uri'
+            'MATCH (l:HcpV1CredentialLink) RETURN l.sourceUri AS source, l.forgetUri AS forget'
         );
-        expect(links.records.map(r => r.get('uri'))).toEqual([null]);
+        expect(links.records.map(r => r.toObject())).toEqual([{ source: null, forget: uri }]);
         await expect(own.credentials.status()).resolves.toEqual({ withdrawn: [], suspended: [] });
-        await expect(own.credentials.forget({ uris: [uri] })).resolves.toEqual({ withdrawn: [] });
-        expect((await own.entries.list()).entries.map(e => e.id)).toEqual([entryId]);
+        await expect(own.credentials.forget({ uris: [uri] })).resolves.toEqual({
+            withdrawn: [entryId],
+        });
+        expect((await own.entries.list()).entries).toEqual([]);
+    });
+
+    it('withdraws an encrypted network credential when the holder deletes it', async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const held = await receiveEncrypted();
+        const { entryId } = await own.credentials.add(held);
+        const links = await neogma.queryRunner.run(
+            'MATCH (l:HcpV1CredentialLink) RETURN l.sourceUri AS source, l.forgetUri AS forget'
+        );
+        expect(links.records.map(r => r.toObject())).toEqual([{ source: null, forget: held.uri }]);
+        await expect(own.credentials.forget({ uris: [held.uri] })).resolves.toEqual({
+            withdrawn: [entryId],
+        });
+        expect((await own.entries.list()).entries).toEqual([]);
+    });
+
+    it("does not withdraw another profile's entry that shares a forget-only uri", async () => {
+        const other = await getUser('c'.repeat(64));
+        await other.clients.fullAuth.profile.createProfile({ profileId: 'hcp-other' });
+        const uri = 'lc:cloud:learncard.example/trpc:credential:shared';
+        const { entryId: mineId } = await subject.clients.fullAuth.hcp.v1.credentials.add({
+            uri,
+            credential: await issue(subject.learnCard.id.did(), 'Mine'),
+        });
+        const { entryId: theirsId } = await other.clients.fullAuth.hcp.v1.credentials.add({
+            uri,
+            credential: await issue(other.learnCard.id.did(), 'Theirs'),
+        });
+        await expect(
+            subject.clients.fullAuth.hcp.v1.credentials.forget({ uris: [uri] })
+        ).resolves.toEqual({ withdrawn: [mineId] });
+        expect((await other.clients.fullAuth.hcp.v1.entries.list()).entries.map(e => e.id)).toEqual(
+            [theirsId]
+        );
+    });
+
+    it('refuses a revoked pending credential relabeled as lc:cloud', async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const held = await pending(undefined, 'Pending revoked');
+        await mutateCredentialStatus(getUriParts(held.uri).id, 'hcp-subject', 'revocation', true);
+        await expect(
+            own.credentials.add({
+                uri: 'lc:cloud:learncard.example/trpc:credential:relabeled',
+                credential: held.credential,
+            })
+        ).rejects.toMatchObject({
+            hcp: { type: 'malformed-request', detail: 'This credential is revoked.' },
+        });
+        expect((await own.entries.list()).entries).toEqual([]);
     });
 
     it('declares the credential category in discovery, and the delete cascade removes links', async () => {

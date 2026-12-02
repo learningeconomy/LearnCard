@@ -30,6 +30,14 @@ const HOLDER = {
     didWeb: 'did:web:brain.test:users:holder',
     domain: 'brain.test',
 };
+
+const OTHER_SUBJECT = 'did:key:z6MkSubjectB';
+const otherSubject = { did: OTHER_SUBJECT, subjectDid: OTHER_SUBJECT };
+const OTHER_HOLDER = {
+    profileId: 'other',
+    didWeb: 'did:web:brain.test:users:other',
+    domain: 'brain.test',
+};
 const URI = 'lc:network:brain.test/trpc:credential:cred-1';
 
 const held = (
@@ -412,11 +420,11 @@ describe('the uri must be the credential the body is (Critic P1)', () => {
         });
     });
 
-    it('adds an honest lc:cloud credential, with no uri stored and no lifecycle tracking', async () => {
+    it('adds an honest lc:cloud credential, with no lifecycle tracking and a forget-only uri', async () => {
         const credential = held();
         const uri = 'lc:cloud:learncard.example:credential:abc';
         const { entryId } = await add(credential, { uri, hold: false });
-        expect((await link(credential))?.sourceUri).toBeNull();
+        expect(await link(credential)).toMatchObject({ sourceUri: null, forgetUri: uri });
         expect((await entry(entryId))?.record.status).toBe('active');
         expect(await credentialSourceStatus(h.deps, sources, subject)).toEqual({
             withdrawn: [],
@@ -425,13 +433,71 @@ describe('the uri must be the credential the body is (Critic P1)', () => {
         expect(sources.lookups).toEqual([]);
     });
 
-    it('adds a network credential stored encrypted, untracked', async () => {
+    it('adds a network credential stored encrypted, untracked, with a forget-only uri', async () => {
         sources.held[URI] = null;
         const credential = held();
         await expect(add(credential, { uri: URI, hold: false })).resolves.toMatchObject({
             status: 'added',
         });
-        expect((await link(credential))?.sourceUri).toBeNull();
+        expect(await link(credential)).toMatchObject({ sourceUri: null, forgetUri: URI });
+    });
+
+    it('withdraws the entry when an lc:cloud or encrypted credential is deleted from the wallet', async () => {
+        const cloudUri = 'lc:cloud:learncard.example:credential:abc';
+        const cloud = held();
+        const { entryId: cloudId } = await add(cloud, { uri: cloudUri, hold: false });
+
+        const encryptedUri = 'lc:network:brain.test/trpc:credential:encrypted';
+        const encrypted = held(SUBJECT_DID, {}, { id: 'urn:uuid:encrypted-one' });
+        sources.held[encryptedUri] = null;
+        const { entryId: encryptedId } = await add(encrypted, { uri: encryptedUri, hold: false });
+
+        expect(
+            await forgetCredentials(h.deps, subject, { uris: [cloudUri, encryptedUri] })
+        ).toEqual({ withdrawn: [cloudId, encryptedId] });
+        expect((await entry(cloudId))?.record.status).toBe('deleted');
+        expect((await entry(encryptedId))?.record.status).toBe('deleted');
+        expect(
+            await forgetCredentials(h.deps, subject, { uris: [cloudUri, encryptedUri] })
+        ).toEqual({ withdrawn: [] });
+    });
+
+    it("does not withdraw another profile's entry that shares a forget-only uri", async () => {
+        const uri = 'lc:cloud:learncard.example:credential:shared';
+        const mine = held();
+        const { entryId: mineId } = await add(mine, { uri, hold: false });
+
+        const theirs = held(OTHER_SUBJECT, {}, { id: 'urn:uuid:theirs' });
+        const { entryId: theirsId } = await addCredential(
+            h.deps,
+            sources,
+            otherSubject,
+            OTHER_HOLDER,
+            {
+                uri,
+                credential: theirs,
+            }
+        );
+
+        expect(await forgetCredentials(h.deps, subject, { uris: [uri] })).toEqual({
+            withdrawn: [mineId],
+        });
+        expect((await entry(mineId))?.record.status).toBe('deleted');
+        expect((await h.deps.store.getEntry(OTHER_SUBJECT, theirsId))?.header.status).toBe(
+            'active'
+        );
+    });
+
+    it('refuses a revoked pending credential relabeled as lc:cloud', async () => {
+        const credential = held();
+        const pending = 'lc:network:brain.test/trpc:credential:pending';
+        sources.held[pending] = credential;
+        sources.statuses[pending] = 'revoked';
+        const before = await h.snapshot();
+        await expect(
+            add(credential, { uri: 'lc:cloud:learncard.example:credential:relabeled', hold: false })
+        ).rejects.toMatchObject({ message: 'This credential is revoked.' });
+        expect(await h.snapshot()).toEqual(before);
     });
 
     it('applies the same check to dismiss', async () => {
@@ -452,6 +518,9 @@ describe('the uri must be the credential the body is (Critic P1)', () => {
                 uri: 'lc:cloud:learncard.example:credential:abc',
             })
         ).resolves.toEqual({ status: 'dismissed' });
-        expect((await link(credential))?.sourceUri).toBeNull();
+        expect(await link(credential)).toMatchObject({
+            sourceUri: null,
+            forgetUri: 'lc:cloud:learncard.example:credential:abc',
+        });
     });
 });

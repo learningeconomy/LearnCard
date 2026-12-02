@@ -114,6 +114,7 @@ const link = (
     state: 'added',
     entryId: `urn:uuid:${sourceKey}-entry`,
     sourceUri: `lc:network:example.com/trpc:credential:${sourceKey}`,
+    forgetUri: null,
     profileId: 'contract-profile',
     createdAt: at(0),
     updatedAt: at(0),

@@ -276,8 +276,11 @@ person writes themself are untouched. Code: `credentials/`.
   profile holds, with a matching key: otherwise `credential-not-held` or
   `credential-mismatch` (a `malformed-request` whose detail starts with the code).
   Credentials the brain can't read (`lc:cloud:`, or stored encrypted) are accepted with
-  no URI stored and no revocation tracking, so revoking or deleting them doesn't
-  withdraw the entry.
+  no lifecycle tracking. The submitted URI is stored only as a forget-only field, used
+  to withdraw the entry when the holder deletes that credential from their wallet,
+  never for status, and never shown to clients. The sourceKey lookup includes
+  credentials sent to the profile but not yet accepted, so a revoked pending
+  credential can't be relabeled as `lc:cloud:`.
 - `credentials.preview` stages credentials (what each becomes, and whether it is
   already added or was dismissed) and writes nothing. `credentials.add` verifies the
   proof, checks the credential names the caller (the profile's did:key or its
