@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
@@ -32,6 +32,90 @@ test('Capgo workflows and the app use the same supported exact CLI version', () 
     }
     for (const file of ['capgo-upload.yml', 'deploy.yml', 'preview-teardown.yml']) {
         assert.ok(found.has(file), `expected a Capgo CLI invocation in ${file}`);
+    }
+    const localCli = readFileSync(path.join(root, 'apps/learn-card-app/scripts/lc.ts'), 'utf8');
+    const pins = [...localCli.matchAll(/@capgo\/cli@([^'"\s]+)/g)];
+    assert.equal(pins.length, 1, 'local launcher must have exactly one Capgo CLI pin');
+    assert.equal(pins[0][1], version, 'local launcher must use the same exact CLI version');
+    assert.match(localCli, /const CAPGO_CLI\s*=\s*['"]@capgo\/cli@/);
+});
+
+test('local preview uses the app config and stops if channel creation fails', t => {
+    const version = JSON.parse(
+        readFileSync(path.join(root, 'apps/learn-card-app/package.json'), 'utf8')
+    ).devDependencies['@capgo/cli'];
+    const bun = execFileSync('which', ['bun'], { encoding: 'utf8' }).trim();
+    const dir = mkdtempSync(path.join(tmpdir(), 'capgo-local-contract-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const calls = path.join(dir, 'calls');
+    for (const command of ['bun', 'npx', 'bunx']) {
+        writeFileSync(
+            path.join(dir, command),
+            `#!/bin/sh
+if [ "${command}" = bunx ]; then
+    test -f capacitor.config.ts || exit 4
+    printf '%s\\n' "$PWD|$*" >> "$CALLS_FILE"
+    if [ "$2" = channel ] && [ "$3" = add ]; then
+        if [ "$CHANNEL_EXIT" != 0 ]; then echo 'already exists but is not accessible with this API key' >&2; fi
+        exit "$CHANNEL_EXIT"
+    fi
+fi
+exit 0
+`,
+            { mode: 0o755 }
+        );
+    }
+    for (const exitCode of [0, 1]) {
+        writeFileSync(calls, '');
+        const result = spawnSync(
+            bun,
+            [
+                'run',
+                'apps/learn-card-app/scripts/lc.ts',
+                'capgo',
+                'learncard',
+                'production',
+                'pr-test',
+            ],
+            {
+                cwd: root,
+                env: {
+                    ...process.env,
+                    PATH: `${dir}:${process.env.PATH}`,
+                    CAPGO_TOKEN: 'test-token',
+                    CALLS_FILE: calls,
+                    CHANNEL_EXIT: String(exitCode),
+                },
+                encoding: 'utf8',
+                timeout: 30000,
+            }
+        );
+        assert.equal(result.status, exitCode, result.stderr || result.stdout);
+        const lines = readFileSync(calls, 'utf8').trim().split('\n');
+        assert.equal(lines.length, exitCode === 0 ? 3 : 1);
+        assert.ok(
+            lines.every(line => line.startsWith(path.join(root, 'apps/learn-card-app') + '|'))
+        );
+        assert.ok(lines.every(line => line.includes(`|@capgo/cli@${version} `)));
+        assert.match(lines[0], /@capgo\/cli@\S+ channel add pr-test com\.learncard\.app/);
+        if (exitCode === 0) {
+            assert.match(lines[1], / bundle upload /);
+            assert.match(lines[1], / --delta /);
+            assert.ok(
+                lines[1].includes(` --path ${path.join(root, 'apps/learn-card-app/build')} `)
+            );
+            assert.match(lines[1], / --channel pr-test /);
+            assert.ok(
+                lines[1].includes(
+                    ` --package-json ${path.join(root, 'apps/learn-card-app/package.json')} `
+                )
+            );
+            assert.ok(lines[1].endsWith(` --node-modules ${path.join(root, 'node_modules')}`));
+            const bundle = / --bundle (\S+)/.exec(lines[1]);
+            assert.ok(bundle, 'upload specifies a bundle version');
+            assert.ok(lines[2].includes(` channel set pr-test --bundle ${bundle[1]} `));
+            assert.match(lines[2], / --self-assign /);
+        }
     }
 });
 
