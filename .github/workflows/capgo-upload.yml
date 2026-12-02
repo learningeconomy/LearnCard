@@ -145,28 +145,15 @@ jobs:
                   VITE_WEB3AUTH_RPC_TARGET: ${{ secrets.VITE_WEB3AUTH_RPC_TARGET }}
                   GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
 
-            # Ensure the channel exists before uploading. `channel add` errors if
-            # the channel already exists, so swallow only that case — auth, network,
-            # and invalid-id errors must still fail the job. Secret is passed via env
-            # (CAPGO_TOKEN) rather than --apikey to keep it out of process listings.
+            # The CLI succeeds if the channel already exists and is accessible.
+            # Other failures, including inaccessible channels, must fail the job.
             - name: Ensure CapGo channel exists
               working-directory: apps/${{ inputs.project }}
               env:
                   CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
-              run: |
-                  set -o pipefail
-                  if ! OUTPUT=$(bunx --package @capgo/cli@8.50.3 capgo channel add \
-                      "${{ inputs.channel }}" \
-                      "${{ inputs.app_id }}" 2>&1); then
-                      echo "$OUTPUT"
-                       if echo "$OUTPUT" | grep -qiE 'already exist|duplicate key value violates unique constraint'; then
-                           echo "Channel already exists — continuing."
-                       else
-                           exit 1
-                       fi
-                  else
-                      echo "$OUTPUT"
-                  fi
+                  CHANNEL: ${{ inputs.channel }}
+                  APP_ID: ${{ inputs.app_id }}
+              run: bunx --package @capgo/cli@8.90.1 capgo channel add "$CHANNEL" "$APP_ID"
 
             # Capgo's "Disable auto downgrade under native" blocks any bundle whose
             # version is below the installed native version. iOS store builds are
@@ -180,7 +167,7 @@ jobs:
                   APP_ID: ${{ inputs.app_id }}
                   CHANNEL: ${{ inputs.channel }}
               run: >-
-                  bunx --package @capgo/cli@8.50.3 capgo channel set "$CHANNEL"
+                  bunx --package @capgo/cli@8.90.1 capgo channel set "$CHANNEL"
                   --downgrade
                   "$APP_ID"
 
@@ -198,7 +185,7 @@ jobs:
                   PACKAGE_JSON: ${{ github.workspace }}/${{ inputs.package_json }}
                   NODE_MODULES_PATH: ${{ github.workspace }}/${{ inputs.node_modules_path }}
               run: >-
-                  bunx --package @capgo/cli@8.50.3 capgo bundle upload
+                  bunx --package @capgo/cli@8.90.1 capgo bundle upload
                   "$APP_ID"
                   --delta
                   --path "$BUILD_PATH"
@@ -216,7 +203,7 @@ jobs:
                   CHANNEL: ${{ inputs.channel }}
                   VERSION: ${{ inputs.version }}
               run: >-
-                  bunx --package @capgo/cli@8.50.3 capgo channel set "$CHANNEL"
+                  bunx --package @capgo/cli@8.90.1 capgo channel set "$CHANNEL"
                   --bundle "$VERSION"
                   --self-assign
                   "$APP_ID"
