@@ -12,7 +12,7 @@ import {
 } from '../src/helpers/syntheticEmail.helpers';
 import { getClient, getUser } from './helpers/getClient';
 import { ensureClassLinkFirebaseUser } from '../src/helpers/classlinkFirebaseUser.helpers';
-import { createInMemoryAdminAuth } from '../src/helpers/firebaseAdminAuth.helpers';
+import { createInMemoryAdminAuth, e2eAdminAuth } from '../src/helpers/firebaseAdminAuth.helpers';
 import { classLinkFirebaseUid } from '../src/helpers/classlinkPii.helpers';
 
 const { send } = vi.hoisted(() => ({ send: vi.fn() }));
@@ -22,13 +22,14 @@ vi.mock('../src/services/delivery', async importOriginal => ({
 }));
 
 /** The shape of a Firebase ID token for a ClassLink custom-token user (E2E decoding). */
-const tokenFor = (uid: string, email: string): string =>
+const tokenFor = (uid: string, email: string, authTime?: number): string =>
     `header.${Buffer.from(
         JSON.stringify({
             sub: uid,
             email,
             email_verified: false,
             firebase: { sign_in_provider: 'custom' },
+            ...(authTime !== undefined ? { auth_time: authTime } : {}),
         })
     ).toString('base64url')}.signature`;
 
@@ -186,10 +187,65 @@ describe('account deletion cascade from keys.deleteUserKey', () => {
                 providerType: 'firebase',
                 challenge: 'challenge',
             })
-        ).resolves.toEqual({ success: true });
+        ).resolves.toEqual({ success: true, firebaseUserDeleted: true });
 
         expect(await getUserKeysCollection().countDocuments({ 'authProviders.id': uid })).toBe(0);
         expect(await getClassLinkIdentitiesCollection().countDocuments({ identityKey })).toBe(0);
         expect(await getTranscriptRequestsCollection().countDocuments({ identityKey })).toBe(0);
+    });
+
+    const storeKey = async (uid: string, seed: string, authTime?: number) => {
+        const token = tokenFor(uid, syntheticEmailForUid(uid), authTime);
+        const { learnCard } = await getUser(seed.repeat(64));
+        const did = learnCard.id.did();
+        const caller = getClient({ did, isChallengeValid: true });
+        await caller.keys.storeAuthShare({
+            authToken: token,
+            providerType: 'firebase',
+            primaryDid: did,
+            authShare: { encryptedData: 'share', encryptedDek: 'dek', iv: 'iv' },
+        });
+        return { token, did, caller };
+    };
+
+    it('deletes the Firebase user too, so the same ClassLink uid starts a new account', async () => {
+        const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
+        e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
+        const first = await storeKey(uid, '7', Math.floor(Date.now() / 1000));
+
+        await expect(
+            first.caller.keys.deleteUserKey({
+                authToken: first.token,
+                providerType: 'firebase',
+                challenge: 'challenge',
+            })
+        ).resolves.toEqual({ success: true, firebaseUserDeleted: true });
+        expect(e2eAdminAuth.peek(uid)).toBeUndefined();
+
+        // The next school sign-in recreates the same uid: it finds no key, and a new wallet
+        // (a different DID) can set one up.
+        await expect(
+            getClient().keys.getAuthShare({ authToken: first.token, providerType: 'firebase' })
+        ).resolves.toBeNull();
+        const second = await storeKey(uid, '6');
+        expect(second.did).not.toBe(first.did);
+        const record = await getUserKeysCollection().findOne({ 'authProviders.id': uid });
+        expect(record?.primaryDid).toBe(second.did);
+    });
+
+    it('refuses a sign-in older than five minutes and keeps the account', async () => {
+        const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
+        e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
+        const { token, caller } = await storeKey(uid, '5', Math.floor(Date.now() / 1000) - 600);
+
+        await expect(
+            caller.keys.deleteUserKey({
+                authToken: token,
+                providerType: 'firebase',
+                challenge: 'challenge',
+            })
+        ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED', message: 'requires-recent-login' });
+        expect(await getUserKeysCollection().countDocuments({ 'authProviders.id': uid })).toBe(1);
+        expect(e2eAdminAuth.peek(uid)).toBeDefined();
     });
 });

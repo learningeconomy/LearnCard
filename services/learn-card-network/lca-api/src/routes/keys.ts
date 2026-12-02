@@ -24,6 +24,8 @@ import { encryptAuthShare, decryptAuthShare } from '@helpers/shareEncryption.hel
 import { maskEmail } from '@helpers/maskEmail';
 import { isSyntheticEmail } from '@helpers/syntheticEmail.helpers';
 import { deleteClassLinkDataForAccount } from '@helpers/classlinkDeletion.helpers';
+import { firebaseErrorCode } from '@helpers/classlinkFirebaseUser.helpers';
+import { getAdminAuth } from '@helpers/firebaseAdminAuth.helpers';
 import { pinClassLinkIdentitiesToAccount } from '@helpers/classlinkContext.helpers';
 import {
     demoteUnlinkedPrimaryEmails,
@@ -228,6 +230,42 @@ export async function verifyAndGetContactMethod(
         authProvider: { type: input.providerType, id: user.id },
     };
 }
+
+/** A deletion needs a sign-in this recent, like Firebase's own `requires-recent-login`. */
+export const ACCOUNT_DELETION_MAX_AUTH_AGE_SECONDS = 5 * 60;
+
+/** `PRECONDITION_FAILED` message the app maps to "sign in again to delete your account". */
+export const ACCOUNT_DELETION_RECENT_LOGIN_MESSAGE = 'requires-recent-login';
+
+/**
+ * Account deletion is destructive and now runs with Admin rights, so it keeps the guard the
+ * client-side Firebase delete had: the Firebase sign-in must be recent. Firebase tokens
+ * always carry `auth_time`; E2E tokens may omit it.
+ */
+const assertRecentSignInForDeletion = (user: { providerType: string; authTime?: number }) => {
+    if (user.providerType !== 'firebase') return;
+    if (user.authTime === undefined) {
+        if (environment.IS_E2E_TEST || environment.IS_OFFLINE) return;
+    } else if (Date.now() / 1000 - user.authTime <= ACCOUNT_DELETION_MAX_AUTH_AGE_SECONDS) return;
+    throw new TRPCError({
+        code: 'PRECONDITION_FAILED',
+        message: ACCOUNT_DELETION_RECENT_LOGIN_MESSAGE,
+    });
+};
+
+/** Delete the account's Firebase user. True when it is gone (already gone counts). */
+const deleteFirebaseUserForAccount = async (uid: string): Promise<boolean> => {
+    const auth = getAdminAuth();
+    if (!auth) return false;
+    try {
+        await auth.deleteUser(uid);
+        return true;
+    } catch (error) {
+        if (firebaseErrorCode(error) === 'auth/user-not-found') return true;
+        console.error('keys.account_deletion.firebase_user_failed');
+        return false;
+    }
+};
 
 export const requireUserKey = async (
     authProvider: AuthProviderMapping,
@@ -2162,9 +2200,22 @@ export const keysRouter = t.router({
                 challenge: z.string().min(1),
             })
         )
-        .output(z.object({ success: z.boolean() }))
+        .output(
+            z.object({
+                success: z.boolean(),
+                /**
+                 * Whether the account's Firebase user was deleted here. When false (a
+                 * non-Firebase provider, or the Admin call failed) the client deletes it.
+                 */
+                firebaseUserDeleted: z.boolean().optional(),
+            })
+        )
         .mutation(async ({ ctx, input }) => {
-            const { authProvider } = await verifyAndGetContactMethod(input);
+            // A revoked session (e.g. after "Secure my account") cannot delete the account.
+            const { authProvider, user } = await verifyAndGetContactMethod(input, {
+                checkRevoked: true,
+            });
+            assertRecentSignInForDeletion(user);
             const userKey = await requireUserKey(authProvider);
 
             assertDidOwner(userKey, ctx.user.did);
@@ -2177,6 +2228,14 @@ export const keysRouter = t.router({
                 accountDeleted: true,
             }).catch(() => console.error('classlink.account_deletion.cascade_failed'));
 
-            return { success: true };
+            // LC-2409: delete the Firebase user last, with Admin rights. A ClassLink sign-in
+            // always maps to the same uid (`classLinkFirebaseUid`), so the uid comes back on
+            // the next school sign-in; with the key gone it then starts a new account.
+            const firebaseUserDeleted =
+                authProvider.type === 'firebase'
+                    ? await deleteFirebaseUserForAccount(authProvider.id)
+                    : false;
+
+            return { success: true, firebaseUserDeleted };
         }),
 });
