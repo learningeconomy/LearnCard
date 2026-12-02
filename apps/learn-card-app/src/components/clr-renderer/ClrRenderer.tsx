@@ -115,8 +115,18 @@ const InteractiveClrRenderer = (props: ClrRendererProps & { presentation: ClrPre
                 adminMode,
                 openPanel: panel => newModal(panel),
                 verificationSession: props.verificationSession,
+                endorsementView: props.endorsementView,
             }),
-        [model, kind, records, boost, adminMode, newModal, props.verificationSession]
+        [
+            model,
+            kind,
+            records,
+            boost,
+            adminMode,
+            newModal,
+            props.verificationSession,
+            props.endorsementView,
+        ]
     );
     const openDetails = (): void => {
         if (onViewDetails) {
@@ -131,6 +141,7 @@ const InteractiveClrRenderer = (props: ClrRendererProps & { presentation: ClrPre
                 options={{ ...options, surface: ClrTranscriptSurface.Full }}
                 verificationSession={props.verificationSession}
                 onRetryVerification={props.onRetryVerification}
+                endorsementView={props.endorsementView}
             />
         );
     };

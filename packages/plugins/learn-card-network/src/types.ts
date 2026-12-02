@@ -1,4 +1,9 @@
 import type {
+    RegisterClrEndorsementShareInput,
+    GetVisibleClrEndorsementsInput,
+    SetClrEndorsementVisibilityInput,
+} from '@learncard/types';
+import type {
     ReferralAudienceContractUpdate,
     ReferralAudienceInput,
     ReferralAudienceResult,
@@ -453,6 +458,10 @@ export type LearnCardNetworkPluginMethods = {
     resolveShareLink: (id: string, passcode?: string) => Promise<ShareLinkPublicState>;
     getShareLinkContent: (id: string, passcode?: string) => Promise<ShareLinkPublicContentView>;
     acknowledgeShareLinkView: (receipt: string) => Promise<AcknowledgeViewOutput>;
+    registerClrEndorsementShare: (input: RegisterClrEndorsementShareInput) => Promise<{ ok: true }>;
+    getVisibleClrEndorsements: (input: GetVisibleClrEndorsementsInput) => Promise<string[]>;
+    setClrEndorsementVisibility: (input: SetClrEndorsementVisibilityInput) => Promise<{ ok: true }>;
+    getOwnedClrEndorsementVisibility: (targetId: string) => Promise<string[]>;
 
     blockProfile: (profileId: string) => Promise<boolean>;
     unblockProfile: (profileId: string) => Promise<boolean>;

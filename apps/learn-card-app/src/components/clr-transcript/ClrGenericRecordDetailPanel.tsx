@@ -27,12 +27,14 @@ const ClrGenericRecordDetailPanel = ({
     onSelectRecord,
     adminMode = false,
     prominentFields = false,
+    endorsementSection,
 }: {
     record: ClrNavigableRecord['record'];
     model: ClrTranscriptDisplayModel;
     onSelectRecord?: (id: string) => void;
     adminMode?: boolean;
     prominentFields?: boolean;
+    endorsementSection?: React.ReactNode;
 }) => {
     const { closeModal } = useModal();
     const recordsById = useMemo(
@@ -89,6 +91,7 @@ const ClrGenericRecordDetailPanel = ({
                         verification.node && <ClrRecordVerificationDetails {...verification} />
                     }
                 />
+                {endorsementSection}
                 {record.description?.value && (
                     <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-grayscale-700">
                         {record.description.value}

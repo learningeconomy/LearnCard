@@ -1,0 +1,125 @@
+import { decodeBase64Url, encodeBase64Url, VCValidator, type VC } from '@learncard/types';
+import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
+import { getSingleClrSubject } from 'learn-card-base/helpers/credentials/clr/selectors';
+import { stringify } from 'learn-card-base/helpers/jsonHelpers';
+import { z } from 'zod';
+import {
+    digestClrEndorsementValue,
+    getClrEndorsementTargetsForShare,
+    hexClrEndorsementDigest,
+    type ClrChildEndorsementTarget,
+} from './clrChildEndorsementTarget';
+
+type Register = BespokeLearnCard['invoke']['registerClrEndorsementShare'];
+type ReadVisible = BespokeLearnCard['invoke']['getVisibleClrEndorsements'];
+type WriteVisible = BespokeLearnCard['invoke']['setClrEndorsementVisibility'];
+
+export type ClrEndorsementShareAccess = Omit<
+    Parameters<ReadVisible>[0],
+    'targetId' | 'capability'
+> & {
+    linkSecret: string;
+};
+
+const sharedEndorsement = z.object({
+    endorsement: z.custom<VC>(value => VCValidator.safeParse(value).success),
+    relationship: z.object({ label: z.string(), type: z.string() }).nullish(),
+});
+export type ClrChildSharedEndorsement = z.infer<typeof sharedEndorsement>;
+
+const deriveCapability = async (linkSecret: string): Promise<string> =>
+    hexClrEndorsementDigest(await digestClrEndorsementValue('share-access', linkSecret));
+
+/** Keep the read token distinct from the key that decrypts the immutable share. */
+export const registerClrEndorsementShare = async (
+    invoke: { registerClrEndorsementShare: Register },
+    access: ClrEndorsementShareAccess,
+    credentials: readonly VC[],
+    learnerDid: string
+): Promise<void> => {
+    const targetIds = await getClrEndorsementTargetsForShare(credentials, learnerDid);
+    if (!targetIds.length) return;
+    await invoke.registerClrEndorsementShare({
+        share: access.share,
+        capability: await deriveCapability(access.linkSecret),
+        targetIds,
+    });
+};
+
+const getContentKey = async (target: ClrChildEndorsementTarget) =>
+    crypto.subtle.importKey(
+        'raw',
+        await digestClrEndorsementValue('attachment', stringify(target.credential)),
+        'AES-GCM',
+        false,
+        ['encrypt', 'decrypt']
+    );
+
+export const isEndorsementOfClrChild = (
+    endorsement: unknown,
+    targetId: string
+): endorsement is VC =>
+    VCValidator.safeParse(endorsement).success &&
+    (endorsement as VC).type.includes('EndorsementCredential') &&
+    getSingleClrSubject(endorsement as VC)?.id === targetId;
+
+export const setSharedClrChildEndorsement = async (
+    invoke: { setClrEndorsementVisibility: WriteVisible },
+    target: ClrChildEndorsementTarget,
+    endorsementId: string,
+    entry: ClrChildSharedEndorsement | null
+): Promise<void> => {
+    let ciphertext: string | null = null;
+    if (entry) {
+        if (!isEndorsementOfClrChild(entry.endorsement, target.id)) {
+            throw new Error('Endorsement does not match the signed child');
+        }
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const key = await getContentKey(target);
+        const plaintext = new TextEncoder().encode(JSON.stringify(sharedEndorsement.parse(entry)));
+        const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
+        const bytes = new Uint8Array(iv.length + sealed.byteLength);
+        bytes.set(iv);
+        bytes.set(new Uint8Array(sealed), iv.length);
+        ciphertext = encodeBase64Url(bytes);
+    }
+    await invoke.setClrEndorsementVisibility({ targetId: target.id, endorsementId, ciphertext });
+};
+
+/** Fetch fresh projections for a single item; the signed CLR never contains them. */
+export const readSharedClrChildEndorsements = async (
+    wallet: {
+        invoke: Pick<BespokeLearnCard['invoke'], 'getVisibleClrEndorsements' | 'verifyEndorsement'>;
+    },
+    target: ClrChildEndorsementTarget,
+    { linkSecret, ...access }: ClrEndorsementShareAccess
+): Promise<ClrChildSharedEndorsement[]> => {
+    const ciphertexts = await wallet.invoke.getVisibleClrEndorsements({
+        ...access,
+        capability: await deriveCapability(linkSecret),
+        targetId: target.id,
+    });
+    if (!ciphertexts.length) return [];
+    const key = await getContentKey(target);
+    const decoder = new TextDecoder();
+    const entries = await Promise.allSettled(
+        ciphertexts.map(async ciphertext => {
+            const bytes = decodeBase64Url(ciphertext);
+            if (!bytes || bytes.length < 28) return undefined;
+            const plaintext = await crypto.subtle.decrypt(
+                { name: 'AES-GCM', iv: new Uint8Array(bytes.subarray(0, 12)) },
+                key,
+                new Uint8Array(bytes.subarray(12))
+            );
+            const entry = sharedEndorsement.parse(JSON.parse(decoder.decode(plaintext)));
+            if (!isEndorsementOfClrChild(entry.endorsement, target.id)) return undefined;
+            const verification = await wallet.invoke.verifyEndorsement(entry.endorsement);
+            return verification.errors.length || !verification.checks.includes('proof')
+                ? undefined
+                : entry;
+        })
+    );
+    return entries.flatMap(result =>
+        result.status === 'fulfilled' && result.value ? [result.value] : []
+    );
+};

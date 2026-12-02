@@ -41,8 +41,10 @@ export const EndorsementFullView: React.FC<{
     mode?: EndorsementModeEnum;
 
     // visibility of endorsement
-    visibility?: 'public' | 'private';
-    setVisibility?: (visibility: 'public' | 'private') => void;
+    visibility?: 'public' | 'private' | boolean;
+    setVisibility?: (visible: boolean) => void;
+    onChangeVisibility?: (visible: boolean) => Promise<boolean>;
+    readOnly?: boolean;
 
     // claim status of endorsement
     isClaimed?: boolean;
@@ -57,6 +59,8 @@ export const EndorsementFullView: React.FC<{
     mode = EndorsementModeEnum.View,
     visibility,
     setVisibility,
+    onChangeVisibility,
+    readOnly = false,
     isClaimed,
     showDeleteButton,
     handleDeleteEndorsement,
@@ -88,7 +92,12 @@ export const EndorsementFullView: React.FC<{
     const status = endorsement?.status || true;
     const endorsementStatus = status;
 
-    const [showEndorsement, setShowEndorsement] = useState(visibility || false);
+    const [localVisibility, setShowEndorsement] = useState(
+        visibility === 'public' || visibility === true
+    );
+    const showEndorsement =
+        onChangeVisibility || readOnly ? metadata?.visibility !== 'private' : localVisibility;
+    const [savingVisibility, setSavingVisibility] = useState(false);
     const [showDeleteOverlay, setShowDeleteOverlay] = useState(false);
 
     useEffect(() => {
@@ -98,7 +107,7 @@ export const EndorsementFullView: React.FC<{
 
     useEffect(() => {
         if (visibility) {
-            setShowEndorsement(visibility);
+            setShowEndorsement(visibility === 'public' || visibility === true);
         }
     }, []);
 
@@ -193,7 +202,7 @@ export const EndorsementFullView: React.FC<{
                 />
             )}
             {/* endorsement toggle */}
-            {isCurrentUserSubject && !isClaimed && (
+            {isCurrentUserSubject && !isClaimed && !readOnly && (
                 <div className="w-full border-b border-grayscale-200 pb-2">
                     <div className="flex items-center justify-between w-full px-4">
                         <div>
@@ -214,11 +223,26 @@ export const EndorsementFullView: React.FC<{
                         <IonToggle
                             mode="ios"
                             color="emerald-700"
-                            onIonChange={() => {
-                                const showEndorsementValue = showEndorsement;
-                                setShowEndorsement(!showEndorsementValue);
-                                setVisibility?.(!showEndorsementValue);
-                                updateIndexRecordVisibility(!showEndorsementValue);
+                            aria-label={m['endorsement.fullview.showEndorsement']()}
+                            aria-busy={savingVisibility}
+                            disabled={savingVisibility}
+                            onIonChange={async event => {
+                                const visible = event.detail.checked;
+                                if (visible === showEndorsement || savingVisibility) return;
+                                if (onChangeVisibility) {
+                                    setSavingVisibility(true);
+                                    try {
+                                        if (!(await onChangeVisibility(visible))) {
+                                            event.target.checked = showEndorsement;
+                                        }
+                                    } finally {
+                                        setSavingVisibility(false);
+                                    }
+                                    return;
+                                }
+                                setShowEndorsement(visible);
+                                setVisibility?.(visible);
+                                void updateIndexRecordVisibility(visible);
                             }}
                             checked={showEndorsement}
                         />
@@ -251,7 +275,7 @@ export const EndorsementFullView: React.FC<{
                     </p>
                 </div>
 
-                {!isClaimed && showDeleteButton && (
+                {!isClaimed && showDeleteButton && !readOnly && (
                     <div className="flex items-center justify-end gap-2">
                         {/*
                     
@@ -267,6 +291,8 @@ export const EndorsementFullView: React.FC<{
                         {(isCurrentUserSubject || isEndorser) && (
                             <button
                                 onClick={() => setShowDeleteOverlay(true)}
+                                disabled={savingVisibility}
+                                aria-label={m['endorsement.delete.title']()}
                                 className="text-xs font-semibold"
                             >
                                 <TrashBin className="w-6 h-6 text-grayscale-700" />
@@ -305,7 +331,9 @@ export const EndorsementFullView: React.FC<{
                 <p className="text-xs font-medium text-grayscale-600">
                     {m['endorsement.fullview.endorsement']()}
                 </p>
-                <p className="text-sm text-grayscale-900 line-clamp-3 text-left italic">
+                <p
+                    className={`text-sm text-grayscale-900 text-left italic ${readOnly || onChangeVisibility ? 'whitespace-pre-wrap wrap-anywhere' : 'line-clamp-3'}`}
+                >
                     "{endorsement?.description}"
                 </p>
             </div>
@@ -316,7 +344,9 @@ export const EndorsementFullView: React.FC<{
                 <p className="text-xs font-medium text-grayscale-600">
                     {m['endorsement.fullview.qualifications']()}
                 </p>
-                <p className="text-sm text-grayscale-900 line-clamp-3 text-left italic">
+                <p
+                    className={`text-sm text-grayscale-900 text-left italic ${readOnly || onChangeVisibility ? 'whitespace-pre-wrap wrap-anywhere' : 'line-clamp-3'}`}
+                >
                     "{endorsement?.qualification || endorsementComment}"
                 </p>
             </div>

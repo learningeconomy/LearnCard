@@ -1,0 +1,155 @@
+import { createHash } from 'node:crypto';
+import { neogma } from '@instance';
+import type {
+    ClrEndorsementShare,
+    RegisterClrEndorsementShareInput,
+    SetClrEndorsementVisibilityInput,
+} from '@learncard/types';
+
+const hash = (value: string): string => createHash('sha256').update(value).digest('hex');
+const grantKey = (share: ClrEndorsementShare, capability: string): string =>
+    hash(
+        JSON.stringify([
+            share.kind,
+            share.id,
+            share.kind === 'managed' ? share.contentVersion : null,
+            hash(capability),
+        ])
+    );
+
+let constraints: Promise<unknown> | undefined;
+const ensureConstraints = (): Promise<unknown> =>
+    (constraints ??= neogma.queryRunner
+        .run(
+            'CREATE CONSTRAINT clr_endorsement_grant_key IF NOT EXISTS FOR (g:ClrEndorsementGrant) REQUIRE g.key IS UNIQUE'
+        )
+        .then(() =>
+            neogma.queryRunner.run(
+                'CREATE CONSTRAINT clr_endorsement_entry_key IF NOT EXISTS FOR (e:ClrEndorsementEntry) REQUIRE e.key IS UNIQUE'
+            )
+        )
+        .then(() =>
+            neogma.queryRunner.run(
+                'CREATE INDEX clr_endorsement_grant_owner IF NOT EXISTS FOR (g:ClrEndorsementGrant) ON (g.owner)'
+            )
+        )
+        .then(() =>
+            neogma.queryRunner.run(
+                'CREATE INDEX clr_endorsement_entry_owner_target IF NOT EXISTS FOR (e:ClrEndorsementEntry) ON (e.owner, e.targetId)'
+            )
+        )
+        .catch(error => {
+            constraints = undefined;
+            throw error;
+        }));
+
+export const registerClrEndorsementShare = async (
+    owner: string,
+    input: RegisterClrEndorsementShareInput
+): Promise<boolean> => {
+    await ensureConstraints();
+    const key = grantKey(input.share, input.capability);
+    // Abandoned preparations and superseded revisions cannot authorize reads.
+    // Retain current revisions and give in-flight preparations a full day to commit.
+    await neogma.queryRunner.run(
+        `
+        MATCH (g:ClrEndorsementGrant {owner:$owner, kind:'managed'})
+        WHERE g.createdAt < timestamp() - 86400000
+        OPTIONAL MATCH (s:ShareLink {id:g.shareId})
+        WITH g, s
+        WHERE s IS NULL OR s.ownerProfileId <> $owner OR s.contentVersion <> g.contentVersion OR s.status = 'stopped'
+        WITH g LIMIT 50 DELETE g`,
+        { owner }
+    );
+    const result = await neogma.queryRunner.run(
+        `
+        MATCH (p:Profile {profileId:$owner})
+        SET p.clrEndorsementLock = coalesce(p.clrEndorsementLock, 0) + 1
+        WITH p
+        OPTIONAL MATCH (existing:ClrEndorsementGrant {owner:$owner})
+        WITH p, count(existing) AS grantCount
+        OPTIONAL MATCH (current:ClrEndorsementGrant {key:$key})
+        WITH grantCount, current
+        WHERE current IS NOT NULL OR grantCount < 1000
+        MERGE (g:ClrEndorsementGrant {key:$key})
+        ON CREATE SET g.owner = $owner, g.createdAt = timestamp(), g.kind = $kind,
+            g.shareId = $shareId, g.contentVersion = $contentVersion
+        WITH g WHERE g.owner = $owner
+        SET g.targetIds = $targetIds
+        RETURN g.key AS key`,
+        {
+            owner,
+            key,
+            targetIds: input.targetIds,
+            kind: input.share.kind,
+            shareId: input.share.id,
+            contentVersion: input.share.kind === 'managed' ? input.share.contentVersion : null,
+        }
+    );
+    return result.records.length > 0;
+};
+
+export const setClrEndorsementVisibility = async (
+    owner: string,
+    input: SetClrEndorsementVisibilityInput
+): Promise<void> => {
+    await ensureConstraints();
+    const key = hash(JSON.stringify([owner, input.targetId, input.endorsementId]));
+    if (input.ciphertext === null) {
+        await neogma.queryRunner.run(
+            'MATCH (e:ClrEndorsementEntry {key:$key, owner:$owner}) DELETE e',
+            { key, owner }
+        );
+        return;
+    }
+    const result = await neogma.queryRunner.run(
+        `
+        MATCH (p:Profile {profileId:$owner})
+        SET p.clrEndorsementLock = coalesce(p.clrEndorsementLock, 0) + 1
+        WITH p
+        OPTIONAL MATCH (existing:ClrEndorsementEntry {owner:$owner, targetId:$targetId})
+        WITH p, count(existing) AS entryCount
+        OPTIONAL MATCH (current:ClrEndorsementEntry {key:$key})
+        WITH entryCount, current
+        WHERE current IS NOT NULL OR entryCount < 200
+        MERGE (e:ClrEndorsementEntry {key:$key})
+        SET e.owner = $owner, e.targetId = $targetId, e.endorsementId = $endorsementId, e.ciphertext = $ciphertext
+        RETURN e.key AS key`,
+        {
+            key,
+            owner,
+            targetId: input.targetId,
+            endorsementId: input.endorsementId,
+            ciphertext: input.ciphertext,
+        }
+    );
+    if (!result.records.length) throw new Error('CLR endorsement limit reached');
+};
+
+export const getOwnedClrEndorsementVisibility = async (
+    owner: string,
+    targetId: string
+): Promise<string[]> => {
+    const result = await neogma.queryRunner.run(
+        'MATCH (e:ClrEndorsementEntry {owner:$owner, targetId:$targetId}) RETURN e.endorsementId AS id ORDER BY e.key',
+        { owner, targetId }
+    );
+    return result.records.map(row => row.get('id') as string);
+};
+
+export const getVisibleClrEndorsements = async (
+    share: ClrEndorsementShare,
+    capability: string,
+    targetId: string,
+    owner?: string
+): Promise<string[]> => {
+    const result = await neogma.queryRunner.run(
+        `
+        MATCH (g:ClrEndorsementGrant {key:$key})
+        WHERE $targetId IN g.targetIds AND ($owner IS NULL OR g.owner = $owner)
+        MATCH (e:ClrEndorsementEntry {owner:g.owner, targetId:$targetId})
+        RETURN e.ciphertext AS ciphertext ORDER BY e.key LIMIT 200`,
+        { key: grantKey(share, capability), targetId, owner: owner ?? null }
+    );
+    return result.records.map(row => row.get('ciphertext') as string);
+};

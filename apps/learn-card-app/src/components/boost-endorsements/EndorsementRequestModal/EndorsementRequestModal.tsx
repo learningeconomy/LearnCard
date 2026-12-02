@@ -28,7 +28,11 @@ import { BoostEndorsement, BoostEndorsementStatusEnum } from '../boost-endorseme
 import { VC } from '@learncard/types';
 import * as m from '../../../paraglide/messages.js';
 import { TransP } from '../../../i18n/TransP';
-import { findEndorsementForRequest } from '../EndorsementRequestForm/endorsement-request.helpers';
+import {
+    findEndorsementForRequest,
+    getEndorsementRequestId,
+} from '../EndorsementRequestForm/endorsement-request.helpers';
+import { ClrChildReviewContext } from '../EndorsementForm/ClrChildReviewContext';
 
 const log = getLogger('endorsement-request-modal');
 
@@ -37,7 +41,16 @@ export const EndorsementRequestModal: React.FC<{
     shareLinkInfo?: string;
     targetCredential?: VC;
     existingEndorsements?: VC[];
-}> = ({ credential, targetCredential, shareLinkInfo, existingEndorsements }) => {
+    childLearnerDid?: string;
+    childParentTitle?: string;
+}> = ({
+    credential,
+    targetCredential,
+    shareLinkInfo,
+    existingEndorsements,
+    childLearnerDid,
+    childParentTitle,
+}) => {
     const { desktopLoginBgAlt } = useTenantBrandingAssets();
     const { currentLCNUser } = useGetCurrentLCNUser();
     const { initWallet } = useWallet();
@@ -122,6 +135,9 @@ export const EndorsementRequestModal: React.FC<{
     }, [credential?.id, targetCredential?.id, issueeProfile?.profileId, shareLinkInfo]);
 
     const handleOnSuccess = (endorsementRequest: EndorsementState) => {
+        endorsementRequestStore.set.draftChildRequestId(
+            childLearnerDid ? getEndorsementRequestId(shareLinkInfo) : undefined
+        );
         endorsementRequestStore.set.setEndorsementRequest(endorsementRequest);
 
         if (!isLoggedIn) {
@@ -140,6 +156,8 @@ export const EndorsementRequestModal: React.FC<{
                 credential={credential}
                 categoryType={categoryType}
                 targetCredential={targetCredential}
+                childLearnerDid={childLearnerDid}
+                childParentTitle={childParentTitle}
                 isRequest
                 onSuccess={handleOnSuccess}
                 shareLinkInfo={shareLinkInfo}
@@ -238,6 +256,12 @@ export const EndorsementRequestModal: React.FC<{
                             showDetails
                         />
                     </div>
+                    {childParentTitle && (
+                        <ClrChildReviewContext
+                            credential={credential}
+                            parentTitle={childParentTitle}
+                        />
+                    )}
                 </div>
             ) : (
                 <EndorsementRequestModalSkeletonLoader />

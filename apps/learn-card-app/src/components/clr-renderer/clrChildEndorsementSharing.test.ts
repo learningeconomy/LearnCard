@@ -1,0 +1,166 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { SetClrEndorsementVisibilityInput, VC } from '@learncard/types';
+import {
+    getClrChildEndorsementTarget,
+    getClrEndorsementTargetsForShare,
+} from './clrChildEndorsementTarget';
+import {
+    readSharedClrChildEndorsements,
+    registerClrEndorsementShare,
+    setSharedClrChildEndorsement,
+    type ClrEndorsementShareAccess,
+} from './clrChildEndorsementSharing';
+
+const learner = 'did:web:network.example.test:users:learner';
+const otherLearner = 'did:web:network.example.test:users:other';
+const issuer = 'did:web:network.example.test:users:issuer';
+const child: VC = {
+    '@context': ['https://www.w3.org/ns/credentials/v2'],
+    type: ['VerifiableCredential', 'AchievementCredential'],
+    id: 'urn:uuid:grading-record',
+    issuer,
+    name: 'Work placement',
+    validFrom: '2026-12-01T12:00:00Z',
+    credentialSubject: { id: learner },
+    proof: {
+        type: 'DataIntegrityProof',
+        cryptosuite: 'eddsa-jcs-2022',
+        proofPurpose: 'assertionMethod',
+        verificationMethod: `${issuer}#key`,
+        proofValue: 'signed-fixture',
+    },
+};
+const sibling = { ...child, id: 'urn:uuid:training-record' };
+const parent = (children: VC[], subject = learner): VC => ({
+    ...child,
+    type: ['VerifiableCredential', 'ClrCredential'],
+    id: 'urn:uuid:learning-record',
+    credentialSubject: { id: subject, verifiableCredential: children },
+});
+
+const access: ClrEndorsementShareAccess = {
+    share: { kind: 'managed', id: 'owned-share', contentVersion: 1 },
+    linkSecret: 'immutable-share-secret',
+};
+
+const signedEndorsement = (targetId: string, endorser: string): VC => ({
+    ...child,
+    issuer: endorser,
+    type: ['VerifiableCredential', 'EndorsementCredential'],
+    credentialSubject: { id: targetId, type: ['EndorsementSubject'] },
+    description: `Observed firsthand: ${endorser}`,
+});
+
+describe('CLR child endorsement associations', () => {
+    it('does not inherit by title, position, learner, or reused ID', async () => {
+        const target = await getClrChildEndorsementTarget(child, learner);
+        const revised = { ...child, description: 'Updated outcome with the same ID' };
+        const other = { ...child, credentialSubject: { id: otherLearner } };
+        const snapshot = parent([child, sibling]);
+        const before = JSON.stringify(snapshot);
+        const registered = await getClrEndorsementTargetsForShare([snapshot], learner);
+        expect(target?.credential).toBe(child);
+        expect(registered).toHaveLength(2);
+        expect(registered).toContain(target?.id);
+        expect(
+            new Set(await getClrEndorsementTargetsForShare([parent([sibling, child])], learner))
+        ).toEqual(new Set(registered));
+        expect(
+            await getClrEndorsementTargetsForShare([parent([other], otherLearner)], learner)
+        ).toEqual([]);
+        expect(
+            await getClrEndorsementTargetsForShare([parent([child], otherLearner)], otherLearner)
+        ).toEqual([]);
+        expect((await getClrChildEndorsementTarget(other))?.id).not.toBe(target?.id);
+        expect((await getClrChildEndorsementTarget(revised))?.id).not.toBe(target?.id);
+        expect(JSON.stringify(snapshot)).toBe(before);
+    });
+
+    it('does not create a target for an ID-less or unsigned item or a parent CLR', async () => {
+        for (const credential of [
+            { ...child, id: undefined },
+            { ...child, proof: undefined },
+            { ...child, credentialSubject: [{ id: learner }, { id: otherLearner }] },
+            parent([child]),
+        ]) {
+            expect(await getClrChildEndorsementTarget(credential)).toBeUndefined();
+        }
+        expect(
+            await getClrEndorsementTargetsForShare(
+                [
+                    {
+                        ...parent([]),
+                        credentialSubject: { id: learner, achievement: [{ id: 'urn:def' }] },
+                    },
+                ],
+                learner
+            )
+        ).toEqual([]);
+    });
+
+    it('reopens the same share with only currently visible endorsements of the selected signed item', async () => {
+        const first = (await getClrChildEndorsementTarget(child))!;
+        const second = (await getClrChildEndorsementTarget(sibling))!;
+        const projections = new Map<string, string>();
+        const register = vi.fn(async () => ({ ok: true as const }));
+        const write = vi.fn(async (input: SetClrEndorsementVisibilityInput) => {
+            if (input.ciphertext === null) projections.delete(input.targetId);
+            else projections.set(input.targetId, input.ciphertext);
+            return { ok: true as const };
+        });
+        const read = vi.fn(async ({ targetId }: { targetId: string }) =>
+            [...projections.values()].filter(ciphertext => ciphertext === projections.get(targetId))
+        );
+        const wallet = {
+            invoke: {
+                getVisibleClrEndorsements: read,
+                verifyEndorsement: vi.fn(async () => ({
+                    errors: [],
+                    checks: ['proof'],
+                    warnings: [],
+                })),
+            },
+        };
+        await registerClrEndorsementShare(
+            { registerClrEndorsementShare: register },
+            access,
+            [parent([sibling, child])],
+            learner
+        );
+        expect(register).toHaveBeenCalledWith({
+            share: access.share,
+            capability: expect.stringMatching(/^[0-9a-f]{64}$/),
+            targetIds: [second.id, first.id],
+        });
+        const supervisor = signedEndorsement(
+            first.id,
+            'did:web:network.example.test:users:supervisor'
+        );
+        const instructor = signedEndorsement(
+            second.id,
+            'did:web:network.example.test:users:instructor'
+        );
+        const relationship = { label: 'Supervisor', type: 'other' };
+        const set = { setClrEndorsementVisibility: write };
+        await setSharedClrChildEndorsement(set, first, 'supervisor-endorsement', {
+            endorsement: supervisor,
+            relationship,
+        });
+        await setSharedClrChildEndorsement(set, second, 'instructor-endorsement', {
+            endorsement: instructor,
+        });
+        expect(await readSharedClrChildEndorsements(wallet, first, access)).toEqual([
+            { endorsement: supervisor, relationship },
+        ]);
+        await expect(
+            setSharedClrChildEndorsement(set, first, 'wrong', { endorsement: instructor })
+        ).rejects.toThrow('does not match');
+        const revised = (await getClrChildEndorsementTarget({ ...child, name: 'Revised' }))!;
+        expect(await readSharedClrChildEndorsements(wallet, revised, access)).toEqual([]);
+        await setSharedClrChildEndorsement(set, first, 'supervisor-endorsement', null);
+        expect(await readSharedClrChildEndorsements(wallet, first, access)).toEqual([]);
+        expect(await readSharedClrChildEndorsements(wallet, second, access)).toEqual([
+            { endorsement: instructor },
+        ]);
+    });
+});

@@ -23,6 +23,7 @@ vi.mock('learn-card-base', () => {
         ToastTypeEnum: { Error: 'error' },
         useToast: () => ({ presentToast: vi.fn() }),
         useTenantBaseUrl: () => 'http://localhost:3000',
+        useWallet: () => ({ initWallet: vi.fn() }),
     };
 });
 vi.mock('learn-card-base/helpers/credentialHelpers', () => ({

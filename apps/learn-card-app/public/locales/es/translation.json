@@ -4613,6 +4613,16 @@
         }
     },
     "endorsement": {
+        "child": {
+            "title": "Avales de este elemento",
+            "wholeRecordTitle": "Avales de todo el historial de aprendizaje",
+            "fromRecord": "De {{title}}. Este aval es solo para este elemento.",
+            "unavailable": "No puedes solicitar un aval para este elemento.",
+            "view": "Ver aval",
+            "saveFailed": "No pudimos actualizar este aval. Inténtalo de nuevo.",
+            "publishFailed": "Aval aceptado. No pudimos confirmar si se ve en los enlaces. Comprueba la visibilidad desde el elemento.",
+            "loadFailed": "No pudimos cargar los avales. Inténtalo de nuevo."
+        },
         "optional": "Opcional",
         "button": {
             "request": "Solicitar aval"
@@ -4678,6 +4688,7 @@
             },
             "options": {
                 "howToSend": "¿Cómo quieres enviarlo?",
+                "childDisclosure": "Este enlace comparte esta credencial y el título de su historial de aprendizaje, pero no el resto del historial.",
                 "copyLink": "Copiar enlace",
                 "generating": "Generando...",
                 "getCode": "Obtener código",
@@ -4748,6 +4759,7 @@
             "confirm": "Sí, eliminar"
         },
         "viewRequest": {
+            "dismiss": "Descartar",
             "ok": "Aceptar",
             "errorOpening": "No pudimos abrir esta credencial. Inténtalo de nuevo."
         }

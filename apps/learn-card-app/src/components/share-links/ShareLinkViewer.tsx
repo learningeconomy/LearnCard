@@ -18,7 +18,7 @@ import {
     bookmarkOutline,
 } from 'ionicons/icons';
 import { Clipboard } from '@capacitor/clipboard';
-import type { ShareLinkPublicState, SharePayload } from '@learncard/types';
+import type { ShareLinkPublicState, SharePayload, VC } from '@learncard/types';
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import {
     buildShareLinkUrl,
@@ -866,6 +866,20 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                                         verification={
                                                             clrVerifications[index] ?? clr.pending
                                                         }
+                                                        endorsementView={{
+                                                            kind: 'shared',
+                                                            access: {
+                                                                share: {
+                                                                    kind: 'managed',
+                                                                    id,
+                                                                    contentVersion:
+                                                                        ready.payload
+                                                                            .contentVersion,
+                                                                },
+                                                                linkSecret: hash.slice(1),
+                                                                passcode: submittedPasscode,
+                                                            },
+                                                        }}
                                                         onRetryVerification={() =>
                                                             setVerificationAttempt(
                                                                 value => value + 1

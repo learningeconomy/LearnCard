@@ -491,6 +491,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                 acceptCredentialCompleted={isClaimed}
                 successCallback={handleSuccess}
                 notification={notification}
+                onDismissEndorsement={notification.archived ? undefined : handleArchive}
                 onDismiss={async () => {
                     handleReadStatus();
                     setClaimModalOpen(false);
@@ -548,6 +549,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                 acceptCredentialCompleted={isClaimed}
                 successCallback={handleSuccess}
                 notification={notification}
+                onDismissEndorsement={notification.archived ? undefined : handleArchive}
                 onDismiss={async () => {
                     handleReadStatus();
                     setClaimModalOpen(false);

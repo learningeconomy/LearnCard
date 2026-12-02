@@ -65,6 +65,12 @@ import {
     ClrTranscriptSurface,
     normalizeClrTranscriptDisplayModel,
 } from 'learn-card-base/helpers/credentials/clr/renderer';
+import { getSingleClrSubject } from 'learn-card-base/helpers/credentials/clr/selectors';
+import {
+    isClrChildEndorsementTargetId,
+    type ClrChildEndorsementTarget,
+} from '../../clr-renderer/clrChildEndorsementTarget';
+import { setSharedClrChildEndorsement } from '../../clr-renderer/clrChildEndorsementSharing';
 
 type BoostClaimCardProps = {
     credential: VC | VP;
@@ -77,6 +83,7 @@ type BoostClaimCardProps = {
     acceptCredentialCompleted?: boolean;
     successCallback?: () => void;
     onDismiss?: () => void;
+    onDismissEndorsement?: () => void;
     notification?: LCNNotification;
     duplicateLookup?: DuplicateCredentialLookup;
     hideEndorsementRequestCard?: boolean;
@@ -93,6 +100,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
     successCallback,
     onDismiss,
     notification,
+    onDismissEndorsement,
     duplicateLookup,
     hideEndorsementRequestCard,
     lifecycleStatus,
@@ -106,10 +114,26 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
     const [vcVerifications, setVCVerifications] = useState<VerificationItem[]>([]);
     const { data: resolvedCredential } = useGetResolvedCredential(credentialUri, !credential);
 
-    const { seed, pin, uri } = parseShareLinkParams(notification?.data?.metadata?.sharedUri);
-    const sharedUri = notification?.data?.metadata?.sharedUri;
-    const relationship = notification?.data?.metadata?.relationship;
-    const credentialId = notification?.data?.metadata?.credentialId;
+    const metadata = notification?.data?.metadata;
+    const sharedUri = typeof metadata?.sharedUri === 'string' ? metadata.sharedUri : undefined;
+    const { seed, pin, uri } = parseShareLinkParams(sharedUri ?? '');
+    const rawRelationship = metadata?.relationship;
+    const relationship =
+        rawRelationship &&
+        typeof rawRelationship === 'object' &&
+        'label' in rawRelationship &&
+        typeof rawRelationship.label === 'string' &&
+        'type' in rawRelationship &&
+        typeof rawRelationship.type === 'string'
+            ? { label: rawRelationship.label, type: rawRelationship.type }
+            : undefined;
+    const credentialId =
+        typeof metadata?.credentialId === 'string' ? metadata.credentialId : undefined;
+    const claimedChildId = credential && getSingleClrSubject(credential)?.id;
+    const [verifiedChild, setVerifiedChild] = useState<ClrChildEndorsementTarget | null>(null);
+    const isChildEndorsement =
+        isClrChildEndorsementTargetId(claimedChildId) ||
+        isClrChildEndorsementTargetId(credentialId);
 
     useEffect(() => {
         if (resolvedCredential) {
@@ -298,6 +322,17 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
 
     const handleBoostCredential = async (visibility?: boolean) => {
         const wallet = await initWallet();
+        const child = isChildEndorsement ? verifiedChild : null;
+        if (
+            isChildEndorsement &&
+            (!child ||
+                child.id !== claimedChildId ||
+                child.id !== credentialId ||
+                child.learnerDid !== wallet.id.did())
+        ) {
+            presentToast(m['endorsement.child.unavailable'](), { type: ToastTypeEnum.Error });
+            return;
+        }
 
         if (isRevoked) {
             presentToast(m['claim.revokedToast'](), {
@@ -327,12 +362,38 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                         async onSuccess() {
                             try {
                                 if (_isEndorsement) {
-                                    await wallet.invoke.storeEndorsement(credential, {
-                                        credentialId,
-                                        relationship,
-                                        sharedUri,
-                                        visibility: visibility ? 'public' : 'private',
-                                    });
+                                    const stored = await wallet.invoke.storeEndorsement(
+                                        credential as VC,
+                                        {
+                                            credentialId,
+                                            relationship,
+                                            sharedUri,
+                                            visibility: !child && visibility ? 'public' : 'private',
+                                        }
+                                    );
+                                    if (child) {
+                                        if (!stored.indexed)
+                                            throw new Error('Endorsement was not indexed');
+                                        if (visibility) {
+                                            try {
+                                                await setSharedClrChildEndorsement(
+                                                    wallet.invoke,
+                                                    child,
+                                                    stored.id,
+                                                    {
+                                                        endorsement: credential as VC,
+                                                        relationship,
+                                                    }
+                                                );
+                                            } catch (error) {
+                                                log.warn('clr.endorsement.publish-failed', error);
+                                                presentToast(
+                                                    m['endorsement.child.publishFailed'](),
+                                                    { type: ToastTypeEnum.Error }
+                                                );
+                                            }
+                                        }
+                                    }
                                 } else if (duplicateResolution.action === 'save') {
                                     const addedToWallet = await addVCtoWallet({
                                         uri: credentialUri,
@@ -576,12 +637,21 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
     if (_isEndorsement) {
         return (
             <ViewEndorsementRequest
-                sharedLink={{ seed, pin, uri }}
+                sharedLink={{ seed: seed ?? '', pin: pin ?? '', uri: uri ?? '', credentialId }}
                 notification={notification}
                 endorsementVC={credential}
                 handleSaveEndorsement={handleBoostCredential}
                 isClaimed={isClaimed}
                 isLoading={isClaimLoading || isCheckingDuplicate}
+                onVerifiedChildTarget={setVerifiedChild}
+                onDismissEndorsement={
+                    isChildEndorsement && onDismissEndorsement
+                        ? () => {
+                              onDismissEndorsement();
+                              closeModal();
+                          }
+                        : undefined
+                }
             />
         );
     }

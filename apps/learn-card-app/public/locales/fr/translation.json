@@ -4613,6 +4613,16 @@
         }
     },
     "endorsement": {
+        "child": {
+            "title": "Recommandations pour cet élément",
+            "wholeRecordTitle": "Recommandations pour l’ensemble du dossier d’apprentissage",
+            "fromRecord": "Extrait de {{title}}. Cette recommandation concerne uniquement cet élément.",
+            "unavailable": "Vous ne pouvez pas demander de recommandation pour cet élément.",
+            "view": "Voir la recommandation",
+            "saveFailed": "Impossible de mettre à jour cette recommandation. Réessayez.",
+            "publishFailed": "Recommandation acceptée. Impossible de confirmer sa visibilité dans les liens. Vérifiez la visibilité depuis l’élément.",
+            "loadFailed": "Impossible de charger les recommandations. Réessayez."
+        },
         "optional": "Facultatif",
         "button": {
             "request": "Demander une recommandation"
@@ -4678,6 +4688,7 @@
             },
             "options": {
                 "howToSend": "Comment souhaitez-vous l'envoyer ?",
+                "childDisclosure": "Ce lien partage cette attestation et le titre de son dossier d’apprentissage, mais pas le reste du dossier.",
                 "copyLink": "Copier le lien",
                 "generating": "Génération...",
                 "getCode": "Obtenir le code",
@@ -4748,6 +4759,7 @@
             "confirm": "Oui, supprimer"
         },
         "viewRequest": {
+            "dismiss": "Ignorer",
             "ok": "OK",
             "errorOpening": "Nous n’avons pas pu ouvrir cette attestation. Veuillez réessayer."
         }

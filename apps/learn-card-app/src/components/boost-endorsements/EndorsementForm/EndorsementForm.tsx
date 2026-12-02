@@ -9,6 +9,7 @@ import EndorsementFormBoostPreviewCard from './EndorsementFormBoostPreviewCard';
 import EndorsementQualificationsTextForm from './EndorsementQualificationsTextForm';
 import EndorsementMediaForm from '../EndorsementMediaAttachments/EndorsementMediaForm';
 import EndorsementDraftRequestSuccess from '../EndorsementRequestForm/EndorsementDraftRequestSuccess';
+import { ClrChildReviewContext } from './ClrChildReviewContext';
 
 import { VC } from '@learncard/types';
 import {
@@ -44,6 +45,8 @@ const endorsementSchema = zod.object({
 export const EndorsementForm: React.FC<{
     credential: VC;
     targetCredential?: VC;
+    childLearnerDid?: string;
+    childParentTitle?: string;
     categoryType: CredentialCategoryEnum;
     isRequest?: boolean;
     onSuccess?: (endorsement: EndorsementState) => void;
@@ -52,6 +55,8 @@ export const EndorsementForm: React.FC<{
 }> = ({
     credential,
     targetCredential = credential,
+    childLearnerDid,
+    childParentTitle,
     categoryType,
     isRequest,
     onSuccess,
@@ -94,6 +99,14 @@ export const EndorsementForm: React.FC<{
                 const recipientProfileId = issueeProfile?.profileId;
                 if (!recipientProfileId) {
                     throw new Error('Unable to resolve the endorsement recipient profile');
+                }
+                if (
+                    childLearnerDid &&
+                    (!issueeProfile ||
+                        !('did' in issueeProfile) ||
+                        issueeProfile.did !== childLearnerDid)
+                ) {
+                    throw new Error('Endorsement recipient does not match the verified learner');
                 }
 
                 const wallet = await initWallet();
@@ -167,6 +180,12 @@ export const EndorsementForm: React.FC<{
                         credential={credential}
                         categoryType={categoryType}
                     />
+                    {childParentTitle && (
+                        <ClrChildReviewContext
+                            credential={credential}
+                            parentTitle={childParentTitle}
+                        />
+                    )}
                     <div className="w-full h-[1px] bg-grayscale-300 mt-4 mb-2" />
                     <EndorsementRelationshipForm
                         credential={credential}

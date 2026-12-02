@@ -7,6 +7,10 @@ import EndorsementRequestSuccess from './EndorsementRequestSuccess';
 import QRCodeScanner from 'learn-card-base/svgs/QRCodeScanner';
 import CopyStack from 'learn-card-base/svgs/CopyStack';
 import { IonInput, IonTextarea } from '@ionic/react';
+import { QRCodeSVG } from 'qrcode.react';
+import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
+import { getClrChildEndorsementTarget } from '../../clr-renderer/clrChildEndorsementTarget';
+import { CLR_CHILD_INVITATION_CONTEXT } from './clrChildInvitation';
 import Mail from 'learn-card-base/svgs/Mail';
 
 import {
@@ -27,7 +31,7 @@ import {
     EndorsementRequestState,
     getEndorsementRequestBaseUrl,
 } from './endorsement-request.helpers';
-import { VC } from '@learncard/types';
+import { VC, UnsignedVP } from '@learncard/types';
 import * as m from '../../../paraglide/messages.js';
 import { getEndorsementTargetId } from 'learn-card-base/helpers/credentialHelpers';
 
@@ -46,12 +50,14 @@ export const EndorsementRequestOptions: React.FC<{
     categoryType: CredentialCategoryEnum;
     endorsementRequest: EndorsementRequestState;
     setEndorsementRequest: React.Dispatch<React.SetStateAction<EndorsementRequestState>>;
+    clrChild?: { targetId: string; parentTitle: string };
 }> = ({
     credential,
     shareCredentialUri,
     categoryType,
     endorsementRequest,
     setEndorsementRequest,
+    clrChild,
 }) => {
     const [credentialIdentity, setCredentialIdentity] = useState<
         { source: VC; target: VC } | undefined
@@ -75,6 +81,7 @@ export const EndorsementRequestOptions: React.FC<{
     const [errors, setErrors] = useState<Record<string, string[]>>({});
     const [shareLink, setShareLink] = useState<string | undefined>('');
     const [isGeneratingShareLink, setIsGeneratingShareLink] = useState<boolean>(false);
+    const [linkGenerationFailed, setLinkGenerationFailed] = useState(false);
     const [isSendingEmail, setIsSendingEmail] = useState<boolean>(false);
 
     const { mutate: shareEarnedBoost, isPending: isLinkLoading } = useShareBoostMutation();
@@ -97,6 +104,7 @@ export const EndorsementRequestOptions: React.FC<{
         }
 
         setShareLink(undefined);
+        setLinkGenerationFailed(true);
         setIsGeneratingShareLink(false);
         presentToast(m['endorsement.request.options.linkGenerationFailed'](), {
             type: ToastTypeEnum.Error,
@@ -106,6 +114,76 @@ export const EndorsementRequestOptions: React.FC<{
 
     const generateShareLink = () => {
         if (!credentialId || !credentialUri) return;
+        setLinkGenerationFailed(false);
+        if (clrChild) {
+            void (async () => {
+                setShareLink(undefined);
+                setIsGeneratingShareLink(true);
+                try {
+                    const owner = await initWallet();
+                    const target = await getClrChildEndorsementTarget(credential, owner.id.did());
+                    if (
+                        !target ||
+                        target.id !== clrChild.targetId ||
+                        !clrChild.parentTitle.trim()
+                    ) {
+                        throw new Error('Invalid child endorsement target');
+                    }
+                    if (!credential.proof) throw new Error('Unsigned child credential');
+                    const verification = await owner.invoke.verifyCredential(credential, {});
+                    if (verification.errors?.length || !verification.checks?.includes('proof')) {
+                        throw new Error('Unable to verify child credential');
+                    }
+                    // The reader derives one 32-byte did:key from the concatenated link parts.
+                    const secret = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte =>
+                        byte.toString(16).padStart(2, '0')
+                    ).join('');
+                    const seed = secret.slice(0, 60);
+                    const pin = secret.slice(60);
+                    const reader = await getBespokeLearnCard(secret);
+                    const context = Array.isArray(credential['@context'])
+                        ? credential['@context']
+                        : [credential['@context']];
+                    const presentation = await owner.invoke.issuePresentation(
+                        {
+                            '@context': [
+                                context.includes('https://www.w3.org/ns/credentials/v2')
+                                    ? 'https://www.w3.org/ns/credentials/v2'
+                                    : 'https://www.w3.org/2018/credentials/v1',
+                                CLR_CHILD_INVITATION_CONTEXT,
+                            ],
+                            type: ['VerifiablePresentation'],
+                            holder: owner.id.did(),
+                            verifiableCredential: [credential],
+                            lcClrChildTarget: target.id,
+                            lcClrParentTitle: clrChild.parentTitle,
+                        } satisfies UnsignedVP & {
+                            lcClrChildTarget: string;
+                            lcClrParentTitle: string;
+                        },
+                        { proofPurpose: 'authentication' }
+                    );
+                    const uri = await owner.store.LearnCloud.uploadEncrypted?.(presentation, {
+                        recipients: [reader.id.did()],
+                    });
+                    if (!uri) throw new Error('Unable to publish child invitation');
+                    const url = new URL('/', endorsementRequestBaseUrl);
+                    url.search = new URLSearchParams({
+                        uri,
+                        seed,
+                        pin,
+                        credentialId: target.id,
+                        endorsementRequest: 'true',
+                    }).toString();
+                    setShareLink(url.toString());
+                } catch (error) {
+                    handleLinkGenerationError('share-mutation', error);
+                } finally {
+                    setIsGeneratingShareLink(false);
+                }
+            })();
+            return;
+        }
 
         setShareLink(undefined);
         setIsGeneratingShareLink(true);
@@ -166,7 +244,7 @@ export const EndorsementRequestOptions: React.FC<{
         setShareLink(undefined);
         setIsGeneratingShareLink(true);
 
-        void getEndorsementTargetId(credential)
+        void (clrChild ? Promise.resolve(clrChild.targetId) : getEndorsementTargetId(credential))
             .then(id => {
                 if (!cancelled) {
                     setCredentialIdentity({ source: credential, target: { id } as VC });
@@ -179,13 +257,24 @@ export const EndorsementRequestOptions: React.FC<{
         return () => {
             cancelled = true;
         };
-    }, [credential]);
+    }, [credential, clrChild?.targetId]);
 
     useEffect(() => {
         generateShareLink();
     }, [credentialId, credentialUri]);
 
     const presentShareBoostLink = () => {
+        if (clrChild && shareLink) {
+            newModal(
+                <div className="bg-white rounded-[20px] p-8 flex flex-col items-center gap-4">
+                    <QRCodeSVG value={shareLink} />
+                    <button type="button" onClick={closeModal}>
+                        {m['common.cancel']()}
+                    </button>
+                </div>
+            );
+            return;
+        }
         const shareBoostLinkModalProps = {
             handleClose: () => closeModal(),
             boost: credential,
@@ -211,7 +300,7 @@ export const EndorsementRequestOptions: React.FC<{
     };
 
     const handleSendEmailShareLink = async () => {
-        const wallet = await initWallet();
+        if (!shareLink) return;
 
         const result = schema.safeParse({
             email: endorsementRequest?.email,
@@ -225,6 +314,7 @@ export const EndorsementRequestOptions: React.FC<{
         setIsSendingEmail(true);
 
         try {
+            const wallet = await initWallet();
             await wallet.invoke.sendEndorsementShareLink(
                 result.data.email,
                 shareLink,
@@ -234,7 +324,7 @@ export const EndorsementRequestOptions: React.FC<{
                 {
                     name: title,
                 },
-                endorsementRequest?.text
+                endorsementRequest?.text ?? ''
             );
             setEndorsementRequest(prevState => ({
                 ...prevState,
@@ -254,10 +344,24 @@ export const EndorsementRequestOptions: React.FC<{
 
     return (
         <>
+            {clrChild && (
+                <p className="text-sm text-grayscale-600">
+                    {m['endorsement.request.options.childDisclosure']()}
+                </p>
+            )}
             <div className="w-full flex flex-col items-start justify-start py-4 px-4 cursor-pointer bg-white rounded-[20px] mt-2 shadow-bottom-2-4 gap-4">
                 <p className="text-[17px] text-grayscale-900 text-left mb-2">
                     {m['endorsement.request.options.howToSend']()}
                 </p>
+                {clrChild && linkGenerationFailed && (
+                    <button
+                        type="button"
+                        onClick={generateShareLink}
+                        className="rounded-[20px] border border-grayscale-300 px-4 py-3 text-sm font-medium text-grayscale-700 hover:bg-grayscale-10"
+                    >
+                        {m['endorsement.request.draft.tryAgain']()}
+                    </button>
+                )}
 
                 <button
                     disabled={isGeneratingShareLink || isLinkLoading || !shareLink}
@@ -285,7 +389,7 @@ export const EndorsementRequestOptions: React.FC<{
                 <IonTextarea
                     autocapitalize="on"
                     value={endorsementRequest?.text}
-                    onIonInput={e => handleStateChange('text', e.detail.value)}
+                    onIonInput={e => handleStateChange('text', e.detail.value ?? '')}
                     placeholder={m['endorsement.request.options.messagePlaceholder']()}
                     className={`bg-grayscale-100 font-poppins text-grayscale-800 rounded-[15px] px-[16px] py-[8px] text-[17px] mb-1`}
                 />
@@ -297,7 +401,7 @@ export const EndorsementRequestOptions: React.FC<{
                         value={endorsementRequest?.email}
                         onIonInput={e => {
                             setErrors({});
-                            handleStateChange('email', e.detail.value!);
+                            handleStateChange('email', e.detail.value ?? '');
                         }}
                         placeholder={m['endorsement.request.options.emailPlaceholder']()}
                         type="text"
@@ -311,7 +415,7 @@ export const EndorsementRequestOptions: React.FC<{
                 </div>
 
                 <button
-                    disabled={isSendingEmail}
+                    disabled={isSendingEmail || !shareLink}
                     onClick={handleSendEmailShareLink}
                     className="text-[17px] text-center flex items-center justify-center rounded-full px-[16px] py-[12px] bg-grayscale-900 text-white w-full cursor-pointer mt-4"
                 >

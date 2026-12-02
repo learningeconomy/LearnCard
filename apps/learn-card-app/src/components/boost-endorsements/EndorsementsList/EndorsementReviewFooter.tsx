@@ -8,11 +8,19 @@ import * as m from '../../../paraglide/messages.js';
 
 const EndorsementReviewFooter: React.FC<{
     isDisabled?: boolean;
+    isApprovalUnavailable?: boolean;
     isLoading?: boolean;
     className?: string;
     showDeleteButton?: boolean;
     handleSaveEndorsement?: () => void;
-}> = ({ isDisabled, isLoading, className, showDeleteButton = true, handleSaveEndorsement }) => {
+}> = ({
+    isDisabled,
+    isApprovalUnavailable,
+    isLoading,
+    className,
+    showDeleteButton = true,
+    handleSaveEndorsement,
+}) => {
     const { closeModal } = useModal();
 
     let iconStyles = '';
@@ -53,10 +61,12 @@ const EndorsementReviewFooter: React.FC<{
                         </button>
                     )}
                     <button
-                        onClick={isDisabled || isLoading ? undefined : handleSaveEndorsement}
-                        disabled={isLoading}
+                        onClick={handleSaveEndorsement}
+                        disabled={isDisabled || isLoading || isApprovalUnavailable}
                         className={`py-[9px] pl-[20px] pr-[15px] rounded-[30px] font-poppins text-[17px] leading-[24px] tracking-[0.25px] text-white w-full shadow-button-bottom flex gap-[5px] justify-center mr-2 ${
-                            isDisabled || isLoading ? 'bg-grayscale-300' : 'bg-emerald-700'
+                            isDisabled || isLoading || isApprovalUnavailable
+                                ? 'bg-grayscale-300'
+                                : 'bg-emerald-700'
                         }`}
                     >
                         {isDisabled

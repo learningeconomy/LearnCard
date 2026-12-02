@@ -16,7 +16,8 @@ export const EndorsementRequestForm: React.FC<{
     credential: VC;
     shareCredentialUri?: string;
     categoryType: CredentialCategoryEnum;
-}> = ({ credential, shareCredentialUri, categoryType }) => {
+    clrChild?: { targetId: string; parentTitle: string };
+}> = ({ credential, shareCredentialUri, categoryType, clrChild }) => {
     const [endorsementRequest, setEndorsementRequest] = useState<EndorsementRequestState>(
         initialEndorsementRequestState
     );
@@ -34,6 +35,7 @@ export const EndorsementRequestForm: React.FC<{
                             credential={credential}
                             shareCredentialUri={shareCredentialUri}
                             categoryType={categoryType}
+                            clrChild={clrChild}
                             endorsementRequest={endorsementRequest}
                             setEndorsementRequest={setEndorsementRequest}
                         />

@@ -40,6 +40,10 @@ const rateLimits = vi.hoisted(() => ({ enforceRateLimits: vi.fn(async () => unde
 vi.mock('@helpers/rateLimit.helpers', () => ({
     enforceRateLimits: rateLimits.enforceRateLimits,
 }));
+const endorsements = vi.hoisted(() => ({ read: vi.fn(async () => ['encrypted']) }));
+vi.mock('@accesslayer/clr-child-endorsements', () => ({
+    getVisibleClrEndorsements: endorsements.read,
+}));
 
 import {
     createPublicShareLinksRouter,
@@ -216,6 +220,64 @@ const makeCaller = (
 beforeEach(() => {
     rateLimits.enforceRateLimits.mockReset();
     rateLimits.enforceRateLimits.mockResolvedValue(undefined);
+});
+
+describe('live CLR endorsements', () => {
+    const request = {
+        share: { kind: 'managed' as const, id: SHARE_ID, contentVersion: 2 },
+        capability: 'a'.repeat(64),
+        targetId: `urn:learncard:clr-child:sha256:${'b'.repeat(64)}`,
+    };
+
+    it('binds the grant read to the committed owner and rejects stale or stopped shares', async () => {
+        endorsements.read.mockClear();
+        await expect(makeCaller(makeDependencies()).clrEndorsements(request)).resolves.toEqual([
+            'encrypted',
+        ]);
+        expect(endorsements.read).toHaveBeenCalledWith(
+            request.share,
+            request.capability,
+            request.targetId,
+            'owner-1'
+        );
+        for (const record of [
+            shareRecord({ status: 'stopped' }),
+            shareRecord({ expiresAt: '2026-09-20T00:00:00.000Z' }),
+            shareRecord({ contentVersion: 3 }),
+        ]) {
+            await expect(
+                makeCaller(makeDependencies({ getShareLink: async () => record })).clrEndorsements(
+                    request
+                )
+            ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        }
+        expect(endorsements.read).toHaveBeenCalledTimes(1);
+    });
+
+    it('requires the passcode and rechecks the share after reading', async () => {
+        const protectedRecord = shareRecord({ passcodeHash: 'hash' });
+        const deps = makeDependencies({
+            getShareLink: async () => protectedRecord,
+            verifyPasscode: async (_hash, passcode) => passcode === 'correct',
+        });
+        await expect(makeCaller(deps).clrEndorsements(request)).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        await expect(
+            makeCaller(deps).clrEndorsements({ ...request, passcode: 'wrong' })
+        ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+        await expect(
+            makeCaller(deps).clrEndorsements({ ...request, passcode: 'correct' })
+        ).resolves.toEqual(['encrypted']);
+        let reads = 0;
+        const changed = makeDependencies({
+            getShareLink: async () =>
+                ++reads === 1 ? shareRecord() : shareRecord({ status: 'stopped' }),
+        });
+        await expect(makeCaller(changed).clrEndorsements(request)).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+        });
+    });
 });
 
 describe('guarded managed attachment chunks', () => {

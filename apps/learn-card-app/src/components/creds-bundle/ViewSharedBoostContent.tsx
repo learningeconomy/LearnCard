@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import queryString from 'query-string';
 import { useLocation, useHistory } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
@@ -41,12 +41,19 @@ import endorsementsRequestStore from '../../stores/endorsementsRequestStore';
 import EndorsementDraftRequestSuccess from '../boost-endorsements/EndorsementRequestForm/EndorsementDraftRequestSuccess';
 import { getAppBaseUrl } from '../../config/bootstrapTenantConfig';
 import { createEndorsementShareLinkInfo } from '../boost-endorsements/EndorsementRequestForm/endorsement-request.helpers';
+import { verifyClrChildInvitation } from '../boost-endorsements/EndorsementRequestForm/clrChildInvitation';
+import { isClrChildEndorsementTargetId } from '../clr-renderer/clrChildEndorsementTarget';
+import type { ClrEndorsementView } from '../clr-renderer/ClrChildEndorsements';
+import { getSingleClrSubject } from 'learn-card-base/helpers/credentials/clr/selectors';
 import * as m from '../../paraglide/messages.js';
 
 const websiteLink = `${getAppBaseUrl()}/login`;
 
 import { getLogger } from 'learn-card-base';
 const log = getLogger('view-shared-boost');
+const EndorsementFullView = React.lazy(
+    () => import('../boost-endorsements/EndorsementsList/EndorsementFullView')
+);
 
 const ViewSharedBoost: React.FC<{
     showEndorsementRequest?: boolean;
@@ -67,6 +74,9 @@ const ViewSharedBoost: React.FC<{
     const [shareLinkInfo, setShareLinkInfo] = useState<string>('');
     const [existingEndorsements, setExistingEndorsements] = useState<VC[] | null>(null);
     const [endorsementTargetCredential, setEndorsementTargetCredential] = useState<VC>();
+    const [childLearnerDid, setChildLearnerDid] = useState<string>();
+    const [childParentTitle, setChildParentTitle] = useState<string>();
+    const requestGeneration = useRef(0);
 
     const draftEndorsementRequest = endorsementsRequestStore.useTracked.endorsementRequest();
     const draftEndorseRequestVC = endorsementsRequestStore.useTracked.credentialInfo();
@@ -86,7 +96,12 @@ const ViewSharedBoost: React.FC<{
 
     const { credentialWithEdits } = useGetCredentialWithEdits(boost);
     const _boost = credentialWithEdits ?? boost;
-    const sharedCredential = Array.isArray(_boost) ? _boost[0] : _boost;
+    const signedCredential = Array.isArray(boost) ? boost[0] : boost;
+    const sharedCredential = signedCredential?.type?.includes('ClrCredential')
+        ? signedCredential
+        : Array.isArray(_boost)
+          ? _boost[0]
+          : _boost;
     const isSharedClrCredential = sharedCredential
         ? isClrCredential(sharedCredential as VC)
         : false;
@@ -99,9 +114,24 @@ const ViewSharedBoost: React.FC<{
                 : null,
         [sharedCredential, isSharedClrCredential]
     );
+    const endorsementView = useMemo<ClrEndorsementView | undefined>(
+        () =>
+            typeof uri === 'string' && typeof seed === 'string' && typeof pin === 'string'
+                ? {
+                      kind: 'shared',
+                      access: { share: { kind: 'legacy', id: uri }, linkSecret: `${seed}${pin}` },
+                  }
+                : undefined,
+        [uri, seed, pin]
+    );
+    const wholeClrEndorsements = isSharedClrCredential
+        ? (existingEndorsements ?? []).filter(
+              endorsement => !isClrChildEndorsementTargetId(getSingleClrSubject(endorsement)?.id)
+          )
+        : [];
 
     // Get credential from ceramic
-    const fetchCredential = async (uri: string) => {
+    const fetchCredential = async (uri: string, generation: number) => {
         setLoading(true);
         const _seed = `${seed}${pin}`;
 
@@ -120,6 +150,7 @@ const ViewSharedBoost: React.FC<{
                 {},
                 true
             );
+            if (generation !== requestGeneration.current) return;
 
             setVerificationItems(verifications);
 
@@ -133,6 +164,7 @@ const ViewSharedBoost: React.FC<{
             } catch {
                 setLifecycleStatus('active');
             }
+            if (generation !== requestGeneration.current) return;
 
             setVC(resolvedVc);
             if (resolvedVc?.verifiableCredential) {
@@ -142,7 +174,38 @@ const ViewSharedBoost: React.FC<{
                     : resolvedVc?.verifiableCredential;
 
                 if (showEndorsementRequest || showDraftSuccess) {
+                    const markedChild =
+                        isClrChildEndorsementTargetId(endorsementCredentialId) ||
+                        Boolean(
+                            (resolvedVc as VP & { lcClrChildTarget?: unknown }).lcClrChildTarget
+                        );
+                    if (markedChild) {
+                        const child = await verifyClrChildInvitation(
+                            wallet,
+                            resolvedVc,
+                            endorsementCredentialId
+                        );
+                        if (generation !== requestGeneration.current) return;
+                        if (!child) throw new Error('Invalid child endorsement invitation');
+                        const info = {
+                            uri: String(uri),
+                            seed: String(seed),
+                            pin: String(pin),
+                            credentialId: child.id,
+                        };
+                        setEndorsementTargetCredential({ id: child.id } as VC);
+                        setChildLearnerDid(child.learnerDid);
+                        setChildParentTitle(child.parentTitle);
+                        setShareLinkInfo(createEndorsementShareLinkInfo(info));
+                        endorsementsRequestStore.set.credentialInfo(info);
+                        setBoost([child.credential]);
+                        setCategory(getDefaultCategoryForCredential(child.credential));
+                        setExistingEndorsements([]);
+                        setLoading(false);
+                        return;
+                    }
                     const targetId = await getEndorsementTargetId(credential);
+                    if (generation !== requestGeneration.current) return;
 
                     if (endorsementCredentialId && endorsementCredentialId !== targetId) {
                         throw new Error(
@@ -175,6 +238,7 @@ const ViewSharedBoost: React.FC<{
             setLoading(false);
             return vc;
         } catch (error) {
+            if (generation !== requestGeneration.current) return;
             setLoading(false);
             log.warn('Unable to open shared credential', error);
 
@@ -210,9 +274,17 @@ const ViewSharedBoost: React.FC<{
             setVC(undefined);
             setExistingEndorsements(null);
             setEndorsementTargetCredential(undefined);
+            setChildLearnerDid(undefined);
+            setChildParentTitle(undefined);
             setShareLinkInfo('');
-            void fetchCredential((uri as string).replace('localhost:', 'localhost%3A'));
+            void fetchCredential(
+                (uri as string).replace('localhost:', 'localhost%3A'),
+                ++requestGeneration.current
+            );
         }
+        return () => {
+            requestGeneration.current++;
+        };
     }, [pin, seed, uri, endorsementCredentialId, tryRefetch]);
 
     const [presentModal, dismissModal] = useIonModal(SharedBoostVerificationBlock, {
@@ -254,21 +326,30 @@ const ViewSharedBoost: React.FC<{
     }
 
     if (showEndorsementRequest) {
+        if (loading) return <LoadingSpinner />;
+        if (!endorsementTargetCredential)
+            return <p role="alert">{m['endorsement.viewRequest.errorOpening']()}</p>;
         return (
             <EndorsementRequestModal
-                credential={_boost}
+                credential={childLearnerDid ? signedCredential : _boost}
                 shareLinkInfo={shareLinkInfo}
                 targetCredential={endorsementTargetCredential}
+                childLearnerDid={childLearnerDid}
+                childParentTitle={childParentTitle}
                 existingEndorsements={existingEndorsements}
             />
         );
     }
 
     if (showDraftSuccess) {
+        if (loading) return <LoadingSpinner />;
+        if (!endorsementTargetCredential)
+            return <p role="alert">{m['endorsement.viewRequest.errorOpening']()}</p>;
         return (
             <EndorsementDraftRequestSuccess
-                credential={_boost}
+                credential={childLearnerDid ? signedCredential : _boost}
                 targetCredential={endorsementTargetCredential}
+                childLearnerDid={childLearnerDid}
                 categoryType={category}
                 autoSend
             />
@@ -352,15 +433,35 @@ const ViewSharedBoost: React.FC<{
                             />
 
                             {isSharedClrCredential && clrModel && sharedCredential ? (
-                                <ClrTranscriptFullPage
-                                    model={clrModel}
-                                    boost={sharedCredential as VC}
-                                    boostUri={typeof uri === 'string' ? uri : undefined}
-                                    options={{
-                                        viewer: 'student',
-                                        surface: ClrTranscriptSurface.Full,
-                                    }}
-                                />
+                                <>
+                                    <ClrTranscriptFullPage
+                                        model={clrModel}
+                                        boost={sharedCredential as VC}
+                                        boostUri={typeof uri === 'string' ? uri : undefined}
+                                        options={{
+                                            viewer: 'student',
+                                            surface: ClrTranscriptSurface.Full,
+                                        }}
+                                        endorsementView={endorsementView}
+                                    />
+                                    {wholeClrEndorsements.length > 0 && (
+                                        <section className="w-full space-y-3 p-4">
+                                            <h2 className="text-base font-semibold text-grayscale-900">
+                                                {m['endorsement.child.wholeRecordTitle']()}
+                                            </h2>
+                                            <React.Suspense>
+                                                {wholeClrEndorsements.map((endorsement, index) => (
+                                                    <EndorsementFullView
+                                                        key={endorsement.id ?? index}
+                                                        credential={sharedCredential as VC}
+                                                        endorsement={endorsement}
+                                                        readOnly
+                                                    />
+                                                ))}
+                                            </React.Suspense>
+                                        </section>
+                                    )}
+                                </>
                             ) : (
                                 <div className="relative w-full flex flex-col items-center">
                                     {/* Keep the status pill outside the filtered wrapper. */}
