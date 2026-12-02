@@ -1,8 +1,15 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const {
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    writeFileSync,
+} = require('node:fs');
 const { tmpdir } = require('node:os');
-const { join, resolve } = require('node:path');
+const { delimiter, join, resolve } = require('node:path');
 const { test } = require('node:test');
 
 const root = resolve(__dirname, '../..');
@@ -110,6 +117,170 @@ test('the trusted CLI patches the selected config without needing a candidate co
             if (platform === 'android')
                 assert.equal(config.android.webContentsDebuggingEnabled, true);
         }
+    } finally {
+        rmSync(temporary, { recursive: true, force: true });
+    }
+});
+
+test('collected evidence keeps a late, split XCTest assertion and omits signed URLs', () => {
+    const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-evidence-'));
+    try {
+        const script = join(root, 'apps/learn-card-app/scripts/devicefarm-smoke.ts');
+        const mock = join(temporary, 'fetch.js');
+        const source = join(temporary, 'private.json');
+        const results = join(temporary, 'results');
+        const report = join(results, 'ios.json');
+        const evidence = join(temporary, 'evidence');
+        const output = join(temporary, 'github-output');
+        const message = 'XCTAssertTrue failed - Credential did not become tappable';
+        const failedTest = 'testDemoEmailSignInOpensCredentialDetails';
+        mkdirSync(results);
+        writeFileSync(
+            mock,
+            `globalThis.fetch = async url => new Response(url.includes('log.txt')
+                ? new ReadableStream({ start(controller) {
+                    const encoder = new TextEncoder();
+                    controller.enqueue(encoder.encode('irrelevant device log\\n'.repeat(30_000)));
+                    controller.enqueue(encoder.encode('x'.repeat(65 * 1024)));
+                    controller.enqueue(encoder.encode(${JSON.stringify(
+                        `\n/tmp/SmokeUITests.swift:88: error: ${message.slice(0, 10)}`
+                    )}));
+                    controller.enqueue(encoder.encode(${JSON.stringify(
+                        `${message.slice(10)} token=secret-value`
+                    )}));
+                    controller.close();
+                } })
+                : 'video')`
+        );
+        writeFileSync(
+            source,
+            JSON.stringify({
+                platform: 'ios',
+                device: 'iPhone 16',
+                cleanup: { status: 'deleted', poolArn: 'pool' },
+                runs: [
+                    {
+                        platform: 'ios',
+                        device: 'iPhone 16',
+                        run: 1,
+                        status: 'failed',
+                        durationSeconds: 675,
+                        buildId: 'run',
+                        sessionUrl: 'https://example.test/console',
+                        failedTest,
+                        artifactLookupAttempted: true,
+                        videoUrl: 'https://example.test/video.mp4?X-Amz-Signature=secret-value',
+                        automationLogUrl:
+                            'https://example.test/log.txt?X-Amz-Signature=secret-value',
+                    },
+                    {
+                        platform: 'ios',
+                        device: 'iPhone 16',
+                        run: 2,
+                        status: 'timed_out',
+                        buildId: 'timed-out-run',
+                        detail: 'Timed out waiting for Device Farm',
+                    },
+                    {
+                        platform: 'ios',
+                        device: 'iPhone 16',
+                        run: 3,
+                        status: 'passed',
+                        buildId: 'no-video-run',
+                        artifactLookupAttempted: true,
+                    },
+                ],
+            })
+        );
+        execFileSync('bun', ['--preload', mock, script, 'evidence'], {
+            env: {
+                ...process.env,
+                SMOKE_OUT: source,
+                SMOKE_REPORT_OUT: report,
+                SMOKE_EVIDENCE_DIR: evidence,
+            },
+        });
+        assert.deepEqual(readdirSync(evidence).sort(), [
+            'ios-run-1-iPhone-16-failure.txt',
+            'ios-run-1-iPhone-16.mp4',
+        ]);
+        const excerpt = readFileSync(join(evidence, 'ios-run-1-iPhone-16-failure.txt'), 'utf8');
+        const uploaded = readFileSync(report, 'utf8');
+        assert.ok(excerpt.includes(message));
+        assert.doesNotMatch(excerpt, /secret-value|irrelevant device log|SmokeUITests.swift/);
+        assert.doesNotMatch(uploaded, /secret-value|videoUrl|automationLogUrl/);
+        assert.throws(
+            () =>
+                execFileSync('bun', [script, 'summarize', results], {
+                    env: {
+                        ...process.env,
+                        GITHUB_OUTPUT: output,
+                        SMOKE_IOS_EVIDENCE_URL:
+                            'https://github.com/example/repo/actions/runs/1/artifacts/2',
+                    },
+                    encoding: 'utf8',
+                }),
+            error => {
+                assert.equal(error.status, 1);
+                assert.ok(error.stdout.includes(message));
+                assert.ok(error.stdout.includes(failedTest));
+                assert.match(error.stdout, /ios run 2: Video lookup was not attempted/);
+                assert.match(error.stdout, /ios run 3: No video returned by Device Farm/);
+                assert.match(error.stdout, /GitHub evidence.*artifacts\/2/);
+                return true;
+            }
+        );
+        assert.ok(
+            readFileSync(output, 'utf8').includes(`failure_reason=ios — ${failedTest} — ${message}`)
+        );
+    } finally {
+        rmSync(temporary, { recursive: true, force: true });
+    }
+});
+
+test('AWS CLI failures retain the redacted AWS diagnostic in stderr and the result', () => {
+    const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-aws-error-'));
+    try {
+        const script = join(root, 'apps/learn-card-app/scripts/devicefarm-smoke.ts');
+        const binary = join(temporary, 'aws');
+        const appPackage = join(temporary, 'app.ipa');
+        const testPackage = join(temporary, 'tests.zip');
+        const result = join(temporary, 'result.json');
+        const message =
+            'An error occurred (AccessDeniedException) when calling the ListDevices operation: denied';
+        writeFileSync(appPackage, 'mock app package');
+        writeFileSync(testPackage, 'mock test package');
+        writeFileSync(
+            binary,
+            `#!/bin/sh\nprintf '%s\\n' '${'irrelevant CLI warning '.repeat(16)}' '${message} token=secret-value' >&2\nexit 1\n`,
+            { mode: 0o700 }
+        );
+        assert.throws(
+            () =>
+                execFileSync('bun', [script, 'run'], {
+                    env: {
+                        ...process.env,
+                        PATH: [temporary, process.env.PATH].join(delimiter),
+                        SMOKE_PLATFORM: 'ios',
+                        SMOKE_RUNS: '1',
+                        SMOKE_APP: appPackage,
+                        SMOKE_TEST_PACKAGE: testPackage,
+                        SMOKE_OUT: result,
+                    },
+                    encoding: 'utf8',
+                    stdio: 'pipe',
+                }),
+            error => {
+                assert.equal(error.status, 1);
+                assert.equal(error.stderr.trim(), `${message} [secret redacted]`);
+                assert.doesNotMatch(error.stdout, /secret-value|Command failed/);
+                return true;
+            }
+        );
+        assert.equal(
+            JSON.parse(readFileSync(result, 'utf8')).runs[0].detail,
+            `${message} [secret redacted]`
+        );
     } finally {
         rmSync(temporary, { recursive: true, force: true });
     }

@@ -4,7 +4,13 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { renderSmokeSummary, smokeReportFailed, type SmokeDeviceRun } from './smokeResult';
+import {
+    renderSmokeSummary,
+    safeSmokeTestName,
+    safeSmokeText,
+    smokeReportFailed,
+    type SmokeDeviceRun,
+} from './smokeResult';
 import { patchSmokeCapacitorConfig } from './patchSmokeNativeConfig';
 
 describe('renderSmokeSummary', () => {
@@ -28,15 +34,21 @@ describe('renderSmokeSummary', () => {
         expect(summary).toContain('## Native smoke — AWS Device Farm');
         expect(summary).toContain('| Platform | Device | Run | Result | Duration | Device Farm |');
         expect(summary).toContain('https://example.test/device-farm/job/session-ok');
-        expect(
-            renderSmokeSummary([
+        const withVideo = renderSmokeSummary(
+            [
                 {
                     platform: 'android',
                     device: passed.device,
                     runs: [{ ...passed, videoUrl: 'https://example.test/pass.mp4' }],
                 },
-            ])
-        ).toContain('[video](https://example.test/pass.mp4)');
+            ],
+            [],
+            { android: 'https://github.com/example/repo/actions/runs/1/artifacts/2' }
+        );
+        expect(withVideo).toContain(
+            '[GitHub evidence](https://github.com/example/repo/actions/runs/1/artifacts/2)'
+        );
+        expect(withVideo).not.toContain('https://example.test/pass.mp4');
         expect(summary).toContain('android: 1/1 passed.');
         const hostile = renderSmokeSummary([
             {
@@ -50,6 +62,28 @@ describe('renderSmokeSummary', () => {
         expect(
             smokeReportFailed([{ platform: 'android', device: passed.device, runs: [passed] }])
         ).toBe(true);
+    });
+});
+
+describe('structured test names', () => {
+    const method = 'testDemoEmailSignInOpensCredentialDetails';
+
+    it('keeps the XCTest method and omits its qualifier', () => {
+        expect(safeSmokeTestName(method)).toBe(method);
+        expect(safeSmokeTestName(`SmokeSignInWalletUITests/${method}`)).toBe(method);
+        expect(safeSmokeTestName(`AKIAABCDEFGHIJKLMNOP/${method}`)).toBe(method);
+    });
+
+    it('continues to redact unstructured names and free-form diagnostics', () => {
+        expect(safeSmokeTestName(`https://example.test/${method}?token=secret`)).toBe(
+            '[url redacted]'
+        );
+        expect(safeSmokeTestName(`${method} token=secret-value`)).toBe(
+            '[value redacted] [secret redacted]'
+        );
+        expect(safeSmokeText(`Assertion failed for ${method}`)).toBe(
+            'Assertion failed for [value redacted]'
+        );
     });
 });
 
