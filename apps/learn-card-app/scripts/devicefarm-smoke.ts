@@ -53,6 +53,15 @@ const redactUrl = (text: string, url: string): string =>
 const execAws = async (args: readonly string[]): Promise<unknown> => {
     const { stdout } = await execFileAsync('aws', deviceFarmAwsArgs(args), {
         maxBuffer: 64 * 1024 * 1024,
+    }).catch(error => {
+        const stderr =
+            error instanceof Error && 'stderr' in error && typeof error.stderr === 'string'
+                ? error.stderr.trim()
+                : '';
+        // execFile prefixes the failure with the command. Put the AWS diagnostic first.
+        const awsError = stderr.split(/\r?\n/).find(line => /\berror occurred \(/i.test(line));
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(safeSmokeText(awsError || stderr || message), { cause: error });
     });
     const text = stdout.trim();
     if (!text) return {};
@@ -354,18 +363,37 @@ const readAutomationExcerpt = async (url: string): Promise<string[]> => {
     const response = await fetchEvidence(url, 15_000);
     const reader = response.body?.getReader();
     if (!reader) return [];
-    const limit = 512 * 1024;
+    const maxExcerptLines = 5;
+    const maxPendingLineLength = 64 * 1024;
     const decoder = new TextDecoder();
-    let bytesRead = 0;
-    let log = '';
-    try {
-        while (bytesRead < limit) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            log += decoder.decode(value.subarray(0, limit - bytesRead), { stream: true });
-            bytesRead += value.byteLength;
+    const failures = new Set<string>();
+    // undefined means a long, unfinished line is being skipped until its newline.
+    let pending: string | undefined = '';
+    const collect = (text: string) => {
+        for (const line of automationFailureLines(text)) {
+            failures.add(line);
+            if (failures.size === maxExcerptLines) break;
         }
-        return automationFailureLines(log + decoder.decode());
+    };
+    try {
+        while (failures.size < maxExcerptLines) {
+            const { value, done } = await reader.read();
+            const chunk = decoder.decode(value, { stream: !done });
+            const lastNewline = chunk.lastIndexOf('\n');
+            if (lastNewline >= 0) {
+                const start = pending === undefined ? chunk.indexOf('\n') + 1 : 0;
+                collect((pending ?? '') + chunk.slice(start, lastNewline + 1));
+                pending = chunk.slice(lastNewline + 1);
+            } else if (pending !== undefined) {
+                pending += chunk;
+            }
+            if (pending !== undefined && pending.length > maxPendingLineLength) pending = undefined;
+            if (done) {
+                if (pending && failures.size < maxExcerptLines) collect(pending);
+                break;
+            }
+        }
+        return [...failures];
     } finally {
         await reader.cancel();
     }
