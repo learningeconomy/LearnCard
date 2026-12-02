@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Clipboard } from '@capacitor/clipboard';
-import { IonIcon } from '@ionic/react';
-import { checkmarkOutline, copyOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { checkmarkOutline, copyOutline } from 'learn-card-base/icons/ionicons';
 import { formatDidDisplayName, isDid } from '@learncard/react';
 import { middleTruncate } from 'learn-card-base/helpers/stringHelpers';
 import * as m from '../../paraglide/messages.js';
@@ -53,7 +53,7 @@ export const ClrDrawerIdentifier = ({ label, value }: { label: string; value: st
                     onClick={() => void copy()}
                     className="ms-auto -my-2 flex size-11 shrink-0 items-center justify-center rounded-[20px] text-grayscale-900 hover:bg-grayscale-100 focus-visible:outline-2 focus-visible:outline-emerald-600"
                 >
-                    <IonIcon
+                    <AppIcon
                         aria-hidden="true"
                         icon={result === 'copied' ? checkmarkOutline : copyOutline}
                         className="size-[18px]"

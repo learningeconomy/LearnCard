@@ -66,7 +66,7 @@ vi.mock('../../hooks/useUploadVcFromText', () => ({
 vi.mock('../../hooks/useGuardianGate', () => ({
     default: () => ({ guardedAction: state.guard }),
 }));
-vi.mock('@ionic/react', () => ({ IonIcon: () => null }));
+vi.mock('learn-card-base/ui/icon', () => ({ AppIcon: () => null }));
 import { ReferralOutcomes } from './ReferralOutcomes';
 
 const show = async () => {

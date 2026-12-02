@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { IonIcon } from '@ionic/react';
-import { chevronDownOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { chevronDownOutline } from 'learn-card-base/icons/ionicons';
 import {
     VERIFIABLE_DATA_FIELD_PREFIX,
     type ConsentFlowContractDetails,
@@ -37,7 +37,7 @@ const inputClass =
 const ProfileSelect = (props: React.ComponentPropsWithoutRef<'select'>) => (
     <div className="relative min-w-0">
         <select {...props} className={`${inputClass} appearance-none pe-11`} />
-        <IonIcon
+        <AppIcon
             icon={chevronDownOutline}
             aria-hidden="true"
             className="pointer-events-none absolute end-4 top-1/2 h-4 w-4 -translate-y-1/2 text-grayscale-700"

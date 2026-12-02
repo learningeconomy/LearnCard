@@ -18,7 +18,10 @@ vi.mock('learn-card-base', () => ({
     },
     ModalTypes: { Right: 'right' },
 }));
-vi.mock('@ionic/react', () => ({ IonRippleEffect: () => null }));
+vi.mock('learn-card-base/ui/widgets', async importOriginal => ({
+    ...(await importOriginal<typeof import('learn-card-base/ui/widgets')>()),
+    AppRippleEffect: () => null,
+}));
 vi.mock('./ConsentFlowReadSharingModal', () => ({ default: () => null }));
 vi.mock('../../helpers/contract.helpers', () => ({
     getInfoFromContractKey: (category: string) => ({

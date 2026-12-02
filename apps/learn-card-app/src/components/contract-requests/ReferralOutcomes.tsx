@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { IonIcon } from '@ionic/react';
-import { alertCircleOutline, closeOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { alertCircleOutline, closeOutline } from 'learn-card-base/icons/ionicons';
 import { MAX_REFERRAL_OUTCOMES } from '@learncard/types';
 import { useWallet, useModal, switchedProfileStore, walletStore } from 'learn-card-base';
 import { loadContractAudience } from 'learn-card-base/hooks/consentAudience';
@@ -205,7 +205,7 @@ export const ReferralOutcomes: React.FC<{
                     onClick={closeModal}
                     className={secondary}
                 >
-                    <IonIcon icon={closeOutline} aria-hidden="true" />
+                    <AppIcon icon={closeOutline} aria-hidden="true" />
                 </button>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 space-y-5">
@@ -305,7 +305,7 @@ export const ReferralOutcomes: React.FC<{
                         role="alert"
                         className="flex items-start gap-2.5 rounded-2xl border border-red-100 bg-red-50 p-3 text-sm text-red-700"
                     >
-                        <IonIcon
+                        <AppIcon
                             icon={alertCircleOutline}
                             aria-hidden="true"
                             className="shrink-0 text-red-400"

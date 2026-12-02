@@ -4,7 +4,7 @@ import { LaunchPadAppListItem, ModalTypes, useModal } from 'learn-card-base';
 import { ConsentFlowContractDetails, ConsentFlowTerms } from '@learncard/types';
 import type { WriteModeControl } from './ConsentFlowWriteSharingItem';
 
-import { IonRippleEffect } from '@ionic/react';
+import { AppRippleEffect } from 'learn-card-base/ui/widgets';
 import BlueMagicWand from 'learn-card-base/svgs/BlueMagicWand';
 import SkinnyCaretRight from 'learn-card-base/svgs/SkinnyCaretRight';
 import ConsentFlowAiSessionsWriteDetailsModal from './ConsentFlowAiSessionsWriteDetailsModal';
@@ -89,7 +89,7 @@ const ConsentFlowAiSessionsWriteItem: React.FC<ConsentFlowAiSessionsWriteItemPro
                     <SkinnyCaretRight className="h-[20px] w-[20px] text-grayscale-400" />
                 </section>
 
-                <IonRippleEffect />
+                <AppRippleEffect />
             </button>
         </li>
     );
