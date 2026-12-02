@@ -394,9 +394,13 @@ const saveEvidence = async (): Promise<void> => {
                 sample.videoStatus = `Device Farm video download failed${downloadFailureSuffix(error)}`;
             }
         } else if (sample.buildId) {
-            sample.videoStatus = sample.evidenceWarnings?.length
-                ? 'Video unavailable; evidence lookup had errors'
-                : 'No video returned by Device Farm';
+            if (sample.evidenceWarnings?.length) {
+                sample.videoStatus = 'Video unavailable; evidence lookup had errors';
+            } else {
+                sample.videoStatus = sample.artifactLookupAttempted
+                    ? 'No video returned by Device Farm'
+                    : 'Video lookup was not attempted';
+            }
         }
         if (sample.automationLogUrl) {
             try {

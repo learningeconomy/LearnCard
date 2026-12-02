@@ -16,6 +16,7 @@ export type SmokeDeviceRun = {
     sessionUrl: string | null;
     videoUrl?: string | null;
     automationLogUrl?: string | null;
+    artifactLookupAttempted?: boolean;
     os?: string;
     failedTest?: string;
     assertion?: string;
@@ -75,6 +76,15 @@ export const safeSmokeText = (value: string): string =>
         .trim()
         .slice(0, 320);
 
+// Device Farm can report a bare XCTest method or a suite-qualified identifier.
+export const safeSmokeTestName = (value: string): string => {
+    const method =
+        value.length <= 160
+            ? /^(?:[A-Za-z_]\w*[./])*(test(?:[A-Z][a-z0-9]+)+(?:\(\))?)$/.exec(value)?.[1]
+            : undefined;
+    return method ?? safeSmokeText(value);
+};
+
 export const automationFailureLines = (log: string): string[] => {
     const failures = new Set<string>();
     for (const line of log.split(/\r?\n/)) {
@@ -90,18 +100,23 @@ export const automationFailureLines = (log: string): string[] => {
 export const smokeFailureReason = (files: SmokeResultFile[]): string => {
     const run = files.flatMap(file => file.runs).find(sample => sample.status !== 'passed');
     if (run) {
-        return safeSmokeText(
-            [run.platform, run.failedTest, run.assertion || run.detail || run.status]
-                .filter(Boolean)
-                .join(' — ')
-        );
+        return [
+            safeSmokeText(run.platform),
+            run.failedTest ? safeSmokeTestName(run.failedTest) : '',
+            safeSmokeText(run.assertion || run.detail || run.status),
+        ]
+            .filter(Boolean)
+            .join(' — ')
+            .slice(0, 320);
     }
     const cleanup = files.find(file => file.cleanup?.status === 'failed');
     return cleanup ? `${cleanup.platform} — device pool cleanup unconfirmed` : '';
 };
 
-const escapeCell = (value: string): string =>
-    safeSmokeText(value).replace(/[\\|`*_[\]<>@]/g, character => `\\${character}`);
+const escapeMarkdown = (value: string): string =>
+    value.replace(/[\\|`*_[\]<>@]/g, character => `\\${character}`);
+
+const escapeCell = (value: string): string => escapeMarkdown(safeSmokeText(value));
 
 export const renderSmokeSummary = (
     files: SmokeResultFile[],
@@ -146,9 +161,10 @@ export const renderSmokeSummary = (
     }
 
     for (const run of sorted) {
-        const notes = [run.failedTest, run.videoStatus, ...(run.evidenceWarnings ?? [])].flatMap(
-            note => (note ? [escapeCell(note)] : [])
+        const notes = [run.videoStatus, ...(run.evidenceWarnings ?? [])].flatMap(note =>
+            note ? [escapeCell(note)] : []
         );
+        if (run.failedTest) notes.unshift(escapeMarkdown(safeSmokeTestName(run.failedTest)));
         if (notes.length) lines.push('', `- ${run.platform} run ${run.run}: ${notes.join(' · ')}`);
     }
 

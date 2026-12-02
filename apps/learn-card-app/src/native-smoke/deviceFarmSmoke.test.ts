@@ -378,6 +378,8 @@ describe('runAndroidOnDeviceFarm', () => {
         });
 
         expect(result.runs[0]?.status).toBe('timed_out');
+        expect(fake.listArtifacts).not.toHaveBeenCalled();
+        expect(result.runs[0]?.artifactLookupAttempted).toBeUndefined();
         expect(result.runs[0]?.sessionUrl).toContain('#/projects/');
         expect(fake.stopRun).toHaveBeenCalledWith(passedRun.arn);
         expect(fake.deleteDevicePool).toHaveBeenCalledOnce();
@@ -394,7 +396,7 @@ describe('runAndroidOnDeviceFarm', () => {
                 {
                     arn: testArn,
                     result: 'FAILED',
-                    name: 'opensCredential',
+                    name: 'SmokeSignInWalletUITests/testDemoEmailSignInOpensCredentialDetails',
                     message: 'Assertion failed',
                 },
             ]),
@@ -414,7 +416,8 @@ describe('runAndroidOnDeviceFarm', () => {
         expect(result.runs[0]).toMatchObject({
             status: 'failed',
             os: '15',
-            failedTest: 'opensCredential',
+            failedTest: 'testDemoEmailSignInOpensCredentialDetails',
+            artifactLookupAttempted: true,
             detail: 'Assertion failed',
             videoUrl: 'https://devicefarm.example/video.mp4',
             automationLogUrl: 'https://devicefarm.example/log.txt',

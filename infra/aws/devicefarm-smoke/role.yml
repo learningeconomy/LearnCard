@@ -92,11 +92,15 @@ Resources:
                           - Sid: ReadPilotSuites
                             Effect: Allow
                             Action: devicefarm:ListSuites
-                            Resource: !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:job:${PilotProjectId}/*
+                            Resource:
+                                - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:project:${PilotProjectId}
+                                - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:job:${PilotProjectId}/*
                           - Sid: ReadPilotTests
                             Effect: Allow
                             Action: devicefarm:ListTests
-                            Resource: !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:suite:${PilotProjectId}/*
+                            Resource:
+                                - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:project:${PilotProjectId}
+                                - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:suite:${PilotProjectId}/*
 Outputs:
     RoleArn:
         Description: Set DEVICEFARM_SMOKE_ROLE_ARN to this ARN

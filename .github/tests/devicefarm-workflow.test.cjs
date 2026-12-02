@@ -133,6 +133,7 @@ test('collected evidence keeps the XCTest assertion and omits signed URLs from t
         const evidence = join(temporary, 'evidence');
         const output = join(temporary, 'github-output');
         const message = 'XCTAssertTrue failed - Credential did not become tappable';
+        const failedTest = 'testDemoEmailSignInOpensCredentialDetails';
         mkdirSync(results);
         writeFileSync(
             mock,
@@ -155,10 +156,27 @@ test('collected evidence keeps the XCTest assertion and omits signed URLs from t
                         durationSeconds: 675,
                         buildId: 'run',
                         sessionUrl: 'https://example.test/console',
-                        failedTest: 'opensCredential',
+                        failedTest,
+                        artifactLookupAttempted: true,
                         videoUrl: 'https://example.test/video.mp4?X-Amz-Signature=secret-value',
                         automationLogUrl:
                             'https://example.test/log.txt?X-Amz-Signature=secret-value',
+                    },
+                    {
+                        platform: 'ios',
+                        device: 'iPhone 16',
+                        run: 2,
+                        status: 'timed_out',
+                        buildId: 'timed-out-run',
+                        detail: 'Timed out waiting for Device Farm',
+                    },
+                    {
+                        platform: 'ios',
+                        device: 'iPhone 16',
+                        run: 3,
+                        status: 'passed',
+                        buildId: 'no-video-run',
+                        artifactLookupAttempted: true,
                     },
                 ],
             })
@@ -194,14 +212,15 @@ test('collected evidence keeps the XCTest assertion and omits signed URLs from t
             error => {
                 assert.equal(error.status, 1);
                 assert.ok(error.stdout.includes(message));
+                assert.ok(error.stdout.includes(failedTest));
+                assert.match(error.stdout, /ios run 2: Video lookup was not attempted/);
+                assert.match(error.stdout, /ios run 3: No video returned by Device Farm/);
                 assert.match(error.stdout, /GitHub evidence.*artifacts\/2/);
                 return true;
             }
         );
         assert.ok(
-            readFileSync(output, 'utf8').includes(
-                `failure_reason=ios — opensCredential — ${message}`
-            )
+            readFileSync(output, 'utf8').includes(`failure_reason=ios — ${failedTest} — ${message}`)
         );
     } finally {
         rmSync(temporary, { recursive: true, force: true });

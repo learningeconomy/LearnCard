@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import {
     readSmokeResultFiles,
     renderSmokeSummary,
+    safeSmokeTestName,
     safeSmokeText,
     smokeFailureReason,
     smokeReportFailed,
@@ -520,8 +521,9 @@ const readRunEvidence = async (
     return {
         ...interpreted,
         detail: testMessage || interpreted.detail,
-        failedTest: failedTest?.name ? safeSmokeText(failedTest.name) : undefined,
+        failedTest: failedTest?.name ? safeSmokeTestName(failedTest.name) : undefined,
         automationLogUrl: failed ? automationArtifactUrl(artifacts) : null,
+        artifactLookupAttempted: jobs.length > 0,
         evidenceWarnings: [...warnings],
     };
 };
