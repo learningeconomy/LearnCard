@@ -15,7 +15,8 @@
  *   so Ionic's document-level trap does not pull focus back into it.
  * - Escape and the Android hardware Back button go to the top-most overlay of either kind, as
  *   Ionic's `getPresentedOverlay()` did: either one is swallowed while an app overlay is on top
- *   (dismissing it when `backdropDismiss`). With no overlay open, Back navigates history, then
+ *   (dismissing it when `backdropDismiss`). With no overlay open, Back closes an open side menu,
+ *   then navigates history, then
  *   leaves the app, as Capacitor does when nothing listens for `backButton`.
  * - z-index: Ionic numbers its overlays from its own private counter (modal / alert / popover:
  *   20000 + index). An app modal or alert takes the next z-index above every presented overlay in
@@ -25,6 +26,8 @@
 
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
+
+import { appMenuController } from '../app-shell/appMenuController';
 
 export type OverlayKind = 'popover' | 'loading' | 'toast' | 'modal' | 'alert';
 
@@ -443,7 +446,8 @@ const onKeyDown = (ev: KeyboardEvent): void => {
 /**
  * Android hardware Back. Ionic's `ionBackButton` relay is gone, so this is Capacitor's `backButton`
  * listener: the top-most overlay other than a toast takes it (dismissing when `backdropDismiss`),
- * otherwise it goes back in history or leaves the app. A listener turns off Capacitor's own default,
+ * then an open side menu closes (Ionic's menu Back priority sat just below overlays), otherwise it
+ * goes back in history or leaves the app. A listener turns off Capacitor's own default,
  * which is why both fallbacks live here.
  */
 export const handleHardwareBackButton = ({ canGoBack }: { canGoBack: boolean }): void => {
@@ -452,6 +456,10 @@ export const handleHardwareBackButton = ({ canGoBack }: { canGoBack: boolean }):
     if (index >= 0) {
         const entry = entries.get(overlays[index]);
         if (entry?.backdropDismiss) entry.dismiss('backdrop');
+        return;
+    }
+    if (appMenuController.getState().isOpen) {
+        appMenuController.close();
         return;
     }
     if (canGoBack) window.history.back();

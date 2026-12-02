@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { addListener, exitApp } = vi.hoisted(() => ({
@@ -12,6 +12,10 @@ vi.mock('@capacitor/app', () => ({ App: { addListener, exitApp } }));
 
 import { AppPopover } from './AppPopover';
 import { AppToast } from './AppToast';
+import { AppMenu } from '../app-shell/AppMenu';
+import { AppMenuToggle } from '../app-shell/AppMenuToggle';
+import { AppSplitPane } from '../app-shell/AppSplitPane';
+import { appMenuController } from '../app-shell/appMenuController';
 
 type BackListener = (event: { canGoBack: boolean }) => void;
 
@@ -87,6 +91,45 @@ describe('Android hardware Back', () => {
 
         expect(historyBack).toHaveBeenCalledTimes(1);
         expect(exitApp).not.toHaveBeenCalled();
+    });
+
+    it('closes an open side menu before going back in history', async () => {
+        Object.defineProperty(window, 'matchMedia', {
+            writable: true,
+            value: vi.fn().mockImplementation((query: string) => ({
+                matches: false,
+                media: query,
+                addListener: vi.fn(),
+                removeListener: vi.fn(),
+                addEventListener: vi.fn(),
+                removeEventListener: vi.fn(),
+            })),
+        });
+        render(
+            <AppSplitPane contentId="main">
+                <AppMenu contentId="main" menuId="appSideMenu" disabled={false}>
+                    <button type="button">Menu link</button>
+                </AppMenu>
+                <div id="main">
+                    <AppMenuToggle menu="appSideMenu">
+                        <button type="button">Open menu</button>
+                    </AppMenuToggle>
+                </div>
+            </AppSplitPane>
+        );
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Open menu', hidden: true }));
+        });
+        expect(appMenuController.getState().isOpen).toBe(true);
+
+        await act(async () => pressBack(true));
+
+        expect(appMenuController.getState().isOpen).toBe(false);
+        expect(historyBack).not.toHaveBeenCalled();
+        expect(exitApp).not.toHaveBeenCalled();
+
+        pressBack(true);
+        expect(historyBack).toHaveBeenCalledTimes(1);
     });
 
     it('leaves the app when there is no history to go back to', () => {
