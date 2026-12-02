@@ -65,7 +65,10 @@ final class SmokeSignInWalletUITests: XCTestCase {
                 ]
             )
         ).firstMatch
-        XCTAssertTrue(scrollToTappable(seeAll, in: web, timeout: 35), "See all credentials was not tappable")
+        XCTAssertTrue(
+            scrollToTappable(seeAll, in: web, clippedTo: web, timeout: 35),
+            "See all credentials was not tappable"
+        )
         seeAll.tap()
 
         let allCredentials = web.otherElements.matching(
@@ -85,7 +88,7 @@ final class SmokeSignInWalletUITests: XCTestCase {
                 credentialButtonID, credentialButtonLabel
             )
         ).firstMatch
-        guard scrollToTappable(openCredential, in: allCredentials, timeout: 120) else {
+        guard scrollToTappable(openCredential, in: allCredentials, clippedTo: web, timeout: 120) else {
             XCTFail(openCredential.exists
                 ? "The staging credential \(credentialTitle) appeared but was not tappable"
                 : "The staging credential \(credentialTitle) was not found while scrolling All credentials")
@@ -131,7 +134,8 @@ final class SmokeSignInWalletUITests: XCTestCase {
     }
 
     private func scrollToTappable(
-        _ button: XCUIElement, in container: XCUIElement, timeout: TimeInterval
+        _ button: XCUIElement, in container: XCUIElement, clippedTo web: XCUIElement,
+        timeout: TimeInterval
     ) -> Bool {
         let clock = ProcessInfo.processInfo
         let deadline = clock.systemUptime + timeout
@@ -142,16 +146,22 @@ final class SmokeSignInWalletUITests: XCTestCase {
             if XCTWaiter.wait(for: [ready], timeout: wait) == .completed { return true }
             if clock.systemUptime >= deadline { break }
 
-            let viewport = container.frame
-            let frame = button.exists ? button.frame : .zero
+            let scrollFrame = container.frame
+            let viewport = scrollFrame.intersection(web.frame)
+            if viewport.isEmpty { continue }
+            let exists = button.exists
+            let frame = exists ? button.frame : .zero
             let center = CGPoint(x: frame.midX, y: frame.midY)
             // Give a visible loading card time to enable before scrolling again.
-            if !frame.isEmpty && viewport.contains(center) { continue }
+            if !frame.isEmpty && viewport.contains(center) && !button.isEnabled { continue }
 
-            let start = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48))
-            let end = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+            let origin = container.coordinate(withNormalizedOffset: .zero)
+            let x = viewport.midX - scrollFrame.minX
+            let top = viewport.minY - scrollFrame.minY
+            let start = origin.withOffset(CGVector(dx: x, dy: top + viewport.height * 0.65))
+            let end = origin.withOffset(CGVector(dx: x, dy: top + viewport.height * 0.32))
             // Keep adjacent viewports overlapping and let the list fetch more near the end.
-            if !frame.isEmpty && center.y < viewport.minY {
+            if !frame.isEmpty && center.y < viewport.midY {
                 end.press(forDuration: 0.03, thenDragTo: start)
             } else {
                 start.press(forDuration: 0.03, thenDragTo: end)
