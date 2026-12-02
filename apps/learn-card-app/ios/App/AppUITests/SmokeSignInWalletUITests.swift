@@ -3,7 +3,7 @@ import XCTest
 final class SmokeSignInWalletUITests: XCTestCase {
     private let credentialTitle = "Capstone Project"
     private let credentialIssuer = "Hill Valley High School"
-    private let credentialButtonID = "wallet-open-capstone-project"
+    private let credentialButtonIDPrefix = "wallet-open-capstone-project-"
     private let credentialButtonLabel = "Open Capstone Project"
 
     func testDemoEmailSignInOpensCredentialDetails() {
@@ -84,8 +84,8 @@ final class SmokeSignInWalletUITests: XCTestCase {
         // Some WKWebView versions expose the explicit accessible name but omit the DOM ID.
         let openCredential = web.buttons.matching(
             NSPredicate(
-                format: "identifier == %@ OR label == %@",
-                credentialButtonID, credentialButtonLabel
+                format: "identifier BEGINSWITH %@ OR label == %@ OR label BEGINSWITH %@",
+                credentialButtonIDPrefix, credentialButtonLabel, "\(credentialButtonLabel), "
             )
         ).firstMatch
         guard scrollToTappable(openCredential, in: allCredentials, clippedTo: web, timeout: 120) else {

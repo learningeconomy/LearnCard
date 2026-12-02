@@ -298,7 +298,13 @@ describe('BoostEarnedCard', () => {
             />
         );
         const openCredential = screen.getByRole('button', { name: 'Open Capstone Project' });
-        expect(getOpenButtonAttributes).toHaveBeenCalledWith(credential);
+        expect(getOpenButtonAttributes).toHaveBeenCalledWith(
+            credential,
+            expect.objectContaining({
+                title: 'Example Achievement',
+                issuerName: 'Example University',
+            })
+        );
         expect(openCredential.id).toBe('wallet-open-capstone-project');
         expect(openCredential).toHaveProperty('disabled', false);
         fireEvent.click(openCredential);

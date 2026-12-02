@@ -1,7 +1,7 @@
 import { useFlags } from 'launchdarkly-react-client-sdk';
 import ShareLinkCreate from '../../share-links/ShareLinkCreate';
 /* eslint-disable @typescript-eslint/no-explicit-any -- legacy credential shapes and callback APIs are intentionally untyped. */
-import React from 'react';
+import React, { useId } from 'react';
 import moment from 'moment';
 import { ErrorBoundary } from 'react-error-boundary';
 import { getLocale } from '../../../paraglide/runtime.js';
@@ -86,7 +86,8 @@ type BoostEarnedCardProps = {
     sizeSm?: number;
     useWrapper?: boolean;
     getOpenButtonAttributes?: (
-        credential: VC
+        credential: VC,
+        card: { instanceId: string; title?: string; issuerName?: string }
     ) => Pick<React.ComponentPropsWithoutRef<'button'>, 'id' | 'aria-label'> | undefined;
     showChecked?: boolean;
     verifierState?: boolean;
@@ -142,6 +143,7 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
     displayIssuerAsSubject = false,
     renderPreviewTrigger,
 }) => {
+    const instanceId = useId();
     const { newModal, closeModal, closeAllModals } = useModal({
         mobile: ModalTypes.FullScreen,
         desktop: ModalTypes.FullScreen,
@@ -516,7 +518,10 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
                 <BoostGenericCardWrapper
                     lifecycleStatus={lifecycleStatus}
                     openDisabled={!canOpenCredential}
-                    openButtonAttributes={credential && getOpenButtonAttributes?.(credential)}
+                    openButtonAttributes={
+                        credential &&
+                        getOpenButtonAttributes?.(credential, { instanceId, title, issuerName })
+                    }
                     innerOnClick={
                         canOpenCredential
                             ? () => {
