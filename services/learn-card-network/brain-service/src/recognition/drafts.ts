@@ -21,8 +21,14 @@ export const createRecognitionDraft = async (
     const expiresAt = new Date(Date.now() + DRAFT_TTL_SECONDS * 1000).toISOString();
     const draft = RecognitionDraftValidator.parse({ ...input, ...scope, expiresAt });
 
-    const stored = await cache.set(draftKey(draftId), JSON.stringify(draft), DRAFT_TTL_SECONDS);
-    if (stored !== 'OK') throw new TRPCError({ code: 'SERVICE_UNAVAILABLE' });
+    try {
+        const redis = cache.redis ?? cache.node;
+        await redis.setex(draftKey(draftId), DRAFT_TTL_SECONDS, JSON.stringify(draft));
+    } catch {
+        // Redis errors can include command arguments containing the private draft.
+        console.error('Recognition draft storage write failed');
+        throw new TRPCError({ code: 'SERVICE_UNAVAILABLE' });
+    }
 
     return { draftId, expiresAt };
 };
