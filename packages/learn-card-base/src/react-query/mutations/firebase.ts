@@ -1,8 +1,15 @@
+import { getClient } from '@learncard/lca-api-client';
 import { useMutation } from '@tanstack/react-query';
 import type { ContactMethodType } from '@learncard/types';
 import { useWallet, useToast, ToastTypeEnum } from 'learn-card-base';
 import { useIonAlert } from '@ionic/react';
-import { getCurrentUserPrivateKey } from 'learn-card-base/helpers/privateKeyHelpers';
+import {
+    getCurrentUserPrivateKey,
+    requireCurrentUserPrivateKey,
+} from 'learn-card-base/helpers/privateKeyHelpers';
+import { getSigningLearnCard } from 'learn-card-base/helpers/walletHelpers';
+import { networkStore } from 'learn-card-base/stores/NetworkStore';
+import { switchedProfileStore } from 'learn-card-base/stores/walletStore';
 
 import { getLogger } from '../../logging/logger';
 const log = getLogger('firebase');
@@ -58,22 +65,38 @@ export const useSendLoginVerificationCode = (opts?: { showAlert?: boolean }) => 
  * data and Firebase user. Rejects with the server's tRPC error (`NOT_FOUND` when the account
  * has no key record, `PRECONDITION_FAILED` when the sign-in is not recent).
  */
-export const useDeleteServerAccount = () => {
-    const { initWallet } = useWallet();
-
-    return useMutation<
+export const useDeleteServerAccount = () =>
+    useMutation<
         { success: boolean; firebaseUserDeleted?: boolean },
         Error,
         { authToken: string; providerType: 'firebase' | 'keycloak' | 'supertokens' | 'oidc' }
     >({
         mutationFn: async ({ authToken, providerType }) => {
-            const wallet = await initWallet();
-            if (!wallet?.invoke?.deleteUserKey) throw new Error('Wallet unavailable');
-            // The DID challenge rides on the request's DID-Auth VP; the body field is unused.
-            return wallet.invoke.deleteUserKey(authToken, providerType, 'account-deletion');
+            if (switchedProfileStore.get.isSwitchedProfile()) {
+                throw new Error('Account deletion requires the primary profile');
+            }
+
+            // Enrollment stores the account's did:key. The network wallet can sign as a
+            // profile did:web, which cannot prove ownership of the account key record.
+            const signer = await getSigningLearnCard(await requireCurrentUserPrivateKey());
+            const tenantId = networkStore.get.tenantId();
+            const client = await getClient(
+                networkStore.get.apiEndpoint(),
+                async challenge => {
+                    const jwt = await signer.invoke.getDidAuthVp({ proofFormat: 'jwt', challenge });
+                    if (typeof jwt !== 'string') throw new Error('Failed to sign account deletion');
+                    return jwt;
+                },
+                tenantId ? { 'X-Tenant-Id': tenantId } : undefined
+            );
+
+            return client.keys.deleteUserKey.mutate({
+                authToken,
+                providerType,
+                challenge: 'account-deletion', // The server checks the signed challenge in the VP.
+            });
         },
     });
-};
 
 export const useDeleteMyClassLinkData = () => {
     const { initWallet } = useWallet();

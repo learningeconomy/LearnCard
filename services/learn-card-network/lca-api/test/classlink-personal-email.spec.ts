@@ -4,6 +4,7 @@ import type { UpdateFilter } from 'mongodb';
 import mongodb from '@mongo';
 import cache from '@cache';
 import { t } from '@routes';
+import { keysRouter } from '../src/routes/keys';
 import { personalEmailProcedures } from '../src/routes/classlinkPersonalEmail';
 import { getClassLinkConfig } from '../src/helpers/classlink.config';
 import {
@@ -70,7 +71,7 @@ vi.mock('@cache', async () => {
         },
     };
 });
-const router = t.router(personalEmailProcedures);
+const router = t.router({ ...personalEmailProcedures, keys: keysRouter });
 const did = 'did:key:personal-email-test';
 const branding = { brandName: 'Example School' };
 const caller = () =>
@@ -2367,6 +2368,35 @@ describe('ClassLink personal email', () => {
             await caller().startPersonalEmail({ email: address });
             await caller().verifyPersonalEmail({ email: address, code: getCode() });
         };
+
+        it('deletes a student account after its verified personal email becomes primary', async () => {
+            await makeStudent();
+            setContinuity({ defaultPolicy: { personalEmail: 'all', approval: 'none' } });
+            await verify(first);
+            expect(e2eAdminAuth.peek('uid-test')?.email).toBe(first);
+            const claims = {
+                sub: 'uid-test',
+                email: first,
+                email_verified: true,
+                firebase: { sign_in_provider: 'custom' },
+                auth_time: Math.floor(Date.now() / 1000),
+            };
+
+            await expect(
+                caller().keys.deleteUserKey({
+                    authToken: `header.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature`,
+                    providerType: 'firebase',
+                    challenge: 'challenge',
+                })
+            ).resolves.toEqual({ success: true, firebaseUserDeleted: true });
+
+            expect(await userKey()).toBeNull();
+            expect(e2eAdminAuth.peek('uid-test')).toBeUndefined();
+            expect(await findAuthSubjectByIdentityKey(`email:${first}`)).toBeNull();
+            expect(
+                await getClassLinkIdentitiesCollection().findOne({ firebaseUid: 'uid-test' })
+            ).toBeNull();
+        });
 
         it('releases the replaced address', async () => {
             await verify(first);
