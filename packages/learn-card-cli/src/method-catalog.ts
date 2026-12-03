@@ -304,6 +304,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'learnCloudUpdate',
     'listInvites',
     'listMySkillFrameworks',
+    'listRecognitionTemplates',
     'listShareLinks',
     'listSkillTags',
     'makeBoostParent',
