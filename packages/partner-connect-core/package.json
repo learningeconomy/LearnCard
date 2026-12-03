@@ -1,6 +1,9 @@
 {
     "name": "@learncard/partner-connect-core",
     "version": "0.2.0",
+    "engines": {
+        "node": ">=24"
+    },
     "repository": {
         "type": "git",
         "url": "https://github.com/learningeconomy/LearnCard"

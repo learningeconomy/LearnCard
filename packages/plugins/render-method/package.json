@@ -1,6 +1,9 @@
 {
     "name": "@learncard/render-method-plugin",
     "version": "16.0.0",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "LearnCard plugin for attaching W3C renderMethod to Verifiable Credentials",
     "type": "module",
     "main": "./dist/index.cjs",

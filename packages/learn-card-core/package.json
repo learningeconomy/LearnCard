@@ -1,6 +1,9 @@
 {
     "name": "@learncard/core",
     "version": "10.0.1",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "",
     "type": "module",
     "main": "./dist/index.cjs",

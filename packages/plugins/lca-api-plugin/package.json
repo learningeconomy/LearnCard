@@ -1,6 +1,9 @@
 {
     "name": "@learncard/lca-api-plugin",
     "version": "3.0.1",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "Connects a LearnCard to the LearnCard App (LCA) API.",
     "type": "module",
     "main": "./dist/index.cjs",

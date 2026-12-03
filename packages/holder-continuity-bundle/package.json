@@ -1,6 +1,9 @@
 {
     "name": "@learncard/holder-continuity",
     "version": "1.0.1",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "Holder continuity bundle helpers for LearnCard wallets",
     "main": "./dist/index.js",
     "module": "./dist/holder-continuity.esm.js",

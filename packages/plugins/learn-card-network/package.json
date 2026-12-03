@@ -1,6 +1,9 @@
 {
     "name": "@learncard/network-plugin",
     "version": "4.3.0",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "Connects a LearnCard to LearnCard Network and verifies Boost credentials.",
     "type": "module",
     "main": "./dist/index.cjs",

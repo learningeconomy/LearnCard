@@ -1,6 +1,9 @@
 {
     "name": "@learncard/didkey-plugin",
     "version": "1.2.1",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "Derives did:key and other DIDKit-supported DIDs and keypairs from a seed.",
     "type": "module",
     "main": "./dist/index.cjs",

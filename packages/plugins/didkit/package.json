@@ -1,6 +1,9 @@
 {
     "name": "@learncard/didkit-plugin",
     "version": "1.11.1",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "DIDKit (WASM) plugin for signing and verifying credentials and resolving DIDs.",
     "type": "module",
     "main": "./dist/index.cjs",

@@ -1,6 +1,9 @@
 {
     "name": "@learncard/mcp",
     "version": "0.1.0",
+    "engines": {
+        "node": ">=24"
+    },
     "repository": {
         "type": "git",
         "url": "https://github.com/learningeconomy/LearnCard",
