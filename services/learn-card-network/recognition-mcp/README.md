@@ -25,3 +25,11 @@ With Docker running, run `bun run test:integration` from this package. The test 
 With Docker running and the Codex CLI signed in, run `bun run demo:codex` from this package. The same test stack opens a temporary Codex workspace, makes the engineering recognition skill available there, and connects Codex to the loopback MCP endpoint for that run. It uses a sample badge, recipient, and PR as evidence.
 
 The demo checks that Codex reads the skill, lists templates, and creates one draft. Brain stores the draft with an expiry, and grant revocation blocks further access. This demo uses fixture OAuth and a temporary workspace configured for local skill discovery.
+
+### Try approval and claiming
+
+Run `bun run demo:claim` to continue the same Codex draft through a review, approval, and recipient claim. The disposable harness uses a published L4 badge, simulated approver and recipient accounts, and a loopback signing authority with its own registered key. It checks that the approver can review the exact nomination, a different account cannot claim, and retries produce one signed badge in the recipient's wallet.
+
+For a pilot, Brain's optional `RECOGNITION_APPROVAL_DELEGATES` setting maps each issuing organization profile ID to its named delegate's profile ID. The organization profile and its named delegate must use their own authenticated sessions. The claim link is valid for 24 hours and binds the recipient, the reviewed template, and the registered signing authority. The pilot keeps internal draft evidence in its approval record, and the signed badge discloses the AI assessment and human approval.
+
+The terminal demo starts with a prepublished badge and simulates the approval action through Brain. The ChatGPT demo needs in-chat authoring, graphical review, and hosted enrollment.
