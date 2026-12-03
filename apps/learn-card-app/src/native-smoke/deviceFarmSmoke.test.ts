@@ -746,7 +746,14 @@ describe('native smoke runners', () => {
         expect(swift).toContain('keyboard.waitForNonExistence');
         expect(swift).toContain('wallet-open-capstone-project');
         expect(swift).toContain('Open Capstone Project');
-        expect(swift).toContain('stable && button.isHittable');
+        expect(swift).toMatch(
+            /scrollAndTap\(\s*openCredential,\s*in: web,\s*timeout: \d+,\s*tapVisibleCenter: true\s*\)/
+        );
+        expect(swift).toContain('guard visible && stable else { return false }');
+        expect(swift).toContain(
+            'web.coordinate(withNormalizedOffset: .zero).withOffset(centerOffset).tap()'
+        );
+        expect(swift).not.toMatch(/openCredential\.(?:isHittable|tap\()/);
         expect(swift).toContain('credential-preview-content-');
         expect(espresso).toContain('login-email-submit');
         expect(espresso).toContain('wallet-heading');
