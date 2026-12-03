@@ -31,7 +31,6 @@ import static androidx.test.espresso.web.webdriver.DriverAtoms.webClick;
 import static androidx.test.espresso.web.webdriver.DriverAtoms.webScrollIntoView;
 import static androidx.test.espresso.web.webdriver.Locator.CSS_SELECTOR;
 import static androidx.test.espresso.web.webdriver.Locator.ID;
-import static androidx.test.espresso.web.webdriver.Locator.XPATH;
 import static org.hamcrest.Matchers.allOf;
 import static org.junit.Assert.assertNotNull;
 
@@ -73,10 +72,8 @@ public class SmokeSignInWalletTest {
             Web.WebInteraction<Void> cardButton;
             try {
                 cardButton = web.withElement(findElement(
-                    XPATH,
-                    "//*[@id='wallet-all-credentials']//*[@data-testid='credential-card']//button[not(@disabled)"
-                        + " and .//*[normalize-space(.)='" + CREDENTIAL_TITLE + "']"
-                        + " and .//*[normalize-space(.)='" + CREDENTIAL_ISSUER + "']]"
+                    CSS_SELECTOR,
+                    "#wallet-all-credentials button[id^='wallet-open-capstone-project-']:enabled"
                 ));
             } catch (RuntimeException cardNotReady) {
                 // Reaching the end of the list lets the modal load the next page, if any.

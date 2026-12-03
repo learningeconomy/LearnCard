@@ -751,8 +751,9 @@ describe('native smoke runners', () => {
         expect(espresso).toContain('login-email-submit');
         expect(espresso).toContain('wallet-heading');
         expect(espresso).toContain('wallet-credentials-see-all');
-        expect(espresso).toContain('wallet-all-credentials');
-        expect(espresso).toContain('button[not(@disabled)');
+        expect(espresso).toContain(
+            "#wallet-all-credentials button[id^='wallet-open-capstone-project-']:enabled"
+        );
         expect(espresso).toContain('credential-preview-content-');
         expect(espresso).toContain('forceJavascriptEnabled');
         for (const testSource of [swift, espresso]) {
