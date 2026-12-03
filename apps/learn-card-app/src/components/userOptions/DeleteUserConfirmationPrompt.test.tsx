@@ -106,6 +106,23 @@ describe('DeleteUserConfirmationPrompt', () => {
         });
     });
 
+    it('retains the device key until a failed ClassLink cleanup is retried', async () => {
+        mocks.deleteServerAccount.mockResolvedValue({
+            success: true,
+            firebaseUserDeleted: true,
+            classLinkCleanupPending: true,
+        });
+        mocks.deleteMyClassLinkData.mockRejectedValueOnce(new Error('Unavailable'));
+        render(<DeleteUserConfirmationPrompt handleCloseModal={vi.fn()} handleLogout={vi.fn()} />);
+        confirmAndDelete('student@school.org');
+        expect(await screen.findByRole('alert')).toBeTruthy();
+        expect(mocks.forgetDevice).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+        await waitFor(() => expect(mocks.forgetDevice).toHaveBeenCalledTimes(1));
+        expect(mocks.deleteServerAccount).toHaveBeenCalledTimes(1);
+        expect(mocks.deleteMyClassLinkData).toHaveBeenCalledTimes(2);
+    });
+
     it('asks for a recent sign-in and keeps everything when lca-api refuses a stale one', async () => {
         mocks.deleteServerAccount.mockRejectedValue({ data: { code: 'PRECONDITION_FAILED' } });
         render(<DeleteUserConfirmationPrompt handleCloseModal={vi.fn()} handleLogout={vi.fn()} />);

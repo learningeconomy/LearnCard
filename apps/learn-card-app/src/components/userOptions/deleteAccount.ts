@@ -7,6 +7,7 @@
 
 export type AccountDeletionResult = {
     success: boolean;
+    cleanupPending?: boolean;
     /** A Firebase-style error code (`auth/requires-recent-login`) or message on failure. */
     message: string | number | null | undefined;
 };
@@ -16,10 +17,11 @@ type ProviderType = 'firebase' | 'keycloak' | 'supertokens' | 'oidc';
 export interface AccountDeletionDeps {
     /** The signed-in provider, or null without a session. */
     authProvider: { getIdToken: () => Promise<string>; getProviderType: () => string } | null;
-    deleteServerAccount: (input: {
-        authToken: string;
-        providerType: ProviderType;
-    }) => Promise<{ success: boolean; firebaseUserDeleted?: boolean }>;
+    deleteServerAccount: (input: { authToken: string; providerType: ProviderType }) => Promise<{
+        success: boolean;
+        firebaseUserDeleted?: boolean;
+        classLinkCleanupPending?: boolean;
+    }>;
     /** The client-side Firebase delete (`useFirebase().deleteFirebaseUser`). */
     deleteFirebaseUser: () => Promise<AccountDeletionResult>;
     deleteMyClassLinkData: () => Promise<unknown>;
@@ -34,6 +36,19 @@ const trpcCode = (error: unknown): string | undefined =>
 const isProviderType = (value: string): value is ProviderType =>
     ['firebase', 'keycloak', 'supertokens', 'oidc'].includes(value);
 
+/** A partial deletion keeps this device's signer available until cleanup succeeds. */
+export const finishClassLinkCleanup = async (
+    deps: Pick<AccountDeletionDeps, 'deleteMyClassLinkData' | 'log'>
+): Promise<AccountDeletionResult> => {
+    try {
+        await deps.deleteMyClassLinkData();
+        return { success: true, message: null };
+    } catch (error) {
+        deps.log.error('classlink.cleanup.failed', error);
+        return { success: false, message: null, cleanupPending: true };
+    }
+};
+
 /** Client-side deletion, for an account lca-api has no key record for. */
 const deleteWithoutKeyRecord = async (
     deps: AccountDeletionDeps
@@ -42,15 +57,12 @@ const deleteWithoutKeyRecord = async (
     if (!deleted.success) return deleted;
     // Only after Firebase deletion succeeds: on requires-recent-login the account must keep
     // its ClassLink link. Idempotent and DID-authenticated, so it still works now.
-    await deps
-        .deleteMyClassLinkData()
-        .catch(error => deps.log.error('classlink.cleanup.failed', error));
-    return deleted;
+    return finishClassLinkCleanup(deps);
 };
 
 /**
  * Delete the signed-in account everywhere lca-api and Firebase hold it. Never throws; on
- * failure the account is untouched. The caller then clears the wallet and this device's key
+ * a partial deletion, cleanupPending keeps the signer available. The caller clears the wallet and this device's key
  * share (`forgetDevice`).
  */
 export const deleteAccount = async (deps: AccountDeletionDeps): Promise<AccountDeletionResult> => {
@@ -58,7 +70,11 @@ export const deleteAccount = async (deps: AccountDeletionDeps): Promise<AccountD
     if (!deps.authProvider || !providerType || !isProviderType(providerType))
         return deleteWithoutKeyRecord(deps);
 
-    let result: { success: boolean; firebaseUserDeleted?: boolean };
+    let result: {
+        success: boolean;
+        firebaseUserDeleted?: boolean;
+        classLinkCleanupPending?: boolean;
+    };
     try {
         const authToken = await deps.authProvider.getIdToken();
         result = await deps.deleteServerAccount({ authToken, providerType });
@@ -81,5 +97,6 @@ export const deleteAccount = async (deps: AccountDeletionDeps): Promise<AccountD
         if (!deleted.success)
             deps.log.error('account.deletion.firebase_user_kept', deleted.message);
     }
+    if (result.classLinkCleanupPending) return finishClassLinkCleanup(deps);
     return { success: true, message: null };
 };

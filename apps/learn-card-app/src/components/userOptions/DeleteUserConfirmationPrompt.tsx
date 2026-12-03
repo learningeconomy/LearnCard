@@ -10,7 +10,7 @@ const log = getLogger('delete-user-confirmation-prompt');
 
 import useFirebase from '../../hooks/useFirebase';
 import { useAppAuth } from '../../providers/AuthCoordinatorProvider';
-import { deleteAccount } from './deleteAccount';
+import { deleteAccount, finishClassLinkCleanup } from './deleteAccount';
 import { useWallet } from 'learn-card-base';
 import { useCurrentUser, useModal } from 'learn-card-base';
 import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
@@ -60,6 +60,7 @@ const DeleteUserConfirmationPrompt: React.FC<{
         null
     );
     const [isLoading, setIsLoading] = useState<boolean>(false);
+    const [cleanupPending, setCleanupPending] = useState(false);
     const [error, setError] = useState<'recent-login' | 'failed' | null>(null);
 
     useEffect(() => {
@@ -105,17 +106,30 @@ const DeleteUserConfirmationPrompt: React.FC<{
             } else {
                 // lca-api deletes the key record, ClassLink data and Firebase user together,
                 // so signing in again with the same login starts a new account.
-                const userDeleted = await deleteAccount({
-                    authProvider,
-                    deleteServerAccount,
-                    deleteFirebaseUser,
-                    deleteMyClassLinkData,
-                    log,
-                });
+                const userDeleted = cleanupPending
+                    ? await finishClassLinkCleanup({ deleteMyClassLinkData, log })
+                    : await deleteAccount({
+                          authProvider,
+                          deleteServerAccount,
+                          deleteFirebaseUser,
+                          deleteMyClassLinkData,
+                          log,
+                      });
 
                 if (userDeleted.success) {
-                    await removeAllVCsFromWallet();
-                    await handleLCNetworkProfileDelete();
+                    setCleanupPending(false);
+                    // The server already deleted the account. A local cleanup failure must
+                    // not leave a stale device signer active or strand the modal.
+                    try {
+                        await removeAllVCsFromWallet();
+                    } catch (error) {
+                        log.error('account.deletion.wallet_cleanup', error);
+                    }
+                    try {
+                        await handleLCNetworkProfileDelete();
+                    } catch (error) {
+                        log.error('account.deletion.profile_cleanup', error);
+                    }
                     // The key share belongs to the deleted account: a later sign-in on this
                     // device must not rebuild it.
                     await forgetDevice().catch(error =>
@@ -126,6 +140,7 @@ const DeleteUserConfirmationPrompt: React.FC<{
                     confirmationStore.set.showConfirmation(true);
                     setIsLoading(false);
                 } else {
+                    setCleanupPending(Boolean(userDeleted.cleanupPending));
                     setError(
                         userDeleted.message === 'auth/requires-recent-login'
                             ? 'recent-login'
@@ -240,7 +255,9 @@ const DeleteUserConfirmationPrompt: React.FC<{
                     >
                         {isLoading
                             ? m['profile.delete.loading']()
-                            : m['profile.delete.deleteForever']()}
+                            : cleanupPending
+                              ? m['common.tryAgain']()
+                              : m['profile.delete.deleteForever']()}
                     </button>
                 </IonCol>
             </IonRow>

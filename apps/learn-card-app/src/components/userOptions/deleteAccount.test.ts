@@ -46,6 +46,25 @@ describe('deleteAccount', () => {
         );
     });
 
+    it('retries incomplete ClassLink cleanup before reporting success', async () => {
+        const deps = setup({
+            deleteServerAccount: vi.fn(async () => ({
+                success: true,
+                firebaseUserDeleted: true,
+                classLinkCleanupPending: true,
+            })),
+            deleteMyClassLinkData: vi.fn(async () => {
+                throw new Error('Unavailable');
+            }),
+        });
+        await expect(deleteAccount(deps)).resolves.toEqual({
+            success: false,
+            message: null,
+            cleanupPending: true,
+        });
+        expect(deps.deleteMyClassLinkData).toHaveBeenCalledTimes(1);
+    });
+
     it('maps a stale sign-in to requires-recent-login and deletes nothing else', async () => {
         const deps = setup({
             deleteServerAccount: vi.fn(async () => {

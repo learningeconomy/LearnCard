@@ -593,7 +593,11 @@ export type LCAPluginMethods = {
         authToken: string,
         providerType: AuthProviderType,
         challenge: string
-    ) => Promise<{ success: boolean; firebaseUserDeleted?: boolean }>;
+    ) => Promise<{
+        success: boolean;
+        firebaseUserDeleted?: boolean;
+        classLinkCleanupPending?: boolean;
+    }>;
 
     deleteMyClassLinkData: () => Promise<{ deleted: number }>;
 };

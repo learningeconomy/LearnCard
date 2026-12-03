@@ -67,7 +67,7 @@ export const useSendLoginVerificationCode = (opts?: { showAlert?: boolean }) => 
  */
 export const useDeleteServerAccount = () =>
     useMutation<
-        { success: boolean; firebaseUserDeleted?: boolean },
+        { success: boolean; firebaseUserDeleted?: boolean; classLinkCleanupPending?: boolean },
         Error,
         { authToken: string; providerType: 'firebase' | 'keycloak' | 'supertokens' | 'oidc' }
     >({
@@ -98,17 +98,28 @@ export const useDeleteServerAccount = () =>
         },
     });
 
-export const useDeleteMyClassLinkData = () => {
-    const { initWallet } = useWallet();
-
-    return useMutation<{ deleted: number }, Error, void>({
+export const useDeleteMyClassLinkData = () =>
+    useMutation<{ deleted: number }, Error, void>({
         mutationFn: async () => {
-            const wallet = await initWallet();
-            const result = await wallet?.invoke?.deleteMyClassLinkData();
-            return result ?? { deleted: 0 };
+            if (switchedProfileStore.get.isSwitchedProfile()) {
+                throw new Error('Account cleanup requires the primary profile');
+            }
+            // Use the enrolled account DID, not a profile DID, and never report a missing
+            // signer or failed request as a completed cleanup.
+            const signer = await getSigningLearnCard(await requireCurrentUserPrivateKey());
+            const tenantId = networkStore.get.tenantId();
+            const client = await getClient(
+                networkStore.get.apiEndpoint(),
+                async challenge => {
+                    const jwt = await signer.invoke.getDidAuthVp({ proofFormat: 'jwt', challenge });
+                    if (typeof jwt !== 'string') throw new Error('Failed to sign account cleanup');
+                    return jwt;
+                },
+                tenantId ? { 'X-Tenant-Id': tenantId } : undefined
+            );
+            return client.classlink.deleteMyData.mutate();
         },
     });
-};
 
 export const useVerifyContactMethodWithProofOfLogin = () => {
     const { initWallet } = useWallet();
