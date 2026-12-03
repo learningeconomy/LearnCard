@@ -19,12 +19,14 @@ export type RecognitionOAuthClaims = {
     audience: string;
     subject: string;
     clientId: string;
+    /** Exact Recognition grant bound to the token by the verified authorization. */
+    grantId: string;
     scopes: readonly string[];
     /** OAuth expiration time in Unix seconds. */
     expiresAt: number;
 };
 
-type OAuthIdentity = Pick<RecognitionOAuthClaims, 'subject' | 'clientId'>;
+type OAuthGrantBinding = Pick<RecognitionOAuthClaims, 'subject' | 'clientId' | 'grantId'>;
 
 export type RecognitionMcpAuthOptions = Omit<
     OAuthProxyOptions,
@@ -37,8 +39,8 @@ export type RecognitionMcpAuthOptions = Omit<
     authorizationServerUrl?: string;
     /** Verify the access token cryptographically or by introspection. Return null if invalid. */
     verifyOAuthAccessToken: (token: string) => Promise<RecognitionOAuthClaims | null>;
-    /** Resolve the live Recognition grant bound to this verified OAuth identity. */
-    resolveGrant: (identity: OAuthIdentity) => Promise<string | null>;
+    /** Return the exact grant ID if the verified subject, client and grant are still bound. */
+    resolveGrant: (binding: OAuthGrantBinding) => Promise<string | null>;
 };
 
 const getRootResourceUrl = (value: string): string => {
@@ -114,6 +116,7 @@ export const createRecognitionMcpAuth = ({
                 claims.audience !== audience ||
                 !isIdentifier(claims.subject) ||
                 !isIdentifier(claims.clientId) ||
+                !isIdentifier(claims.grantId) ||
                 !Number.isFinite(claims.expiresAt) ||
                 claims.expiresAt <= Date.now() / 1000
             ) {
@@ -124,15 +127,15 @@ export const createRecognitionMcpAuth = ({
                 throw new InsufficientScopeError('Recognition draft access is required');
             }
 
-            const { subject, clientId, expiresAt } = claims;
-            let grantId: string | null;
+            const { subject, clientId, grantId, expiresAt } = claims;
+            let liveGrantId: string | null;
             try {
-                grantId = await resolveGrant({ subject, clientId });
+                liveGrantId = await resolveGrant({ subject, clientId, grantId });
             } catch {
                 throw new ServerError('Recognition authorization is unavailable');
             }
 
-            if (!isIdentifier(grantId)) {
+            if (liveGrantId !== grantId) {
                 throw new InvalidTokenError('Recognition access is unavailable');
             }
 
