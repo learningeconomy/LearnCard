@@ -8,6 +8,9 @@ import ExchangeAcceptCredentials from './ExchangeAcceptCredentials';
 
 const mocks = vi.hoisted(() => ({
     initWallet: vi.fn(),
+    isMobile: true,
+    newModal: vi.fn(),
+    sideBar: vi.fn(),
     onAccept: vi.fn(),
     presentToast: vi.fn(),
     publishWalletEvent: vi.fn(),
@@ -28,8 +31,8 @@ vi.mock('learn-card-base', () => ({
     getLogger: () => ({ error: vi.fn(), warn: vi.fn() }),
     ModalTypes: { Right: 'right' },
     ToastTypeEnum: { Error: 'error', Success: 'success' },
-    useDeviceTypeByWidth: () => ({ isMobile: true }),
-    useModal: () => ({ newModal: vi.fn() }),
+    useDeviceTypeByWidth: () => ({ isMobile: mocks.isMobile }),
+    useModal: () => ({ newModal: mocks.newModal }),
     useToast: () => ({ presentToast: mocks.presentToast }),
     useWallet: () => ({
         initWallet: mocks.initWallet,
@@ -67,7 +70,7 @@ vi.mock('learn-card-base/helpers/credentialHelpers', () => ({
     getDefaultCategoryForCredential: () => 'Achievement',
 }));
 vi.mock('learn-card-base/helpers/verificationPrettifier', () => ({
-    prettifyVerificationItems: () => [],
+    prettifyVerificationItems: (items: unknown[]) => items,
 }));
 vi.mock('learn-card-base/helpers/walletHelpers', () => ({
     getUserHandleFromDid: () => undefined,
@@ -96,10 +99,14 @@ vi.mock('../../components/accessibility/AccessibleBoostFooterLayout', () => ({
             claimBtnText: string;
             disableClaimButton: boolean;
             handleClaim: () => void;
+            handleDetails?: () => void;
         };
     }>) => (
         <div>
             {children}
+            {footerProps.handleDetails && (
+                <button onClick={footerProps.handleDetails}>Details</button>
+            )}
             <button onClick={footerProps.handleClaim} disabled={footerProps.disableClaimButton}>
                 {footerProps.claimBtnText}
             </button>
@@ -110,7 +117,10 @@ vi.mock('../../components/boost/boostCMS/BoostPreview/BoostDetailsSideMenu', () 
     default: () => null,
 }));
 vi.mock('../../components/boost/boostCMS/BoostPreview/BoostDetailsSideBar', () => ({
-    default: () => null,
+    default: (props: unknown) => {
+        mocks.sideBar(props);
+        return null;
+    },
 }));
 vi.mock('../../components/boost/boost-earned-card/BoostEarnedCard', () => ({
     BoostEarnedCard: () => null,
@@ -136,6 +146,7 @@ const presentation = {
 describe('ExchangeAcceptCredentials duplicate handling', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.isMobile = true;
         mocks.initWallet.mockResolvedValue({
             invoke: { verifyCredential: vi.fn().mockResolvedValue([]) },
         });
@@ -148,6 +159,41 @@ describe('ExchangeAcceptCredentials duplicate handling', () => {
             credentialUri: 'lc:credential:new-copy',
         });
     });
+
+    it.each([true, false])(
+        'passes the verified credential and its rows to the %s mobile details view',
+        async isMobile => {
+            mocks.isMobile = isMobile;
+            const rows = [{ check: 'proof', status: 'Success', message: 'Valid' }];
+            const verify = vi.fn().mockResolvedValue(rows);
+            mocks.initWallet.mockResolvedValue({ invoke: { verifyCredential: verify } });
+            render(
+                <ExchangeAcceptCredentials
+                    verifiablePresentation={presentation}
+                    onAccept={mocks.onAccept}
+                    requestDuplicateResolution={mocks.requestDuplicateResolution}
+                    isCheckingDuplicate={false}
+                />
+            );
+
+            await waitFor(() => expect(verify).toHaveBeenCalledWith(credential, {}, true));
+            if (isMobile) {
+                fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+                const details = mocks.newModal.mock.lastCall?.[0];
+                expect(details.props.verificationCredential).toBe(credential);
+                expect(details.props.verificationItems).toEqual(rows);
+            } else {
+                await waitFor(() =>
+                    expect(mocks.sideBar).toHaveBeenLastCalledWith(
+                        expect.objectContaining({
+                            verificationCredential: credential,
+                            verificationItems: rows,
+                        })
+                    )
+                );
+            }
+        }
+    );
 
     it('passes the stable inbox id to storage when the claimed credential has no id', async () => {
         const idless = { ...credential };

@@ -415,6 +415,7 @@ const ExchangeAcceptCredentials: React.FC<ExchangeAcceptCredentialsProps> = ({
                 credential={credential}
                 categoryType={resolveDetailsCategoryType(credential)}
                 verificationItems={verificationItems}
+                verificationCredential={credential}
                 renderMethodCredential={credential}
             />,
             {
@@ -717,6 +718,7 @@ const ExchangeAcceptCredentials: React.FC<ExchangeAcceptCredentialsProps> = ({
                                 credential={credential}
                                 categoryType={resolveDetailsCategoryType(credential)}
                                 verificationItems={verificationItems}
+                                verificationCredential={credential}
                                 renderMethodCredential={credential}
                             />
                         )}

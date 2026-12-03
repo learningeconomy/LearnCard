@@ -14,6 +14,7 @@ const host = vi.hoisted(() => ({
 }));
 vi.mock('learn-card-base', async () => ({
     useWallet: () => ({ initWallet: host.init }),
+    useTenantConfig: () => ({ stage: 'local' }),
     switchedProfileStore: { use: { switchedDid: () => host.switchedDid } },
     useCredentialCollection: (...args: Parameters<typeof useCredentialCollection>) =>
         useCredentialCollection(...args),

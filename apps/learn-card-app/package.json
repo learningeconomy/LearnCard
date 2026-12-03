@@ -5,7 +5,7 @@
     "engines": {
         "node": ">=24.12 <25"
     },
-    "packageManager": "bun@1.4.4",
+    "packageManager": "bun@1.4.5",
     "dependencies": {
         "@capacitor-community/in-app-review": "^8.0.0",
         "@capacitor-community/media": "9.1.0",
@@ -60,7 +60,7 @@
         "@testing-library/jest-dom": "^5.17.0",
         "@testing-library/user-event": "^12.8.3",
         "@types/mustache": "^4.2.5",
-        "@types/node": "^12.20.55",
+        "@types/node": "^24.0.0",
         "@types/papaparse": "^5.3.16",
         "@udecode/zustood": "1.1.1",
         "@web3auth/auth-adapter": "^9.7.0",
@@ -222,7 +222,7 @@
         "@axe-core/playwright": "^4.12.1",
         "@capacitor/assets": "^3.0.5",
         "@capacitor/cli": "8.5.2",
-        "@capgo/cli": "^7.2.10",
+        "@capgo/cli": "8.90.1",
         "@fontsource/jacques-francois": "5.3.0",
         "@fontsource/montserrat": "5.3.0",
         "@fontsource/mouse-memoirs": "5.3.0",

@@ -1,14 +1,31 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { AppIcon } from 'learn-card-base/ui/icon';
 import { closeOutline } from 'learn-card-base/icons/ionicons';
-import { useCredentialCollection } from 'learn-card-base';
+import { useCredentialCollection, useTenantConfig } from 'learn-card-base';
+import { getCredentialSubjectAchievement } from 'learn-card-base/helpers/credentialHelpers';
 import useOnScreen from 'learn-card-base/hooks/useOnScreen';
 import PassportCredentialCard from './PassportCredentialCard';
 import { groupByRelativeTime } from './activityFeed.helpers';
 import * as m from '../../../paraglide/messages.js';
 import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
+// The student persona seed preserves this achievement ID when it issues a new copy.
+const capstoneAchievementId = 'urn:uuid:c03a96dd-79b0-408d-9a8b-472466f19719';
+const getStagingOpenButtonAttributes: NonNullable<
+    React.ComponentProps<typeof PassportCredentialCard>['getOpenButtonAttributes']
+> = (credential, { instanceId, title, issuerName }) => {
+    if (getCredentialSubjectAchievement(credential)?.id !== capstoneAchievementId || !title) {
+        return undefined;
+    }
+
+    return {
+        id: `wallet-open-capstone-project-${instanceId}`,
+        'aria-label': issuerName ? `Open ${title}, ${issuerName}` : `Open ${title}`,
+    };
+};
+
 export const AllCredentialsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+    const { stage } = useTenantConfig();
     const collection = useCredentialCollection();
     const {
         records,
@@ -91,7 +108,15 @@ export const AllCredentialsModal: React.FC<{ onClose: () => void }> = ({ onClose
                         </p>
                         <div className="flex flex-wrap gap-3 justify-center sm:justify-start">
                             {group.items.map(record => (
-                                <PassportCredentialCard key={record.uri} record={record} />
+                                <PassportCredentialCard
+                                    key={record.uri}
+                                    record={record}
+                                    getOpenButtonAttributes={
+                                        stage === 'staging'
+                                            ? getStagingOpenButtonAttributes
+                                            : undefined
+                                    }
+                                />
                             ))}
                         </div>
                     </div>

@@ -2220,22 +2220,6 @@
         "103390c6c4ed1694684f8bb21bd4454debfda75f8ea3fcabc13819eaa69105cf": 2,
         "746034cb7ea10b9cac6327845f8090c8dddb85435ddc979214727737cde1339f": 1
     },
-    "packages/learn-card-bridge-http/src/app.ts": {
-        "4bf284bbecd3611510876f97c303868d9bf8746df541b2ed800f116895e5ae4d": 1,
-        "55883f70c2aab03e44dd6a2121fc90349f5c757c49096b3debecd75c685bc5b6": 1,
-        "6b1c7e60c3b350cfdf5f5fa399d6d0cbb8585c4715982fa9ea8c049fddba1560": 1,
-        "6f0d305d014f379467050f8ffea68e216ecdd30aa90e87a32b060b5881dd4d82": 1,
-        "75cf5e1a7af2ec0d5321b8971bd45e5836aa1bdb9e0f25b81a02d992028c066b": 1,
-        "94b65dd92ebec65ab3c6610c0737f4098d6a772b0cfe17e974579ecaeb99c344": 1,
-        "9ac872921bb3458cfc775e361bcfc5b14d3a580e4a781be3090577cd573dba8a": 1,
-        "b34ff1c14d127f982f8e909460353c2c13ced112e310346c6f96a0472fb97b52": 1,
-        "c2a47120ec513c7a080c1a72f070b406f1987563d6ab98b05461ba94d4e1943e": 1,
-        "c679748c38458df73d3ffcf2a3bceba937b20276c420f00f2477e3a87bf88428": 1,
-        "da73d0842d2977b204b4808347227f4f9083fbd1672653e060e0ee5e07a00f40": 1
-    },
-    "packages/learn-card-bridge-http/src/types.helpers.ts": {
-        "d2fa166d31e15d247ea8e028c2fb882012194c2fd1fa95d371955c459e0fbd82": 1
-    },
     "packages/learn-card-cli/src/index.tsx": {
         "0b3addd6fb9f6cef2edcf659a53fe11b579991d9cc977ccc4d681c4d308defe5": 1,
         "cdcac1aa75df473b806d79cd7ed06bda5b5c2e3be6aaf221c2a7f7493207d678": 1,

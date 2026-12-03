@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
     syncCredentialToContracts: vi.fn(),
     push: vi.fn(),
     initWallet: vi.fn(),
+    newModal: vi.fn(),
     presentClaimSuccessToast: vi.fn(),
     presentToast: vi.fn(),
     replace: vi.fn(),
@@ -64,7 +65,7 @@ vi.mock('learn-card-base', async () => ({
     useGetCredentialWithEdits: () => ({ credentialWithEdits: undefined }),
     useGetVCInfo: () => ({ issuerName: 'Issuer', issuerProfileImageElement: null }),
     useIsLoggedIn: () => true,
-    useModal: () => ({ closeModal: vi.fn(), newModal: vi.fn() }),
+    useModal: () => ({ closeModal: vi.fn(), newModal: mocks.newModal }),
     usePathQuery: () => new URLSearchParams('boostUri=lc%3Aboost%3Aone&challenge=challenge'),
     useToast: () => ({ presentToast: mocks.presentToast }),
     useWallet: () => ({
@@ -194,11 +195,15 @@ vi.mock('../../components/accessibility/AccessibleBoostFooterLayout', () => ({
             disableClaimButton: boolean;
             handleClaim: () => void;
             handleClose?: () => void;
+            handleDetails?: () => void;
         };
     }>) => (
         <div>
             {children}
             {footerProps.handleClose && <button onClick={footerProps.handleClose}>Close</button>}
+            {footerProps.handleDetails && (
+                <button onClick={footerProps.handleDetails}>Details</button>
+            )}
             <button onClick={footerProps.handleClaim} disabled={footerProps.disableClaimButton}>
                 {footerProps.claimBtnText}
             </button>
@@ -300,6 +305,26 @@ describe('ClaimBoost recovery', () => {
             },
         });
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 200, json: async () => boost }));
+    });
+
+    it('uses the fetched signed credential, not the display credential with an added boostId', async () => {
+        const original = { ...boost, type: ['VerifiableCredential', 'BoostCredential'] } as VC;
+        const rows = [{ check: 'Boost Authenticity', status: 'Error', message: 'Missing' }];
+        mocks.verifyCredential.mockResolvedValue(rows);
+        vi.stubGlobal(
+            'fetch',
+            vi.fn().mockResolvedValue({ status: 200, json: async () => original })
+        );
+
+        await renderClaim();
+        await waitFor(() =>
+            expect(mocks.verifyCredential).toHaveBeenCalledWith(original, {}, true)
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+        const details = mocks.newModal.mock.lastCall?.[0];
+        expect(details.props.credential.boostId).toBe('lc:boost:one');
+        expect(details.props.verificationCredential).toBe(original);
+        expect(details.props.verificationItems).toEqual(rows);
     });
 
     it('does not turn unused count cache entries into a failed claim', async () => {

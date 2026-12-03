@@ -17,6 +17,7 @@ type MeritBadgeDisplayCardProps = {
     credential: VC | BoostAchievementCredential;
     categoryType?: LCCategoryEnum;
     verificationItems: VerificationItem[];
+    customBackFaceVerifications?: React.ReactNode;
     issuerOverride?: Profile;
     issueeOverride?: Profile;
     knownDIDRegistry?: KnownDIDRegistryType;
@@ -53,6 +54,7 @@ export const MeritBadgeDisplayCard: React.FC<MeritBadgeDisplayCardProps> = ({
     credential,
     categoryType,
     verificationItems,
+    customBackFaceVerifications,
     issuerOverride,
     issueeOverride,
     subjectImageComponent,
@@ -116,6 +118,7 @@ export const MeritBadgeDisplayCard: React.FC<MeritBadgeDisplayCardProps> = ({
                         credential={credential}
                         categoryType={categoryType}
                         verificationItems={verificationItems}
+                        customBackFaceVerifications={customBackFaceVerifications}
                         getFileMetadata={getFileMetadata}
                         getVideoMetadata={getVideoMetadata}
                         onMediaAttachmentClick={onMediaAttachmentClick}
