@@ -6,6 +6,14 @@ description: Invite a learner to a partner, issue outcomes, and receive permissi
 
 This workflow uses an existing LearnCard network profile for each partner, referrer, and learner. An email address alone cannot receive a generic request. The Salesforce Data Mediator is an external client of this workflow.
 
+## Set up and preview a referral in the Developer Portal
+
+In **Developer Portal → Build**, choose **Set up a referral**. Add the partner and referring organizations, then choose the data to request and the outcome issuer. Switch between **Invite**, **Consent**, and **Outcome** in the learner preview as you edit.
+
+In **Go live**, check the contract and delivery settings in your staging environment. The portal can apply the consent contract for the active partner profile and its existing managed referrers. It shows when recipient changes are locked or learners need to consent again. With a matching staging setup and testers enabled, you can send a test invitation to your personal profile.
+
+Use **Download YAML** to run the same spec with `org apply`. The CLI provisions missing resources, prepares the private token and webhook handoff, and applies the spec in a separate production project. [Configure a referral program with the CLI](../bootstrap-an-issuer-org.md#configure-a-referral-program)
+
 ## Try the flow in the local demo
 
 The `examples/consent-referral-demo` app sets up three synthetic accounts: Hire Heroes USA, Alex Morgan, and Hiring Our Heroes. Its buttons call the checkout's real local APIs; the evidence panel shows what each organization can read and which verified signed updates arrived.
