@@ -64,7 +64,7 @@ export const openStoredBadge = async (page: Page, title: string): Promise<Locato
     await expect(page).toHaveURL(/\/(?:wallet|passport)(?:[?#]|$)/, { timeout: UI_TIMEOUT });
     await page.getByRole('button', { name: /Badges/i }).click();
     await page.waitForURL(BADGES);
-    await page.getByText(title, { exact: true }).first().click();
+    await page.getByRole('button', { name: title }).first().click();
     const card = page.getByRole('dialog').getByRole('group', { name: title, exact: true });
     await expect(card).toBeVisible({ timeout: UI_TIMEOUT });
     // The card heading reads "<category> <title>", e.g. "Social Badge Verify self 1a2b".

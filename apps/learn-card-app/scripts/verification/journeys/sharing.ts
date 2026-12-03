@@ -60,7 +60,7 @@ export const sharingFeature: FeatureDefinition = {
         };
         const publishPreview = async (credentialTitle: string): Promise<URL> => {
             await expect(page).toHaveURL(BADGES);
-            const badge = page.getByText(credentialTitle, { exact: true }).first();
+            const badge = page.getByRole('button', { name: credentialTitle }).first();
             await expect(badge).toBeVisible({ timeout: UI_TIMEOUT });
             await badge.click();
             await page

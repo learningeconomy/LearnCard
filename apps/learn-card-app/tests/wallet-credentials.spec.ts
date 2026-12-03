@@ -135,7 +135,7 @@ test.describe('Wallet Credentials', () => {
         });
 
         // Click the badge to open its detail view
-        await page2.getByText(TEST_CREDENTIAL_TITLE).first().click();
+        await page2.getByRole('button', { name: TEST_CREDENTIAL_TITLE }).first().click();
 
         // Assert on the active detail dialog, not hidden card faces or cached pages.
         const detailCard = page2.getByRole('dialog').getByRole('group', {
