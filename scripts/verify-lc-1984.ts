@@ -91,7 +91,6 @@ const runtimePinFiles = walkFiles('.').filter(path => {
         name === 'netlify.toml' ||
         name.startsWith('Dockerfile') ||
         workflowPathPattern.test(path) ||
-        path === 'packages/learn-card-bridge-http/cli/Info.tsx' ||
         path === 'preview/docker-compose.preview.yaml'
     );
 });
