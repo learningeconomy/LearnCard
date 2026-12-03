@@ -1,0 +1,127 @@
+import type { AddressInfo } from 'node:net';
+import { RegExpTransformer } from '@learncard/helpers';
+import {
+    RecognitionDraftInputValidator,
+    RecognitionTemplateListInputValidator,
+} from '@learncard/types';
+import { initTRPC, TRPCError } from '@trpc/server';
+import { createHTTPServer } from '@trpc/server/adapters/standalone';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createRecognitionBrain } from './brain';
+
+const templateId = '5e916240-95e0-418b-a429-a87924caf28a';
+const binding = { grantId: 'draft-grant', clientId: 'recognition-client' };
+const apiToken = 'separate-brain-credential';
+const input = { boostId: templateId, recipientProfileId: 'recipient', evidenceRefs: ['PR-42'] };
+const draft = {
+    draftId: 'fd978fc6-579e-41ae-98f0-b8fe4db672c7',
+    expiresAt: '2027-01-01T01:00:00Z',
+};
+const page = { records: [{ boostId: templateId, name: 'Mentorship', status: 'LIVE' } as const] };
+
+const onList = vi.fn();
+const onDraft = vi.fn();
+const getBrainCredential = vi.fn();
+const t = initTRPC.context<{ authorization: string | undefined }>().create({
+    transformer: {
+        input: RegExpTransformer,
+        output: { serialize: value => value, deserialize: value => value },
+    },
+});
+const api = t.procedure.use(({ ctx, next }) => {
+    if (ctx.authorization !== `Bearer ${apiToken}`) {
+        throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Private Brain response' });
+    }
+    return next();
+});
+const server = createHTTPServer({
+    allowMethodOverride: true,
+    createContext: ({ req }) => ({ authorization: req.headers.authorization }),
+    router: t.router({
+        recognition: t.router({
+            listRecognitionTemplates: api
+                .input(RecognitionTemplateListInputValidator)
+                .query(({ input: options }) => onList(options)),
+            draftRecognition: api
+                .input(RecognitionDraftInputValidator)
+                .mutation(({ input: nomination }) => onDraft(nomination)),
+        }),
+    }),
+});
+let brainUrl: string;
+
+beforeAll(async () => {
+    await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', resolve);
+    });
+    brainUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+    await new Promise<void>((resolve, reject) =>
+        server.close(error => (error ? reject(error) : resolve()))
+    );
+});
+
+beforeEach(() => {
+    vi.resetAllMocks();
+    getBrainCredential.mockResolvedValue(apiToken);
+    onList.mockReturnValue(page);
+    onDraft.mockReturnValue(draft);
+});
+
+describe('Recognition Brain client', () => {
+    it.each(['http://brain.example.test/trpc', 'https://user@brain.example.test/trpc'])(
+        'rejects an insecure endpoint %s before looking up a credential',
+        invalidEndpoint => {
+            expect(() =>
+                createRecognitionBrain({ brainUrl: invalidEndpoint, getBrainCredential })
+            ).toThrow(TypeError);
+            expect(getBrainCredential).not.toHaveBeenCalled();
+        }
+    );
+
+    it('uses the server-owned credential for the grant on each network call', async () => {
+        const brain = createRecognitionBrain({ brainUrl, getBrainCredential });
+
+        await expect(brain.listRecognitionTemplates(binding, { limit: 2 })).resolves.toEqual(page);
+        await expect(brain.draftRecognition(binding, input)).resolves.toEqual(draft);
+
+        expect(getBrainCredential).toHaveBeenNthCalledWith(1, binding);
+        expect(getBrainCredential).toHaveBeenNthCalledWith(2, binding);
+        expect(onList).toHaveBeenCalledWith({ limit: 2 });
+        expect(onDraft).toHaveBeenCalledWith(input);
+    });
+
+    it('stops before Brain when the server-owned credential has been removed', async () => {
+        getBrainCredential.mockResolvedValue(null);
+        const brain = createRecognitionBrain({ brainUrl, getBrainCredential });
+
+        await expect(brain.draftRecognition(binding, input)).rejects.toMatchObject({
+            code: 'unauthorized',
+        });
+        expect(onDraft).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['FORBIDDEN', 'forbidden', 'This badge template is unavailable.'],
+        ['TOO_MANY_REQUESTS', 'rate_limited', 'The Recognition draft limit was reached.'],
+        [
+            'INTERNAL_SERVER_ERROR',
+            'upstream_unavailable',
+            'The Recognition service is unavailable.',
+        ],
+    ] as const)('maps %s to a client-safe error', async (code, expected, message) => {
+        onDraft.mockImplementation(() => {
+            throw new TRPCError({ code, message: 'Private Brain response' });
+        });
+        const brain = createRecognitionBrain({ brainUrl, getBrainCredential });
+
+        await expect(brain.draftRecognition(binding, input)).rejects.toMatchObject({
+            code: expected,
+            message,
+        });
+    });
+});
