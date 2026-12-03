@@ -228,7 +228,7 @@
         "@axe-core/playwright": "^4.12.1",
         "@capacitor/assets": "^3.0.5",
         "@capacitor/cli": "8.5.2",
-        "@capgo/cli": "^7.2.10",
+        "@capgo/cli": "8.90.1",
         "@fontsource/jacques-francois": "5.3.0",
         "@fontsource/montserrat": "5.3.0",
         "@fontsource/mouse-memoirs": "5.3.0",
