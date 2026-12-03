@@ -5,7 +5,11 @@ import express from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { OAuthError, ServerError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import { mcpAuthRouter } from '@modelcontextprotocol/sdk/server/auth/router.js';
+import {
+    createOAuthMetadata,
+    mcpAuthMetadataRouter,
+    mcpAuthRouter,
+} from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import type { ProxyOAuthServerProvider } from '@modelcontextprotocol/sdk/server/auth/providers/proxyProvider.js';
 
@@ -26,6 +30,8 @@ export type McpAuthOptions = {
     provider: ProxyOAuthServerProvider;
     /** Authorization server issuer advertised in OAuth metadata. */
     issuerUrl: string;
+    /** Preserve issuer identifiers that differ from their URL serialization. */
+    preserveIssuerIdentifier?: boolean;
     /** Public URL of this MCP server. */
     baseUrl: string;
     scopesSupported?: string[];
@@ -78,14 +84,22 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
     const app = express();
     app.use(express.json());
 
-    app.use(
-        mcpAuthRouter({
-            provider: auth.provider,
-            issuerUrl: new URL(auth.issuerUrl),
-            baseUrl: new URL(auth.baseUrl),
-            scopesSupported: auth.scopesSupported,
-        })
-    );
+    const oauth = {
+        provider: auth.provider,
+        issuerUrl: new URL(auth.issuerUrl),
+        baseUrl: new URL(auth.baseUrl),
+        scopesSupported: auth.scopesSupported,
+    };
+    if (auth.preserveIssuerIdentifier && auth.issuerUrl !== oauth.issuerUrl.href) {
+        app.use(
+            mcpAuthMetadataRouter({
+                oauthMetadata: { ...createOAuthMetadata(oauth), issuer: auth.issuerUrl },
+                resourceServerUrl: oauth.baseUrl,
+                scopesSupported: oauth.scopesSupported,
+            })
+        );
+    }
+    app.use(mcpAuthRouter(oauth));
 
     if (options.skills?.length) {
         app.use(options.skillsPath ?? '/skills', createSkillsRouter(options.skills));

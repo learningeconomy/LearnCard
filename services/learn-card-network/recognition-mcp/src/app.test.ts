@@ -1,14 +1,18 @@
 import { generateKeyPairSync, sign, verify } from 'node:crypto';
-import type { Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createRecognitionMcpApp } from './app';
-import { RECOGNITION_DRAFT_SCOPE, type RecognitionOAuthClaims } from './auth';
+import {
+    createRecognitionMcpAuth,
+    RECOGNITION_DRAFT_SCOPE,
+    type RecognitionOAuthClaims,
+} from './auth';
 import type { RecognitionBrain } from './brain';
 
-const issuerUrl = 'https://auth.recognition.example.test/';
+const issuerUrl = 'https://auth.recognition.example.test';
 const resourceUrl = 'https://recognition.example.test/';
 const identity = { subject: 'subject-1', clientId: 'client-1' };
 const grantId = 'grant-1';
@@ -103,7 +107,12 @@ beforeEach(() => {
     draftRecognition.mockResolvedValue(receipt);
 });
 
-const rpc = (token: string | undefined, method = 'tools/list', params: unknown = {}) =>
+const rpc = (
+    token: string | undefined,
+    method = 'tools/list',
+    params: unknown = {},
+    signal?: AbortSignal
+) =>
     fetch(`${loopback}/`, {
         method: 'POST',
         headers: {
@@ -112,6 +121,7 @@ const rpc = (token: string | undefined, method = 'tools/list', params: unknown =
             accept: 'application/json, text/event-stream',
         },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+        signal,
     });
 
 describe('Recognition MCP HTTP authentication', () => {
@@ -123,6 +133,10 @@ describe('Recognition MCP HTTP authentication', () => {
             authorization_servers: [issuerUrl],
             scopes_supported: [RECOGNITION_DRAFT_SCOPE],
         });
+        const authorizationServer = await fetch(
+            `${loopback}/.well-known/oauth-authorization-server`
+        );
+        expect(await authorizationServer.json()).toMatchObject({ issuer: issuerUrl });
 
         const response = await rpc(undefined);
         expect(response.status).toBe(401);
@@ -138,6 +152,7 @@ describe('Recognition MCP HTTP authentication', () => {
         { audience: 'https://hcp.example.test/' },
         { audience: `${resourceUrl}mcp` },
         { issuer: 'https://unexpected.example.test/' },
+        { issuer: `${issuerUrl}/` },
         { subject: '' },
         { clientId: '' },
         { expiresAt: 0 },
@@ -254,22 +269,109 @@ describe('Recognition MCP HTTP authentication', () => {
         expect(location.searchParams.get('scope')).toBe(RECOGNITION_DRAFT_SCOPE);
     });
 
-    it.each(['http://recognition.example.test/', `${resourceUrl}mcp`, `${resourceUrl}?query`])(
-        'fails startup for a non-root or insecure remote resource %s',
-        invalidResourceUrl => {
-            expect(() =>
-                createRecognitionMcpApp({
-                    auth: { ...auth, resourceUrl: invalidResourceUrl },
-                    brain,
-                })
-            ).toThrow(TypeError);
+    it('keeps the token exchange at the configured authorization server', async () => {
+        const upstreamRequests: { path: string | undefined; body: string }[] = [];
+        const upstream = createServer(async (request, response) => {
+            const chunks: Buffer[] = [];
+            for await (const chunk of request) chunks.push(chunk);
+            upstreamRequests.push({ path: request.url, body: Buffer.concat(chunks).toString() });
+            if (request.url === '/oauth/token') {
+                response.writeHead(307, { location: '/unexpected-destination' }).end();
+            } else {
+                response.writeHead(200, { 'content-type': 'application/json' });
+                response.end(
+                    JSON.stringify({ access_token: 'fixture-token', token_type: 'Bearer' })
+                );
+            }
+        });
+        await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve));
+
+        try {
+            const { port } = upstream.address() as AddressInfo;
+            const { provider } = createRecognitionMcpAuth({
+                ...auth,
+                authorizationServerUrl: `http://127.0.0.1:${port}`,
+            });
+            const client = await auth.getClient(identity.clientId);
+            if (!client) throw new Error('OAuth fixture client unavailable');
+
+            await expect(
+                provider.exchangeAuthorizationCode(
+                    client,
+                    'fixture-code',
+                    'fixture-verifier',
+                    redirectUri,
+                    new URL(resourceUrl)
+                )
+            ).rejects.toThrow();
+
+            expect(upstreamRequests).toHaveLength(1);
+            expect(upstreamRequests[0]?.path).toBe('/oauth/token');
+            const request = new URLSearchParams(upstreamRequests[0]?.body);
+            expect(request.get('resource')).toBe(resourceUrl);
+            expect(request.get('code_verifier')).toBe('fixture-verifier');
+        } finally {
+            await new Promise<void>(resolve => upstream.close(() => resolve()));
         }
-    );
+    });
+
+    it('aborts the in-flight tool when its HTTP request disconnects', async () => {
+        const onAbort = vi.fn();
+        draftRecognition.mockImplementation(
+            (_binding, _input, signal) =>
+                new Promise(resolve => {
+                    signal?.addEventListener(
+                        'abort',
+                        () => {
+                            onAbort();
+                            resolve(receipt);
+                        },
+                        { once: true }
+                    );
+                })
+        );
+        const controller = new AbortController();
+        const request = rpc(
+            mintFixture(),
+            'tools/call',
+            {
+                name: 'draft_recognition',
+                arguments: draftInput,
+            },
+            controller.signal
+        );
+        const disconnected = expect(request).rejects.toMatchObject({ name: 'AbortError' });
+
+        try {
+            await vi.waitFor(() => expect(draftRecognition).toHaveBeenCalledOnce());
+        } finally {
+            controller.abort();
+        }
+        await disconnected;
+        await vi.waitFor(() => expect(onAbort).toHaveBeenCalledOnce());
+    });
 
     it.each([
-        { issuerUrl: new URL(issuerUrl).origin },
+        'http://recognition.example.test/',
+        `${resourceUrl}mcp`,
+        `${resourceUrl}?query`,
+        `${resourceUrl}?`,
+        `${resourceUrl}#`,
+    ])('fails startup for a non-root or insecure remote resource %s', invalidResourceUrl => {
+        expect(() =>
+            createRecognitionMcpApp({
+                auth: { ...auth, resourceUrl: invalidResourceUrl },
+                brain,
+            })
+        ).toThrow(TypeError);
+    });
+
+    it.each([
+        { issuerUrl: 'https://AUTH.recognition.example.test' },
         { issuerUrl: 'https://user:password@auth.recognition.example.test/' },
+        { issuerUrl: `${issuerUrl}#` },
         { authorizationServerUrl: 'http://auth.recognition.example.test/' },
+        { authorizationServerUrl: `${issuerUrl}?` },
         { tokenPath: '@different-origin.example.test/token' },
     ])('rejects invalid or insecure authorization server configuration', overrides => {
         expect(() => createRecognitionMcpApp({ auth: { ...auth, ...overrides }, brain })).toThrow(

@@ -50,15 +50,22 @@ const otherIssuer = {
 };
 const grant = { id: grantId, profileId: issuer.profileId, isChallengeValid: true, scope };
 const input = { boostId, recipientProfileId: 'recipient', evidenceRefs: ['PR-123'] };
+const badgeTemplateJson = JSON.stringify({ name: 'Teamwork' });
 
 const legacyRouter = t.router({ getDid: didRoute.query(({ ctx }) => ctx.user.did) });
 
-type RequestOptions = { holder?: string; nonce?: string; actAs?: string };
-const requestContext = async ({ holder, nonce = challenge, actAs }: RequestOptions = {}) => {
+type RequestOptions = { holder?: string; signer?: string | null; nonce?: string; actAs?: string };
+const requestContext = async ({
+    holder,
+    signer,
+    nonce = challenge,
+    actAs,
+}: RequestOptions = {}) => {
     const headers = new Map<string, string>();
     const { domain } = await createContext({ req: { headers } });
     const vp = { holder: holder ?? `did:web:${domain}:users:${issuer.profileId}` };
-    const payload = Buffer.from(JSON.stringify({ vp, nonce })).toString('base64url');
+    const iss = signer === undefined ? vp.holder : signer;
+    const payload = Buffer.from(JSON.stringify({ iss, vp, nonce })).toString('base64url');
     headers.set('authorization', `Bearer e30.${payload}.signature`);
     if (actAs !== undefined) headers.set(ACT_AS_HEADER, actAs);
 
@@ -76,18 +83,18 @@ beforeEach(() => {
     mocks.findProfileById.mockImplementation(async (profileId: string) =>
         profileId === issuer.profileId ? issuer : null
     );
-    mocks.findBoost.mockResolvedValue({ id: boostId, status: 'LIVE' });
+    mocks.findBoost.mockResolvedValue({ id: boostId, status: 'LIVE', boost: badgeTemplateJson });
     mocks.findBoostOwner.mockResolvedValue({ type: 'profile', profile: issuer });
     mocks.canIssueBoost.mockResolvedValue(true);
     vi.spyOn(cache, 'incr').mockImplementation(mocks.countDraft.mockResolvedValue(1));
-    vi.spyOn(cache, 'set').mockImplementation(mocks.storeDraft.mockResolvedValue('OK'));
+    vi.spyOn(cache.node, 'setex').mockImplementation(mocks.storeDraft.mockResolvedValue('OK'));
 });
 
 afterEach(() => vi.restoreAllMocks());
 
 describe('recognition draft authorization', () => {
     it.each(['LIVE', 'PROVISIONAL'])('stores an intent for an owned %s template', async status => {
-        const boost = { id: boostId, status };
+        const boost = { id: boostId, status, boost: badgeTemplateJson };
         mocks.findBoost.mockResolvedValue(boost);
 
         const result = await draft();
@@ -98,7 +105,7 @@ describe('recognition draft authorization', () => {
         expect(mocks.canIssueBoost).toHaveBeenCalledWith(issuer, boost);
         expect(mocks.countDraft).toHaveBeenCalledWith(expect.stringContaining(grantId), 86400);
         expect(mocks.storeDraft).toHaveBeenCalledTimes(1);
-        const [key, value, ttl] = mocks.storeDraft.mock.calls[0]!;
+        const [key, ttl, value] = mocks.storeDraft.mock.calls[0]!;
         expect(key).toBe(`recognitionDraft|${result.draftId}`);
         expect(JSON.parse(value)).toEqual({
             ...input,
@@ -173,6 +180,25 @@ describe('recognition draft authorization', () => {
         expect(mocks.findGrant).not.toHaveBeenCalled();
         expect(mocks.storeDraft).not.toHaveBeenCalled();
     });
+
+    it.each(['did:key:different-signer', null])(
+        'rejects a presentation whose signer (%s) does not match the holder',
+        async signer => {
+            const ctx = await requestContext({ signer });
+            const caller = recognitionRouter.createCaller(ctx);
+
+            await expect(caller.listRecognitionTemplates()).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            await expect(caller.draftRecognition(input)).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            expect(ctx.user).toBeUndefined();
+            expect(mocks.findGrant).not.toHaveBeenCalled();
+            expect(mocks.findBoosts).not.toHaveBeenCalled();
+            expect(mocks.storeDraft).not.toHaveBeenCalled();
+        }
+    );
 
     it.each(['did:key:issuer', 'did:web:elsewhere.example:users:issuer'])(
         'rejects a noncanonical holder %s',
@@ -260,6 +286,33 @@ describe('recognition draft authorization', () => {
     });
 });
 
+describe('recognition template eligibility', () => {
+    it.each([
+        {
+            label: 'a display-only anchor',
+            status: 'LIVE',
+            boost: JSON.stringify({ name: 'Teamwork', displayOnlyAnchor: true }),
+        },
+        { label: 'a malformed template', status: 'LIVE', boost: '{' },
+        {
+            label: 'a legacy template without a status',
+            status: undefined,
+            boost: badgeTemplateJson,
+        },
+    ])('omits $label from listing and rejects drafting it', async ({ status, boost }) => {
+        const template = { id: boostId, status, boost };
+        mocks.findBoost.mockResolvedValue(template);
+        mocks.findBoosts.mockResolvedValue([template]);
+
+        const caller = recognitionRouter.createCaller(await requestContext());
+
+        await expect(caller.listRecognitionTemplates()).resolves.toEqual({ records: [] });
+        await expect(caller.draftRecognition(input)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        expect(mocks.countDraft).not.toHaveBeenCalled();
+        expect(mocks.storeDraft).not.toHaveBeenCalled();
+    });
+});
+
 describe('recognition template listing', () => {
     const firstBoostId = '43a9c7a1-3160-4dca-958a-c1e06c5e0d3a';
     const draftBoostId = '972d01f9-0e1c-48d4-83d7-a2a3ae0f71d0';
@@ -273,10 +326,14 @@ describe('recognition template listing', () => {
             boost: '{"private":"full badge template"}',
             meta: { private: 'issuer configuration' },
         };
-        const provisional = { id: otherBoostId, status: 'PROVISIONAL' };
-        const foreign = { id: firstBoostId, status: 'LIVE' };
+        const provisional = { id: otherBoostId, status: 'PROVISIONAL', boost: badgeTemplateJson };
+        const foreign = { id: firstBoostId, status: 'LIVE', boost: badgeTemplateJson };
         const unpublished = { id: draftBoostId, status: 'DRAFT' };
-        const noIssuePermission = { id: forbiddenBoostId, status: 'LIVE' };
+        const noIssuePermission = {
+            id: forbiddenBoostId,
+            status: 'LIVE',
+            boost: badgeTemplateJson,
+        };
         const scopedIds = [otherBoostId, forbiddenBoostId, draftBoostId, boostId, firstBoostId];
         mocks.findGrant.mockResolvedValue({
             ...grant,
@@ -319,8 +376,12 @@ describe('recognition template listing', () => {
         });
         mocks.findBoosts
             .mockResolvedValueOnce([])
-            .mockResolvedValueOnce([{ id: boostId, name: 'Teamwork', status: 'LIVE' }])
-            .mockResolvedValueOnce([{ id: otherBoostId, status: 'PROVISIONAL' }]);
+            .mockResolvedValueOnce([
+                { id: boostId, name: 'Teamwork', status: 'LIVE', boost: badgeTemplateJson },
+            ])
+            .mockResolvedValueOnce([
+                { id: otherBoostId, status: 'PROVISIONAL', boost: badgeTemplateJson },
+            ]);
 
         const caller = recognitionRouter.createCaller(await requestContext());
         const first = await caller.listRecognitionTemplates({ limit: 1 });

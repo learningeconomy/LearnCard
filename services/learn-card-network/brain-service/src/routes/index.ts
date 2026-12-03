@@ -57,6 +57,8 @@ export type Context = {
     user?: {
         did: string;
         isChallengeValid: boolean;
+        /** The VP holder equals the signing identity after JWS verification. */
+        isHolderVerified?: boolean;
         scope?: string;
         isAuthGrant?: boolean;
         actAsPolicy?: string;
@@ -184,8 +186,12 @@ export const createContext = async (
             ) {
                 const decodedJwt = jwtDecode<DidAuthVP>(jwt);
 
-                const did = decodedJwt.vp.holder;
+                const did = decodedJwt.vp?.holder;
                 const challenge = decodedJwt.nonce;
+                if (typeof did !== 'string' || !did) return { domain, tenant, sourceIp };
+
+                // DIDKit verifies the JWT issuer and can replace the embedded VP holder with it.
+                const isHolderVerified = decodedJwt.iss === did;
 
                 if (!challenge)
                     return {
@@ -201,17 +207,20 @@ export const createContext = async (
                 let isAuthGrant = false;
                 let actAsPolicy: string | undefined;
 
+                if (typeof challenge !== 'string') return { domain, tenant, sourceIp };
+
                 if (challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)) {
+                    const context = { domain, tenant, sourceIp };
+                    if (!isHolderVerified || actAs) return context;
+
                     const grant = await isAuthGrantChallengeValidForDID(challenge, did);
                     const templateIds = getRecognitionDraftTemplateIds(grant.scope);
-                    const context = { domain, tenant, sourceIp };
                     if (
                         !grant.isChallengeValid ||
                         !grant.id ||
                         !grant.profileId ||
                         !templateIds ||
                         grant.actAs ||
-                        actAs ||
                         did !== getDidWeb(domain, grant.profileId)
                     ) {
                         return context;
@@ -268,7 +277,14 @@ export const createContext = async (
                 Sentry.setUser({ id: did });
 
                 return {
-                    user: { did, isChallengeValid, scope, isAuthGrant, actAsPolicy },
+                    user: {
+                        did,
+                        isChallengeValid,
+                        isHolderVerified,
+                        scope,
+                        isAuthGrant,
+                        actAsPolicy,
+                    },
                     actAs,
                     domain,
                     tenant,

@@ -10,7 +10,7 @@ import {
 } from '@learncard/mcp';
 
 import type { RecognitionBinding } from './brain';
-import { parseRecognitionEndpoint } from './endpoint';
+import { fetchRecognitionEndpoint, parseRecognitionEndpoint } from './endpoint';
 
 export const RECOGNITION_DRAFT_SCOPE = 'recognition:draft';
 
@@ -28,8 +28,9 @@ type OAuthIdentity = Pick<RecognitionOAuthClaims, 'subject' | 'clientId'>;
 
 export type RecognitionMcpAuthOptions = Omit<
     OAuthProxyOptions,
-    'authorizationServerUrl' | 'verifyAccessToken'
+    'authorizationServerUrl' | 'verifyAccessToken' | 'fetch'
 > & {
+    /** Exact issuer identifier published by the authorization server. */
     issuerUrl: string;
     /** Dedicated MCP origin. Discovery advertises the canonical URL, including its root slash. */
     resourceUrl: string;
@@ -77,8 +78,8 @@ export const createRecognitionMcpAuth = ({
     ...proxyOptions
 }: RecognitionMcpAuthOptions): McpAuthOptions => {
     const audience = getRootResourceUrl(resourceUrl);
-    const issuer = parseRecognitionEndpoint(issuerUrl, 'Recognition OAuth issuer').href;
-    if (issuer !== issuerUrl) {
+    const issuer = parseRecognitionEndpoint(issuerUrl, 'Recognition OAuth issuer');
+    if (issuer.href !== issuerUrl && issuer.origin !== issuerUrl) {
         throw new TypeError('Set the Recognition OAuth issuer to its canonical URL');
     }
     const proxyBase = parseRecognitionEndpoint(
@@ -97,6 +98,7 @@ export const createRecognitionMcpAuth = ({
     const provider = createOAuthProxyProvider({
         ...proxyOptions,
         authorizationServerUrl: proxyBase,
+        fetch: fetchRecognitionEndpoint,
         verifyAccessToken: async token => {
             let claims: RecognitionOAuthClaims | null;
             try {
@@ -107,7 +109,7 @@ export const createRecognitionMcpAuth = ({
 
             if (
                 !claims ||
-                claims.issuer !== issuer ||
+                claims.issuer !== issuerUrl ||
                 claims.audience !== audience ||
                 !isIdentifier(claims.subject) ||
                 !isIdentifier(claims.clientId) ||
@@ -145,7 +147,8 @@ export const createRecognitionMcpAuth = ({
 
     return {
         provider,
-        issuerUrl: issuer,
+        issuerUrl,
+        preserveIssuerIdentifier: true,
         baseUrl: audience,
         scopesSupported: [RECOGNITION_DRAFT_SCOPE],
         requiredScopes: [RECOGNITION_DRAFT_SCOPE],

@@ -4,9 +4,11 @@ The draft-only Recognition MCP app uses `@learncard/mcp` for Streamable HTTP and
 
 ## Host integration
 
-Mount `createRecognitionMcpApp` at the root of a dedicated Recognition origin. Configure the canonical issuer URL published by the authorization server and the exact audience advertised by Recognition. Provide a verifier for the issuer's access tokens and a live lookup from OAuth subject and client to their Recognition grant. Use the `recognition:draft` OAuth scope for these tools. Configure the upstream authorization server to enforce the resource and client policy at token exchange.
+Mount `createRecognitionMcpApp` at the root of a dedicated Recognition origin. Configure the exact issuer identifier published by the authorization server and the exact audience advertised by Recognition. Provide a verifier for the issuer's access tokens and a live lookup from OAuth subject and client to their Recognition grant. Revoke outstanding OAuth authorizations for a binding before replacing its grant. The MCP endpoint verifies the resource and the `recognition:draft` scope on each call. The OAuth proxy forwards authorization parameters to the upstream server. Configure that server to enforce allowed resources, scopes, and clients throughout authorization, token exchange, and refresh.
 
 Use `createRecognitionBrain` with the Brain tRPC URL and a server-owned lookup for the dedicated Brain API token corresponding to the grant and OAuth client. Brain rechecks the token, template ownership, and permissions. The MCP OAuth bearer stays on the MCP resource. Keep credentials in the host's credential store.
+
+Use direct upstream URLs for OAuth and Brain. Credential-bearing requests fail on redirects. Cancellation in this draft is tied to the tool's HTTP connection. On disconnect, the shared transport aborts the tool's request to Brain. Brain may already have saved a draft when a tool response is lost, so treat the result as unconfirmed and avoid retrying the same nomination automatically.
 
 The host composition, production OAuth issuer, and grant provisioning are deployment work. This package supplies the app factory and its typed Brain adapter. Badge approval and issuance are follow-on work.
 

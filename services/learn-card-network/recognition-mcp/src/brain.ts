@@ -7,7 +7,7 @@ import type {
     RecognitionTemplateList,
 } from '@learncard/types';
 import { TRPCClientError } from '@trpc/client';
-import { parseRecognitionEndpoint } from './endpoint';
+import { fetchRecognitionEndpoint, parseRecognitionEndpoint } from './endpoint';
 
 export type RecognitionBinding = {
     grantId: string;
@@ -75,7 +75,13 @@ export const createRecognitionBrain = ({
         if (!token) throw revokedGrant();
 
         try {
-            const client = await getApiTokenClient(endpoint, token);
+            const client = await getApiTokenClient(
+                endpoint,
+                token,
+                undefined,
+                undefined,
+                fetchRecognitionEndpoint
+            );
             return await action(client);
         } catch (error) {
             throw toToolError(error);

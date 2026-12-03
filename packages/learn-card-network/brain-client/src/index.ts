@@ -8,12 +8,20 @@ export type LCNClient = TRPCClient<AppRouter>;
 
 export type GuardianApprovalGetter = () => string | undefined | Promise<string | undefined>;
 
-/** Keep size-limited issuance mutations out of unrelated tRPC request batches. */
-const isolatedInboxBatchLink = (options: Parameters<typeof httpBatchLink<AppRouter>>[0]) =>
+const networkBatchLink = (options: Parameters<typeof httpBatchLink<AppRouter>>[0]) =>
     splitLink<AppRouter>({
-        condition: operation => operation.path === 'inbox.issueBatch',
-        true: httpBatchLink({ ...options, maxItems: 1 }),
-        false: httpBatchLink(options),
+        condition: operation => operation.path === 'recognition.draftRecognition',
+        // Brain accepts plain JSON objects without applying the legacy RegExp decoder.
+        true: httpBatchLink({
+            ...options,
+            transformer: { serialize: value => value, deserialize: value => value },
+        }),
+        false: splitLink({
+            // Keep size-limited issuance mutations out of unrelated tRPC request batches.
+            condition: operation => operation.path === 'inbox.issueBatch',
+            true: httpBatchLink({ ...options, maxItems: 1 }),
+            false: httpBatchLink(options),
+        }),
     });
 
 export const getClient = async (
@@ -26,7 +34,7 @@ export const getClient = async (
 
     const challengeRequester = createTRPCClient<AppRouter>({
         links: [
-            isolatedInboxBatchLink({
+            networkBatchLink({
                 methodOverride: 'POST',
                 url,
                 maxURLLength: 3072,
@@ -75,7 +83,7 @@ export const getClient = async (
             callbackLink(async () => {
                 challenges = await getChallenges();
             }),
-            isolatedInboxBatchLink({
+            networkBatchLink({
                 methodOverride: 'POST',
                 maxURLLength: 3072,
                 url,
@@ -108,13 +116,15 @@ export const getApiTokenClient = async (
     url: string,
     apiToken: string,
     guardianApprovalGetter?: GuardianApprovalGetter,
-    extraHeaders?: Record<string, string>
+    extraHeaders?: Record<string, string>,
+    fetch?: Parameters<typeof httpBatchLink<AppRouter>>[0]['fetch']
 ): Promise<LCNClient> => {
     const trpc = createTRPCClient<AppRouter>({
         links: [
-            isolatedInboxBatchLink({
+            networkBatchLink({
                 methodOverride: 'POST',
                 url,
+                fetch,
                 maxURLLength: 3072,
                 headers: async () => {
                     const guardianApproval = guardianApprovalGetter
@@ -142,7 +152,7 @@ export const getApiTokenClient = async (
 export const getAnonymousClient = (url: string): LCNClient =>
     createTRPCClient<AppRouter>({
         links: [
-            isolatedInboxBatchLink({
+            networkBatchLink({
                 methodOverride: 'POST',
                 url,
                 maxURLLength: 3072,

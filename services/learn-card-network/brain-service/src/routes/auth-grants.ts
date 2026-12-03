@@ -57,7 +57,7 @@ export const authGrantsRouter = t.router({
                         message: 'Recognition draft grants require exact template scopes',
                     });
                 }
-                if (ctx.user.isAuthGrant || ctx.user.onBehalfOf) {
+                if (!ctx.user.isHolderVerified || ctx.user.isAuthGrant || ctx.user.onBehalfOf) {
                     throw new TRPCError({
                         code: 'FORBIDDEN',
                         message: 'Sign in as the issuer to create a Recognition draft grant',
