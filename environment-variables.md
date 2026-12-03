@@ -310,7 +310,9 @@ clears the `.env.example` placeholder (`CAREER_ONE_STOP_CONFIG=CAREER_ONE_STOP_C
 backend starts with CareerOneStop unconfigured instead of throwing at startup. A valid
 `USER_ID:API_KEY` you set by hand is kept.
 The container-only `AI_PRIVACY_PYTHON` and `AI_PRIVACY_ASSET_DIR` paths (`/opt/ai-privacy/...`, set by
-the Docker image) are never written to the host `.env`.
+the Docker image) are never copied from Infisical or `.env.example`. A host override already in your
+`.env` is kept on the next pull. Prefer `.env.local` for host overrides; the backend README explains the
+Python and Tesseract setup that file extraction needs on a host.
 Local Bedrock setup stays a single variable (`AWS_BEARER_TOKEN_BEDROCK`): no MFA and no AWS profile.
 `bun run env:pull` without `--only` also pulls this target, so run `infisical login` first or use
 `--only` to pull a single service. `--projectId=<id>` overrides the project for every target.

@@ -96,9 +96,11 @@ KEY_FILTER_FILES=(
   "services/ai-passport-backend/.env.example" # ai-passport
 )
 
-# Optional per-service keys that are never written (space separated), even when
-# the allowlist declares them or Infisical provides them. ai-passport: these two
-# are container paths from the Docker image and do not exist on a host machine.
+# Optional per-service host-only keys (space separated). They are never copied from
+# Infisical. A value already present in the existing target file is kept, unless
+# it is a container path (/opt/ai-privacy/...), which is dropped. ai-passport:
+# these two point at the Docker image's Python and assets; a host that runs the
+# backend directly can override them in .env (or .env.local).
 KEY_EXCLUDES=(
   ""                                          # brain
   ""                                          # cloud
@@ -425,6 +427,8 @@ for export_file in export_files:
         continue
     data = json.loads(export_file.read_text(encoding="utf-8") or "{}")
     for key, value in normalize_export_data(data).items():
+        if key in excluded_keys:
+            continue
         if allowed_keys is not None and (key not in allowed_keys or not value):
             # Filtered targets skip undeclared keys and blank values (a blank
             # AWS_BEARER_TOKEN_BEDROCK= line is treated as an empty token).
@@ -454,8 +458,13 @@ if allowed_keys is not None and "CAREER_ONE_STOP_CONFIG" in allowed_keys:
     merged.pop("CAREER_ONE_STOP_USER_ID", None)
     merged.pop("CAREER_ONE_STOP_API_KEY", None)
 
+# Host-only keys: keep an override that was already in the existing target file,
+# but never a container path (the Docker image provides those itself; they come
+# from .env.example on a fresh pull).
 for excluded in excluded_keys:
-    merged.pop(excluded, None)
+    value = merged.get(excluded, "")
+    if not value or value.startswith("/opt/ai-privacy"):
+        merged.pop(excluded, None)
 
 
 def quote_value(value: str) -> str:
