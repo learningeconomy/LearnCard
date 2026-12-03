@@ -97,6 +97,7 @@ Resources:
                             Action: devicefarm:ListSuites
                             Resource:
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:project:${PilotProjectId}
+                                - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:run:${PilotProjectId}/*
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:job:${PilotProjectId}/*
                           - Sid: ReadPilotTests
                             Effect: Allow
