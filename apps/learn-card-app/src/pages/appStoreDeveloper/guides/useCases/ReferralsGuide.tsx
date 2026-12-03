@@ -149,7 +149,7 @@ export const ReferralsGuide = () => {
                         aria-expanded={showPreview}
                         aria-controls={previewId}
                         onClick={() => setShowPreview(open => !open)}
-                        className={`inline-flex items-center gap-2 lg:hidden ${REFERRAL_SECONDARY}`}
+                        className={`inline-flex items-center gap-2 min-[1024px]:hidden ${REFERRAL_SECONDARY}`}
                     >
                         <IonIcon icon={eyeOutline} aria-hidden="true" />
                         {showPreview
@@ -182,7 +182,7 @@ export const ReferralsGuide = () => {
                     ))}
                 </ol>
             </nav>
-            <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,.83fr)]">
+            <div className="grid items-start gap-5 min-[1024px]:grid-cols-[minmax(0,1fr)_minmax(0,.83fr)]">
                 <section className="min-w-0 rounded-[20px] border border-grayscale-200 bg-white p-4 sm:p-6">
                     <div className="mb-5">
                         <h2
@@ -250,7 +250,7 @@ export const ReferralsGuide = () => {
                 </section>
                 <aside
                     id={previewId}
-                    className={`order-first min-w-0 lg:sticky lg:top-6 lg:order-last lg:block ${showPreview ? 'block' : 'hidden'}`}
+                    className={`order-first min-w-0 min-[1024px]:sticky min-[1024px]:top-6 min-[1024px]:order-last min-[1024px]:block ${showPreview ? 'block' : 'hidden'}`}
                 >
                     <ReferralLearnerPreview
                         programName={draft.name}
