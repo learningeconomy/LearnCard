@@ -5,7 +5,7 @@
     "engines": {
         "node": ">=24.12 <25"
     },
-    "packageManager": "bun@1.4.4",
+    "packageManager": "bun@1.4.5",
     "dependencies": {
         "@capacitor-community/sqlite": "8.1.1",
         "@capacitor-firebase/analytics": "8.5.2",
@@ -46,7 +46,7 @@
         "@testing-library/react": "^16.3.3",
         "@testing-library/user-event": "^12.8.3",
         "@types/lodash": "^4.17.15",
-        "@types/node": "^12.20.55",
+        "@types/node": "^24.0.0",
         "@types/react-router": "^5.1.20",
         "@types/react-router-dom": "^5.3.3",
         "@udecode/zustood": "1.1.1",

@@ -10,7 +10,7 @@
 track claims, manage signing, tokens and organizations, and verify what you receive. It also
 includes an interactive REPL with a LearnCard wallet preloaded for exploring the SDK.
 
-Run it with `npx @learncard/cli <command>` (Node.js 20 or later). A global install
+Run it with `npx @learncard/cli <command>` (Node.js 24 or later). A global install
 (`npm i -g @learncard/cli`) exposes the same commands as `learncard <command>`.
 Command reference: https://docs.learncard.com/reference/learncard-cli. Using it from an AI agent or
 script: https://docs.learncard.com/start-here/for-ai-agents.
