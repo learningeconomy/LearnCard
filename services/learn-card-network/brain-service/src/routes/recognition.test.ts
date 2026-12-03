@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     findProfileByDid: vi.fn(),
     findProfileById: vi.fn(),
     findBoost: vi.fn(),
+    findBoosts: vi.fn(),
     findBoostOwner: vi.fn(),
     canIssueBoost: vi.fn(),
     countDraft: vi.fn(),
@@ -23,7 +24,10 @@ vi.mock('@accesslayer/profile/read', () => ({
     getProfileByDid: mocks.findProfileByDid,
     getProfileByProfileId: mocks.findProfileById,
 }));
-vi.mock('@accesslayer/boost/read', () => ({ getBoostById: mocks.findBoost }));
+vi.mock('@accesslayer/boost/read', () => ({
+    getBoostById: mocks.findBoost,
+    getBoostsByIds: mocks.findBoosts,
+}));
 vi.mock('@accesslayer/boost/relationships/read', () => ({
     getBoostOwner: mocks.findBoostOwner,
     canProfileIssueBoost: mocks.canIssueBoost,
@@ -254,4 +258,121 @@ describe('recognition draft authorization', () => {
             `did:web:${context.domain}:users:${issuer.profileId}`
         );
     });
+});
+
+describe('recognition template listing', () => {
+    const firstBoostId = '43a9c7a1-3160-4dca-958a-c1e06c5e0d3a';
+    const draftBoostId = '972d01f9-0e1c-48d4-83d7-a2a3ae0f71d0';
+    const forbiddenBoostId = 'c810406b-548f-421f-99b7-c87524afca3a';
+
+    it('lists scoped templates the current issuer owns and can issue, with only summary fields', async () => {
+        const live = {
+            id: boostId,
+            name: 'Teamwork',
+            status: 'LIVE',
+            boost: '{"private":"full badge template"}',
+            meta: { private: 'issuer configuration' },
+        };
+        const provisional = { id: otherBoostId, status: 'PROVISIONAL' };
+        const foreign = { id: firstBoostId, status: 'LIVE' };
+        const unpublished = { id: draftBoostId, status: 'DRAFT' };
+        const noIssuePermission = { id: forbiddenBoostId, status: 'LIVE' };
+        const scopedIds = [otherBoostId, forbiddenBoostId, draftBoostId, boostId, firstBoostId];
+        mocks.findGrant.mockResolvedValue({
+            ...grant,
+            scope: scopedIds.map(id => `recognition:draft:${id}`).join(' '),
+        });
+        mocks.findBoosts.mockResolvedValue([
+            provisional,
+            noIssuePermission,
+            unpublished,
+            live,
+            foreign,
+        ]);
+        mocks.findBoostOwner.mockImplementation(async ({ id }: { id: string }) => ({
+            type: 'profile',
+            profile: id === foreign.id ? otherIssuer : issuer,
+        }));
+        mocks.canIssueBoost.mockImplementation(
+            async (_profile, { id }: { id: string }) => id !== noIssuePermission.id
+        );
+
+        const caller = recognitionRouter.createCaller(await requestContext());
+        await expect(caller.listRecognitionTemplates()).resolves.toEqual({
+            records: [
+                { boostId, name: 'Teamwork', status: 'LIVE' },
+                { boostId: otherBoostId, status: 'PROVISIONAL' },
+            ],
+        });
+        expect(mocks.findBoosts).toHaveBeenCalledWith([...scopedIds].sort());
+        expect(mocks.canIssueBoost).toHaveBeenCalledWith(issuer, noIssuePermission);
+        expect(mocks.countDraft).not.toHaveBeenCalled();
+        expect(mocks.storeDraft).not.toHaveBeenCalled();
+    });
+
+    it('advances the scoped cursor even when a page has no eligible results', async () => {
+        mocks.findGrant.mockResolvedValue({
+            ...grant,
+            scope: [otherBoostId, boostId, firstBoostId]
+                .map(id => `recognition:draft:${id}`)
+                .join(' '),
+        });
+        mocks.findBoosts
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce([{ id: boostId, name: 'Teamwork', status: 'LIVE' }])
+            .mockResolvedValueOnce([{ id: otherBoostId, status: 'PROVISIONAL' }]);
+
+        const caller = recognitionRouter.createCaller(await requestContext());
+        const first = await caller.listRecognitionTemplates({ limit: 1 });
+        expect(first).toEqual({ records: [], nextCursor: 1 });
+
+        const second = await caller.listRecognitionTemplates({
+            cursor: first.nextCursor,
+            limit: 1,
+        });
+        expect(second).toEqual({
+            records: [{ boostId, name: 'Teamwork', status: 'LIVE' }],
+            nextCursor: 2,
+        });
+
+        await expect(
+            caller.listRecognitionTemplates({ cursor: second.nextCursor, limit: 1 })
+        ).resolves.toEqual({ records: [{ boostId: otherBoostId, status: 'PROVISIONAL' }] });
+        expect(mocks.findBoosts.mock.calls).toEqual([
+            [[firstBoostId]],
+            [[boostId]],
+            [[otherBoostId]],
+        ]);
+    });
+
+    it('rejects a legacy grant even when it carries an exact draft scope', async () => {
+        const caller = recognitionRouter.createCaller(
+            await requestContext({ nonce: `auth-grant:${grantId}` })
+        );
+        await expect(caller.listRecognitionTemplates()).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        expect(mocks.findBoosts).not.toHaveBeenCalled();
+    });
+
+    it('rejects a revoked grant before reading templates', async () => {
+        mocks.findGrant.mockResolvedValue({ isChallengeValid: false, scope: '' });
+        const caller = recognitionRouter.createCaller(await requestContext());
+        await expect(caller.listRecognitionTemplates()).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        expect(mocks.findBoosts).not.toHaveBeenCalled();
+    });
+
+    it.each(['recognition:draft:*', `${scope} boosts:read`])(
+        'rejects a wildcard or mixed scope: %s',
+        async candidate => {
+            mocks.findGrant.mockResolvedValue({ ...grant, scope: candidate });
+            const caller = recognitionRouter.createCaller(await requestContext());
+            await expect(caller.listRecognitionTemplates()).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            expect(mocks.findBoosts).not.toHaveBeenCalled();
+        }
+    );
 });

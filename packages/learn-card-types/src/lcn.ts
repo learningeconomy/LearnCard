@@ -1736,6 +1736,27 @@ export const RecognitionDraftReceiptValidator = z.object({
 });
 export type RecognitionDraftReceipt = z.infer<typeof RecognitionDraftReceiptValidator>;
 
+export const RecognitionTemplateValidator = z.object({
+    boostId: z.uuid(),
+    name: z.string().optional(),
+    status: LCNBoostStatus.exclude(['DRAFT']),
+});
+export type RecognitionTemplate = z.infer<typeof RecognitionTemplateValidator>;
+
+export const RecognitionTemplateListInputValidator = z
+    .strictObject({
+        cursor: z.number().int().nonnegative().optional(),
+        limit: z.number().int().min(1).max(50).default(20),
+    })
+    .default({ limit: 20 });
+export type RecognitionTemplateListInput = z.input<typeof RecognitionTemplateListInputValidator>;
+
+export const RecognitionTemplateListValidator = z.object({
+    records: RecognitionTemplateValidator.array(),
+    nextCursor: z.number().int().positive().optional(),
+});
+export type RecognitionTemplateList = z.infer<typeof RecognitionTemplateListValidator>;
+
 export const AuthGrantValidator = z.object({
     id: z.string(),
     name: z.string(),
