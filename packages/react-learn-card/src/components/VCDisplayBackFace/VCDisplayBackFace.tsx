@@ -25,9 +25,12 @@ export const VCDisplayBackFace: React.FC<VCDisplayCardProps> = ({
                 <h6 className="line-clamp-1 text-grayscale-900 font-bold uppercase text-xs tracking-wider subpixel-antialiased">
                     Description
                 </h6>
+                {/* line-clamp's -webkit-box does not apply to the formatted
+                    block wrapper, so cap height in line-height units. The
+                    375px cap matches .lc-line-clamp's 2-line mobile rule. */}
                 <CredentialPlainText
                     text={descriptionText}
-                    className="line-clamp-3 subpixel-antialiased text-grayscale-600 text-[14px] lc-line-clamp"
+                    className="line-clamp-3 max-h-[3lh] max-[375px]:max-h-[2lh] subpixel-antialiased text-grayscale-600 text-[14px] lc-line-clamp"
                 />
             </div>
 
@@ -37,7 +40,7 @@ export const VCDisplayBackFace: React.FC<VCDisplayCardProps> = ({
                 </h6>
                 <CredentialPlainText
                     text={criteriaText}
-                    className="line-clamp-3 subpixel-antialiased text-grayscale-600 text-[14px] lc-line-clamp"
+                    className="line-clamp-3 max-h-[3lh] max-[375px]:max-h-[2lh] subpixel-antialiased text-grayscale-600 text-[14px] lc-line-clamp"
                 />
             </div>
 
