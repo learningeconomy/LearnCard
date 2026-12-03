@@ -1,6 +1,9 @@
 {
     "name": "@learncard/network-brain-client",
-    "version": "2.8.0",
+    "version": "2.9.0",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "",
     "type": "module",
     "main": "./dist/index.cjs",

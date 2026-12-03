@@ -1,3 +1,4 @@
+import { useContractProfileFieldLabel } from '../../hooks/useContractProfileFieldLabel';
 import React from 'react';
 import { produce } from 'immer';
 
@@ -37,6 +38,7 @@ const ContractCategoryMultiSelect: React.FC<ContractCategoryMultiSelectProps> = 
     availableCategories = CONTRACT_CATEGORIES,
 }) => {
     const { newModal } = useModal();
+    const getProfileFieldLabel = useContractProfileFieldLabel();
 
     const shouldHideVerifiableDataCategories = mode === 'write' && hideVerifiableDataOnWrite;
     const selectedCategories = Object.keys(values);
@@ -82,6 +84,7 @@ const ContractCategoryMultiSelect: React.FC<ContractCategoryMultiSelectProps> = 
                 onChange={onChange}
                 allowedCategories={allowedCategories}
                 titleOverrides={categoryTitleOverrides}
+                mode={mode}
             />,
             {
                 sectionClassName: 'max-w-[500px]!',
@@ -96,7 +99,8 @@ const ContractCategoryMultiSelect: React.FC<ContractCategoryMultiSelectProps> = 
                 category={category}
                 onChange={onChange}
                 values={values}
-                titleOverride={categoryTitleOverrides[category]}
+                titleOverride={categoryTitleOverrides[category] ?? getProfileFieldLabel(category)}
+                mode={mode}
             />,
             {
                 sectionClassName: 'max-w-[500px]!',
@@ -108,7 +112,8 @@ const ContractCategoryMultiSelect: React.FC<ContractCategoryMultiSelectProps> = 
     const inputs = visibleCategories.map((category, index) => {
         const metadata = contractCategoryNameToCategoryMetadata(category);
         const { title, IconWithShape } = metadata || {};
-        const displayTitle = categoryTitleOverrides[category] ?? title ?? category;
+        const displayTitle =
+            categoryTitleOverrides[category] ?? getProfileFieldLabel(category) ?? title ?? category;
 
         const settings = values[category];
 
@@ -117,6 +122,13 @@ const ContractCategoryMultiSelect: React.FC<ContractCategoryMultiSelectProps> = 
             : settings.defaultEnabled
               ? 'Opt-out'
               : 'Opt-in';
+        // LC-2423: missing canWrite means the app may add directly.
+        const writeModeText =
+            mode === 'write'
+                ? (settings as { canWrite?: boolean }).canWrite === false
+                    ? 'Suggest only'
+                    : 'Adds directly'
+                : null;
 
         return (
             <div
@@ -133,6 +145,11 @@ const ContractCategoryMultiSelect: React.FC<ContractCategoryMultiSelectProps> = 
                     <span className="ml-2 text-xs bg-emerald-700 text-white px-2 py-1 rounded-full">
                         {settingsDisplayText}
                     </span>
+                    {writeModeText && (
+                        <span className="ml-2 text-xs bg-grayscale-200 text-grayscale-800 px-2 py-1 rounded-full">
+                            {writeModeText}
+                        </span>
+                    )}
                 </p>
 
                 <div className="flex flex-1 items-center gap-2">

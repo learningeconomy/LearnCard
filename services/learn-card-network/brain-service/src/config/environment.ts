@@ -64,6 +64,7 @@ export const brainServiceEnvironmentShape = {
     NEO4J_USERNAME: requiredEnvironmentString,
     NEO4J_PASSWORD: requiredEnvironmentString,
     DOMAIN_NAME: optionalEnvironmentString,
+    CONTRACT_REQUEST_CAP_PER_30_DAYS: optionalPositiveInteger.transform(cap => cap ?? 3),
     CLIENT_APP_DOMAIN_NAME: optionalEnvironmentString,
     CLIENT_APP_PORT: optionalEnvironmentPort,
     LOGIN_PROVIDER_DID: optionalEnvironmentString,
@@ -73,6 +74,10 @@ export const brainServiceEnvironmentShape = {
     CAMPAIGN_QUEUE_URL: optionalEnvironmentUrl,
     CAMPAIGN_UNSUBSCRIBE_SECRET: optionalEnvironmentString,
     CAMPAIGN_APP_ORIGINS: optionalEnvironmentString,
+    /** HCP OAuth AS base URL that hcp.v1.oauth.approve completes sign-ins on (local AS only). */
+    HCP_OAUTH_ISSUER_URL: optionalEnvironmentUrl,
+    /** HS256 secret shared with that AS (request tickets, consent assertions). */
+    HCP_OAUTH_TOKEN_SECRET: optionalEnvironmentString,
     POSTMARK_BROADCAST_STREAM: z.string().trim().min(1).default('broadcast'),
     CAMPAIGN_EMAIL_PAGE_SIZE: z.preprocess(
         value => (value === '' ? undefined : value),
@@ -93,6 +98,10 @@ export const brainServiceEnvironmentShape = {
     OIDC_TRUSTED_ISSUERS: optionalEnvironmentString,
     OIDC_EXPECTED_AUDIENCE: optionalEnvironmentString,
     AWS_REGION: optionalEnvironmentString,
+    READABLE_DELIVERY_KMS_KEY_ARN: optionalEnvironmentString,
+    READABLE_DELIVERY_LOCAL_KEY: optionalEnvironmentString,
+    READABLE_DELIVERY_CLOUD_URL: optionalEnvironmentUrl,
+    READABLE_DELIVERY_CLOUD_INTERNAL_URL: optionalEnvironmentUrl,
     NOTIFICATIONS_QUEUE_URL: optionalEnvironmentUrl,
     INBOX_QUEUE_URL: optionalEnvironmentUrl,
     INBOX_DEAD_LETTER_QUEUE_URL: optionalEnvironmentUrl,
@@ -142,6 +151,8 @@ export const brainServiceEnvironmentShape = {
     SKILL_EMBEDDING_CONCURRENCY: optionalPositiveInteger,
     // Read only to refuse ambient overrides in deployed runtimes; never used to authenticate.
     AWS_ENDPOINT_URL: optionalEnvironmentString,
+    AWS_ENDPOINT_URL_KMS: optionalEnvironmentString,
+    LAMBDA_STAGE: optionalEnvironmentString,
     AWS_ENDPOINT_URL_BEDROCK_RUNTIME: optionalEnvironmentString,
     AWS_BEARER_TOKEN_BEDROCK: optionalEnvironmentString,
     SKILL_EMBEDDING_CACHE_TTL_SECONDS: optionalEnvironmentPort,

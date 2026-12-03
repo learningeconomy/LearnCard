@@ -25,6 +25,7 @@ const configurations = [
         plugins: [nodeResolveExternal],
         entryPoints: ['src/index.ts'],
         format: 'cjs',
+        target: 'node24',
         outfile: 'dist/learn-cloud-client.cjs.development.cjs',
     },
     {
@@ -36,6 +37,7 @@ const configurations = [
         entryPoints: ['src/index.ts'],
         minify: true,
         format: 'cjs',
+        target: 'node24',
         outfile: 'dist/learn-cloud-client.cjs.production.min.cjs',
     },
     {
