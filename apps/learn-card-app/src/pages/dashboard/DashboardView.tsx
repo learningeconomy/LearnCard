@@ -8,6 +8,7 @@ import GenericErrorBoundary from '../../components/generic/GenericErrorBoundary'
 
 import DashboardHeaderCard from './components/DashboardHeaderCard';
 import CurrentGoalCard from './components/CurrentGoalCard';
+import HeroCardSkeleton from './components/HeroCardSkeleton';
 import QuickActionsRow from './components/QuickActionsRow';
 import GetStartedChecklist from './components/GetStartedChecklist';
 import ActivityCard from './components/ActivityCard';
@@ -29,6 +30,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ vm }) => {
         collection,
         header,
         heroSlot,
+        heroLoading = false,
         checklistItems,
         onDismissGetStarted,
         goalSummary,
@@ -65,6 +67,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ vm }) => {
                         onNotificationsClick={header.onNotificationsClick}
                         unreadCount={header.unreadCount}
                         roleSwitcher={header.roleSwitcher}
+                        profileLoading={header.profileLoading}
                         qrCodeAction={
                             <button
                                 type="button"
@@ -133,7 +136,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({ vm }) => {
 
                 <div className="grid grid-cols-1 desktop:grid-cols-12 gap-5">
                     <div className="flex flex-col gap-5 desktop:col-span-7 min-w-0">
-                        {heroSlot === 'getStarted' ? (
+                        {heroLoading ? (
+                            <HeroCardSkeleton />
+                        ) : heroSlot === 'getStarted' ? (
                             <GenericErrorBoundary>
                                 <GetStartedChecklist
                                     brandName={brandName}

@@ -1,4 +1,25 @@
 {
+    "referralOutcomes": {
+        "add": "Ajouter un résultat",
+        "count": "Résultats sélectionnés : {{count}}",
+        "title": "Résultats de l’orientation",
+        "description": "Partagez un fichier d’attestation uniquement avec les destinataires de cette orientation.",
+        "privacy": "Cela n’active pas la synchronisation et ne partage pas le fichier avec d’autres orientations.",
+        "file": "Fichier du résultat",
+        "hint": "Une attestation JSON de 1 Mo maximum.",
+        "sharing": "Partage du résultat…",
+        "removing": "Suppression…",
+        "remove": "Supprimer le résultat {{number}}",
+        "outcome": "Résultat {{number}}",
+        "empty": "Aucun résultat joint pour le moment.",
+        "added": "Résultat partagé avec cette orientation.",
+        "removed": "Résultat supprimé de cette orientation.",
+        "error": "Impossible de mettre à jour cette orientation. Vérifiez votre connexion et réessayez.",
+        "fileError": "Choisissez un fichier JSON contenant une attestation, de 1 Mo maximum.",
+        "limit": "Vous pouvez joindre jusqu’à {{count}} résultats à cette orientation.",
+        "unavailable": "Connectez-vous à cette orientation et examinez les modifications en attente avant d’ajouter un résultat.",
+        "loading": "Chargement de l’orientation…"
+    },
     "classlinkPersonalEmail": {
         "title": "Ajoutez une adresse e-mail personnelle",
         "email": "Adresse e-mail personnelle",
@@ -470,6 +491,12 @@
             "itemCountOther": "{{count}} éléments",
             "record": "Dossier",
             "recordDetails": "Détails du dossier",
+            "credentialIdentifiers": "Identifiants de l’attestation",
+            "copyIdentifier": "Copier — {{label}}",
+            "verificationDetails": "Détails de la vérification",
+            "issuerDid": "DID de l’émetteur",
+            "verificationMethod": "Méthode de vérification",
+            "checksCompleted": "Vérifications effectuées",
             "closeRecordDetails": "Fermer les détails du dossier"
         }
     },
@@ -1994,10 +2021,8 @@
     },
     "profile": {
         "developerProgram": {
-            "invitation": "Envie de créer avec LearnCard ? Passez au rôle Développeur pour découvrir les outils de développement.",
-            "chooseRole": "Devenir développeur",
             "confirmTitle": "Passer au rôle Développeur ?",
-            "confirmDescription": "Votre rôle actuel sera remplacé par Développeur pour vous permettre de découvrir les outils de développement.",
+            "confirmDescription": "Envie de créer avec LearnCard ? Passez au rôle Développeur pour accéder aux outils de développement et commencer à créer. Cela remplacera votre rôle actuel.",
             "confirmAction": "Passer à Développeur",
             "saving": "Modification...",
             "saveError": "Impossible d’enregistrer votre rôle. Réessayez.",
@@ -2328,6 +2353,8 @@
         "previewCredentials": "Aperçu de {{count}} justificatifs"
     },
     "consentFlow": {
+        "referralUpdated": "Orientation mise à jour",
+        "referralUpdatedDescription": "Votre connexion a une nouvelle orientation.",
         "aiPassportReauthenticationRequired": "Retournez sur AI Passport et reconnectez-vous.",
         "reviewChanged": "Les modalités de partage ont changé. Vérifiez-les avant de vous reconnecter.",
         "guardianApprovalRequired": "Demandez à un gestionnaire actuel du compte d’approuver cette connexion, puis réessayez.",
@@ -2450,7 +2477,16 @@
             "email": "e-mail",
             "profilePicture": "photo de profil"
         },
-        "retryPublication": "Vos choix de partage sont enregistrés. Réessayez pour terminer leur envoi."
+        "retryPublication": "Vos choix de partage sont enregistrés. Réessayez pour terminer leur envoi.",
+        "writeOff": "Désactivé",
+        "suggestOnly": "Suggestion uniquement",
+        "addDirectly": "Ajouter directement",
+        "writeModeLabel": "Comment cette app peut ajouter {{category}}",
+        "suggested": "Suggéré",
+        "suggestedCredential": "Cette app vous a suggéré un justificatif à accepter.",
+        "dismissed": "Ignoré",
+        "dismissedCredential": "Vous avez ignoré un justificatif suggéré.",
+        "readableDeliveryDisclosure": "LearnCard peut lire les informations sélectionnées pour le compte de {{organizations}}."
     },
     "recovery": {
         "pin": {
@@ -4415,7 +4451,22 @@
             },
             "expires": "Expire"
         },
+        "profileFields": {
+            "unavailable": "Champ indisponible",
+            "permission": "Autorisation",
+            "off": "Garder privé",
+            "once": "Autoriser une fois",
+            "live": "Tenir à jour",
+            "choose": "Choisir une option",
+            "selfDescribe": "Je préfère me décrire",
+            "enterAnswer": "Saisissez votre réponse",
+            "error": "Une erreur est survenue. Veuillez réessayer.",
+            "retry": "Réessayer",
+            "loading": "Chargement…",
+            "saving": "Enregistrement…"
+        },
         "consentAudience": {
+            "fullCredential": "{{organizations}} peut recevoir une copie complète de chaque justificatif que vous sélectionnez, y compris vos informations et toute signature de l’émetteur.",
             "title": "Vérifiez qui reçoit vos données",
             "description": "Les informations que vous choisissez seront accessibles à toutes les personnes ci-dessous.",
             "confirm": "Confirmer le partage",
@@ -4797,6 +4848,11 @@
     },
     "verification": {
         "title": "Vérifications des identifiants",
+        "boostAssociation": {
+            "check": "Authenticité :",
+            "notVerified": "Non vérifié",
+            "absent": "Ce justificatif ne comporte aucun lien signé avec le réseau LearnCard."
+        },
         "viewJson": "Voir json",
         "hideJson": "Masquer json",
         "status": {
@@ -10549,6 +10605,8 @@
         "accountChanged": "L’envoi est terminé, mais vous avez changé de compte. Retournez dans l’application à l’origine de la demande pour continuer."
     },
     "contractRequests": {
+        "acceptReferral": "Accepter l’orientation",
+        "referralOnlyDescription": "Ajoutez cette orientation à votre connexion existante avec {{contractName}}.",
         "label": "Connexion",
         "referred": "{{referrer}} vous a recommandé à {{owner}}.",
         "invitation": "{{owner}} souhaite vous contacter.",
@@ -10638,7 +10696,52 @@
         "status": "Statut : {{status}}",
         "revocationCheck": "Vérification de révocation disponible",
         "evidenceCount": "Éléments de preuve : {{count}}",
-        "evidence": "Pièces justificatives"
+        "evidence": "Pièces justificatives",
+        "recordsNotFullyVerified": "Relevés non entièrement vérifiés : {{count}}",
+        "checkingVerification": "Vérification en cours",
+        "issuedDifferentLearner": "Délivré à un autre apprenant",
+        "learnerMatchUnknown": "La correspondance de l’apprenant n’a pas pu être confirmée",
+        "signatureUnconfirmed": "La signature n’a pas pu être confirmée",
+        "credentialExpired": "Expiré",
+        "notYetValid": "Pas encore valide",
+        "recordsExpired": "Relevés expirés : {{count}}",
+        "recordsNotYetValid": "Relevés pas encore valides : {{count}}",
+        "revoked": "Révoqué",
+        "suspended": "Suspendu",
+        "couldNotVerify": "Vérification impossible pour le moment",
+        "retryVerification": "Réessayer la vérification",
+        "verificationDetailsFor": "Détails de vérification pour {{issuer}}",
+        "issuerDid": "DID de l’émetteur : {{did}}",
+        "verificationMethod": "Méthode de vérification : {{method}}",
+        "trustedRegistry": "Entrée de registre approuvée",
+        "untrustedRegistry": "Entrée de registre signalée",
+        "notListed": "Non répertorié",
+        "registryUnavailable": "Registre impossible à consulter",
+        "verifiedLabel": "Vérifié",
+        "publisherSummary": "{{status}} · Émis par {{publisher}}",
+        "certificationSummary": "Signature et statut de la certification : {{status}}",
+        "certificationAuthenticity": "Authenticité du Boost : {{status}}",
+        "certificationTrusted": "L’émetteur figure dans le registre de confiance",
+        "certificationUnlisted": "L’émetteur ne figure pas dans le registre de confiance",
+        "certificationMissingId": "L’identifiant du Boost est manquant",
+        "certificationMismatchedId": "Les identifiants du Boost ne correspondent pas",
+        "certifyingIssuers": "Émetteurs certificateurs : {{count}}",
+        "verificationRecordsCount": "Relevés : {{count}}",
+        "recordVerificationLabel": "{{record}} · {{issuer}} · {{status}}",
+        "includedRecord": "Relevé inclus",
+        "issuerUnknown": "Émetteur non identifié",
+        "registryEntry": "Entrée du registre",
+        "verificationRegistryInfo": "Une inscription au registre est un indice d’identité, pas une vérification de signature.",
+        "recordsSignatureUnconfirmed": "Signatures non confirmées : {{count}}",
+        "recordsRevoked": "{{count}} révoqués",
+        "recordsSuspended": "{{count}} suspendus",
+        "recordsCouldNotVerify": "{{count}} relevés n’ont pas pu être vérifiés pour le moment",
+        "recordsLearnerUnconfirmed": "Correspondances de l’apprenant non confirmées : {{count}}",
+        "checksRun": "Vérifications effectuées : {{checks}}",
+        "publisherDetails": "Détails de l’organisme de publication",
+        "includedRecordAttention": "Des relevés inclus nécessitent une attention particulière",
+        "signatureCheckFailedExplanation": "La signature de ce relevé n’a pas pu être validée. Celle de l’organisme de publication est vérifiée séparément.",
+        "verificationIncompleteExplanation": "Cette vérification n’a pas pu aboutir. Vérifiez votre connexion et réessayez."
     },
     "schoolConnect": {
         "signInFirst": "Connectez-vous, puis reconnectez votre école.",
@@ -10707,5 +10810,114 @@
         "loadingTitle": "Préparation de votre demande",
         "loadingDescription": "Vérification des informations que vous pouvez partager.",
         "returnToApp": "Revenir à l’application"
+    },
+    "hcp": {
+        "title": "Applis qui peuvent voir vos infos",
+        "subtitle": "Choisissez ce que les applis savent de vous. Rien n'est partagé sans votre accord.",
+        "tabs": {
+            "info": "Mes infos",
+            "apps": "Applis avec accès",
+            "activity": "Activité"
+        },
+        "categories": {
+            "generalPreferences": "Préférences",
+            "goalsAndConstraints": "Objectifs",
+            "healthContext": "Santé",
+            "educationLearnerProfile": "Apprentissage",
+            "workContext": "Travail",
+            "purchaseHistoryPreferences": "Achats",
+            "valuesAndEthics": "Valeurs",
+            "locationContext": "Lieux",
+            "coordinationContext": "Emploi du temps"
+        },
+        "info": {
+            "add": "Ajouter une info",
+            "topic": "Sujet",
+            "textLabel": "Que doivent savoir les applis ?",
+            "textPlaceholder": "Par exemple : j'apprends mieux avec des exemples courts",
+            "remove": "Retirer",
+            "removeConfirm": "Retirer ceci ? Les applis ne le verront plus.",
+            "notShared": "N'est plus partagé",
+            "emptyTitle": "Rien pour l'instant",
+            "emptyBody": "Ajoutez ce que vous voulez que les applis sachent. Rien n'est partagé sans votre accord.",
+            "removing": "Suppression...",
+            "truncated": "Affichage de vos 500 premiers éléments.",
+            "suggested": "Suggéré par une app. Les apps ne le voient pas tant que vous ne l’acceptez pas.",
+            "accept": "Accepter",
+            "dismiss": "Ignorer"
+        },
+        "apps": {
+            "canSee": "Peut voir : {{categories}}",
+            "why": "Pourquoi : {{purpose}}",
+            "until": "Jusqu'au {{date}}",
+            "untilStopped": "Jusqu'à ce que vous arrêtiez",
+            "stop": "Arrêter le partage",
+            "stopping": "Arrêt...",
+            "stopConfirm": "Arrêter le partage avec {{app}} ? Elle ne verra rien de nouveau, mais peut garder ce qu'elle a déjà vu.",
+            "emptyTitle": "Aucune appli ne voit vos infos",
+            "emptyBody": "Quand vous autorisez une appli, elle apparaît ici."
+        },
+        "activity": {
+            "anApp": "Une appli",
+            "youAdded": "Vous avez ajouté une info à {{categories}}",
+            "appAdded": "{{app}} a ajouté une info à {{categories}}",
+            "youUpdated": "Vous avez modifié {{categories}}",
+            "appUpdated": "{{app}} a modifié {{categories}}",
+            "youRemoved": "Vous avez retiré une info de {{categories}}",
+            "appRemoved": "{{app}} a retiré une info de {{categories}}",
+            "expired": "Une info de {{categories}} a expiré",
+            "exported": "Vous avez téléchargé une copie de vos infos",
+            "allowed": "Vous avez autorisé {{app}} à voir {{categories}}",
+            "youStopped": "Vous avez arrêté le partage avec {{app}}",
+            "appStopped": "{{app}} n'utilise plus vos infos",
+            "ended": "Le partage avec {{app}} a pris fin",
+            "youRead": "Vous avez consulté vos infos",
+            "appRead": "{{app}} a vu {{categories}}",
+            "appReadNothing": "{{app}} a cherché dans {{categories}} sans rien trouver",
+            "appDenied": "{{app}} a demandé des infos auxquelles il n'a pas accès et n'a rien reçu",
+            "strangerDenied": "Une appli avec laquelle vous ne partagez rien a essayé d'utiliser l'accès de {{app}} et n'a rien reçu",
+            "replaced": "L'accès précédent de {{app}} a été remplacé quand vous l'avez de nouveau autorisé",
+            "more": "Voir plus",
+            "emptyTitle": "Aucune activité",
+            "emptyBody": "Quand vous ou une appli utilisez vos infos, cela apparaît ici.",
+            "appSuggested": "{{app}} a suggéré une info pour {{categories}}",
+            "youAccepted": "Vous avez accepté une suggestion pour {{categories}}"
+        },
+        "connect": {
+            "heading": "Partager vos infos",
+            "title": "{{app}} aimerait voir certaines de vos infos",
+            "readOnly": "Elle peut seulement regarder. Elle ne peut rien modifier.",
+            "canSuggest": "Elle peut regarder et suggérer des ajouts. Rien n'est enregistré tant que vous n'acceptez pas.",
+            "whatLabel": "Ce qu'elle peut voir",
+            "whyLabel": "Pourquoi",
+            "howLongLabel": "Pendant combien de temps",
+            "for1h": "1 heure",
+            "for4h": "4 heures",
+            "for24h": "24 heures",
+            "untilStopped": "Jusqu'à ce que vous arrêtiez",
+            "stopAnytime": "Vous pouvez arrêter le partage à tout moment dans Applis avec accès.",
+            "allow": "Autoriser",
+            "allowing": "Autorisation...",
+            "deny": "Ne pas autoriser",
+            "badTitle": "Ce lien ne fonctionne pas",
+            "badBody": "Demandez un nouveau lien à l'appli et réessayez.",
+            "unverified": "N'autorisez que les applis en qui vous avez confiance. LearnCard ne peut pas confirmer qui a créé ce lien.",
+            "offeredBy": "Proposé par le compte LearnCard de {{owner}}.",
+            "appIdLabel": "ID de l'app",
+            "scopesLabel": "Accès demandé",
+            "oauthPurpose": "Utiliser vos infos dans {{app}}"
+        },
+        "error": {
+            "title": "Un problème est survenu",
+            "body": "Chargement impossible pour le moment. Vous pouvez réessayer sans risque.",
+            "save": "Enregistrement impossible. Veuillez réessayer.",
+            "allow": "Impossible d'autoriser l'accès. Veuillez réessayer.",
+            "remove": "Impossible de supprimer. Veuillez réessayer."
+        },
+        "profile": {
+            "title": "Configurez d'abord votre profil",
+            "body": "Vos informations sont liées à votre profil LearnCard. Configurez-le, puis revenez ici.",
+            "setUp": "Configurer le profil"
+        }
     }
 }

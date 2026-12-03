@@ -101,10 +101,10 @@ export const getLCAPlugin = async (
             .getProfile()
             .then(async profile => {
                 if (profile) await updateLearnCard(learnCard);
-                encryptionJwk = await getEncryptionJwk(
-                    await getNewClient(url, learnCard, extraHeaders),
-                    learnCard
-                );
+                // A profile's did:web already fetched the key in updateLearnCard. Reuse that, and
+                // the client it made, rather than signing in again for the same key: every hash
+                // (and so every LearnCloud index query) waits on this.
+                encryptionJwk ??= await getEncryptionJwk(client, learnCard);
             })
             .catch(error => {
                 // Continue without encryption JWK if initialization fails

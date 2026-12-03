@@ -1,5 +1,18 @@
 # lca-api-plugin
 
+## 3.0.1
+
+### Patch Changes
+
+- [#2162](https://github.com/learningeconomy/LearnCard/pull/2162) [`ce5c1275dc9dcf0e8b5e64651fc999658478ff45`](https://github.com/learningeconomy/LearnCard/commit/ce5c1275dc9dcf0e8b5e64651fc999658478ff45) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Fetch the LCA API encryption key once at startup. When the wallet's profile loaded, the plugin fetched the did:web key and then signed in with a second new client to fetch the same key again. Every `hash` and `decryptDagJwe` call waits on that startup, so LearnCloud index queries (Passport and Home counts included) waited on two extra LCA API round trips. The plugin now reuses the key and client it already has.
+
+- Updated dependencies [[`afb25c9b840c75db9eccfe792428b0327a98afb6`](https://github.com/learningeconomy/LearnCard/commit/afb25c9b840c75db9eccfe792428b0327a98afb6), [`b113454e247a67c301dbd42427a979ba3d201eb7`](https://github.com/learningeconomy/LearnCard/commit/b113454e247a67c301dbd42427a979ba3d201eb7), [`e168ad0d0e550700733b28eee656e7e375f0871d`](https://github.com/learningeconomy/LearnCard/commit/e168ad0d0e550700733b28eee656e7e375f0871d), [`818979835a305dea973eac06f7b2fd5a6f100305`](https://github.com/learningeconomy/LearnCard/commit/818979835a305dea973eac06f7b2fd5a6f100305), [`902aebe9ba82986c6be52c46bc16f22cc1822294`](https://github.com/learningeconomy/LearnCard/commit/902aebe9ba82986c6be52c46bc16f22cc1822294), [`8439138165e4c7406a123693480d2ed54a557fe6`](https://github.com/learningeconomy/LearnCard/commit/8439138165e4c7406a123693480d2ed54a557fe6), [`3f0df39d575604176fe5394eb738f5028531c7cc`](https://github.com/learningeconomy/LearnCard/commit/3f0df39d575604176fe5394eb738f5028531c7cc), [`29d6949fd19a6179bd012932ee40fe4014b18941`](https://github.com/learningeconomy/LearnCard/commit/29d6949fd19a6179bd012932ee40fe4014b18941)]:
+    - @learncard/types@6.3.0
+    - @learncard/init@3.0.1
+    - @learncard/lca-api-client@1.2.6
+    - @learncard/core@10.0.1
+    - @learncard/didkit-plugin@1.11.1
+
 ## 3.0.0
 
 ### Major Changes

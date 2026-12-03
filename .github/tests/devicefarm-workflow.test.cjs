@@ -1,0 +1,376 @@
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const {
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    writeFileSync,
+} = require('node:fs');
+const { tmpdir } = require('node:os');
+const { delimiter, join, resolve } = require('node:path');
+const { test } = require('node:test');
+
+const root = resolve(__dirname, '../..');
+const workflow = JSON.parse(
+    execFileSync(
+        'ruby',
+        [
+            '-rjson',
+            '-ryaml',
+            '-e',
+            'puts JSON.generate(YAML.load_file(ARGV.fetch(0), aliases: true))',
+            join(root, '.github/workflows/native-smoke-devicefarm.yml'),
+        ],
+        { encoding: 'utf8' }
+    )
+);
+
+test('only main workflow code authorizes a target, without signing or OIDC permissions', () => {
+    const resolver = workflow.jobs['resolve-target'];
+    assert.equal(resolver.if, "github.ref == 'refs/heads/main'");
+    assert.equal(resolver.environment, undefined);
+    assert.deepEqual(resolver.permissions, { contents: 'read', 'pull-requests': 'read' });
+    const checkout = resolver.steps.find(step => step.uses?.startsWith('actions/checkout@'));
+    assert.equal(checkout.with.ref, '${{ github.sha }}');
+    assert.equal(checkout.with['persist-credentials'], false);
+    const gate = resolver.steps.find(step => step.id === 'target');
+    assert.match(gate.with.script, /resolveDeviceFarmTarget/);
+    assert.deepEqual(gate.env, {
+        SMOKE_PR_NUMBER: '${{ inputs.pr_number }}',
+        SMOKE_REVIEWED_SHA: '${{ inputs.reviewed_sha }}',
+    });
+    // Dispatch input must remain data rather than interpolated JavaScript.
+    assert.doesNotMatch(gate.with.script, /\$\{\{/);
+    assert.equal(resolver.outputs.source_sha, '${{ steps.target.outputs.sha }}');
+    assert.match(gate.with.script, /devicefarm-source\.json/);
+});
+
+test('native jobs depend on authorization and separate source from the trusted controller', () => {
+    for (const platform of ['android', 'ios']) {
+        const job = workflow.jobs[platform];
+        assert.equal(job.needs, 'resolve-target');
+        assert.equal(job.if, "github.ref == 'refs/heads/main'");
+        assert.equal(job.environment, 'devicefarm-smoke-staging');
+        assert.equal(job.env.SMOKE_SOURCE_SHA, '${{ needs.resolve-target.outputs.source_sha }}');
+        const checkouts = job.steps.filter(step => step.uses?.startsWith('actions/checkout@'));
+        assert.deepEqual(
+            checkouts.map(step => step.with),
+            [
+                {
+                    ref: '${{ needs.resolve-target.outputs.source_sha }}',
+                    path: 'candidate',
+                    'persist-credentials': false,
+                },
+                { ref: '${{ github.sha }}', path: 'control', 'persist-credentials': false },
+            ]
+        );
+        const commands = job.steps.filter(step => step.run);
+        const install = commands.find(step => step.name === 'Install workspace dependencies');
+        assert.equal(install['working-directory'], 'candidate');
+        for (const step of commands) {
+            if (step['working-directory']) {
+                assert.match(step['working-directory'], /^candidate(?:\/|$)/);
+            }
+            if (step.run.includes('devicefarm-smoke.ts')) {
+                assert.match(step.run, /^bun control\/apps\/learn-card-app\/scripts\//);
+            }
+        }
+        const run = commands.find(step => step.run.endsWith('devicefarm-smoke.ts run'));
+        assert.ok(run, 'Device Farm scheduling must use the trusted controller');
+        if (platform === 'android') {
+            assert.match(run.env.SMOKE_TEST_APK, /\/candidate\/apps\/learn-card-app\//);
+            const build = commands.find(step => step.name === 'Build debug APK');
+            assert.equal(
+                build.env.GRADLE_PROJECT_DIRECTORY,
+                '${{ github.workspace }}/candidate/apps/learn-card-app/android'
+            );
+        }
+        const patch = commands.find(step => step.run.includes('patch-native-config'));
+        assert.match(patch.run, new RegExp(`patch-native-config ${platform} candidate/apps/`));
+    }
+    assert.match(workflow.jobs.report.if, /needs\.resolve-target\.result == 'success'/);
+});
+
+test('native jobs share one Bun cache writer and one staging web build each', () => {
+    assert.deepEqual(
+        workflow.jobs.android['runs-on'],
+        workflow.jobs.ios['runs-on'],
+        'The shared Bun package cache assumes matching runner labels'
+    );
+    const android = workflow.jobs.android.steps;
+    const ios = workflow.jobs.ios.steps;
+    const androidBun = android.find(step => step.uses?.startsWith('oven-sh/setup-bun@'));
+    const iosBun = ios.find(step => step.uses?.startsWith('oven-sh/setup-bun@'));
+    const androidRestore = android.find(step => step.uses?.startsWith('actions/cache/restore@'));
+    const iosRestore = ios.find(step => step.uses?.startsWith('actions/cache/restore@'));
+    const writeCache = android.find(step => step.uses?.startsWith('actions/cache/save@'));
+    assert.ok(androidBun && iosBun, 'Both native jobs must set up Bun');
+    assert.ok(androidRestore && iosRestore, 'Both native jobs must restore the Bun package cache');
+    assert.ok(writeCache, 'Android must save the Bun package cache');
+    assert.equal(iosBun.with['no-cache'], true);
+    assert.equal(androidBun.with['no-cache'], undefined);
+    assert.equal(iosBun.with['bun-version'], androidBun.with['bun-version']);
+    assert.deepEqual(iosRestore.with, androidRestore.with);
+    assert.equal(writeCache.with.path, androidRestore.with.path);
+    assert.equal(androidRestore.id, 'bun-package-cache');
+    assert.equal(writeCache.with.key, '${{ steps.bun-package-cache.outputs.cache-primary-key }}');
+    assert.equal(
+        writeCache.if,
+        `steps.${androidRestore.id}.outputs.cache-hit != 'true' && steps.${androidRestore.id}.outputs.cache-primary-key != ''`
+    );
+    assert.equal(writeCache['continue-on-error'], true);
+    const saveIndex = android.indexOf(writeCache);
+    assert.equal(android[saveIndex - 1].name, 'Install workspace dependencies');
+    assert.equal(android[saveIndex + 1].name, 'Build workspace dependencies');
+    const packageWriters = [...android, ...ios].filter(
+        step =>
+            /^actions\/cache(?:\/save)?@/.test(step.uses ?? '') &&
+            step.with?.path === androidRestore.with.path
+    );
+    assert.deepEqual(packageWriters, [writeCache]);
+
+    for (const steps of [android, ios]) {
+        const install = steps.find(step => step.name === 'Install workspace dependencies');
+        assert.equal(install.run, 'bun install --frozen-lockfile');
+        const webBuilds = steps.filter(step => step.run === 'bun run build');
+        assert.equal(webBuilds.length, 1);
+        assert.equal(webBuilds[0]['working-directory'], 'candidate/apps/learn-card-app');
+        assert.ok(webBuilds[0].env.VITE_NODE_ENV);
+    }
+});
+
+test('the dependency step builds only prerequisites when supported and honors older candidates', () => {
+    const step = steps => steps.find(item => item.name === 'Build workspace dependencies').run;
+    const build = step(workflow.jobs.android.steps);
+    assert.equal(step(workflow.jobs.ios.steps), build);
+    const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-build-dependencies-'));
+    try {
+        const projectDir = join(temporary, 'apps/learn-card-app');
+        mkdirSync(projectDir, { recursive: true });
+        writeFileSync(join(temporary, 'bunx'), '#!/bin/sh\nprintf "%s\\n" "$*"\n', {
+            mode: 0o700,
+        });
+        const env = {
+            ...process.env,
+            PATH: `${temporary}${delimiter}${process.env.PATH}`,
+        };
+        const project = join(projectDir, 'project.json');
+        for (const [targets, log, expected] of [
+            [
+                { 'build-dependencies': { executor: 'nx:noop' } },
+                'Using the LearnCard dependency-only Nx target.',
+                'nx run learn-card-app:build-dependencies',
+            ],
+            [
+                { build: { executor: 'nx:run-script' } },
+                'The dependency-only target is unavailable in this checkout. Using the full LearnCard Nx build.',
+                'nx build learn-card-app',
+            ],
+        ]) {
+            writeFileSync(project, JSON.stringify({ targets }));
+            const output = execFileSync('bash', ['-e', '-c', build], {
+                cwd: temporary,
+                env,
+                encoding: 'utf8',
+            });
+            assert.equal(output, `${log}\n${expected}\n`);
+        }
+    } finally {
+        rmSync(temporary, { recursive: true, force: true });
+    }
+});
+
+test('the trusted CLI patches the selected config without needing a candidate controller', () => {
+    const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-config-'));
+    try {
+        const script = join(root, 'apps/learn-card-app/scripts/devicefarm-smoke.ts');
+        for (const platform of ['android', 'ios']) {
+            const file = join(temporary, `${platform}.json`);
+            writeFileSync(
+                file,
+                JSON.stringify({
+                    appId: 'com.learncard.app',
+                    plugins: { CapacitorUpdater: { autoUpdate: true, defaultChannel: '1.0.16' } },
+                })
+            );
+            execFileSync('bun', [script, 'patch-native-config', platform, file], {
+                cwd: temporary,
+                encoding: 'utf8',
+            });
+            const config = JSON.parse(readFileSync(file, 'utf8'));
+            assert.equal(config.plugins.CapacitorUpdater.autoUpdate, false);
+            assert.equal(config.plugins.CapacitorUpdater.defaultChannel, '1.0.16');
+            assert.equal(config.appId, 'com.learncard.app');
+            if (platform === 'android')
+                assert.equal(config.android.webContentsDebuggingEnabled, true);
+        }
+    } finally {
+        rmSync(temporary, { recursive: true, force: true });
+    }
+});
+
+test('collected evidence keeps a late, split XCTest assertion and omits signed URLs', () => {
+    const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-evidence-'));
+    try {
+        const script = join(root, 'apps/learn-card-app/scripts/devicefarm-smoke.ts');
+        const mock = join(temporary, 'fetch.js');
+        const source = join(temporary, 'private.json');
+        const results = join(temporary, 'results');
+        const report = join(results, 'ios.json');
+        const evidence = join(temporary, 'evidence');
+        const output = join(temporary, 'github-output');
+        const message = 'XCTAssertTrue failed - Credential did not become tappable';
+        const failedTest = 'testDemoEmailSignInOpensCredentialDetails';
+        mkdirSync(results);
+        writeFileSync(
+            mock,
+            `globalThis.fetch = async url => new Response(url.includes('log.txt')
+                ? new ReadableStream({ start(controller) {
+                    const encoder = new TextEncoder();
+                    controller.enqueue(encoder.encode('irrelevant device log\\n'.repeat(30_000)));
+                    controller.enqueue(encoder.encode('x'.repeat(65 * 1024)));
+                    controller.enqueue(encoder.encode(${JSON.stringify(
+                        `\n/tmp/SmokeUITests.swift:88: error: ${message.slice(0, 10)}`
+                    )}));
+                    controller.enqueue(encoder.encode(${JSON.stringify(
+                        `${message.slice(10)} token=secret-value`
+                    )}));
+                    controller.close();
+                } })
+                : 'video')`
+        );
+        writeFileSync(
+            source,
+            JSON.stringify({
+                platform: 'ios',
+                device: 'iPhone 16',
+                cleanup: { status: 'deleted', poolArn: 'pool' },
+                runs: [
+                    {
+                        platform: 'ios',
+                        device: 'iPhone 16',
+                        run: 1,
+                        status: 'failed',
+                        durationSeconds: 675,
+                        buildId: 'run',
+                        sessionUrl: 'https://example.test/console',
+                        failedTest,
+                        artifactLookupAttempted: true,
+                        videoUrl: 'https://example.test/video.mp4?X-Amz-Signature=secret-value',
+                        automationLogUrl:
+                            'https://example.test/log.txt?X-Amz-Signature=secret-value',
+                    },
+                    {
+                        platform: 'ios',
+                        device: 'iPhone 16',
+                        run: 2,
+                        status: 'timed_out',
+                        buildId: 'timed-out-run',
+                        detail: 'Timed out waiting for Device Farm',
+                    },
+                    {
+                        platform: 'ios',
+                        device: 'iPhone 16',
+                        run: 3,
+                        status: 'passed',
+                        buildId: 'no-video-run',
+                        artifactLookupAttempted: true,
+                    },
+                ],
+            })
+        );
+        execFileSync('bun', ['--preload', mock, script, 'evidence'], {
+            env: {
+                ...process.env,
+                SMOKE_OUT: source,
+                SMOKE_REPORT_OUT: report,
+                SMOKE_EVIDENCE_DIR: evidence,
+            },
+        });
+        assert.deepEqual(readdirSync(evidence).sort(), [
+            'ios-run-1-iPhone-16-failure.txt',
+            'ios-run-1-iPhone-16.mp4',
+        ]);
+        const excerpt = readFileSync(join(evidence, 'ios-run-1-iPhone-16-failure.txt'), 'utf8');
+        const uploaded = readFileSync(report, 'utf8');
+        assert.ok(excerpt.includes(message));
+        assert.doesNotMatch(excerpt, /secret-value|irrelevant device log|SmokeUITests.swift/);
+        assert.doesNotMatch(uploaded, /secret-value|videoUrl|automationLogUrl/);
+        assert.throws(
+            () =>
+                execFileSync('bun', [script, 'summarize', results], {
+                    env: {
+                        ...process.env,
+                        GITHUB_OUTPUT: output,
+                        SMOKE_IOS_EVIDENCE_URL:
+                            'https://github.com/example/repo/actions/runs/1/artifacts/2',
+                    },
+                    encoding: 'utf8',
+                }),
+            error => {
+                assert.equal(error.status, 1);
+                assert.ok(error.stdout.includes(message));
+                assert.ok(error.stdout.includes(failedTest));
+                assert.match(error.stdout, /ios run 2: Video lookup was not attempted/);
+                assert.match(error.stdout, /ios run 3: No video returned by Device Farm/);
+                assert.match(error.stdout, /GitHub evidence.*artifacts\/2/);
+                return true;
+            }
+        );
+        assert.ok(
+            readFileSync(output, 'utf8').includes(`failure_reason=ios — ${failedTest} — ${message}`)
+        );
+    } finally {
+        rmSync(temporary, { recursive: true, force: true });
+    }
+});
+
+test('AWS CLI failures retain the redacted AWS diagnostic in stderr and the result', () => {
+    const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-aws-error-'));
+    try {
+        const script = join(root, 'apps/learn-card-app/scripts/devicefarm-smoke.ts');
+        const binary = join(temporary, 'aws');
+        const appPackage = join(temporary, 'app.ipa');
+        const testPackage = join(temporary, 'tests.zip');
+        const result = join(temporary, 'result.json');
+        const message =
+            'An error occurred (AccessDeniedException) when calling the ListDevices operation: denied';
+        writeFileSync(appPackage, 'mock app package');
+        writeFileSync(testPackage, 'mock test package');
+        writeFileSync(
+            binary,
+            `#!/bin/sh\nprintf '%s\\n' '${'irrelevant CLI warning '.repeat(16)}' '${message} token=secret-value' >&2\nexit 1\n`,
+            { mode: 0o700 }
+        );
+        assert.throws(
+            () =>
+                execFileSync('bun', [script, 'run'], {
+                    env: {
+                        ...process.env,
+                        PATH: [temporary, process.env.PATH].join(delimiter),
+                        SMOKE_PLATFORM: 'ios',
+                        SMOKE_RUNS: '1',
+                        SMOKE_APP: appPackage,
+                        SMOKE_TEST_PACKAGE: testPackage,
+                        SMOKE_OUT: result,
+                    },
+                    encoding: 'utf8',
+                    stdio: 'pipe',
+                }),
+            error => {
+                assert.equal(error.status, 1);
+                assert.equal(error.stderr.trim(), `${message} [secret redacted]`);
+                assert.doesNotMatch(error.stdout, /secret-value|Command failed/);
+                return true;
+            }
+        );
+        assert.equal(
+            JSON.parse(readFileSync(result, 'utf8')).runs[0].detail,
+            `${message} [secret redacted]`
+        );
+    } finally {
+        rmSync(temporary, { recursive: true, force: true });
+    }
+});

@@ -16,6 +16,9 @@ export default createVitestConfig(brainServicePreset, {
             NEO4J_SKIP_INDICES: 'true',
         },
         include: [
+            'src/accesslayer/readable-delivery.test.ts',
+            'src/helpers/readable-delivery*.test.ts',
+            'src/helpers/referral-outcome-uri.helpers.test.ts',
             'test/credential-share-previews.spec.ts',
             'test/share-link-*.unit.spec.ts',
             'test/share-content-client.*.spec.ts',
@@ -97,6 +100,7 @@ export default createVitestConfig(brainServicePreset, {
             'src/routes/skills-semantic-search.test.ts',
             // Opt-in, paid, real-AWS smoke test; skipped unless SKILL_EMBEDDING_BEDROCK_SMOKE=true.
             'src/helpers/bedrock-embedding.smoke.test.ts',
+            'src/hcp/**/*.test.ts',
         ],
     },
 });
