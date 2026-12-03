@@ -2993,6 +2993,16 @@
             "updatesShared": "Si vous utilisez aussi {{sender}} avec ce compte, certains e-mails concernant cette demande peuvent provenir de {{sender}} au lieu de {{brand}}."
         }
     },
+    "recognition": {
+        "backToNotifications": "Retour aux notifications",
+        "claimBadge": "Récupérer le badge",
+        "claimError": "Impossible d’ouvrir la demande de badge. Réessayez.",
+        "claimReady": "Votre badge est prêt",
+        "claimUnavailable": "Vous ne pouvez pas récupérer ce badge.",
+        "openingClaim": "Ouverture de la demande de badge…",
+        "reviewNomination": "Examiner la nomination",
+        "reviewPending": "Une nomination de badge est prête pour validation"
+    },
     "alerts": {
         "announcement": "Annonce",
         "newAlert": "Nouveau",
@@ -4332,6 +4342,19 @@
             "topicSelectionQuestion": "Sur quoi aimeriez-vous apprendre ?"
         },
         "checkingActiveSession": "Vérification des sessions...",
+        "skillCheck": {
+            "awaitingReview": "Vous avez réussi. Votre badge est en attente de validation.",
+            "notificationHint": "Vous recevrez une notification LearnCard quand il sera prêt.",
+            "numericAnswer": "Saisissez un nombre",
+            "checking": "Vérification de la disponibilité…",
+            "loadError": "Impossible de charger la vérification de la compétence.",
+            "send": "Envoyer pour validation du badge",
+            "sending": "Vérification de votre réponse…",
+            "sharing": "Si votre réponse démontre la compétence, la personne chargée de valider le badge recevra le résultat.",
+            "submitError": "Impossible d’envoyer votre réponse. Réessayez.",
+            "title": "Vérification facultative de la compétence",
+            "tryAgain": "Continuez à vous entraîner et réessayez."
+        },
         "finish": "Terminer",
         "finishSession": "Terminer la session",
         "hasCompleted": "a terminé avec succès",

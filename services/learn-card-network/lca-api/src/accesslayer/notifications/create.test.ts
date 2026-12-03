@@ -210,3 +210,53 @@ describe('campaign notification persistence', () => {
         expect(mocks.updateOne).not.toHaveBeenCalled();
     });
 });
+
+describe('Recognition notification persistence', () => {
+    it('preserves notification read state across retries and separates review and claim', async () => {
+        mocks.updateOne.mockReset();
+        mocks.updateOne
+            .mockResolvedValueOnce({ upsertedCount: 1 })
+            .mockResolvedValueOnce({ upsertedCount: 0 })
+            .mockResolvedValueOnce({ upsertedCount: 1 });
+        const review = {
+            type: 'RECOGNITION_REVIEW_PENDING' as const,
+            to: { did: 'did:web:network.example:users:owner' },
+            from: { did: 'did:web:network.example:users:owner' },
+            data: { metadata: { recognitionBatchId: 'a'.repeat(64) } },
+        };
+        const claim = {
+            ...review,
+            type: 'RECOGNITION_CLAIM_READY' as const,
+            data: { metadata: { recognitionDraftId: '0803e27a-656e-49cf-910d-cd2dbca74fe3' } },
+        };
+
+        await expect(createNotification(review)).resolves.toEqual({ created: true });
+        await expect(createNotification(review)).resolves.toEqual({ created: false });
+        await expect(createNotification(claim)).resolves.toEqual({ created: true });
+
+        const [first, retry, ready] = mocks.updateOne.mock.calls;
+        expect(first?.[0]).toEqual(retry?.[0]);
+        expect(first?.[0]).not.toEqual(ready?.[0]);
+        expect(retry?.[1]).toEqual({
+            $setOnInsert: expect.objectContaining({ read: false, archived: false }),
+        });
+    });
+
+    it('refuses wrong or mixed routing metadata before creating a notification', async () => {
+        mocks.updateOne.mockClear();
+        await expect(
+            createNotification({
+                type: 'RECOGNITION_REVIEW_PENDING',
+                to: { did: 'did:web:network.example:users:owner' },
+                from: { did: 'did:web:network.example:users:owner' },
+                data: {
+                    metadata: {
+                        recognitionBatchId: 'a'.repeat(64),
+                        recognitionDraftId: '0803e27a-656e-49cf-910d-cd2dbca74fe3',
+                    },
+                },
+            })
+        ).resolves.toBe(false);
+        expect(mocks.updateOne).not.toHaveBeenCalled();
+    });
+});

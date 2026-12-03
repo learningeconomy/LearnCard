@@ -65,7 +65,7 @@ vi.mock('src/recognition/approvals', async importOriginal => ({
 
 import cache from '@cache';
 import { environment } from '@environment';
-import { createContext, didRoute, t } from './index';
+import { createContext, didRoute, t, type Context } from './index';
 import { recognitionRouter } from './recognition';
 
 const boostId = '5e916240-95e0-418b-a429-a87924caf28a';
@@ -134,6 +134,108 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+describe('recipient Recognition claim lookup', () => {
+    const draftId = 'd359b0a1-a4d5-468d-b92d-247c7ff8152f';
+    const recipient = {
+        profileId: 'recipient',
+        did: 'did:key:recipient',
+        displayName: 'Recipient',
+    };
+    const receipt = {
+        boostUri: `lc:network:localhost%3A4000/trpc:boost:${boostId}`,
+        challenge: 'recognition-v1.claim',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+    };
+    const approval = {
+        ...receipt,
+        draftId,
+        issuerProfileId: issuer.profileId,
+        issuerDid: issuer.did,
+        approverProfileId: issuer.profileId,
+        recipientProfileId: recipient.profileId,
+        recipientDid: recipient.did,
+        grantId,
+        templateDigest: 'template',
+        reviewDigest: 'review',
+        evidenceRefs: ['Private nomination evidence'],
+        signingAuthority: { endpoint: 'https://signer.example', name: 'issuer', did: issuer.did },
+        requestId: 'claim-request',
+    };
+
+    const holder = async (overrides: Partial<NonNullable<Context['user']>> = {}) => {
+        const ctx = await createContext({ req: { headers: new Map() } });
+        mocks.findProfileByDid.mockImplementation(async (did: string) =>
+            did === recipient.did ? recipient : issuer
+        );
+        return recognitionRouter.createCaller({
+            ...ctx,
+            user: {
+                did: recipient.did,
+                isChallengeValid: true,
+                isHolderVerified: true,
+                ...overrides,
+            },
+        });
+    };
+
+    it('releases only the claim material to the approved recipient', async () => {
+        mocks.readApproval.mockResolvedValueOnce(approval);
+        const caller = await holder();
+
+        await expect(caller.getMyRecognitionClaim({ draftId })).resolves.toEqual(receipt);
+        expect(mocks.readApproval).toHaveBeenCalledWith(draftId);
+    });
+
+    it('does not distinguish other recipients, missing approvals, and expired links', async () => {
+        mocks.readApproval.mockResolvedValueOnce(approval);
+        const issuerCaller = await holder({ did: issuer.did });
+        await expect(issuerCaller.getMyRecognitionClaim({ draftId })).resolves.toBeNull();
+
+        mocks.readApproval.mockResolvedValueOnce(null);
+        mocks.readApproval.mockResolvedValueOnce({
+            ...approval,
+            expiresAt: '2000-01-01T00:00:00.000Z',
+        });
+        const recipientCaller = await holder();
+        await expect(recipientCaller.getMyRecognitionClaim({ draftId })).resolves.toBeNull();
+        await expect(recipientCaller.getMyRecognitionClaim({ draftId })).resolves.toBeNull();
+    });
+
+    it.each([
+        { recipientDid: 'did:key:previous-recipient' },
+        { issuerDid: 'did:key:previous-issuer' },
+        { recipientDid: undefined },
+    ])(
+        'keeps the receipt private when the stored identity binding is invalid (%j)',
+        async binding => {
+            mocks.readApproval.mockResolvedValueOnce({ ...approval, ...binding });
+            const caller = await holder();
+
+            await expect(caller.getMyRecognitionClaim({ draftId })).resolves.toBeNull();
+        }
+    );
+
+    it.each([{ isHolderVerified: false }, { isAuthGrant: true }, { onBehalfOf: 'manager' }])(
+        'rejects a non-direct claim lookup (%j) before reading any receipt',
+        async overrides => {
+            const caller = await holder(overrides);
+            await expect(caller.getMyRecognitionClaim({ draftId })).rejects.toMatchObject({
+                code: 'FORBIDDEN',
+            });
+            expect(mocks.readApproval).not.toHaveBeenCalled();
+        }
+    );
+
+    it('keeps a dedicated draft grant away from recipient claim material', async () => {
+        const caller = recognitionRouter.createCaller(await requestContext());
+
+        await expect(caller.getMyRecognitionClaim({ draftId })).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        expect(mocks.readApproval).not.toHaveBeenCalled();
+    });
+});
 
 describe('recognition draft authorization', () => {
     it('identifies the live draft grant without querying or mutating templates', async () => {
