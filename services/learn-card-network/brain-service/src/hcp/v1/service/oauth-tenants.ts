@@ -12,6 +12,11 @@
  * A request is matched on its Host header by exact string; an unknown host is a 404.
  * Issuer, resource, client DIDs and the consent URL always come from the record, never
  * from the request. Empty (the default) means no production AS is served.
+ *
+ * Shape (F2-A): a public tenant's host is `auth.<tenant>` and its issuer is that https
+ * origin; the resource is exactly `<issuer>/mcp`, the one MCP route the hcpAuth gateway
+ * serves (serverless.yml); the consent origin is https. Only a loopback dev tenant
+ * (loopback issuer, NODE_ENV not production) may use http, and then only for loopback.
  */
 import { z } from 'zod';
 
@@ -22,6 +27,12 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export const isLoopbackHost = (hostname: string): boolean =>
     LOOPBACK.has(hostname) || hostname.endsWith('.localhost');
+
+/** The MCP path every tenant serves; the hcpAuth gateway routes `ANY /mcp` only. */
+export const TENANT_MCP_PATH = '/mcp';
+
+/** `auth.` followed by at least a registrable name (`auth.learncard.app`). */
+const AUTH_HOST = /^auth\.[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
 const trim = (url: string) => url.replace(/\/$/, '');
 
@@ -52,7 +63,11 @@ const fail = (message: string): never => {
     throw new Error(`HCP_OAUTH_TENANTS: ${message}`);
 };
 
-export const parseHcpOAuthTenants = (raw: string | undefined): HcpOAuthTenant[] => {
+export const parseHcpOAuthTenants = (
+    raw: string | undefined,
+    options: { nodeEnv?: string } = {}
+): HcpOAuthTenant[] => {
+    const production = options.nodeEnv === 'production';
     if (!raw || !raw.trim()) return [];
     let json: unknown;
     try {
@@ -72,15 +87,22 @@ export const parseHcpOAuthTenants = (raw: string | undefined): HcpOAuthTenant[] 
             fail(`issuer ${issuer} must be an origin (no path, query or fragment)`);
         if (issuerUrl.protocol !== 'https:' && !isLoopbackHost(issuerUrl.hostname))
             fail(`issuer ${issuer} must use https`);
-        const resource = trim(entry.resource ?? `${issuer}/mcp`);
-        const resourceUrl = new URL(resource);
-        if (resourceUrl.origin !== issuerUrl.origin)
+        const loopbackIssuer = isLoopbackHost(issuerUrl.hostname);
+        if (!loopbackIssuer && !AUTH_HOST.test(issuerUrl.hostname))
+            fail(`host ${host} must be auth.<tenant>`);
+        const expectedResource = `${issuer}${TENANT_MCP_PATH}`;
+        const resource = trim(entry.resource ?? expectedResource);
+        if (new URL(resource).origin !== issuerUrl.origin)
             fail(`resource ${resource} must be on the issuer's origin`);
-        if (resourceUrl.search || resourceUrl.hash)
-            fail(`resource ${resource} has a query or fragment`);
+        if (resource !== expectedResource)
+            fail(`resource ${resource} must be ${expectedResource} (the only MCP route served)`);
         const consentOrigin = trim(entry.consentOrigin);
-        if (new URL(consentOrigin).origin !== consentOrigin)
+        const consentUrl = new URL(consentOrigin);
+        if (consentUrl.origin !== consentOrigin)
             fail(`consentOrigin ${consentOrigin} must be an origin`);
+        const devHttp = loopbackIssuer && !production && isLoopbackHost(consentUrl.hostname);
+        if (consentUrl.protocol !== 'https:' && !devHttp)
+            fail(`consentOrigin ${consentOrigin} must use https`);
         return {
             host,
             issuer,

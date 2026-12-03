@@ -79,7 +79,7 @@ export const contracts: HcpContracts = {
 
 /** The `auth.<tenant>` AS records this deployment serves (HCP_OAUTH_TENANTS). */
 export const oauthTenants = (): HcpOAuthTenant[] =>
-    parseHcpOAuthTenants(environment.HCP_OAUTH_TENANTS);
+    parseHcpOAuthTenants(environment.HCP_OAUTH_TENANTS, { nodeEnv: environment.NODE_ENV });
 
 let cachedSigner: { key: string; signer: HcpTokenSigner } | null = null;
 

@@ -21,6 +21,7 @@ import { assertSignerAllowed, type HcpTokenSigner } from './v1/service/signer';
 import {
     consentUrlFor,
     isProductionTenant,
+    TENANT_MCP_PATH,
     tenantForHost,
     type HcpOAuthTenant,
 } from './v1/service/oauth-tenants';
@@ -61,7 +62,7 @@ export const createHcpAuthServer = (options: HcpAuthServerOptions): Express => {
                 hcp: deps,
                 issuerUrl: tenant.issuer,
                 resourceUrl: tenant.resource,
-                mcpPath: new URL(tenant.resource).pathname,
+                mcpPath: TENANT_MCP_PATH,
                 signer: options.signer,
                 sessions: createKvOAuthSessionStore(deps.store, options.kv),
                 kv: options.kv,
