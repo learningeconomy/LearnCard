@@ -1,4 +1,5 @@
 import type { AddressInfo } from 'node:net';
+import { createServer } from 'node:http';
 import { RegExpTransformer } from '@learncard/helpers';
 import {
     RecognitionDraftInputValidator,
@@ -13,7 +14,11 @@ import { createRecognitionBrain } from './brain';
 const templateId = '5e916240-95e0-418b-a429-a87924caf28a';
 const binding = { grantId: 'draft-grant', clientId: 'recognition-client' };
 const apiToken = 'separate-brain-credential';
-const input = { boostId: templateId, recipientProfileId: 'recipient', evidenceRefs: ['PR-42'] };
+const input = {
+    boostId: templateId,
+    recipientProfileId: 'recipient',
+    evidenceRefs: ['PR-42', '/mono/repo/'],
+};
 const draft = {
     draftId: 'fd978fc6-579e-41ae-98f0-b8fe4db672c7',
     expiresAt: '2027-01-01T01:00:00Z',
@@ -73,15 +78,46 @@ beforeEach(() => {
 });
 
 describe('Recognition Brain client', () => {
-    it.each(['http://brain.example.test/trpc', 'https://user@brain.example.test/trpc'])(
-        'rejects an insecure endpoint %s before looking up a credential',
-        invalidEndpoint => {
-            expect(() =>
-                createRecognitionBrain({ brainUrl: invalidEndpoint, getBrainCredential })
-            ).toThrow(TypeError);
-            expect(getBrainCredential).not.toHaveBeenCalled();
+    it.each([
+        'http://brain.example.test/trpc',
+        'https://user@brain.example.test/trpc',
+        'https://brain.example.test/trpc?',
+        'https://brain.example.test/trpc#',
+    ])('rejects an insecure endpoint %s before looking up a credential', invalidEndpoint => {
+        expect(() =>
+            createRecognitionBrain({ brainUrl: invalidEndpoint, getBrainCredential })
+        ).toThrow(TypeError);
+        expect(getBrainCredential).not.toHaveBeenCalled();
+    });
+
+    it('stops a redirect without resending the draft request', async () => {
+        const paths: (string | undefined)[] = [];
+        const upstream = createServer((request, response) => {
+            paths.push(request.url);
+            request.resume();
+            if (request.url?.startsWith('/recognition.draftRecognition')) {
+                response.writeHead(308, { location: '/unexpected-destination' }).end();
+            } else {
+                response.writeHead(500).end();
+            }
+        });
+        await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve));
+
+        try {
+            const { port } = upstream.address() as AddressInfo;
+            const brain = createRecognitionBrain({
+                brainUrl: `http://127.0.0.1:${port}`,
+                getBrainCredential,
+            });
+
+            await expect(brain.draftRecognition(binding, input)).rejects.toMatchObject({
+                code: 'upstream_unavailable',
+            });
+            expect(paths).toEqual([expect.stringMatching(/^\/recognition\.draftRecognition\?/)]);
+        } finally {
+            await new Promise<void>(resolve => upstream.close(() => resolve()));
         }
-    );
+    });
 
     it('uses the server-owned credential for the grant on each network call', async () => {
         const brain = createRecognitionBrain({ brainUrl, getBrainCredential });

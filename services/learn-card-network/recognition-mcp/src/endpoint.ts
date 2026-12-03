@@ -7,8 +7,8 @@ export const parseRecognitionEndpoint = (value: string, label: string): URL => {
         (!isLoopbackHttp && url.protocol !== 'https:') ||
         url.username ||
         url.password ||
-        url.hash ||
-        url.search
+        url.href.includes('#') ||
+        url.href.includes('?')
     ) {
         throw new TypeError(
             `${label} requires HTTPS or loopback HTTP without credentials, query or fragment`
@@ -17,3 +17,7 @@ export const parseRecognitionEndpoint = (value: string, label: string): URL => {
 
     return url;
 };
+
+/** Preserve the destination of a request carrying credentials or private evidence. */
+export const fetchRecognitionEndpoint: typeof fetch = (input, init) =>
+    fetch(input, { ...init, redirect: 'error' });
