@@ -26,6 +26,11 @@ import {
 const VALID_TOKEN = 'valid-token';
 const PRIVATE_DETAIL = 'SYNTHETIC_PRIVATE_DRIVER_DETAIL';
 const ALLOWED_ORIGIN = 'https://connector.example.test';
+const UI_RESOURCE = {
+    name: 'Preview card',
+    uri: 'ui://test/preview.html',
+    html: '<h1>Preview card</h1>',
+} as const;
 
 const require = createRequire(import.meta.url);
 const foreignSdkDirectory = mkdtempSync(join(tmpdir(), 'learncard-mcp-sdk-'));
@@ -125,6 +130,14 @@ const tools: McpToolDefinition[] = [
                 argsContainToken: 'token' in args,
             }),
     }),
+    defineMcpTool({
+        name: 'show-preview',
+        title: 'Show preview',
+        description: 'Returns a preview with an optional card.',
+        annotations: readOnly,
+        uiResourceUri: UI_RESOURCE.uri,
+        handler: async () => jsonToolResponse({ title: 'Preview card' }),
+    }),
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -139,6 +152,7 @@ beforeAll(async () => {
     const app = createMcpApp({
         serverInfo: { name: 'test-mcp', version: '0.0.0' },
         tools,
+        uiResources: [UI_RESOURCE],
         auth: {
             provider,
             issuerUrl: 'https://auth.example.test',
@@ -339,6 +353,7 @@ describe('createMcpApp', () => {
         const app = createMcpApp({
             serverInfo: { name: 'test-mcp', version: '0.0.0' },
             tools: resolveToolDefinitions,
+            uiResources: [UI_RESOURCE],
             auth: {
                 provider: slowProvider,
                 issuerUrl: 'https://auth.example.test',
@@ -447,6 +462,45 @@ describe('createMcpApp', () => {
         const body = await readJson(response);
         const whoami = body.result.tools.find((tool: { name: string }) => tool.name === 'whoami');
         expect(whoami.annotations).toEqual({ title: 'Who am I', ...readOnly });
+    });
+
+    it('links an opted-in tool to an authenticated MCP Apps HTML resource', async () => {
+        const { tools: advertisedTools } = (await readJson(await rpc(VALID_TOKEN, 1, 'tools/list')))
+            .result;
+        expect(advertisedTools).toContainEqual(
+            expect.objectContaining({
+                name: 'show-preview',
+                _meta: { ui: { resourceUri: UI_RESOURCE.uri } },
+            })
+        );
+        expect(
+            advertisedTools.find((tool: { name: string }) => tool.name === 'whoami')._meta
+        ).toBeUndefined();
+
+        const mimeType = 'text/html;profile=mcp-app';
+        const list = await readJson(await rpc(VALID_TOKEN, 2, 'resources/list'));
+        expect(list.result.resources).toEqual([
+            expect.objectContaining({ uri: UI_RESOURCE.uri, mimeType }),
+        ]);
+        const params = { uri: UI_RESOURCE.uri };
+        const read = await readJson(await rpc(VALID_TOKEN, 3, 'resources/read', params));
+        expect(read.result.contents).toEqual([{ ...params, mimeType, text: UI_RESOURCE.html }]);
+        expect((await rpc(undefined, 4, 'resources/read', params)).status).toBe(401);
+
+        const call = await readJson(
+            await rpc(VALID_TOKEN, 5, 'tools/call', { name: 'show-preview' })
+        );
+        expect(call.result.structuredContent).toEqual({ title: 'Preview card' });
+    });
+
+    it('rejects a tool whose UI resource is missing from the app definition', () => {
+        expect(() =>
+            createMcpApp({
+                serverInfo: { name: 'missing-resource', version: '0.0.0' },
+                tools: [tools[tools.length - 1]!],
+                auth: { provider, issuerUrl: 'https://a.test', baseUrl: 'https://b.test' },
+            })
+        ).toThrow(/unregistered UI resource/);
     });
 
     it('turns McpToolError into a typed tool error', async () => {
