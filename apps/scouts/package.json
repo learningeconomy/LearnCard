@@ -5,7 +5,7 @@
     "engines": {
         "node": ">=24.12 <25"
     },
-    "packageManager": "bun@1.4.4",
+    "packageManager": "bun@1.4.5",
     "dependencies": {
         "@capacitor-community/sqlite": "8.1.1",
         "@capacitor-firebase/analytics": "8.5.2",
@@ -43,7 +43,7 @@
         "@testing-library/react": "^16.3.3",
         "@testing-library/user-event": "^12.8.3",
         "@types/lodash": "^4.17.15",
-        "@types/node": "^12.20.55",
+        "@types/node": "^24.0.0",
         "@udecode/zustood": "1.1.1",
         "@web3auth/auth-adapter": "^9.7.0",
         "@web3auth/base": "^9.7.0",
@@ -128,7 +128,7 @@
         "write-test": "playwright codegen --ignore-https-errors --load-storage=demoState.json https://localhost:3000",
         "write-test-firefox": "playwright codegen --browser=firefox --ignore-https-errors --load-storage=demoState.json https://localhost:3000",
         "write-test-safari": "playwright codegen --browser=webkit --ignore-https-errors --load-storage=demoState.json https://localhost:3000",
-        "start:android-server": "SCOUTS_DEV_HTTP=1 vite",
+        "start:android-server": "SCOUTS_DEV_HTTP=1 vite --port=3000 --strictPort",
         "start-android": "adb reverse tcp:3000 tcp:3000 && cap run android --live-reload --host=localhost --port=3000",
         "appflow:install": "bun install --ignore-scripts --frozen-lockfile && bunx nx build scouts",
         "preview": "vite preview --port=3000",

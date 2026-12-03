@@ -224,7 +224,15 @@ const ClaimBoost: React.FC<{
     const [isClaimed, setIsClaimed] = useState<boolean>(false);
     const [boost, setBoost] = useState<VC | null>(null);
     const [isFront, setIsFront] = useState(true);
-    const [vcVerifications, setVCVerifications] = useState<VerificationItem[]>([]);
+    const [verificationResult, setVerificationResult] = useState<{
+        credential: VC;
+        items: VerificationItem[];
+    }>();
+    const currentVerification =
+        verificationResult && verificationResult.credential === boost
+            ? verificationResult
+            : undefined;
+    const vcVerifications = currentVerification?.items ?? [];
     const { presentToast } = useToast();
     const presentClaimSuccessToast = useClaimSuccessToast();
     const { isCheckingDuplicate, requestDuplicateResolution, duplicateCredentialPrompt } =
@@ -240,6 +248,7 @@ const ClaimBoost: React.FC<{
     } | null>(null);
     const claimBusyRef = useRef(false);
     const mountedRef = useRef(true);
+    const verificationRequestRef = useRef(0);
     const statusRef = useRef<HTMLElement>(null);
     const claimTriggerRef = useRef<Element | null>(null);
 
@@ -271,10 +280,13 @@ const ClaimBoost: React.FC<{
     };
 
     const verify = async (credential: VC) => {
+        const request = ++verificationRequestRef.current;
         const wallet = await initWallet();
         const verifications = await wallet?.invoke?.verifyCredential(credential, {}, true);
 
-        setVCVerifications(verifications);
+        if (mountedRef.current && request === verificationRequestRef.current) {
+            setVerificationResult({ credential, items: verifications });
+        }
     };
 
     const getBoost = async () => {
@@ -912,6 +924,7 @@ const ClaimBoost: React.FC<{
                 credential={boostCredentialWithId as VC}
                 categoryType={category}
                 verificationItems={vcVerifications}
+                verificationCredential={currentVerification?.credential}
                 renderMethodCredential={renderMethodSource as VC}
             />,
             {
@@ -1044,6 +1057,7 @@ const ClaimBoost: React.FC<{
                     {!isMobile && (
                         <BoostDetailsSideBar
                             verificationItems={vcVerifications}
+                            verificationCredential={currentVerification?.credential}
                             credential={boost}
                             categoryType={category}
                             renderMethodCredential={renderMethodSource as VC}

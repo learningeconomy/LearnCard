@@ -35,6 +35,15 @@ test('monorepo installs have the native toolchain and drop it in the same layer'
     checkToolchain(dockerfile);
 });
 
+test('the Docker host-gateway runtime pin is separate from Dependabot image updates', () => {
+    const firstStage = dockerfile.search(/^FROM /m);
+    assert.match(dockerfile.slice(0, firstStage), /^ARG COMPATIBLE_BUN_VERSION=1\.3\.14$/m);
+    assert.match(
+        dockerfile,
+        /^FROM oven\/bun:\$\{COMPATIBLE_BUN_VERSION\} AS compatible-runtime$/m
+    );
+});
+
 const normalizedDockerfile = dockerfile.replace(/\\\r?\n/g, ' ');
 for (const [index, run] of installRuns(dockerfile).entries()) {
     for (const name of ['python3', 'make', 'g++']) {

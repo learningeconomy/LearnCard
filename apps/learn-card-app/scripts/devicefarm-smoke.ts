@@ -27,7 +27,11 @@ import {
     type DeviceFarmScheduleRequest,
 } from '../src/native-smoke/deviceFarmSmoke';
 import { patchSmokeCapacitorConfig } from '../src/native-smoke/patchSmokeNativeConfig';
-import type { SmokeResultFile } from '../src/native-smoke/smokeResult';
+import {
+    automationFailureLines,
+    safeSmokeText,
+    type SmokeResultFile,
+} from '../src/native-smoke/smokeResult';
 
 const execFileAsync = promisify(execFile);
 
@@ -49,6 +53,15 @@ const redactUrl = (text: string, url: string): string =>
 const execAws = async (args: readonly string[]): Promise<unknown> => {
     const { stdout } = await execFileAsync('aws', deviceFarmAwsArgs(args), {
         maxBuffer: 64 * 1024 * 1024,
+    }).catch(error => {
+        const stderr =
+            error instanceof Error && 'stderr' in error && typeof error.stderr === 'string'
+                ? error.stderr.trim()
+                : '';
+        // execFile prefixes the failure with the command. Put the AWS diagnostic first.
+        const awsError = stderr.split(/\r?\n/).find(line => /\berror occurred \(/i.test(line));
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(safeSmokeText(awsError || stderr || message), { cause: error });
     });
     const text = stdout.trim();
     if (!text) return {};
@@ -173,6 +186,10 @@ const createAwsClient = (projectArn: string): DeviceFarmClient => ({
     getRun: async arn => parseRun(await execAws(['get-run', '--arn', arn])),
     listJobs: async runArn =>
         parseJobs({ jobs: await listAll(['list-jobs', '--arn', runArn], 'jobs') }),
+    listSuites: async jobArn =>
+        parseJobs({ jobs: await listAll(['list-suites', '--arn', jobArn], 'suites') }),
+    listTests: async suiteArn =>
+        parseJobs({ jobs: await listAll(['list-tests', '--arn', suiteArn], 'tests') }),
     listArtifacts: async (arn, type: DeviceFarmArtifactQuery) =>
         parseArtifacts({
             artifacts: await listAll(['list-artifacts', '--arn', arn, '--type', type], 'artifacts'),
@@ -270,7 +287,7 @@ const run = async (): Promise<void> => {
             throw new Error('SMOKE_PLATFORM must be android or ios');
         }
     } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
+        const detail = safeSmokeText(error instanceof Error ? error.message : String(error));
         console.error(detail);
         const failedPlatform = process.env.SMOKE_PLATFORM === 'ios' ? 'ios' : 'android';
         result = {
@@ -302,9 +319,21 @@ const run = async (): Promise<void> => {
 };
 
 const summarize = async (root: string): Promise<void> => {
-    const { markdown, failed } = summarizeDeviceFarm(await readJsonTree(root));
+    const { markdown, failed, failureReason } = summarizeDeviceFarm(
+        await readJsonTree(root),
+        undefined,
+        {
+            android: process.env.SMOKE_ANDROID_EVIDENCE_URL,
+            ios: process.env.SMOKE_IOS_EVIDENCE_URL,
+        }
+    );
     console.log(markdown);
     await writeSummary(markdown);
+    if (process.env.GITHUB_OUTPUT) {
+        await writeFile(process.env.GITHUB_OUTPUT, `failure_reason=${failureReason}\n`, {
+            flag: 'a',
+        });
+    }
     if (failed) process.exitCode = 1;
 };
 
@@ -317,9 +346,63 @@ const writeUnscheduledIos = async (): Promise<void> => {
     await writeSummary(markdown);
 };
 
-const saveVideos = async (): Promise<void> => {
+const fetchEvidence = async (url: string, timeout: number): Promise<Response> => {
+    if (new URL(url).protocol !== 'https:') throw new Error('expected an HTTPS artifact URL');
+    const response = await fetch(url, { signal: AbortSignal.timeout(timeout), redirect: 'error' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response;
+};
+
+const downloadFailureSuffix = (error: unknown): string => {
+    if (!(error instanceof Error)) return '';
+    if (/^HTTP [1-5]\d{2}$/.test(error.message)) return ` (${error.message})`;
+    return error.name === 'TimeoutError' ? ' (timed out)' : '';
+};
+
+const readAutomationExcerpt = async (url: string): Promise<string[]> => {
+    const response = await fetchEvidence(url, 15_000);
+    const reader = response.body?.getReader();
+    if (!reader) return [];
+    const maxExcerptLines = 5;
+    const maxPendingLineLength = 64 * 1024;
+    const decoder = new TextDecoder();
+    const failures = new Set<string>();
+    // undefined means a long, unfinished line is being skipped until its newline.
+    let pending: string | undefined = '';
+    const collect = (text: string) => {
+        for (const line of automationFailureLines(text)) {
+            failures.add(line);
+            if (failures.size === maxExcerptLines) break;
+        }
+    };
+    try {
+        while (failures.size < maxExcerptLines) {
+            const { value, done } = await reader.read();
+            const chunk = decoder.decode(value, { stream: !done });
+            const lastNewline = chunk.lastIndexOf('\n');
+            if (lastNewline >= 0) {
+                const start = pending === undefined ? chunk.indexOf('\n') + 1 : 0;
+                collect((pending ?? '') + chunk.slice(start, lastNewline + 1));
+                pending = chunk.slice(lastNewline + 1);
+            } else if (pending !== undefined) {
+                pending += chunk;
+            }
+            if (pending !== undefined && pending.length > maxPendingLineLength) pending = undefined;
+            if (done) {
+                if (pending && failures.size < maxExcerptLines) collect(pending);
+                break;
+            }
+        }
+        return [...failures];
+    } finally {
+        await reader.cancel();
+    }
+};
+
+const saveEvidence = async (): Promise<void> => {
     const outPath = requireEnv('SMOKE_OUT');
-    const directory = requireEnv('SMOKE_VIDEO_DIR');
+    const reportPath = requireEnv('SMOKE_REPORT_OUT');
+    const directory = requireEnv('SMOKE_EVIDENCE_DIR');
     const { existsSync } = await import('node:fs');
     if (!existsSync(outPath)) {
         console.log(`no smoke results at ${outPath}`);
@@ -328,27 +411,45 @@ const saveVideos = async (): Promise<void> => {
     const result = JSON.parse(await readFile(outPath, 'utf8')) as SmokeResultFile;
     await mkdir(directory, { recursive: true });
     for (const sample of result.runs) {
-        if (!sample.videoUrl) {
-            console.log(`no video artifact for run ${sample.run}`);
-            continue;
-        }
-        try {
-            const response = await fetch(sample.videoUrl);
-            if (!response.ok) {
-                console.log(
-                    `video download failed for run ${sample.run} (HTTP ${response.status})`
-                );
-                continue;
+        const slug = sample.device.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
+        const prefix = join(directory, `${result.platform}-run-${sample.run}-${slug}`);
+        if (sample.videoUrl) {
+            try {
+                const response = await fetchEvidence(sample.videoUrl, 120_000);
+                await writeFile(`${prefix}.mp4`, Buffer.from(await response.arrayBuffer()));
+                sample.videoStatus = 'Device Farm video downloaded';
+            } catch (error) {
+                sample.videoStatus = `Device Farm video download failed${downloadFailureSuffix(error)}`;
             }
-            const slug = sample.device.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
-            const destination = join(directory, `${result.platform}-run-${sample.run}-${slug}.mp4`);
-            await writeFile(destination, Buffer.from(await response.arrayBuffer()));
-            console.log(`saved ${destination}`);
-        } catch (error) {
-            const detail = error instanceof Error ? error.message : String(error);
-            console.log(`video download failed for run ${sample.run}: ${detail}`);
+        } else if (sample.buildId) {
+            if (sample.evidenceWarnings?.length) {
+                sample.videoStatus = 'Video unavailable; evidence lookup had errors';
+            } else {
+                sample.videoStatus = sample.artifactLookupAttempted
+                    ? 'No video returned by Device Farm'
+                    : 'Video lookup was not attempted';
+            }
         }
+        if (sample.automationLogUrl) {
+            try {
+                const lines = await readAutomationExcerpt(sample.automationLogUrl);
+                if (lines.length) {
+                    sample.assertion = lines[0];
+                    await writeFile(`${prefix}-failure.txt`, `${lines.join('\n')}\n`);
+                }
+            } catch (error) {
+                (sample.evidenceWarnings ??= []).push(
+                    `Automation log download failed${downloadFailureSuffix(error)}`
+                );
+            }
+        }
+        delete sample.videoUrl;
+        delete sample.automationLogUrl;
+        if (sample.detail) sample.detail = safeSmokeText(sample.detail);
     }
+    if (result.cleanup?.status === 'failed')
+        result.cleanup.detail = safeSmokeText(result.cleanup.detail);
+    await writeFile(reportPath, `${JSON.stringify(result, null, 2)}\n`);
 };
 
 const patchNativeConfig = async (platform: string | undefined): Promise<void> => {
@@ -380,8 +481,8 @@ if (command === 'summarize') {
     await writeUnscheduledIos();
 } else if (command === 'patch-native-config') {
     await patchNativeConfig(process.argv[3]);
-} else if (command === 'videos') {
-    await saveVideos();
+} else if (command === 'evidence') {
+    await saveEvidence();
 } else if (command === 'run' || command === undefined) {
     await run();
 } else {

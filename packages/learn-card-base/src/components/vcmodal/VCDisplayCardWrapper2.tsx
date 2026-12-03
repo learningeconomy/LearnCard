@@ -68,6 +68,8 @@ type VCDisplayCardWrapper2Props = {
     issuerOverride?: string;
     issueHistory?: any[];
     verificationItems?: VerificationItem[];
+    customBackFaceVerifications?: React.ReactNode;
+    customFooterVerification?: React.ReactNode;
     customThumbComponent?: React.ReactNode;
     subjectDID?: string;
     subjectImageComponent?: React.ReactNode;
@@ -123,6 +125,8 @@ export const VCDisplayCardWrapper2: React.FC<VCDisplayCardWrapper2Props> = ({
     issuerOverride,
     issueHistory,
     verificationItems,
+    customBackFaceVerifications,
+    customFooterVerification,
     lifecycleStatus,
     customThumbComponent,
     subjectDID,
@@ -387,6 +391,8 @@ export const VCDisplayCardWrapper2: React.FC<VCDisplayCardWrapper2Props> = ({
                 subjectDID={subjectDID ?? idSubjectDID}
                 subjectImageComponent={subjectImageComponent ?? subjectProfileImageElement}
                 verificationItems={displayedVerifications}
+                customBackFaceVerifications={customBackFaceVerifications}
+                customFooterVerification={customFooterVerification}
                 customBodyCardComponent={customBodyCardComponent}
                 customFooterComponent={customFooterComponent}
                 customRibbonCategoryComponent={customRibbonCategoryComponent}

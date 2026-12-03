@@ -31,9 +31,21 @@ This adds source selection to the existing **LearnCard Debug sign-in/credential 
 
 Scheduled runs and the default dispatch request a one-hour OIDC session. Jobs request six hours for repeated tests or when Android runs both frameworks in sequence, leaving time to delete the temporary device pool.
 
+## Build and cache timings
+
+Each platform builds the LearnCard workspace dependencies before building the configured staging web bundle once. A reviewed source older than the dependency-only target uses its existing full Nx build before the staging build. Both jobs restore the same lockfile-keyed Bun package cache. On a miss, Android saves the package cache immediately after a successful frozen workspace install, so the archive is available for later runs even if the build or smoke fails. The iOS job only restores it.
+
+For a timing comparison, use equivalent staging source, the same Espresso and XCUITest settings, and comparable devices. Record package cache restore and save, workspace install and build, staging web build, native packaging, Device Farm step, and job completion separately. Compare AWS metered minutes separately from GitHub elapsed time.
+
 ## Slack
 
-The **Notify Slack** job uses the repository's `SLACK_BOT_TOKEN` and `DEVICEFARM_SMOKE_SLACK_CHANNEL_ID` repository variable. The bot needs `chat:write` and access to the configured channel. Set the variable after confirming the channel. A configured delivery reports its own outcome in Actions. Scheduled failures and every manual completion send a notification. The notification includes platform results and a link to the summary.
+The **Notify Slack** job uses the repository's `SLACK_BOT_TOKEN` and `DEVICEFARM_SMOKE_SLACK_CHANNEL_ID` repository variable. The bot needs `chat:write` and access to the configured channel. Set the variable after confirming the channel. A configured delivery reports its own outcome in Actions. Scheduled failures and every manual completion send a notification. The notification includes platform results, the first available failure reason, and a link to the summary.
+
+## Failure evidence
+
+The **Smoke summary** shows the Device Farm job message, failing test and assertion when available. The **GitHub evidence** link downloads the platform recording and a short redacted assertion excerpt from Actions. The summary also reports artifact lookup and download errors. Use the AWS console link for full device logs.
+
+Update the existing pilot CloudFormation stack with `role.yml` and `CAPABILITY_IAM` to enable suite and test lookups and test-level artifact reads. The added read access is scoped to the pilot project. The workflow can still report the job message with the older role.
 
 ## Recovering an interrupted run
 
