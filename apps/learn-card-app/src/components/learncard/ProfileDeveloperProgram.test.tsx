@@ -114,14 +114,15 @@ describe('profile Developer Program entry', () => {
     );
 
     it('supports opening the portal using only the keyboard', async () => {
+        const user = userEvent.setup();
         state.role = 'developer';
         renderEntry();
-        userEvent.tab();
+        await user.tab();
         expect(document.activeElement).toBe(
             screen.getByRole('button', { name: 'Developer Program' })
         );
         await act(async () => {
-            await userEvent.type(document.activeElement as HTMLElement, '{enter}', {
+            await user.type(document.activeElement as HTMLElement, '{enter}', {
                 skipClick: true,
             });
         });

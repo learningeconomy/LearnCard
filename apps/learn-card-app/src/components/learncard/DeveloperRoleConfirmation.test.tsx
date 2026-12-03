@@ -221,7 +221,8 @@ describe('Developer role confirmation', () => {
         expect(state.updateProfile).not.toHaveBeenCalled();
     });
 
-    it.each([320, 399, 400, 1024])('matches visual and keyboard order at %spx', width => {
+    it.each([320, 399, 400, 1024])('matches visual and keyboard order at %spx', async width => {
+        const user = userEvent.setup();
         const originalWidth = window.innerWidth;
         try {
             window.innerWidth = width;
@@ -231,9 +232,9 @@ describe('Developer role confirmation', () => {
             const actions = screen.getByRole('group', { name: 'Switch to Developer?' });
             const buttons = Array.from(actions.querySelectorAll('button'));
             expect(buttons.map(button => button.textContent)).toEqual(expected);
-            userEvent.tab();
+            await user.tab();
             expect(document.activeElement).toBe(buttons[0]);
-            userEvent.tab();
+            await user.tab();
             expect(document.activeElement).toBe(buttons[1]);
             expect(buttons.every(button => button.classList.contains('min-h-12'))).toBe(true);
 
