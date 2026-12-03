@@ -36,7 +36,7 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.4.5
 
             - name: Setup Bun cache
               uses: actions/cache@v6
@@ -152,7 +152,7 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.4.5
 
             - name: Restore Bun cache
               uses: actions/cache/restore@v6
