@@ -1,9 +1,15 @@
 # Dependabot version updates
 
-GitHub Actions and the Dockerfiles listed in `dependabot.yml` receive weekly
-version checks. Review Bun image proposals alongside the repository's Bun pins
-and `bun run verify:lc-1984`. The `compatible-runtime` stage in
-`Dockerfile.monorepo` pins Bun 1.3.14 for Docker host-gateway networking.
+Dependabot checks workflow and composite-action references weekly. It also
+checks literal Docker image tags in the configured directories and groups Bun
+image proposals across them. ScoutPass receives Node updates within the current
+major. Review Bun image proposals alongside the repository's Bun pins and
+`bun run verify:lc-1984`.
+
+Dependabot skips Docker tags supplied through `ARG`. The `compatible-runtime`
+stage in `Dockerfile.monorepo` uses one to retain Bun 1.3.14 for Docker
+host-gateway networking. The Bun defaults in AI Passport's `Dockerfile.api`
+and `Dockerfile.mcp` also use arguments and need a manual update when Bun changes.
 
 ## Bun dependency updates (LC-2312 / CI-12)
 
