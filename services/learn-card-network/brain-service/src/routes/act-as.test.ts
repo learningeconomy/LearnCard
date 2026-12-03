@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
     createAuthGrant: vi.fn(),
     associateAuthGrantWithProfile: vi.fn(),
     updateAuthGrant: vi.fn(),
+    isChallengeValidForDid: vi.fn(),
+    invalidateChallengeForDid: vi.fn(),
 }));
 
 vi.mock('@accesslayer/profile/read', () => ({
@@ -33,6 +35,11 @@ vi.mock('@accesslayer/auth-grant/relationships/create', () => ({
     associateAuthGrantWithProfile: mocks.associateAuthGrantWithProfile,
 }));
 vi.mock('@accesslayer/auth-grant/update', () => ({ updateAuthGrant: mocks.updateAuthGrant }));
+vi.mock('@cache/challenges', async importOriginal => ({
+    ...(await importOriginal<typeof import('@cache/challenges')>()),
+    isChallengeValidForDid: mocks.isChallengeValidForDid,
+    invalidateChallengeForDid: mocks.invalidateChallengeForDid,
+}));
 vi.mock('@helpers/learnCard.helpers', () => ({
     getEmptyLearnCard: async () => ({ invoke: { verifyPresentation: mocks.verifyPresentation } }),
 }));
@@ -65,7 +72,7 @@ const context = (overrides: Partial<Context> = {}): Context => ({
     domain,
     tenant: resolveTenantFromRequest({}),
     actAs: target.profileId,
-    user: { did: manager.did, isChallengeValid: true, scope: '*:*' },
+    user: { did: manager.did, isChallengeValid: true, isHolderVerified: true, scope: '*:*' },
     ...overrides,
 });
 
@@ -257,7 +264,18 @@ describe('recognition draft grant provisioning', () => {
     it.each([templateScope, `${templateScope} ${otherTemplateScope}`])(
         'creates a grant for exact template scopes: %s',
         async scope => {
-            const caller = authGrantsRouter.createCaller(context({ actAs: undefined }));
+            mocks.isChallengeValidForDid.mockResolvedValue(true);
+            const payload = Buffer.from(
+                JSON.stringify({
+                    iss: manager.did,
+                    vp: { holder: manager.did },
+                    nonce: 'sign-in-challenge',
+                })
+            ).toString('base64url');
+            const ctx = await createContext({
+                req: { headers: new Map([['authorization', `Bearer e30.${payload}.signature`]]) },
+            });
+            const caller = authGrantsRouter.createCaller(ctx);
             await expect(caller.addAuthGrant({ name: 'Scheduled drafts', scope })).resolves.toBe(
                 grantId
             );
@@ -275,6 +293,26 @@ describe('recognition draft grant provisioning', () => {
             );
         }
     );
+
+    it('requires the verified signer to match the holder for draft grant provisioning', async () => {
+        mocks.isChallengeValidForDid.mockResolvedValue(true);
+        const payload = Buffer.from(
+            JSON.stringify({
+                iss: 'did:key:different-signer',
+                vp: { holder: manager.did },
+                nonce: 'sign-in-challenge',
+            })
+        ).toString('base64url');
+        const ctx = await createContext({
+            req: { headers: new Map([['authorization', `Bearer e30.${payload}.signature`]]) },
+        });
+        const caller = authGrantsRouter.createCaller(ctx);
+
+        await expect(
+            caller.addAuthGrant({ name: 'Scheduled drafts', scope: templateScope })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        expect(mocks.createAuthGrant).not.toHaveBeenCalled();
+    });
 
     it.each([
         'recognition:*',
@@ -301,7 +339,7 @@ describe('recognition draft grant provisioning', () => {
             const challenge = `${AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX}provisioner`;
             mocks.grant.mockResolvedValue({ isChallengeValid: true, scope });
             const payload = Buffer.from(
-                JSON.stringify({ vp: { holder: manager.did }, nonce: challenge })
+                JSON.stringify({ iss: manager.did, vp: { holder: manager.did }, nonce: challenge })
             ).toString('base64url');
             const ctx = await createContext({
                 req: { headers: new Map([['authorization', `Bearer e30.${payload}.signature`]]) },

@@ -49,12 +49,18 @@ const input = { boostId, recipientProfileId: 'recipient', evidenceRefs: ['PR-123
 
 const legacyRouter = t.router({ getDid: didRoute.query(({ ctx }) => ctx.user.did) });
 
-type RequestOptions = { holder?: string; nonce?: string; actAs?: string };
-const requestContext = async ({ holder, nonce = challenge, actAs }: RequestOptions = {}) => {
+type RequestOptions = { holder?: string; signer?: string | null; nonce?: string; actAs?: string };
+const requestContext = async ({
+    holder,
+    signer,
+    nonce = challenge,
+    actAs,
+}: RequestOptions = {}) => {
     const headers = new Map<string, string>();
     const { domain } = await createContext({ req: { headers } });
     const vp = { holder: holder ?? `did:web:${domain}:users:${issuer.profileId}` };
-    const payload = Buffer.from(JSON.stringify({ vp, nonce })).toString('base64url');
+    const iss = signer === undefined ? vp.holder : signer;
+    const payload = Buffer.from(JSON.stringify({ iss, vp, nonce })).toString('base64url');
     headers.set('authorization', `Bearer e30.${payload}.signature`);
     if (actAs !== undefined) headers.set(ACT_AS_HEADER, actAs);
 
@@ -72,18 +78,18 @@ beforeEach(() => {
     mocks.findProfileById.mockImplementation(async (profileId: string) =>
         profileId === issuer.profileId ? issuer : null
     );
-    mocks.findBoost.mockResolvedValue({ id: boostId, status: 'LIVE' });
+    mocks.findBoost.mockResolvedValue({ id: boostId, status: 'LIVE', boost: '{}' });
     mocks.findBoostOwner.mockResolvedValue({ type: 'profile', profile: issuer });
     mocks.canIssueBoost.mockResolvedValue(true);
     vi.spyOn(cache, 'incr').mockImplementation(mocks.countDraft.mockResolvedValue(1));
-    vi.spyOn(cache, 'set').mockImplementation(mocks.storeDraft.mockResolvedValue('OK'));
+    vi.spyOn(cache.node, 'setex').mockImplementation(mocks.storeDraft.mockResolvedValue('OK'));
 });
 
 afterEach(() => vi.restoreAllMocks());
 
 describe('recognition draft authorization', () => {
     it.each(['LIVE', 'PROVISIONAL'])('stores an intent for an owned %s template', async status => {
-        const boost = { id: boostId, status };
+        const boost = { id: boostId, status, boost: '{}' };
         mocks.findBoost.mockResolvedValue(boost);
 
         const result = await draft();
@@ -94,7 +100,7 @@ describe('recognition draft authorization', () => {
         expect(mocks.canIssueBoost).toHaveBeenCalledWith(issuer, boost);
         expect(mocks.countDraft).toHaveBeenCalledWith(expect.stringContaining(grantId), 86400);
         expect(mocks.storeDraft).toHaveBeenCalledTimes(1);
-        const [key, value, ttl] = mocks.storeDraft.mock.calls[0]!;
+        const [key, ttl, value] = mocks.storeDraft.mock.calls[0]!;
         expect(key).toBe(`recognitionDraft|${result.draftId}`);
         expect(JSON.parse(value)).toEqual({
             ...input,
@@ -170,6 +176,22 @@ describe('recognition draft authorization', () => {
         expect(mocks.storeDraft).not.toHaveBeenCalled();
     });
 
+    it.each(['did:key:different-signer', null])(
+        'rejects a presentation whose signer (%s) does not match the holder',
+        async signer => {
+            const ctx = await requestContext({ signer });
+            const caller = recognitionRouter.createCaller(ctx);
+
+            await expect(caller.draftRecognition(input)).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            expect(ctx.user).toBeUndefined();
+            expect(mocks.findGrant).not.toHaveBeenCalled();
+            expect(mocks.findBoost).not.toHaveBeenCalled();
+            expect(mocks.storeDraft).not.toHaveBeenCalled();
+        }
+    );
+
     it.each(['did:key:issuer', 'did:web:elsewhere.example:users:issuer'])(
         'rejects a noncanonical holder %s',
         async holder => {
@@ -210,6 +232,17 @@ describe('recognition draft authorization', () => {
 
         expect(mocks.storeDraft).not.toHaveBeenCalled();
     });
+
+    it.each(['{"displayOnlyAnchor":true}', 'invalid JSON'])(
+        'rejects a published Boost without a usable template body (%s)',
+        async boost => {
+            mocks.findBoost.mockResolvedValue({ id: boostId, status: 'LIVE', boost });
+
+            await expect(draft()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+            expect(mocks.findBoostOwner).not.toHaveBeenCalled();
+            expect(mocks.storeDraft).not.toHaveBeenCalled();
+        }
+    );
 
     it('rejects a draft grant with delegated profile policy', async () => {
         mocks.findGrant.mockResolvedValue({ ...grant, actAs: '*' });

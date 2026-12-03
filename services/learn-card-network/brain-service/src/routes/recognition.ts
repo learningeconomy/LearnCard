@@ -1,4 +1,5 @@
 import { TRPCError } from '@trpc/server';
+import { isDisplayOnlyAnchorTemplate } from '@learncard/helpers';
 import { RecognitionDraftInputValidator, RecognitionDraftReceiptValidator } from '@learncard/types';
 
 import { getBoostById } from '@accesslayer/boost/read';
@@ -28,6 +29,14 @@ export const recognitionRouter = t.router({
             ) {
                 throw denied;
             }
+
+            let template: unknown;
+            try {
+                template = JSON.parse(boost.boost);
+            } catch {
+                throw denied;
+            }
+            if (isDisplayOnlyAnchorTemplate(template)) throw denied;
 
             const owner = await getBoostOwner(boost);
             if (
