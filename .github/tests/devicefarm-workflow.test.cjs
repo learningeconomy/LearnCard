@@ -94,13 +94,21 @@ test('native jobs depend on authorization and separate source from the trusted c
 });
 
 test('native jobs share one Bun cache writer and one staging web build each', () => {
+    assert.deepEqual(
+        workflow.jobs.android['runs-on'],
+        workflow.jobs.ios['runs-on'],
+        'The shared Bun package cache assumes matching runner labels'
+    );
     const android = workflow.jobs.android.steps;
     const ios = workflow.jobs.ios.steps;
-    const androidBun = android.find(step => step.uses === 'oven-sh/setup-bun@v2');
-    const iosBun = ios.find(step => step.uses === 'oven-sh/setup-bun@v2');
-    const androidRestore = android.find(step => step.uses === 'actions/cache/restore@v6');
-    const iosRestore = ios.find(step => step.uses === 'actions/cache/restore@v6');
-    const writeCache = android.find(step => step.uses === 'actions/cache/save@v6');
+    const androidBun = android.find(step => step.uses?.startsWith('oven-sh/setup-bun@'));
+    const iosBun = ios.find(step => step.uses?.startsWith('oven-sh/setup-bun@'));
+    const androidRestore = android.find(step => step.uses?.startsWith('actions/cache/restore@'));
+    const iosRestore = ios.find(step => step.uses?.startsWith('actions/cache/restore@'));
+    const writeCache = android.find(step => step.uses?.startsWith('actions/cache/save@'));
+    assert.ok(androidBun && iosBun, 'Both native jobs must set up Bun');
+    assert.ok(androidRestore && iosRestore, 'Both native jobs must restore the Bun package cache');
+    assert.ok(writeCache, 'Android must save the Bun package cache');
     assert.equal(iosBun.with['no-cache'], true);
     assert.equal(androidBun.with['no-cache'], undefined);
     assert.equal(iosBun.with['bun-version'], androidBun.with['bun-version']);
@@ -118,7 +126,7 @@ test('native jobs share one Bun cache writer and one staging web build each', ()
     assert.equal(android[saveIndex + 1].name, 'Build workspace dependencies');
     const packageWriters = [...android, ...ios].filter(
         step =>
-            ['actions/cache@v6', 'actions/cache/save@v6'].includes(step.uses) &&
+            /^actions\/cache(?:\/save)?@/.test(step.uses ?? '') &&
             step.with?.path === androidRestore.with.path
     );
     assert.deepEqual(packageWriters, [writeCache]);
@@ -149,12 +157,17 @@ test('the dependency step builds only prerequisites when supported and honors ol
             PATH: `${temporary}${delimiter}${process.env.PATH}`,
         };
         const project = join(projectDir, 'project.json');
-        for (const [targets, expected] of [
+        for (const [targets, log, expected] of [
             [
                 { 'build-dependencies': { executor: 'nx:noop' } },
+                'Using the LearnCard dependency-only Nx target.',
                 'nx run learn-card-app:build-dependencies',
             ],
-            [{ build: { executor: 'nx:run-script' } }, 'nx build learn-card-app'],
+            [
+                { build: { executor: 'nx:run-script' } },
+                'The dependency-only target is unavailable in this checkout. Using the full LearnCard Nx build.',
+                'nx build learn-card-app',
+            ],
         ]) {
             writeFileSync(project, JSON.stringify({ targets }));
             const output = execFileSync('bash', ['-e', '-c', build], {
@@ -162,7 +175,7 @@ test('the dependency step builds only prerequisites when supported and honors ol
                 env,
                 encoding: 'utf8',
             });
-            assert.equal(output, `${expected}\n`);
+            assert.equal(output, `${log}\n${expected}\n`);
         }
     } finally {
         rmSync(temporary, { recursive: true, force: true });

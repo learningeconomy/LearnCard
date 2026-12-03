@@ -186,9 +186,10 @@ jobs:
               working-directory: candidate
               run: &build_workspace_dependencies |
                   if bun -e 'const { targets } = await Bun.file("apps/learn-card-app/project.json").json(); process.exit(targets?.["build-dependencies"] ? 0 : 1)'; then
+                      echo 'Using the LearnCard dependency-only Nx target.'
                       bunx nx run learn-card-app:build-dependencies
                   else
-                      # An older reviewed source can predate the dependency-only target.
+                      echo 'The dependency-only target is unavailable in this checkout. Using the full LearnCard Nx build.'
                       bunx nx build learn-card-app
                   fi
 
