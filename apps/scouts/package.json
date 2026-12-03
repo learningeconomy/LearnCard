@@ -132,7 +132,7 @@
         "write-test": "playwright codegen --ignore-https-errors --load-storage=demoState.json https://localhost:3000",
         "write-test-firefox": "playwright codegen --browser=firefox --ignore-https-errors --load-storage=demoState.json https://localhost:3000",
         "write-test-safari": "playwright codegen --browser=webkit --ignore-https-errors --load-storage=demoState.json https://localhost:3000",
-        "start:android-server": "SCOUTS_DEV_HTTP=1 vite",
+        "start:android-server": "SCOUTS_DEV_HTTP=1 vite --port=3000 --strictPort",
         "start-android": "adb reverse tcp:3000 tcp:3000 && cap run android --live-reload --host=localhost --port=3000",
         "appflow:install": "bun install --ignore-scripts --frozen-lockfile && bunx nx build scouts",
         "preview": "vite preview --port=3000",
