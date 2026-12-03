@@ -70,16 +70,16 @@ expect(rootPackage.devDependencies?.nx === '23.2.1', 'Nx 23.2.1 must support Bun
 expect(ts.version === '5.9.3', 'Installed TypeScript must be 5.9.3');
 
 expect(readFileSync('.nvmrc', 'utf8').trim() === 'v24.22.1', '.nvmrc must pin Node 24.22.1');
-expect(rootPackage.packageManager === 'bun@1.4.4', 'root packageManager must be bun@1.4.4');
+expect(rootPackage.packageManager === 'bun@1.4.5', 'root packageManager must be bun@1.4.5');
 expect(rootPackage.engines?.node === '>=24.12 <25', 'root Node engine must be >=24.12 <25');
 
 for (const path of runtimePackagePaths) {
     const packageJson = readJson(path, packageSchema);
-    expect(packageJson.packageManager === 'bun@1.4.4', `${path} must declare bun@1.4.4`);
+    expect(packageJson.packageManager === 'bun@1.4.5', `${path} must declare bun@1.4.5`);
     expect(packageJson.engines?.node === '>=24.12 <25', `${path} must declare Node >=24.12 <25`);
 }
 const aiAgentPackage = readJson('services/learn-card-network/ai-agent/package.json', packageSchema);
-expect(aiAgentPackage.engines?.bun === '>=1.4.4', 'AI Agent package must require Bun >=1.4.4');
+expect(aiAgentPackage.engines?.bun === '>=1.4.5', 'AI Agent package must require Bun >=1.4.5');
 
 const workflowPathPattern = /(?:^|\/)\.github\/workflows\/[^/]+\.(?:yml|yaml)$/;
 const runtimePinFiles = walkFiles('.').filter(path => {
@@ -104,18 +104,18 @@ for (const path of runtimePinFiles) {
     expect(!staleNodePattern.test(contents), `${path} contains a stale Node pin`);
     if (path.endsWith('netlify.toml')) {
         for (const match of contents.matchAll(/^BUN_VERSION\s*=\s*"([^"]+)"/gm)) {
-            expect(match[1] === '1.4.4', `${path} must use Bun 1.4.4`);
+            expect(match[1] === '1.4.5', `${path} must use Bun 1.4.5`);
         }
     }
     expect(
-        !/bun\.sh\/install(?!\s*\|\s*bash\s+-s\s+--\s+["']?bun-v(?:1\.4\.4|\$\{BUN_VERSION\})["']?)|npm (?:install|i) -g bun(?:\s|\\|$)/.test(
+        !/bun\.sh\/install(?!\s*\|\s*bash\s+-s\s+--\s+["']?bun-v(?:1\.4\.5|\$\{BUN_VERSION\})["']?)|npm (?:install|i) -g bun(?:\s|\\|$)/.test(
             contents
         ),
         `${path} contains an unpinned Bun installer`
     );
 
     for (const match of contents.matchAll(/npm (?:install|i) -g bun@([^\s\\"'`]+)/g)) {
-        expect(match[1] === '1.4.4', `${path} must install Bun 1.4.4`);
+        expect(match[1] === '1.4.5', `${path} must install Bun 1.4.5`);
     }
 
     const stages = [
@@ -128,17 +128,24 @@ for (const path of runtimePinFiles) {
         if (image !== 'oven/bun' && !image.startsWith('oven/bun:')) continue;
 
         // Only the monorepo's compatible-runtime stage (its executable is copied into the
-        // local-service runtimes) may retain the host-gateway workaround; Bun 1.4.4 still
-        // bypasses it. Dependency installation and every standalone service image stay on 1.4.4.
+        // local-service runtimes) may retain the host-gateway workaround; Bun 1.4.5 still
+        // bypasses it. Dependency installation and every standalone service image stay on 1.4.5.
         const isLocalRuntime =
             path === 'Dockerfile.monorepo' &&
-            image === 'oven/bun:1.3.14' &&
-            stage[2] === 'compatible-runtime';
+            image === 'oven/bun:${COMPATIBLE_BUN_VERSION}' &&
+            stage[2] === 'compatible-runtime' &&
+            /^ARG COMPATIBLE_BUN_VERSION=1\.3\.14$/m.test(contents);
+        const isPinnedBunArg =
+            /^ARG BUN_VERSION=1\.4\.5$/m.test(contents) &&
+            (image === 'oven/bun:${BUN_VERSION}' ||
+                image === 'oven/bun:${BUN_VERSION}-slim' ||
+                image === 'oven/bun:${BUN_VERSION}-alpine');
         expect(
             isLocalRuntime ||
-                image === 'oven/bun:1.4.4' ||
-                (path !== 'Dockerfile.monorepo' && image === 'oven/bun:1.4.4-alpine'),
-            `${path} must use oven/bun:1.4.4 or 1.4.4-alpine (only the monorepo compatible-runtime stage may use 1.3.14)`
+                isPinnedBunArg ||
+                image === 'oven/bun:1.4.5' ||
+                (path !== 'Dockerfile.monorepo' && image === 'oven/bun:1.4.5-alpine'),
+            `${path} must use oven/bun:1.4.5 or 1.4.5-alpine (only the monorepo compatible-runtime stage may use 1.3.14)`
         );
     }
 }
@@ -152,8 +159,8 @@ for (const path of runtimePinFiles) {
     for (const match of setupMatches) {
         const setupBlock = contents.slice(match.index, match.index + 180);
         expect(
-            /bun-version:\s*['"]?1\.4\.4['"]?(?:\s|$)/.test(setupBlock),
-            `${path} has setup-bun without bun-version 1.4.4`
+            /bun-version:\s*['"]?1\.4\.5['"]?(?:\s|$)/.test(setupBlock),
+            `${path} has setup-bun without bun-version 1.4.5`
         );
     }
 }

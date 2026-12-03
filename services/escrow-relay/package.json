@@ -19,7 +19,7 @@
     },
     "devDependencies": {
         "@types/aws-lambda": "^8.10.106",
-        "@types/node": "^18.19.68",
+        "@types/node": "^24.0.0",
         "serverless": "3.40.0",
         "serverless-esbuild": "1.55.0",
         "typescript": "^5.9.3",

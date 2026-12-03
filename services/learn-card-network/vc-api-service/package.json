@@ -22,7 +22,7 @@
         "@types/aws-lambda": "^8.10.106",
         "@types/cors": "^2.8.13",
         "@types/express": "^4.17.15",
-        "@types/node": "^18.0.0",
+        "@types/node": "^24.0.0",
         "esbuild": "^0.27.1",
         "serverless": "3.40.0",
         "serverless-certificate-creator": "1.6.0",
