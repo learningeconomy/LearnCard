@@ -27,8 +27,13 @@
 # AI Passport backend (services/ai-passport-backend) is the exception: its shared
 # secrets (for example AWS_BEARER_TOKEN_BEDROCK) live in the separate Infisical
 # "secret-management" project, so that target carries its own project ID and is
-# limited to the keys declared in the service's .env.example. You need access to
+# limited to the keys declared in the service's .env.example (and never writes the
+# container-only AI_PRIVACY_PYTHON / AI_PRIVACY_ASSET_DIR paths). You need access to
 # that project; `.infisical.json` is not used for it.
+#
+# Non-dev pulls write `<target .env>.<env>` overlays (for example `.env.staging`,
+# `.env.prod`). Every one of them is gitignored; the script refuses to write a
+# secret file that git would not ignore.
 # ==============================================================================
 
 set -euo pipefail
@@ -89,6 +94,18 @@ KEY_FILTER_FILES=(
   ""                                          # lca-api
   ""                                          # vc-api
   "services/ai-passport-backend/.env.example" # ai-passport
+)
+
+# Optional per-service keys that are never written (space separated), even when
+# the allowlist declares them or Infisical provides them. ai-passport: these two
+# are container paths from the Docker image and do not exist on a host machine.
+KEY_EXCLUDES=(
+  ""                                          # brain
+  ""                                          # cloud
+  ""                                          # app
+  ""                                          # lca-api
+  ""                                          # vc-api
+  "AI_PRIVACY_PYTHON AI_PRIVACY_ASSET_DIR"    # ai-passport
 )
 
 # Local .env file paths (relative to repo root). Staging/prod pulls write
@@ -235,6 +252,7 @@ for i in "${!SERVICE_KEYS[@]}"; do
   paths_str="${INFISICAL_PATHS[$i]}"
   project_id="${INFISICAL_PROJECT_IDS[$i]}"
   key_filter_file="${KEY_FILTER_FILES[$i]:+${REPO_ROOT}/${KEY_FILTER_FILES[$i]}}"
+  key_excludes="${KEY_EXCLUDES[$i]}"
   env_file="${REPO_ROOT}/${LOCAL_ENV_FILES[$i]}"
   output_file="$(output_env_file_for_slug "$env_file")"
   base_template_file="$(base_template_for_env_file "$env_file" "$output_file")"
@@ -245,6 +263,22 @@ for i in "${!SERVICE_KEYS[@]}"; do
   fi
 
   echo "  ▸ ${label} (${key})"
+
+  # A configured allowlist file must exist; an empty allowlist would silently
+  # write nothing useful.
+  if [[ -n "$key_filter_file" && ! -f "$key_filter_file" ]]; then
+    echo "    ✖ Error: key filter file not found: ${key_filter_file#${REPO_ROOT}/}" >&2
+    exit 1
+  fi
+
+  # Never write secrets to a path git would not ignore (for example a
+  # `.env.prod` overlay that no .gitignore rule covers).
+  if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree &>/dev/null \
+    && ! git -C "$REPO_ROOT" check-ignore -q -- "${output_file#${REPO_ROOT}/}"; then
+    echo "    ✖ Error: ${output_file#${REPO_ROOT}/} is not gitignored — refusing to write secrets there." >&2
+    echo "       Add an ignore rule for it, then re-run." >&2
+    exit 1
+  fi
 
   # Split paths on "|"
   IFS='|' read -ra paths <<< "$paths_str"
@@ -272,7 +306,7 @@ for i in "${!SERVICE_KEYS[@]}"; do
     # Ensure parent directory exists
     mkdir -p "$(dirname "$output_file")"
 
-    python3 - "$base_template_file" "$output_file" "$ENV_SLUG" "$key_filter_file" "${export_json_files[@]}" <<'PY'
+    python3 - "$base_template_file" "$output_file" "$ENV_SLUG" "$key_filter_file" "$key_excludes" "${export_json_files[@]}" <<'PY'
 import json
 import re
 import sys
@@ -283,7 +317,8 @@ base_template = Path(sys.argv[1])
 output_file = Path(sys.argv[2])
 env_slug = sys.argv[3]
 key_filter_file = Path(sys.argv[4]) if sys.argv[4] else None
-export_files = [Path(p) for p in sys.argv[5:]]
+excluded_keys = set(sys.argv[5].split())
+export_files = [Path(p) for p in sys.argv[6:]]
 
 
 def parse_env_file(path: Path) -> OrderedDict[str, str]:
@@ -343,7 +378,10 @@ def declared_keys(path: Path) -> set[str]:
 
 allowed_keys = None
 if key_filter_file is not None:
-    allowed_keys = declared_keys(key_filter_file) if key_filter_file.exists() else set()
+    if not key_filter_file.exists():
+        print(f"Error: key filter file not found: {key_filter_file}", file=sys.stderr)
+        sys.exit(1)
+    allowed_keys = declared_keys(key_filter_file)
 
 merged: OrderedDict[str, str] = parse_env_file(base_template)
 base_order = list(merged.keys())
@@ -397,20 +435,27 @@ for export_file in export_files:
         from_infisical.add(key)
 
 
-# The backend reads CAREER_ONE_STOP_CONFIG as USER_ID:API_KEY. Infisical stores
-# the two parts separately; compose the combined key when Infisical does not
-# already provide it, even if .env.example has a placeholder.
-user_id = merged.get("CAREER_ONE_STOP_USER_ID") or ""
-api_key = merged.get("CAREER_ONE_STOP_API_KEY") or ""
-if (
-    (allowed_keys is None or "CAREER_ONE_STOP_CONFIG" in allowed_keys)
-    and "CAREER_ONE_STOP_CONFIG" not in from_infisical
-    and user_id
-    and api_key
-):
-    merged["CAREER_ONE_STOP_CONFIG"] = f"{user_id}:{api_key}"
-merged.pop("CAREER_ONE_STOP_USER_ID", None)
-merged.pop("CAREER_ONE_STOP_API_KEY", None)
+# The backend reads CAREER_ONE_STOP_CONFIG as USER_ID:API_KEY and throws at
+# startup on any other nonempty value. Infisical stores the two parts separately,
+# so compose the combined key when Infisical does not already provide it. This
+# only applies to filtered targets whose allowlist declares the key.
+if allowed_keys is not None and "CAREER_ONE_STOP_CONFIG" in allowed_keys:
+    user_id = merged.get("CAREER_ONE_STOP_USER_ID") or ""
+    api_key = merged.get("CAREER_ONE_STOP_API_KEY") or ""
+    if "CAREER_ONE_STOP_CONFIG" not in from_infisical:
+        if user_id and api_key:
+            merged["CAREER_ONE_STOP_CONFIG"] = f"{user_id}:{api_key}"
+        elif not re.fullmatch(r"[^:\s]+:[^:\s]+", merged.get("CAREER_ONE_STOP_CONFIG", "")):
+            # No complete configuration anywhere: drop the .env.example
+            # placeholder (CAREER_ONE_STOP_CONFIG=CAREER_ONE_STOP_CONFIG) so the
+            # backend treats CareerOneStop as not configured instead of throwing.
+            # A hand-set valid USER_ID:API_KEY value is kept.
+            merged["CAREER_ONE_STOP_CONFIG"] = ""
+    merged.pop("CAREER_ONE_STOP_USER_ID", None)
+    merged.pop("CAREER_ONE_STOP_API_KEY", None)
+
+for excluded in excluded_keys:
+    merged.pop(excluded, None)
 
 
 def quote_value(value: str) -> str:

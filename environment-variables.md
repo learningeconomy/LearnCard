@@ -305,13 +305,25 @@ ones such as `AWS_BEARER_TOKEN_BEDROCK` and `CAREER_ONE_STOP_CONFIG`, are copied
 blank Infisical values are skipped. Unrelated secrets in the shared project never reach the file.
 If `CAREER_ONE_STOP_CONFIG` is absent but `CAREER_ONE_STOP_USER_ID` and `CAREER_ONE_STOP_API_KEY`
 are both set, the script writes `CAREER_ONE_STOP_CONFIG` as `USER_ID:API_KEY`. The backend only
-reads the combined variable.
+reads the combined variable. If Infisical has neither the combined key nor both parts, the script
+clears the `.env.example` placeholder (`CAREER_ONE_STOP_CONFIG=CAREER_ONE_STOP_CONFIG`) so the
+backend starts with CareerOneStop unconfigured instead of throwing at startup. A valid
+`USER_ID:API_KEY` you set by hand is kept.
+The container-only `AI_PRIVACY_PYTHON` and `AI_PRIVACY_ASSET_DIR` paths (`/opt/ai-privacy/...`, set by
+the Docker image) are never written to the host `.env`.
 Local Bedrock setup stays a single variable (`AWS_BEARER_TOKEN_BEDROCK`): no MFA and no AWS profile.
 `bun run env:pull` without `--only` also pulls this target, so run `infisical login` first or use
 `--only` to pull a single service. `--projectId=<id>` overrides the project for every target.
 
-Run `bun run --cwd services/ai-passport-backend scripts/check-env.ts` to confirm the generated
-file passes the backend's startup validation.
+Host runs also need `MONGO_URI`, `REDIS_HOST` and `REDIS_PORT`, which `env:pull` does not write. The
+backend README shows how to set them for the Compose containers (`.env.local`), and
+`bun run --cwd services/ai-passport-backend scripts/check-env.ts` confirms the generated file passes
+the backend's startup validation once they are set.
+
+Non-dev pulls (for example `--env=prod --only=ai-passport`) write `.env.<env>` overlays next to each
+target's `.env`. `.gitignore` covers `.env.*` in every `env:pull` target directory (only `.env.example`
+stays tracked), and `env:pull` refuses to write a secret file that git would not ignore. If you add a
+target, add its directory to the ignore block in `.gitignore`.
 
 ### Backup and Compare Workflow
 
@@ -331,7 +343,10 @@ between the current `.env` and `.env.backup` for each service.
 
 The compare-infisical command reports keys that are missing from Infisical,
 only present in Infisical, or have changed values compared to the current
-local `.env` file. It does not print full secret values.
+local `.env` file. It does not print full secret values. Both compare commands
+include the AI Passport backend; the Infisical comparison uses that target's
+project ID and applies the same `.env.example` allowlist, composed
+`CAREER_ONE_STOP_CONFIG`, and excluded container-only keys as `env:pull`.
 
 ## Service Targets
 

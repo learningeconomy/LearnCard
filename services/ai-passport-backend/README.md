@@ -2,19 +2,16 @@
 
 ## Running the Backend
 
-1. Install dependencies:
+Run the steps in this order. Docker Compose reads `.env` (it is the `backend`
+service's `env_file`), so generate it before the first Compose command.
+
+1. Install dependencies (from the repo root):
 
     ```
     bun install
     ```
 
-2. Start Qdrant vector database (required for embeddings storage):
-
-    ```
-    docker-compose up -d
-    ```
-
-3. Generate `.env` from Infisical (needs access to the `secret-management` project), from the repo root:
+2. Generate `.env` from Infisical (needs access to the `secret-management` project), from the repo root:
 
     ```
     infisical login
@@ -23,9 +20,39 @@
 
     Or copy `.env.example` to `.env` and fill it in by hand. See
     [environment-variables.md](../../environment-variables.md#ai-passport-backend).
+    `env:pull` does not write infrastructure settings (`MONGO_URI`, `REDIS_*`), and it
+    leaves out the container-only `AI_PRIVACY_PYTHON` / `AI_PRIVACY_ASSET_DIR` paths
+    (the Docker image sets them).
 
-4. Start the backend service:
+3. Start the local dependencies (Qdrant, Redis, and MongoDB) from this directory:
+
     ```
+    cd services/ai-passport-backend
+    docker compose up -d qdrant redis mongo
+    ```
+
+    Compose publishes Mongo on `27018`, Redis on `6384`, and Qdrant on `6333`.
+    Running `docker compose up -d` with no service names also starts the `backend`
+    container, which builds the image and runs the API inside Docker with its own
+    connection settings; skip steps 4 and 5 in that case.
+
+4. Point the host-run backend at those containers. Still in this directory, create
+   `.env.local` (gitignored; Bun loads it after `.env`, and `env:pull` never
+   overwrites it):
+
+    ```
+    cat > .env.local <<'EOF'
+    MONGO_URI=mongodb://localhost:27018/?replicaSet=rs0&directConnection=true
+    REDIS_HOST=localhost
+    REDIS_PORT=6384
+    EOF
+    ```
+
+5. Optionally confirm the environment passes startup validation, then start the backend
+   service from this directory:
+
+    ```
+    bun run scripts/check-env.ts
     bun run dev
     ```
 
