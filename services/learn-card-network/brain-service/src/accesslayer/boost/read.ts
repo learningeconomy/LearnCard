@@ -29,11 +29,11 @@ export const getBoostByUri = async (uri: string): Promise<BoostInstance | null> 
     return Boost.findOne({ where: { id } });
 };
 
-export const getBoostsByUri = async (uris: string[]): Promise<BoostInstance[]> => {
-    const ids = uris.map(uri => getIdFromUri(uri));
+export const getBoostsByIds = async (ids: string[]): Promise<BoostInstance[]> =>
+    Boost.findMany({ where: { id: { [Op.in]: ids } } });
 
-    return Boost.findMany({ where: { id: { [Op.in]: ids } } });
-};
+export const getBoostsByUri = async (uris: string[]): Promise<BoostInstance[]> =>
+    getBoostsByIds(uris.map(getIdFromUri));
 
 const convertBoostExclusions = (exclude: BoostExclusion) =>
     Object.fromEntries(

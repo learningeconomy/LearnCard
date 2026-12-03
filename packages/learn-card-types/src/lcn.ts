@@ -1735,6 +1735,40 @@ export const isReferralUpdateNotification = (notification: LCNNotification): boo
 export const AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX = 'auth-grant:';
 export const ACT_AS_HEADER = 'X-LearnCard-Act-As';
 
+export const RecognitionDraftInputValidator = z.strictObject({
+    boostId: z.uuid(),
+    recipientProfileId: LCNProfileValidator.shape.profileId,
+    evidenceRefs: z.array(z.string().min(1).max(2048)).max(20),
+});
+export type RecognitionDraftInput = z.infer<typeof RecognitionDraftInputValidator>;
+
+export const RecognitionDraftReceiptValidator = z.object({
+    draftId: z.uuid(),
+    expiresAt: z.iso.datetime(),
+});
+export type RecognitionDraftReceipt = z.infer<typeof RecognitionDraftReceiptValidator>;
+
+export const RecognitionTemplateValidator = z.object({
+    boostId: z.uuid(),
+    name: z.string().optional(),
+    status: LCNBoostStatus.exclude(['DRAFT']),
+});
+export type RecognitionTemplate = z.infer<typeof RecognitionTemplateValidator>;
+
+export const RecognitionTemplateListInputValidator = z
+    .strictObject({
+        cursor: z.number().int().nonnegative().optional(),
+        limit: z.number().int().min(1).max(50).default(20),
+    })
+    .default({ limit: 20 });
+export type RecognitionTemplateListInput = z.input<typeof RecognitionTemplateListInputValidator>;
+
+export const RecognitionTemplateListValidator = z.object({
+    records: RecognitionTemplateValidator.array(),
+    nextCursor: z.number().int().positive().optional(),
+});
+export type RecognitionTemplateList = z.infer<typeof RecognitionTemplateListValidator>;
+
 export const AuthGrantValidator = z.object({
     id: z.string(),
     name: z.string(),

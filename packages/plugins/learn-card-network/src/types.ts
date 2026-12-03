@@ -3,7 +3,13 @@ import type {
     ReferralAudienceInput,
     ReferralAudienceResult,
 } from '@learncard/types';
-import type { CampaignAudienceResult } from '@learncard/types';
+import type {
+    CampaignAudienceResult,
+    RecognitionDraftInput,
+    RecognitionDraftReceipt,
+    RecognitionTemplateList,
+    RecognitionTemplateListInput,
+} from '@learncard/types';
 import type {
     CreateReadableDeliveryRecipient,
     ReadableDeliveryRecipient,
@@ -1040,6 +1046,12 @@ export type LearnCardNetworkPluginMethods = {
     deleteClaimHook: (id: string) => Promise<boolean>;
 
     addAuthGrant: (authGrant: Partial<AuthGrantType>) => Promise<string>;
+    /** Use a Recognition draft API token scoped to the requested template. */
+    draftRecognition: (input: RecognitionDraftInput) => Promise<RecognitionDraftReceipt>;
+    /** Lists eligible templates scoped to the Recognition draft API token. */
+    listRecognitionTemplates: (
+        input?: RecognitionTemplateListInput
+    ) => Promise<RecognitionTemplateList>;
     getAuthGrant: (id: string) => Promise<Partial<AuthGrantType> | undefined>;
     getAuthGrants: (
         options?: Partial<PaginationOptionsType> & { query?: AuthGrantQuery }

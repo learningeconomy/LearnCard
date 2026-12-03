@@ -19,6 +19,11 @@ import { deleteAuthGrant } from '@accesslayer/auth-grant/delete';
 import { associateAuthGrantWithProfile } from '@accesslayer/auth-grant/relationships/create';
 import { v4 as uuid } from 'uuid';
 import { AUTH_GRANT_READ_ONLY_SCOPE } from 'src/constants/auth-grant';
+import {
+    getRecognitionDraftTemplateIds,
+    hasRecognitionScope,
+    RECOGNITION_DRAFT_GRANT_PREFIX,
+} from 'src/recognition/grants';
 
 export const authGrantsRouter = t.router({
     addAuthGrant: profileRoute
@@ -43,13 +48,34 @@ export const authGrantsRouter = t.router({
         )
         .output(z.string())
         .mutation(async ({ input, ctx }) => {
+            const scope = input.scope ?? AUTH_GRANT_READ_ONLY_SCOPE;
+            const isRecognitionDraft = hasRecognitionScope(scope);
+            if (isRecognitionDraft) {
+                if (!getRecognitionDraftTemplateIds(scope) || input.actAs) {
+                    throw new TRPCError({
+                        code: 'BAD_REQUEST',
+                        message: 'Recognition draft grants require exact template scopes',
+                    });
+                }
+                if (!ctx.user.isHolderVerified || ctx.user.isAuthGrant || ctx.user.onBehalfOf) {
+                    throw new TRPCError({
+                        code: 'FORBIDDEN',
+                        message: 'Sign in as the issuer to create a Recognition draft grant',
+                    });
+                }
+            }
+
+            const challengePrefix = isRecognitionDraft
+                ? RECOGNITION_DRAFT_GRANT_PREFIX
+                : AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX;
+
             try {
                 const authGrant = await createAuthGrant({
-                    scope: AUTH_GRANT_READ_ONLY_SCOPE,
                     ...input,
+                    scope,
                     status: AuthGrantStatusValidator.enum.active,
                     createdAt: new Date().toISOString(),
-                    challenge: `${AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX}${uuid()}`,
+                    challenge: `${challengePrefix}${uuid()}`,
                 });
 
                 await associateAuthGrantWithProfile(authGrant.id, ctx.user.profile.profileId);
