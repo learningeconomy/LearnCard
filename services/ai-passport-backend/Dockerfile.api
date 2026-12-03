@@ -19,8 +19,13 @@ ENV SKIP_DIDKIT_NAPI=1 \
 
 COPY . .
 
+# `--ignore-scripts` keeps dependency lifecycle scripts out of this stage. With a cold Bun cache
+# (a fresh or evicted builder cache), Bun runs mongodb-memory-server's postinstall before its
+# nested dependencies are linked, and the install dies with "Cannot find package 'yocto-queue'".
+# The build below needs none of those scripts: installs with and without them leave the same files
+# in node_modules, apart from the optional native cpu-features module that ssh2 treats as optional.
 RUN --mount=type=cache,target=/root/.bun/install/cache \
-    bun install --frozen-lockfile --filter ai-passport-backend
+    bun install --frozen-lockfile --filter ai-passport-backend --ignore-scripts
 
 WORKDIR /app/services/ai-passport-backend
 
