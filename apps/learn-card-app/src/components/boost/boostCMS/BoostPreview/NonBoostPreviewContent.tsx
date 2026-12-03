@@ -219,6 +219,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
                 shareCredentialUri={boostUri ?? credentialUri}
                 categoryType={categoryType}
                 verificationItems={detailVerificationItems}
+                verificationCredential={credential}
                 customLinkedCredentialsComponent={customLinkedCredentialsComponent}
                 existingEndorsements={existingEndorsements}
                 isEarnedBoost={isEarnedBoost}
@@ -330,6 +331,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
         return (
             <BoostMediaPreview
                 credential={credential}
+                verificationCredential={credential}
                 openDetailsSideModal={openDetailsSideModal}
                 handleShareBoost={handleShareBoost}
                 onDotsClick={onDotsClick}
@@ -477,6 +479,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
                             shareCredentialUri={boostUri ?? credentialUri}
                             categoryType={categoryType}
                             verificationItems={detailVerificationItems}
+                            verificationCredential={credential}
                             customLinkedCredentialsComponent={customLinkedCredentialsComponent}
                             existingEndorsements={existingEndorsements}
                             isEarnedBoost={isEarnedBoost}

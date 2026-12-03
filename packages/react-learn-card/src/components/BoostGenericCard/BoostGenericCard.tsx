@@ -23,6 +23,7 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
     customThumbComponent,
     innerOnClick,
     openDisabled,
+    openButtonAttributes,
     bgImgSrc,
     issuerName,
     customIssuerName,
@@ -92,6 +93,8 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
             )}
 
             <button
+                id={openButtonAttributes?.id}
+                aria-label={openButtonAttributes?.['aria-label']}
                 type="button"
                 disabled={openDisabled}
                 className="boost-generic-card-button z-10 flex flex-col grow rounded-[20px]"

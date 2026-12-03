@@ -4751,6 +4751,11 @@
     },
     "verification": {
         "title": "التحقق من الاعتمادات",
+        "boostAssociation": {
+            "check": "الأصالة:",
+            "notVerified": "لم يتم التحقق",
+            "absent": "لا تتضمّن بيانات الاعتماد هذه ارتباطًا موقّعًا بشبكة LearnCard."
+        },
         "viewJson": "عرض json",
         "hideJson": "إخفاء json",
         "status": {

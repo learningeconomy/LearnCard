@@ -111,7 +111,7 @@ describe('HCP consent links', () => {
         if (plain.kind !== 'ok') throw new Error('expected a valid link');
         expect(plain.request.canSuggest).toBeUndefined();
         expect(grantRequestFor(plain.request, new Date())).not.toHaveProperty('canWrite');
-        expect(grantRequestFor(plain.request, new Date()).access[0]?.actions).toEqual(['read']);
+        expect(grantRequestFor(plain.request, new Date()).access?.[0]?.actions).toEqual(['read']);
     });
 
     it('rejects a bad or repeated suggest param', () => {
