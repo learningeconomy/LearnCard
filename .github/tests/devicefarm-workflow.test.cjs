@@ -93,6 +93,95 @@ test('native jobs depend on authorization and separate source from the trusted c
     assert.match(workflow.jobs.report.if, /needs\.resolve-target\.result == 'success'/);
 });
 
+test('native jobs share one Bun cache writer and one staging web build each', () => {
+    assert.deepEqual(
+        workflow.jobs.android['runs-on'],
+        workflow.jobs.ios['runs-on'],
+        'The shared Bun package cache assumes matching runner labels'
+    );
+    const android = workflow.jobs.android.steps;
+    const ios = workflow.jobs.ios.steps;
+    const androidBun = android.find(step => step.uses?.startsWith('oven-sh/setup-bun@'));
+    const iosBun = ios.find(step => step.uses?.startsWith('oven-sh/setup-bun@'));
+    const androidRestore = android.find(step => step.uses?.startsWith('actions/cache/restore@'));
+    const iosRestore = ios.find(step => step.uses?.startsWith('actions/cache/restore@'));
+    const writeCache = android.find(step => step.uses?.startsWith('actions/cache/save@'));
+    assert.ok(androidBun && iosBun, 'Both native jobs must set up Bun');
+    assert.ok(androidRestore && iosRestore, 'Both native jobs must restore the Bun package cache');
+    assert.ok(writeCache, 'Android must save the Bun package cache');
+    assert.equal(iosBun.with['no-cache'], true);
+    assert.equal(androidBun.with['no-cache'], undefined);
+    assert.equal(iosBun.with['bun-version'], androidBun.with['bun-version']);
+    assert.deepEqual(iosRestore.with, androidRestore.with);
+    assert.equal(writeCache.with.path, androidRestore.with.path);
+    assert.equal(androidRestore.id, 'bun-package-cache');
+    assert.equal(writeCache.with.key, '${{ steps.bun-package-cache.outputs.cache-primary-key }}');
+    assert.equal(
+        writeCache.if,
+        `steps.${androidRestore.id}.outputs.cache-hit != 'true' && steps.${androidRestore.id}.outputs.cache-primary-key != ''`
+    );
+    assert.equal(writeCache['continue-on-error'], true);
+    const saveIndex = android.indexOf(writeCache);
+    assert.equal(android[saveIndex - 1].name, 'Install workspace dependencies');
+    assert.equal(android[saveIndex + 1].name, 'Build workspace dependencies');
+    const packageWriters = [...android, ...ios].filter(
+        step =>
+            /^actions\/cache(?:\/save)?@/.test(step.uses ?? '') &&
+            step.with?.path === androidRestore.with.path
+    );
+    assert.deepEqual(packageWriters, [writeCache]);
+
+    for (const steps of [android, ios]) {
+        const install = steps.find(step => step.name === 'Install workspace dependencies');
+        assert.equal(install.run, 'bun install --frozen-lockfile');
+        const webBuilds = steps.filter(step => step.run === 'bun run build');
+        assert.equal(webBuilds.length, 1);
+        assert.equal(webBuilds[0]['working-directory'], 'candidate/apps/learn-card-app');
+        assert.ok(webBuilds[0].env.VITE_NODE_ENV);
+    }
+});
+
+test('the dependency step builds only prerequisites when supported and honors older candidates', () => {
+    const step = steps => steps.find(item => item.name === 'Build workspace dependencies').run;
+    const build = step(workflow.jobs.android.steps);
+    assert.equal(step(workflow.jobs.ios.steps), build);
+    const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-build-dependencies-'));
+    try {
+        const projectDir = join(temporary, 'apps/learn-card-app');
+        mkdirSync(projectDir, { recursive: true });
+        writeFileSync(join(temporary, 'bunx'), '#!/bin/sh\nprintf "%s\\n" "$*"\n', {
+            mode: 0o700,
+        });
+        const env = {
+            ...process.env,
+            PATH: `${temporary}${delimiter}${process.env.PATH}`,
+        };
+        const project = join(projectDir, 'project.json');
+        for (const [targets, log, expected] of [
+            [
+                { 'build-dependencies': { executor: 'nx:noop' } },
+                'Using the LearnCard dependency-only Nx target.',
+                'nx run learn-card-app:build-dependencies',
+            ],
+            [
+                { build: { executor: 'nx:run-script' } },
+                'The dependency-only target is unavailable in this checkout. Using the full LearnCard Nx build.',
+                'nx build learn-card-app',
+            ],
+        ]) {
+            writeFileSync(project, JSON.stringify({ targets }));
+            const output = execFileSync('bash', ['-e', '-c', build], {
+                cwd: temporary,
+                env,
+                encoding: 'utf8',
+            });
+            assert.equal(output, `${log}\n${expected}\n`);
+        }
+    } finally {
+        rmSync(temporary, { recursive: true, force: true });
+    }
+});
+
 test('the trusted CLI patches the selected config without needing a candidate controller', () => {
     const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-config-'));
     try {

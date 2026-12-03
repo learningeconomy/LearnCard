@@ -66,7 +66,7 @@ jobs:
             - name: Setup pinned Bun
               uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.4.5
             - name: Setup pinned Python
               uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
               with:
@@ -84,7 +84,7 @@ jobs:
                   docker run --rm --network none --user "$(id -u):$(id -g)" \
                     -v "$GITHUB_WORKSPACE:/workspace:ro" -v "$RUNNER_TEMP:/artifacts" \
                     -w /workspace/services/learn-card-network/brain-service \
-                    oven/bun@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d \
+                    oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 \
                     bun --conditions=development scripts/export-openapi.ts /artifacts/openapi.json
             - name: Exercise public APIs through loopback-only HTTP transport
               env:
@@ -96,7 +96,7 @@ jobs:
                   docker run --rm --network none --user "$(id -u):$(id -g)" \
                     -v "$GITHUB_WORKSPACE:/workspace:ro" -v "$RUNNER_TEMP:/artifacts:ro" \
                     -w /workspace/services/learn-card-network/brain-service \
-                    oven/bun@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d \
+                    oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 \
                     bun --conditions=development scripts/verify-python-contracts.ts /artifacts/client-capture.json
             - name: Verify all generated Python syntax and imports
               run: python packages/open-api-lcn-clients/tests/check_integrity.py
