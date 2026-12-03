@@ -159,7 +159,7 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.4.5
 
             - name: Restore Bun package cache
               id: bun-package-cache
@@ -335,7 +335,7 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.4.5
                   no-cache: true
 
             - name: Restore Bun package cache
@@ -470,7 +470,7 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.4.5
 
             - name: Download device results
               uses: actions/download-artifact@v4
