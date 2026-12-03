@@ -1,0 +1,381 @@
+import { generateKeyPairSync, sign, verify } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createRecognitionMcpApp } from './app';
+import {
+    createRecognitionMcpAuth,
+    RECOGNITION_DRAFT_SCOPE,
+    type RecognitionOAuthClaims,
+} from './auth';
+import type { RecognitionBrain } from './brain';
+
+const issuerUrl = 'https://auth.recognition.example.test';
+const resourceUrl = 'https://recognition.example.test/';
+const identity = { subject: 'subject-1', clientId: 'client-1' };
+const grantId = 'grant-1';
+const redirectUri = 'https://client.example.test/oauth/callback';
+const draftInput = {
+    boostId: '5e916240-95e0-418b-a429-a87924caf28a',
+    recipientProfileId: 'recipient',
+    evidenceRefs: ['PR-123'],
+};
+const receipt = {
+    draftId: 'e57f036a-955a-4e2e-8cc9-28f240120132',
+    expiresAt: '2026-12-03T18:00:00.000Z',
+};
+const templates = {
+    records: [{ boostId: draftInput.boostId, name: 'Engineering review', status: 'LIVE' as const }],
+};
+
+const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+const encode = (input: unknown) => Buffer.from(JSON.stringify(input)).toString('base64url');
+const header = encode({ alg: 'EdDSA', typ: 'at+jwt' });
+
+const mintFixture = (overrides: Partial<RecognitionOAuthClaims> = {}, signingKey = privateKey) => {
+    const claims = encode({
+        issuer: issuerUrl,
+        audience: resourceUrl,
+        ...identity,
+        scopes: [RECOGNITION_DRAFT_SCOPE],
+        expiresAt: Math.floor(Date.now() / 1000) + 300,
+        ...overrides,
+    });
+    const input = `${header}.${claims}`;
+    return `${input}.${sign(null, Buffer.from(input), signingKey).toString('base64url')}`;
+};
+
+const verifyFixture = async (token: string): Promise<RecognitionOAuthClaims | null> => {
+    const [scheme, claims, signature, extra] = token.split('.');
+    if (scheme !== header || !claims || !signature || extra !== undefined) return null;
+    if (
+        !verify(
+            null,
+            Buffer.from(`${scheme}.${claims}`),
+            publicKey,
+            Buffer.from(signature, 'base64url')
+        )
+    ) {
+        return null;
+    }
+    return JSON.parse(Buffer.from(claims, 'base64url').toString());
+};
+
+const verifyOAuthAccessToken = vi.fn(verifyFixture);
+const resolveGrant = vi.fn<(subject: typeof identity) => Promise<string | null>>();
+const listRecognitionTemplates = vi.fn<RecognitionBrain['listRecognitionTemplates']>();
+const draftRecognition = vi.fn<RecognitionBrain['draftRecognition']>();
+const onEvent = vi.fn();
+const brain = { listRecognitionTemplates, draftRecognition };
+const auth = {
+    issuerUrl,
+    resourceUrl,
+    verifyOAuthAccessToken,
+    resolveGrant,
+    getClient: async (clientId: string) =>
+        clientId === identity.clientId
+            ? {
+                  client_id: clientId,
+                  redirect_uris: [redirectUri],
+                  token_endpoint_auth_method: 'none',
+              }
+            : undefined,
+};
+
+let server: Server;
+let loopback: string;
+
+beforeAll(async () => {
+    const app = createRecognitionMcpApp({ auth, brain, onEvent });
+    server = await new Promise<Server>(resolve => {
+        const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+    });
+    loopback = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+    if (server) await new Promise<void>(resolve => server.close(() => resolve()));
+});
+
+beforeEach(() => {
+    vi.resetAllMocks();
+    verifyOAuthAccessToken.mockImplementation(verifyFixture);
+    resolveGrant.mockResolvedValue(grantId);
+    listRecognitionTemplates.mockResolvedValue(templates);
+    draftRecognition.mockResolvedValue(receipt);
+});
+
+const rpc = (
+    token: string | undefined,
+    method = 'tools/list',
+    params: unknown = {},
+    signal?: AbortSignal
+) =>
+    fetch(`${loopback}/`, {
+        method: 'POST',
+        headers: {
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+        signal,
+    });
+
+describe('Recognition MCP HTTP authentication', () => {
+    it('advertises Recognition’s exact root resource in discovery and bearer challenges', async () => {
+        const discovery = await fetch(`${loopback}/.well-known/oauth-protected-resource`);
+        expect(discovery.status).toBe(200);
+        expect(await discovery.json()).toMatchObject({
+            resource: resourceUrl,
+            authorization_servers: [issuerUrl],
+            scopes_supported: [RECOGNITION_DRAFT_SCOPE],
+        });
+        const authorizationServer = await fetch(
+            `${loopback}/.well-known/oauth-authorization-server`
+        );
+        expect(await authorizationServer.json()).toMatchObject({ issuer: issuerUrl });
+
+        const response = await rpc(undefined);
+        expect(response.status).toBe(401);
+        expect(response.headers.get('www-authenticate')).toContain(
+            `resource_metadata="${resourceUrl}.well-known/oauth-protected-resource"`
+        );
+        expect(verifyOAuthAccessToken).not.toHaveBeenCalled();
+        expect(resolveGrant).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { audience: 'https://passport.example.test/' },
+        { audience: 'https://hcp.example.test/' },
+        { audience: `${resourceUrl}mcp` },
+        { issuer: 'https://unexpected.example.test/' },
+        { issuer: `${issuerUrl}/` },
+        { subject: '' },
+        { clientId: '' },
+        { expiresAt: 0 },
+        { expiresAt: Number.POSITIVE_INFINITY },
+    ])('rejects verified claims outside the Recognition contract %o', async overrides => {
+        const response = await rpc(mintFixture(overrides));
+
+        expect(response.status).toBe(401);
+        expect(await response.json()).toMatchObject({ error: 'invalid_token' });
+        expect(resolveGrant).not.toHaveBeenCalled();
+    });
+
+    it('rejects a JWT from another signer and rejects a Brain-style bearer', async () => {
+        const wrongSigner = generateKeyPairSync('ed25519').privateKey;
+        const forged = await rpc(mintFixture({}, wrongSigner));
+        expect(forged.status).toBe(401);
+        const brainFixture = `${encode({ alg: 'EdDSA' })}.${encode({
+            vp: { holder: 'did:web:example.test:users:org' },
+            nonce: 'auth-grant:recognition:draft:example',
+        })}.signature`;
+        expect((await rpc(brainFixture)).status).toBe(401);
+        expect(resolveGrant).not.toHaveBeenCalled();
+    });
+
+    it.each([{ scopes: [] }, { scopes: ['recognition:*'] }, { scopes: ['recognition:issue'] }])(
+        'rejects a token without the exact draft scope %o',
+        async ({ scopes }) => {
+            const response = await rpc(mintFixture({ scopes }));
+
+            expect(response.status).toBe(403);
+            expect(await response.json()).toMatchObject({ error: 'insufficient_scope' });
+            expect(resolveGrant).not.toHaveBeenCalled();
+        }
+    );
+
+    it('requires a live grant before returning the MCP tool catalog', async () => {
+        resolveGrant.mockResolvedValue(null);
+
+        const response = await rpc(mintFixture());
+
+        expect(response.status).toBe(401);
+        expect(resolveGrant).toHaveBeenCalledExactlyOnceWith(identity);
+        expect(listRecognitionTemplates).not.toHaveBeenCalled();
+        expect(draftRecognition).not.toHaveBeenCalled();
+    });
+
+    it('reports a grant lookup outage without leaking verifier details', async () => {
+        resolveGrant.mockRejectedValue(new Error('PRIVATE_GRANT_LOOKUP_FAILURE'));
+
+        const response = await rpc(mintFixture());
+
+        expect(response.status).toBe(500);
+        expect(await response.text()).not.toContain('PRIVATE_GRANT_LOOKUP_FAILURE');
+        expect(onEvent).toHaveBeenCalledExactlyOnceWith('error', 'auth_verification_failed');
+    });
+
+    it('lists and calls the two tools with only the verified binding', async () => {
+        const token = mintFixture();
+        const listing = await rpc(token);
+        expect(listing.status).toBe(200);
+        const toolList = await listing.json();
+        expect(toolList.result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual([
+            'draft_recognition',
+            'list_recognition_templates',
+        ]);
+
+        const list = await rpc(token, 'tools/call', {
+            name: 'list_recognition_templates',
+            arguments: {},
+        });
+        expect(list.status).toBe(200);
+        expect(await list.json()).toMatchObject({ result: { structuredContent: templates } });
+        expect(listRecognitionTemplates).toHaveBeenCalledExactlyOnceWith(
+            { grantId, clientId: identity.clientId },
+            { limit: 20 },
+            expect.any(AbortSignal)
+        );
+
+        const draft = await rpc(token, 'tools/call', {
+            name: 'draft_recognition',
+            arguments: draftInput,
+        });
+        expect(draft.status).toBe(200);
+        expect(await draft.json()).toMatchObject({ result: { structuredContent: receipt } });
+        expect(draftRecognition).toHaveBeenCalledExactlyOnceWith(
+            { grantId, clientId: identity.clientId },
+            draftInput,
+            expect.any(AbortSignal)
+        );
+        expect(resolveGrant.mock.calls).toEqual([[identity], [identity], [identity]]);
+    });
+
+    it('proxies an authorization request with the Recognition resource and PKCE challenge', async () => {
+        const request = new URL('/authorize', loopback);
+        const challenge = 'a'.repeat(43);
+        request.search = new URLSearchParams({
+            client_id: identity.clientId,
+            redirect_uri: redirectUri,
+            response_type: 'code',
+            code_challenge_method: 'S256',
+            code_challenge: challenge,
+            scope: RECOGNITION_DRAFT_SCOPE,
+            resource: resourceUrl,
+        }).toString();
+
+        const response = await fetch(request, { redirect: 'manual' });
+        expect(response.status).toBe(302);
+
+        const location = new URL(response.headers.get('location')!);
+        expect(location.origin).toBe(new URL(issuerUrl).origin);
+        expect(location.pathname).toBe('/oauth/authorize');
+        expect(location.searchParams.get('resource')).toBe(resourceUrl);
+        expect(location.searchParams.get('code_challenge')).toBe(challenge);
+        expect(location.searchParams.get('scope')).toBe(RECOGNITION_DRAFT_SCOPE);
+    });
+
+    it('keeps the token exchange at the configured authorization server', async () => {
+        const upstreamRequests: { path: string | undefined; body: string }[] = [];
+        const upstream = createServer(async (request, response) => {
+            const chunks: Buffer[] = [];
+            for await (const chunk of request) chunks.push(chunk);
+            upstreamRequests.push({ path: request.url, body: Buffer.concat(chunks).toString() });
+            if (request.url === '/oauth/token') {
+                response.writeHead(307, { location: '/unexpected-destination' }).end();
+            } else {
+                response.writeHead(200, { 'content-type': 'application/json' });
+                response.end(
+                    JSON.stringify({ access_token: 'fixture-token', token_type: 'Bearer' })
+                );
+            }
+        });
+        await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve));
+
+        try {
+            const { port } = upstream.address() as AddressInfo;
+            const { provider } = createRecognitionMcpAuth({
+                ...auth,
+                authorizationServerUrl: `http://127.0.0.1:${port}`,
+            });
+            const client = await auth.getClient(identity.clientId);
+            if (!client) throw new Error('OAuth fixture client unavailable');
+
+            await expect(
+                provider.exchangeAuthorizationCode(
+                    client,
+                    'fixture-code',
+                    'fixture-verifier',
+                    redirectUri,
+                    new URL(resourceUrl)
+                )
+            ).rejects.toThrow();
+
+            expect(upstreamRequests).toHaveLength(1);
+            expect(upstreamRequests[0]?.path).toBe('/oauth/token');
+            const request = new URLSearchParams(upstreamRequests[0]?.body);
+            expect(request.get('resource')).toBe(resourceUrl);
+            expect(request.get('code_verifier')).toBe('fixture-verifier');
+        } finally {
+            await new Promise<void>(resolve => upstream.close(() => resolve()));
+        }
+    });
+
+    it('aborts the in-flight tool when its HTTP request disconnects', async () => {
+        const onAbort = vi.fn();
+        draftRecognition.mockImplementation(
+            (_binding, _input, signal) =>
+                new Promise(resolve => {
+                    signal?.addEventListener(
+                        'abort',
+                        () => {
+                            onAbort();
+                            resolve(receipt);
+                        },
+                        { once: true }
+                    );
+                })
+        );
+        const controller = new AbortController();
+        const request = rpc(
+            mintFixture(),
+            'tools/call',
+            {
+                name: 'draft_recognition',
+                arguments: draftInput,
+            },
+            controller.signal
+        );
+        const disconnected = expect(request).rejects.toMatchObject({ name: 'AbortError' });
+
+        try {
+            await vi.waitFor(() => expect(draftRecognition).toHaveBeenCalledOnce());
+        } finally {
+            controller.abort();
+        }
+        await disconnected;
+        await vi.waitFor(() => expect(onAbort).toHaveBeenCalledOnce());
+    });
+
+    it.each([
+        'http://recognition.example.test/',
+        `${resourceUrl}mcp`,
+        `${resourceUrl}?query`,
+        `${resourceUrl}?`,
+        `${resourceUrl}#`,
+    ])('fails startup for a non-root or insecure remote resource %s', invalidResourceUrl => {
+        expect(() =>
+            createRecognitionMcpApp({
+                auth: { ...auth, resourceUrl: invalidResourceUrl },
+                brain,
+            })
+        ).toThrow(TypeError);
+    });
+
+    it.each([
+        { issuerUrl: 'https://AUTH.recognition.example.test' },
+        { issuerUrl: 'https://user:password@auth.recognition.example.test/' },
+        { issuerUrl: `${issuerUrl}#` },
+        { authorizationServerUrl: 'http://auth.recognition.example.test/' },
+        { authorizationServerUrl: `${issuerUrl}?` },
+        { tokenPath: '@different-origin.example.test/token' },
+    ])('rejects invalid or insecure authorization server configuration', overrides => {
+        expect(() => createRecognitionMcpApp({ auth: { ...auth, ...overrides }, brain })).toThrow(
+            TypeError
+        );
+    });
+});
