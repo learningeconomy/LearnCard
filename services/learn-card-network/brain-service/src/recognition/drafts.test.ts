@@ -38,6 +38,31 @@ describe('recognition drafts', () => {
         await expect(getRecognitionDraft(scope, draftId)).resolves.toBeNull();
     });
 
+    it('deduplicates concurrent retries without replacing the draft or extending its expiry', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-04T15:00:00Z'));
+        const scheduled = { ...input, idempotencyKey: 'a'.repeat(64) };
+        const [first, concurrent] = await Promise.all([
+            createRecognitionDraft(scope, scheduled),
+            createRecognitionDraft(scope, scheduled),
+        ]);
+        expect(concurrent).toEqual(first);
+
+        vi.setSystemTime(new Date('2026-12-04T15:20:00Z'));
+        await expect(createRecognitionDraft(scope, scheduled)).resolves.toEqual(first);
+        await expect(
+            createRecognitionDraft(scope, { ...scheduled, evidenceRefs: ['another-pr'] })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(
+            createRecognitionDraft({ ...scope, grantId: 'different-grant' }, scheduled)
+        ).resolves.not.toMatchObject({ draftId: first.draftId });
+        await expect(getRecognitionDraft(scope, first.draftId)).resolves.toEqual({
+            ...scope,
+            ...input,
+            expiresAt: '2026-12-04T16:00:00.000Z',
+        });
+    });
+
     it('hides drafts from another organization or grant', async () => {
         const { draftId } = await createRecognitionDraft(scope, input);
 

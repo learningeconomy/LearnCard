@@ -1,6 +1,6 @@
 # Recognition MCP
 
-The draft-only Recognition MCP app uses `@learncard/mcp` for Streamable HTTP and OAuth discovery. It exposes `list_recognition_templates` and `draft_recognition`. Listing returns the published badge templates a grant can use. A draft expires after an hour.
+Recognition MCP uses `@learncard/mcp` for Streamable HTTP and OAuth discovery. A draft grant can list eligible published templates and save nominations. When configured, it can also prepare a batch review card and check its status. A separate author grant enables previewing, saving, and publishing templates.
 
 ## Host integration
 
@@ -14,7 +14,11 @@ Requests to the MCP endpoint can omit the `Origin` header. If they send one, it 
 
 Use direct upstream URLs for OAuth and Brain. Credential-bearing requests fail on redirects. Cancellation in this draft is tied to the tool's HTTP connection. On disconnect, the shared transport aborts the tool's request to Brain. Brain may already have saved a draft when a tool response is lost, so treat the result as unconfirmed and avoid retrying the same nomination automatically.
 
-The host composition, production OAuth issuer, and grant provisioning are deployment work. This package supplies the app factory and its typed Brain adapter. Badge approval and issuance are follow-on work.
+Use `createRecognitionAuthorBrain` and `auth.resolveAuthorGrant` to enable the author tools. Bind the exact author grant to the verified OAuth subject and client. A session may hold both dedicated grants after consent. A token with draft access cannot author templates, and a token with author access does not confer draft access.
+
+Set `batchReview.siteOrigin` to the LearnCard site using the same Brain environment. The card opens a signed-in LearnCard review page for a human to confirm the selection. Brain releases recipient-bound claim links there. A card refresh only reads approval status.
+
+See [Friday nominations](./FRIDAY.md) for the scheduled workload and [ChatGPT pilot](./CHATGPT-PILOT.md) for the disposable browser demo.
 
 ## Verification
 

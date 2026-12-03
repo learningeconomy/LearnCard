@@ -13,6 +13,7 @@ import {
     ACT_AS_HEADER,
     AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX,
     CONTRACT_APPROVAL_REQUIRED,
+    RECOGNITION_AUTHOR_GRANT_HEADER,
     RECOGNITION_DRAFT_GRANT_HEADER,
 } from '@learncard/types';
 import { ContactMethodType } from '@learncard/types';
@@ -54,6 +55,8 @@ import {
 } from '@helpers/delegate-auth-request.helpers';
 import {
     getRecognitionDraftTemplateIds,
+    isRecognitionAuthorScope,
+    RECOGNITION_AUTHOR_GRANT_PREFIX,
     RECOGNITION_DRAFT_GRANT_PREFIX,
 } from 'src/recognition/grants';
 
@@ -89,6 +92,7 @@ export type Context = {
         profileId: string;
         templateIds: ReadonlySet<string>;
     };
+    recognitionAuthorGrant?: { id: string; profileId: string };
     actAs?: string;
     contactMethod?: ContactMethodType;
     /**
@@ -249,22 +253,23 @@ export const createContext = async (
                 if (typeof challenge !== 'string') return { domain, tenant, sourceIp };
 
                 // A Recognition nonce stays on this path even if its grant was revoked or expired.
-                if (challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)) {
+                const isRecognitionAuthor = challenge.startsWith(RECOGNITION_AUTHOR_GRANT_PREFIX);
+                if (isRecognitionAuthor || challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)) {
                     const context = { domain, tenant, sourceIp };
                     if (!isHolderVerified || actAs) return context;
 
                     const grant = await isAuthGrantChallengeValidForDID(challenge, did);
-                    const templateIds = getRecognitionDraftTemplateIds(grant.scope);
+                    const grantHeader = isRecognitionAuthor
+                        ? RECOGNITION_AUTHOR_GRANT_HEADER
+                        : RECOGNITION_DRAFT_GRANT_HEADER;
                     // Recognition MCP sets this header. Direct Brain clients may use the grant token alone.
                     const expectedGrantId = headerEntries.find(
-                        ([name]) =>
-                            name.toLowerCase() === RECOGNITION_DRAFT_GRANT_HEADER.toLowerCase()
+                        ([name]) => name.toLowerCase() === grantHeader.toLowerCase()
                     )?.[1];
                     if (
                         !grant.isChallengeValid ||
                         !grant.id ||
                         !grant.profileId ||
-                        !templateIds ||
                         (expectedGrantId !== undefined && expectedGrantId !== grant.id) ||
                         grant.actAs ||
                         did !== getDidWeb(domain, grant.profileId)
@@ -272,7 +277,20 @@ export const createContext = async (
                         return context;
                     }
 
-                    // Bind drafts to the validated grant ID and issuer. Legacy procedures require ctx.user.
+                    // Legacy procedures require ctx.user. Recognition grants use a separate context.
+                    if (isRecognitionAuthor) {
+                        return isRecognitionAuthorScope(grant.scope)
+                            ? {
+                                  ...context,
+                                  recognitionAuthorGrant: {
+                                      id: grant.id,
+                                      profileId: grant.profileId,
+                                  },
+                              }
+                            : context;
+                    }
+                    const templateIds = getRecognitionDraftTemplateIds(grant.scope);
+                    if (!templateIds) return context;
                     return {
                         ...context,
                         recognitionDraftGrant: {
@@ -707,6 +725,12 @@ export const recognitionDraftRoute = openRouteWithPrivateInput.use(async ({ ctx,
     if (!ctx.recognitionDraftGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
 
     return next({ ctx: { recognitionDraftGrant: ctx.recognitionDraftGrant } });
+});
+
+export const recognitionAuthorRoute = openRouteWithPrivateInput.use(async ({ ctx, next }) => {
+    if (!ctx.recognitionAuthorGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
+
+    return next({ ctx: { recognitionAuthorGrant: ctx.recognitionAuthorGrant } });
 });
 
 /** `privateDidAndChallengeRoute` that also enforces `meta.requiredScope` for API tokens. */
