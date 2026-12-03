@@ -130,8 +130,8 @@ abort 'browser must be a cache consumer' unless browser_setup.dig('with', 'save-
 abort 'exactly the first service shard must write the cache' unless service_setup.dig('with', 'save-cache') == "${{ env.E2E_SHARD == '1' }}"
 setup = YAML.load_file(File.join(File.dirname(ARGV[0]), '../actions/setup/action.yml'))
 abort 'other setup consumers must retain cache saving by default' unless setup.dig('inputs', 'save-cache', 'default') == 'true'
-restore = setup.fetch('runs').fetch('steps').find { |step| step['uses'] == 'actions/cache/restore@v6' }
-save = setup.fetch('runs').fetch('steps').find { |step| step['uses'] == 'actions/cache@v6' }
+restore = setup.fetch('runs').fetch('steps').find { |step| step['uses']&.start_with?('actions/cache/restore@') }
+save = setup.fetch('runs').fetch('steps').find { |step| step['uses']&.start_with?('actions/cache@') }
 abort 'cache reader/writer paths and keys must match' unless restore.fetch('with') == save.fetch('with')
 abort 'cache modes must be mutually exclusive' unless restore.fetch('if') == "${{ inputs.save-cache != 'true' }}" && save.fetch('if') == "${{ inputs.save-cache == 'true' }}"
 abort 'final aggregate must not request another runner' if jobs.key?('e2e')

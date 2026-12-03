@@ -66,6 +66,7 @@ export * from './components/form-inputs';
 export * from './components/toast/Toast';
 export * from './components/loaders/LoadingSpinner';
 export * from './components/loaders/CredentialListSkeleton';
+export * from './components/skeleton/SkeletonBlock';
 export * from './components/SkillCompetencyCard';
 
 export * from './utils/regexes';
@@ -93,6 +94,7 @@ export * from './auth-adapters';
 // Auth Status - canonical race-safe auth-gate selector for all gating decisions
 export * from './auth-status/authStatus';
 export * from './auth-status/useAuthStatus';
+export * from './auth-status/useIsProfileRestoring';
 export * from './auth-status/useAuthGateState';
 
 // Offline resilience - connectivity model + boot-time deadline utility

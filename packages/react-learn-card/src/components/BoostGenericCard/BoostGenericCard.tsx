@@ -22,6 +22,8 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
     checkStatus,
     customThumbComponent,
     innerOnClick,
+    openDisabled,
+    openButtonAttributes,
     bgImgSrc,
     issuerName,
     customIssuerName,
@@ -46,8 +48,6 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
 
     const handleInnerClick = () => innerOnClick?.();
     const handleOptionsClick = () => optionsTriggerOnClick?.();
-
-    const DisplayIcon = getDisplayIcon(displayType as DisplayTypeEnum);
 
     // Shared revoked/suspended treatment (see getLifecycleTreatment). Inline styles are
     // used (not Tailwind classes) because the consumer app's Tailwind doesn't scan this
@@ -93,7 +93,10 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
             )}
 
             <button
+                id={openButtonAttributes?.id}
+                aria-label={openButtonAttributes?.['aria-label']}
                 type="button"
+                disabled={openDisabled}
                 className="boost-generic-card-button z-10 flex flex-col grow rounded-[20px]"
                 onClick={handleInnerClick}
             >
@@ -192,7 +195,9 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
                         <div
                             className={`mt-auto flex items-center justify-center py-1 w-full ${linkedCredentialsClassName}`}
                         >
-                            <DisplayIcon className="h-[20px] w-[20px] text-grayscale-900" />
+                            {React.createElement(getDisplayIcon(displayType as DisplayTypeEnum), {
+                                className: 'h-[20px] w-[20px] text-grayscale-900',
+                            })}
                             <span className="ml-1 text-sm font-semibold text-grayscale-900">
                                 +{linkedCredentialsCount} Linked
                             </span>

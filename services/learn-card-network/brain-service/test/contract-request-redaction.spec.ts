@@ -57,10 +57,11 @@ describe('redaction of email-addressed contract requests', () => {
                 expiresAt: '2999-01-01T00:00:00.000Z',
             }
         );
-    const accept = async (contractUri: string) =>
+    const accept = async (contractUri: string, requestId: string) =>
         learner.clients.fullAuth.contracts.consentToContract({
             contractUri,
             terms: normalFullTerms,
+            expectedRequestId: requestId,
             audienceVersion: (
                 await owner.clients.fullAuth.contracts.getConsentFlowContract({ uri: contractUri })
             ).audienceVersion,
@@ -103,7 +104,7 @@ describe('redaction of email-addressed contract requests', () => {
             expect(JSON.stringify(rows)).not.toContain(learner.profileId);
         }
 
-        await accept(contractUri);
+        await accept(contractUri, requestId);
         const rows = await recipient.clients.fullAuth.contracts.getContractSentRequests({
             contractUri,
         });
@@ -137,7 +138,7 @@ describe('redaction of email-addressed contract requests', () => {
             profile: { profileId: learner.profileId },
         });
 
-        await accept(contractUri);
+        await accept(contractUri, requestId);
         expect(await status(recipient)).toMatchObject({
             requestId,
             status: 'accepted',
