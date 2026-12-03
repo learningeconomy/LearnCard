@@ -207,7 +207,7 @@ type ShellProps = {
     variant: 'sheet' | 'onboarding';
     heading: 'h1' | 'h2';
     /** Takes the title, so the step can move focus to it when the screen changes. */
-    headingRef?: React.RefObject<HTMLElement>;
+    headingRef?: React.RefObject<HTMLElement | null>;
     icon?: IconKind;
     title?: string;
     body?: React.ReactNode;
@@ -302,7 +302,7 @@ const StepShell: React.FC<ShellProps> = ({
 const Row: React.FC<{
     icon: Exclude<IconKind, 'busy'>;
     title: string;
-    titleRef?: React.RefObject<HTMLElement>;
+    titleRef?: React.RefObject<HTMLElement | null>;
     subtitle?: React.ReactNode;
     action?: React.ReactNode;
 }> = ({ icon, title, titleRef, subtitle, action }) => {
