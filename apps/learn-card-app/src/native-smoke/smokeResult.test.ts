@@ -112,7 +112,7 @@ describe('renderSmokeSummary', () => {
         expect(summary.split(screenshotUrl)).toHaveLength(2);
     });
 
-    it('keeps passing checkpoints, labels provider details, and excludes presigned media', () => {
+    it('keeps passing checkpoints and explains missing failure logs without exposing presigned media', () => {
         const signedUrl = 'https://example.test/recording.mp4?X-Amz-Signature=hidden';
         const files: SmokeResultFile[] = [
             {
@@ -132,6 +132,10 @@ describe('renderSmokeSummary', () => {
                         status: 'error',
                         detail: `Host unavailable at ${signedUrl}`,
                         videoUrl: signedUrl,
+                        evidenceWarnings: [
+                            'Device Farm job artifact screenshot lookup failed',
+                            'Device Farm suite lookup failed (AccessDeniedException)',
+                        ],
                     },
                 ],
             },
@@ -141,7 +145,7 @@ describe('renderSmokeSummary', () => {
 
         expect(alerts[0]?.lastCheckpoint).toBe('credential-details-open');
         expect(alerts[1]?.reason).toBe(
-            'infra — failed checkpoint: unavailable — last checkpoint: unavailable — assertion: unavailable — Device Farm detail: Host unavailable at [url redacted]'
+            'infra — failed checkpoint: unavailable — last checkpoint: unavailable — assertion: unavailable — Device Farm detail: Host unavailable at [url redacted] — Device Farm suite lookup failed (AccessDeniedException)'
         );
         expect(alerts[1]?.videoUrl).toBeUndefined();
         expect(summary).toContain('assertion: unavailable — Device Farm detail: Host unavailable');

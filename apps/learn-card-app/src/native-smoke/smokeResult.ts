@@ -212,6 +212,13 @@ export const smokePlatformAlerts = (
         };
         if (failure) {
             const media = failureMedia[platform];
+            const logWarning = failure.assertion
+                ? undefined
+                : failure.evidenceWarnings?.find(warning =>
+                      /^(?:Device Farm (?:job|suite|test) lookup|Device Farm (?:job|test) artifact (?:file|log) lookup|Automation log download) failed\b/.test(
+                          warning
+                      )
+                  );
             alert.videoUrl = githubArtifactUrl(media?.videoUrl);
             alert.screenshotUrl = githubArtifactUrl(media?.screenshotUrl);
             alert.reason = [
@@ -222,6 +229,7 @@ export const smokePlatformAlerts = (
                 `last checkpoint: ${failure.lastCheckpoint ?? 'unavailable'}`,
                 failure.failedTest ? safeSmokeTestName(failure.failedTest) : '',
                 failureDetail(failure),
+                logWarning ? safeSmokeText(logWarning) : '',
             ]
                 .filter(Boolean)
                 .join(' — ');
