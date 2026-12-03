@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 export default createVitestConfig(serviceIntegrationPreset, {
     test: {
         include: ['test/**/*.spec.ts'],
+        ...(process.env.LEARNCARD_RECOGNITION_CODEX_DEMO === '1' ? { testTimeout: 150_000 } : {}),
         execArgv: ['--conditions=development'],
         globalSetup: require.resolve('../brain-service/test-setup.ts'),
         alias: { '@instance': require.resolve('../brain-service/test/helpers/mock-instance.ts') },
