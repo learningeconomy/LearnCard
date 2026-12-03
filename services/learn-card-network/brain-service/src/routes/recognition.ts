@@ -22,8 +22,11 @@ import {
     getPrimarySigningAuthorityForUser,
     getSigningAuthorityForUserByName,
 } from '@accesslayer/signing-authority/relationships/read';
-import { getBoostUri, isBoostViewableByClaimLink } from '@helpers/boost.helpers';
-import { environment } from '@environment';
+import {
+    getBoostUri,
+    isBoostViewableByClaimLink,
+    isDirectRecognitionClaimHolder,
+} from '@helpers/boost.helpers';
 import { enforceRateLimits } from '@helpers/rateLimit.helpers';
 import type { BoostInstance } from '@models';
 import { profileRouteWithoutInputCapture, recognitionDraftRoute, t } from '@routes';
@@ -34,6 +37,11 @@ import {
     readRecognitionBatch,
     type RecognitionBatch,
 } from 'src/recognition/batches';
+import { getRecognitionApprovalDelegate } from 'src/recognition/approvalPolicy';
+import {
+    queueRecognitionClaimReady,
+    queueRecognitionReviewPending,
+} from 'src/recognition/notifications';
 import type { RecognitionDraft } from 'types/recognition';
 import {
     getRecognitionDraftTemplateIds,
@@ -89,20 +97,7 @@ const checkApprover = (
     const approver = user.profile.profileId;
     if (approver === issuerProfileId) return;
 
-    try {
-        const delegates = z
-            .record(z.string(), z.string())
-            .parse(JSON.parse(environment.RECOGNITION_APPROVAL_DELEGATES ?? '{}'));
-        if (Object.hasOwn(delegates, issuerProfileId) && delegates[issuerProfileId] === approver) {
-            return;
-        }
-    } catch {
-        throw new TRPCError({
-            code: 'SERVICE_UNAVAILABLE',
-            message: 'Recognition approval is unavailable.',
-        });
-    }
-    throw denied;
+    if (getRecognitionApprovalDelegate(issuerProfileId) !== approver) throw denied;
 };
 
 const getRecognitionTemplate = async (
@@ -237,7 +232,7 @@ const approveReviewedDraft = async (
             existing.signingAuthority.name !== input.signingAuthority.name.toLowerCase()
         )
             throw conflict;
-        return approvalOutput.parse(existing);
+        return existing;
     }
 
     const { approval, review } = await readReview(input, domain, snapshot);
@@ -248,7 +243,7 @@ const approveReviewedDraft = async (
         approverProfileId,
     });
     if (result.reviewDigest !== review.reviewDigest) throw conflict;
-    return approvalOutput.parse(result);
+    return result;
 };
 
 const batchReviewResult = z.discriminatedUnion('status', [
@@ -346,6 +341,27 @@ const canReportUnavailableDraft = (error: unknown): boolean =>
 
 export const recognitionRouter = t.router({
     ...recognitionAuthorProcedures,
+    getMyRecognitionClaim: profileRouteWithoutInputCapture
+        .input(z.strictObject({ draftId: z.uuid() }))
+        .output(approvalOutput.nullable())
+        .query(async ({ ctx, input }) => {
+            if (!isDirectRecognitionClaimHolder(ctx.user)) {
+                throw new TRPCError({ code: 'FORBIDDEN' });
+            }
+
+            const approval = await getRecognitionApproval(input.draftId);
+            if (
+                !approval ||
+                approval.draftId !== input.draftId ||
+                approval.recipientProfileId !== ctx.user.profile.profileId ||
+                Date.parse(approval.expiresAt) <= Date.now()
+            ) {
+                return null;
+            }
+
+            return approvalOutput.parse(approval);
+        }),
+
     reviewDraft: profileRouteWithoutInputCapture
         .input(reviewInput)
         .output(reviewOutput)
@@ -359,7 +375,9 @@ export const recognitionRouter = t.router({
         .output(approvalOutput)
         .mutation(async ({ ctx, input }) => {
             checkApprover(input.issuerProfileId, ctx.user);
-            return approveReviewedDraft(input, ctx.domain, ctx.user.profile.profileId);
+            return approvalOutput.parse(
+                await approveReviewedDraft(input, ctx.domain, ctx.user.profile.profileId)
+            );
         }),
 
     assembleBatch: recognitionDraftRoute
@@ -375,13 +393,16 @@ export const recognitionRouter = t.router({
                     description: 'daily recognition batch requests for this grant',
                 },
             ]);
-            return getBatchStatus(
-                await assembleRecognitionBatch(
-                    { issuerProfileId: grant.profileId, grantId: grant.id },
-                    grant.templateIds,
-                    input.draftIds
-                )
+            const batch = await assembleRecognitionBatch(
+                { issuerProfileId: grant.profileId, grantId: grant.id },
+                grant.templateIds,
+                input.draftIds
             );
+            const status = await getBatchStatus(batch);
+            if (status.nominations.some(nomination => nomination.status === 'pending')) {
+                await queueRecognitionReviewPending(batch, ctx.domain);
+            }
+            return status;
         }),
 
     getBatchStatus: recognitionDraftRoute
@@ -469,13 +490,18 @@ export const recognitionRouter = t.router({
             const results: z.infer<typeof batchApprovalResult>[] = [];
             for (const selection of input.selected) {
                 try {
-                    const claim = await approveReviewedDraft(
+                    const approval = await approveReviewedDraft(
                         { issuerProfileId, grantId, signingAuthority, ...selection },
                         ctx.domain,
                         ctx.user.profile.profileId,
                         drafts.get(selection.draftId)
                     );
-                    results.push({ status: 'approved', draftId: selection.draftId, claim });
+                    await queueRecognitionClaimReady(batch, approval, ctx.domain);
+                    results.push({
+                        status: 'approved',
+                        draftId: selection.draftId,
+                        claim: approvalOutput.parse(approval),
+                    });
                 } catch (error) {
                     if (!canReportUnavailableDraft(error)) throw error;
                     results.push({ status: 'unavailable', draftId: selection.draftId });

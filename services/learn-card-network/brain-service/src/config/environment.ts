@@ -71,6 +71,9 @@ export const brainServiceEnvironmentShape = {
     SIGNING_AUTHORITY_ENDPOINT: optionalEnvironmentUrl,
     /** Server-configured pilot delegation. JSON mapping issuer profile IDs to named human profiles. */
     RECOGNITION_APPROVAL_DELEGATES: optionalEnvironmentString,
+    /** Both values gate review and claim notifications to one enrolled pilot learner. */
+    RECOGNITION_NOTIFICATION_GRANT_ID: optionalEnvironmentString,
+    RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID: optionalEnvironmentString,
     APP_STORE_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_QUEUE_URL: optionalEnvironmentUrl,

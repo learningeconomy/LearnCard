@@ -2,6 +2,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { v4 as uuidv4 } from 'uuid';
 import { environment } from '@environment';
+import { getDidWeb } from '@learncard/helpers';
 
 import { t, didAndChallengeRoute, authorizedDidRoute } from '@routes';
 
@@ -18,6 +19,7 @@ import { sendPushNotification } from '@helpers/pushNotifications.helpers';
 import { isDidOwnerOfNotification } from '@helpers/notifications.helpers';
 import {
     createNotification,
+    isRecognitionNotification,
     isManagedCredentialRefreshNotification,
     upsertConsentFlowContractUpdateNotification,
     upsertCredentialRefreshNotification,
@@ -294,6 +296,23 @@ export const notificationsRouter = t.router({
         .output(z.boolean())
         .mutation(async ({ input, ctx }) => {
             const notificationType = input.type as string;
+
+            if (isRecognitionNotification(input)) {
+                // Recognition notices originate from the signed-in network service root,
+                // with the organization and recipient named in that same network.
+                const serviceDomain = /^did:web:([^:]+)$/.exec(ctx.user?.did ?? '')?.[1];
+                if (
+                    !ctx.user?.isHolderVerified ||
+                    !serviceDomain ||
+                    typeof input.from === 'string' ||
+                    !input.from.profileId ||
+                    input.from.did !== getDidWeb(serviceDomain, input.from.profileId) ||
+                    !input.to.profileId ||
+                    input.to.did !== getDidWeb(serviceDomain, input.to.profileId)
+                ) {
+                    throw new TRPCError({ code: 'FORBIDDEN' });
+                }
+            }
 
             // Handle APP_LISTING_WITHDRAWN specially - delete the original submission notification
             if (notificationType === 'APP_LISTING_WITHDRAWN' && input.data?.metadata?.listingId) {
