@@ -25,6 +25,7 @@ import { getLearnCard } from '../learncard';
 import { createAndPublishBoostCredential } from '../learncard/boost-helpers';
 import { readOwnedBoostCredential } from '../learncard/external-artifacts';
 import { formatSessionPlanMarkdown } from '../services/sessionPlans';
+import { TUTOR_HINT_GUIDANCE } from '../services/tutorHintPrompt';
 import {
     SessionPlanDataValidator,
     PlanCompletionValidator,
@@ -2148,6 +2149,7 @@ Your response does not need to make every sentence a question. In fact it's bett
 Your response should not include the word "socratic" unless it is part of the user's question.
 Please use Markdown formatting when appropriate, particularly for code blocks.
 You can also use LaTeX (via remark-math and rehype-katex, so all LaTeX _must_ be surrounded by $$) for any mathematical expressions.
+${TUTOR_HINT_GUIDANCE}
 
 Now begin the first module:
 ## ${firstModule.module}
@@ -2477,6 +2479,7 @@ explanation and then ask a question in most cases.
 Your response should not include the word "socratic" unless it is part of the user's question.
 Please use markdown formatting when appropriate, particularly for code blocks.
 You can also use LaTeX (via remark-math and rehype-katex, so all LaTeX _must_ be surrounded by $$, including inline expressions or expressions that are nested within like a list item or something) for any mathematical expressions.
+${TUTOR_HINT_GUIDANCE}
 
 Context about the user:\n${vcContext}`,
                         message: formattedMessages,
