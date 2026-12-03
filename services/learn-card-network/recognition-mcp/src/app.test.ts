@@ -16,6 +16,8 @@ const issuerUrl = 'https://auth.recognition.example.test';
 const resourceUrl = 'https://recognition.example.test/';
 const identity = { subject: 'subject-1', clientId: 'client-1' };
 const grantId = 'grant-1';
+const replacementGrantId = 'grant-2';
+const grantBinding = { ...identity, grantId };
 const redirectUri = 'https://client.example.test/oauth/callback';
 const draftInput = {
     boostId: '5e916240-95e0-418b-a429-a87924caf28a',
@@ -38,7 +40,7 @@ const mintFixture = (overrides: Partial<RecognitionOAuthClaims> = {}, signingKey
     const claims = encode({
         issuer: issuerUrl,
         audience: resourceUrl,
-        ...identity,
+        ...grantBinding,
         scopes: [RECOGNITION_DRAFT_SCOPE],
         expiresAt: Math.floor(Date.now() / 1000) + 300,
         ...overrides,
@@ -64,7 +66,7 @@ const verifyFixture = async (token: string): Promise<RecognitionOAuthClaims | nu
 };
 
 const verifyOAuthAccessToken = vi.fn(verifyFixture);
-const resolveGrant = vi.fn<(subject: typeof identity) => Promise<string | null>>();
+const resolveGrant = vi.fn<(binding: typeof grantBinding) => Promise<string | null>>();
 const listRecognitionTemplates = vi.fn<RecognitionBrain['listRecognitionTemplates']>();
 const draftRecognition = vi.fn<RecognitionBrain['draftRecognition']>();
 const onEvent = vi.fn();
@@ -155,6 +157,9 @@ describe('Recognition MCP HTTP authentication', () => {
         { issuer: `${issuerUrl}/` },
         { subject: '' },
         { clientId: '' },
+        { grantId: undefined },
+        { grantId: '' },
+        { grantId: ' grant-1' },
         { expiresAt: 0 },
         { expiresAt: Number.POSITIVE_INFINITY },
     ])('rejects verified claims outside the Recognition contract %o', async overrides => {
@@ -194,8 +199,67 @@ describe('Recognition MCP HTTP authentication', () => {
         const response = await rpc(mintFixture());
 
         expect(response.status).toBe(401);
-        expect(resolveGrant).toHaveBeenCalledExactlyOnceWith(identity);
+        expect(resolveGrant).toHaveBeenCalledExactlyOnceWith(grantBinding);
         expect(listRecognitionTemplates).not.toHaveBeenCalled();
+        expect(draftRecognition).not.toHaveBeenCalled();
+    });
+
+    it('keeps two live grants for the same OAuth identity separate', async () => {
+        resolveGrant.mockImplementation(async ({ grantId: requested }) =>
+            requested === grantId || requested === replacementGrantId ? requested : null
+        );
+        const params = { name: 'draft_recognition', arguments: draftInput };
+        const results = await Promise.all([
+            rpc(mintFixture(), 'tools/call', params),
+            rpc(mintFixture({ grantId: replacementGrantId }), 'tools/call', params),
+        ]);
+
+        expect(results.map(result => result.status)).toEqual([200, 200]);
+        expect(resolveGrant).toHaveBeenCalledWith(grantBinding);
+        expect(resolveGrant).toHaveBeenCalledWith({ ...identity, grantId: replacementGrantId });
+        expect(draftRecognition).toHaveBeenCalledTimes(2);
+        expect(draftRecognition).toHaveBeenCalledWith(
+            { grantId, clientId: identity.clientId },
+            draftInput,
+            expect.any(AbortSignal)
+        );
+        expect(draftRecognition).toHaveBeenCalledWith(
+            { grantId: replacementGrantId, clientId: identity.clientId },
+            draftInput,
+            expect.any(AbortSignal)
+        );
+    });
+
+    it('denies a revoked grant while a separate grant for the same identity remains live', async () => {
+        resolveGrant.mockImplementation(async ({ grantId: requested }) =>
+            requested === replacementGrantId ? replacementGrantId : null
+        );
+        const params = { name: 'draft_recognition', arguments: draftInput };
+
+        const revoked = await rpc(mintFixture(), 'tools/call', params);
+        expect(revoked.status).toBe(401);
+        expect(await revoked.json()).toMatchObject({ error: 'invalid_token' });
+
+        const live = await rpc(mintFixture({ grantId: replacementGrantId }), 'tools/call', params);
+        expect(live.status).toBe(200);
+        expect(draftRecognition).toHaveBeenCalledExactlyOnceWith(
+            { grantId: replacementGrantId, clientId: identity.clientId },
+            draftInput,
+            expect.any(AbortSignal)
+        );
+    });
+
+    it('denies a resolver response that remaps the token to a replacement grant', async () => {
+        resolveGrant.mockResolvedValue(replacementGrantId);
+
+        const response = await rpc(mintFixture(), 'tools/call', {
+            name: 'draft_recognition',
+            arguments: draftInput,
+        });
+
+        expect(response.status).toBe(401);
+        expect(await response.json()).toMatchObject({ error: 'invalid_token' });
+        expect(resolveGrant).toHaveBeenCalledExactlyOnceWith(grantBinding);
         expect(draftRecognition).not.toHaveBeenCalled();
     });
 
@@ -242,7 +306,7 @@ describe('Recognition MCP HTTP authentication', () => {
             draftInput,
             expect.any(AbortSignal)
         );
-        expect(resolveGrant.mock.calls).toEqual([[identity], [identity], [identity]]);
+        expect(resolveGrant.mock.calls).toEqual([[grantBinding], [grantBinding], [grantBinding]]);
     });
 
     it('proxies an authorization request with the Recognition resource and PKCE challenge', async () => {
