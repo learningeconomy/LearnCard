@@ -1,0 +1,21 @@
+import { createRequire } from 'node:module';
+
+import { createVitestConfig, serviceIntegrationPreset } from '../../../vitest.shared';
+
+const require = createRequire(import.meta.url);
+
+export default createVitestConfig(serviceIntegrationPreset, {
+    test: {
+        include: ['test/**/*.spec.ts'],
+        execArgv: ['--conditions=development'],
+        globalSetup: require.resolve('../brain-service/test-setup.ts'),
+        alias: { '@instance': require.resolve('../brain-service/test/helpers/mock-instance.ts') },
+        env: {
+            IS_E2E_TEST: 'true',
+            DOMAIN_NAME: 'localhost%3A3000',
+            REDIS_HOST: '',
+            SKIP_DIDKIT_NAPI: 'true',
+            TRACE_CONSOLE: 'false',
+        },
+    },
+});

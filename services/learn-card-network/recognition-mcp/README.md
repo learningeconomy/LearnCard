@@ -17,3 +17,5 @@ The host composition, production OAuth issuer, and grant provisioning are deploy
 ## Verification
 
 Run `bunx nx run recognition-mcp:test` and `bunx nx run recognition-mcp:typecheck` after installing the workspace dependencies. The tests exercise the app and the Brain client over loopback HTTP with fixture credentials.
+
+With Docker running, run `bun run test:integration` from this package. The test starts disposable Neo4j and Redis containers, connects an MCP SDK client over loopback, and uses a real Brain grant for template listing, drafting, and revocation. The OAuth issuer and enrollment use a local fixture. The draft is stored in Redis and the recipient receives no badge during the test.
