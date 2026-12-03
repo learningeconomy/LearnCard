@@ -1722,6 +1722,7 @@ export const isReferralUpdateNotification = (notification: LCNNotification): boo
 
 export const AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX = 'auth-grant:';
 export const ACT_AS_HEADER = 'X-LearnCard-Act-As';
+export const RECOGNITION_DRAFT_GRANT_HEADER = 'x-learncard-recognition-draft-grant-id';
 
 export const RecognitionDraftInputValidator = z.strictObject({
     boostId: z.uuid(),

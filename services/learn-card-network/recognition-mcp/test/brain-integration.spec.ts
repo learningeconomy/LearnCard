@@ -114,6 +114,35 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
     const subject = 'recognition-test-user';
     const oauthToken = randomUUID();
     const expiresAt = Math.floor(Date.now() / 1000) + 300;
+    const secondGrantId = await issuer.invoke.addAuthGrant({
+        name: 'Second test grant for the same badge',
+        scope: `recognition:draft:${boostId}`,
+    });
+    const secondBrainToken = await issuer.invoke.getAPITokenForAuthGrant(secondGrantId);
+    let brokerToken = brainToken;
+    const brokerAdapter = createRecognitionBrain({
+        brainUrl,
+        getBrainCredential: async () => brokerToken,
+    });
+    const binding = { grantId, clientId };
+    await expect(brokerAdapter.resolveGrant(binding)).resolves.toBe(grantId);
+    brokerToken = secondBrainToken;
+    await expect(brokerAdapter.resolveGrant({ grantId: secondGrantId, clientId })).resolves.toBe(
+        secondGrantId
+    );
+    await expect(
+        brokerAdapter.listRecognitionTemplates(binding, { limit: 20 })
+    ).rejects.toMatchObject({
+        code: 'unauthorized',
+    });
+    await expect(
+        brokerAdapter.draftRecognition(binding, {
+            boostId,
+            recipientProfileId,
+            evidenceRefs: [evidenceUrl],
+        })
+    ).rejects.toMatchObject({ code: 'unauthorized' });
+
     const brainAdapter = createRecognitionBrain({
         brainUrl,
         getBrainCredential: async binding =>
@@ -146,8 +175,7 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
                     return null;
                 }
 
-                const grant = await issuer.invoke.getAuthGrant(grantId);
-                return grant?.status === 'active' ? grantId : null;
+                return brainAdapter.resolveGrant(binding);
             },
         },
         brain: {
@@ -221,6 +249,7 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
         expect(await recipient.invoke.getReceivedCredentials()).toEqual([]);
 
         await issuer.invoke.revokeAuthGrant(grantId);
+        await expect(brainAdapter.resolveGrant({ grantId, clientId })).resolves.toBeNull();
         const denied = await fetch(mcpUrl, {
             method: 'POST',
             headers: {
