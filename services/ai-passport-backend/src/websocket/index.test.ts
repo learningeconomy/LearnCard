@@ -2422,7 +2422,7 @@ describe('WebSocket session startup', () => {
             .filter(input => input.model === 'chat');
 
         expect(systemPrompt).toContain('## Module');
-        expect(systemPrompt).toContain('ending right after one question');
+        expect(systemPrompt).toContain('Ask exactly one question per turn');
         expect(systemPrompt).toContain('Open with one short, easy question');
         expect(systemPrompt).not.toContain('always answering every question with a question');
     });
@@ -2454,7 +2454,7 @@ describe('WebSocket session startup', () => {
         expect(streamingAiCall).toHaveBeenCalledWith(
             expect.objectContaining({
                 message: 'Teach me about Adding fractions.',
-                systemPrompt: expect.stringContaining('open with just one short, easy question'),
+                systemPrompt: expect.stringContaining('open with a short, easy question'),
             })
         );
         expect(socket.sent).toContainEqual({ done: true, threadId });
@@ -2489,7 +2489,7 @@ describe('WebSocket session startup', () => {
 
         expect(systemPrompt).toContain('ending right after one question');
         expect(systemPrompt).toContain('A vague or partly right answer is not a correct one');
-        expect(systemPrompt).toContain('open with just one short, easy question');
+        expect(systemPrompt).toContain("When you don't yet know what the learner already knows");
         expect(systemPrompt).not.toContain('always answering every question with a question');
     });
 

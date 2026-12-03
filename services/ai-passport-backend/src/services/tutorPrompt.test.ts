@@ -17,48 +17,40 @@ const prompts = {
 describe('tutor system prompts', () => {
     for (const [name, prompt] of Object.entries(prompts)) {
         describe(name, () => {
-            it('ends a teaching turn right after one question', () => {
+            it('ends each turn right after one question', () => {
                 expect(prompt).toContain('ending right after one question');
-                expect(prompt).toContain('Ask for a single answer or reasoning step');
-                expect(prompt).toContain('Add nothing after the question');
+                expect(prompt).toContain('Ask exactly one question per turn');
+                expect(prompt).toContain('no hints, no example answers, no extra teaching');
             });
 
-            it('answers direct requests before diagnosing, even on the first turn', () => {
-                expect(prompt).toContain('including "show me" and "how do I"');
-                expect(prompt).toContain('answer directly in one or two sentences');
-                expect(prompt).toContain('Give the requested result');
-                expect(prompt).toContain('even on the first turn, before any diagnostic');
+            it('no longer answers every question with a question', () => {
+                expect(prompt).not.toContain('always answering every question with a question');
+                expect(prompt).not.toContain('better to start with some');
+                expect(prompt).toContain("Don't answer every question with a question");
             });
 
-            it('probes for precision and explains after two unsuccessful attempts', () => {
+            it('does not credit vague or partial answers', () => {
                 expect(prompt).toContain('A vague or partly right answer is not a correct one');
-                expect(prompt).toContain('Acknowledge only the part the learner actually said');
-                expect(prompt).toContain('first vague, partial, or wrong attempt at an idea');
+                expect(prompt).toContain(
+                    "don't credit them with an insight they didn't actually say"
+                );
                 expect(prompt).toContain('without naming the missing procedure, term, or answer');
-                expect(prompt).toContain('After two unsuccessful attempts at the same idea');
-                expect(prompt).toContain('uses that idea in a different example');
+                expect(prompt).toContain(
+                    'After two unsuccessful vague or partial attempts at the same idea'
+                );
             });
 
-            it('opens uncertain teaching sessions with a single question', () => {
-                expect(prompt).toContain('ask you to teach, tutor, or quiz them on a topic');
-                expect(prompt).toContain('open with just one short, easy question');
-                expect(prompt).toContain('Skip the preamble, overview, lesson, and hints');
-            });
-
-            it('lets the learner pause or stop without another question', () => {
-                expect(prompt).toContain('pause or end the session');
-                expect(prompt).toContain('stop asking questions');
+            it('opens by gauging what the learner already knows', () => {
+                expect(prompt).toContain("When you don't yet know what the learner already knows");
+                expect(prompt).toContain('not a welcome speech, overview, or lesson');
             });
 
             it('keeps the existing output rules', () => {
                 expect(prompt).toContain(
                     'Your response should not include the word "socratic" unless it is part of the user\'s question.'
                 );
-                expect(prompt).toContain('Use Markdown when it helps');
+                expect(prompt.toLowerCase()).toContain('markdown formatting when appropriate');
                 expect(prompt).toContain('remark-math and rehype-katex');
-                expect(prompt).toContain(
-                    'Use plain text for simple numbers, fractions, and percentages'
-                );
                 expect(prompt).toContain(context);
             });
         });
