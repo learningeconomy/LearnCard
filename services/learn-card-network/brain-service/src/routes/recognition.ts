@@ -3,6 +3,10 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { isDisplayOnlyAnchorTemplate } from '@learncard/helpers';
 import {
+    RECOGNITION_BATCH_LIMIT,
+    RecognitionBatchIdValidator,
+    RecognitionBatchInputValidator,
+    RecognitionBatchStatusValidator,
     RecognitionDraftInputValidator,
     RecognitionDraftReceiptValidator,
     RecognitionTemplateListInputValidator,
@@ -14,7 +18,10 @@ import { getBoostById, getBoostsByIds } from '@accesslayer/boost/read';
 import { canProfileIssueBoost, getBoostOwner } from '@accesslayer/boost/relationships/read';
 import { getAuthGrantById, isAuthGrantAssociatedWithProfile } from '@accesslayer/auth-grant/read';
 import { getProfileByProfileId } from '@accesslayer/profile/read';
-import { getSigningAuthorityForUserByName } from '@accesslayer/signing-authority/relationships/read';
+import {
+    getPrimarySigningAuthorityForUser,
+    getSigningAuthorityForUserByName,
+} from '@accesslayer/signing-authority/relationships/read';
 import { getBoostUri, isBoostViewableByClaimLink } from '@helpers/boost.helpers';
 import { environment } from '@environment';
 import { enforceRateLimits } from '@helpers/rateLimit.helpers';
@@ -23,10 +30,17 @@ import { profileRouteWithoutInputCapture, recognitionDraftRoute, t } from '@rout
 import { getRecognitionApproval, saveRecognitionApproval } from 'src/recognition/approvals';
 import { createRecognitionDraft, getRecognitionDraft } from 'src/recognition/drafts';
 import {
+    assembleRecognitionBatch,
+    readRecognitionBatch,
+    type RecognitionBatch,
+} from 'src/recognition/batches';
+import type { RecognitionDraft } from 'types/recognition';
+import {
     getRecognitionDraftTemplateIds,
     RECOGNITION_DRAFT_GRANT_PREFIX,
 } from 'src/recognition/grants';
 import { BoostStatus } from 'types/boost';
+import { recognitionAuthorProcedures } from './recognition-authoring';
 
 const reviewInput = z.strictObject({
     issuerProfileId: z.string().min(1).max(200),
@@ -119,9 +133,13 @@ const getRecognitionTemplate = async (
     return undefined;
 };
 
-const readReview = async (input: z.infer<typeof reviewInput>, domain: string) => {
+const readReview = async (
+    input: z.infer<typeof reviewInput>,
+    domain: string,
+    snapshot?: RecognitionDraft
+) => {
     const { issuerProfileId, grantId, draftId } = input;
-    const draft = await getRecognitionDraft({ issuerProfileId, grantId }, draftId);
+    const draft = snapshot ?? (await getRecognitionDraft({ issuerProfileId, grantId }, draftId));
     if (!draft) throw new TRPCError({ code: 'NOT_FOUND', message: 'Badge draft is unavailable.' });
 
     const [grant, ownedGrant, boost, owner] = await Promise.all([
@@ -196,7 +214,138 @@ const readReview = async (input: z.infer<typeof reviewInput>, domain: string) =>
     };
 };
 
+const approveReviewedDraft = async (
+    input: z.infer<typeof approvalInput>,
+    domain: string,
+    approverProfileId: string,
+    snapshot?: RecognitionDraft
+) => {
+    const existing = await getRecognitionApproval(input.draftId);
+    if (existing && existing.issuerProfileId !== input.issuerProfileId) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Badge draft is unavailable.' });
+    }
+
+    const conflict = new TRPCError({
+        code: 'CONFLICT',
+        message: 'The badge draft changed. Review it again before approval.',
+    });
+    if (existing) {
+        if (
+            existing.reviewDigest !== input.reviewDigest ||
+            existing.grantId !== input.grantId ||
+            existing.signingAuthority.endpoint !== input.signingAuthority.endpoint ||
+            existing.signingAuthority.name !== input.signingAuthority.name.toLowerCase()
+        )
+            throw conflict;
+        return approvalOutput.parse(existing);
+    }
+
+    const { approval, review } = await readReview(input, domain, snapshot);
+    if (review.reviewDigest !== input.reviewDigest) throw conflict;
+    const result = await saveRecognitionApproval({
+        ...approval,
+        reviewDigest: review.reviewDigest,
+        approverProfileId,
+    });
+    if (result.reviewDigest !== review.reviewDigest) throw conflict;
+    return approvalOutput.parse(result);
+};
+
+const batchReviewResult = z.discriminatedUnion('status', [
+    reviewOutput.extend({ status: z.literal('pending') }),
+    z.object({
+        status: z.literal('approved'),
+        draftId: z.uuid(),
+        recipientProfileId: z.string(),
+        badgeName: z.string().optional(),
+        claim: approvalOutput,
+    }),
+    z.object({ status: z.literal('unavailable'), draftId: z.uuid() }),
+]);
+
+const batchApprovalResult = z.discriminatedUnion('status', [
+    z.object({ status: z.literal('approved'), draftId: z.uuid(), claim: approvalOutput }),
+    z.object({ status: z.literal('unavailable'), draftId: z.uuid() }),
+]);
+
+const batchSelection = z
+    .array(approvalInput.pick({ draftId: true, reviewDigest: true }))
+    .min(1)
+    .max(RECOGNITION_BATCH_LIMIT)
+    .refine(selected => new Set(selected.map(item => item.draftId)).size === selected.length);
+
+const getBatchForApprover = async (batchId: string, user: Parameters<typeof checkApprover>[1]) => {
+    const batch = await readRecognitionBatch(batchId);
+    if (!batch)
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Recognition batch is unavailable.' });
+    checkApprover(batch.issuerProfileId, user);
+    return batch;
+};
+
+const getBatchSigningAuthority = async (issuerProfileId: string) => {
+    const owner = await getProfileByProfileId(issuerProfileId);
+    const signer = owner && (await getPrimarySigningAuthorityForUser(owner));
+    if (!signer) {
+        throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: 'The organization signing authority is unavailable.',
+        });
+    }
+    return {
+        issuerName: owner.displayName,
+        signingAuthority: {
+            endpoint: signer.signingAuthority.endpoint,
+            name: signer.relationship.name,
+        },
+    };
+};
+
+const getScopedApproval = async (batch: RecognitionBatch, draftId: string) => {
+    const approved = await getRecognitionApproval(draftId);
+    return approved &&
+        approved.issuerProfileId === batch.issuerProfileId &&
+        approved.grantId === batch.grantId
+        ? approved
+        : null;
+};
+
+const getBatchStatus = async (batch: RecognitionBatch) => {
+    const boostIds = [...new Set(batch.drafts.map(draft => draft.boostId))];
+    const boosts = await getBoostsByIds(boostIds);
+    const badgeNames = new Map(
+        await Promise.all(
+            boosts.map(
+                async boost =>
+                    [
+                        boost.id,
+                        (await getRecognitionTemplate(boost, batch.issuerProfileId))?.name,
+                    ] as const
+            )
+        )
+    );
+    const nominations = await Promise.all(
+        batch.drafts.map(async draft => ({
+            draftId: draft.draftId,
+            recipientProfileId: draft.recipientProfileId,
+            badgeName: badgeNames.get(draft.boostId),
+            status: (await getScopedApproval(batch, draft.draftId))
+                ? ('approved' as const)
+                : ('pending' as const),
+        }))
+    );
+    return {
+        batchId: batch.batchId,
+        expiresAt: batch.expiresAt,
+        draftCount: nominations.length,
+        nominations,
+    };
+};
+
+const canReportUnavailableDraft = (error: unknown): boolean =>
+    error instanceof TRPCError && ['NOT_FOUND', 'FORBIDDEN', 'CONFLICT'].includes(error.code);
+
 export const recognitionRouter = t.router({
+    ...recognitionAuthorProcedures,
     reviewDraft: profileRouteWithoutInputCapture
         .input(reviewInput)
         .output(reviewOutput)
@@ -210,35 +359,129 @@ export const recognitionRouter = t.router({
         .output(approvalOutput)
         .mutation(async ({ ctx, input }) => {
             checkApprover(input.issuerProfileId, ctx.user);
-            const existing = await getRecognitionApproval(input.draftId);
-            if (existing && existing.issuerProfileId !== input.issuerProfileId) {
-                throw new TRPCError({ code: 'NOT_FOUND', message: 'Badge draft is unavailable.' });
-            }
+            return approveReviewedDraft(input, ctx.domain, ctx.user.profile.profileId);
+        }),
 
-            const conflict = new TRPCError({
-                code: 'CONFLICT',
-                message: 'The badge draft changed. Review it again before approval.',
-            });
-            if (existing) {
-                if (
-                    existing.reviewDigest !== input.reviewDigest ||
-                    existing.grantId !== input.grantId ||
-                    existing.signingAuthority.endpoint !== input.signingAuthority.endpoint ||
-                    existing.signingAuthority.name !== input.signingAuthority.name.toLowerCase()
+    assembleBatch: recognitionDraftRoute
+        .input(RecognitionBatchInputValidator)
+        .output(RecognitionBatchStatusValidator)
+        .mutation(async ({ ctx, input }) => {
+            const grant = ctx.recognitionDraftGrant;
+            await enforceRateLimits([
+                {
+                    key: `recognitionBatchLimit|${grant.id}`,
+                    limit: 100,
+                    windowSeconds: 24 * 60 * 60,
+                    description: 'daily recognition batch requests for this grant',
+                },
+            ]);
+            return getBatchStatus(
+                await assembleRecognitionBatch(
+                    { issuerProfileId: grant.profileId, grantId: grant.id },
+                    grant.templateIds,
+                    input.draftIds
                 )
-                    throw conflict;
-                return approvalOutput.parse(existing);
+            );
+        }),
+
+    getBatchStatus: recognitionDraftRoute
+        .input(RecognitionBatchIdValidator)
+        .output(RecognitionBatchStatusValidator)
+        .query(async ({ ctx, input }) => {
+            const grant = ctx.recognitionDraftGrant;
+            const batch = await readRecognitionBatch(input.batchId);
+            if (
+                !batch ||
+                batch.grantId !== grant.id ||
+                batch.issuerProfileId !== grant.profileId ||
+                batch.drafts.some(draft => !grant.templateIds.has(draft.boostId))
+            ) {
+                throw new TRPCError({
+                    code: 'NOT_FOUND',
+                    message: 'Recognition batch is unavailable.',
+                });
+            }
+            return getBatchStatus(batch);
+        }),
+
+    reviewBatch: profileRouteWithoutInputCapture
+        .input(RecognitionBatchIdValidator)
+        .output(
+            z.object({
+                batchId: RecognitionBatchIdValidator.shape.batchId,
+                expiresAt: z.iso.datetime(),
+                issuerName: z.string().optional(),
+                nominations: z.array(batchReviewResult),
+            })
+        )
+        .query(async ({ ctx, input }) => {
+            const batch = await getBatchForApprover(input.batchId, ctx.user);
+            const { issuerProfileId, grantId } = batch;
+            const { issuerName, signingAuthority } =
+                await getBatchSigningAuthority(issuerProfileId);
+            const nominations = await Promise.all(
+                batch.drafts.map(async draft => {
+                    const { draftId } = draft;
+                    const approved = await getScopedApproval(batch, draftId);
+                    if (approved) {
+                        const boost = await getBoostById(draft.boostId);
+                        return {
+                            status: 'approved' as const,
+                            draftId,
+                            recipientProfileId: draft.recipientProfileId,
+                            badgeName: boost
+                                ? (await getRecognitionTemplate(boost, issuerProfileId))?.name
+                                : undefined,
+                            claim: approvalOutput.parse(approved),
+                        };
+                    }
+                    try {
+                        const { review } = await readReview(
+                            { issuerProfileId, grantId, draftId, signingAuthority },
+                            ctx.domain,
+                            draft
+                        );
+                        return { status: 'pending' as const, ...review };
+                    } catch (error) {
+                        if (!canReportUnavailableDraft(error)) throw error;
+                        return { status: 'unavailable' as const, draftId };
+                    }
+                })
+            );
+            return { batchId: batch.batchId, expiresAt: batch.expiresAt, issuerName, nominations };
+        }),
+
+    approveBatch: profileRouteWithoutInputCapture
+        .input(RecognitionBatchIdValidator.extend({ selected: batchSelection }))
+        .output(z.object({ results: z.array(batchApprovalResult) }))
+        .mutation(async ({ ctx, input }) => {
+            const batch = await getBatchForApprover(input.batchId, ctx.user);
+            const { issuerProfileId, grantId } = batch;
+            const drafts = new Map(batch.drafts.map(draft => [draft.draftId, draft]));
+            if (input.selected.some(item => !drafts.has(item.draftId))) {
+                throw new TRPCError({
+                    code: 'BAD_REQUEST',
+                    message: 'Selection does not belong to this batch.',
+                });
             }
 
-            const { approval, review } = await readReview(input, ctx.domain);
-            if (review.reviewDigest !== input.reviewDigest) throw conflict;
-            const result = await saveRecognitionApproval({
-                ...approval,
-                reviewDigest: review.reviewDigest,
-                approverProfileId: ctx.user.profile.profileId,
-            });
-            if (result.reviewDigest !== review.reviewDigest) throw conflict;
-            return approvalOutput.parse(result);
+            const { signingAuthority } = await getBatchSigningAuthority(issuerProfileId);
+            const results: z.infer<typeof batchApprovalResult>[] = [];
+            for (const selection of input.selected) {
+                try {
+                    const claim = await approveReviewedDraft(
+                        { issuerProfileId, grantId, signingAuthority, ...selection },
+                        ctx.domain,
+                        ctx.user.profile.profileId,
+                        drafts.get(selection.draftId)
+                    );
+                    results.push({ status: 'approved', draftId: selection.draftId, claim });
+                } catch (error) {
+                    if (!canReportUnavailableDraft(error)) throw error;
+                    results.push({ status: 'unavailable', draftId: selection.draftId });
+                }
+            }
+            return { results };
         }),
 
     getDraftGrantBinding: recognitionDraftRoute
