@@ -98,9 +98,9 @@ const decideFromGraph = (paths, { graph, tasks, workspaceConfig = {} }) => {
             group.projects.forEach(visit);
             const seenTasks = new Set();
             const visitTask = id => {
-                if (seenTasks.has(id)) return;
-                if (!id || !Object.hasOwn(tasks.tasks, id))
+                if (id === undefined || !Object.hasOwn(tasks.tasks, id))
                     throw new Error('Missing prerequisite task');
+                if (seenTasks.has(id)) return;
                 seenTasks.add(id);
                 const task = tasks.tasks[id];
                 visit(task.target.project);

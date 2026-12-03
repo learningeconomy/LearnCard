@@ -207,7 +207,11 @@ export const plan = graphs => {
             if (!Array.isArray(dependencies)) throw new Error('Missing task dependencies');
             for (const edge of dependencies) {
                 const id = taskDependencyId(edge);
-                if (!id || !Object.hasOwn(tasks, id) || tasks[id].target.target !== 'build') {
+                if (
+                    id === undefined ||
+                    !Object.hasOwn(tasks, id) ||
+                    tasks[id].target.target !== 'build'
+                ) {
                     throw new Error('Non-build dependency requires ordinary Nx execution');
                 }
             }

@@ -73,6 +73,16 @@ test('selects direct, transitive, implicit and prerequisite dependencies without
     assert.deepEqual(runs(decideFromGraph(['apps/unrelated/src/a.ts'], graph())), none);
 });
 
+test('Nx 23 string prerequisites still select the groups that need the changed builder', () => {
+    const g = graph();
+    g.tasks.dependencies['network-brain-service:test:profile-search'] = ['builder:build'];
+    assert.deepEqual(runs(decideFromGraph(['tools/builder/executor.ts'], g)), {
+        brain: true,
+        campaigns: true,
+        escrow: false,
+    });
+});
+
 test('campaign coverage includes LCA notifications and escrow retains its explicit service/package inputs', () => {
     assert.deepEqual(runs(decideFromGraph(['services/lca/src/a.ts'], graph())), {
         brain: false,
