@@ -142,6 +142,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'discardAppStoreListingUpdate',
     'disconnectWith',
     'dismissContractSuggestion',
+    'draftRecognition',
     'enrollInCampaign',
     'exchangeAuthCodeForToken',
     'exchangePreAuthCodeForToken',
