@@ -84,7 +84,10 @@ const findProgramContract = async (
     let cursor: string | undefined;
     let uri: string | undefined;
     for (;;) {
-        const page = await owner.getContracts({ cursor, limit: 100 });
+        const page = await owner.getContracts({
+            limit: 100,
+            ...(cursor !== undefined && { cursor }),
+        });
         for (const contract of page.records.filter(
             record => record.referralProgram === name || record.name === name
         )) {
@@ -202,7 +205,7 @@ export const prepareReferralContract = async (
         kind: changesTerms || audience.changed ? 'update' : 'unchanged',
         changesTerms,
         requiresConsent,
-        affectedUsers: preview?.affectedUsers,
+        ...(preview && { affectedUsers: preview.affectedUsers }),
         publish: async (publisher = owner, allowReconsent = false) => {
             if (requiresConsent && !allowReconsent)
                 throw new ReferralContractPlanError(
