@@ -1,4 +1,5 @@
 import { TRPCError } from '@trpc/server';
+import { isDisplayOnlyAnchorTemplate } from '@learncard/helpers';
 import {
     RecognitionDraftInputValidator,
     RecognitionDraftReceiptValidator,
@@ -20,7 +21,16 @@ const getRecognitionTemplate = async (
     issuerProfileId: string
 ): Promise<RecognitionTemplate | undefined> => {
     const { id: boostId, name, status } = boost;
+    // Recognition requires explicit publication, including for older Boosts without a status.
     if (status !== BoostStatus.enum.LIVE && status !== BoostStatus.enum.PROVISIONAL) return;
+
+    let template: unknown;
+    try {
+        template = JSON.parse(boost.boost);
+    } catch {
+        return;
+    }
+    if (isDisplayOnlyAnchorTemplate(template)) return;
 
     const owner = await getBoostOwner(boost);
     if (

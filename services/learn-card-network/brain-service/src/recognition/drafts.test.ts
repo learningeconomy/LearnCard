@@ -51,13 +51,24 @@ describe('recognition drafts', () => {
         await expect(getRecognitionDraft(scope, draftId)).resolves.toMatchObject(input);
     });
 
-    it('fails if Redis cannot store or retrieve an intent', async () => {
-        vi.spyOn(cache, 'set').mockResolvedValueOnce(undefined);
-        vi.spyOn(cache, 'get').mockResolvedValueOnce(undefined);
+    it('returns a service error without logging rejected Redis command arguments', async () => {
+        const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        vi.spyOn(cache.node, 'setex').mockImplementationOnce(async (...args) => {
+            throw Object.assign(new Error('Redis reply failure'), {
+                command: { name: 'setex', args },
+            });
+        });
 
         await expect(createRecognitionDraft(scope, input)).rejects.toMatchObject({
             code: 'SERVICE_UNAVAILABLE',
+            cause: undefined,
         });
+        expect(log.mock.calls).toEqual([['Recognition draft storage write failed']]);
+    });
+
+    it('fails if Redis cannot retrieve an intent', async () => {
+        vi.spyOn(cache, 'get').mockResolvedValueOnce(undefined);
+
         await expect(getRecognitionDraft(scope, 'any-id')).rejects.toMatchObject({
             code: 'SERVICE_UNAVAILABLE',
         });
