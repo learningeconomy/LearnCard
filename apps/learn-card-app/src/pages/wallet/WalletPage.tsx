@@ -7,6 +7,7 @@ import { Capacitor } from '@capacitor/core';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('wallet-page');
 
+import { getAiFeatureGateMessage } from '../../components/ai-feature-gate/aiFeatureGateMessage';
 import passportPageStore, { PassportPageViewMode } from '../../stores/passportPageStore';
 import { CATEGORY_TO_ROUTE } from '../../helpers/categoryRoutes';
 
@@ -115,11 +116,7 @@ const WalletPage: React.FC = () => {
         if (!path) return;
 
         if (AI_CATEGORIES.includes(categoryType) && !isAiEnabled) {
-            const msg =
-                reason === 'disabled_minor'
-                    ? m['launchpad.aiDisabledMinor']()
-                    : m['launchpad.aiDisabledPrivacy']();
-            presentToast(msg, { type: ToastTypeEnum.Error });
+            presentToast(getAiFeatureGateMessage(reason), { type: ToastTypeEnum.Error });
             return;
         }
 

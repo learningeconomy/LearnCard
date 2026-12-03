@@ -1288,6 +1288,7 @@
             "noCredentialsEarned": "Aún no has obtenido credenciales",
             "keepExploring": "¡Sigue explorando {{appName}}! Las credenciales que obtengas aparecerán aquí."
         },
+        "aiDisabledLocked": "Las funciones de IA están desactivadas para esta cuenta y no se pueden activar en la configuración.",
         "aiDisabledMinor": "Las funciones de IA no están disponibles para usuarios menores de 18 años.",
         "aiDisabledPrivacy": "Las funciones de IA están deshabilitadas. Puedes habilitarlas en Privacidad y Datos desde tu perfil.",
         "actions": {
