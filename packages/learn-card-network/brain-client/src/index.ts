@@ -124,7 +124,7 @@ export const getApiTokenClient = async (
             networkBatchLink({
                 methodOverride: 'POST',
                 url,
-                fetch,
+                ...(fetch === undefined ? {} : { fetch }),
                 maxURLLength: 3072,
                 headers: async () => {
                     const guardianApproval = guardianApprovalGetter
