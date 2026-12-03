@@ -139,7 +139,13 @@ describe('evaluateAccountContinuity', () => {
         value: AccountContinuityPolicy | null,
         studentStatus: ClassLinkStudentStatus,
         profile?: { dob?: string | null } | null
-    ) => evaluateAccountContinuity({ policy: value, studentStatus, profile, now });
+    ) =>
+        evaluateAccountContinuity({
+            policy: value,
+            studentStatus,
+            verifiedDateOfBirth: profile?.dob,
+            now,
+        });
 
     it.each(statuses)('refuses %s when disabled or off', status => {
         for (const profile of Object.values(profiles)) {
@@ -298,7 +304,7 @@ describe('loadAccountContinuity', () => {
                 await expect(
                     loadAccountContinuity(ctx, matched([make('a')]))
                 ).resolves.toMatchObject({
-                    decision: { allowed: false, reason: 'below_minimum_age' },
+                    decision: { allowed: false, reason: 'age_unknown' },
                 });
                 env.CLASSLINK_ACCOUNT_CONTINUITY_DEFAULT =
                     '{"personalEmail":"all","approval":"guardian"}';
@@ -357,7 +363,7 @@ describe('loadAccountContinuity', () => {
         });
     });
 
-    it('reads the profile only when a minimum age applies to a student', async () => {
+    it('does not use editable profile birth dates for a district minimum age', async () => {
         env.CLASSLINK_ACCOUNT_CONTINUITY_DEFAULT = '{"personalEmail":"all","minimumAge":13}';
         await expect(loadAccountContinuity(ctx, matched([identity('a')]))).resolves.toMatchObject({
             decision: { allowed: true },
@@ -368,11 +374,11 @@ describe('loadAccountContinuity', () => {
         vi.mocked(getCurrentProfile).mockResolvedValue({ dob: '2000-01-01' });
         await expect(
             loadAccountContinuity(ctx, matched([identity('a', true)]))
-        ).resolves.toMatchObject({ decision: { allowed: true } });
+        ).resolves.toMatchObject({ decision: { allowed: false, reason: 'age_unknown' } });
         vi.mocked(getCurrentProfile).mockResolvedValue(null);
         await expect(
             loadAccountContinuity(ctx, matched([identity('a', true)]))
         ).resolves.toMatchObject({ decision: { allowed: false, reason: 'age_unknown' } });
-        expect(getCurrentProfile).toHaveBeenCalledTimes(2);
+        expect(getCurrentProfile).not.toHaveBeenCalled();
     });
 });

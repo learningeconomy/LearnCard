@@ -2208,6 +2208,7 @@ export const keysRouter = t.router({
                  * non-Firebase provider, or the Admin call failed) the client deletes it.
                  */
                 firebaseUserDeleted: z.boolean().optional(),
+                classLinkCleanupPending: z.boolean().optional(),
             })
         )
         .mutation(async ({ ctx, input }) => {
@@ -2219,14 +2220,24 @@ export const keysRouter = t.router({
             const userKey = await requireUserKey(authProvider);
 
             assertDidOwner(userKey, ctx.user.did);
+            // Preserve the DID ownership of legacy school identities before removing the
+            // key record, so a failed cascade can still be retried with the device signer.
+            await pinClassLinkIdentitiesToAccount(userKey);
             await deleteUserKeyByAuthProvider(authProvider);
 
-            // Cascade the account's ClassLink data. Best effort: the key is already gone, and
-            // classlink.deleteMyData (idempotent, DID-keyed) can finish the job later.
-            await deleteClassLinkDataForAccount(userKey, {
-                clearPrivacyLock: true,
-                accountDeleted: true,
-            }).catch(() => console.error('classlink.account_deletion.cascade_failed'));
+            // The key record is gone, but the device can still authorize the DID-keyed
+            // cleanup route. Surface incomplete work so the client can retry before forgetting.
+            let classLinkCleanupPending: boolean;
+            try {
+                const cleanup = await deleteClassLinkDataForAccount(userKey, {
+                    clearPrivacyLock: true,
+                    accountDeleted: true,
+                });
+                classLinkCleanupPending = Boolean(cleanup.deferredIdentities);
+            } catch {
+                classLinkCleanupPending = true;
+                console.error('classlink.account_deletion.cascade_failed');
+            }
 
             // LC-2409: delete the Firebase user last, with Admin rights. A ClassLink sign-in
             // always maps to the same uid (`classLinkFirebaseUid`), so the uid comes back on
@@ -2236,6 +2247,10 @@ export const keysRouter = t.router({
                     ? await deleteFirebaseUserForAccount(authProvider.id)
                     : false;
 
-            return { success: true, firebaseUserDeleted };
+            return {
+                success: true,
+                firebaseUserDeleted,
+                ...(classLinkCleanupPending ? { classLinkCleanupPending: true } : {}),
+            };
         }),
 });

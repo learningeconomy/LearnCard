@@ -63,6 +63,23 @@ import {
     type MongoUserKeyType,
 } from '../models/UserKey';
 
+/** An independent confirmed recovery method on the current share, or a live school alias. */
+const hasAlternateRecovery = async (
+    identity: MongoClassLinkIdentityType,
+    userKey: MongoUserKeyType
+): Promise<boolean> =>
+    (userKey.recoveryMethods ?? []).some(
+        method =>
+            ['passkey', 'phrase', 'backup'].includes(method.type) &&
+            method.shareVersion === (userKey.shareVersion ?? 1) &&
+            isRecoveryMethodConfirmed(userKey, method)
+    ) ||
+    (userKey.authProviders.some(
+        provider => provider.type === 'firebase' && provider.id === identity.firebaseUid
+    ) &&
+        (!identity.primaryEmail || identity.primaryEmail.uid === identity.firebaseUid) &&
+        (await hasLiveSchoolEmailAlias(identity)));
+
 const personalEmail = z.string().trim().toLowerCase().email().max(254);
 const conflict = (): never => {
     throw new TRPCError({
@@ -79,7 +96,7 @@ const CONTINUITY_REFUSALS: Record<AccountContinuityReason, string> = {
     status_unknown:
         'We could not confirm your school role, so a personal email cannot be added yet.',
     below_minimum_age: 'You are not old enough to add a personal email.',
-    age_unknown: 'Add your date of birth to your profile to add a personal email.',
+    age_unknown: 'Your school needs to verify your age before you can add a personal email.',
     approval_required: 'A parent or guardian needs to approve this first.',
 };
 
@@ -389,7 +406,8 @@ export const personalEmailProcedures = {
      *   ClassLink identity has the address; same rules as login resolution).
      * - `contactStale` (remote escrow only): the sealed escrow contact is not the sign-in email.
      *   A UX hint from `escrowContactDigest`, never a security control.
-     * - `canRemove`: false while a promotion is recorded and escrow is usable (change only:
+     * - `canRemove`: false without a confirmed alternate recovery/sign-in path, or while
+     *   a promotion is recorded and escrow is usable (change only:
      *   removal leaves T on its synthetic address, so the sealed contact has nowhere to go).
      *
      * - `pinChangeRequired` (with `confirmPin` only): a confirm would be refused (the PIN's
@@ -521,7 +539,10 @@ export const personalEmailProcedures = {
                 ...(signInEmailSource ? { signInEmailSource } : {}),
                 hasSchoolEmail: await hasLiveSchoolEmailAlias(identity),
                 contactStale,
-                canRemove: Boolean(identity.personalEmail) && !placeholderEscrow,
+                canRemove:
+                    Boolean(identity.personalEmail) &&
+                    !placeholderEscrow &&
+                    (await hasAlternateRecovery(identity, userKey)),
                 hasServerConfirmedMethod: confirmed.length > 0,
                 hasUserRecoveryMethod,
                 pinState: pin.state,
@@ -1023,6 +1044,13 @@ export const personalEmailProcedures = {
                         code: 'PRECONDITION_FAILED',
                         message: 'This is how you sign in. You can switch to a different email.',
                         cause: { reason: 'placeholder_escrow' },
+                    });
+                if (!(await hasAlternateRecovery(identity, userKey)))
+                    throw new TRPCError({
+                        code: 'PRECONDITION_FAILED',
+                        message:
+                            'Set up another sign-in or recovery method before removing this email.',
+                        cause: { reason: 'no_alternate_recovery' },
                     });
                 await assertRecentSignIn(identity);
                 let customToken: string | undefined;

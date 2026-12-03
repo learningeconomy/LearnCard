@@ -445,7 +445,9 @@ describe('ClassLink account cleanup', () => {
                 vi.spyOn(console, 'warn').mockImplementation(() => {});
                 await getUserKeysCollection().deleteMany({ primaryDid: did });
 
-                await deleteClassLinkDataForAccount(deletedAccount, { accountDeleted: true });
+                await expect(
+                    deleteClassLinkDataForAccount(deletedAccount, { accountDeleted: true })
+                ).resolves.toMatchObject({ deferredIdentities: 1 });
 
                 const kept = await getClassLinkIdentitiesCollection().findOne({});
                 expect(kept?.demotePending).toMatchObject({

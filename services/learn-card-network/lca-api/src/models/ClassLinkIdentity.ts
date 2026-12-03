@@ -29,6 +29,8 @@ export interface MongoClassLinkIdentityType {
      */
     primaryDid?: string;
     lastAuthTime: Date;
+    /** Last trusted ClassLink assertion of the exact school email address. */
+    verifiedSchoolEmail?: { address: string; at: Date };
     /**
      * The latest fresh sign-in to a Firebase login (`uid`) other than ClassLink's (LC-2409): an
      * email-code sign-in with that login's own email (`firebase.verifyLoginCode`), or a

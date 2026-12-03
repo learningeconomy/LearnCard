@@ -136,6 +136,7 @@ beforeEach(async () => {
         firebaseUid: 'uid-test',
         subject: 'same-subject',
         lastAuthTime: new Date(),
+        verifiedSchoolEmail: { address: school, at: new Date() },
     });
     vi.mocked(getClassLinkConfig).mockReturnValue({
         clientId: 'test',
@@ -411,7 +412,7 @@ describe('ClassLink personal email', () => {
             expect(getCurrentProfile).not.toHaveBeenCalled();
         });
 
-        it('checks a student minimum age against the profile date of birth', async () => {
+        it('does not trust an editable profile birth date for a student minimum age', async () => {
             await makeStudent();
             setContinuity({
                 defaultPolicy: { personalEmail: 'all', minimumAge: 13, approval: 'none' },
@@ -424,13 +425,10 @@ describe('ClassLink personal email', () => {
             vi.mocked(getCurrentProfile).mockResolvedValue({
                 dob: tenYearsAgo.toISOString().slice(0, 10),
             });
-            expect(await reasonOf(caller().startPersonalEmail({ email }))).toBe(
-                'below_minimum_age'
-            );
+            expect(await reasonOf(caller().startPersonalEmail({ email }))).toBe('age_unknown');
             vi.mocked(getCurrentProfile).mockResolvedValue({ dob: '2000-01-01' });
-            await expect(caller().startPersonalEmail({ email })).resolves.toEqual({
-                success: true,
-            });
+            expect(await reasonOf(caller().startPersonalEmail({ email }))).toBe('age_unknown');
+            expect(getCurrentProfile).not.toHaveBeenCalled();
         });
 
         it('fails closed on guardian approval until it exists', async () => {
@@ -515,6 +513,25 @@ describe('ClassLink personal email', () => {
     });
 
     describe('sign-in email (promotion)', () => {
+        beforeEach(async () => {
+            // Removal scenarios need a confirmed independent recovery path.
+            await mongodb.collection('userkeys').updateOne(
+                { primaryDid: did },
+                {
+                    $set: {
+                        recoveryMethods: [
+                            {
+                                type: 'phrase',
+                                createdAt: new Date(),
+                                confirmedAt: new Date(),
+                                shareVersion: 1,
+                            },
+                        ],
+                    },
+                }
+            );
+        });
+
         const verify = async (address: string) => {
             await caller().startPersonalEmail({ email: address });
             return caller().verifyPersonalEmail({ email: address, code: getCode() });
@@ -1662,6 +1679,7 @@ describe('ClassLink personal email', () => {
                 // Still a recent sign-in to T, but no ClassLink sign-in for over a year.
                 await setIdentity({
                     lastAuthTime: new Date(Date.now() - 400 * DAY),
+                    verifiedSchoolEmail: { address: school, at: new Date(Date.now() - 400 * DAY) },
                     lastFirebaseSignIn: { uid: 'uid-test', at: new Date() },
                 });
                 await caller().removePersonalEmail();
@@ -1717,11 +1735,15 @@ describe('ClassLink personal email', () => {
                 expect(await loginUid(school)).toBe('uid-test');
                 await setIdentity({
                     lastAuthTime: new Date(Date.now() - 400 * DAY),
+                    verifiedSchoolEmail: { address: school, at: new Date(Date.now() - 400 * DAY) },
                     lastFirebaseSignIn: { uid: 'uid-test', at: new Date() },
                 });
                 expect(await loginUid(school)).toBe('missing');
                 // Recycled after the demote: two identities with the address.
-                await setIdentity({ lastAuthTime: new Date() });
+                await setIdentity({
+                    lastAuthTime: new Date(),
+                    verifiedSchoolEmail: { address: school, at: new Date() },
+                });
                 expect(await loginUid(school)).toBe('uid-test');
                 await addRecycledIdentity();
                 expect(await loginUid(school)).toBe('missing');
@@ -1840,7 +1862,7 @@ describe('ClassLink personal email', () => {
             vi.mocked(getCurrentProfile).mockResolvedValue({ dob: '2000-02-03' });
             const before = await caller().getAccountContinuity();
             expect(before).toEqual({
-                personalEmail: { allowed: true },
+                personalEmail: { allowed: false, reason: 'age_unknown' },
                 emailVerified: false,
                 maskedSignInEmail: 's******@example.edu',
                 emailPrimary: false,
@@ -1860,6 +1882,7 @@ describe('ClassLink personal email', () => {
             for (const secret of ['tenant-test', '2000-02-03', 'minimumAge', '13'])
                 expect(serialized).not.toContain(secret);
 
+            setContinuity({ defaultPolicy: { personalEmail: 'all', approval: 'none' } });
             await caller().startPersonalEmail({ email });
             await caller().verifyPersonalEmail({ email, code: getCode() });
             expect(await caller().getAccountContinuity()).toMatchObject({
@@ -1868,7 +1891,7 @@ describe('ClassLink personal email', () => {
                 emailPrimary: true,
                 primaryUid: 'uid-test',
                 signInEmailSource: 'personal',
-                canRemove: true,
+                canRemove: false,
                 nextStep: 'pin',
             });
 
@@ -1886,6 +1909,18 @@ describe('ClassLink personal email', () => {
                 hasUserRecoveryMethod: true,
                 nextStep: 'done',
             });
+        });
+
+        it('keeps the personal email until an independent recovery method is confirmed', async () => {
+            await verifyEmail();
+            expect((await caller().getAccountContinuity()).canRemove).toBe(false);
+            await expect(caller().removePersonalEmail()).rejects.toMatchObject({
+                code: 'PRECONDITION_FAILED',
+                cause: { reason: 'no_alternate_recovery' },
+            });
+            await setKey({ recoveryMethods: [confirmed('passkey')] });
+            expect((await caller().getAccountContinuity()).canRemove).toBe(true);
+            await expect(caller().removePersonalEmail()).resolves.toMatchObject({ removed: true });
         });
 
         it('needs the email first, even with a usable PIN', async () => {
@@ -1987,7 +2022,7 @@ describe('ClassLink personal email', () => {
             await verifyEmail();
             expect(await caller().getAccountContinuity()).toMatchObject({
                 emailPrimary: true,
-                canRemove: true,
+                canRemove: false,
                 nextStep: 'pin',
             });
         });
@@ -2105,7 +2140,11 @@ describe('ClassLink personal email', () => {
             expect((await caller().getAccountContinuity()).hasSchoolEmail).toBe(true);
             await getClassLinkIdentitiesCollection().updateOne(
                 { firebaseUid: 'uid-test' },
-                { $set: { lastAuthTime: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000) } }
+                {
+                    $set: {
+                        'verifiedSchoolEmail.at': new Date(Date.now() - 31 * 24 * 60 * 60 * 1000),
+                    },
+                }
             );
             expect((await caller().getAccountContinuity()).hasSchoolEmail).toBe(false);
             // The default limit is 365 days.
@@ -2157,6 +2196,10 @@ describe('ClassLink personal email', () => {
         });
 
         describe('drift repair (LC-2409 review)', () => {
+            beforeEach(async () => {
+                await setKey({ recoveryMethods: [confirmed('passkey')] });
+            });
+
             it('T holding an address a completed demote took off it is reported and repaired', async () => {
                 await verifyEmail();
                 await caller().removePersonalEmail();
