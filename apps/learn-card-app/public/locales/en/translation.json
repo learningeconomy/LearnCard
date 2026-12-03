@@ -4463,6 +4463,7 @@
             }
         },
         "credential": {
+            "moreOptions": "More options",
             "lifecycle": {
                 "revoked": "Revoked",
                 "suspended": "Suspended"

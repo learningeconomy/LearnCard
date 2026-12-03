@@ -4411,6 +4411,7 @@
             }
         },
         "credential": {
+            "moreOptions": "Plus d’options",
             "lifecycle": {
                 "revoked": "Révoqué",
                 "suspended": "Suspendu"
