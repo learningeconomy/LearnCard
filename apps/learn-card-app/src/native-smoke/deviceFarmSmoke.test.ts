@@ -741,11 +741,12 @@ describe('native smoke runners', () => {
         expect(swift).toContain('"login-email-submit"');
         expect(swift).toContain('"wallet-heading"');
         expect(swift).toContain('demo@learningeconomy.io');
-        expect(swift).toContain('wallet-credentials-see-all');
-        expect(swift).toContain('wallet-all-credentials');
+        expect(swift).toContain('"Portfolio"');
+        expect(swift).toContain('searchField.typeText(credentialTitle)');
+        expect(swift).toContain('keyboard.waitForNonExistence');
         expect(swift).toContain('wallet-open-capstone-project');
         expect(swift).toContain('Open Capstone Project');
-        expect(swift).toContain('button.isEnabled && button.isHittable');
+        expect(swift).toContain('stable && button.isHittable');
         expect(swift).toContain('credential-preview-content-');
         expect(espresso).toContain('login-email-submit');
         expect(espresso).toContain('wallet-heading');
