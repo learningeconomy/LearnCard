@@ -107,6 +107,7 @@ final class SmokeSignInWalletUITests: XCTestCase {
             XCTFail("Portfolio search did not find \(credentialTitle)")
             return
         }
+        logHierarchy(of: openCredential, when: "found")
         // XCTest can abort while asking WebKit for a hit point on this visible button.
         guard scrollAndTap(openCredential, in: web, timeout: 30, tapVisibleCenter: true) else {
             XCTFail("The Portfolio result \(credentialTitle) did not settle in the visible area")
@@ -150,6 +151,14 @@ final class SmokeSignInWalletUITests: XCTestCase {
         })
     }
 
+    /// Prints the element's ancestor path and frames to Automation Output (LC-2471 hit-point triage).
+    private func logHierarchy(of element: XCUIElement, when moment: String) {
+        // Device Farm exposes no xcresult, so stdout is the only place this can be read.
+        print("[LC-2471] Capstone hierarchy (\(moment)) begin")
+        print(element.debugDescription)
+        print("[LC-2471] Capstone hierarchy (\(moment)) end")
+    }
+
     private func scrollAndTap(
         _ button: XCUIElement,
         in web: XCUIElement,
@@ -184,6 +193,7 @@ final class SmokeSignInWalletUITests: XCTestCase {
             let wait = min(2, max(0, deadline - clock.systemUptime))
             if XCTWaiter.wait(for: [ready], timeout: wait) == .completed {
                 if tapVisibleCenter {
+                    logHierarchy(of: button, when: "before tap")
                     web.coordinate(withNormalizedOffset: .zero).withOffset(centerOffset).tap()
                 } else {
                     button.tap()
