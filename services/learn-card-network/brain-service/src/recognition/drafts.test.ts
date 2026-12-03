@@ -1,0 +1,74 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@environment', () => ({ environment: {} }));
+
+import cache from '@cache';
+import { createRecognitionDraft, getRecognitionDraft } from './drafts';
+
+const scope = { issuerProfileId: 'demo-org', grantId: 'scheduled-agent-grant' };
+const input = {
+    boostId: 'engineering-l4',
+    recipientProfileId: 'engineer',
+    evidenceRefs: ['pull-request-demo'],
+};
+
+afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+});
+
+describe('recognition drafts', () => {
+    it('stores an opaque one-hour intent and does not extend its expiry on read', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-03T15:00:00Z'));
+
+        const { draftId, expiresAt } = await createRecognitionDraft(scope, input);
+        expect(expiresAt).toBe('2026-12-03T16:00:00.000Z');
+        expect(await cache.ttl(`recognitionDraft|${draftId}`)).toBe(3600);
+
+        vi.setSystemTime(new Date('2026-12-03T15:30:00Z'));
+        await expect(getRecognitionDraft(scope, draftId)).resolves.toEqual({
+            ...scope,
+            ...input,
+            expiresAt,
+        });
+        expect(await cache.ttl(`recognitionDraft|${draftId}`)).toBe(1800);
+
+        vi.setSystemTime(new Date(expiresAt));
+        await expect(getRecognitionDraft(scope, draftId)).resolves.toBeNull();
+    });
+
+    it('hides drafts from another organization or grant', async () => {
+        const { draftId } = await createRecognitionDraft(scope, input);
+
+        await expect(
+            getRecognitionDraft({ ...scope, issuerProfileId: 'other-org' }, draftId)
+        ).resolves.toBeNull();
+        await expect(
+            getRecognitionDraft({ ...scope, grantId: 'other-grant' }, draftId)
+        ).resolves.toBeNull();
+        await expect(getRecognitionDraft(scope, 'missing')).resolves.toBeNull();
+        await expect(getRecognitionDraft(scope, draftId)).resolves.toMatchObject(input);
+    });
+
+    it('fails if Redis cannot store or retrieve an intent', async () => {
+        vi.spyOn(cache, 'set').mockResolvedValueOnce(undefined);
+        vi.spyOn(cache, 'get').mockResolvedValueOnce(undefined);
+
+        await expect(createRecognitionDraft(scope, input)).rejects.toMatchObject({
+            code: 'SERVICE_UNAVAILABLE',
+        });
+        await expect(getRecognitionDraft(scope, 'any-id')).rejects.toMatchObject({
+            code: 'SERVICE_UNAVAILABLE',
+        });
+    });
+
+    it('fails without exposing malformed cached data', async () => {
+        vi.spyOn(cache, 'get').mockResolvedValueOnce('malformed fixture');
+
+        await expect(getRecognitionDraft(scope, 'any-id')).rejects.toMatchObject({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'INTERNAL_SERVER_ERROR',
+        });
+    });
+});
