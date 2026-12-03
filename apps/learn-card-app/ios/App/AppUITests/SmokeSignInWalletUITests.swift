@@ -63,11 +63,10 @@ final class SmokeSignInWalletUITests: XCTestCase {
                             name, "\(name) ", "\(name),")
             }
         )).firstMatch
-        XCTAssertTrue(
-            scrollToTappable(portfolio, in: web, timeout: 35),
-            "The Portfolio category was not tappable"
-        )
-        portfolio.tap()
+        guard scrollAndTap(portfolio, in: web, timeout: 35) else {
+            XCTFail("The Portfolio category was not tappable")
+            return
+        }
 
         let search = web.buttons.matching(
             NSPredicate(format: "label IN %@", ["Search", "Buscar", "Rechercher", "بحث"])
@@ -104,12 +103,15 @@ final class SmokeSignInWalletUITests: XCTestCase {
                 credentialButtonIDPrefix, "\(credentialButtonLabel), \(credentialIssuer)"
             )
         ).firstMatch
-        XCTAssertTrue(openCredential.waitForExistence(timeout: 90), "Portfolio search did not find \(credentialTitle)")
-        XCTAssertTrue(
-            scrollToTappable(openCredential, in: web, timeout: 30),
-            "The Portfolio result \(credentialTitle) appeared but was not tappable"
-        )
-        openCredential.tap()
+        guard openCredential.waitForExistence(timeout: 90) else {
+            XCTFail("Portfolio search did not find \(credentialTitle)")
+            return
+        }
+        // XCTest can abort while asking WebKit for a hit point on this visible button.
+        guard scrollAndTap(openCredential, in: web, timeout: 30, tapVisibleCenter: true) else {
+            XCTFail("The Portfolio result \(credentialTitle) did not settle in the visible area")
+            return
+        }
 
         let details = web.descendants(matching: .any).matching(
             NSCompoundPredicate(orPredicateWithSubpredicates: [
@@ -148,26 +150,49 @@ final class SmokeSignInWalletUITests: XCTestCase {
         })
     }
 
-    private func scrollToTappable(_ button: XCUIElement, in web: XCUIElement, timeout: TimeInterval) -> Bool {
+    private func scrollAndTap(
+        _ button: XCUIElement,
+        in web: XCUIElement,
+        timeout: TimeInterval,
+        tapVisibleCenter: Bool = false
+    ) -> Bool {
         let clock = ProcessInfo.processInfo
         let deadline = clock.systemUptime + timeout
         var previousFrame = CGRect.zero
-        let tappable = NSPredicate { _, _ in
-            guard button.exists && button.isEnabled else { return false }
+        var centerOffset = CGVector.zero
+        let readyForTap = NSPredicate { _, _ in
+            guard button.exists && button.isEnabled && web.exists else {
+                previousFrame = .zero
+                return false
+            }
             let frame = button.frame
-            let visible = web.frame.insetBy(dx: 12, dy: 24)
-                .contains(CGPoint(x: frame.midX, y: frame.midY))
+            let viewport = web.frame
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            let visible = !frame.isEmpty && viewport.insetBy(dx: 12, dy: 24).contains(center)
             let stable = frame == previousFrame
             previousFrame = visible ? frame : .zero
-            // Asking WKWebView for a hit point while layout is moving can fail the XCTest.
-            return visible && !frame.isEmpty && stable && button.isHittable
+            guard visible && stable else { return false }
+
+            if tapVisibleCenter {
+                centerOffset = CGVector(dx: center.x - viewport.minX, dy: center.y - viewport.minY)
+                return true
+            }
+            return button.isHittable
         }
         while clock.systemUptime < deadline {
-            let ready = XCTNSPredicateExpectation(predicate: tappable, object: nil)
+            let ready = XCTNSPredicateExpectation(predicate: readyForTap, object: nil)
             let wait = min(2, max(0, deadline - clock.systemUptime))
-            if XCTWaiter.wait(for: [ready], timeout: wait) == .completed { return true }
+            if XCTWaiter.wait(for: [ready], timeout: wait) == .completed {
+                if tapVisibleCenter {
+                    web.coordinate(withNormalizedOffset: .zero).withOffset(centerOffset).tap()
+                } else {
+                    button.tap()
+                }
+                return true
+            }
             if clock.systemUptime >= deadline { break }
 
+            if !web.exists { continue }
             let viewport = web.frame
             if viewport.isEmpty { continue }
             let frame = button.exists ? button.frame : .zero
