@@ -26,7 +26,11 @@ import {
 } from './types';
 
 import * as m from '../../../../../paraglide/messages.js';
-import { parseCredentialNumber } from '@learncard/helpers';
+import {
+    isAchievementTemplateReference,
+    parseCredentialNumber,
+    validateAchievementTemplateFields,
+} from '@learncard/helpers';
 
 // Known system variables that are auto-injected at issuance time
 const SYSTEM_VARIABLES = ['issue_date', 'issuer_did', 'recipient_did'];
@@ -1377,54 +1381,26 @@ export interface FieldValidationError {
     message: string;
 }
 
-/**
- * Validate a template and return field-level errors
- */
-/**
- * Validate a single achievement's URLs and CTID (shared between OBv3 and CLR)
- */
-const validateAchievementUrls = (
+const staticValue = (field?: TemplateFieldValue): string | undefined =>
+    field?.isDynamic ? undefined : field?.value;
+
+const validateAchievement = (
     ach: AchievementTemplate,
-    prefix: string
+    prefix: string,
+    nameRequired: () => string
 ): FieldValidationError[] => {
-    const errors: FieldValidationError[] = [];
+    const messages = {
+        name_required: nameRequired,
+        invalid_url: m['developerPortal.credentialBuilder.validation.invalidUrl'],
+        invalid_ctid: m['developerPortal.credentialBuilder.validation.invalidCtid'],
+    };
 
-    const criteriaId = ach.criteria?.id;
-    if (criteriaId?.value && !criteriaId.isDynamic) {
-        if (!/^https?:\/\//i.test(criteriaId.value) && !/^urn:/i.test(criteriaId.value)) {
-            errors.push({
-                field: `${prefix}.criteria.id`,
-                message: m['developerPortal.credentialBuilder.validation.invalidUrl'](),
-            });
-        }
-    }
-
-    const alignments = ach.alignment || [];
-    for (let i = 0; i < alignments.length; i++) {
-        const a = alignments[i];
-        if (a.targetUrl?.value && !a.targetUrl.isDynamic) {
-            if (!/^https?:\/\//i.test(a.targetUrl.value) && !/^urn:/i.test(a.targetUrl.value)) {
-                errors.push({
-                    field: `${prefix}.alignment.${i}.targetUrl`,
-                    message: m['developerPortal.credentialBuilder.validation.invalidUrl'](),
-                });
-            }
-        }
-    }
-
-    // CTID must match Credential Engine Registry format: ce-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-    const ctid = ach.ctid;
-    if (ctid?.value && !ctid.isDynamic) {
-        const ctidPattern = /^ce-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-        if (!ctidPattern.test(ctid.value)) {
-            errors.push({
-                field: `${prefix}.ctid`,
-                message: m['developerPortal.credentialBuilder.validation.invalidCtid'](),
-            });
-        }
-    }
-
-    return errors;
+    return validateAchievementTemplateFields({
+        name: staticValue(ach.name),
+        criteria: { id: staticValue(ach.criteria?.id) },
+        alignment: ach.alignment?.map(({ targetUrl }) => ({ targetUrl: staticValue(targetUrl) })),
+        ctid: staticValue(ach.ctid),
+    }).map(({ path, code }) => ({ field: `${prefix}.${path}`, message: messages[code]() }));
 };
 
 export const validateTemplate = (template: OBv3CredentialTemplate): FieldValidationError[] => {
@@ -1450,13 +1426,13 @@ export const validateTemplate = (template: OBv3CredentialTemplate): FieldValidat
 
         for (let i = 0; i < achievements.length; i++) {
             const entry = achievements[i];
-            if (!entry.achievement.name.value && !entry.achievement.name.isDynamic) {
-                errors.push({
-                    field: `achievements.${i}.name`,
-                    message: `Achievement ${i + 1} name is required`,
-                });
-            }
-            errors.push(...validateAchievementUrls(entry.achievement, `achievements.${i}`));
+            errors.push(
+                ...validateAchievement(
+                    entry.achievement,
+                    `achievements.${i}`,
+                    () => `Achievement ${i + 1} name is required`
+                )
+            );
         }
 
         // Validate associations reference valid achievement IDs
@@ -1489,10 +1465,7 @@ export const validateTemplate = (template: OBv3CredentialTemplate): FieldValidat
         for (let i = 0; i < evidenceItems.length; i++) {
             const e = evidenceItems[i];
             if (e.evidenceUrl?.value && !e.evidenceUrl.isDynamic) {
-                if (
-                    !/^https?:\/\//i.test(e.evidenceUrl.value) &&
-                    !/^urn:/i.test(e.evidenceUrl.value)
-                ) {
+                if (!isAchievementTemplateReference(e.evidenceUrl.value)) {
                     errors.push({
                         field: `evidence.${i}.evidenceUrl`,
                         message: 'Must be a valid URL (e.g., https://example.com)',
@@ -1504,25 +1477,20 @@ export const validateTemplate = (template: OBv3CredentialTemplate): FieldValidat
         return errors;
     }
 
-    // OBv3 validation
-    if (
-        !template.credentialSubject.achievement.name.value &&
-        !template.credentialSubject.achievement.name.isDynamic
-    ) {
-        errors.push({
-            field: 'achievement.name',
-            message: m['developerPortal.credentialBuilder.validation.achievementNameRequired'](),
-        });
-    }
-
-    errors.push(...validateAchievementUrls(template.credentialSubject.achievement, 'achievement'));
+    errors.push(
+        ...validateAchievement(
+            template.credentialSubject.achievement,
+            'achievement',
+            m['developerPortal.credentialBuilder.validation.achievementNameRequired']
+        )
+    );
 
     // Evidence URL must be a valid URI (JSON-LD @id field)
     const evidenceItems = template.credentialSubject.evidence || [];
     for (let i = 0; i < evidenceItems.length; i++) {
         const e = evidenceItems[i];
         if (e.evidenceUrl?.value && !e.evidenceUrl.isDynamic) {
-            if (!/^https?:\/\//i.test(e.evidenceUrl.value) && !/^urn:/i.test(e.evidenceUrl.value)) {
+            if (!isAchievementTemplateReference(e.evidenceUrl.value)) {
                 errors.push({
                     field: `evidence.${i}.evidenceUrl`,
                     message: 'Must be a valid URL (e.g., https://example.com)',

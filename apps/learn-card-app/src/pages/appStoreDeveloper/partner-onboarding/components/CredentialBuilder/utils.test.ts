@@ -55,6 +55,27 @@ const createMinimalTemplate = (
     ...overrides,
 });
 
+describe('badge field validation', () => {
+    it('preserves field paths and defers validation of dynamic fields', () => {
+        const template = createMinimalTemplate();
+        const achievement = template.credentialSubject.achievement;
+        achievement.name = staticField('');
+        achievement.criteria = { id: dynamicField('criteriaUrl', 'resolved-at-issue') };
+        achievement.alignment = [
+            {
+                id: 'alignment',
+                targetName: staticField('Reliability'),
+                targetUrl: staticField('relative-skill-reference'),
+            },
+        ];
+
+        expect(validateTemplate(template).map(({ field }) => field)).toEqual([
+            'achievement.name',
+            'achievement.alignment.0.targetUrl',
+        ]);
+    });
+});
+
 describe('CTID Feature', () => {
     // ─── templateToJson: CTID Alignment Generation ───────────────────────
 
