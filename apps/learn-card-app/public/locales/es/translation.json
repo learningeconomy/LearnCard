@@ -1,4 +1,24 @@
 {
+    "wagePresentation": {
+        "medianHelp": "Acerca del salario mediano",
+        "middle80Label": "80 % central de los salarios",
+        "rangeWithUnit": "De {{lower}} a {{upper}} {{unit}}",
+        "medianAnnual": "Salario anual mediano",
+        "medianHourly": "Salario por hora mediano",
+        "perYear": "al año",
+        "perHour": "por hora",
+        "medianDefinition": "Al menos la mitad de los trabajadores gana igual o menos que la mediana, y al menos la mitad gana igual o más.",
+        "middle80": "80 % central de los salarios: de {{lower}} a {{upper}} {{unit}}",
+        "percentiles": "Del percentil 10 al 90",
+        "rangeDefinition": "Aproximadamente el 10 % gana menos que el valor inferior y aproximadamente el 10 % gana más que el superior.",
+        "currencyUnavailable": "Moneda no disponible.",
+        "unavailable": "Información salarial no disponible.",
+        "medianUnavailable": "Salario mediano no disponible.",
+        "rangeUnavailable": "Intervalo del 80 % central no disponible.",
+        "amountWithUnit": "{{value}} {{unit}}",
+        "sectionTitle": "Salarios de {{occupation}}",
+        "compactTitle": "Intervalo salarial"
+    },
     "classlinkPersonalEmail": {
         "title": "Añade un correo personal",
         "body": "Para conservar tu cuenta cuando dejes la escuela.",

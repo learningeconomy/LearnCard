@@ -1,4 +1,24 @@
 {
+    "wagePresentation": {
+        "medianHelp": "حول الأجر الوسيط",
+        "middle80Label": "النسبة الوسطى البالغة 80٪ من الأجور",
+        "rangeWithUnit": "من {{lower}} إلى {{upper}} {{unit}}",
+        "medianAnnual": "الأجر السنوي الوسيط",
+        "medianHourly": "الأجر الوسيط بالساعة",
+        "perYear": "سنويًا",
+        "perHour": "في الساعة",
+        "medianDefinition": "يتقاضى نصف العاملين على الأقل أجرًا يساوي الوسيط أو يقل عنه، ويتقاضى نصفهم على الأقل أجرًا يساويه أو يزيد عليه.",
+        "middle80": "النسبة الوسطى البالغة 80٪ من الأجور: من {{lower}} إلى {{upper}} {{unit}}",
+        "percentiles": "من المئين العاشر إلى المئين التسعين",
+        "rangeDefinition": "يتقاضى نحو 10٪ أقل من القيمة الدنيا المعروضة، ونحو 10٪ أكثر من القيمة العليا المعروضة.",
+        "currencyUnavailable": "العملة غير متاحة.",
+        "unavailable": "معلومات الأجور غير متاحة.",
+        "medianUnavailable": "الأجر الوسيط غير متاح.",
+        "rangeUnavailable": "نطاق النسبة الوسطى البالغة 80٪ غير متاح.",
+        "amountWithUnit": "{{value}} {{unit}}",
+        "sectionTitle": "أجور {{occupation}}",
+        "compactTitle": "نطاق الأجور"
+    },
     "classlinkPersonalEmail": {
         "title": "أضف بريدًا إلكترونيًا شخصيًا",
         "body": "لتتمكن من الاحتفاظ بحسابك بعد مغادرة المدرسة.",

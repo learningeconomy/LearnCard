@@ -1,4 +1,24 @@
 {
+    "wagePresentation": {
+        "medianHelp": "About the median wage",
+        "middle80Label": "Middle 80% of wages",
+        "rangeWithUnit": "{{lower}} to {{upper}} {{unit}}",
+        "medianAnnual": "Median annual wage",
+        "medianHourly": "Median hourly wage",
+        "perYear": "per year",
+        "perHour": "per hour",
+        "medianDefinition": "At least half of workers earn at or below the median, and at least half earn at or above it.",
+        "middle80": "Middle 80% of wages: {{lower}} to {{upper}} {{unit}}",
+        "percentiles": "10th to 90th percentile",
+        "rangeDefinition": "About 10% earn below the lower value and about 10% earn above the upper value.",
+        "currencyUnavailable": "Currency unavailable.",
+        "unavailable": "Wage information unavailable.",
+        "medianUnavailable": "Median wage unavailable.",
+        "rangeUnavailable": "Middle 80% range unavailable.",
+        "amountWithUnit": "{{value}} {{unit}}",
+        "sectionTitle": "{{occupation}} wages",
+        "compactTitle": "Wage range"
+    },
     "classlinkPersonalEmail": {
         "title": "Add a personal email",
         "body": "So you can keep your account after you leave school.",

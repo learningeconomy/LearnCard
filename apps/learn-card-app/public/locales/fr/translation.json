@@ -1,4 +1,24 @@
 {
+    "wagePresentation": {
+        "medianHelp": "À propos du salaire médian",
+        "middle80Label": "80 % centraux des salaires",
+        "rangeWithUnit": "De {{lower}} à {{upper}} {{unit}}",
+        "medianAnnual": "Salaire annuel médian",
+        "medianHourly": "Salaire horaire médian",
+        "perYear": "par an",
+        "perHour": "par heure",
+        "medianDefinition": "Au moins la moitié des travailleurs gagne un salaire inférieur ou égal à la médiane, et au moins la moitié gagne un salaire supérieur ou égal.",
+        "middle80": "80 % centraux des salaires : de {{lower}} à {{upper}} {{unit}}",
+        "percentiles": "Du 10e au 90e percentile",
+        "rangeDefinition": "Environ 10 % gagnent moins que la valeur inférieure et environ 10 % gagnent plus que la valeur supérieure.",
+        "currencyUnavailable": "Devise indisponible.",
+        "unavailable": "Informations salariales indisponibles.",
+        "medianUnavailable": "Salaire médian indisponible.",
+        "rangeUnavailable": "Intervalle des 80 % centraux indisponible.",
+        "amountWithUnit": "{{value}} {{unit}}",
+        "sectionTitle": "Salaires : {{occupation}}",
+        "compactTitle": "Fourchette salariale"
+    },
     "classlinkPersonalEmail": {
         "title": "Ajoutez une adresse e-mail personnelle",
         "body": "Pour conserver votre compte après votre départ de l’école.",
