@@ -16,8 +16,12 @@ const FAILURE_CLASSES = ['app', 'test', 'backend/staging', 'infra'] as const;
 type SmokeCheckpoint = (typeof CHECKPOINTS)[number];
 type SmokeFailureClass = (typeof FAILURE_CLASSES)[number];
 
-export type SmokeFailureAlert = {
-    reason: string;
+export type SmokePlatformAlert = {
+    platform: SmokePlatform;
+    device?: string;
+    os?: string;
+    scheduled?: false;
+    reason?: string;
     sessionUrl?: string | null;
     evidenceUrl?: string;
     evidenceLabel?: string;
@@ -155,40 +159,45 @@ const evidenceLabel = (run: SmokeDeviceRun): string => {
     return media.length ? `GitHub evidence (${media.join(' and ')})` : 'GitHub evidence';
 };
 
-export const smokeFailureAlerts = (
+export const smokePlatformAlerts = (
     files: SmokeResultFile[],
     missingPlatforms: SmokePlatform[],
     evidenceUrls: Partial<Record<SmokePlatform, string>>
-): SmokeFailureAlert[] =>
-    EXPECTED_PLATFORMS.flatMap(platform => {
+): SmokePlatformAlert[] =>
+    EXPECTED_PLATFORMS.map(platform => {
         const file = files.find(candidate => candidate.platform === platform);
-        const run = file?.runs.find(sample => sample.status !== 'passed');
-        if (run) {
-            return [
-                {
-                    reason: [
-                        safeSmokeText(`${platform} · ${run.device}`),
-                        failureClassFor(run),
-                        run.failedCheckpoint ? `failed at ${run.failedCheckpoint}` : '',
-                        `last checkpoint: ${run.lastCheckpoint ?? 'unavailable'}`,
-                        run.failedTest ? safeSmokeTestName(run.failedTest) : '',
-                        safeSmokeText(run.assertion || run.detail || run.status),
-                    ]
-                        .filter(Boolean)
-                        .join(' — '),
-                    sessionUrl: run.sessionUrl,
-                    evidenceUrl: evidenceUrls[platform],
-                    evidenceLabel: evidenceLabel(run),
-                },
-            ];
+        const failure = file?.runs.find(sample => sample.status !== 'passed');
+        const run = failure ?? file?.runs[0];
+        if (!run) {
+            return file || missingPlatforms.includes(platform)
+                ? { platform, reason: 'infra — no Device Farm result' }
+                : { platform, scheduled: false };
         }
-        if (missingPlatforms.includes(platform) || file?.runs.length === 0) {
-            return [{ reason: `${platform} — infra — no Device Farm result` }];
+
+        const alert: SmokePlatformAlert = {
+            platform,
+            device: safeSmokeText(
+                typeof run.device === 'string' ? run.device : (file?.device ?? '')
+            ),
+            os: typeof run.os === 'string' ? safeSmokeText(run.os) : undefined,
+            sessionUrl: run.sessionUrl,
+            evidenceUrl: evidenceUrls[platform],
+            evidenceLabel: evidenceLabel(run),
+        };
+        if (failure) {
+            alert.reason = [
+                failureClassFor(failure),
+                failure.failedCheckpoint ? `failed at ${failure.failedCheckpoint}` : '',
+                `last checkpoint: ${failure.lastCheckpoint ?? 'unavailable'}`,
+                failure.failedTest ? safeSmokeTestName(failure.failedTest) : '',
+                safeSmokeText(failure.assertion || failure.detail || failure.status),
+            ]
+                .filter(Boolean)
+                .join(' — ');
+        } else if (file?.cleanup?.status !== 'deleted') {
+            alert.reason = 'infra — device pool cleanup unconfirmed';
         }
-        if (file && file.cleanup?.status !== 'deleted') {
-            return [{ reason: `${platform} — infra — device pool cleanup unconfirmed` }];
-        }
-        return [];
+        return alert;
     });
 
 const escapeMarkdown = (value: string): string =>

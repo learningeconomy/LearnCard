@@ -168,6 +168,16 @@ test('collects green checkpoints, a late failure and its screenshot without expo
                     {
                         platform: 'ios',
                         device: 'iPhone 16',
+                        run: 3,
+                        status: 'passed',
+                        buildId: 'no-video-run',
+                        artifactLookupAttempted: true,
+                        automationLogUrl: 'https://example.test/passed.txt',
+                    },
+                    {
+                        platform: 'ios',
+                        device: 'iPhone 16',
+                        os: '18.6.2',
                         run: 1,
                         status: 'failed',
                         durationSeconds: 675,
@@ -188,15 +198,6 @@ test('collects green checkpoints, a late failure and its screenshot without expo
                         status: 'timed_out',
                         buildId: 'timed-out-run',
                         detail: 'Timed out waiting for Device Farm',
-                    },
-                    {
-                        platform: 'ios',
-                        device: 'iPhone 16',
-                        run: 3,
-                        status: 'passed',
-                        buildId: 'no-video-run',
-                        artifactLookupAttempted: true,
-                        automationLogUrl: 'https://example.test/passed.txt',
                     },
                 ],
             })
@@ -219,7 +220,7 @@ test('collects green checkpoints, a late failure and its screenshot without expo
         assert.ok(excerpt.includes(message));
         assert.doesNotMatch(excerpt, /secret-value|irrelevant device log|SmokeUITests.swift/);
         assert.doesNotMatch(uploaded, /secret-value|videoUrl|automationLogUrl|screenshotUrl/);
-        const [failed, , passed] = JSON.parse(uploaded).runs;
+        const [passed, failed] = JSON.parse(uploaded).runs;
         assert.equal(failed.lastCheckpoint, 'wallet-rendered');
         assert.equal(failed.failedCheckpoint, 'credential-details-open');
         assert.equal(failed.failureClass, 'test');
@@ -252,11 +253,13 @@ test('collects green checkpoints, a late failure and its screenshot without expo
                 return true;
             }
         );
-        const alerts = JSON.parse(readFileSync(output, 'utf8').trim().split('failure_alerts=')[1]);
-        const alert = alerts.find(item => item.reason.startsWith('ios'));
+        const alerts = JSON.parse(readFileSync(output, 'utf8').trim().split('platform_alerts=')[1]);
+        const alert = alerts.find(item => item.platform === 'ios');
+        assert.equal(alert.device, 'iPhone 16');
+        assert.equal(alert.os, '18.6.2');
         assert.match(
             alert.reason,
-            /ios · iPhone 16 — test — failed at credential-details-open — last checkpoint: wallet-rendered/
+            /test — failed at credential-details-open — last checkpoint: wallet-rendered/
         );
         assert.ok(alert.reason.includes(`${failedTest} — ${message}`));
         assert.equal(
@@ -264,13 +267,16 @@ test('collects green checkpoints, a late failure and its screenshot without expo
             'https://github.com/example/repo/actions/runs/1/artifacts/2'
         );
         assert.equal(alert.sessionUrl, 'https://example.test/console');
-        assert.equal(alerts[0].reason, 'android — infra — no Device Farm result');
+        assert.deepEqual(alerts[0], {
+            platform: 'android',
+            reason: 'infra — no Device Farm result',
+        });
     } finally {
         rmSync(temporary, { recursive: true, force: true });
     }
 });
 
-test('Slack links the named evidence and Device Farm run for a classified failure', () => {
+const renderSlackAlert = ({ android, ios, summary, alerts }) => {
     const step = workflow.jobs['notify-slack'].steps.find(
         item => item.name === 'Post to the configured Slack channel'
     );
@@ -282,10 +288,7 @@ test('Slack links the named evidence and Device Farm run for a classified failur
             "import { escapeSlackText } from './scripts/release-alerts/slack.mjs';\n" +
                 'const postReleaseAlert = async ({ text }) => console.log(text);'
         );
-    const evidenceUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/2';
-    const sessionUrl =
-        'https://us-west-2.console.aws.amazon.com/devicefarm/home?region=us-west-2#/projects/abc/runs/def/jobs/00000';
-    const slack = execFileSync('node', ['--input-type=module'], {
+    return execFileSync('node', ['--input-type=module'], {
         input: script,
         encoding: 'utf8',
         cwd: root,
@@ -294,26 +297,120 @@ test('Slack links the named evidence and Device Farm run for a classified failur
             GITHUB_SERVER_URL: 'https://github.com',
             GITHUB_REPOSITORY: 'example/repo',
             GITHUB_RUN_ID: '1',
-            FAILURE_ALERTS: JSON.stringify([
-                {
-                    reason: 'ios — test — failed at credential-details-open <@U123>',
-                    evidenceUrl,
-                    evidenceLabel: 'GitHub evidence (screenshot and video)',
-                    sessionUrl,
-                },
-                {
-                    reason: 'android — infra — no Device Farm result',
-                    evidenceUrl: 'https://example.test/screenshot.png?X-Amz-Signature=hidden',
-                    sessionUrl: 'https://example.test/fake-run',
-                },
-            ]),
+            ANDROID: android,
+            IOS: ios,
+            SUMMARY: summary,
+            PLATFORM_ALERTS: JSON.stringify(alerts),
         },
     });
+};
+
+test('Slack links the named evidence and Device Farm run for a classified failure', () => {
+    const evidenceUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/2';
+    const sessionUrl =
+        'https://us-west-2.console.aws.amazon.com/devicefarm/home?region=us-west-2#/projects/abc/runs/def/jobs/00000';
+    const slack = renderSlackAlert({
+        android: 'failure',
+        ios: 'failure',
+        summary: 'failure',
+        alerts: [
+            {
+                platform: 'ios',
+                device: 'iPhone 16',
+                os: '18.6.2',
+                reason: 'test — failed at credential-details-open <@U123>',
+                evidenceUrl,
+                evidenceLabel: 'GitHub evidence (screenshot and video)',
+                sessionUrl,
+            },
+            {
+                platform: 'android',
+                reason: 'infra — no Device Farm result',
+                evidenceUrl: 'https://example.test/screenshot.png?X-Amz-Signature=hidden',
+                sessionUrl: 'https://example.test/fake-run',
+            },
+        ],
+    });
+    assert.ok(slack.includes('*Device Farm smoke* · :x: Failed'));
+    assert.ok(slack.includes('*iOS* · :x: Failed · iPhone 16 · iOS 18.6.2'));
     assert.ok(slack.includes(`<${evidenceUrl}|GitHub evidence (screenshot and video)>`));
     assert.ok(slack.includes(`<${sessionUrl}|Device Farm>`));
     assert.ok(slack.includes('failed at credential-details-open &lt;@U123&gt;'));
-    assert.ok(slack.includes('android — infra — no Device Farm result'));
+    assert.ok(slack.includes('*Android* · :x: Failed\n  infra — no Device Farm result'));
     assert.doesNotMatch(slack, /X-Amz-Signature|fake-run/);
+});
+
+test('Slack labels passing devices with their reported models and OS versions', () => {
+    const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-slack-'));
+    try {
+        const output = join(temporary, 'github-output');
+        const results = join(temporary, 'results');
+        mkdirSync(results);
+        const devices = [
+            ['android', 'Galaxy S25+ & Lab', '15'],
+            ['ios', 'iPhone 16', '18.6.2'],
+        ];
+        for (const [platform, device, os] of devices) {
+            writeFileSync(
+                join(results, `${platform}.json`),
+                JSON.stringify({
+                    platform,
+                    device,
+                    cleanup: { status: 'deleted', poolArn: 'pool' },
+                    runs: [
+                        {
+                            platform,
+                            device,
+                            os,
+                            run: 1,
+                            status: 'passed',
+                            videoStatus: 'Video unavailable; evidence lookup had errors',
+                        },
+                    ],
+                })
+            );
+        }
+        execFileSync(
+            'bun',
+            [join(root, 'apps/learn-card-app/scripts/devicefarm-smoke.ts'), 'summarize', results],
+            { env: { ...process.env, GITHUB_OUTPUT: output } }
+        );
+        const alerts = JSON.parse(readFileSync(output, 'utf8').trim().split('platform_alerts=')[1]);
+        const slack = renderSlackAlert({
+            android: 'success',
+            ios: 'success',
+            summary: 'success',
+            alerts,
+        });
+        assert.ok(slack.includes('*Device Farm smoke* · :white_check_mark: Passed'));
+        assert.ok(
+            slack.includes(
+                '*Android* · :white_check_mark: Passed · Galaxy S25+ &amp; Lab · Android 15'
+            )
+        );
+        assert.ok(slack.includes('*iOS* · :white_check_mark: Passed · iPhone 16 · iOS 18.6.2'));
+        assert.ok(
+            slack.includes('<https://github.com/example/repo/actions/runs/1|View smoke summary>')
+        );
+        assert.doesNotMatch(slack, /evidence lookup had errors/);
+    } finally {
+        rmSync(temporary, { recursive: true, force: true });
+    }
+});
+
+test('Slack handles an unavailable OS and a device that was not scheduled', () => {
+    const slack = renderSlackAlert({
+        android: 'success',
+        ios: 'success',
+        summary: 'success',
+        alerts: [
+            { platform: 'android', device: 'Galaxy S25+' },
+            { platform: 'ios', scheduled: false },
+        ],
+    });
+    assert.ok(slack.includes('*Android* · :white_check_mark: Passed · Galaxy S25+\n'));
+    assert.ok(slack.includes('*iOS* · :fast_forward: Skipped\n'));
+    assert.doesNotMatch(slack, /undefined|null/);
 });
 
 test('AWS CLI failures retain the redacted AWS diagnostic in stderr and the result', () => {

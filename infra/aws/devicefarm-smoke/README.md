@@ -33,7 +33,7 @@ Scheduled runs and the default dispatch request a one-hour OIDC session. Jobs re
 
 ## Slack
 
-The **Notify Slack** job uses the repository's `SLACK_BOT_TOKEN` and `DEVICEFARM_SMOKE_SLACK_CHANNEL_ID` repository variable. The bot needs `chat:write` and access to the configured channel. Set the variable after confirming the channel. A configured delivery reports its own outcome in Actions. Scheduled failures and every manual completion send a notification. On failure, Slack includes the first failed sample per platform, its checkpoint and failure class, and links to the summary, Actions artifacts and Device Farm when available.
+The **Notify Slack** job uses the repository's `SLACK_BOT_TOKEN` and `DEVICEFARM_SMOKE_SLACK_CHANNEL_ID` repository variable. The bot needs `chat:write` and access to the configured channel. Set the variable after confirming the channel. A configured delivery reports its own outcome in Actions. Scheduled failures and every manual completion send a notification with an overall status icon and each platform's result, device model, and OS version when available. On failure, Slack includes the first failed sample per platform, its checkpoint and failure class, and links to the summary, Actions artifacts and Device Farm when available.
 
 ## Failure evidence
 

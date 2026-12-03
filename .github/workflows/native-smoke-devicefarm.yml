@@ -442,7 +442,7 @@ jobs:
         if: always() && needs.resolve-target.result == 'success'
         runs-on: ubuntu-latest
         outputs:
-            failure_alerts: ${{ steps.summary.outputs.failure_alerts }}
+            platform_alerts: ${{ steps.summary.outputs.platform_alerts }}
         steps:
             - uses: actions/checkout@v7
 
@@ -487,14 +487,27 @@ jobs:
                   ANDROID: ${{ needs.android.result }}
                   IOS: ${{ needs.ios.result }}
                   SUMMARY: ${{ needs.report.result }}
-                  FAILURE_ALERTS: ${{ needs.report.outputs.failure_alerts }}
+                  PLATFORM_ALERTS: ${{ needs.report.outputs.platform_alerts }}
               run: |
                   node --input-type=module <<'JS'
                   import { escapeSlackText, postReleaseAlert } from './scripts/release-alerts/slack.mjs';
 
-                  const { CHANNEL, SLACK_BOT_TOKEN, ANDROID, IOS, SUMMARY, FAILURE_ALERTS } = process.env;
+                  const { CHANNEL, SLACK_BOT_TOKEN, ANDROID, IOS, SUMMARY, PLATFORM_ALERTS } = process.env;
                   const url = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
-                  const failure = JSON.parse(FAILURE_ALERTS || '[]').map(alert => {
+                  const statuses = new Map([
+                      ['success', ':white_check_mark: Passed'],
+                      ['failure', ':x: Failed'],
+                      ['skipped', ':fast_forward: Skipped'],
+                      ['cancelled', ':warning: Cancelled'],
+                  ]);
+                  const alerts = JSON.parse(PLATFORM_ALERTS || '[]');
+                  const platforms = [
+                      ['android', 'Android', ANDROID],
+                      ['ios', 'iOS', IOS],
+                  ].map(([platform, label, result]) => {
+                      const alert = alerts.find(item => item.platform === platform) || {};
+                      const status = statuses.get(alert.scheduled === false ? 'skipped' : result) || ':warning: Unknown';
+                      const os = alert.os ? `${label} ${escapeSlackText(alert.os)}` : '';
                       const links = [];
                       if (/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+\/artifacts\/\d+$/.test(alert.evidenceUrl)) {
                           links.push(`<${alert.evidenceUrl}|${escapeSlackText(alert.evidenceLabel || 'GitHub evidence')}>`);
@@ -502,12 +515,20 @@ jobs:
                       if (/^https:\/\/us-west-2\.console\.aws\.amazon\.com\/devicefarm\/home\?region=us-west-2#\/projects\/[\da-f-]+\/runs\/[\da-f-]+(?:\/jobs\/[\da-f-]+)?$/i.test(alert.sessionUrl)) {
                           links.push(`<${alert.sessionUrl}|Device Farm>`);
                       }
-                      return `\n${escapeSlackText(alert.reason)}${links.length ? ` · ${links.join(' · ')}` : ''}`;
-                  }).join('');
+                      const device = [escapeSlackText(alert.device), os].filter(Boolean).join(' · ');
+                      const title = [`*${label}*`, status, device].filter(Boolean).join(' · ');
+                      return alert.reason
+                          ? `${title}\n  ${[escapeSlackText(alert.reason), ...links].join(' · ')}`
+                          : [title, ...links].join(' · ');
+                  });
                   await postReleaseAlert({
                       channel: CHANNEL,
                       token: SLACK_BOT_TOKEN,
-                      text: `Device Farm smoke: *${SUMMARY}* (Android: ${ANDROID}, iOS: ${IOS}). <${url}|View smoke summary>${failure}`,
+                      text: [
+                          `*Device Farm smoke* · ${statuses.get(SUMMARY) || ':warning: Unknown'}`,
+                          ...platforms,
+                          `<${url}|View smoke summary>`,
+                      ].join('\n'),
                   });
                   console.log('Device Farm smoke result accepted by Slack.');
                   JS

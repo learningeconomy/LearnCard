@@ -320,7 +320,7 @@ const run = async (): Promise<void> => {
 };
 
 const summarize = async (root: string): Promise<void> => {
-    const { markdown, failed, failureAlerts } = summarizeDeviceFarm(
+    const { markdown, failed, platformAlerts } = summarizeDeviceFarm(
         await readJsonTree(root),
         undefined,
         {
@@ -333,7 +333,7 @@ const summarize = async (root: string): Promise<void> => {
     if (process.env.GITHUB_OUTPUT) {
         await writeFile(
             process.env.GITHUB_OUTPUT,
-            `failure_alerts=${JSON.stringify(failureAlerts)}\n`,
+            `platform_alerts=${JSON.stringify(platformAlerts)}\n`,
             {
                 flag: 'a',
             }

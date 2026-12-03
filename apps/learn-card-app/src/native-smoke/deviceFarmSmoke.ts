@@ -9,11 +9,11 @@ import {
     renderSmokeSummary,
     safeSmokeTestName,
     safeSmokeText,
-    smokeFailureAlerts,
+    smokePlatformAlerts,
     smokeReportFailed,
     type DevicePoolCleanup,
     type SmokeDeviceRun,
-    type SmokeFailureAlert,
+    type SmokePlatformAlert,
     type SmokePlatform,
     type SmokeResultFile,
     type SmokeRunStatus,
@@ -1161,7 +1161,7 @@ export const summarizeDeviceFarm = (
     files: unknown[],
     expectedPlatforms: SmokePlatform[] = ['android', 'ios'],
     evidenceUrls: Partial<Record<SmokePlatform, string>> = {}
-): { markdown: string; failed: boolean; failureAlerts: SmokeFailureAlert[] } => {
+): { markdown: string; failed: boolean; platformAlerts: SmokePlatformAlert[] } => {
     const scheduled = readSmokeResultFiles(files.filter(file => !isUnscheduledIos(file)));
     const missingPlatforms = expectedPlatforms.filter(
         platform => !scheduled.some(file => file.platform === platform)
@@ -1169,6 +1169,6 @@ export const summarizeDeviceFarm = (
     return {
         markdown: renderSmokeSummary(scheduled, missingPlatforms, evidenceUrls),
         failed: smokeReportFailed(scheduled, missingPlatforms),
-        failureAlerts: smokeFailureAlerts(scheduled, missingPlatforms, evidenceUrls),
+        platformAlerts: smokePlatformAlerts(scheduled, missingPlatforms, evidenceUrls),
     };
 };
