@@ -302,6 +302,132 @@ describe('HCP OAuth refresh tokens and durations (LC-2464)', () => {
         );
     });
 
+    /** Makes the store's next rotation throw, as a failed Neo4j write would. */
+    const failNextRotation = () => {
+        const rotate = harness.store.rotateRefreshToken.bind(harness.store);
+        let failed = false;
+        harness.store.rotateRefreshToken = async (...args) => {
+            if (failed) return rotate(...args);
+            failed = true;
+            throw new Error('injected rotation failure');
+        };
+    };
+
+    /** A refresh whose response may not be JSON (a store failure is a bare 500). */
+    const refreshRaw = async (clientId: string, refreshToken: string) => {
+        const res = await fetch(`${issuer}/oauth/token`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            body: form({
+                grant_type: 'refresh_token',
+                refresh_token: refreshToken,
+                client_id: clientId,
+            }),
+        });
+        const text = await res.text();
+        let body: TokenBody = {};
+        try {
+            body = JSON.parse(text) as TokenBody;
+        } catch {
+            // not JSON
+        }
+        return { status: res.status, body };
+    };
+
+    /** Every refresh token a 200 hands out must be a committed, active store record. */
+    const expectCommitted = async (oldToken: string, issued: string) => {
+        expect(await harness.store.getRefreshToken(hashRefreshToken(issued))).toMatchObject({
+            status: 'active',
+        });
+        expect(await harness.store.getRefreshToken(hashRefreshToken(oldToken))).toMatchObject({
+            status: 'rotated',
+            replacedByHash: hashRefreshToken(issued),
+        });
+    };
+
+    describe('rotation commits before any successor is handed out (review of 39de914b7)', () => {
+        it('a failed rotation leaves the old token active and no successor anywhere', async () => {
+            const client = await register(['authorization_code', 'refresh_token']);
+            const { tokens } = await signIn(client.client_id);
+            failNextRotation();
+            const failed = await refreshRaw(client.client_id, tokens.refresh_token!);
+            expect(failed.status).toBe(500);
+            expect(failed.body.refresh_token).toBeUndefined();
+            expect(
+                await harness.store.getRefreshToken(hashRefreshToken(tokens.refresh_token!))
+            ).toMatchObject({ status: 'active', replacedByHash: null });
+        });
+
+        it('the retry after a failed rotation gets a successor that is stored and active', async () => {
+            const client = await register(['authorization_code', 'refresh_token']);
+            const { tokens } = await signIn(client.client_id);
+            failNextRotation();
+            expect((await refreshRaw(client.client_id, tokens.refresh_token!)).status).toBe(500);
+
+            const retry = await refresh(client.client_id, tokens.refresh_token!);
+            expect(retry.status).toBe(200);
+            await expectCommitted(tokens.refresh_token!, retry.body.refresh_token!);
+            // And the successor really works.
+            expect((await refresh(client.client_id, retry.body.refresh_token!)).status).toBe(200);
+        });
+
+        it('a request racing a failed rotation never gets the uncommitted pair', async () => {
+            const client = await register(['authorization_code', 'refresh_token']);
+            const { tokens } = await signIn(client.client_id);
+            failNextRotation();
+            const results = await Promise.all([
+                refreshRaw(client.client_id, tokens.refresh_token!),
+                refreshRaw(client.client_id, tokens.refresh_token!),
+            ]);
+            for (const result of results.filter(r => r.status === 200))
+                await expectCommitted(tokens.refresh_token!, result.body.refresh_token!);
+        });
+    });
+
+    describe('the grace window re-reads the grant live (review of 39de914b7)', () => {
+        it('a grace retry after the grant is revoked gets invalid_grant, not the cached pair', async () => {
+            const client = await register(['authorization_code', 'refresh_token']);
+            const { tokens, grantId } = await signIn(client.client_id);
+            const first = await refresh(client.client_id, tokens.refresh_token!);
+            expect(first.status).toBe(200);
+            await revokeGrant(harness.deps, subject, grantId);
+            expect((await harness.store.getGrant(grantId))!.status).toBe('revoked');
+
+            harness.advance(5 * 1000); // well inside the grace window
+            expect(await refresh(client.client_id, tokens.refresh_token!)).toEqual({
+                status: 400,
+                body: { error: 'invalid_grant', error_description: 'grant no longer active' },
+            });
+            // The family is dead too, as on the active-token path.
+            expect(
+                await harness.store.getRefreshToken(hashRefreshToken(first.body.refresh_token!))
+            ).toMatchObject({ status: 'revoked', revokedReason: 'grant_inactive' });
+        });
+
+        it('a grace retry after a temporary grant expires gets invalid_grant', async () => {
+            const client = await register(['authorization_code', 'refresh_token']);
+            const { tokens } = await signIn(client.client_id, { duration: '1h' });
+            harness.advance(HOUR - 10 * 1000); // 10 s before the grant ends
+            const first = await refresh(client.client_id, tokens.refresh_token!);
+            expect(first.status).toBe(200);
+
+            harness.advance(15 * 1000); // still inside the 30 s grace, but past the grant
+            expect((await refresh(client.client_id, tokens.refresh_token!)).body.error).toBe(
+                'invalid_grant'
+            );
+        });
+
+        it('a grace retry against a live grant still gets the same pair and revokes nothing', async () => {
+            const client = await register(['authorization_code', 'refresh_token']);
+            const { tokens, grantId } = await signIn(client.client_id);
+            const first = await refresh(client.client_id, tokens.refresh_token!);
+            harness.advance(5 * 1000);
+            expect(await refresh(client.client_id, tokens.refresh_token!)).toEqual(first);
+            expect((await harness.store.getGrant(grantId))!.status).toBe('active');
+            await expectCommitted(tokens.refresh_token!, first.body.refresh_token!);
+        });
+    });
+
     it('is bound to its client, resource and scope', async () => {
         const client = await register(['authorization_code', 'refresh_token']);
         const other = await register(['authorization_code', 'refresh_token']);

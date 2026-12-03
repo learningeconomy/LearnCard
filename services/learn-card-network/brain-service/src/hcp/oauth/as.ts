@@ -606,7 +606,10 @@ const exchangeCode = async (deps: AsDeps, body: TokenRequest): Promise<AsResult<
     };
 };
 
-/** Short wait for a concurrent winner's sealed successor (it is written before rotating). */
+/**
+ * Short wait for a concurrent winner's sealed successor. The winner writes it only after
+ * its rotation has committed, so a loser can see the rotation a moment before the pair.
+ */
 const awaitGrace = async (deps: AsDeps, key: string): Promise<string | null> => {
     for (let attempt = 0; attempt < 20; attempt += 1) {
         const sealed = await deps.kv.get(key);
@@ -614,6 +617,45 @@ const awaitGrace = async (deps: AsDeps, key: string): Promise<string | null> => 
         await new Promise(resolve => setTimeout(resolve, 50));
     }
     return null;
+};
+
+type RefreshRecord = NonNullable<Awaited<ReturnType<HcpV1Store['getRefreshToken']>>>;
+
+/**
+ * The grace answer for a rotated token (F11): the same successor pair, only while that
+ * successor is the committed, still-active replacement and the grant is live and
+ * unexpired, the same checks the active-token path makes (F7-A). It waits briefly for
+ * the sealed pair, which a concurrent winner writes just after its rotation commits.
+ */
+const graceReplay = async (
+    deps: AsDeps,
+    token: string,
+    record: RefreshRecord
+): Promise<AsResult<TokenResponse> | null> => {
+    const successor = record.replacedByHash
+        ? await deps.store.getRefreshToken(record.replacedByHash)
+        : null;
+    if (successor?.status !== 'active') return null;
+    const key = graceKey(record.tokenHash);
+    const sealed = await awaitGrace(deps, key);
+    const replay = sealed ? openGraceResponse<TokenResponse>(token, sealed) : null;
+    // Only the pair whose refresh token is the committed successor counts.
+    if (!replay?.refresh_token || hashRefreshToken(replay.refresh_token) !== successor.tokenHash)
+        return null;
+
+    const grant = await liveGrant(deps, record.grantId);
+    if (!grant) {
+        await deps.store.revokeRefreshFamily(
+            record.familyId,
+            'grant_inactive',
+            nowOf(deps).toISOString()
+        );
+        return fail(400, 'invalid_grant', 'grant no longer active');
+    }
+    if (refreshExpired(successor, grant, nowOf(deps))) {
+        return fail(400, 'invalid_grant', 'refresh token expired');
+    }
+    return { ok: true, data: replay };
 };
 
 /**
@@ -679,16 +721,11 @@ const exchangeRefresh = async (
         return fail(400, 'invalid_target', 'resource does not match the refresh token');
     }
 
-    const key = graceKey(tokenHash);
     if (record.status === 'rotated') {
         // Grace: the immediately previous token (its successor still unused), within
         // REFRESH_GRACE_SECONDS, gets the same successor pair. Anything else is reuse.
-        const successor = record.replacedByHash
-            ? await deps.store.getRefreshToken(record.replacedByHash)
-            : null;
-        const sealed = successor?.status === 'active' ? await deps.kv.get(key) : null;
-        const replay = sealed ? openGraceResponse<TokenResponse>(token, sealed) : null;
-        if (replay) return { ok: true, data: replay };
+        const grace = await graceReplay(deps, token, record);
+        if (grace) return grace;
         await revokeFamilyForReuse(deps, record);
         return fail(400, 'invalid_grant', 'refresh token was already used');
     }
@@ -746,22 +783,28 @@ const exchangeRefresh = async (
         refresh_token: nextToken,
     };
 
-    // The sealed successor is written first (SET NX): of two concurrent refreshes, one
-    // wins and rotates; the other reads the winner's pair, so both get the same answer.
-    const won = await deps.kv.setIfAbsent(
-        key,
-        sealGraceResponse(token, response),
-        REFRESH_GRACE_SECONDS
-    );
-    if (!won) {
-        const sealed = await awaitGrace(deps, key);
-        const replay = sealed ? openGraceResponse<TokenResponse>(token, sealed) : null;
-        return replay ? { ok: true, data: replay } : fail(400, 'invalid_grant');
-    }
+    // Rotation is the commit point: one conditional store write (Neo4j: one transaction)
+    // marks the old token rotated and creates the successor, or changes nothing. Only
+    // after it commits is the pair sealed for the grace window and returned, so a failed
+    // rotation leaves no successor anywhere. Of two concurrent refreshes one rotates; the
+    // other sees `rotated` and gets the winner's pair through the grace checks.
     const rotated = await deps.store.rotateRefreshToken(tokenHash, next, nowOf(deps).toISOString());
     if (!rotated) {
-        await deps.kv.delete(key);
-        return fail(400, 'invalid_grant');
+        const current = await deps.store.getRefreshToken(tokenHash);
+        const grace =
+            current?.status === 'rotated' ? await graceReplay(deps, token, current) : null;
+        return grace ?? fail(400, 'invalid_grant');
+    }
+    try {
+        await deps.kv.set(
+            graceKey(tokenHash),
+            sealGraceResponse(token, response),
+            REFRESH_GRACE_SECONDS
+        );
+    } catch (error) {
+        // The successor is committed and this response carries it; only a retry of the
+        // old token loses its grace answer (and is then treated as reuse).
+        console.error('hcp-oauth refresh grace write', error);
     }
     return { ok: true, data: response };
 };

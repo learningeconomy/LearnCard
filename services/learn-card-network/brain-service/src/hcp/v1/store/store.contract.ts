@@ -588,6 +588,24 @@ export const describeHcpV1StoreContract = (
                 expect(await store.rotateRefreshToken('h-none', rt('h5'), at(3))).toBe(false);
             });
 
+            it('a rotation that fails part-way commits nothing: old stays active, no successor', async () => {
+                await store.insertRefreshToken(rt('h1'));
+                await store.insertRefreshToken(rt('taken', { familyId: 'fam-other' }));
+                // The successor's hash collides, so storing it fails after the old token
+                // was matched: the whole rotation must roll back.
+                await expect(store.rotateRefreshToken('h1', rt('taken'), at(2))).rejects.toThrow();
+                expect(await store.getRefreshToken('h1')).toMatchObject({
+                    status: 'active',
+                    replacedByHash: null,
+                });
+                expect(await store.getRefreshToken('taken')).toMatchObject({
+                    familyId: 'fam-other',
+                });
+                // And it can still rotate normally afterwards.
+                expect(await store.rotateRefreshToken('h1', rt('h2'), at(3))).toBe(true);
+                expect(await store.getRefreshToken('h2')).toMatchObject({ status: 'active' });
+            });
+
             it('revokes a whole family, or everything for a grant, and nothing else', async () => {
                 await store.insertRefreshToken(rt('a1'));
                 await store.rotateRefreshToken('a1', rt('a2'), at(2));
