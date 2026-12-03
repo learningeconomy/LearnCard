@@ -37,6 +37,10 @@ import { userHasRequiredScopes } from '@helpers/auth-grant.helpers';
 import { getContactMethodById } from '@accesslayer/contact-method/read';
 import { VC } from '@learncard/types';
 import { CONTACT_METHOD_SESSION_PREFIX } from '@helpers/contact-method.helpers';
+import {
+    getRecognitionDraftTemplateIds,
+    RECOGNITION_DRAFT_GRANT_PREFIX,
+} from 'src/recognition/grants';
 
 export type DidAuthVP = {
     iss: string;
@@ -57,6 +61,11 @@ export type Context = {
         isAuthGrant?: boolean;
         actAsPolicy?: string;
         onBehalfOf?: string;
+    };
+    recognitionDraftGrant?: {
+        id: string;
+        profileId: string;
+        templateIds: ReadonlySet<string>;
     };
     actAs?: string;
     contactMethod?: ContactMethodType;
@@ -192,6 +201,34 @@ export const createContext = async (
                 let isAuthGrant = false;
                 let actAsPolicy: string | undefined;
 
+                if (challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)) {
+                    const grant = await isAuthGrantChallengeValidForDID(challenge, did);
+                    const templateIds = getRecognitionDraftTemplateIds(grant.scope);
+                    const context = { domain, tenant, sourceIp };
+                    if (
+                        !grant.isChallengeValid ||
+                        !grant.id ||
+                        !grant.profileId ||
+                        !templateIds ||
+                        grant.actAs ||
+                        actAs ||
+                        did !== getDidWeb(domain, grant.profileId)
+                    ) {
+                        return context;
+                    }
+
+                    // The signed nonce preserves the boundary even after the grant is revoked.
+                    // Legacy procedures only know about ctx.user.
+                    return {
+                        ...context,
+                        recognitionDraftGrant: {
+                            id: grant.id,
+                            profileId: grant.profileId,
+                            templateIds,
+                        },
+                    };
+                }
+
                 // If the user is using a provisional auth token for a contact method:
                 if (challenge?.includes(CONTACT_METHOD_SESSION_PREFIX)) {
                     if (isServersDidWebDID(did)) {
@@ -305,6 +342,10 @@ export const openRoute = t.procedure
     .use(t.middleware(sentryInputCaptureMiddleware))
     .use(sentryTransactionNameMiddleware);
 
+const openRouteWithPrivateInput = t.procedure
+    .use(t.middleware(sentryNoInputCaptureMiddleware))
+    .use(sentryTransactionNameMiddleware);
+
 /**
  * LC-2187 public share-link paths must never be cached by an intermediary or a
  * browser. tRPC has no per-procedure header API, so the actual HTTP adapters
@@ -333,10 +374,9 @@ export const publicShareLinkCacheControlHeaders = (
  * unauthenticated or failing — can capture the payload, and it enforces the
  * complete-request byte bound before input parsing.
  */
-export const openRouteWithoutInputCapture = t.procedure
-    .use(t.middleware(sentryNoInputCaptureMiddleware))
-    .use(sentryTransactionNameMiddleware)
-    .use(enforceShareLinkRequestByteBound);
+export const openRouteWithoutInputCapture = openRouteWithPrivateInput.use(
+    enforceShareLinkRequestByteBound
+);
 
 export const resolveProfileFromContextDid = async (
     didFromContext: string | undefined,
@@ -530,13 +570,13 @@ export const profileRouteWithoutInputCapture = withProfile(didAndChallengeRouteW
  * DID + challenge auth on a base that never attaches RPC input to Sentry, without the
  * share-link byte bound. For private payloads whose callers may have no profile.
  */
-const privateDidAndChallengeRoute = withChallenge(
-    withDid(
-        t.procedure
-            .use(t.middleware(sentryNoInputCaptureMiddleware))
-            .use(sentryTransactionNameMiddleware)
-    )
-);
+const privateDidAndChallengeRoute = withChallenge(withDid(openRouteWithPrivateInput));
+
+export const recognitionDraftRoute = openRouteWithPrivateInput.use(async ({ ctx, next }) => {
+    if (!ctx.recognitionDraftGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
+
+    return next({ ctx: { recognitionDraftGrant: ctx.recognitionDraftGrant } });
+});
 
 /** `privateDidAndChallengeRoute` that also enforces `meta.requiredScope` for API tokens. */
 export const privateScopedRoute = privateDidAndChallengeRoute.use(requireMetaScope);

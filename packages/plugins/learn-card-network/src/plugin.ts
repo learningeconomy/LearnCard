@@ -3337,6 +3337,9 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.authGrants.addAuthGrant.mutate(authGrant);
             },
+
+            draftRecognition: async (_learnCard, input) =>
+                client.recognition.draftRecognition.mutate(input),
             revokeAuthGrant: async (_learnCard, id) => {
                 await ensureUser();
 
