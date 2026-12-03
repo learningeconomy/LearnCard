@@ -183,6 +183,15 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('ClassLink sign-in broker', () => {
+    it('records the exact verified school email assertion on a sign-in', async () => {
+        await caller().exchangeCode(exchange);
+        expect(
+            await getClassLinkIdentitiesCollection().findOne({ firebaseUid: uid })
+        ).toMatchObject({
+            verifiedSchoolEmail: { address: claims.email, at: new Date(claims.iat * 1000) },
+        });
+    });
+
     it('returns the verified name only in the response, not Firebase or auth subjects', async () => {
         claims.name = '  Example Learner  ';
         expect(await caller().exchangeCode(exchange)).toEqual({

@@ -373,6 +373,13 @@ export const classlinkRouter = t.router({
                     role: claims.classLink_role ?? '',
                     // The real school email (trusted or not), never the synthetic address.
                     ...(email ? { email } : {}),
+                    ...(email &&
+                    emailTrusted &&
+                    claims.email_verified === true &&
+                    claims.email?.trim().toLowerCase() === email &&
+                    !emailHeldElsewhere
+                        ? { verifiedSchoolEmail: { address: email, at: lastAuthTime } }
+                        : {}),
                     // Kept only for the transcript sign-in window, encrypted.
                     sealedStateStudentId: sealStateStudentId(
                         await resolveStateStudentId(claims, tenant),
@@ -475,6 +482,11 @@ export const classlinkRouter = t.router({
                 // The lock is lifted only after the account's key is gone (account deletion).
                 { clearPrivacyLock: !userKey, accountDeleted: !userKey }
             );
+            if (result.deferredIdentities)
+                throw new TRPCError({
+                    code: 'INTERNAL_SERVER_ERROR',
+                    message: 'School data cleanup is incomplete. Please try again.',
+                });
             return { deleted: result.identities + result.transcriptRequests };
         }),
 });

@@ -46,6 +46,7 @@ const seedIdentity = (key: string, overrides: Record<string, unknown> = {}) =>
         subject: 'alias-subject',
         primaryDid: did,
         lastAuthTime: new Date(),
+        verifiedSchoolEmail: { address: school, at: new Date() },
         ...overrides,
     });
 const promote = (key = identityKey, uid = T) =>
@@ -164,7 +165,11 @@ describe('school-email alias (resolveOrCreateFirebaseUserByEmail)', () => {
         const daysAgo = (days: number) =>
             getClassLinkIdentitiesCollection().updateOne(
                 { identityKey },
-                { $set: { lastAuthTime: new Date(Date.now() - days * 24 * 60 * 60 * 1000) } }
+                {
+                    $set: {
+                        'verifiedSchoolEmail.at': new Date(Date.now() - days * 24 * 60 * 60 * 1000),
+                    },
+                }
             );
         await daysAgo(364);
         expect(await resolveClassLinkAliasUid(school)).toBe(T);
@@ -272,7 +277,7 @@ describe('school-channel notice recipients (getSchoolNoticeRecipients)', () => {
     it('an idle alias gets none, and 0 turns it off', async () => {
         await getClassLinkIdentitiesCollection().updateOne(
             { identityKey },
-            { $set: { lastAuthTime: new Date(Date.now() - 366 * 24 * 60 * 60 * 1000) } }
+            { $set: { 'verifiedSchoolEmail.at': new Date(Date.now() - 366 * 24 * 60 * 60 * 1000) } }
         );
         await expect(getSchoolNoticeRecipients(account)).resolves.toEqual([]);
         setTenant({ schoolEmailAliasMaxIdleDays: 400 });

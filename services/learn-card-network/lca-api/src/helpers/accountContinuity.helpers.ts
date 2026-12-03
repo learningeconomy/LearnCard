@@ -15,7 +15,6 @@ import {
     type AccountClassLinkIdentities,
     type ClassLinkStudentStatus,
 } from './classlinkContext.helpers';
-import { getCurrentProfile } from './currentProfile';
 
 const deny = (reason: AccountContinuityReason): AccountContinuityDecision => ({
     allowed: false,
@@ -41,21 +40,21 @@ export const resolveAccountContinuityPolicy = (
  * Fails closed: a student status other than `not_student` (`unknown` included: a ClassLink
  * identity whose role is missing, blank or not a known non-student role) counts as a student
  * for every restriction (`nonStudents` gives `status_unknown`), and when
- * `minimumAge` applies, a missing profile or a missing, future or unreadable date of birth
+ * `minimumAge` applies, a missing, future or unreadable verified date of birth
  * gives `age_unknown` (the opposite of the analytics rule, where a missing DOB is an adult).
  * `approval: 'guardian'` refuses every student until a server-owned approval exists.
  */
 export const evaluateAccountContinuity = ({
     policy,
     studentStatus,
-    profile,
+    verifiedDateOfBirth,
     now = new Date(),
 }: {
     /** From `resolveAccountContinuityPolicy`; null means the master switch is off. */
     policy: AccountContinuityPolicy | null;
     studentStatus: ClassLinkStudentStatus;
-    /** The caller's own profile; only read when `minimumAge` applies. */
-    profile?: { dob?: string | null } | null;
+    /** Date of birth asserted by a trusted, server-verified source, never the editable profile. */
+    verifiedDateOfBirth?: string | null;
     now?: Date;
 }): AccountContinuityDecision => {
     if (!policy) return deny('disabled');
@@ -65,7 +64,9 @@ export const evaluateAccountContinuity = ({
         return deny(studentStatus === 'student' ? 'students_excluded' : 'status_unknown');
     if (policy.approval === 'guardian') return deny('approval_required');
     if (policy.minimumAge !== undefined) {
-        const age = profile?.dob ? calculateAgeFromISODate(profile.dob, now) : Number.NaN;
+        const age = verifiedDateOfBirth
+            ? calculateAgeFromISODate(verifiedDateOfBirth, now)
+            : Number.NaN;
         if (Number.isNaN(age)) return deny('age_unknown');
         if (age < policy.minimumAge) return deny('below_minimum_age');
     }
@@ -88,11 +89,11 @@ export type AccountContinuityResult = {
 
 /**
  * Evaluate every district the account's ClassLink identities belong to and keep the most
- * restrictive result. Calls brain-service for the caller's profile (3 s timeout) only when a
- * policy sets `minimumAge` and the caller may be a student.
+ * restrictive result. ClassLink does not currently expose a trusted date of birth;
+ * minimum-age policies fail closed until a verified source is integrated.
  */
 export const loadAccountContinuity = async (
-    ctx: Pick<Context, 'authorizationHeader' | 'tenant' | 'user'>,
+    _ctx: Pick<Context, 'authorizationHeader' | 'tenant' | 'user'>,
     matched: AccountClassLinkIdentities
 ): Promise<AccountContinuityResult> => {
     const config = getClassLinkConfig();
@@ -105,15 +106,10 @@ export const loadAccountContinuity = async (
         policy: config ? resolveAccountContinuityPolicy(config, tenantId) : null,
     }));
     if (districts.length === 0) return { decision: deny('disabled') };
-    const profile =
-        studentStatus !== 'not_student' &&
-        districts.some(({ policy }) => policy?.minimumAge !== undefined)
-            ? await getCurrentProfile(ctx)
-            : undefined;
     const results = districts.map(({ tenantId, policy }) => ({
         tenantId,
         ...(policy ? { policyHash: getAccountContinuityPolicyHash(policy) } : {}),
-        decision: evaluateAccountContinuity({ policy, studentStatus, profile }),
+        decision: evaluateAccountContinuity({ policy, studentStatus }),
     }));
     return results.find(result => !result.decision.allowed) ?? results[0]!;
 };

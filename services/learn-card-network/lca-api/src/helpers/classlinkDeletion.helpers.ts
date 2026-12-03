@@ -35,6 +35,8 @@ export interface ClassLinkDeletionResult {
     authSubjects: number;
     /** Preferences records whose ClassLink privacy lock was removed. */
     privacyLocks: number;
+    /** Identities whose email demotion could not finish and need another cleanup attempt. */
+    deferredIdentities?: number;
 }
 
 /**
@@ -184,5 +186,11 @@ export const deleteClassLinkDataForAccount = async (
     const privacyLocks = options.clearPrivacyLock
         ? await clearPrivacyLocks(dids, CLASSLINK_PRIVACY_LOCK_SOURCE)
         : 0;
-    return { identities: deletedIdentities, transcriptRequests, authSubjects, privacyLocks };
+    return {
+        identities: deletedIdentities,
+        transcriptRequests,
+        authSubjects,
+        privacyLocks,
+        ...(deferred.size ? { deferredIdentities: deferred.size } : {}),
+    };
 };

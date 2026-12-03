@@ -163,7 +163,10 @@ export const getEmailChangeLockKey = async (did: string): Promise<string> =>
 // School email trust and alias limits
 // ---------------------------------------------------------------------------------------
 
-type IdentitySchool = Pick<MongoClassLinkIdentityType, 'tenantId' | 'email' | 'lastAuthTime'>;
+type IdentitySchool = Pick<
+    MongoClassLinkIdentityType,
+    'tenantId' | 'email' | 'verifiedSchoolEmail'
+>;
 
 const getTenant = (tenantId: string) => {
     const config = getClassLinkConfig();
@@ -186,12 +189,15 @@ export const isTrustedSchoolEmail = (identity: IdentitySchool): boolean => {
 export const getSchoolEmailAliasMaxIdleDays = (tenantId: string): number =>
     getTenant(tenantId)?.schoolEmailAliasMaxIdleDays ?? DEFAULT_SCHOOL_EMAIL_ALIAS_MAX_IDLE_DAYS;
 
-/** Trusted domain, alias on for the district, and a ClassLink sign-in within the idle limit. */
+/** Trusted domain, alias on for the district, and an exact verified school email assertion within the idle limit. */
 export const isSchoolEmailAliasLive = (identity: IdentitySchool, now = new Date()): boolean => {
     if (!isTrustedSchoolEmail(identity)) return false;
     const days = getSchoolEmailAliasMaxIdleDays(identity.tenantId);
-    const last = identity.lastAuthTime instanceof Date ? identity.lastAuthTime.getTime() : NaN;
-    return days > 0 && Number.isFinite(last) && now.getTime() - last <= days * DAY_MS;
+    const assertion = identity.verifiedSchoolEmail;
+    if (!assertion || normalize(assertion.address) !== normalize(identity.email)) return false;
+    const last = assertion.at instanceof Date ? assertion.at.getTime() : NaN;
+    const age = now.getTime() - last;
+    return days > 0 && Number.isFinite(last) && age >= 0 && age <= days * DAY_MS;
 };
 
 /**
@@ -1157,7 +1163,7 @@ export const demoteOrphanedPrimaryEmail = async (
  * The uid a school email signs in to through the alias, `'moved'` when the identity's account
  * moved off that uid, or undefined when no alias applies. Requires a verified `email:<school>`
  * subject, exactly one identity with that email (school addresses can be recycled), a trusted
- * domain, its subject, a ClassLink sign-in within the district's idle limit, and either an
+ * domain, its subject, a verified school-email assertion within the district's idle limit, and either an
  * active promotion on the identity's own uid or, with no record, a completed demote of that
  * uid (`demotedPrimaryEmail`: T is back on its synthetic address, so after a demote the school
  * email signs in only through these checks, LC-2409 review).
