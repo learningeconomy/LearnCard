@@ -51,7 +51,7 @@
     "devDependencies": {
         "@learncard/credential-library": "workspace:*",
         "@types/cors": "^2.8.12",
-        "@types/node": "^18.0.0",
+        "@types/node": "^24.0.0",
         "esbuild": "^0.27.1",
         "nodemon": "^2.0.16",
         "ts-node": "^10.8.1",

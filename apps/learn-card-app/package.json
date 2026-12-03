@@ -63,7 +63,7 @@
         "@testing-library/jest-dom": "^5.17.0",
         "@testing-library/user-event": "^12.8.3",
         "@types/mustache": "^4.2.5",
-        "@types/node": "^12.20.55",
+        "@types/node": "^24.0.0",
         "@types/papaparse": "^5.3.16",
         "@udecode/zustood": "1.1.1",
         "@web3auth/auth-adapter": "^9.7.0",

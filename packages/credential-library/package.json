@@ -29,7 +29,7 @@
     "devDependencies": {
         "@learncard/didkit-plugin": "workspace:*",
         "@learncard/init": "workspace:*",
-        "@types/node": "^17.0.38",
+        "@types/node": "^24.0.0",
         "esbuild": "^0.27.1",
         "jose": "^5.9.6",
         "shx": "^0.3.4",
