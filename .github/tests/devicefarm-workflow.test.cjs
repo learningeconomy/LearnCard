@@ -98,18 +98,34 @@ test('native jobs share one Bun cache writer and one staging web build each', ()
     const ios = workflow.jobs.ios.steps;
     const androidBun = android.find(step => step.uses === 'oven-sh/setup-bun@v2');
     const iosBun = ios.find(step => step.uses === 'oven-sh/setup-bun@v2');
-    const writeCache = android.find(step => step.uses === 'actions/cache@v6');
-    const restoreCache = ios.find(step => step.uses === 'actions/cache/restore@v6');
+    const androidRestore = android.find(step => step.uses === 'actions/cache/restore@v6');
+    const iosRestore = ios.find(step => step.uses === 'actions/cache/restore@v6');
+    const writeCache = android.find(step => step.uses === 'actions/cache/save@v6');
     assert.equal(iosBun.with['no-cache'], true);
     assert.equal(androidBun.with['no-cache'], undefined);
     assert.equal(iosBun.with['bun-version'], androidBun.with['bun-version']);
-    assert.deepEqual(restoreCache.with, writeCache.with);
+    assert.deepEqual(iosRestore.with, androidRestore.with);
+    assert.equal(writeCache.with.path, androidRestore.with.path);
+    assert.equal(androidRestore.id, 'bun-package-cache');
+    assert.equal(writeCache.with.key, '${{ steps.bun-package-cache.outputs.cache-primary-key }}');
     assert.equal(
-        ios.some(step => step.uses === 'actions/cache@v6'),
-        false
+        writeCache.if,
+        `steps.${androidRestore.id}.outputs.cache-hit != 'true' && steps.${androidRestore.id}.outputs.cache-primary-key != ''`
     );
+    assert.equal(writeCache['continue-on-error'], true);
+    const saveIndex = android.indexOf(writeCache);
+    assert.equal(android[saveIndex - 1].name, 'Install workspace dependencies');
+    assert.equal(android[saveIndex + 1].name, 'Build workspace dependencies');
+    const packageWriters = [...android, ...ios].filter(
+        step =>
+            ['actions/cache@v6', 'actions/cache/save@v6'].includes(step.uses) &&
+            step.with?.path === androidRestore.with.path
+    );
+    assert.deepEqual(packageWriters, [writeCache]);
 
     for (const steps of [android, ios]) {
+        const install = steps.find(step => step.name === 'Install workspace dependencies');
+        assert.equal(install.run, 'bun install --frozen-lockfile');
         const webBuilds = steps.filter(step => step.run === 'bun run build');
         assert.equal(webBuilds.length, 1);
         assert.equal(webBuilds[0]['working-directory'], 'candidate/apps/learn-card-app');
@@ -118,28 +134,19 @@ test('native jobs share one Bun cache writer and one staging web build each', ()
 });
 
 test('the dependency step builds only prerequisites when supported and honors older candidates', () => {
-    const step = steps => steps.find(item => item.name === 'Install workspace dependencies').run;
-    const install = step(workflow.jobs.android.steps);
-    assert.equal(step(workflow.jobs.ios.steps), install);
+    const step = steps => steps.find(item => item.name === 'Build workspace dependencies').run;
+    const build = step(workflow.jobs.android.steps);
+    assert.equal(step(workflow.jobs.ios.steps), build);
     const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-build-dependencies-'));
     try {
-        const realBun = execFileSync('bun', ['-p', 'process.execPath'], {
-            encoding: 'utf8',
-        }).trim();
         const projectDir = join(temporary, 'apps/learn-card-app');
         mkdirSync(projectDir, { recursive: true });
-        writeFileSync(
-            join(temporary, 'bun'),
-            '#!/bin/sh\nif [ "$1" = install ]; then printf "%s\\n" "$*"; else exec "$REAL_BUN" "$@"; fi\n',
-            { mode: 0o700 }
-        );
         writeFileSync(join(temporary, 'bunx'), '#!/bin/sh\nprintf "%s\\n" "$*"\n', {
             mode: 0o700,
         });
         const env = {
             ...process.env,
             PATH: `${temporary}${delimiter}${process.env.PATH}`,
-            REAL_BUN: realBun,
         };
         const project = join(projectDir, 'project.json');
         for (const [targets, expected] of [
@@ -150,12 +157,12 @@ test('the dependency step builds only prerequisites when supported and honors ol
             [{ build: { executor: 'nx:run-script' } }, 'nx build learn-card-app'],
         ]) {
             writeFileSync(project, JSON.stringify({ targets }));
-            const output = execFileSync('bash', ['-e', '-c', install], {
+            const output = execFileSync('bash', ['-e', '-c', build], {
                 cwd: temporary,
                 env,
                 encoding: 'utf8',
             });
-            assert.equal(output, `install --frozen-lockfile\n${expected}\n`);
+            assert.equal(output, `${expected}\n`);
         }
     } finally {
         rmSync(temporary, { recursive: true, force: true });

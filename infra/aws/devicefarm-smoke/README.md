@@ -33,9 +33,9 @@ Scheduled runs and the default dispatch request a one-hour OIDC session. Jobs re
 
 ## Build and cache timings
 
-Each platform builds the LearnCard workspace dependencies before building the configured staging web bundle once. A reviewed source older than the dependency-only target uses its existing full Nx build before the staging build. The Android job writes the Bun caches and iOS restores the shared package cache. A cache miss still installs from the lockfile.
+Each platform builds the LearnCard workspace dependencies before building the configured staging web bundle once. A reviewed source older than the dependency-only target uses its existing full Nx build before the staging build. Both jobs restore the same lockfile-keyed Bun package cache. On a miss, Android saves the package cache immediately after a successful frozen workspace install, so the archive is available for later runs even if the build or smoke fails. The iOS job only restores it.
 
-For a timing comparison, use equivalent staging source, the same Espresso and XCUITest settings, and comparable devices. Record the package cache match, workspace dependency build, staging web build, native packaging, Device Farm step, and job completion separately. Compare AWS metered minutes separately from GitHub elapsed time.
+For a timing comparison, use equivalent staging source, the same Espresso and XCUITest settings, and comparable devices. Record package cache restore and save, workspace install and build, staging web build, native packaging, Device Farm step, and job completion separately. Compare AWS metered minutes separately from GitHub elapsed time.
 
 ## Slack
 

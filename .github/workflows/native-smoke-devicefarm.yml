@@ -161,9 +161,10 @@ jobs:
               with:
                   bun-version: 1.4.4
 
-            - name: Setup Bun cache
-              uses: actions/cache@v6
-              with:
+            - name: Restore Bun package cache
+              id: bun-package-cache
+              uses: actions/cache/restore@v6
+              with: &bun_package_cache
                   path: ~/.bun/install/cache
                   key: ${{ runner.os }}-bun-${{ hashFiles('candidate/bun.lock') }}
                   restore-keys: |
@@ -171,8 +172,19 @@ jobs:
 
             - name: Install workspace dependencies
               working-directory: candidate
+              run: bun install --frozen-lockfile
+
+            - name: Save Bun package cache after install
+              if: steps.bun-package-cache.outputs.cache-hit != 'true' && steps.bun-package-cache.outputs.cache-primary-key != ''
+              continue-on-error: true
+              uses: actions/cache/save@v6
+              with:
+                  path: ~/.bun/install/cache
+                  key: ${{ steps.bun-package-cache.outputs.cache-primary-key }}
+
+            - name: Build workspace dependencies
+              working-directory: candidate
               run: &build_workspace_dependencies |
-                  bun install --frozen-lockfile
                   if bun -e 'const { targets } = await Bun.file("apps/learn-card-app/project.json").json(); process.exit(targets?.["build-dependencies"] ? 0 : 1)'; then
                       bunx nx run learn-card-app:build-dependencies
                   else
@@ -327,13 +339,13 @@ jobs:
 
             - name: Restore Bun package cache
               uses: actions/cache/restore@v6
-              with:
-                  path: ~/.bun/install/cache
-                  key: ${{ runner.os }}-bun-${{ hashFiles('candidate/bun.lock') }}
-                  restore-keys: |
-                      ${{ runner.os }}-bun-
+              with: *bun_package_cache
 
             - name: Install workspace dependencies
+              working-directory: candidate
+              run: bun install --frozen-lockfile
+
+            - name: Build workspace dependencies
               working-directory: candidate
               run: *build_workspace_dependencies
 
