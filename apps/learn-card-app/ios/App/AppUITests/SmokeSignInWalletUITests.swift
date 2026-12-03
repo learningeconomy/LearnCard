@@ -63,7 +63,7 @@ final class SmokeSignInWalletUITests: XCTestCase {
                             name, "\(name) ", "\(name),")
             }
         )).firstMatch
-        guard scrollAndTap(portfolio, in: web, timeout: 35) else {
+        guard scrollAndTap(portfolio, named: "Portfolio", in: web, timeout: 35) else {
             XCTFail("The Portfolio category was not tappable")
             return
         }
@@ -108,8 +108,7 @@ final class SmokeSignInWalletUITests: XCTestCase {
             return
         }
         logHierarchy(of: openCredential, when: "found")
-        // XCTest can abort while asking WebKit for a hit point on this visible button.
-        guard scrollAndTap(openCredential, in: web, timeout: 30, tapVisibleCenter: true) else {
+        guard scrollAndTap(openCredential, named: credentialTitle, in: web, timeout: 30) else {
             XCTFail("The Portfolio result \(credentialTitle) did not settle in the visible area")
             return
         }
@@ -129,12 +128,13 @@ final class SmokeSignInWalletUITests: XCTestCase {
         let issuer = details.descendants(matching: .staticText).matching(
             NSPredicate(format: "label CONTAINS %@", credentialIssuer)
         ).firstMatch
-        let contentLoaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            title.exists && title.frame.intersects(web.frame) &&
-                issuer.exists && issuer.frame.intersects(web.frame)
-        }, object: nil)
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [contentLoaded], timeout: 30), .completed,
+        let contentLoaded = poll(timeout: 30) {
+            guard title.exists, issuer.exists, web.exists else { return false }
+            let viewport = web.frame
+            return title.frame.intersects(viewport) && issuer.frame.intersects(viewport)
+        }
+        XCTAssertTrue(
+            contentLoaded,
             "The details for \(credentialTitle) from \(credentialIssuer) did not appear"
         )
 
@@ -161,56 +161,35 @@ final class SmokeSignInWalletUITests: XCTestCase {
 
     private func scrollAndTap(
         _ button: XCUIElement,
+        named name: String,
         in web: XCUIElement,
-        timeout: TimeInterval,
-        tapVisibleCenter: Bool = false
+        timeout: TimeInterval
     ) -> Bool {
+        print("[LC-2471] Waiting for \(name) in the WebView")
         let clock = ProcessInfo.processInfo
-        let deadline = clock.systemUptime + timeout
+        var nextScrollAt = clock.systemUptime + 2
         var previousFrame = CGRect.zero
-        var centerOffset = CGVector.zero
-        let readyForTap = NSPredicate { _, _ in
-            guard button.exists && button.isEnabled && web.exists else {
+        return poll(timeout: timeout) {
+            guard web.exists else {
                 previousFrame = .zero
                 return false
             }
-            let frame = button.frame
             let viewport = web.frame
-            let center = CGPoint(x: frame.midX, y: frame.midY)
-            let visible = !frame.isEmpty && viewport.insetBy(dx: 12, dy: 24).contains(center)
-            let stable = frame == previousFrame
-            previousFrame = visible ? frame : .zero
-            guard visible && stable else { return false }
-
-            if tapVisibleCenter {
-                centerOffset = CGVector(dx: center.x - viewport.minX, dy: center.y - viewport.minY)
-                return true
-            }
-            return button.isHittable
-        }
-        while clock.systemUptime < deadline {
-            let ready = XCTNSPredicateExpectation(predicate: readyForTap, object: nil)
-            let wait = min(2, max(0, deadline - clock.systemUptime))
-            if XCTWaiter.wait(for: [ready], timeout: wait) == .completed {
-                if tapVisibleCenter {
-                    logHierarchy(of: button, when: "before tap")
-                    web.coordinate(withNormalizedOffset: .zero).withOffset(centerOffset).tap()
-                } else {
-                    button.tap()
-                }
-                return true
-            }
-            if clock.systemUptime >= deadline { break }
-
-            if !web.exists { continue }
-            let viewport = web.frame
-            if viewport.isEmpty { continue }
             let frame = button.exists ? button.frame : .zero
             let center = CGPoint(x: frame.midX, y: frame.midY)
-            // Leave a visible item in place while it finishes loading or settling.
-            if !frame.isEmpty && viewport.insetBy(dx: 12, dy: 24).contains(center) { continue }
+            let safeViewport = viewport.insetBy(dx: 12, dy: 24)
+            if !frame.isEmpty && safeViewport.contains(center) {
+                defer { previousFrame = frame }
+                guard frame == previousFrame, button.isEnabled else { return false }
+                // WebKit can fail to supply a hit point for a visible accessibility element.
+                let centerOffset = CGVector(dx: center.x - viewport.minX, dy: center.y - viewport.minY)
+                print("[LC-2471] Tapping \(name) at the visible center \(center)")
+                web.coordinate(withNormalizedOffset: .zero).withOffset(centerOffset).tap()
+                return true
+            }
 
             previousFrame = .zero
+            guard !viewport.isEmpty, clock.systemUptime >= nextScrollAt else { return false }
             let start = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
             let end = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
             if !frame.isEmpty && center.y < viewport.midY {
@@ -218,6 +197,18 @@ final class SmokeSignInWalletUITests: XCTestCase {
             } else {
                 start.press(forDuration: 0.03, thenDragTo: end)
             }
+            nextScrollAt = clock.systemUptime + 1
+            return false
+        }
+    }
+
+    /// Probe accessibility outside XCTWaiter so a waiter's deadline cannot interrupt a frame read.
+    private func poll(timeout: TimeInterval, until ready: () -> Bool) -> Bool {
+        let clock = ProcessInfo.processInfo
+        let deadline = clock.systemUptime + timeout
+        while clock.systemUptime < deadline {
+            if ready() { return true }
+            Thread.sleep(forTimeInterval: min(0.25, max(0, deadline - clock.systemUptime)))
         }
         return false
     }
