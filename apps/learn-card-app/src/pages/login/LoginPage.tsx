@@ -391,10 +391,14 @@ export const LoginContent: React.FC = () => {
         return subscribePersonalEmailSignIn(apply);
     }, [canUseEmailForm]);
     useEffect(() => {
-        if (!focusEmailField) return;
-        setFocusEmailField(false);
-        emailFormRef.current?.querySelector<HTMLInputElement>('input[type="email"]')?.focus();
-    }, [focusEmailField]);
+        if (!focusEmailField || coordinatorState.status !== 'idle') return;
+        // Wait until the recovery overlay has unmounted and restored its previous focus.
+        const frame = window.requestAnimationFrame(() => {
+            emailFormRef.current?.querySelector<HTMLInputElement>('input[type="email"]')?.focus();
+            setFocusEmailField(false);
+        });
+        return () => window.cancelAnimationFrame(frame);
+    }, [focusEmailField, coordinatorState.status]);
 
     // custom logins associated with the app
     const extraSocialLogins = [
