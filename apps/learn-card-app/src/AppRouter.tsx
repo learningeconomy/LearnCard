@@ -7,7 +7,7 @@ import { useLocation, useNavigate } from 'react-router';
 import queryString from 'query-string';
 
 import { AppSplitPane } from 'learn-card-base/ui/app-shell/AppSplitPane';
-import SideMenu from './components/sidemenu/SideMenu';
+import AppSideMenu from './components/sidemenu/AppSideMenu';
 import NewMyData from './components/new-my-data/NewMyData';
 import ViewSharedBoost from './components/creds-bundle/ViewSharedBoost';
 import MobileNavBar from './components/mobile-nav-bar/MobileNavBar';
@@ -571,9 +571,10 @@ const AppRouter: React.FC = () => {
                                 }
                             >
                                 <GenericErrorBoundary>
-                                    {isLoggedIn && !hideSideMenu && (
-                                        <SideMenu branding={BrandingEnum.learncard} />
-                                    )}
+                                    <AppSideMenu
+                                        hidden={hideSideMenu}
+                                        branding={BrandingEnum.learncard}
+                                    />
                                     <div id="main" tabIndex={-1} className="w-full">
                                         <MobileNavBar />
                                     </div>
