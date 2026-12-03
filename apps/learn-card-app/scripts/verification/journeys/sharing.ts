@@ -4,7 +4,14 @@ import { prepareFixtureById } from '@learncard/credential-library';
 
 import { expect } from '../expect';
 import type { FeatureDefinition } from '../types';
-import { BADGES, UI_TIMEOUT, issueSelfBadge, openStoredBadge, readIssuer } from './shared';
+import {
+    BADGES,
+    UI_TIMEOUT,
+    issueSelfBadge,
+    openEarnedBadge,
+    openStoredBadge,
+    readIssuer,
+} from './shared';
 import { boostTemplate } from './sdk';
 
 export const sharingFeature: FeatureDefinition = {
@@ -60,13 +67,8 @@ export const sharingFeature: FeatureDefinition = {
         };
         const publishPreview = async (credentialTitle: string): Promise<URL> => {
             await expect(page).toHaveURL(BADGES);
-            const badge = page.getByRole('button', { name: credentialTitle }).first();
-            await expect(badge).toBeVisible({ timeout: UI_TIMEOUT });
-            await badge.click();
-            await page
-                .getByRole('dialog')
-                .getByRole('button', { name: 'More options', exact: true })
-                .click();
+            const { dialog } = await openEarnedBadge(page, credentialTitle);
+            await dialog.getByRole('button', { name: 'More options', exact: true }).click();
             await page.getByRole('button', { name: 'Share', exact: true }).click();
             const enable = page.getByRole('button', { name: 'Enable Public Preview', exact: true });
             await expect(enable).toBeEnabled({ timeout: UI_TIMEOUT });
@@ -94,6 +96,10 @@ export const sharingFeature: FeatureDefinition = {
         };
         const issuer = await context.step(page, 'sharing-create-earned-credential', async () => {
             await issueSelfBadge(page, title);
+            await issueSelfBadge(page, `${title} extra`);
+            await expect(page.getByRole('button', { name: title })).toHaveCount(2, {
+                timeout: UI_TIMEOUT,
+            });
             return readIssuer(await openStoredBadge(page, title));
         });
         const copiedUrl = await context.step(page, 'share-menu-copy', async () => {

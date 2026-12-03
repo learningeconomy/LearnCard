@@ -96,7 +96,8 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
                 </section>
             )}
 
-            <div className="relative flex grow flex-col">
+            {/* Positioned artwork can overlap the opener without intercepting taps. */}
+            <div className="pointer-events-none relative flex grow flex-col">
                 {/* Preserve the full-width iOS 18 thumbnail and its lifecycle filter (LC-2066). */}
                 <div style={{ ...inactiveMediaStyle, width: '100%' }}>
                     {customThumbComponent || (
@@ -150,7 +151,7 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
                         <div className="mt-1 w-full px-4 text-center">
                             <div className="line-clamp-2 wrap-break-word text-[12px] leading-snug text-grayscale-700">
                                 {verifierBadge && (
-                                    <div className="relative z-20 mr-1 inline-block align-middle">
+                                    <div className="pointer-events-auto relative z-20 mr-1 inline-block align-middle">
                                         {verifierBadge}
                                     </div>
                                 )}
