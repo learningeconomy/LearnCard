@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -326,6 +326,16 @@ const summarize = async (root: string): Promise<void> => {
         {
             android: process.env.SMOKE_ANDROID_EVIDENCE_URL,
             ios: process.env.SMOKE_IOS_EVIDENCE_URL,
+        },
+        {
+            android: {
+                videoUrl: process.env.SMOKE_ANDROID_FAILURE_VIDEO_URL,
+                screenshotUrl: process.env.SMOKE_ANDROID_FAILURE_SCREENSHOT_URL,
+            },
+            ios: {
+                videoUrl: process.env.SMOKE_IOS_FAILURE_VIDEO_URL,
+                screenshotUrl: process.env.SMOKE_IOS_FAILURE_SCREENSHOT_URL,
+            },
         }
     );
     console.log(markdown);
@@ -400,7 +410,7 @@ const readAutomationLog = async (url: string): Promise<SmokeLogDiagnostics> => {
     }
 };
 
-const saveFailureScreenshot = async (url: string, prefix: string): Promise<void> => {
+const saveFailureScreenshot = async (url: string, prefix: string): Promise<string> => {
     const response = await fetchEvidence(url, 15_000);
     const reader = response.body?.getReader();
     if (!reader) throw new Error('Empty screenshot');
@@ -419,13 +429,12 @@ const saveFailureScreenshot = async (url: string, prefix: string): Promise<void>
     }
     const image = Buffer.concat(chunks);
     const magic = image.subarray(0, 8).toString('hex');
-    if (magic === '89504e470d0a1a0a') {
-        await writeFile(`${prefix}-failure.png`, image);
-    } else if (magic.startsWith('ffd8ff')) {
-        await writeFile(`${prefix}-failure.jpg`, image);
-    } else {
-        throw new Error('Unsupported screenshot format');
-    }
+    const extension =
+        magic === '89504e470d0a1a0a' ? 'png' : magic.startsWith('ffd8ff') ? 'jpg' : '';
+    if (!extension) throw new Error('Unsupported screenshot format');
+    const path = `${prefix}-failure.${extension}`;
+    await writeFile(path, image);
+    return basename(path);
 };
 
 const saveEvidence = async (): Promise<void> => {
@@ -438,6 +447,9 @@ const saveEvidence = async (): Promise<void> => {
         return;
     }
     const result = JSON.parse(await readFile(outPath, 'utf8')) as SmokeResultFile;
+    const firstFailure = result.runs.find(sample => sample.status !== 'passed');
+    let failureVideo = '';
+    let failureScreenshot = '';
     await mkdir(directory, { recursive: true });
     for (const sample of result.runs) {
         const slug = sample.device.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
@@ -445,7 +457,9 @@ const saveEvidence = async (): Promise<void> => {
         if (sample.videoUrl) {
             try {
                 const response = await fetchEvidence(sample.videoUrl, 120_000);
-                await writeFile(`${prefix}.mp4`, Buffer.from(await response.arrayBuffer()));
+                const path = `${prefix}.mp4`;
+                await writeFile(path, Buffer.from(await response.arrayBuffer()));
+                if (sample === firstFailure) failureVideo = basename(path);
                 sample.videoStatus = 'Device Farm video downloaded';
             } catch (error) {
                 sample.videoStatus = `Device Farm video download failed${downloadFailureSuffix(error)}`;
@@ -480,7 +494,8 @@ const saveEvidence = async (): Promise<void> => {
         }
         if (sample.status !== 'passed' && sample.screenshotUrl) {
             try {
-                await saveFailureScreenshot(sample.screenshotUrl, prefix);
+                const screenshot = await saveFailureScreenshot(sample.screenshotUrl, prefix);
+                if (sample === firstFailure) failureScreenshot = screenshot;
                 sample.screenshotStatus = 'Failure screenshot downloaded';
             } catch (error) {
                 sample.screenshotStatus = `Failure screenshot download failed${downloadFailureSuffix(error)}`;
@@ -501,10 +516,19 @@ const saveEvidence = async (): Promise<void> => {
     if (outputPath) {
         const entries = await readdir(directory, { withFileTypes: true });
         const [video] = entries;
-        // Pass only a generated filename, never a path or provider URL.
-        if (entries.length === 1 && video?.isFile() && /^[a-z0-9-]+\.mp4$/i.test(video.name)) {
-            await writeFile(outputPath, `single_video=${video.name}\n`, { flag: 'a' });
-        }
+        const singleVideo =
+            entries.length === 1 && video?.isFile() && video.name.endsWith('.mp4')
+                ? video.name
+                : '';
+        // Only generated filenames can become upload inputs.
+        const outputs = Object.entries({
+            single_video: singleVideo,
+            failure_video: failureVideo,
+            failure_screenshot: failureScreenshot,
+        })
+            .filter(([, filename]) => /^[a-z0-9-]+\.(mp4|png|jpg)$/i.test(filename))
+            .map(([key, filename]) => `${key}=${filename}\n`);
+        if (outputs.length) await writeFile(outputPath, outputs.join(''), { flag: 'a' });
     }
 };
 

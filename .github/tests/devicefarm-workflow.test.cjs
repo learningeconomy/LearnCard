@@ -213,7 +213,8 @@ test('the trusted CLI patches the selected config without needing a candidate co
     }
 });
 
-test('native jobs publish a lone MP4 without archiving while keeping the evidence URL and JSON uploads', () => {
+test('native jobs publish direct failure media while keeping the evidence bundle and JSON uploads', () => {
+    const summary = workflow.jobs.report.steps.find(step => step.id === 'summary');
     for (const platform of ['android', 'ios']) {
         const job = workflow.jobs[platform];
         const collect = job.steps.find(step => step.name === 'Collect Device Farm evidence');
@@ -233,10 +234,52 @@ test('native jobs publish a lone MP4 without archiving while keeping the evidenc
         assert.equal(evidence.with['if-no-files-found'], 'ignore');
         assert.equal(job.outputs.evidence_url, '${{ steps.evidence.outputs.artifact-url }}');
         assert.equal(result.uses, 'actions/upload-artifact@v4');
+
+        const failureVideo = job.steps.find(step => step.id === 'failure-video');
+        const failureScreenshot = job.steps.find(step => step.id === 'failure-screenshot');
+        for (const [upload, field] of [
+            [failureVideo, 'failure_video'],
+            [failureScreenshot, 'failure_screenshot'],
+        ]) {
+            assert.equal(upload.uses, 'actions/upload-artifact@v7');
+            assert.equal(
+                upload.with.path,
+                '${{ runner.temp }}/smoke-evidence/${{ steps.collect-evidence.outputs.' +
+                    field +
+                    ' }}'
+            );
+            assert.equal(upload.with.archive, false);
+            assert.equal(upload.with['if-no-files-found'], 'ignore');
+            assert.ok(
+                upload.if.includes(`always() && steps.collect-evidence.outputs.${field} != ''`)
+            );
+        }
+        assert.match(
+            failureVideo.if,
+            /steps\.collect-evidence\.outputs\.failure_video != steps\.collect-evidence\.outputs\.single_video/
+        );
+        assert.match(job.outputs.failure_video_url, /steps\.failure-video\.outputs\.artifact-url/);
+        assert.match(
+            job.outputs.failure_video_url,
+            /steps\.collect-evidence\.outputs\.failure_video == steps\.collect-evidence\.outputs\.single_video\s+&&\s+steps\.evidence\.outputs\.artifact-url/
+        );
+        assert.equal(
+            job.outputs.failure_screenshot_url,
+            '${{ steps.failure-screenshot.outputs.artifact-url }}'
+        );
+        const envPrefix = `SMOKE_${platform.toUpperCase()}`;
+        assert.equal(
+            summary.env[`${envPrefix}_FAILURE_VIDEO_URL`],
+            '${{ needs.' + platform + '.outputs.failure_video_url }}'
+        );
+        assert.equal(
+            summary.env[`${envPrefix}_FAILURE_SCREENSHOT_URL`],
+            '${{ needs.' + platform + '.outputs.failure_screenshot_url }}'
+        );
     }
 });
 
-test('selects only a sole recording for direct upload', () => {
+test('selects a sole recording and the first failed sample’s media for direct upload', () => {
     const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-video-'));
     try {
         const script = join(root, 'apps/learn-card-app/scripts/devicefarm-smoke.ts');
@@ -246,24 +289,45 @@ test('selects only a sole recording for direct upload', () => {
             videoUrl: 'https://example.test/video.mp4?X-Amz-Signature=secret-value',
         };
         const failed = { ...recording, status: 'failed' };
+        const withScreenshot = { ...failed, screenshotUrl: 'https://example.test/screenshot.png' };
         const clip = 'ios-run-1-iPhone-16.mp4';
+        const secondClip = 'ios-run-2-iPhone-16.mp4';
+        const screenshot = 'ios-run-1-iPhone-16-failure.png';
         const cases = [
-            ['recording only', [recording], [clip], `single_video=${clip}\n`],
+            ['recording only', [recording], [clip], { single_video: clip }],
+            [
+                'sole failed recording',
+                [failed],
+                [clip],
+                { single_video: clip, failure_video: clip },
+            ],
             [
                 'with screenshot',
-                [{ ...failed, screenshotUrl: 'https://example.test/screenshot.png' }],
-                ['ios-run-1-iPhone-16-failure.png', clip],
-                '',
+                [withScreenshot],
+                [screenshot, clip],
+                { failure_video: clip, failure_screenshot: screenshot },
+            ],
+            [
+                'only screenshot',
+                [{ ...withScreenshot, videoUrl: undefined }],
+                [screenshot],
+                { failure_screenshot: screenshot },
             ],
             [
                 'with assertion excerpt',
                 [{ ...failed, automationLogUrl: 'https://example.test/log.txt' }],
                 ['ios-run-1-iPhone-16-failure.txt', clip],
-                '',
+                { failure_video: clip },
             ],
-            ['two recordings', [recording, recording], [clip, 'ios-run-2-iPhone-16.mp4'], ''],
-            ['no evidence', [{ status: 'passed' }], [], ''],
-            ['no result', null, null, ''],
+            ['two passing recordings', [recording, recording], [clip, secondClip], {}],
+            [
+                'multiple failures keep the first failure’s media together',
+                [recording, failed, withScreenshot],
+                [clip, secondClip, 'ios-run-3-iPhone-16-failure.png', 'ios-run-3-iPhone-16.mp4'],
+                { failure_video: secondClip },
+            ],
+            ['no evidence', [{ status: 'passed' }], [], {}],
+            ['no result', null, null, {}],
         ];
         writeFileSync(
             mock,
@@ -272,7 +336,7 @@ test('selects only a sole recording for direct upload', () => {
                 : url.endsWith('log.txt') ? 'XCTAssertTrue failed: Credential was not tappable'
                 : 'video');`
         );
-        for (const [name, runs, files, singleVideo] of cases) {
+        for (const [name, runs, files, expectedOutputs] of cases) {
             const fixture = mkdtempSync(join(temporary, 'case-'));
             const source = join(fixture, 'private.json');
             const report = join(fixture, 'report.json');
@@ -302,7 +366,11 @@ test('selects only a sole recording for direct upload', () => {
                     GITHUB_OUTPUT: output,
                 },
             });
-            assert.equal(readFileSync(output, 'utf8'), singleVideo, name);
+            const outputs = readFileSync(output, 'utf8')
+                .split('\n')
+                .map(line => line.split('='))
+                .filter(([, filename]) => filename);
+            assert.deepEqual(Object.fromEntries(outputs), expectedOutputs, name);
             if (files) assert.deepEqual(readdirSync(evidence).sort(), files, name);
         }
     } finally {
@@ -322,6 +390,9 @@ test('collects green checkpoints, a late failure and its screenshot without expo
         const output = join(temporary, 'github-output');
         const message = 'XCTAssertTrue failed - Credential did not become tappable';
         const failedTest = 'testDemoEmailSignInOpensCredentialDetails';
+        const evidenceUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/2';
+        const videoUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/3';
+        const screenshotUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/4';
         mkdirSync(results);
         writeFileSync(
             mock,
@@ -422,8 +493,9 @@ test('collects green checkpoints, a late failure and its screenshot without expo
                     env: {
                         ...process.env,
                         GITHUB_OUTPUT: output,
-                        SMOKE_IOS_EVIDENCE_URL:
-                            'https://github.com/example/repo/actions/runs/1/artifacts/2',
+                        SMOKE_IOS_EVIDENCE_URL: evidenceUrl,
+                        SMOKE_IOS_FAILURE_VIDEO_URL: videoUrl,
+                        SMOKE_IOS_FAILURE_SCREENSHOT_URL: screenshotUrl,
                     },
                     encoding: 'utf8',
                 }),
@@ -434,6 +506,8 @@ test('collects green checkpoints, a late failure and its screenshot without expo
                 assert.match(error.stdout, /ios run 2: Video lookup was not attempted/);
                 assert.match(error.stdout, /ios run 3: No video returned by Device Farm/);
                 assert.match(error.stdout, /GitHub evidence.*artifacts\/2/);
+                assert.ok(error.stdout.includes(`[Video](${videoUrl})`));
+                assert.ok(error.stdout.includes(`[Failure screenshot](${screenshotUrl})`));
                 assert.match(error.stdout, /wallet-rendered \| credential-details-open \| test/);
                 assert.match(error.stdout, /Failure screenshot downloaded/);
                 return true;
@@ -448,14 +522,14 @@ test('collects green checkpoints, a late failure and its screenshot without expo
             /test — failed at credential-details-open — last checkpoint: wallet-rendered/
         );
         assert.ok(alert.reason.includes(`${failedTest} — ${message}`));
-        assert.equal(
-            alert.evidenceUrl,
-            'https://github.com/example/repo/actions/runs/1/artifacts/2'
-        );
+        assert.equal(alert.evidenceUrl, evidenceUrl);
+        assert.equal(alert.videoUrl, videoUrl);
+        assert.equal(alert.screenshotUrl, screenshotUrl);
+        assert.equal(alert.lastCheckpoint, 'wallet-rendered');
         assert.equal(alert.sessionUrl, 'https://example.test/console');
         assert.deepEqual(alerts[0], {
             platform: 'android',
-            reason: 'infra — no Device Farm result',
+            reason: 'infra — no Device Farm result — failed checkpoint: unavailable — last checkpoint: unavailable — assertion: unavailable',
         });
     } finally {
         rmSync(temporary, { recursive: true, force: true });
@@ -493,6 +567,8 @@ const renderSlackAlert = ({ android, ios, summary, alerts }) => {
 
 test('Slack links the named evidence and Device Farm run for a classified failure', () => {
     const evidenceUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/2';
+    const videoUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/3';
+    const screenshotUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/4';
     const sessionUrl =
         'https://us-west-2.console.aws.amazon.com/devicefarm/home?region=us-west-2#/projects/abc/runs/def/jobs/00000';
     const slack = renderSlackAlert({
@@ -504,29 +580,42 @@ test('Slack links the named evidence and Device Farm run for a classified failur
                 platform: 'ios',
                 device: 'iPhone 16',
                 os: '18.6.2',
-                reason: 'test — failed at credential-details-open <@U123>',
+                lastCheckpoint: 'wallet-rendered',
+                reason: 'test — failed at credential-details-open — last checkpoint: wallet-rendered — [secret redacted] <@U123>',
                 evidenceUrl,
                 evidenceLabel: 'GitHub evidence (screenshot and video)',
+                videoUrl,
+                screenshotUrl,
                 sessionUrl,
             },
             {
                 platform: 'android',
                 reason: 'infra — no Device Farm result',
                 evidenceUrl: 'https://example.test/screenshot.png?X-Amz-Signature=hidden',
+                videoUrl: 'https://example.test/video.mp4?X-Amz-Signature=hidden',
+                screenshotUrl: 'https://example.test/fake-screenshot',
                 sessionUrl: 'https://example.test/fake-run',
             },
         ],
     });
-    assert.ok(slack.includes('*Device Farm smoke* · :x: Failed'));
-    assert.ok(slack.includes('*iOS* · :x: Failed · iPhone 16 · iOS 18.6.2'));
+    assert.ok(slack.includes(':dash: *Device Farm smoke* · :x: Failed'));
+    assert.ok(slack.includes(':apple: *iOS* · :x: Failed · iPhone 16 · iOS 18.6.2'));
     assert.ok(slack.includes(`<${evidenceUrl}|GitHub evidence (screenshot and video)>`));
+    assert.ok(slack.includes(`<${videoUrl}|Video>`));
+    assert.ok(slack.includes(`<${screenshotUrl}|Failure screenshot>`));
     assert.ok(slack.includes(`<${sessionUrl}|Device Farm>`));
-    assert.ok(slack.includes('failed at credential-details-open &lt;@U123&gt;'));
-    assert.ok(slack.includes('*Android* · :x: Failed\n  infra — no Device Farm result'));
-    assert.doesNotMatch(slack, /X-Amz-Signature|fake-run/);
+    assert.ok(slack.includes('failed at credential-details-open'));
+    assert.ok(slack.includes('[secret redacted] &lt;@U123&gt;'));
+    assert.equal(slack.match(/wallet-rendered/g)?.length, 1);
+    assert.ok(
+        slack.includes(
+            ':robot_face: *Android* · :x: Failed\n  infra — no Device Farm result · Video link unavailable · Failure screenshot link unavailable'
+        )
+    );
+    assert.doesNotMatch(slack, /X-Amz-Signature|fake-run|fake-screenshot/);
 });
 
-test('Slack labels passing devices with their reported models and OS versions', () => {
+test('Slack labels passing devices with their reported models, OS versions and checkpoints', () => {
     const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-slack-'));
     try {
         const output = join(temporary, 'github-output');
@@ -550,6 +639,7 @@ test('Slack labels passing devices with their reported models and OS versions', 
                             os,
                             run: 1,
                             status: 'passed',
+                            lastCheckpoint: 'credential-details-open',
                             videoStatus: 'Video unavailable; evidence lookup had errors',
                         },
                     ],
@@ -568,13 +658,17 @@ test('Slack labels passing devices with their reported models and OS versions', 
             summary: 'success',
             alerts,
         });
-        assert.ok(slack.includes('*Device Farm smoke* · :white_check_mark: Passed'));
+        assert.ok(slack.includes(':dash: *Device Farm smoke* · :white_check_mark: Passed'));
         assert.ok(
             slack.includes(
-                '*Android* · :white_check_mark: Passed · Galaxy S25+ &amp; Lab · Android 15'
+                ':robot_face: *Android* · :white_check_mark: Passed · Galaxy S25+ &amp; Lab · Android 15 · Last checkpoint: credential-details-open'
             )
         );
-        assert.ok(slack.includes('*iOS* · :white_check_mark: Passed · iPhone 16 · iOS 18.6.2'));
+        assert.ok(
+            slack.includes(
+                ':apple: *iOS* · :white_check_mark: Passed · iPhone 16 · iOS 18.6.2 · Last checkpoint: credential-details-open'
+            )
+        );
         assert.ok(
             slack.includes('<https://github.com/example/repo/actions/runs/1|View smoke summary>')
         );
@@ -594,8 +688,12 @@ test('Slack handles an unavailable OS and a device that was not scheduled', () =
             { platform: 'ios', scheduled: false },
         ],
     });
-    assert.ok(slack.includes('*Android* · :white_check_mark: Passed · Galaxy S25+\n'));
-    assert.ok(slack.includes('*iOS* · :fast_forward: Skipped\n'));
+    assert.ok(
+        slack.includes(
+            ':robot_face: *Android* · :white_check_mark: Passed · Galaxy S25+ · Last checkpoint: unavailable\n'
+        )
+    );
+    assert.ok(slack.includes(':apple: *iOS* · :fast_forward: Skipped\n'));
     assert.doesNotMatch(slack, /undefined|null/);
 });
 

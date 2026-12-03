@@ -13,6 +13,7 @@ import {
     smokeReportFailed,
     type DevicePoolCleanup,
     type SmokeDeviceRun,
+    type SmokeFailureMedia,
     type SmokePlatformAlert,
     type SmokePlatform,
     type SmokeResultFile,
@@ -1160,15 +1161,22 @@ const isUnscheduledIos = (file: unknown): file is UnscheduledIosResult => {
 export const summarizeDeviceFarm = (
     files: unknown[],
     expectedPlatforms: SmokePlatform[] = ['android', 'ios'],
-    evidenceUrls: Partial<Record<SmokePlatform, string>> = {}
+    evidenceUrls: Partial<Record<SmokePlatform, string>> = {},
+    failureMedia: SmokeFailureMedia = {}
 ): { markdown: string; failed: boolean; platformAlerts: SmokePlatformAlert[] } => {
     const scheduled = readSmokeResultFiles(files.filter(file => !isUnscheduledIos(file)));
     const missingPlatforms = expectedPlatforms.filter(
         platform => !scheduled.some(file => file.platform === platform)
     );
+    const platformAlerts = smokePlatformAlerts(
+        scheduled,
+        missingPlatforms,
+        evidenceUrls,
+        failureMedia
+    );
     return {
-        markdown: renderSmokeSummary(scheduled, missingPlatforms, evidenceUrls),
+        markdown: renderSmokeSummary(scheduled, missingPlatforms, evidenceUrls, platformAlerts),
         failed: smokeReportFailed(scheduled, missingPlatforms),
-        platformAlerts: smokePlatformAlerts(scheduled, missingPlatforms, evidenceUrls),
+        platformAlerts,
     };
 };

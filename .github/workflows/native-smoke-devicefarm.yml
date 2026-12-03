@@ -132,6 +132,12 @@ jobs:
             id-token: write
         outputs:
             evidence_url: ${{ steps.evidence.outputs.artifact-url }}
+            failure_video_url: >-
+                ${{ steps.failure-video.outputs.artifact-url ||
+                    (steps.collect-evidence.outputs.failure_video != '' &&
+                    steps.collect-evidence.outputs.failure_video == steps.collect-evidence.outputs.single_video &&
+                    steps.evidence.outputs.artifact-url) || '' }}
+            failure_screenshot_url: ${{ steps.failure-screenshot.outputs.artifact-url }}
         steps:
             - name: Check pilot role configuration
               env:
@@ -288,6 +294,26 @@ jobs:
                   archive: ${{ steps.collect-evidence.outputs.single_video == '' }}
                   if-no-files-found: ignore
 
+            - name: Upload failed sample video
+              id: failure-video
+              if: >-
+                  always() && steps.collect-evidence.outputs.failure_video != '' &&
+                  steps.collect-evidence.outputs.failure_video != steps.collect-evidence.outputs.single_video
+              uses: actions/upload-artifact@v7
+              with:
+                  path: ${{ runner.temp }}/smoke-evidence/${{ steps.collect-evidence.outputs.failure_video }}
+                  archive: false
+                  if-no-files-found: ignore
+
+            - name: Upload failed sample screenshot
+              id: failure-screenshot
+              if: always() && steps.collect-evidence.outputs.failure_screenshot != ''
+              uses: actions/upload-artifact@v7
+              with:
+                  path: ${{ runner.temp }}/smoke-evidence/${{ steps.collect-evidence.outputs.failure_screenshot }}
+                  archive: false
+                  if-no-files-found: ignore
+
             - name: Upload device results
               if: always()
               uses: actions/upload-artifact@v4
@@ -310,6 +336,12 @@ jobs:
             id-token: write
         outputs:
             evidence_url: ${{ steps.evidence.outputs.artifact-url }}
+            failure_video_url: >-
+                ${{ steps.failure-video.outputs.artifact-url ||
+                    (steps.collect-evidence.outputs.failure_video != '' &&
+                    steps.collect-evidence.outputs.failure_video == steps.collect-evidence.outputs.single_video &&
+                    steps.evidence.outputs.artifact-url) || '' }}
+            failure_screenshot_url: ${{ steps.failure-screenshot.outputs.artifact-url }}
         steps:
             - name: Check pilot role configuration
               env:
@@ -453,6 +485,26 @@ jobs:
                   archive: ${{ steps.collect-evidence.outputs.single_video == '' }}
                   if-no-files-found: ignore
 
+            - name: Upload failed sample video
+              id: failure-video
+              if: >-
+                  always() && steps.collect-evidence.outputs.failure_video != '' &&
+                  steps.collect-evidence.outputs.failure_video != steps.collect-evidence.outputs.single_video
+              uses: actions/upload-artifact@v7
+              with:
+                  path: ${{ runner.temp }}/smoke-evidence/${{ steps.collect-evidence.outputs.failure_video }}
+                  archive: false
+                  if-no-files-found: ignore
+
+            - name: Upload failed sample screenshot
+              id: failure-screenshot
+              if: always() && steps.collect-evidence.outputs.failure_screenshot != ''
+              uses: actions/upload-artifact@v7
+              with:
+                  path: ${{ runner.temp }}/smoke-evidence/${{ steps.collect-evidence.outputs.failure_screenshot }}
+                  archive: false
+                  if-no-files-found: ignore
+
             - name: Upload device results
               if: always()
               uses: actions/upload-artifact@v4
@@ -488,6 +540,10 @@ jobs:
               env:
                   SMOKE_ANDROID_EVIDENCE_URL: ${{ needs.android.outputs.evidence_url }}
                   SMOKE_IOS_EVIDENCE_URL: ${{ needs.ios.outputs.evidence_url }}
+                  SMOKE_ANDROID_FAILURE_VIDEO_URL: ${{ needs.android.outputs.failure_video_url }}
+                  SMOKE_IOS_FAILURE_VIDEO_URL: ${{ needs.ios.outputs.failure_video_url }}
+                  SMOKE_ANDROID_FAILURE_SCREENSHOT_URL: ${{ needs.android.outputs.failure_screenshot_url }}
+                  SMOKE_IOS_FAILURE_SCREENSHOT_URL: ${{ needs.ios.outputs.failure_screenshot_url }}
               run: bun apps/learn-card-app/scripts/devicefarm-smoke.ts summarize smoke-results
 
     notify-slack:
@@ -526,31 +582,45 @@ jobs:
                       ['cancelled', ':warning: Cancelled'],
                   ]);
                   const alerts = JSON.parse(PLATFORM_ALERTS || '[]');
+                  const artifactLink = (url, label) =>
+                      /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+\/artifacts\/\d+$/.test(url)
+                          ? `<${url}|${escapeSlackText(label)}>`
+                          : '';
                   const platforms = [
-                      ['android', 'Android', ANDROID],
-                      ['ios', 'iOS', IOS],
-                  ].map(([platform, label, result]) => {
+                      ['android', 'Android', ':robot_face:', ANDROID],
+                      ['ios', 'iOS', ':apple:', IOS],
+                  ].map(([platform, label, icon, result]) => {
                       const alert = alerts.find(item => item.platform === platform) || {};
                       const status = statuses.get(alert.scheduled === false ? 'skipped' : result) || ':warning: Unknown';
                       const os = alert.os ? `${label} ${escapeSlackText(alert.os)}` : '';
                       const links = [];
-                      if (/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+\/artifacts\/\d+$/.test(alert.evidenceUrl)) {
-                          links.push(`<${alert.evidenceUrl}|${escapeSlackText(alert.evidenceLabel || 'GitHub evidence')}>`);
+                      if (alert.evidenceUrl !== alert.videoUrl) {
+                          links.push(artifactLink(alert.evidenceUrl, alert.evidenceLabel || 'GitHub evidence'));
                       }
                       if (/^https:\/\/us-west-2\.console\.aws\.amazon\.com\/devicefarm\/home\?region=us-west-2#\/projects\/[\da-f-]+\/runs\/[\da-f-]+(?:\/jobs\/[\da-f-]+)?$/i.test(alert.sessionUrl)) {
                           links.push(`<${alert.sessionUrl}|Device Farm>`);
                       }
                       const device = [escapeSlackText(alert.device), os].filter(Boolean).join(' · ');
-                      const title = [`*${label}*`, status, device].filter(Boolean).join(' · ');
-                      return alert.reason
-                          ? `${title}\n  ${[escapeSlackText(alert.reason), ...links].join(' · ')}`
-                          : [title, ...links].join(' · ');
+                      const title = [`${icon} *${label}*`, status, device].filter(Boolean).join(' · ');
+                      if (result === 'failure' || alert.reason) {
+                          const details = [
+                              escapeSlackText(alert.reason),
+                              artifactLink(alert.videoUrl, 'Video') || 'Video link unavailable',
+                              artifactLink(alert.screenshotUrl, 'Failure screenshot') || 'Failure screenshot link unavailable',
+                              ...links,
+                          ];
+                          return `${title}\n  ${details.filter(Boolean).join(' · ')}`;
+                      }
+                      const checkpoint = result === 'success' && alert.scheduled !== false
+                          ? `Last checkpoint: ${escapeSlackText(alert.lastCheckpoint || 'unavailable')}`
+                          : '';
+                      return [title, checkpoint, ...links].filter(Boolean).join(' · ');
                   });
                   await postReleaseAlert({
                       channel: CHANNEL,
                       token: SLACK_BOT_TOKEN,
                       text: [
-                          `*Device Farm smoke* · ${statuses.get(SUMMARY) || ':warning: Unknown'}`,
+                          `:dash: *Device Farm smoke* · ${statuses.get(SUMMARY) || ':warning: Unknown'}`,
                           ...platforms,
                           `<${url}|View smoke summary>`,
                       ].join('\n'),

@@ -16,15 +16,22 @@ const FAILURE_CLASSES = ['app', 'test', 'backend/staging', 'infra'] as const;
 type SmokeCheckpoint = (typeof CHECKPOINTS)[number];
 type SmokeFailureClass = (typeof FAILURE_CLASSES)[number];
 
+export type SmokeFailureMedia = Partial<
+    Record<SmokePlatform, { videoUrl?: string; screenshotUrl?: string }>
+>;
+
 export type SmokePlatformAlert = {
     platform: SmokePlatform;
     device?: string;
     os?: string;
     scheduled?: false;
     reason?: string;
+    lastCheckpoint?: SmokeCheckpoint;
     sessionUrl?: string | null;
     evidenceUrl?: string;
     evidenceLabel?: string;
+    videoUrl?: string;
+    screenshotUrl?: string;
 };
 
 /** One native smoke execution on one device. */
@@ -151,6 +158,20 @@ export const collectSmokeLogDiagnostics = (log: string, diagnostics: SmokeLogDia
 const failureClassFor = (run: SmokeDeviceRun): SmokeFailureClass =>
     run.failureClass ?? (run.status === 'failed' ? 'test' : 'infra');
 
+const failureDetail = (run: SmokeDeviceRun): string => {
+    const assertion = run.assertion ? safeSmokeText(run.assertion) : '';
+    if (assertion) return assertion;
+    const providerDetail = run.detail ? safeSmokeText(run.detail) : '';
+    return providerDetail
+        ? `assertion: unavailable — Device Farm detail: ${providerDetail}`
+        : 'assertion: unavailable';
+};
+
+const githubArtifactUrl = (url?: string): string | undefined =>
+    url && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+\/artifacts\/\d+$/.test(url)
+        ? url
+        : undefined;
+
 const evidenceLabel = (run: SmokeDeviceRun): string => {
     const media = [
         run.screenshotStatus === 'Failure screenshot downloaded' ? 'screenshot' : '',
@@ -162,7 +183,8 @@ const evidenceLabel = (run: SmokeDeviceRun): string => {
 export const smokePlatformAlerts = (
     files: SmokeResultFile[],
     missingPlatforms: SmokePlatform[],
-    evidenceUrls: Partial<Record<SmokePlatform, string>>
+    evidenceUrls: Partial<Record<SmokePlatform, string>>,
+    failureMedia: SmokeFailureMedia = {}
 ): SmokePlatformAlert[] =>
     EXPECTED_PLATFORMS.map(platform => {
         const file = files.find(candidate => candidate.platform === platform);
@@ -170,7 +192,10 @@ export const smokePlatformAlerts = (
         const run = failure ?? file?.runs[0];
         if (!run) {
             return file || missingPlatforms.includes(platform)
-                ? { platform, reason: 'infra — no Device Farm result' }
+                ? {
+                      platform,
+                      reason: 'infra — no Device Farm result — failed checkpoint: unavailable — last checkpoint: unavailable — assertion: unavailable',
+                  }
                 : { platform, scheduled: false };
         }
 
@@ -180,22 +205,38 @@ export const smokePlatformAlerts = (
                 typeof run.device === 'string' ? run.device : (file?.device ?? '')
             ),
             os: typeof run.os === 'string' ? safeSmokeText(run.os) : undefined,
+            lastCheckpoint: run.lastCheckpoint,
             sessionUrl: run.sessionUrl,
             evidenceUrl: evidenceUrls[platform],
             evidenceLabel: evidenceLabel(run),
         };
         if (failure) {
+            const media = failureMedia[platform];
+            alert.videoUrl = githubArtifactUrl(media?.videoUrl);
+            alert.screenshotUrl = githubArtifactUrl(media?.screenshotUrl);
             alert.reason = [
                 failureClassFor(failure),
-                failure.failedCheckpoint ? `failed at ${failure.failedCheckpoint}` : '',
+                failure.failedCheckpoint
+                    ? `failed at ${failure.failedCheckpoint}`
+                    : 'failed checkpoint: unavailable',
                 `last checkpoint: ${failure.lastCheckpoint ?? 'unavailable'}`,
                 failure.failedTest ? safeSmokeTestName(failure.failedTest) : '',
-                safeSmokeText(failure.assertion || failure.detail || failure.status),
+                failureDetail(failure),
             ]
                 .filter(Boolean)
                 .join(' — ');
         } else if (file?.cleanup?.status !== 'deleted') {
-            alert.reason = 'infra — device pool cleanup unconfirmed';
+            const detail = file?.cleanup?.detail ? safeSmokeText(file.cleanup.detail) : '';
+            alert.reason = [
+                'infra',
+                'device pool cleanup unconfirmed',
+                'failed checkpoint: unavailable',
+                `last checkpoint: ${run.lastCheckpoint ?? 'unavailable'}`,
+                'assertion: unavailable',
+                detail,
+            ]
+                .filter(Boolean)
+                .join(' — ');
         }
         return alert;
     });
@@ -210,7 +251,12 @@ export const renderSmokeSummary = (
     missingPlatforms: SmokePlatform[] = EXPECTED_PLATFORMS.filter(
         platform => !files.some(file => file.platform === platform)
     ),
-    evidenceUrls: Partial<Record<SmokePlatform, string>> = {}
+    evidenceUrls: Partial<Record<SmokePlatform, string>> = {},
+    platformAlerts: SmokePlatformAlert[] = smokePlatformAlerts(
+        files,
+        missingPlatforms,
+        evidenceUrls
+    )
 ): string => {
     const runs = files.flatMap(file => file.runs);
     const lines = [
@@ -239,12 +285,13 @@ export const renderSmokeSummary = (
             ]
                 .filter(Boolean)
                 .join(' · ') || 'n/a';
-        const detail = run.assertion || run.detail;
-        const result = detail && run.status !== 'passed' ? `${run.status} (${detail})` : run.status;
+        const failed = run.status !== 'passed';
+        const result = failed ? `${run.status} (${failureDetail(run)})` : run.status;
         const device = run.os ? `${run.device}, OS ${run.os}` : run.device;
-        const failureClass = run.status === 'passed' ? '—' : failureClassFor(run);
+        const failureClass = failed ? failureClassFor(run) : '—';
+        const failedCheckpoint = failed ? (run.failedCheckpoint ?? 'unavailable') : '—';
         lines.push(
-            `| ${escapeCell(run.platform)} | ${escapeCell(device)} | ${run.run} | ${escapeCell(result)} | ${run.lastCheckpoint ?? 'unavailable'} | ${run.failedCheckpoint ?? '—'} | ${failureClass} | ${duration} | ${link} |`
+            `| ${escapeCell(run.platform)} | ${escapeCell(device)} | ${run.run} | ${escapeCell(result)} | ${run.lastCheckpoint ?? 'unavailable'} | ${failedCheckpoint} | ${failureClass} | ${duration} | ${link} |`
         );
     }
 
@@ -258,6 +305,19 @@ export const renderSmokeSummary = (
         if (notes.length) lines.push('', `- ${run.platform} run ${run.run}: ${notes.join(' · ')}`);
     }
 
+    const failureAlerts = platformAlerts.filter(alert => alert.reason);
+    if (failureAlerts.length) lines.push('', '### First failure evidence', '');
+    for (const alert of failureAlerts) {
+        const device = alert.device ? ` (${escapeCell(alert.device)})` : '';
+        const videoUrl = githubArtifactUrl(alert.videoUrl);
+        const screenshotUrl = githubArtifactUrl(alert.screenshotUrl);
+        const video = videoUrl ? `[Video](${videoUrl})` : 'Video unavailable';
+        const screenshot = screenshotUrl
+            ? `[Failure screenshot](${screenshotUrl})`
+            : 'Failure screenshot unavailable';
+        lines.push(`- ${alert.platform}${device} · ${video} · ${screenshot}`);
+    }
+
     lines.push('');
     const platformsToReport = EXPECTED_PLATFORMS.filter(
         platform =>
@@ -267,7 +327,7 @@ export const renderSmokeSummary = (
         const platformRuns = runs.filter(run => run.platform === platform);
         if (platformRuns.length === 0) {
             lines.push(
-                `${platform}: no result. Infrastructure stopped the job before Device Farm reported a result.`
+                `${platform}: no result. Infrastructure stopped the job before Device Farm reported a result. Last checkpoint: unavailable. Failed checkpoint: unavailable. Assertion: unavailable.`
             );
             continue;
         }
