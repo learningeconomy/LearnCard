@@ -1,6 +1,9 @@
 {
     "name": "@learncard/credential-library",
     "version": "2.1.11",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "Comprehensive library of Verifiable Credential fixtures for testing, development, and regression prevention across the VC ecosystem",
     "main": "./dist/index.js",
     "module": "./dist/credential-library.esm.js",
@@ -29,7 +32,7 @@
     "devDependencies": {
         "@learncard/didkit-plugin": "workspace:*",
         "@learncard/init": "workspace:*",
-        "@types/node": "^17.0.38",
+        "@types/node": "^24.0.0",
         "esbuild": "^0.27.1",
         "jose": "^5.9.6",
         "shx": "^0.3.4",

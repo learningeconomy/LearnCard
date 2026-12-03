@@ -1,6 +1,9 @@
 {
     "name": "@learncard/vc-plugin",
     "version": "1.7.4",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "Issues, verifies, and refreshes Verifiable Credentials and Presentations.",
     "type": "module",
     "main": "./dist/index.cjs",
@@ -39,7 +42,7 @@
         "url": "https://github.com/learningeconomy/LearnCard/issues"
     },
     "devDependencies": {
-        "@types/node": "^17.0.31",
+        "@types/node": "^24.0.0",
         "aqu": "0.4.3",
         "esbuild": "^0.27.1",
         "esbuild-plugin-copy": "^1.3.0",

@@ -7,7 +7,7 @@ description: 'Install the LearnCard skill so Claude Code, Cursor, Codex and othe
 Coding agents such as Claude Code, Cursor and Codex can drive the [LearnCard CLI](../sdks/learncard-cli.md) for you: create a staging issuer, send and track credentials, create API tokens, and reach SDK methods and REST routes the CLI has no command for. The **LearnCard skill** is a short operating guide that tells the agent how to do this safely. Install it into your project once, and the agent loads it whenever a task involves LearnCard.
 
 {% hint style="info" %}
-**~5 min** · Needs Node.js 20+. Related: [Use LearnCard from an AI Agent](../introduction/for-ai-agents.md) · [Test Safely](deploy-infrastructure/test-safely.md) · [CLI reference](../sdks/learncard-cli.md)
+**~5 min** · Needs Node.js 24 or later. Related: [Use LearnCard from an AI Agent](../introduction/for-ai-agents.md) · [Test Safely](deploy-infrastructure/test-safely.md) · [CLI reference](../sdks/learncard-cli.md)
 {% endhint %}
 
 ## Install the skill

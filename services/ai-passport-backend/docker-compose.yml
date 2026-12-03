@@ -4,7 +4,9 @@ services:
             context: ../../ # Build context is the monorepo root
             dockerfile: services/ai-passport-backend/Dockerfile # Path to Dockerfile relative to context
         ports:
-            - '${PORT:-3001}:${PORT:-3001}' # Expose the backend port
+            # Published on the host loopback only. The process inside the container must
+            # listen on all interfaces (BIND_HOST below) or the published port can't reach it.
+            - '127.0.0.1:${PORT:-3001}:${PORT:-3001}'
         volumes:
             # Mount the entire monorepo for hot-reloading during development
             # Use :delegated for performance on macOS/Windows
@@ -12,6 +14,7 @@ services:
         env_file:
             - .env # Load environment variables from .env file
         environment:
+            BIND_HOST: 0.0.0.0 # overrides BIND_HOST=127.0.0.1 from .env, which is for host runs
             REDIS_HOST: redis
             REDIS_PORT: 6379
             QDRANT_HTTPS: false

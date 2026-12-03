@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MISSING_BOOST_ID_WARNING } from '@learncard/types';
 
 const storageUri = 'ceramic://encrypted-presentation';
 const displayCredential = {
@@ -24,6 +25,9 @@ const mocks = vi.hoisted(() => ({
     credentialInfo: undefined as
         { uri: string; seed: string; pin: string; credentialId?: string } | undefined,
     requestModalProps: [] as Record<string, unknown>[],
+    verificationBlockProps: [] as Record<string, unknown>[],
+    verificationModalProps: [] as Record<string, unknown>[],
+    cardProps: [] as Record<string, unknown>[],
 }));
 
 vi.mock('react-router', async () => {
@@ -42,7 +46,10 @@ vi.mock('learn-card-base/ui/overlays/useAppAlert', () => ({
     useAppAlert: () => [mocks.presentAlert],
 }));
 vi.mock('learn-card-base/ui/overlays/useAppOverlayModal', () => ({
-    useAppOverlayModal: () => [vi.fn(), vi.fn()],
+    useAppOverlayModal: (_component: unknown, props: Record<string, unknown>) => {
+        mocks.verificationModalProps.push(props);
+        return [vi.fn(), vi.fn()];
+    },
 }));
 vi.mock('learn-card-base', () => ({
     BrandingEnum: { learncard: 'learncard' },
@@ -68,7 +75,10 @@ vi.mock('../accessibility/AccessibleBoostFooterLayout', () => ({
     default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 vi.mock('./SharedBoostVerificationBlock', () => ({
-    default: () => null,
+    default: (props: Record<string, unknown>) => {
+        mocks.verificationBlockProps.push(props);
+        return null;
+    },
     SharedBoostVerificationBlockViewMode: { mini: 'mini', modal: 'modal' },
 }));
 vi.mock('learn-card-base/components/loaders/LoadingSpinner', () => ({
@@ -85,8 +95,12 @@ vi.mock('learn-card-base/components/headerBranding/HeaderBranding', () => ({
     default: () => null,
 }));
 vi.mock('learn-card-base/components/vcmodal/VCDisplayCardWrapper2', () => ({
-    default: () => null,
+    default: (props: Record<string, unknown>) => {
+        mocks.cardProps.push(props);
+        return null;
+    },
 }));
+vi.mock('../../pages/ids/view-id/IdDetails/VerificationsBox', () => ({ default: () => null }));
 vi.mock('./SharedBoostPageFooter', () => ({ default: () => null }));
 vi.mock('../clr-transcript/surfaces/ClrTranscriptFullPage', () => ({ default: () => null }));
 vi.mock('learn-card-base/helpers/credentials/clr/renderer', () => ({
@@ -134,6 +148,9 @@ describe('ViewSharedBoost', () => {
             credentialId: credential.id,
         };
         mocks.requestModalProps.length = 0;
+        mocks.verificationBlockProps.length = 0;
+        mocks.verificationModalProps.length = 0;
+        mocks.cardProps.length = 0;
         mocks.unwrapBoostCredential.mockImplementation(value =>
             (value as { boostCredential?: unknown }).boostCredential
                 ? (value as { boostCredential: unknown }).boostCredential
@@ -244,5 +261,105 @@ describe('ViewSharedBoost', () => {
         expect(mocks.readCredential).not.toHaveBeenCalledWith(
             'ceramic://stale-endorsement-presentation'
         );
+    });
+
+    it('passes the original verified credential and results to each share surface', async () => {
+        const standalone = {
+            ...displayCredential,
+            id: 'urn:example:standalone',
+            type: ['VerifiableCredential', 'OpenBadgeCredential', 'BoostCredential'],
+        };
+        const results = [
+            { status: 'Error', check: 'Boost Authenticity', message: MISSING_BOOST_ID_WARNING },
+            { status: 'Success', check: 'Proof', message: 'Valid' },
+        ];
+        mocks.readCredential.mockResolvedValue({ verifiableCredential: [standalone] });
+        mocks.verifyCredential.mockImplementation(
+            async (_credential: unknown, _options: unknown, prettify?: boolean) =>
+                prettify ? results : { checks: ['proof'], warnings: [], errors: [] }
+        );
+
+        render(<ViewSharedBoost />);
+
+        await waitFor(() => {
+            expect(mocks.verifyCredential).toHaveBeenCalledWith(standalone, {}, true);
+            expect(mocks.verificationBlockProps).toContainEqual(
+                expect.objectContaining({
+                    verificationCredential: standalone,
+                    verificationItems: results,
+                })
+            );
+            expect(mocks.verificationBlockProps).toContainEqual(
+                expect.objectContaining({
+                    mode: 'mini',
+                    verificationCredential: standalone,
+                    verificationItems: results,
+                })
+            );
+            expect(mocks.verificationModalProps).toContainEqual(
+                expect.objectContaining({
+                    mode: 'modal',
+                    verificationCredential: standalone,
+                    verificationItems: results,
+                })
+            );
+            expect(mocks.cardProps).toContainEqual(
+                expect.objectContaining({
+                    credential: standalone,
+                    skipVerification: true,
+                    verificationItems: results,
+                    customBackFaceVerifications: expect.anything(),
+                    customFooterVerification: expect.anything(),
+                })
+            );
+        });
+    });
+
+    it('keeps a legacy wrapper as the verified payload and does not add standalone slots', async () => {
+        const inner = { ...displayCredential, type: ['VerifiableCredential', 'BoostCredential'] };
+        const wrapper = {
+            ...credential,
+            type: ['VerifiableCredential', 'CertifiedBoostCredential'],
+            boostCredential: inner,
+        };
+        const results = [
+            { status: 'Error', check: 'Boost Authenticity', message: MISSING_BOOST_ID_WARNING },
+            {
+                status: 'Failed',
+                check: 'proof',
+                details: 'Unable to resolve: Failed to fetch',
+            },
+        ];
+        mocks.readCredential.mockResolvedValue({ verifiableCredential: wrapper });
+        mocks.verifyCredential.mockImplementation(
+            async (_credential: unknown, _options: unknown, prettify?: boolean) =>
+                prettify ? results : { checks: ['proof'], warnings: [], errors: [] }
+        );
+
+        render(<ViewSharedBoost />);
+
+        await waitFor(() => {
+            expect(mocks.verifyCredential).toHaveBeenCalledWith(wrapper, {}, true);
+            expect(mocks.verificationBlockProps).toContainEqual(
+                expect.objectContaining({ boost: inner, verificationCredential: wrapper })
+            );
+            expect(mocks.cardProps).toContainEqual(
+                expect.objectContaining({
+                    credential: inner,
+                    skipVerification: true,
+                    verificationItems: [
+                        results[0],
+                        {
+                            status: 'Failed',
+                            check: 'Issuer',
+                            message: 'Could not be reached',
+                            details: undefined,
+                        },
+                    ],
+                    customBackFaceVerifications: undefined,
+                    customFooterVerification: undefined,
+                })
+            );
+        });
     });
 });
