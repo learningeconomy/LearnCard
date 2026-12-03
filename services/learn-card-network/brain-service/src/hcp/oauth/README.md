@@ -117,7 +117,11 @@ brain's `hcpAuth` Lambda, picked by exact `Host`; any other host gets 404.
 ]
 ```
 
-`resource` defaults to `<issuer>/mcp` and `consentPath` to `/connect-app`.
+`resource` defaults to `<issuer>/mcp` and `consentPath` to `/connect-app`. The parser
+refuses anything the `hcpAuth` gateway can't serve: a public host must be `auth.<tenant>`
+with an https issuer, `resource` can only be `<issuer>/mcp` (the gateway routes `ANY /mcp`),
+and `consentOrigin` must be https. Only a loopback dev tenant (loopback issuer, NODE_ENV
+not production) may use an http loopback consent origin.
 Set `HCP_OAUTH_KMS_KEY_ID` in the same stage config to the key alias that
 `serverless.yml` declares (`alias/<service>-<stage>-hcp-oauth-signing`). It is not in the
 provider env, which is at its size budget; with public tenants and no key the AS
@@ -133,8 +137,11 @@ refuses to start rather than sign locally.
   other than their URL are refused with `invalid_client` (never a redirect).
 - Refresh tokens: issued only if the client's `grant_types` include `refresh_token`
   (`offline_access` is accepted and ignored). Opaque `hcp_rt_...`, stored as SHA-256.
-  Each use rotates. The same token again within 30 seconds returns the same new pair
-  (sealed in Redis under a key derived from the old token). Any other reuse revokes the
+  Each use rotates in one store transaction that marks the old token rotated and creates
+  its successor, or changes nothing; the new pair is sealed and returned only after that
+  commits. The same token again within 30 seconds returns the same new pair (sealed in
+  Redis under a key derived from the old token), after the same live-grant and expiry
+  checks as a normal refresh. Any other reuse revokes the
   token family, not the grant, and records
   `https://learncard.com/hcp/v1/events/refresh-token-reuse` in the grant's audit trail.
   A temporary grant's tokens stop at the grant's expiry; ongoing grants get 14 days idle
