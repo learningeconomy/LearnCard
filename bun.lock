@@ -1906,6 +1906,22 @@
         "testcontainers": "^9.1.1",
       },
     },
+    "services/learn-card-network/recognition-mcp": {
+      "name": "@learncard/recognition-mcp",
+      "version": "0.0.0",
+      "dependencies": {
+        "@learncard/mcp": "workspace:*",
+        "@learncard/network-brain-client": "workspace:*",
+        "@learncard/types": "workspace:*",
+        "@trpc/client": "11.8.0",
+      },
+      "devDependencies": {
+        "@learncard/helpers": "workspace:*",
+        "@trpc/server": "11.8.0",
+        "typescript": "5.9.3",
+        "vitest": "4.1.11",
+      },
+    },
     "services/learn-card-network/vc-api-service": {
       "name": "@learncard/vc-api-service",
       "version": "1.0.19",
@@ -3593,6 +3609,8 @@
     "@learncard/partner-connect-core": ["@learncard/partner-connect-core@workspace:packages/partner-connect-core"],
 
     "@learncard/react": ["@learncard/react@workspace:packages/react-learn-card"],
+
+    "@learncard/recognition-mcp": ["@learncard/recognition-mcp@workspace:services/learn-card-network/recognition-mcp"],
 
     "@learncard/render-method-plugin": ["@learncard/render-method-plugin@workspace:packages/plugins/render-method"],
 
