@@ -4,8 +4,9 @@
 
 - Build: `bun run build` or `bun run build:docker`
 - Dev: `bun run dev` - Watches files and rebuilds
-- Start server: `bun run start` - Runs local server on port 3000
-- Start on port 4000: `bun run start-p-4000`
+- Start offline: `bun run start` (port 3000) or `bun run start-p-4000`.
+  Run `bun run serverless login` or set `SERVERLESS_ACCESS_KEY` first.
+  `bun run dev` does not require Serverless authentication.
 - Deploy: `bun run serverless-deploy`
 
 ### Skill Framework Seeding
