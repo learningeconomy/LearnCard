@@ -47,6 +47,7 @@ const mocks = vi.hoisted(() => ({
     continuity: undefined as Continuity | undefined,
     start: vi.fn(),
     verify: vi.fn(),
+    verifyPending: false,
     remove: vi.fn(),
     invalidate: vi.fn(),
     refetch: vi.fn(),
@@ -116,7 +117,7 @@ vi.mock('learn-card-base', () => ({
     },
     useVerifyPersonalEmail: (options?: { getIdToken?: () => Promise<string> }) => {
         mocks.mutationOptions.verify = options;
-        return { mutateAsync: mocks.verify, isPending: false };
+        return { mutateAsync: mocks.verify, isPending: mocks.verifyPending };
     },
     useRemovePersonalEmail: (options?: { getIdToken?: () => Promise<string> }) => {
         mocks.mutationOptions.remove = options;
@@ -302,6 +303,7 @@ const MASKED = isolateLtr('m***@example.org');
 
 beforeEach(() => {
     vi.clearAllMocks();
+    mocks.verifyPending = false;
     mocks.authProvider = null;
     mocks.mutationOptions = {};
     mocks.continuity = state();
@@ -368,6 +370,17 @@ describe('KeepAccountStep', () => {
             document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent
         ).toBe(m['classlinkKeepAccount.sharedEmail']());
         expect(document.activeElement).toBe(input);
+    });
+
+    it('disables Not now while the email verification is pending', async () => {
+        const { rerender, onDismiss } = renderStep();
+        await sendCode();
+        mocks.verifyPending = true;
+        rerender(<KeepAccountStep variant="sheet" source="dashboard" onDismiss={onDismiss} />);
+        const button = screen.getByTestId('keep-account-not-now') as HTMLButtonElement;
+        expect(button.disabled).toBe(true);
+        fireEvent.click(button);
+        expect(onDismiss).not.toHaveBeenCalled();
     });
 
     it('shows Finishing… and signs back in with the custom token before anything else', async () => {
@@ -749,6 +762,25 @@ describe('KeepAccountStep', () => {
         mocks.uid = 'uid-other';
         renderStep();
         expect(mocks.resealEscrowContact).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for recovery contact persistence and offers a retry on failure', async () => {
+        mocks.continuity = { ...DONE, pinState: 'none', contactStale: true };
+        let reject: (reason: Error) => void = () => undefined;
+        mocks.resealEscrowContact.mockReturnValueOnce(
+            new Promise<void>((_, fail) => (reject = fail))
+        );
+        renderStep();
+        expect(screen.getByTestId('keep-account-finishing')).toBeTruthy();
+        expect(screen.queryByTestId('keep-account-continue')).toBeNull();
+        await act(async () => reject(new Error('Unavailable')));
+        expect(screen.getByTestId('keep-account-finish-failed')).toBeTruthy();
+        expect(screen.queryByTestId('keep-account-continue')).toBeNull();
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('keep-account-finish-retry'));
+        });
+        expect(mocks.resealEscrowContact).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId('keep-account-continue')).toBeTruthy();
     });
 
     it('re-seals silently again when the sign-in email changes', () => {
@@ -1542,29 +1574,25 @@ describe('KeepAccountStep', () => {
             expect(mocks.openPinSetup.mock.calls[0][0].reason).toBe(reason);
         });
 
-        it('offers Add date of birth when that is what is missing', () => {
+        it('does not offer an editable date of birth for an age verification refusal', () => {
             const onAddBirthDate = vi.fn();
             mocks.continuity = state({ personalEmail: { allowed: false, reason: 'age_unknown' } });
             renderStep({ variant: 'inline', onAddBirthDate });
-            // Short in the row: the subtitle says why, the pill says Add.
             expect(screen.getByTestId('keep-account-blocked').textContent).toBe(
-                m['classlinkKeepAccount.rowNeedsBirthDate']()
+                m['classlinkKeepAccount.reason.ageUnknown']()
             );
-            const add = screen.getByTestId('keep-account-add-birth-date');
-            expect(add.textContent).toBe(m['classlinkKeepAccount.rowAdd']());
-            expect(add.getAttribute('aria-label')).toBe(m['classlinkKeepAccount.addBirthDate']());
-            fireEvent.click(add);
-            expect(onAddBirthDate).toHaveBeenCalledTimes(1);
+            expect(screen.queryByTestId('keep-account-add-birth-date')).toBeNull();
+            expect(onAddBirthDate).not.toHaveBeenCalled();
         });
     });
 
-    it('offers Add date of birth beside OK in a sheet', () => {
+    it('offers only OK for an age verification refusal in a sheet', () => {
         const onAddBirthDate = vi.fn();
         mocks.continuity = state({ personalEmail: { allowed: false, reason: 'age_unknown' } });
         const { onDismiss } = renderStep({ onAddBirthDate });
-        fireEvent.click(screen.getByTestId('keep-account-add-birth-date'));
-        expect(onAddBirthDate).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('keep-account-add-birth-date')).toBeNull();
         fireEvent.click(screen.getByTestId('keep-account-blocked-ok'));
         expect(onDismiss).toHaveBeenCalledTimes(1);
+        expect(onAddBirthDate).not.toHaveBeenCalled();
     });
 });

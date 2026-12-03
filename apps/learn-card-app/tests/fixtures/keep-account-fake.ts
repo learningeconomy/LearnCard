@@ -165,7 +165,7 @@ export const installKeepAccountFake = (
             ...(emailPrimary ? { signInEmailSource: 'personal' as const } : {}),
             hasSchoolEmail: school,
             contactStale,
-            canRemove: !(server.email && server.escrow),
+            canRemove: Boolean(server.email) && !server.escrow && (school || server.method),
             hasServerConfirmedMethod: server.method || server.escrow,
             hasUserRecoveryMethod: server.method,
             pinState: server.pin,
@@ -220,6 +220,8 @@ export const installKeepAccountFake = (
             classlinkRemovePersonalEmail: async () => {
                 if (server.email && server.escrow)
                     throw trpcError('PRECONDITION_FAILED', 'placeholder_escrow');
+                if (server.email && !(school || server.method))
+                    throw trpcError('PRECONDITION_FAILED', 'no_alternate_recovery');
                 window.keepAccountHarness.removed += 1;
                 server.email = undefined;
                 server.removed = true;

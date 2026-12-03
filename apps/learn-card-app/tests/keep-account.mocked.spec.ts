@@ -345,12 +345,15 @@ test.describe('Keep your account @mocked', () => {
         await expect(page.locator('body')).toHaveAttribute('data-done', '1');
     });
 
-    test('a missing date of birth offers to add it, and the sheet says OK', async ({ page }) => {
+    test('missing verified age explains the refusal, and the sheet says OK', async ({ page }) => {
         await page.goto(`${HARNESS}?step=email&reason=age_unknown`);
-        await expect(page.getByText('Add your date of birth to your profile first.')).toBeVisible();
+        await expect(
+            page.getByText(
+                'Your school needs to verify your age before you can add a personal email.'
+            )
+        ).toBeVisible();
         await page.screenshot({ path: `${SHOTS}/blocked-sheet.png`, fullPage: true });
-        await page.getByTestId('keep-account-add-birth-date').click();
-        expect(await page.evaluate(() => window.keepAccountHarness.birthDateOpened)).toBe(1);
+        await expect(page.getByTestId('keep-account-add-birth-date')).toHaveCount(0);
         await expect(page.getByTestId('keep-account-blocked-ok')).toHaveText('OK');
         await page.getByTestId('keep-account-blocked-ok').click();
         await expect(page.locator('body')).toHaveAttribute('data-dismissed', '1');

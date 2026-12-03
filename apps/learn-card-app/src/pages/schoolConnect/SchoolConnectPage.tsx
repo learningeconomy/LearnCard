@@ -37,7 +37,7 @@ const SchoolConnectPageContent: React.FC = () => {
     const { mutateAsync: getClassLinkAuthorizeUrl } = useClassLinkAuthorizeUrl();
     // Shown while the server allows adding an email or there is one to manage (also once
     // done, so it can be removed here), never as a standing refusal, except a missing date
-    // of birth, which the user can fix from here. Once shown it stays, so a refusal
+    // of birth verification, which the school must supply. Once shown it stays, so a refusal
     // mid-flow is explained rather than the section vanishing.
     const { continuity } = useKeepAccountOffer(connection?.connected === true);
     const openBirthDateSettings = useOpenBirthDateSettings();

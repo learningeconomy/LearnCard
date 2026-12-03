@@ -83,6 +83,12 @@ export const needsKeepAccount = (
         step === 'confirmPin' ||
         step === 'confirmEmail' ||
         step === 'method' ||
+        (step === 'done' &&
+            continuity.contactStale &&
+            continuity.pinState === 'none' &&
+            !!context.sessionUid &&
+            context.sessionUid === continuity.primaryUid &&
+            context.contactConfirmed === true) ||
         (step === 'email' && continuity.personalEmail.allowed)
     );
 };

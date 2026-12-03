@@ -54,7 +54,7 @@
             "studentsExcluded": "Votre école ne permet pas aux élèves d’ajouter une adresse e-mail personnelle.",
             "statusUnknown": "Nous n’avons pas pu vérifier votre compte. Réessayez plus tard.",
             "belowMinimumAge": "Vous n’avez pas encore l’âge requis pour ajouter une adresse e-mail personnelle.",
-            "ageUnknown": "Ajoutez d’abord votre date de naissance à votre profil.",
+            "ageUnknown": "Votre école doit vérifier votre âge avant que vous puissiez ajouter une adresse e-mail personnelle.",
             "approvalRequired": "Un parent ou tuteur doit d’abord donner son accord."
         },
         "pinTitle": "Créez un code PIN",

@@ -54,7 +54,7 @@
             "studentsExcluded": "Your school doesn't let students add a personal email.",
             "statusUnknown": "We couldn't check your account. Try again later.",
             "belowMinimumAge": "You're not old enough to add a personal email yet.",
-            "ageUnknown": "Add your date of birth to your profile first.",
+            "ageUnknown": "Your school needs to verify your age before you can add a personal email.",
             "approvalRequired": "A parent or guardian needs to approve this first."
         },
         "pinTitle": "Create a PIN",

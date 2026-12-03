@@ -246,7 +246,7 @@ describe('SchoolConnectPage', () => {
         expect(screen.getByTestId('mock-keep-account')).toBeTruthy();
     });
 
-    it('shows a missing date of birth, which the user can add from here', () => {
+    it('shows the keep-account section when verified age is missing', () => {
         keepAccount.continuity = {
             nextStep: 'email',
             emailVerified: false,
@@ -259,8 +259,7 @@ describe('SchoolConnectPage', () => {
         });
         render(<SchoolConnectPage />);
         expect(screen.getByTestId('mock-keep-account')).toBeTruthy();
-        fireEvent.click(screen.getByText('add-birth-date'));
-        expect(openBirthDateSettings).toHaveBeenCalledTimes(1);
+        expect(openBirthDateSettings).not.toHaveBeenCalled();
     });
 
     it('leaves the keep-account slot out without server state', () => {

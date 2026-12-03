@@ -78,8 +78,7 @@ export type KeepAccountStepProps = {
      */
     onOverlayComplete?: () => void;
     /**
-     * Opens the profile where the date of birth is set. When given, a refusal for a
-     * missing date of birth offers "Add date of birth".
+     * Deprecated: editable profile birth dates cannot satisfy a verified district age policy.
      */
     onAddBirthDate?: () => void;
     /**
@@ -144,13 +143,12 @@ const getView = (
 
 /**
  * Silent no-PIN re-seals already tried in this app session, per account (DID) and sign-in
- * email: each runs at most once, so a failing re-seal never retries on every render, and
- * a later change of the sign-in email gets its own try.
+ * email: share the pending result across remounts. Failed attempts are retried explicitly.
  */
-const silentResealTried = new Set<string>();
+const silentResealAttempts = new Map<string, Promise<void>>();
 
 /** Test helper: forget which accounts were re-sealed this session. */
-export const resetKeepAccountSilentReseal = (): void => silentResealTried.clear();
+export const resetKeepAccountSilentReseal = (): void => silentResealAttempts.clear();
 
 const StoredNote: React.FC = () => (
     <p className="mt-1 flex items-start gap-2 text-xs text-grayscale-500 leading-relaxed text-start">
@@ -472,7 +470,6 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
     onDismiss,
     onBeforeOverlay,
     onOverlayComplete,
-    onAddBirthDate,
     emailOnly = false,
 }) => {
     const { track } = useAnalytics();
@@ -544,6 +541,33 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
     const data = continuity.data;
     const view = data ? getView(data, sessionContext) : undefined;
     const onPrimarySession = !!data?.primaryUid && sessionUid === data.primaryUid;
+    const confirmedContact = did ? getConfirmedContact?.(did) : undefined;
+    const normalizedSessionEmail = sessionEmail?.trim().toLowerCase();
+    const needsSilentReseal =
+        finish === 'idle' &&
+        !!data &&
+        data.contactStale &&
+        data.pinState === 'none' &&
+        onPrimarySession &&
+        !!did &&
+        !!normalizedSessionEmail &&
+        confirmedContact === normalizedSessionEmail;
+    const silentResealKey = `${did ?? ''}\u0000${normalizedSessionEmail ?? ''}`;
+    const [resealAttempt, setResealAttempt] = useState(0);
+    const [silentReseal, setSilentReseal] = useState<{
+        key: string;
+        status: 'pending' | 'succeeded' | 'failed';
+    }>();
+    const resealStatus = needsSilentReseal
+        ? silentReseal?.key === silentResealKey
+            ? silentReseal.status
+            : 'pending'
+        : undefined;
+    const retrySilentReseal = (): void => {
+        silentResealAttempts.delete(silentResealKey);
+        setSilentReseal({ key: silentResealKey, status: 'pending' });
+        setResealAttempt(attempt => attempt + 1);
+    };
     const pastEmail =
         view === 'pin' ||
         view === 'confirmPin' ||
@@ -556,6 +580,7 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
     const handOff =
         finish === 'idle' &&
         emailOnly &&
+        (!resealStatus || resealStatus === 'succeeded') &&
         (saved === 'no' ? pastEmail : saved === 'shown' && !continuity.isFetching);
     const awaitingNext = saved === 'shown' && view === 'email' && continuity.isFetching;
     const savedView = emailOnly ? saved !== 'no' && !handOff : variant === 'sheet' && awaitingNext;
@@ -566,9 +591,13 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
             ? 'finishing'
             : finish === 'failed'
               ? 'finishFailed'
-              : savedView || inlineSaved
-                ? 'saved'
-                : view;
+              : resealStatus === 'pending'
+                ? 'finishing'
+                : resealStatus === 'failed'
+                  ? 'finishFailed'
+                  : savedView || inlineSaved
+                    ? 'saved'
+                    : view;
     const pinLocked = data?.pinState === 'locked';
     const analyticsStep: KeepAccountAnalyticsStep | undefined =
         view === 'hidden' || handOff || screen !== view ? undefined : view;
@@ -693,27 +722,30 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
     // sign-in email silently, from the login that holds it, once per app session and
     // sign-in email. Only when this device confirmed that address: otherwise the step asks
     // the user to type it (`confirmEmail`) instead of failing silently.
-    const confirmedContact = did ? getConfirmedContact?.(did) : undefined;
-    const normalizedSessionEmail = sessionEmail?.trim().toLowerCase();
-    const needsSilentReseal =
-        finish === 'idle' &&
-        !!data &&
-        data.contactStale &&
-        data.pinState === 'none' &&
-        onPrimarySession &&
-        !!did &&
-        !!normalizedSessionEmail &&
-        confirmedContact === normalizedSessionEmail;
-    const silentResealKey = `${did ?? ''}\u0000${normalizedSessionEmail ?? ''}`;
     useEffect(() => {
-        if (!needsSilentReseal || !data?.primaryUid || silentResealTried.has(silentResealKey))
-            return;
-        silentResealTried.add(silentResealKey);
-        void resealEscrowContact({ primaryUid: data.primaryUid })
-            .then(refresh)
-            .catch(() => undefined);
+        if (!needsSilentReseal || !data?.primaryUid) return;
+        let active = true;
+        let attempt = silentResealAttempts.get(silentResealKey);
+        if (!attempt) {
+            attempt = resealEscrowContact({ primaryUid: data.primaryUid }).then(async () => {
+                await queryClient.refetchQueries({ queryKey: ['classlinkAccountContinuity'] });
+            });
+            silentResealAttempts.set(silentResealKey, attempt);
+        }
+        setSilentReseal({ key: silentResealKey, status: 'pending' });
+        void attempt.then(
+            () => {
+                if (active) setSilentReseal({ key: silentResealKey, status: 'succeeded' });
+            },
+            () => {
+                if (active) setSilentReseal({ key: silentResealKey, status: 'failed' });
+            }
+        );
+        return () => {
+            active = false;
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [needsSilentReseal, silentResealKey, data?.primaryUid]);
+    }, [needsSilentReseal, silentResealKey, data?.primaryUid, resealAttempt]);
 
     // Move focus to each new screen's title, so keyboard and screen-reader users land on
     // it instead of the page. Not on the first screen (the host placed focus), and not on
@@ -792,16 +824,20 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
         onDismiss?.();
     };
 
-    const notNow = onDismiss && (
-        <button
-            type="button"
-            data-testid="keep-account-not-now"
-            className={QUIET_BUTTON_CLASS}
-            onClick={dismiss}
-        >
-            {m['classlinkKeepAccount.notNow']()}
-        </button>
-    );
+    const renderNotNow = (busy = false): React.ReactNode =>
+        onDismiss && (
+            <button
+                type="button"
+                data-testid="keep-account-not-now"
+                disabled={busy}
+                className={QUIET_BUTTON_CLASS}
+                onClick={dismiss}
+            >
+                {m['classlinkKeepAccount.notNow']()}
+            </button>
+        );
+
+    const notNow = renderNotNow();
 
     // The overlay already asked; its own first button would only ask again.
     const startMethod = (): void => {
@@ -842,7 +878,7 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
     const emailConfirmed = (): void => {
         // Just re-sealed to this address: the silent re-seal (now unblocked, since the
         // address is confirmed) must not rotate again before the server's answer is in.
-        silentResealTried.add(silentResealKey);
+        silentResealAttempts.set(silentResealKey, Promise.resolve());
         track(AnalyticsEvents.KEEP_ACCOUNT_STEP_COMPLETED, { source, step: 'confirmEmail' });
         if (variant === 'inline') setResealSaved(true);
         refetchThen(() => setConfirmExpanded(false));
@@ -931,7 +967,7 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
                               {m['common.cancel']()}
                           </button>
                       )
-                    : () => notNow
+                    : renderNotNow
             }
             layout={
                 layout === 'inline'
@@ -964,13 +1000,13 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
             type="button"
             data-testid="keep-account-finish-retry"
             className={className}
-            onClick={retryFinish}
+            onClick={
+                resealStatus === 'failed' && finish === 'idle' ? retrySilentReseal : retryFinish
+            }
         >
             {m['common.tryAgain']()}
         </button>
     );
-
-    const canAddBirthDate = data.personalEmail.reason === 'age_unknown' && !!onAddBirthDate;
 
     const methodLabel =
         getRecommendedMethod() === 'passkey'
@@ -1088,7 +1124,9 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
                         >
                             {screen === 'finishing'
                                 ? m['classlinkKeepAccount.finishing']()
-                                : m['classlinkKeepAccount.finishFailed']()}
+                                : resealStatus === 'failed' && finish === 'idle'
+                                  ? m['classlinkPersonalEmail.error']()
+                                  : m['classlinkKeepAccount.finishFailed']()}
                         </p>
                         {screen === 'finishFailed' && retryButton(ROW_ACTION_CLASS)}
                     </div>
@@ -1303,23 +1341,8 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
                         titleRef={storedEmail ? undefined : headingRef}
                         subtitle={
                             <span data-testid="keep-account-blocked">
-                                {canAddBirthDate
-                                    ? m['classlinkKeepAccount.rowNeedsBirthDate']()
-                                    : keepAccountReasonMessage(data.personalEmail.reason)}
+                                {keepAccountReasonMessage(data.personalEmail.reason)}
                             </span>
-                        }
-                        action={
-                            canAddBirthDate && (
-                                <button
-                                    type="button"
-                                    data-testid="keep-account-add-birth-date"
-                                    aria-label={m['classlinkKeepAccount.addBirthDate']()}
-                                    className={ROW_ACTION_CLASS}
-                                    onClick={onAddBirthDate}
-                                >
-                                    {m['classlinkKeepAccount.rowAdd']()}
-                                </button>
-                            )
                         }
                     />
                 </>
@@ -1350,7 +1373,9 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
                 title={stepTitle}
                 body={
                     <span role="alert" data-testid="keep-account-finish-failed">
-                        {m['classlinkKeepAccount.finishFailed']()}
+                        {resealStatus === 'failed' && finish === 'idle'
+                            ? m['classlinkPersonalEmail.error']()
+                            : m['classlinkKeepAccount.finishFailed']()}
                     </span>
                 }
                 // No "Not now": this login was signed out by the change, so nothing else
@@ -1358,7 +1383,7 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
                 actions={
                     <>
                         {retryButton(PRIMARY_BUTTON_CLASS)}
-                        {signOutButton}
+                        {!(resealStatus === 'failed' && finish === 'idle') && signOutButton}
                     </>
                 }
             />
@@ -1557,31 +1582,15 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
                     </span>
                 }
                 actions={
-                    (canAddBirthDate || onDismiss) && (
-                        <>
-                            {canAddBirthDate && (
-                                <button
-                                    type="button"
-                                    data-testid="keep-account-add-birth-date"
-                                    className={PRIMARY_BUTTON_CLASS}
-                                    onClick={onAddBirthDate}
-                                >
-                                    {m['classlinkKeepAccount.addBirthDate']()}
-                                </button>
-                            )}
-                            {onDismiss && (
-                                <button
-                                    type="button"
-                                    data-testid="keep-account-blocked-ok"
-                                    className={
-                                        canAddBirthDate ? QUIET_BUTTON_CLASS : PRIMARY_BUTTON_CLASS
-                                    }
-                                    onClick={dismiss}
-                                >
-                                    {m['classlinkKeepAccount.blockedOk']()}
-                                </button>
-                            )}
-                        </>
+                    onDismiss && (
+                        <button
+                            type="button"
+                            data-testid="keep-account-blocked-ok"
+                            className={PRIMARY_BUTTON_CLASS}
+                            onClick={dismiss}
+                        >
+                            {m['classlinkKeepAccount.blockedOk']()}
+                        </button>
                     )
                 }
             />

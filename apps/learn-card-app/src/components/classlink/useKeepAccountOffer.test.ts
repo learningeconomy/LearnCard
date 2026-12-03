@@ -141,7 +141,9 @@ describe('needsKeepAccount', () => {
         expect(needsKeepAccount(stale, { sessionUid: 'uid-t', contactConfirmed: false })).toBe(
             true
         );
-        // Confirmed here: the step re-seals silently. Another login, or unknown: done.
+        // Confirmed here: the step re-seals silently but must still be offered.
+        expect(needsKeepAccount(stale, { sessionUid: 'uid-t', contactConfirmed: true })).toBe(true);
+        // Another login, or unknown: done.
         expect(resolveKeepAccountStep(stale, { sessionUid: 'uid-t', contactConfirmed: true })).toBe(
             'done'
         );

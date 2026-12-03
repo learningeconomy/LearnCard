@@ -54,7 +54,7 @@
             "studentsExcluded": "Tu escuela no permite que los estudiantes añadan un correo personal.",
             "statusUnknown": "No pudimos comprobar tu cuenta. Inténtalo más tarde.",
             "belowMinimumAge": "Todavía no tienes la edad para añadir un correo personal.",
-            "ageUnknown": "Primero añade tu fecha de nacimiento a tu perfil.",
+            "ageUnknown": "Tu escuela debe verificar tu edad antes de que puedas añadir un correo personal.",
             "approvalRequired": "Primero tiene que aprobarlo tu madre, padre o tutor."
         },
         "pinTitle": "Crea un PIN",

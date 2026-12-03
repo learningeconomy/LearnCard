@@ -157,16 +157,17 @@ test.describe('School Connect @mocked', () => {
         await page.screenshot({ path: `${SHOTS}/keep-account-confirm-done.png`, fullPage: true });
     });
 
-    test('keep-account row: a missing date of birth offers to add it', async ({ page }) => {
+    test('keep-account row: missing verified age explains the refusal', async ({ page }) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto(
             `${HARNESS}?state=connected&keepAccount=real&step=email&reason=age_unknown`
         );
-        // Short in the row: the subtitle says why, the pill says Add.
-        await expect(page.getByText('Needs your date of birth')).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Add date of birth' })).toHaveText('Add');
-        await page.getByRole('button', { name: 'Add date of birth' }).click();
-        expect(await page.evaluate(() => window.keepAccountHarness.birthDateOpened)).toBe(1);
+        await expect(
+            page.getByText(
+                'Your school needs to verify your age before you can add a personal email.'
+            )
+        ).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Add date of birth' })).toHaveCount(0);
         await page.screenshot({ path: `${SHOTS}/keep-account-blocked.png`, fullPage: true });
     });
 
