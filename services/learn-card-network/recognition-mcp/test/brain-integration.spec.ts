@@ -7,8 +7,14 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
 import { initLearnCard } from '@learncard/init';
-import { getApiTokenClient } from '@learncard/network-brain-client';
-import { RecognitionDraftReceiptValidator, type RecognitionDraftReceipt } from '@learncard/types';
+import { getApiTokenClient, getClient } from '@learncard/network-brain-client';
+import { unwrapBoostCredential } from '@learncard/helpers';
+import {
+    JWEValidator,
+    RecognitionDraftReceiptValidator,
+    type RecognitionDraftReceipt,
+    VCValidator,
+} from '@learncard/types';
 import Redis from 'ioredis';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
 
@@ -20,10 +26,13 @@ import { getRecognitionDraft } from '../../brain-service/src/recognition/drafts'
 import { testUnsignedBoost } from '../../brain-service/test/helpers/send';
 import { createRecognitionBrain, createRecognitionMcpApp, RECOGNITION_DRAFT_SCOPE } from '../src';
 import { runCodexRecognitionDemo } from './codex-demo';
+import { startRecognitionClaimSigner } from './claim-signing-fixture';
 
 const codexDemo = process.env.LEARNCARD_RECOGNITION_CODEX_DEMO === '1';
+const claimDemo = process.env.LEARNCARD_RECOGNITION_CLAIM_DEMO === '1';
 const mcpServer = createServer();
 const configDomain = environment.DOMAIN_NAME;
+const configDelegates = environment.RECOGNITION_APPROVAL_DELEGATES;
 let redis: Redis | undefined;
 let redisContainer: StartedTestContainer | undefined;
 let brainUrl: string;
@@ -57,6 +66,7 @@ afterAll(async () => {
     await redis?.quit();
     await redisContainer?.stop();
     environment.DOMAIN_NAME = configDomain;
+    environment.RECOGNITION_APPROVAL_DELEGATES = configDelegates;
 }, 30_000);
 
 it('lists and stores a nomination through MCP and Brain until the grant is revoked', async () => {
@@ -84,10 +94,25 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
     });
     expect(issuer.id.did()).toBe(`did:web:${environment.DOMAIN_NAME}:users:${issuerProfileId}`);
     await recipient.invoke.createProfile({ profileId: recipientProfileId });
-    const name = 'Reliability Improvement';
+    const name = 'L4 Reliability Improvement';
     const evidenceUrl = 'https://example.com/recognition-demo/pull/42';
+    const badgeSubject = testUnsignedBoost.credentialSubject;
+    if (Array.isArray(badgeSubject)) throw new Error('The demo requires a single badge subject.');
     const uri = await issuer.invoke.createBoost(
-        { ...testUnsignedBoost, issuer: issuerDid },
+        {
+            ...testUnsignedBoost,
+            issuer: issuerDid,
+            name,
+            credentialSubject: {
+                ...badgeSubject,
+                achievement: {
+                    ...badgeSubject.achievement,
+                    name,
+                    description: 'Improved reliability through automated recovery.',
+                    criteria: { narrative: 'Add automated recovery and a regression test.' },
+                },
+            },
+        },
         { name, status: 'LIVE' }
     );
     const boostId = uri.split(':').at(-1)!;
@@ -210,6 +235,11 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
         });
 
         if (codexDemo) {
+            if (claimDemo) {
+                process.stdout.write(
+                    '\n1. Draft a nomination\nThe organization has published an L4 badge for improving reliability. Codex checks sample work against that standard.\n'
+                );
+            }
             process.stdout.write(
                 'Local Recognition MCP is ready. Starting Codex with synthetic PR evidence and one eligible badge.\n'
             );
@@ -249,6 +279,136 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
         expect(ttl).toBeLessThanOrEqual(3600);
         expect(await recipient.invoke.getReceivedCredentials()).toEqual([]);
 
+        if (claimDemo) {
+            const signer = await startRecognitionClaimSigner(issuerDid, didkit);
+            try {
+                await issuer.invoke.registerSigningAuthority(
+                    signer.endpoint,
+                    signer.name,
+                    signer.did
+                );
+                const delegate = await initLearnCard({
+                    seed: randomBytes(32).toString('hex'),
+                    didkit,
+                    network: brainUrl,
+                });
+                const delegateProfileId = `recognition-delegate-${randomUUID().slice(0, 8)}`;
+                await delegate.invoke.createProfile({ profileId: delegateProfileId });
+                environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({
+                    [issuerProfileId]: delegateProfileId,
+                });
+
+                const getProfileClient = (wallet: typeof issuer) =>
+                    getClient(brainUrl, challenge =>
+                        wallet.invoke.getDidAuthVp({ proofFormat: 'jwt', challenge })
+                    );
+                const [ownerClient, delegateClient, recipientClient] = await Promise.all([
+                    getProfileClient(issuer),
+                    getProfileClient(delegate),
+                    getProfileClient(recipient),
+                ]);
+                const draftReview = {
+                    issuerProfileId,
+                    grantId,
+                    draftId,
+                    signingAuthority: { endpoint: signer.endpoint, name: signer.name },
+                };
+                const review = await ownerClient.recognition.reviewDraft.query(draftReview);
+                expect(review).toMatchObject({
+                    badgeName: name,
+                    recipientProfileId,
+                    evidenceRefs: [evidenceUrl],
+                    signerDid: signer.did,
+                });
+                await expect(
+                    delegateClient.recognition.reviewDraft.query(draftReview)
+                ).resolves.toEqual(review);
+                const approvedInput = { ...draftReview, reviewDigest: review.reviewDigest };
+                await expect(
+                    recipientClient.recognition.approveDraft.mutate(approvedInput)
+                ).rejects.toMatchObject({
+                    data: { code: 'FORBIDDEN' },
+                });
+                await expect(
+                    delegateClient.recognition.approveDraft.mutate({
+                        ...approvedInput,
+                        reviewDigest: '0'.repeat(64),
+                    })
+                ).rejects.toMatchObject({ data: { code: 'CONFLICT' } });
+
+                process.stdout.write('\n2. Review and approve\n');
+                process.stdout.write(
+                    `The authorized reviewer sees ${name}, the nominee, and the PR evidence.\n`
+                );
+                const link = await delegateClient.recognition.approveDraft.mutate(approvedInput);
+                await expect(
+                    ownerClient.recognition.approveDraft.mutate(approvedInput)
+                ).resolves.toEqual(link);
+                expect(signer.successfulIssues).toBe(0);
+                expect(await recipient.invoke.getReceivedCredentials()).toEqual([]);
+                process.stdout.write(
+                    'Approval created one claim link. The learner has not received a badge yet.\n'
+                );
+
+                const recipientRequest = { boostUri: link.boostUri, challenge: link.challenge };
+                const previewRequest = { uri: link.boostUri, challenge: link.challenge };
+                await expect(
+                    recipientClient.storage.resolve.query(previewRequest)
+                ).resolves.toMatchObject({ name });
+                await expect(
+                    ownerClient.storage.resolve.query(previewRequest)
+                ).rejects.toMatchObject({
+                    data: { code: 'NOT_FOUND' },
+                });
+                await expect(
+                    ownerClient.boost.claimBoostWithLink.mutate(recipientRequest)
+                ).rejects.toMatchObject({
+                    data: { code: 'NOT_FOUND' },
+                });
+
+                process.stdout.write('\n3. Claim the badge\n');
+                const credentialUri =
+                    await recipientClient.boost.claimBoostWithLink.mutate(recipientRequest);
+                await expect(
+                    recipientClient.boost.claimBoostWithLink.mutate({
+                        ...recipientRequest,
+                        requestId: 'local-claim-retry',
+                    })
+                ).resolves.toBe(credentialUri);
+                expect(signer.successfulIssues).toBe(1);
+                await expect(
+                    recipientClient.storage.resolve.query(previewRequest)
+                ).resolves.toMatchObject({ name });
+                const walletReceipts = await recipient.invoke.getReceivedCredentials();
+                expect(walletReceipts.map(item => item.uri)).toEqual([credentialUri]);
+
+                const resolved = await recipient.invoke.resolveFromLCN(credentialUri);
+                const envelope = JWEValidator.safeParse(resolved);
+                const credential = VCValidator.parse(
+                    unwrapBoostCredential(
+                        envelope.success
+                            ? await recipient.invoke.decryptDagJwe(envelope.data)
+                            : resolved
+                    )
+                );
+                expect(credential.issuer).toBe(signer.did);
+                expect(credential.name).toBe(name);
+                expect(JSON.stringify(credential)).toContain('An AI assessed this recognition.');
+                expect(JSON.stringify(credential)).not.toContain(evidenceUrl);
+                expect(await recipient.invoke.verifyCredential(credential)).toMatchObject({
+                    errors: [],
+                });
+                process.stdout.write(
+                    `Recipient wallet: ${credential.name} · signature verified.\n`
+                );
+                process.stdout.write(
+                    'Only the intended learner could claim. Retrying returned the same badge.\n'
+                );
+            } finally {
+                await signer.close();
+            }
+        }
+
         await issuer.invoke.revokeAuthGrant(grantId);
         await expect(brainAdapter.resolveGrant({ grantId, clientId })).resolves.toBeNull();
         const denied = await fetch(mcpUrl, {
@@ -274,7 +434,9 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
         });
         if (codexDemo) {
             process.stdout.write(
-                'Brain stored one expiring draft. The recipient received no badge. Revocation denied further access.\n'
+                claimDemo
+                    ? '\nThe agent grant was revoked after the demo. Further draft access was denied.\n'
+                    : 'Brain stored one expiring draft. The recipient received no badge. Revocation denied further access.\n'
             );
         }
     } finally {
