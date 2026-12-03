@@ -70,3 +70,6 @@ e2e-artifacts/
 # CloudFormation deployment inputs
 **/*.parameters.json
 !**/*.parameters.example.json
+
+# Lambda cold-start bench output (scripts/lambda-cold-start)
+.bench/

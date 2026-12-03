@@ -3,6 +3,7 @@ const fs = require('node:fs');
 
 const { sentryEsbuildPlugin } = require('@sentry/esbuild-plugin');
 const { withSentryRateLimitRetry } = require('../../../scripts/sentry-rate-limit-retry.cjs');
+const { dedupeNodeModulesPlugin } = require('../../../scripts/esbuild-dedupe-node-modules.cjs');
 
 const forceCjsSodiumWrapperPlugin = {
     name: 'force-cjs-sodium-wrapper',
@@ -40,6 +41,7 @@ const copyDidkitWasmPlugin = {
 
 module.exports = [
     forceCjsSodiumWrapperPlugin,
+    dedupeNodeModulesPlugin,
     copyDidkitWasmPlugin,
     withSentryRateLimitRetry(
         sentryEsbuildPlugin({

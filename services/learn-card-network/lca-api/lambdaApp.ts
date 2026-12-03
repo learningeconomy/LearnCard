@@ -3,8 +3,6 @@ import type { Context, APIGatewayProxyResultV2, APIGatewayProxyEventV2 } from 'a
 import { awsLambdaRequestHandler } from '@trpc/server/adapters/aws-lambda';
 import * as Sentry from '@sentry/serverless';
 
-import app from './src/openapi';
-import didWebApp from './src/dids';
 import { appRouter, createContext } from './src/app';
 import { getEmptyLearnCard } from './src/helpers/learnCard.helpers';
 import { createOpenApiAwsLambdaHandler } from './src/helpers/shim';
@@ -32,10 +30,15 @@ const ensureStartup = createRetryingOnce(() =>
     ])
 );
 
-// Start during init for faster first requests; handlers await (and retry) it.
-ensureStartup().catch(error => {
-    console.error('lca-api startup failed; the next request retries', error);
-});
+// Start during init for faster first requests. API requests don't wait for it: createContext
+// builds the DIDKit wallet on demand (shared with this prewarm), and requests already proceed
+// when the user-keys index migration fails. Each request restarts it if a previous try failed.
+const startStartup = () => {
+    ensureStartup().catch(error => {
+        console.error('lca-api startup failed; the next request retries', error);
+    });
+};
+startStartup();
 
 const isWarmupEvent = (event: APIGatewayProxyEventV2): boolean =>
     'source' in event && event.source === 'serverless-plugin-warmup';
@@ -54,10 +57,26 @@ Sentry.AWSLambda.init({
     ],
 });
 
-export const swaggerUiHandler = serverlessHttp(toServerlessApplication(app), {
-    basePath: '/docs',
+type HttpHandler = ReturnType<typeof serverlessHttp>;
+
+// The Swagger UI and did:web apps are served by their own functions, but this module is
+// shared by every function, so import and build each on its function's first request.
+// A failed import isn't retried: the bundler caches a failed module evaluation.
+const lazyHttpHandler = (load: () => Promise<HttpHandler>): HttpHandler => {
+    let handler: Promise<HttpHandler> | undefined;
+    return async (event, context) => (await (handler ??= load()))(event, context);
+};
+
+// ./src/openapi also builds the whole OpenAPI document (every route's zod schemas) on load.
+export const swaggerUiHandler = lazyHttpHandler(async () => {
+    const { default: app } = await import('./src/openapi');
+    return serverlessHttp(toServerlessApplication(app), { basePath: '/docs' });
 });
-export const didWebHandler = serverlessHttp(toServerlessApplication(didWebApp));
+
+export const didWebHandler = lazyHttpHandler(async () => {
+    const { default: app } = await import('./src/dids');
+    return serverlessHttp(toServerlessApplication(app));
+});
 
 export const _openApiHandler = createOpenApiAwsLambdaHandler({
     router: appRouter,
@@ -91,7 +110,7 @@ export const _trpcHandler = awsLambdaRequestHandler({
 
 export const openApiHandler = Sentry.AWSLambda.wrapHandler(
     async (event: APIGatewayProxyEventV2, context: Context): Promise<APIGatewayProxyResultV2> => {
-        await ensureStartup();
+        startStartup();
 
         if (isWarmupEvent(event)) {
             console.log('[Warmup] Initializing LearnCard...');
@@ -117,7 +136,7 @@ export const openApiHandler = Sentry.AWSLambda.wrapHandler(
 
 export const trpcHandler = Sentry.AWSLambda.wrapHandler(
     async (event: APIGatewayProxyEventV2, context: Context): Promise<APIGatewayProxyResultV2> => {
-        await ensureStartup();
+        startStartup();
 
         if (isWarmupEvent(event)) {
             console.log('[Warmup] Initializing LearnCard...');

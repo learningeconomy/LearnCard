@@ -3,7 +3,10 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ bootstrap: vi.fn(), getApp: vi.fn(), handler: vi.fn() }));
 
-vi.mock('@learncard/service-config', () => ({ bootstrapLambda: mocks.bootstrap }));
+vi.mock('@learncard/service-config', async importOriginal => ({
+    ...(await importOriginal<typeof import('@learncard/service-config')>()),
+    bootstrapLambda: mocks.bootstrap,
+}));
 vi.mock('./src/config/stageConfig', () => ({ base: {}, stages: { dev: {}, production: {} } }));
 vi.mock('./oidcLambda', () => ({ handler: mocks.handler }));
 vi.mock('./lambdaApp', () =>
@@ -73,4 +76,18 @@ it('forwards every handler through its bootstrap accessor', async () => {
     expect(mocks.handler).toHaveBeenCalledWith(event, context, callback);
     await lambda.oidcHandler(event, context, callback);
     expect(mocks.getApp).toHaveBeenCalledTimes(handlers.length);
+});
+
+it.each([
+    ['trpcHandler', 200],
+    ['openApiHandler', 200],
+] as const)('%s answers a CORS preflight without bootstrapping', async (handler, statusCode) => {
+    const lambda = await import('./lambda');
+    const preflight = { requestContext: { http: { method: 'OPTIONS' } } } as APIGatewayProxyEventV2;
+    await expect(lambda[handler](preflight, {} as Context, vi.fn())).resolves.toMatchObject({
+        statusCode,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+    });
+    expect(mocks.getApp).not.toHaveBeenCalled();
+    expect(mocks.handler).not.toHaveBeenCalled();
 });

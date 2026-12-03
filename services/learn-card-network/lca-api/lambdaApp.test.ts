@@ -111,4 +111,20 @@ describe('Lambda startup isolation', () => {
             expect(handlers.createEscrowHoldsIndexes).not.toHaveBeenCalled();
         }
     );
+
+    it.each(['openApiHandler', 'trpcHandler'] as const)(
+        '%s does not wait for the user-keys index migration',
+        async name => {
+            let finishIndexes!: () => void;
+            handlers.ensureUserKeysIndexes.mockImplementationOnce(
+                () => new Promise<undefined>(resolve => (finishIndexes = () => resolve(undefined)))
+            );
+            const app = await import('./lambdaApp');
+            await expect(app[name](event('GET'), context, () => undefined)).resolves.toMatchObject({
+                statusCode: 200,
+            });
+            expect(handlers.ensureUserKeysIndexes).toHaveBeenCalledOnce();
+            finishIndexes();
+        }
+    );
 });

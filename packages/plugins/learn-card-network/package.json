@@ -41,7 +41,6 @@
     "devDependencies": {
         "@learncard/didkey-plugin": "workspace:^",
         "@learncard/didkit-plugin": "workspace:^",
-        "@learncard/types": "workspace:*",
         "@learncard/vc-plugin": "workspace:^",
         "@types/node": "^17.0.31",
         "aqu": "0.4.3",
@@ -55,6 +54,7 @@
         "@learncard/core": "workspace:*",
         "@learncard/helpers": "workspace:*",
         "@learncard/network-brain-client": "workspace:*",
+        "@learncard/types": "workspace:*",
         "mustache": "^4.2.0"
     },
     "sideEffects": false

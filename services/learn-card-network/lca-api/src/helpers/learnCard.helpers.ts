@@ -18,7 +18,7 @@ const cloud = environment.LEARN_CLOUD_URL
     ? { url: environment.LEARN_CLOUD_URL }
     : { url: 'https://cloud.learncard.com/trpc' };
 
-let emptyLearnCard: EmptyLearnCard['returnValue'];
+let emptyLearnCard: Promise<EmptyLearnCard['returnValue']> | undefined;
 let learnCard: LearnCardFromSeed['returnValue'];
 
 const saCardsCache = getLRUCache<{
@@ -89,11 +89,15 @@ const getDidKitInit = async (): Promise<'node' | Buffer> => {
     return didKitInitPromise;
 };
 
-export const getEmptyLearnCard = async (): Promise<EmptyLearnCard['returnValue']> => {
-    if (!emptyLearnCard)
-        emptyLearnCard = await initLearnCard({
-            didkit: await getDidKitInit(),
-        });
+// Share one build between the cold-start prewarm and the first request's createContext,
+// so they never build the wallet twice. A failed build is retried on the next call.
+export const getEmptyLearnCard = (): Promise<EmptyLearnCard['returnValue']> => {
+    emptyLearnCard ??= (async () => initLearnCard({ didkit: await getDidKitInit() }))().catch(
+        (error: unknown) => {
+            emptyLearnCard = undefined;
+            throw error;
+        }
+    );
 
     return emptyLearnCard;
 };
