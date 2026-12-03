@@ -1,4 +1,11 @@
-# Bun dependency updates (LC-2312 / CI-12)
+# Dependabot version updates
+
+GitHub Actions and the Dockerfiles listed in `dependabot.yml` receive weekly
+version checks. Review Bun image proposals alongside the repository's Bun pins
+and `bun run verify:lc-1984`. The `compatible-runtime` stage in
+`Dockerfile.monorepo` pins Bun 1.3.14 for Docker host-gateway networking.
+
+## Bun dependency updates (LC-2312 / CI-12)
 
 The root `.github/dependabot.yml` has one native `bun` version-update job at `/`.
 Dependabot follows the root `package.json` workspace patterns and updates the
