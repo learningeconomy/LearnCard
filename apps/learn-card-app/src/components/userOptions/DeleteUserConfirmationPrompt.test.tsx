@@ -111,9 +111,27 @@ describe('DeleteUserConfirmationPrompt', () => {
         render(<DeleteUserConfirmationPrompt handleCloseModal={vi.fn()} handleLogout={vi.fn()} />);
         confirmAndDelete('student@school.org');
 
-        expect(await screen.findByRole('alert')).toBeTruthy();
+        expect(await screen.findByRole('button', { name: /reauthenticate here/i })).toBeTruthy();
         expect(mocks.removeAllVCsFromWallet).not.toHaveBeenCalled();
         expect(mocks.forgetDevice).not.toHaveBeenCalled();
+    });
+
+    it('keeps the account and shows a friendly error without offering reauthentication for an ownership failure', async () => {
+        const rawMessage = 'The authenticated DID does not own this key record.';
+        mocks.deleteServerAccount.mockRejectedValue(
+            Object.assign(new Error(rawMessage), { data: { code: 'FORBIDDEN' } })
+        );
+        const logout = vi.fn();
+        render(<DeleteUserConfirmationPrompt handleCloseModal={vi.fn()} handleLogout={logout} />);
+        confirmAndDelete('student@school.org');
+
+        expect((await screen.findByRole('alert')).textContent).toMatch(/something went wrong/i);
+        expect(screen.queryByText(rawMessage)).toBeNull();
+        expect(screen.queryByRole('button', { name: /reauthenticate/i })).toBeNull();
+        expect(mocks.deleteFirebaseUser).not.toHaveBeenCalled();
+        expect(mocks.removeAllVCsFromWallet).not.toHaveBeenCalled();
+        expect(mocks.forgetDevice).not.toHaveBeenCalled();
+        expect(logout).not.toHaveBeenCalled();
     });
 
     it('falls back to the Firebase delete and ClassLink cleanup for an account with no key record', async () => {

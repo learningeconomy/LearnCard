@@ -60,7 +60,7 @@ const DeleteUserConfirmationPrompt: React.FC<{
         null
     );
     const [isLoading, setIsLoading] = useState<boolean>(false);
-    const [error, setError] = useState<string>('');
+    const [error, setError] = useState<'recent-login' | 'failed' | null>(null);
 
     useEffect(() => {
         const getLCNeworkProfile = async () => {
@@ -92,6 +92,7 @@ const DeleteUserConfirmationPrompt: React.FC<{
     const handleDeleteAccount = async (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
         e.preventDefault();
         deletingAccountStore.set.deletingAccount(true);
+        setError(null);
         setIsLoading(true);
         if (canDelete) {
             if (authToken === 'dummy') {
@@ -125,11 +126,11 @@ const DeleteUserConfirmationPrompt: React.FC<{
                     confirmationStore.set.showConfirmation(true);
                     setIsLoading(false);
                 } else {
-                    if (userDeleted.message === 'auth/requires-recent-login') {
-                        setError(m['profile.delete.recentLoginRequired']());
-                    } else {
-                        setError(String(userDeleted.message ?? ''));
-                    }
+                    setError(
+                        userDeleted.message === 'auth/requires-recent-login'
+                            ? 'recent-login'
+                            : 'failed'
+                    );
                     setIsLoading(false);
                     deletingAccountStore.set.deletingAccount(false);
                 }
@@ -206,14 +207,20 @@ const DeleteUserConfirmationPrompt: React.FC<{
                         role="alert"
                         className="text-center login-input-error-msg"
                     >
-                        {error}{' '}
-                        <button
-                            type="button"
-                            onClick={handleReAuthenticateRedirect}
-                            className="text-mv_blue-700 font-bold mt-2"
-                        >
-                            {m['profile.delete.reauthenticateHere']()}
-                        </button>
+                        {error === 'recent-login' ? (
+                            <>
+                                {m['profile.delete.recentLoginRequired']()}{' '}
+                                <button
+                                    type="button"
+                                    onClick={handleReAuthenticateRedirect}
+                                    className="text-mv_blue-700 font-bold mt-2"
+                                >
+                                    {m['profile.delete.reauthenticateHere']()}
+                                </button>
+                            </>
+                        ) : (
+                            m['error.generic']()
+                        )}
                     </p>
                 )}
             </IonRow>

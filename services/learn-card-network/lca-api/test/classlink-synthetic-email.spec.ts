@@ -233,6 +233,23 @@ describe('account deletion cascade from keys.deleteUserKey', () => {
         expect(record?.primaryDid).toBe(second.did);
     });
 
+    it('keeps the student account when a different key presents its fresh provider token', async () => {
+        const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
+        e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
+        const { token } = await storeKey(uid, '3', Math.floor(Date.now() / 1000));
+        const other = await getUser('4'.repeat(64));
+
+        await expect(
+            other.clients.fullAuth.keys.deleteUserKey({
+                authToken: token,
+                providerType: 'firebase',
+                challenge: 'challenge',
+            })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        expect(await getUserKeysCollection().countDocuments({ 'authProviders.id': uid })).toBe(1);
+        expect(e2eAdminAuth.peek(uid)).toBeDefined();
+    });
+
     it('refuses a sign-in older than five minutes and keeps the account', async () => {
         const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
         e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
