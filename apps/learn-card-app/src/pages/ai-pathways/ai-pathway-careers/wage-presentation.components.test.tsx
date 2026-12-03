@@ -1,0 +1,214 @@
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { OccupationDetailsResponse, WageItem } from 'learn-card-base/types/careerOneStop';
+import { buildWagePresentation } from './wage-presentation.helpers';
+import AiPathwayAvgSalaryDisplay from './AiPathwayAvgSalaryDisplay';
+import AiPathwayCareerItem from './AiPathwayCareerItem';
+import AiPathwayCareerSalaries from './AiPathwayCareerSalaries';
+
+vi.mock('../../../i18n', () => ({ useLocale: () => 'en' }));
+vi.mock('./AiPathwaysCareerDetails', () => ({ default: () => null }));
+vi.mock('./AiPathwayCareerPipeChart', () => ({
+    default: () => <div data-testid="legacy-chart" />,
+}));
+vi.mock('learn-card-base', () => ({
+    CredentialCategoryEnum: { skill: 'skill' },
+    ModalTypes: { Right: 'right' },
+    useModal: () => ({ newModal: vi.fn() }),
+}));
+vi.mock('../../../theme/hooks/useTheme', () => ({
+    default: () => ({ getIconSet: () => ({ skill: () => null }) }),
+}));
+vi.mock('../../../helpers/globalSkillFrameworks.helpers', () => ({
+    useGlobalSkillFrameworks: () => [],
+    useGlobalSemanticSearchSkills: () => ({ data: { records: [] } }),
+}));
+
+// Entirely synthetic: not a captured CareerOneStop response or verified metadata.
+const wage: WageItem = {
+    RateType: 'Annual',
+    Pct10: '82460',
+    Pct25: '100000',
+    Median: '135980',
+    Pct75: '175000',
+    Pct90: '214670',
+    Area: 'synthetic',
+    AreaName: 'Synthetic area',
+    StFips: 'test',
+};
+const occupation = (rows: WageItem[] = [wage]): OccupationDetailsResponse =>
+    ({
+        OnetTitle: 'Synthetic Software Developers',
+        OnetCode: 'synthetic',
+        Wages: { NationalWagesList: rows, WageYear: 'synthetic-year' },
+    }) as OccupationDetailsResponse;
+const model = (overrides: Partial<WageItem> = {}) =>
+    buildWagePresentation({
+        origin: 'supplied',
+        source: { ...wage, ...overrides, Mean: '160000' } as WageItem,
+    });
+afterEach(cleanup);
+
+describe('career wage summaries with synthetic fixtures', () => {
+    it('shows median and full middle-80% amounts without unverified currency', () => {
+        const { container } = render(<AiPathwayAvgSalaryDisplay presentation={model()} />);
+        expect(screen.getByText('Median annual wage')).toBeInTheDocument();
+        expect(screen.getByText('82,460 to 214,670 per year')).toBeInTheDocument();
+        expect(screen.getByText('10th to 90th percentile')).toBeInTheDocument();
+        expect(screen.getByText(/At least half of workers/)).toHaveClass('sr-only');
+        expect(screen.getByRole('button', { name: 'About the median wage' })).toHaveAttribute(
+            'aria-expanded',
+            'false'
+        );
+        expect(screen.getByText(/About 10% earn below/)).toBeVisible();
+        expect(screen.getByText('Currency unavailable.')).toBeVisible();
+        expect(container.textContent).not.toMatch(/\$|USD|160,000|Avg\.|Base Salary/);
+    });
+    it.each(['', 'N/A', '-1', '239200+'])('does not invent a median from %j', Median => {
+        render(<AiPathwayAvgSalaryDisplay presentation={model({ Median })} />);
+        expect(screen.getByText('Median wage unavailable.')).toBeInTheDocument();
+        expect(screen.getByText('Middle 80% of wages')).toBeInTheDocument();
+    });
+    it.each([{ Pct10: '' }, { Pct90: '' }, { Pct25: '220000' }])(
+        'keeps median but suppresses invalid range %j',
+        overrides => {
+            render(<AiPathwayAvgSalaryDisplay presentation={model(overrides)} />);
+            expect(screen.getByText('Middle 80% range unavailable.')).toBeInTheDocument();
+            expect(
+                screen.getByText('135,980 per year', { selector: '.sr-only' })
+            ).toBeInTheDocument();
+        }
+    );
+    it('accepts explicit zero and never replaces missing units with annual labels', () => {
+        const { rerender, container } = render(
+            <AiPathwayAvgSalaryDisplay
+                presentation={model({ Median: '0', Pct10: '0', Pct25: '0' })}
+            />
+        );
+        expect(screen.getByText('0 per year', { selector: '.sr-only' })).toBeInTheDocument();
+        rerender(
+            <AiPathwayAvgSalaryDisplay
+                presentation={buildWagePresentation({
+                    origin: 'supplied',
+                    source: { Median: '135980' },
+                })}
+            />
+        );
+        expect(screen.getByText('Wage information unavailable.')).toBeInTheDocument();
+        expect(container.textContent).not.toContain('135,980');
+        expect(container.textContent).not.toContain('per year');
+    });
+    it('labels supplied hourly values and preserves unrounded accessible precision', () => {
+        render(
+            <AiPathwayAvgSalaryDisplay
+                presentation={model({
+                    RateType: 'Hourly',
+                    Pct10: '10',
+                    Pct25: '15',
+                    Median: '20.123',
+                    Pct75: '25',
+                    Pct90: '30',
+                })}
+            />
+        );
+        expect(screen.getByText('Median hourly wage')).toBeInTheDocument();
+        expect(screen.getByText('20.123 per hour', { selector: '.sr-only' })).toBeInTheDocument();
+        expect(screen.getByText('10 to 30 per hour')).toBeInTheDocument();
+    });
+
+    it('opens median help on activation, dismisses with Escape, and restores focus', async () => {
+        render(<AiPathwayAvgSalaryDisplay presentation={model()} />);
+        const trigger = screen.getByRole('button', { name: 'About the median wage' });
+        trigger.focus();
+        expect(trigger).toHaveAttribute('type', 'button');
+        expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+        fireEvent.click(trigger);
+        expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        await waitFor(() => expect(document.querySelector('ion-popover')).toBeInTheDocument());
+        const popover = document.querySelector('ion-popover');
+        expect(popover).toHaveAttribute('id', trigger.getAttribute('aria-controls'));
+        expect(popover).toHaveTextContent('At least half of workers earn at or below the median');
+        fireEvent.keyDown(popover!, { key: 'Escape' });
+        await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+        await waitFor(() => expect(trigger).toHaveFocus());
+    });
+
+    it('withholds otherwise valid amounts when the unit is unsupported', () => {
+        const { container } = render(
+            <AiPathwayAvgSalaryDisplay
+                presentation={buildWagePresentation({
+                    origin: 'supplied',
+                    source: { ...wage, RateType: 'Weekly' },
+                })}
+            />
+        );
+        expect(screen.getByText('Wage information unavailable.')).toBeInTheDocument();
+        expect(container.textContent).not.toMatch(/135,980|82,460|per year|per hour/);
+    });
+});
+
+describe('career salary consumers', () => {
+    it.each(['list', 'card'] as const)(
+        'renders %s cards without extra visible definitions or nested controls',
+        variant => {
+            const { container } = render(
+                <AiPathwayCareerItem occupation={occupation()} variant={variant} />
+            );
+            expect(screen.getByText('Median annual wage')).toBeInTheDocument();
+            expect(screen.getByText(/At least half/)).toHaveClass('sr-only');
+            expect(screen.getByText('Currency unavailable.')).toHaveClass('sr-only');
+            expect(container.querySelector('[role="button"] button')).toBeNull();
+            expect(screen.queryByText(/Middle 80%/)).not.toBeInTheDocument();
+        }
+    );
+    it.each(['list', 'card'] as const)(
+        'does not render false zeros for missing %s card wages',
+        variant => {
+            const { container } = render(
+                <AiPathwayCareerItem
+                    occupation={occupation([{ ...wage, Median: '' }])}
+                    variant={variant}
+                />
+            );
+            expect(screen.getByText('Median wage unavailable.')).toBeInTheDocument();
+            expect(container.textContent).not.toMatch(/\$0|0 per year/);
+        }
+    );
+    it.each([true, false])(
+        'renders summary with compact=%j and mounts legacy chart only when expanded',
+        compact => {
+            render(<AiPathwayCareerSalaries occupation={occupation()} compact={compact} />);
+            expect(screen.getByText('Middle 80% of wages')).toBeInTheDocument();
+            expect(Boolean(screen.queryByTestId('legacy-chart'))).toBe(!compact);
+            const range = screen.getByText('82,460 to 214,670 per year');
+            const explanation = screen.getByText(/About 10% earn below/);
+            const chart = screen.queryByTestId('legacy-chart');
+            expect(
+                (chart ?? range).compareDocumentPosition(explanation) &
+                    Node.DOCUMENT_POSITION_FOLLOWING
+            ).toBeTruthy();
+            expect(
+                explanation.compareDocumentPosition(screen.getByText('Currency unavailable.')) &
+                    Node.DOCUMENT_POSITION_FOLLOWING
+            ).toBeTruthy();
+        }
+    );
+    it.each([
+        { Median: '' },
+        { Pct25: '' },
+        { Pct10: 'N/A' },
+        { Pct75: '220000' },
+        { Pct10: '10', Pct25: '10', Median: '10', Pct75: '10', Pct90: '10' },
+    ])('withholds legacy chart for incomplete or invalid input %j', overrides => {
+        render(<AiPathwayCareerSalaries occupation={occupation([{ ...wage, ...overrides }])} />);
+        expect(screen.queryByTestId('legacy-chart')).not.toBeInTheDocument();
+    });
+    it('does not convert hourly-only data into annual card or drawer wages', () => {
+        render(
+            <AiPathwayCareerSalaries occupation={occupation([{ ...wage, RateType: 'Hourly' }])} />
+        );
+        expect(screen.getByText('Wage information unavailable.')).toBeInTheDocument();
+        expect(screen.queryByTestId('legacy-chart')).not.toBeInTheDocument();
+    });
+});

@@ -1,11 +1,12 @@
 import React from 'react';
 
+import * as m from '../../../paraglide/messages.js';
 import AiPathwayAvgSalaryDisplay from './AiPathwayAvgSalaryDisplay';
 import AiPathwayCareerPipeChart from './AiPathwayCareerPipeChart';
 import AiPathwayCareerSection from './AiPathwayCareerSection';
-
 import { type OccupationDetailsResponse } from 'learn-card-base';
 import { getYearlyWages } from './ai-pathway-careers.helpers';
+import { buildWagePresentation } from './wage-presentation.helpers';
 
 export const AiPathwayCareerSalaries: React.FC<{
     occupation: OccupationDetailsResponse;
@@ -13,37 +14,39 @@ export const AiPathwayCareerSalaries: React.FC<{
 }> = ({ occupation, compact = false }) => {
     const wages = occupation?.Wages;
     const yearly = getYearlyWages(wages?.NationalWagesList || []);
-
-    const minSalary = yearly?.Pct10;
-    const medianSalary = yearly?.Median;
-    const maxSalary = yearly?.Pct90;
-    const sectionTitle = compact ? 'Salary Range' : `${occupation.OnetTitle} Salaries`;
+    const presentation = buildWagePresentation({
+        origin: 'supplied',
+        source: yearly ?? {},
+        referenceYear: wages?.WageYear,
+    });
+    // The legacy histogram requires all five values. Its modeled counts, tails and
+    // currency formatting are deferred to the chart replacement slice of LC-2291.
+    const canShowLegacyChart =
+        presentation.status === 'available' &&
+        presentation.chart.status === 'available' &&
+        Object.values(presentation.values).every(value => value.status === 'available');
+    const sectionTitle = compact
+        ? m['wagePresentation.compactTitle']()
+        : m['wagePresentation.sectionTitle']({ occupation: occupation.OnetTitle });
 
     return (
-        <AiPathwayCareerSection title={sectionTitle} compact={compact}>
-            {yearly ? (
-                <>
-                    {/* salary */}
-                    <AiPathwayAvgSalaryDisplay
-                        medianSalary={medianSalary || ''}
-                        minSalary={minSalary || ''}
-                        maxSalary={maxSalary || ''}
-                    />
-                    {!compact && (
-                        <AiPathwayCareerPipeChart
-                            wages={occupation.Wages}
-                            estimatedEmployment={
-                                occupation.Projections?.Projections?.[0]?.EstimatedEmployment
-                            }
-                        />
-                    )}
-                </>
-            ) : (
-                <p className="text-sm text-grayscale-600">
-                    Salary data isn't available for this title yet.
-                </p>
-            )}
-        </AiPathwayCareerSection>
+        <div className="w-full max-w-[600px] mx-auto min-w-0 [&>div]:min-w-0">
+            <AiPathwayCareerSection title={sectionTitle} compact={compact}>
+                <AiPathwayAvgSalaryDisplay
+                    presentation={presentation}
+                    chart={
+                        !compact && canShowLegacyChart ? (
+                            <AiPathwayCareerPipeChart
+                                wages={occupation.Wages}
+                                estimatedEmployment={
+                                    occupation.Projections?.Projections?.[0]?.EstimatedEmployment
+                                }
+                            />
+                        ) : undefined
+                    }
+                />
+            </AiPathwayCareerSection>
+        </div>
     );
 };
 
