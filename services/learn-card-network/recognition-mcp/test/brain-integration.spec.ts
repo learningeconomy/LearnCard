@@ -8,7 +8,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
 import { initLearnCard } from '@learncard/init';
 import { getApiTokenClient } from '@learncard/network-brain-client';
-import { RecognitionDraftReceiptValidator } from '@learncard/types';
+import { RecognitionDraftReceiptValidator, type RecognitionDraftReceipt } from '@learncard/types';
 import Redis from 'ioredis';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
 
@@ -19,7 +19,9 @@ import { app as brain } from '../../brain-service/src/dids';
 import { getRecognitionDraft } from '../../brain-service/src/recognition/drafts';
 import { testUnsignedBoost } from '../../brain-service/test/helpers/send';
 import { createRecognitionBrain, createRecognitionMcpApp, RECOGNITION_DRAFT_SCOPE } from '../src';
+import { runCodexRecognitionDemo } from './codex-demo';
 
+const codexDemo = process.env.LEARNCARD_RECOGNITION_CODEX_DEMO === '1';
 const mcpServer = createServer();
 const configDomain = environment.DOMAIN_NAME;
 let redis: Redis | undefined;
@@ -82,7 +84,8 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
     });
     expect(issuer.id.did()).toBe(`did:web:${environment.DOMAIN_NAME}:users:${issuerProfileId}`);
     await recipient.invoke.createProfile({ profileId: recipientProfileId });
-    const name = 'Recognition test badge';
+    const name = 'Reliability Improvement';
+    const evidenceUrl = 'https://example.com/recognition-demo/pull/42';
     const uri = await issuer.invoke.createBoost(
         { ...testUnsignedBoost, issuer: issuerDid },
         { name, status: 'LIVE' }
@@ -111,6 +114,12 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
     const subject = 'recognition-test-user';
     const oauthToken = randomUUID();
     const expiresAt = Math.floor(Date.now() / 1000) + 300;
+    const brainAdapter = createRecognitionBrain({
+        brainUrl,
+        getBrainCredential: async binding =>
+            binding.clientId === clientId && binding.grantId === grantId ? brainToken : null,
+    });
+    const createdDrafts: RecognitionDraftReceipt[] = [];
     const app = createRecognitionMcpApp({
         auth: {
             issuerUrl,
@@ -141,11 +150,14 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
                 return grant?.status === 'active' ? grantId : null;
             },
         },
-        brain: createRecognitionBrain({
-            brainUrl,
-            getBrainCredential: async binding =>
-                binding.clientId === clientId && binding.grantId === grantId ? brainToken : null,
-        }),
+        brain: {
+            ...brainAdapter,
+            draftRecognition: async (...args) => {
+                const receipt = await brainAdapter.draftRecognition(...args);
+                createdDrafts.push(receipt);
+                return receipt;
+            },
+        },
     });
     mcpServer.on('request', app);
 
@@ -159,7 +171,7 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
         const missingFields = await client.callTool({ name: 'draft_recognition' });
         expect(missingFields).toMatchObject({ isError: true });
 
-        const input = { boostId, recipientProfileId, evidenceRefs: ['/example/release/'] };
+        const input = { boostId, recipientProfileId, evidenceRefs: [evidenceUrl] };
         const unscoped = await client.callTool({
             name: 'draft_recognition',
             arguments: { ...input, boostId: unscopedUri.split(':').at(-1)! },
@@ -169,8 +181,37 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
             structuredContent: { error: { code: 'forbidden' } },
         });
 
-        const result = await client.callTool({ name: 'draft_recognition', arguments: input });
-        const { draftId } = RecognitionDraftReceiptValidator.parse(result.structuredContent);
+        if (codexDemo) {
+            process.stdout.write(
+                'Local Recognition MCP is ready. Starting Codex with synthetic PR evidence and one eligible badge.\n'
+            );
+            const result = await runCodexRecognitionDemo({
+                endpoint: mcpUrl,
+                token: oauthToken,
+                badge: name,
+                recipientProfileId,
+                evidenceUrl,
+            });
+            expect(result.skillRead).toBe(true);
+            expect(result.calls).toEqual([
+                { name: 'list_recognition_templates', succeeded: true },
+                { name: 'draft_recognition', succeeded: true },
+            ]);
+            process.stdout.write(
+                'Codex read the skill and called list_recognition_templates → draft_recognition.\n'
+            );
+            expect(result.digest).toContain(createdDrafts[0]?.draftId);
+            process.stdout.write(`\n${result.digest}\n\n`);
+        } else {
+            const result = await client.callTool({
+                name: 'draft_recognition',
+                arguments: input,
+            });
+            expect(result.structuredContent).toEqual(createdDrafts[0]);
+        }
+
+        expect(createdDrafts).toHaveLength(1);
+        const { draftId } = RecognitionDraftReceiptValidator.parse(createdDrafts[0]);
         expect(await getRecognitionDraft({ issuerProfileId, grantId }, draftId)).toMatchObject(
             input
         );
@@ -201,6 +242,11 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
         ).rejects.toMatchObject({
             data: { code: 'UNAUTHORIZED' },
         });
+        if (codexDemo) {
+            process.stdout.write(
+                'Brain stored one expiring draft. The recipient received no badge. Revocation denied further access.\n'
+            );
+        }
     } finally {
         await client.close();
     }

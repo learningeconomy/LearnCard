@@ -17,3 +17,9 @@ The host composition, production OAuth issuer, and grant provisioning are deploy
 Run `bunx nx run recognition-mcp:test` and `bunx nx run recognition-mcp:typecheck` after installing the workspace dependencies. The tests exercise the app and the Brain client over loopback HTTP with fixture credentials.
 
 With Docker running, run `bun run test:integration` from this package. The test starts disposable Neo4j and Redis containers, connects an MCP SDK client over loopback, and uses a real Brain grant for template listing, drafting, and revocation. The OAuth issuer and enrollment use a local fixture. The draft is stored in Redis and the recipient receives no badge during the test.
+
+### Try the draft skill in Codex
+
+With Docker running and the Codex CLI signed in, run `bun run demo:codex` from this package. The same test stack opens a temporary Codex workspace, makes the engineering recognition skill available there, and connects Codex to the loopback MCP endpoint for that run. It uses a sample badge, recipient, and PR as evidence.
+
+The demo checks that Codex reads the skill, lists templates, and creates one draft. Brain stores the draft with an expiry, and grant revocation blocks further access. This demo uses fixture OAuth and a temporary workspace configured for local skill discovery.
