@@ -104,7 +104,8 @@ const log = getLogger('onboarding-flow-v2');
 /** Longest the step after the transcript waits for the "keep your account" answer. */
 export const KEEP_ACCOUNT_DECISION_WAIT_MS = 2000;
 
-type Step = 'age-country' | 'profile' | 'pin' | 'transcript' | 'keepAccount' | 'celebrate';
+type Step =
+    'age-country' | 'profile' | 'pin' | 'transcript' | 'keepAccount' | 'checkingPin' | 'celebrate';
 
 type OnboardingFlowProps = {
     onSuccess?: () => void;
@@ -202,6 +203,7 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
                 return { step_id: 'pin', step_index: 3 } as const;
             case 'transcript':
                 return { step_id: 'transcript', step_index: 3 } as const;
+            case 'checkingPin':
             case 'keepAccount':
                 return { step_id: 'keepAccount', step_index: 3 } as const;
             case 'celebrate':
@@ -1558,8 +1560,21 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
                         // off): the PIN step decides from the escrow state. A school-email
                         // account is enrolled and creates its PIN; a placeholder account
                         // without the email is never enrolled, so it goes to celebrate.
-                        onDismiss={() => void goToPinStep()}
+                        onDismiss={() => {
+                            setStep('checkingPin');
+                            void goToPinStep();
+                        }}
                     />
+                </div>
+            )}
+
+            {step === 'checkingPin' && (
+                <div
+                    role="status"
+                    className="relative z-10 flex h-full items-center justify-center gap-2 text-sm text-grayscale-700"
+                >
+                    <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin" />
+                    {m['common.loading']()}
                 </div>
             )}
 

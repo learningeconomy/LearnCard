@@ -32,7 +32,7 @@ const mocks = vi.hoisted(() => ({
     stubTranscriptStep: false,
     transcriptArrived: false,
     transcriptRequested: true,
-    showPin: false,
+    showPin: false as boolean | Promise<boolean>,
     keepAccountNextStep: undefined as 'email' | 'pin' | 'method' | 'done' | undefined,
     keepAccountPinRecoverable: true,
     keepAccountHasSchoolEmail: true,
@@ -838,6 +838,23 @@ describe('ClassLink transcript onboarding step', () => {
             fireEvent.click(await screen.findByText('Finish keep account'));
             await screen.findByText(m['classlinkKeepAccount.celebrateBody']());
             expect(screen.queryByTestId('onboarding-pin-step')).not.toBeInTheDocument();
+        });
+
+        it('dismisses the email form immediately while the PIN decision is pending', async () => {
+            mocks.transcriptArrived = true;
+            mocks.keepAccountNextStep = 'email';
+            let resolveDecision!: (showPin: boolean) => void;
+            mocks.showPin = new Promise<boolean>(resolve => {
+                resolveDecision = resolve;
+            });
+            await finishTranscript();
+
+            fireEvent.click(await screen.findByText('Not now keep account'));
+            expect(screen.queryByTestId('onboarding-keep-account-step')).toBeNull();
+            expect(screen.getByRole('status')).toHaveTextContent(m['common.loading']());
+
+            await act(async () => resolveDecision(true));
+            expect(await screen.findByTestId('onboarding-pin-step')).toBeInTheDocument();
         });
 
         it('"Not now" still asks a school-email account for its PIN', async () => {
