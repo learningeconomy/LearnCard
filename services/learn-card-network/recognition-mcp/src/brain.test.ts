@@ -27,6 +27,7 @@ const page = { records: [{ boostId: templateId, name: 'Mentorship', status: 'LIV
 
 const onList = vi.fn();
 const onDraft = vi.fn();
+const onBinding = vi.fn();
 const getBrainCredential = vi.fn();
 const t = initTRPC.context<{ authorization: string | undefined }>().create({
     transformer: {
@@ -45,6 +46,7 @@ const server = createHTTPServer({
     createContext: ({ req }) => ({ authorization: req.headers.authorization }),
     router: t.router({
         recognition: t.router({
+            getDraftGrantBinding: api.query(() => onBinding()),
             listRecognitionTemplates: api
                 .input(RecognitionTemplateListInputValidator)
                 .query(({ input: options }) => onList(options)),
@@ -75,9 +77,34 @@ beforeEach(() => {
     getBrainCredential.mockResolvedValue(apiToken);
     onList.mockReturnValue(page);
     onDraft.mockReturnValue(draft);
+    onBinding.mockReturnValue({ grantId: binding.grantId });
 });
 
 describe('Recognition Brain client', () => {
+    it('checks the returned Brain grant against the authorized binding', async () => {
+        const brain = createRecognitionBrain({ brainUrl, getBrainCredential });
+
+        await expect(brain.resolveGrant(binding)).resolves.toBe(binding.grantId);
+        onBinding.mockReturnValue({ grantId: 'another-live-grant' });
+        await expect(brain.resolveGrant(binding)).resolves.toBeNull();
+        expect(onList).not.toHaveBeenCalled();
+    });
+
+    it('distinguishes a denied binding from an unavailable Brain service', async () => {
+        const brain = createRecognitionBrain({ brainUrl, getBrainCredential });
+        onBinding.mockImplementationOnce(() => {
+            throw new TRPCError({ code: 'UNAUTHORIZED' });
+        });
+        await expect(brain.resolveGrant(binding)).resolves.toBeNull();
+
+        onBinding.mockImplementationOnce(() => {
+            throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+        });
+        await expect(brain.resolveGrant(binding)).rejects.toMatchObject({
+            code: 'upstream_unavailable',
+        });
+    });
+
     it.each([
         'http://brain.example.test/trpc',
         'https://user@brain.example.test/trpc',

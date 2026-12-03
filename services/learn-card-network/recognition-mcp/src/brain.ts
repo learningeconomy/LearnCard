@@ -1,4 +1,5 @@
 import { McpToolError } from '@learncard/mcp';
+import { RECOGNITION_DRAFT_GRANT_HEADER } from '@learncard/types';
 import { getApiTokenClient, type LCNClient } from '@learncard/network-brain-client';
 import type {
     RecognitionDraftInput,
@@ -60,7 +61,9 @@ const toToolError = (error: unknown): McpToolError => {
 export const createRecognitionBrain = ({
     brainUrl,
     getBrainCredential,
-}: RecognitionBrainOptions): RecognitionBrain => {
+}: RecognitionBrainOptions): RecognitionBrain & {
+    resolveGrant: (binding: RecognitionBinding) => Promise<string | null>;
+} => {
     const endpoint = parseRecognitionEndpoint(brainUrl, 'Recognition Brain endpoint').href;
     const call = async <T>(
         binding: RecognitionBinding,
@@ -79,7 +82,7 @@ export const createRecognitionBrain = ({
                 endpoint,
                 token,
                 undefined,
-                undefined,
+                { [RECOGNITION_DRAFT_GRANT_HEADER]: binding.grantId },
                 fetchRecognitionEndpoint
             );
             return await action(client);
@@ -89,6 +92,18 @@ export const createRecognitionBrain = ({
     };
 
     return {
+        resolveGrant: async binding => {
+            try {
+                const { grantId } = await call(binding, client =>
+                    client.recognition.getDraftGrantBinding.query()
+                );
+                return grantId === binding.grantId ? grantId : null;
+            } catch (error) {
+                if (error instanceof McpToolError && error.code === 'unauthorized') return null;
+                throw error;
+            }
+        },
+
         listRecognitionTemplates: (binding, input, signal) =>
             call(binding, client =>
                 client.recognition.listRecognitionTemplates.query(input, { signal })

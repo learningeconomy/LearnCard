@@ -13,6 +13,7 @@ import {
     ACT_AS_HEADER,
     AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX,
     CONTRACT_APPROVAL_REQUIRED,
+    RECOGNITION_DRAFT_GRANT_HEADER,
 } from '@learncard/types';
 import { ContactMethodType } from '@learncard/types';
 import { MAX_SHARE_LINK_REQUEST_BYTES, utf8ByteLength } from '@learncard/types';
@@ -254,11 +255,15 @@ export const createContext = async (
 
                     const grant = await isAuthGrantChallengeValidForDID(challenge, did);
                     const templateIds = getRecognitionDraftTemplateIds(grant.scope);
+                    const expectedGrantId = headerEntries.find(
+                        ([name]) => name.toLowerCase() === RECOGNITION_DRAFT_GRANT_HEADER
+                    )?.[1];
                     if (
                         !grant.isChallengeValid ||
                         !grant.id ||
                         !grant.profileId ||
                         !templateIds ||
+                        (expectedGrantId !== undefined && expectedGrantId !== grant.id) ||
                         grant.actAs ||
                         did !== getDidWeb(domain, grant.profileId)
                     ) {
