@@ -45,7 +45,7 @@ The **Notify Slack** job uses the repository's `SLACK_BOT_TOKEN` and `DEVICEFARM
 
 Espresso and XCUITest mark app launch, rendered web sign-in UI, demo sign-in confirmed by the Passport heading, access to the credential list, and rendered Capstone Project details. The summary shows the last observed checkpoint and, on failure, the attempted checkpoint and class. A generic assertion or locator timeout is a test failure unless the test or provider supplies more specific evidence. A Device Farm setup or teardown failure is infrastructure. Only positive staging evidence should produce a `backend/staging` marker.
 
-The **GitHub evidence** link downloads the platform recording, a short redacted assertion excerpt, and the named failure screenshot where Device Farm exposes it. The native tests take screenshots outside the auth-entry interval. The collector selects only the explicitly named failure image and omits signed URLs from the report. Use the AWS console link for full device logs.
+The **GitHub evidence** link gives signed-in GitHub users a direct MP4 artifact when the recording is the only file. Multiple recordings and other evidence are packaged in a ZIP, which can include a short redacted assertion excerpt and the named failure screenshot where Device Farm exposes it. The native tests take screenshots outside the auth-entry interval. The collector selects only the explicitly named failure image and omits signed URLs from the report. Use the AWS console link for full device logs.
 
 Update the existing pilot CloudFormation stack with `role.yml` and `CAPABILITY_IAM` to enable suite and test lookups and test-level artifact reads. The added read access is scoped to the pilot project. The workflow can still report the job message with the older role.
 

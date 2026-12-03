@@ -13,6 +13,8 @@ const { delimiter, join, resolve } = require('node:path');
 const { test } = require('node:test');
 
 const root = resolve(__dirname, '../..');
+const failurePng =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=';
 const workflow = JSON.parse(
     execFileSync(
         'ruby',
@@ -211,6 +213,103 @@ test('the trusted CLI patches the selected config without needing a candidate co
     }
 });
 
+test('native jobs publish a lone MP4 without archiving while keeping the evidence URL and JSON uploads', () => {
+    for (const platform of ['android', 'ios']) {
+        const job = workflow.jobs[platform];
+        const collect = job.steps.find(step => step.name === 'Collect Device Farm evidence');
+        const evidence = job.steps.find(step => step.name === 'Upload Device Farm evidence');
+        const result = job.steps.find(step => step.name === 'Upload device results');
+        assert.equal(collect.id, 'collect-evidence');
+        assert.equal(evidence.uses, 'actions/upload-artifact@v7');
+        assert.equal(evidence.with.name, `devicefarm-evidence-${platform}`);
+        assert.equal(
+            evidence.with.path,
+            '${{ runner.temp }}/smoke-evidence/${{ steps.collect-evidence.outputs.single_video }}'
+        );
+        assert.equal(
+            evidence.with.archive,
+            "${{ steps.collect-evidence.outputs.single_video == '' }}"
+        );
+        assert.equal(evidence.with['if-no-files-found'], 'ignore');
+        assert.equal(job.outputs.evidence_url, '${{ steps.evidence.outputs.artifact-url }}');
+        assert.equal(result.uses, 'actions/upload-artifact@v4');
+    }
+});
+
+test('selects only a sole recording for direct upload', () => {
+    const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-video-'));
+    try {
+        const script = join(root, 'apps/learn-card-app/scripts/devicefarm-smoke.ts');
+        const mock = join(temporary, 'fetch.js');
+        const recording = {
+            status: 'passed',
+            videoUrl: 'https://example.test/video.mp4?X-Amz-Signature=secret-value',
+        };
+        const failed = { ...recording, status: 'failed' };
+        const clip = 'ios-run-1-iPhone-16.mp4';
+        const cases = [
+            ['recording only', [recording], [clip], `single_video=${clip}\n`],
+            [
+                'with screenshot',
+                [{ ...failed, screenshotUrl: 'https://example.test/screenshot.png' }],
+                ['ios-run-1-iPhone-16-failure.png', clip],
+                '',
+            ],
+            [
+                'with assertion excerpt',
+                [{ ...failed, automationLogUrl: 'https://example.test/log.txt' }],
+                ['ios-run-1-iPhone-16-failure.txt', clip],
+                '',
+            ],
+            ['two recordings', [recording, recording], [clip, 'ios-run-2-iPhone-16.mp4'], ''],
+            ['no evidence', [{ status: 'passed' }], [], ''],
+            ['no result', null, null, ''],
+        ];
+        writeFileSync(
+            mock,
+            `globalThis.fetch = async url => new Response(url.endsWith('screenshot.png')
+                ? Buffer.from(${JSON.stringify(failurePng)}, 'base64')
+                : url.endsWith('log.txt') ? 'XCTAssertTrue failed: Credential was not tappable'
+                : 'video');`
+        );
+        for (const [name, runs, files, singleVideo] of cases) {
+            const fixture = mkdtempSync(join(temporary, 'case-'));
+            const source = join(fixture, 'private.json');
+            const report = join(fixture, 'report.json');
+            const evidence = join(fixture, 'evidence');
+            const output = join(fixture, 'github-output');
+            writeFileSync(output, '');
+            if (runs) {
+                writeFileSync(
+                    source,
+                    JSON.stringify({
+                        platform: 'ios',
+                        device: 'iPhone 16',
+                        runs: runs.map((run, index) => ({
+                            ...run,
+                            run: index + 1,
+                            device: 'iPhone 16',
+                        })),
+                    })
+                );
+            }
+            execFileSync('bun', ['--preload', mock, script, 'evidence'], {
+                env: {
+                    ...process.env,
+                    SMOKE_OUT: source,
+                    SMOKE_REPORT_OUT: report,
+                    SMOKE_EVIDENCE_DIR: evidence,
+                    GITHUB_OUTPUT: output,
+                },
+            });
+            assert.equal(readFileSync(output, 'utf8'), singleVideo, name);
+            if (files) assert.deepEqual(readdirSync(evidence).sort(), files, name);
+        }
+    } finally {
+        rmSync(temporary, { recursive: true, force: true });
+    }
+});
+
 test('collects green checkpoints, a late failure and its screenshot without exposing signed URLs', () => {
     const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-evidence-'));
     try {
@@ -223,13 +322,11 @@ test('collects green checkpoints, a late failure and its screenshot without expo
         const output = join(temporary, 'github-output');
         const message = 'XCTAssertTrue failed - Credential did not become tappable';
         const failedTest = 'testDemoEmailSignInOpensCredentialDetails';
-        const png =
-            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=';
         mkdirSync(results);
         writeFileSync(
             mock,
             `globalThis.fetch = async url => new Response(url.includes('screenshot.png')
-                ? Buffer.from(${JSON.stringify(png)}, 'base64')
+                ? Buffer.from(${JSON.stringify(failurePng)}, 'base64')
                 : url.includes('passed.txt') ? 'LC_SMOKE_CHECKPOINT credential-details-open'
                 : url.includes('log.txt')
                 ? new ReadableStream({ start(controller) {
@@ -317,7 +414,7 @@ test('collects green checkpoints, a late failure and its screenshot without expo
         assert.equal(passed.failureClass, undefined);
         assert.deepEqual(
             readFileSync(join(evidence, 'ios-run-1-iPhone-16-failure.png')),
-            Buffer.from(png, 'base64')
+            Buffer.from(failurePng, 'base64')
         );
         assert.throws(
             () =>

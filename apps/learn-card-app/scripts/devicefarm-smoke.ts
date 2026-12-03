@@ -496,6 +496,16 @@ const saveEvidence = async (): Promise<void> => {
     if (result.cleanup?.status === 'failed')
         result.cleanup.detail = safeSmokeText(result.cleanup.detail);
     await writeFile(reportPath, `${JSON.stringify(result, null, 2)}\n`);
+
+    const outputPath = process.env.GITHUB_OUTPUT;
+    if (outputPath) {
+        const entries = await readdir(directory, { withFileTypes: true });
+        const [video] = entries;
+        // Pass only a generated filename, never a path or provider URL.
+        if (entries.length === 1 && video?.isFile() && /^[a-z0-9-]+\.mp4$/i.test(video.name)) {
+            await writeFile(outputPath, `single_video=${video.name}\n`, { flag: 'a' });
+        }
+    }
 };
 
 const patchNativeConfig = async (platform: string | undefined): Promise<void> => {
