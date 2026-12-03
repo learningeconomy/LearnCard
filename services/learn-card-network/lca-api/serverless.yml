@@ -2,16 +2,17 @@
 
 service: ${env:SERVERLESS_SERVICE_NAME, 'lca-api-service'}
 
-frameworkVersion: '3'
+frameworkVersion: '4.39.0'
 
 useDotenv: true
 
+build:
+    # Keep the plugin's DIDKit, Sentry and external dependency packaging.
+    esbuild: false
+
 plugins:
-    - ../../../scripts/serverless-node24-runtime.cjs
     - serverless-esbuild
     - serverless-domain-manager
-    - serverless-certificate-creator
-    - serverless-prune-plugin
 
 custom:
     sprintoTag:
@@ -62,34 +63,20 @@ custom:
     domains:
         # References to 'prod' stage
         production:
-            hostedZoneName: ${env:SERVERLESS_HOSTED_ZONE_NAMES, 'api.learncard.app.'}
             domainName: ${env:SERVERLESS_DOMAIN_NAME, 'api.learncard.app'}
             certificateName: ${env:SERVERLESS_DOMAIN_NAME, 'api.learncard.app'}
 
         # References to 'dev' stage
         dev:
-            hostedZoneName: ${env:SERVERLESS_HOSTED_ZONE_NAMES, 'api.learncard.app.'}
             domainName: ${env:SERVERLESS_DOMAIN_NAME, 'staging.api.learncard.app'}
             certificateName: ${env:SERVERLESS_DOMAIN_NAME, 'staging.api.learncard.app'}
-
-    # Amazon Certificate Manager
-    customCertificate:
-        # Route 53 Hosted Zone name
-        # don't forget the dot on the end!
-        hostedZoneNames: ${self:custom.domains.${self:provider.stage}.hostedZoneName}
-
-        # Here we get our certificate name inside custom.domain.STAGE.certificateName
-        # STAGE will be automatically filled with the value from "provider > stage"
-        certificateName: ${self:custom.domains.${self:provider.stage}.certificateName}
-
-        region: ${self:provider.region}
 
     # Route53
     customDomain:
         # Get value from "domains" section using stage that is being deployed
         domainName: ${self:custom.domains.${self:provider.stage}.domainName}
 
-        # Same case of certificaName inside customCertificate
+        # The certificate must already be issued in ACM in the deployment region.
         certificateName: ${self:custom.domains.${self:provider.stage}.certificateName}
 
         # Enable plugin to create an A Alias and AAAA Alias records in Route53
@@ -133,6 +120,8 @@ provider:
     tags:
         sprinto: ${self:custom.sprintoTag.${sls:stage}, 'notprod'}
     name: aws
+    deploymentMethod: changesets
+    enableLegacyDeploymentBucket: true
     runtime: nodejs24.x
     # Attach the native DIDKit layer to every function in this service.
     layers:

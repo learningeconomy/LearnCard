@@ -172,23 +172,14 @@ describe('brain-service serverless provider environment', () => {
         expect(result).not.toHaveProperty('DCC_KNOWN_REGISTRIES_URL');
     });
 
-    it('resolves the provider through Serverless v3, preserving nested references in both modes', async () => {
-        const source = require('serverless/lib/configuration/variables/sources/file');
-        for (const bundle of ['', 'bundle']) {
-            vi.stubEnv('RUNTIME_SECRETS_ID', bundle);
-            const result = await source.resolve({
-                serviceDir: new URL('../../', import.meta.url).pathname,
-                params: [new URL('../../serverless.function-env.cjs', import.meta.url).pathname],
-                address: 'provider',
-                options: { stage: 'dev' },
-                resolveConfigurationProperty: vi.fn(),
-                resolveVariable: vi.fn(),
-            });
-            expect(result.value).toEqual(functions.provider({ options: { stage: 'dev' } }));
-            expect(result.value.NOTIFICATIONS_QUEUE_URL).toBe(
-                '${construct:notifications-queue.queueUrl}'
-            );
-            expect(result.value.INBOX_QUEUE_URL).toBe('${construct:inbox-queue.queueUrl}');
-        }
+    it.each(['', 'bundle'])('preserves queue references and stage options (%s)', bundle => {
+        vi.stubEnv('RUNTIME_SECRETS_ID', bundle);
+        expect(
+            functions.provider({ options: { stage: 'production', httpPort: '5100' } })
+        ).toMatchObject({
+            ...INFRA_KEYS,
+            LAMBDA_STAGE: 'production',
+            PORT: '5100',
+        });
     });
 });
