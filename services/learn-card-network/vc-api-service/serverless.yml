@@ -68,8 +68,6 @@ package:
 provider:
     tags:
         sprinto: ${self:custom.sprintoTag.${sls:stage}, 'notprod'}
-    stackTags:
-        sprinto: ${self:custom.sprintoTag.${sls:stage}, 'notprod'}
     name: aws
     runtime: nodejs20.x
     memorySize: 2048

@@ -1,5 +1,48 @@
 # @learncard/network-brain-service
 
+## 5.3.0
+
+### Minor Changes
+
+- [#2115](https://github.com/learningeconomy/LearnCard/pull/2115) [`afb25c9b840c75db9eccfe792428b0327a98afb6`](https://github.com/learningeconomy/LearnCard/commit/afb25c9b840c75db9eccfe792428b0327a98afb6) Thanks [@goblincore](https://github.com/goblincore)! - Add an optional `exclude` filter to managed boost pagination. Omit boosts with a matching name or category before selecting a page. Each exclusion accepts an exact string, a list, or a regular expression. Missing field values remain eligible, and exact exclusions preserve slash-delimited strings over tRPC. Existing queries retain their matching behavior.
+
+- [#2126](https://github.com/learningeconomy/LearnCard/pull/2126) [`b113454e247a67c301dbd42427a979ba3d201eb7`](https://github.com/learningeconomy/LearnCard/commit/b113454e247a67c301dbd42427a979ba3d201eb7) Thanks [@goblincore](https://github.com/goblincore)! - Allow authorized referrers to add a new reference to an existing live consent. Record the change in consent history and the integration feed. Email invitations require explicit learner acceptance before attaching the new reference.
+
+- [#2092](https://github.com/learningeconomy/LearnCard/pull/2092) [`902aebe9ba82986c6be52c46bc16f22cc1822294`](https://github.com/learningeconomy/LearnCard/commit/902aebe9ba82986c6be52c46bc16f22cc1822294) Thanks [@Custard7](https://github.com/Custard7)! - Add optional external consent bindings and opt-in revision/hash expectations to contract credential writes. Compare expectations inside the existing locked consent delivery gate and retain cleanup on rejected delivery. Calls without expectations retain existing authorization behavior.
+
+- [#2037](https://github.com/learningeconomy/LearnCard/pull/2037) [`8439138165e4c7406a123693480d2ed54a557fe6`](https://github.com/learningeconomy/LearnCard/commit/8439138165e4c7406a123693480d2ed54a557fe6) Thanks [@gerardopar](https://github.com/gerardopar)! - Add opt-in readable delivery for new or existing organization recipients before first consent, including encrypted agent-key custody, scoped reads of selected full credentials or legacy summaries, disablement, and learner disclosure. Organizations explicitly opt in after key custody and trusted storage origins are configured. Outcome summaries include bounded proof/status/date verification and contract-aware issuer trust labels, including an explicit unverified fallback.
+
+- [#2108](https://github.com/learningeconomy/LearnCard/pull/2108) [`3f0df39d575604176fe5394eb738f5028531c7cc`](https://github.com/learningeconomy/LearnCard/commit/3f0df39d575604176fe5394eb738f5028531c7cc) Thanks [@gerardopar](https://github.com/gerardopar)! - Configure referral contracts, recipients, outcome writers and integration handoffs with `org apply`. Check all existing programs for blocked changes before creating recipients, enabling readable delivery or writing referral contracts. Before first consent, owners can publish audience and contract terms changes together atomically.
+
+- [#2125](https://github.com/learningeconomy/LearnCard/pull/2125) [`879f61c866a8e05976c95d95579fef075bd37162`](https://github.com/learningeconomy/LearnCard/commit/879f61c866a8e05976c95d95579fef075bd37162) Thanks [@goblincore](https://github.com/goblincore)! - Allow a new contract request after denial, cancellation, or the end of an accepted consent. Give each sender separate rolling 30-day allowances for direct requests and email attachments to the same profile and contract. Each allowance defaults to three. Exact pending retries reuse the current request ID. Direct sends preserve a different sender’s pending email invitation. Learners can review and act on each request by ID. If the learner accepts the email invitation, the overlapping direct request keeps its ID in the sender’s history. A pending direct request closes as cancelled. An existing denial or cancellation keeps its original status and event. If the learner accepts the direct request, the email invitation stays redacted and reads as pending to its sender until it expires, unless the sender cancels it.
+
+### Patch Changes
+
+- [#2091](https://github.com/learningeconomy/LearnCard/pull/2091) [`e168ad0d0e550700733b28eee656e7e375f0871d`](https://github.com/learningeconomy/LearnCard/commit/e168ad0d0e550700733b28eee656e7e375f0871d) Thanks [@gerardopar](https://github.com/gerardopar)! - Build consent contract read categories for specific tenant profile fields with requestProfileFields. Ongoing field grants replace the current answer when it changes and reject out-of-order updates using server-reserved, clock-independent answer revisions.
+
+- [#2086](https://github.com/learningeconomy/LearnCard/pull/2086) [`70ae9d27efd1ce69de02adeb00633c7a76f59fa5`](https://github.com/learningeconomy/LearnCard/commit/70ae9d27efd1ce69de02adeb00633c7a76f59fa5) Thanks [@Custard7](https://github.com/Custard7)! - Restrict user DID profile aliases to the configured authority, allowing the localhost fallback only in offline mode without a configured domain and with a defined port. Preserve encoded and decoded local authorities without trusting foreign hosts.
+
+- [#2135](https://github.com/learningeconomy/LearnCard/pull/2135) [`a08f1f4b915777984cab960e16b4b217c979c8b5`](https://github.com/learningeconomy/LearnCard/commit/a08f1f4b915777984cab960e16b4b217c979c8b5) Thanks [@rhen92](https://github.com/rhen92)! - chore: [LC-2212] Auto-tag all Serverless Framework Lambdas with `sprinto=prod|notprod` for compliance scoping
+
+- [#2171](https://github.com/learningeconomy/LearnCard/pull/2171) [`e1f54f50ebd50b89d5a95cb906819a7ef56ed5c7`](https://github.com/learningeconomy/LearnCard/commit/e1f54f50ebd50b89d5a95cb906819a7ef56ed5c7) Thanks [@Custard7](https://github.com/Custard7)! - fix: [LC-2212] Drop `sprinto` stackTags; keep function-level tags only
+
+- Updated dependencies [[`afb25c9b840c75db9eccfe792428b0327a98afb6`](https://github.com/learningeconomy/LearnCard/commit/afb25c9b840c75db9eccfe792428b0327a98afb6), [`b113454e247a67c301dbd42427a979ba3d201eb7`](https://github.com/learningeconomy/LearnCard/commit/b113454e247a67c301dbd42427a979ba3d201eb7), [`e168ad0d0e550700733b28eee656e7e375f0871d`](https://github.com/learningeconomy/LearnCard/commit/e168ad0d0e550700733b28eee656e7e375f0871d), [`818979835a305dea973eac06f7b2fd5a6f100305`](https://github.com/learningeconomy/LearnCard/commit/818979835a305dea973eac06f7b2fd5a6f100305), [`902aebe9ba82986c6be52c46bc16f22cc1822294`](https://github.com/learningeconomy/LearnCard/commit/902aebe9ba82986c6be52c46bc16f22cc1822294), [`8439138165e4c7406a123693480d2ed54a557fe6`](https://github.com/learningeconomy/LearnCard/commit/8439138165e4c7406a123693480d2ed54a557fe6), [`3f0df39d575604176fe5394eb738f5028531c7cc`](https://github.com/learningeconomy/LearnCard/commit/3f0df39d575604176fe5394eb738f5028531c7cc), [`29d6949fd19a6179bd012932ee40fe4014b18941`](https://github.com/learningeconomy/LearnCard/commit/29d6949fd19a6179bd012932ee40fe4014b18941)]:
+    - @learncard/types@6.3.0
+    - @learncard/helpers@1.8.4
+    - @learncard/credential-library@2.1.11
+    - @learncard/core@10.0.1
+    - @learncard/did-web-plugin@1.1.48
+    - @learncard/didkey-plugin@1.2.1
+    - @learncard/didkit-plugin@1.11.1
+    - @learncard/didkit-plugin-node@0.3.14
+    - @learncard/encryption-plugin@1.2.4
+    - @learncard/learn-card-plugin@1.2.48
+    - @learncard/vc-plugin@1.7.4
+    - @learncard/vc-templates-plugin@1.1.48
+    - @learncard/crypto-plugin@2.0.1
+    - @learncard/dynamic-loader-plugin@1.1.48
+    - @learncard/expiration-plugin@1.2.48
+
 ## 5.2.0
 
 ### Minor Changes

@@ -314,6 +314,8 @@ elif "generate" in args:
     (mounts["/output"] / ".github").mkdir()
 elif "scripts/export-openapi.ts" in args:
     (mounts["/schema"] / "openapi.json").write_text("{}")
+elif "/workspace/packages/open-api-lcn-clients/prepare-python-openapi.ts" in args:
+    pass
 elif "/workspace/node_modules/prettier/bin/prettier.cjs" not in args:
     raise SystemExit(92)
 ''')

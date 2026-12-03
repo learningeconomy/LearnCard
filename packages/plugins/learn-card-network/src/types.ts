@@ -849,6 +849,8 @@ export type LearnCardNetworkPluginMethods = {
         credential: VC | JWE,
         boostUri: string,
         options?: {
+            /** LC-2423: 'suggest' lands it for the holder to accept even where the app may write. */
+            mode?: 'suggest';
             /** Require this external consent revision/hash at the locked delivery gate. */
             expectedExternalGrant?: ConsentFlowExternalGrantExpectation;
         }
@@ -896,8 +898,15 @@ export type LearnCardNetworkPluginMethods = {
         options?: Partial<PaginationOptionsType> & { includeReceived?: boolean }
     ) => Promise<PaginatedContractCredentials>;
     getConsentFlowCredentials: (
-        options?: Partial<PaginationOptionsType> & { includeReceived?: boolean }
+        options?: Partial<PaginationOptionsType> & {
+            includeReceived?: boolean;
+            /** LC-2423: defaults to direct writes; 'suggest' lists pending suggestions. */
+            actions?: Array<'write' | 'suggest'>;
+        }
     ) => Promise<PaginatedContractCredentials>;
+
+    /** LC-2423: dismiss a credential a contract app suggested. */
+    dismissContractSuggestion: (credentialUri: string) => Promise<boolean>;
 
     verifyConsent: (uri: string, profileId: string) => Promise<boolean>;
 
@@ -912,6 +921,27 @@ export type LearnCardNetworkPluginMethods = {
         automatic?: boolean,
         /** Source generations for automatically synchronized profile fields. */
         fieldGenerations?: Record<string, string>
+    ) => Promise<boolean>;
+    /**
+     * Attach one encrypted outcome to this referral's audience only.
+     * Pass the audienceVersion the learner reviewed. Omitting it snapshots the server's
+     * current version, not the audience previously reviewed by the caller.
+     * Returns false when this URI is already attached; at most 100 outcomes may be selected.
+     */
+    attachReferralOutcome: (
+        termsUri: string,
+        uri: string,
+        audienceVersion?: number
+    ) => Promise<boolean>;
+    /**
+     * Remove a previously attached outcome from this referral.
+     * Pass the reviewed audienceVersion to reject intervening audience changes.
+     * Returns false when the URI is already absent.
+     */
+    detachReferralOutcome: (
+        termsUri: string,
+        uri: string,
+        audienceVersion?: number
     ) => Promise<boolean>;
 
     deleteCredentialFromAllContracts: (deletedUris: string[]) => Promise<{
@@ -1410,6 +1440,8 @@ export type LearnCardNetworkPluginMethods = {
         uri: string
     ) => Promise<VC | UnsignedVC | VP | JWE | ConsentFlowContract | ConsentFlowTerms>;
 
+    /** Authenticated HCP management/context client, typed from the brain AppRouter. */
+    getHcpClient: () => Promise<LCNClient['hcp']['v1']>;
     getLCNClient: () => LCNClient;
 
     // Activity
@@ -1472,8 +1504,19 @@ export type LearnCardNetworkPlugin = Plugin<
     LearnCardNetworkPluginDependentMethods
 >;
 
+/** Registry and signed Boost ID evidence, not a signature or status check. */
+export type BoostAuthenticity =
+    | { state: 'trusted'; registry: TrustedBoostRegistryEntry }
+    | { state: 'unlisted' | 'missing-id' | 'mismatched-id' | 'unavailable' };
+
 /** @group VerifyBoostPlugin Plugin */
-export type VerifyBoostPlugin = Plugin<'VerifyBoost', any, VerifyExtension>;
+export type VerifyBoostPlugin = Plugin<
+    'VerifyBoost',
+    never,
+    VerifyExtension & {
+        checkBoostAuthenticity(credential: VC): Promise<BoostAuthenticity | undefined>;
+    }
+>;
 
 /** @group VerifyBoostPlugin Plugin */
 export type TrustedBoostRegistryEntry = {

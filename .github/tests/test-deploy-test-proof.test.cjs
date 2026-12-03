@@ -14,7 +14,7 @@ const {
 
 const base = 'a'.repeat(40);
 const head = 'b'.repeat(40);
-const runtime = { os: 'linux', arch: 'x64', node: 'v24.12.0', bun: '1.4.4' };
+const runtime = { os: 'linux', arch: 'x64', node: 'v24.12.0', bun: '1.4.5' };
 const roots = {
     'escrow-enclave-app': 'services/escrow-enclave-app',
     types: 'packages/learn-card-types',

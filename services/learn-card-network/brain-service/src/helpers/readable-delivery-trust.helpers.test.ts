@@ -79,22 +79,69 @@ describe('readable outcome trust labels', () => {
         });
     });
     it.each([...context.learnerDids])(
-        'never upgrades a learner-signed outcome from %s',
+        'never looks up or names learner-signed outcome from %s',
         async issuer => {
-            expect(
-                (
-                    await verifyDeliveryOutcome(
-                        { ...credential, issuer },
-                        { ...context, expectedIssuers: new Set([issuer]) }
-                    )
-                ).label
-            ).toBe('self_reported');
+            mocks.registry.mockResolvedValue({
+                matchingIssuers: [
+                    { issuer: { federation_entity: { organization_name: 'Learner Issuer' } } },
+                ],
+                uncheckedRegistries: [],
+            });
+            const result = await verifyDeliveryOutcome(
+                { ...credential, issuer },
+                { ...context, expectedIssuers: new Set([issuer]) }
+            );
+            expect(result).toMatchObject({ label: 'self_reported' });
+            expect(result).not.toHaveProperty('issuerName');
             expect(mocks.registry).not.toHaveBeenCalled();
         }
     );
-    it('labels missing/invalid signatures self-reported, even for an expected issuer', async () => {
-        mocks.verify.mockResolvedValue({ ...valid, proof: 'invalid' });
-        expect((await verifyDeliveryOutcome(credential, context)).label).toBe('self_reported');
+    it('preserves a recognized issuer name when authenticated status checks fail', async () => {
+        mocks.registry.mockResolvedValue({
+            matchingIssuers: [
+                { issuer: { federation_entity: { organization_name: 'Example College' } } },
+            ],
+            uncheckedRegistries: [],
+        });
+        mocks.verify.mockResolvedValue({ ...valid, status: 'invalid' });
+        expect(
+            await verifyDeliveryOutcome({ ...credential, issuer: 'did:key:other' }, context)
+        ).toMatchObject({
+            label: 'unverified',
+            issuerName: 'Example College',
+        });
+    });
+    it.each(['invalid', 'unavailable'])(
+        'does not look up or name an issuer with %s proof',
+        async proof => {
+            mocks.verify.mockResolvedValue({ ...valid, proof });
+            const result = await verifyDeliveryOutcome(credential, context);
+            expect(result.label).toBe(proof === 'invalid' ? 'self_reported' : 'unverified');
+            expect(result).not.toHaveProperty('issuerName');
+            expect(mocks.registry).not.toHaveBeenCalled();
+        }
+    );
+    it.each([
+        [{ id: 'did:key:foreign' }, 'unverified'],
+        [{}, 'unverified'],
+        [[{ id: 'did:key:foreign' }, { id: 'did:key:learner' }], 'verified'],
+        [[{ id: 'did:key:foreign' }, {}], 'unverified'],
+    ])('binds subjects %j to the learner', async (credentialSubject, label) => {
+        mocks.registry.mockResolvedValue({
+            matchingIssuers: [
+                { issuer: { federation_entity: { organization_name: 'Example College' } } },
+            ],
+            uncheckedRegistries: [],
+        });
+        const result = await verifyDeliveryOutcome(
+            { ...credential, credentialSubject } as UnsignedVC,
+            context
+        );
+        expect(result.label).toBe(label);
+        if (label === 'unverified') {
+            expect(result).not.toHaveProperty('issuerName');
+            expect(mocks.registry).not.toHaveBeenCalled();
+        }
     });
     it.each([
         { proof: 'unavailable' },
