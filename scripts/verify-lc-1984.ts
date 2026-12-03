@@ -132,8 +132,9 @@ for (const path of runtimePinFiles) {
         // bypasses it. Dependency installation and every standalone service image stay on 1.4.4.
         const isLocalRuntime =
             path === 'Dockerfile.monorepo' &&
-            image === 'oven/bun:1.3.14' &&
-            stage[2] === 'compatible-runtime';
+            image === 'oven/bun:${COMPATIBLE_BUN_VERSION}' &&
+            stage[2] === 'compatible-runtime' &&
+            /^ARG COMPATIBLE_BUN_VERSION=1\.3\.14$/m.test(contents);
         expect(
             isLocalRuntime ||
                 image === 'oven/bun:1.4.4' ||

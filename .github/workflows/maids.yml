@@ -48,7 +48,7 @@ jobs:
 
             - name: Restore nx cache
               id: restore-nx-cache
-              uses: actions/cache/restore@v3
+              uses: actions/cache/restore@v6
               with:
                   path: .nx-cache
                   key: ${{ runner.os }}-nx-cache-${{ github.workflow }}
@@ -128,7 +128,7 @@ jobs:
                   reviewers: TaylorBeeston
 
             - name: Save nx cache
-              uses: actions/cache/save@v3
+              uses: actions/cache/save@v6
               with:
                   path: .nx-cache
                   key: ${{ steps.restore-nx-cache.outputs.cache-primary-key }}
