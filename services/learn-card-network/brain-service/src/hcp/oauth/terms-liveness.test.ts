@@ -189,7 +189,7 @@ describe('HCP v1 contract grants tied to ConsentFlow terms', () => {
 describe('HCP v1 contract grants follow the categories chosen in ConsentFlow terms (terms.hcp)', () => {
     const TERMS = 'lc:network:brain.test/trpc:terms:t2';
     const tokens: TokenSignerConfig = {
-        secret: 'unit-test-hcp-terms-secret-32bytes!!!!',
+        signer: generateLocalSigner(),
         issuerUrl: 'http://as.test',
         resourceUrl: 'http://rs.test/mcp',
     };
