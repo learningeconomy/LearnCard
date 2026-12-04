@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { queryEntries } from '../service/entries';
+import type { HcpV1Store } from '../store/port';
 import { listOwnEntries } from '../service/governance';
 import {
     client,
@@ -522,5 +523,50 @@ describe('the uri must be the credential the body is (Critic P1)', () => {
             sourceUri: null,
             forgetUri: 'lc:cloud:learncard.example:credential:abc',
         });
+    });
+});
+
+describe('an interrupted credential link write (Custard7)', () => {
+    type LinkWriter = Pick<HcpV1Store, 'putCredentialLink' | 'insertEntryWithCredentialLink'>;
+
+    /** Makes whichever store call writes the credential link throw, as a dropped write would. */
+    const interruptLinkWrites = () => {
+        const store = h.deps.store as LinkWriter;
+        const fail = async (): Promise<never> => {
+            throw new Error('interrupted link write');
+        };
+        store.putCredentialLink = fail;
+        store.insertEntryWithCredentialLink = fail;
+    };
+
+    it('leaves no readable or active entry behind', async () => {
+        interruptLinkWrites();
+        await expect(add()).rejects.toThrow('interrupted link write');
+
+        const readable = await listOwnEntries(h.deps, subject, {});
+        expect(readable.entries).toEqual([]);
+        expect(await h.deps.store.listEntries(SUBJECT_DID, { limit: 100 })).toEqual([]);
+        expect(await h.deps.store.listCredentialLinks(SUBJECT_DID)).toEqual([]);
+    });
+
+    it('a retry after the interruption adds exactly one linked entry', async () => {
+        const store = h.deps.store as LinkWriter;
+        const real = {
+            put: store.putCredentialLink.bind(store),
+            atomic: store.insertEntryWithCredentialLink.bind(store),
+        };
+        interruptLinkWrites();
+        await expect(add()).rejects.toThrow('interrupted link write');
+        store.putCredentialLink = real.put;
+        store.insertEntryWithCredentialLink = real.atomic;
+
+        const retry = await add();
+        expect(retry.status).toBe('added');
+        const after = await listOwnEntries(h.deps, subject, {});
+        expect(after.entries.map(e => e.id)).toEqual([retry.entryId]);
+        expect(await h.deps.store.listCredentialLinks(SUBJECT_DID)).toEqual([
+            expect.objectContaining({ state: 'added', entryId: retry.entryId }),
+        ]);
+        await expect(add()).resolves.toEqual({ status: 'already-added', entryId: retry.entryId });
     });
 });

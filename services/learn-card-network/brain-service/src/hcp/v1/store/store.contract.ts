@@ -608,6 +608,36 @@ export const describeHcpV1StoreContract = (
                 });
             });
 
+            it('insertEntryWithCredentialLink: a failed event leaves no entry and no link', async () => {
+                await expect(
+                    store.insertEntryWithCredentialLink(
+                        entry('urn:uuid:e'),
+                        dup(),
+                        link('a', { entryId: 'urn:uuid:e' }),
+                        null
+                    )
+                ).rejects.toThrow();
+                expect(await store.getEntry(SUBJECT, 'urn:uuid:e')).toBeNull();
+                expect(await store.listVersions(SUBJECT)).toEqual([]);
+                expect(await store.getCredentialLink(SUBJECT, 'a')).toBeNull();
+                expect(await eventIds()).toEqual([DUP]);
+            });
+
+            it('insertEntryWithCredentialLink: a failed event leaves an existing link unchanged', async () => {
+                const dismissed = link('b', { state: 'dismissed', entryId: null });
+                await store.putCredentialLink(dismissed, null);
+                await expect(
+                    store.insertEntryWithCredentialLink(
+                        entry('urn:uuid:e'),
+                        dup(),
+                        link('b', { entryId: 'urn:uuid:e' }),
+                        { entryId: null }
+                    )
+                ).rejects.toThrow();
+                expect(await store.getEntry(SUBJECT, 'urn:uuid:e')).toBeNull();
+                expect(await store.getCredentialLink(SUBJECT, 'b')).toEqual(dismissed);
+            });
+
             it('insertGrant: a failed event leaves no grant', async () => {
                 await expect(store.insertGrant(grant('urn:uuid:g'), dup())).rejects.toThrow();
                 expect(await store.getGrant('urn:uuid:g')).toBeNull();
@@ -622,6 +652,37 @@ export const describeHcpV1StoreContract = (
                     status: 'active',
                     statusChangedAt: null,
                 });
+            });
+        });
+
+        describe('entry stored with its credential link (LC-2419)', () => {
+            it('stores the entry, its event and the link together', async () => {
+                expect(
+                    await store.insertEntryWithCredentialLink(
+                        entry('urn:uuid:e'),
+                        audit({ eventId: 'urn:uuid:c1' }),
+                        link('a', { entryId: 'urn:uuid:e' }),
+                        null
+                    )
+                ).toBe(true);
+                expect((await store.getEntry(SUBJECT, 'urn:uuid:e'))?.header.status).toBe('active');
+                expect(await store.getCredentialLink(SUBJECT, 'a')).toEqual(
+                    link('a', { entryId: 'urn:uuid:e' })
+                );
+            });
+
+            it('stores nothing when the link compare-and-set loses', async () => {
+                await store.putCredentialLink(link('a'), null);
+                expect(
+                    await store.insertEntryWithCredentialLink(
+                        entry('urn:uuid:e'),
+                        audit(),
+                        link('a', { entryId: 'urn:uuid:e' }),
+                        null
+                    )
+                ).toBe(false);
+                expect(await store.getEntry(SUBJECT, 'urn:uuid:e')).toBeNull();
+                expect(await store.getCredentialLink(SUBJECT, 'a')).toEqual(link('a'));
             });
         });
 

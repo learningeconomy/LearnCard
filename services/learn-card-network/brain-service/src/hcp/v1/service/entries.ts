@@ -222,13 +222,21 @@ const assertionAndProvenance = (
     };
 };
 
-export const createEntry = async (
+/** A new entry and its `context.created` event, built but not yet stored. */
+export type PreparedEntry = { record: EntryRecord; event: StoredEvent; actor: Actor };
+
+/**
+ * Checks the caller may create `input` and builds the entry and its created event
+ * without storing them, so a caller can store them together with other writes
+ * (LC-2419 stores the entry with its credential link in one transaction).
+ */
+export const prepareEntry = async (
     deps: HcpV1Deps,
     caller: HcpV1Caller,
     input: CreateEntryInput,
     /** Extra `context.created` event data, e.g. that the entry came from a credential. */
     options: { eventData?: Record<string, unknown> } = {}
-): Promise<EntryView> => {
+): Promise<PreparedEntry> => {
     const actor = await resolveActor(deps, caller, input.grantId);
     if (input.subject.id !== actor.subjectDid) throw scopeDenied();
     const categories = input.classification.categories;
@@ -276,14 +284,25 @@ export const createEntry = async (
         },
     };
 
-    await deps.store.insertEntry(
+    return {
         record,
-        entryEvent(deps, actor, 'context.created', at, record, {
+        event: entryEvent(deps, actor, 'context.created', at, record, {
             ...options.eventData,
             version: 1,
             ...(suggested ? { suggested: true } : {}),
-        })
-    );
+        }),
+        actor,
+    };
+};
+
+export const createEntry = async (
+    deps: HcpV1Deps,
+    caller: HcpV1Caller,
+    input: CreateEntryInput,
+    options: { eventData?: Record<string, unknown> } = {}
+): Promise<EntryView> => {
+    const { record, event, actor } = await prepareEntry(deps, caller, input, options);
+    await deps.store.insertEntry(record, event);
 
     const visible =
         actor.kind === 'client' ? coveredCategories(actor, record.header.categories) : [];

@@ -220,4 +220,17 @@ export interface HcpV1Store {
         link: StoredCredentialLink,
         expected: { entryId: string | null } | null
     ): Promise<boolean>;
+
+    /**
+     * LC-2419: stores a new entry (with its first version and `event`) and its
+     * credential `link` in one atomic write, with the same compare-and-set as
+     * `putCredentialLink`. Returns false, storing nothing, when the link's
+     * compare-and-set fails. If any write fails, nothing is stored.
+     */
+    insertEntryWithCredentialLink(
+        entry: EntryRecord,
+        event: StoredEvent,
+        link: StoredCredentialLink,
+        expected: { entryId: string | null } | null
+    ): Promise<boolean>;
 }

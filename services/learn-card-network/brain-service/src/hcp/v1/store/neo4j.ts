@@ -510,27 +510,52 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
     },
 
     async putCredentialLink(link, expected): Promise<boolean> {
+        return write(tx => putLinkIn(tx, link, expected));
+    },
+
+    async insertEntryWithCredentialLink({ header, current }, event, link, expected) {
         return write(async tx => {
-            if (expected === null) {
-                // MERGE under the unique constraint: of two racing creates, one writes.
-                const result = await tx.run(
-                    `MERGE (l:HcpV1CredentialLink {subjectDid: $link.subjectDid, sourceKey: $link.sourceKey})
-                    ON CREATE SET l = $link, l.created = true
-                    WITH l, coalesce(l.created, false) AS created
-                    REMOVE l.created
-                    RETURN created`,
-                    { link: linkProps(link) }
-                );
-                return Boolean(result.records[0]?.get('created'));
-            }
-            const result = await tx.run(
-                `MATCH (l:HcpV1CredentialLink {subjectDid: $link.subjectDid, sourceKey: $link.sourceKey})
-                WHERE (l.entryId IS NULL AND $expected IS NULL) OR l.entryId = $expected
-                SET l = $link
-                RETURN count(l) AS changed`,
-                { link: linkProps(link), expected: expected.entryId }
+            // Link first: a lost compare-and-set stores nothing. A failure in any
+            // later statement rolls the whole transaction back, link included.
+            if (!(await putLinkIn(tx, link, expected))) return false;
+            await tx.run(
+                `CREATE (e:HcpV1ContextEntry) SET e = $header
+                CREATE (v:HcpV1EntryVersion) SET v = $version`,
+                { header: headerProps(header), version: versionProps(current) }
             );
-            return num(result.records[0]!.get('changed')) > 0;
+            await recordIn(tx, event);
+            return true;
         });
     },
 });
+
+/**
+ * Compare-and-set of a credential link inside `tx`. `expected` null means create only
+ * if absent; otherwise update only when the stored entryId is `expected.entryId`.
+ */
+async function putLinkIn(
+    tx: ManagedTransaction,
+    link: StoredCredentialLink,
+    expected: { entryId: string | null } | null
+): Promise<boolean> {
+    if (expected === null) {
+        // MERGE under the unique constraint: of two racing creates, one writes.
+        const result = await tx.run(
+            `MERGE (l:HcpV1CredentialLink {subjectDid: $link.subjectDid, sourceKey: $link.sourceKey})
+            ON CREATE SET l = $link, l.created = true
+            WITH l, coalesce(l.created, false) AS created
+            REMOVE l.created
+            RETURN created`,
+            { link: linkProps(link) }
+        );
+        return Boolean(result.records[0]?.get('created'));
+    }
+    const result = await tx.run(
+        `MATCH (l:HcpV1CredentialLink {subjectDid: $link.subjectDid, sourceKey: $link.sourceKey})
+        WHERE (l.entryId IS NULL AND $expected IS NULL) OR l.entryId = $expected
+        SET l = $link
+        RETURN count(l) AS changed`,
+        { link: linkProps(link), expected: expected.entryId }
+    );
+    return num(result.records[0]!.get('changed')) > 0;
+}

@@ -16,7 +16,7 @@ import {
 import type { EntryRecord, StoredCredentialLink, StoredEvent } from '../store/port';
 import { NOT_DELETED } from '../store/port';
 import { urn, type HcpV1Caller, type HcpV1Deps, type SourceSettler } from '../service/deps';
-import { createEntry, withdrawEntry } from '../service/entries';
+import { prepareEntry, withdrawEntry } from '../service/entries';
 import { malformed } from '../service/errors';
 import {
     credentialSourceKey,
@@ -222,7 +222,7 @@ export const addCredential = async (
         if (status) throw malformed(`This credential is ${status}.`);
     }
 
-    const entry = await createEntry(
+    const { record, event } = await prepareEntry(
         deps,
         caller,
         CreateEntryInputSchema.parse({
@@ -243,11 +243,15 @@ export const addCredential = async (
         }),
         { eventData: { fromCredential: true } }
     );
-    const entryId = 'id' in entry ? entry.id : null;
-    if (!entryId) throw new Error('HCP v1: a subject write returned no entry id');
+    const entryId = record.header.id;
 
+    // One atomic write: the entry and its link commit together, or neither does. A
+    // failed link write leaves no active entry that revocation or deletion can't find,
+    // and a lost compare-and-set (a concurrent add) stores nothing.
     const at = deps.now().toISOString();
-    const linked = await deps.store.putCredentialLink(
+    const linked = await deps.store.insertEntryWithCredentialLink(
+        record,
+        event,
         {
             subjectDid,
             sourceKey: mapping.sourceKey,
@@ -262,11 +266,6 @@ export const addCredential = async (
     );
     if (linked) return { status: 'added', entryId };
 
-    // A concurrent add linked its own entry first: keep that one, take ours back.
-    await withdrawEntry(deps, caller, {
-        entryId,
-        reason: 'Duplicate of an entry from the same credential',
-    });
     const winner = await liveEntryId(
         deps,
         subjectDid,

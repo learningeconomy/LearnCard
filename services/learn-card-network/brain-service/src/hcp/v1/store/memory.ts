@@ -234,12 +234,34 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
         },
 
         async putCredentialLink(link, expected): Promise<boolean> {
-            const key = linkKey(link.subjectDid, link.sourceKey);
-            const stored = links.get(key);
-            if (expected === null ? stored : !stored || stored.entryId !== expected.entryId)
-                return false;
-            links.set(key, clone(link));
+            return writeLink(link, expected);
+        },
+
+        async insertEntryWithCredentialLink(entry, event, link, expected): Promise<boolean> {
+            // Check everything that can fail before changing anything, so a failure
+            // leaves no entry without its link and no link without its entry.
+            if (!linkMatches(link, expected)) return false;
+            if (headers.has(entry.header.id)) throw new Error('duplicate entry id');
+            checkEvent(event);
+            writeLink(link, expected);
+            headers.set(entry.header.id, clone(entry.header));
+            versions.set(entry.header.id, [clone(entry.current)]);
+            events.push(clone(event));
             return true;
         },
     };
+
+    function linkMatches(link: StoredCredentialLink, expected: { entryId: string | null } | null) {
+        const stored = links.get(linkKey(link.subjectDid, link.sourceKey));
+        return !(expected === null ? stored : !stored || stored.entryId !== expected.entryId);
+    }
+
+    function writeLink(
+        link: StoredCredentialLink,
+        expected: { entryId: string | null } | null
+    ): boolean {
+        if (!linkMatches(link, expected)) return false;
+        links.set(linkKey(link.subjectDid, link.sourceKey), clone(link));
+        return true;
+    }
 };
