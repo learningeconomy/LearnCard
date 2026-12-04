@@ -5,7 +5,9 @@ import { deleteAccount, type AccountDeletionDeps, type PendingDeletion } from '.
 const setup = (overrides: Partial<AccountDeletionDeps> = {}) => {
     let stored: PendingDeletion | null = null;
     const deps: AccountDeletionDeps = {
+        resumeAccountDeletion: vi.fn(async () => null),
         getCurrentUid: () => 'uid-1',
+        getCurrentUserCreatedAt: () => undefined,
         getJournal: async () => ({
             read: async () => stored,
             write: async pending => {
@@ -34,6 +36,7 @@ describe('deleteAccount', () => {
         await expect(deleteAccount(deps)).resolves.toEqual({ success: true, message: null });
         expect(deps.deleteServerAccount).toHaveBeenCalledWith({
             authToken: 'id-token',
+            operationId: expect.any(String),
             providerType: 'firebase',
         });
         expect(deps.deleteFirebaseUser).not.toHaveBeenCalled();
@@ -126,11 +129,74 @@ describe('deleteAccount', () => {
         expect(deps.deleteMyClassLinkData).not.toHaveBeenCalled();
     });
 
+    it('never interprets a missing or unreachable receipt endpoint as permission to delete Firebase', async () => {
+        const deps = setup({
+            deleteServerAccount: vi.fn().mockRejectedValue(new Error('Connection lost')),
+            resumeAccountDeletion: vi.fn().mockRejectedValue({ data: { code: 'NOT_FOUND' } }),
+        });
+        await expect(deleteAccount(deps)).resolves.toMatchObject({ cleanupPending: true });
+        await expect(deleteAccount(deps)).resolves.toMatchObject({
+            success: false,
+            cleanupPending: true,
+        });
+        expect(deps.deleteServerAccount).toHaveBeenCalledOnce();
+        expect(deps.deleteFirebaseUser).not.toHaveBeenCalled();
+        expect(deps.deleteMyClassLinkData).not.toHaveBeenCalled();
+    });
+
+    it('reads the committed result with the device signer after losing the Firebase session', async () => {
+        const deps = setup({
+            deleteServerAccount: vi.fn().mockRejectedValue(new Error('Response lost')),
+        });
+        await expect(deleteAccount(deps)).resolves.toMatchObject({ cleanupPending: true });
+        const resumeAccountDeletion = vi.fn(async () => ({
+            success: true,
+            firebaseUserDeleted: true,
+        }));
+        await expect(
+            deleteAccount({
+                ...deps,
+                authProvider: null,
+                getCurrentUid: () => undefined,
+                resumeAccountDeletion,
+            })
+        ).resolves.toMatchObject({ success: true });
+        expect(resumeAccountDeletion).toHaveBeenCalledWith(
+            vi.mocked(deps.deleteServerAccount).mock.calls[0]![0].operationId
+        );
+        expect(deps.deleteFirebaseUser).not.toHaveBeenCalled();
+    });
+
+    it('resends the same operation when the first request never reached the server', async () => {
+        const deps = setup();
+        vi.mocked(deps.deleteServerAccount).mockRejectedValueOnce(new Error('Offline'));
+        await expect(deleteAccount(deps)).resolves.toMatchObject({ cleanupPending: true });
+        await expect(deleteAccount(deps)).resolves.toMatchObject({ success: true });
+        const [first, retry] = vi.mocked(deps.deleteServerAccount).mock.calls;
+        expect(retry).toEqual(first);
+    });
+
+    it('sends no deletion request if saving the operation ID fails', async () => {
+        const deps = setup();
+        const journal = await deps.getJournal();
+        deps.getJournal = async () => ({
+            ...journal,
+            write: async () => {
+                throw new Error('storage full');
+            },
+        });
+        await expect(deleteAccount(deps)).resolves.toMatchObject({ success: false });
+        expect(deps.deleteServerAccount).not.toHaveBeenCalled();
+    });
+
     it('uses the client-side path for an account with no key record', async () => {
         const deps = setup({
-            deleteServerAccount: vi.fn(async () => {
-                throw { data: { code: 'NOT_FOUND' } };
-            }),
+            deleteServerAccount: vi.fn(async () => ({
+                success: true,
+                legacyAccount: true,
+                firebaseUserDeleted: false,
+                classLinkCleanupPending: true,
+            })),
         });
         await expect(deleteAccount(deps)).resolves.toEqual({ success: true, message: null });
         expect(deps.deleteFirebaseUser).toHaveBeenCalled();
@@ -152,13 +218,33 @@ describe('deleteAccount', () => {
         expect(deps.deleteMyClassLinkData).not.toHaveBeenCalled();
     });
 
+    it('does not delete a replacement provider account while finishing an older retry', async () => {
+        const deps = setup({
+            getCurrentUserCreatedAt: () => new Date(1000),
+            deleteServerAccount: vi.fn(async () => ({ success: true, firebaseUserDeleted: false })),
+        });
+        vi.mocked(deps.deleteFirebaseUser).mockResolvedValueOnce({
+            success: false,
+            message: 'offline',
+        });
+        await expect(deleteAccount(deps)).resolves.toMatchObject({ cleanupPending: true });
+        await expect(
+            deleteAccount({ ...deps, getCurrentUserCreatedAt: () => new Date(2000) })
+        ).resolves.toMatchObject({ success: true });
+        expect(deps.deleteFirebaseUser).toHaveBeenCalledTimes(1);
+    });
+
     it('reports any other server failure without touching Firebase', async () => {
         const deps = setup({
             deleteServerAccount: vi.fn(async () => {
                 throw new Error('offline');
             }),
         });
-        await expect(deleteAccount(deps)).resolves.toEqual({ success: false, message: 'offline' });
+        await expect(deleteAccount(deps)).resolves.toEqual({
+            success: false,
+            cleanupPending: true,
+            message: 'offline',
+        });
         expect(deps.deleteFirebaseUser).not.toHaveBeenCalled();
     });
 });

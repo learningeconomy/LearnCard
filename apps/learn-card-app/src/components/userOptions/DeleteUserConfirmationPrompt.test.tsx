@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     deleteFirebaseUser: vi.fn(),
     deleteMyClassLinkData: vi.fn(),
     deleteServerAccount: vi.fn(),
+    resumeAccountDeletion: vi.fn(),
     forgetDevice: vi.fn(async () => undefined),
     removeAllVCsFromWallet: vi.fn(async () => undefined),
     firebaseEmail: 'student@school.org' as string | undefined,
@@ -27,6 +28,7 @@ vi.mock('learn-card-base', async () => {
             getCurrentUser: () => ({ id: 'uid-1', email: mocks.firebaseEmail, phone: undefined }),
         }),
         useDeleteMyClassLinkData: () => ({ mutateAsync: mocks.deleteMyClassLinkData }),
+        useResumeAccountDeletion: () => ({ mutateAsync: mocks.resumeAccountDeletion }),
         useDeleteServerAccount: () => ({ mutateAsync: mocks.deleteServerAccount }),
         useWallet: () => ({
             removeAllVCsFromWallet: mocks.removeAllVCsFromWallet,
@@ -117,9 +119,54 @@ describe('DeleteUserConfirmationPrompt', () => {
         await waitFor(() => expect(mocks.calls).toEqual(['server', 'vcs', 'forget-device']));
         expect(mocks.deleteServerAccount).toHaveBeenCalledWith({
             authToken: 'id-token',
+            operationId: expect.any(String),
             providerType: 'firebase',
         });
     });
+
+    it.each([true, false])(
+        'recovers the dropped server response after reopening (school cleanup pending: %s)',
+        async schoolPending => {
+            let operationId: string | undefined;
+            mocks.deleteServerAccount.mockImplementationOnce(async request => {
+                operationId = request.operationId;
+                throw new TypeError('Connection lost before response');
+            });
+            mocks.resumeAccountDeletion.mockImplementationOnce(async id => {
+                expect(id).toBe(operationId);
+                return {
+                    success: true,
+                    firebaseUserDeleted: !schoolPending,
+                    classLinkCleanupPending: schoolPending,
+                };
+            });
+            const open = () =>
+                render(
+                    <DeleteUserConfirmationPrompt
+                        handleCloseModal={vi.fn()}
+                        handleLogout={vi.fn()}
+                    />
+                );
+            const first = open();
+            confirmAndDelete('student@school.org');
+            expect((await screen.findByRole('alert')).textContent).toMatch(
+                /deletion is incomplete/i
+            );
+            expect(mocks.forgetDevice).not.toHaveBeenCalled();
+            first.unmount();
+            open();
+            await screen.findByRole('button', { name: /try again/i });
+            confirmAndDelete('student@school.org');
+            await waitFor(() => expect(mocks.forgetDevice).toHaveBeenCalledOnce());
+            expect(mocks.deleteServerAccount).toHaveBeenCalledTimes(1);
+            expect(mocks.resumeAccountDeletion).toHaveBeenCalledTimes(1);
+            expect(mocks.calls).toEqual(
+                schoolPending
+                    ? ['classlink', 'firebase', 'vcs', 'forget-device']
+                    : ['vcs', 'forget-device']
+            );
+        }
+    );
 
     it('retains the device key until a failed ClassLink cleanup is retried', async () => {
         mocks.deleteServerAccount.mockResolvedValue({
@@ -207,12 +254,17 @@ describe('DeleteUserConfirmationPrompt', () => {
     });
 
     it('falls back to the Firebase delete and ClassLink cleanup for an account with no key record', async () => {
-        mocks.deleteServerAccount.mockRejectedValue({ data: { code: 'NOT_FOUND' } });
+        mocks.deleteServerAccount.mockResolvedValue({
+            success: true,
+            legacyAccount: true,
+            firebaseUserDeleted: false,
+            classLinkCleanupPending: true,
+        });
         render(<DeleteUserConfirmationPrompt handleCloseModal={vi.fn()} handleLogout={vi.fn()} />);
         confirmAndDelete('student@school.org');
 
         await waitFor(() =>
-            expect(mocks.calls).toEqual(['firebase', 'classlink', 'vcs', 'forget-device'])
+            expect(mocks.calls).toEqual(['classlink', 'firebase', 'vcs', 'forget-device'])
         );
     });
 

@@ -60,65 +60,48 @@ export const useSendLoginVerificationCode = (opts?: { showAlert?: boolean }) => 
     });
 };
 
-/**
- * Delete the signed-in account on lca-api (`keys.deleteUserKey`): its key record, ClassLink
- * data and Firebase user. Rejects with the server's tRPC error (`NOT_FOUND` when the account
- * has no key record, `PRECONDITION_FAILED` when the sign-in is not recent).
- */
-export const useDeleteServerAccount = () =>
-    useMutation<
-        { success: boolean; firebaseUserDeleted?: boolean; classLinkCleanupPending?: boolean },
-        Error,
-        { authToken: string; providerType: 'firebase' | 'keycloak' | 'supertokens' | 'oidc' }
-    >({
-        mutationFn: async ({ authToken, providerType }) => {
-            if (switchedProfileStore.get.isSwitchedProfile()) {
-                throw new Error('Account deletion requires the primary profile');
-            }
-
-            // Enrollment stores the account's did:key. The network wallet can sign as a
-            // profile did:web, which cannot prove ownership of the account key record.
-            const signer = await getSigningLearnCard(await requireCurrentUserPrivateKey());
-            const tenantId = networkStore.get.tenantId();
-            const client = await getClient(
-                networkStore.get.apiEndpoint(),
-                async challenge => {
-                    const jwt = await signer.invoke.getDidAuthVp({ proofFormat: 'jwt', challenge });
-                    if (typeof jwt !== 'string') throw new Error('Failed to sign account deletion');
-                    return jwt;
-                },
-                tenantId ? { 'X-Tenant-Id': tenantId } : undefined
-            );
-
-            return client.keys.deleteUserKey.mutate({
-                authToken,
-                providerType,
-                challenge: 'account-deletion', // The server checks the signed challenge in the VP.
-            });
+/** Enrollment and deletion use the primary account signer, including after provider sign-out. */
+const getDeletionClient = async () => {
+    if (switchedProfileStore.get.isSwitchedProfile())
+        throw new Error('Account deletion requires the primary profile');
+    const signer = await getSigningLearnCard(await requireCurrentUserPrivateKey());
+    const tenantId = networkStore.get.tenantId();
+    return getClient(
+        networkStore.get.apiEndpoint(),
+        async challenge => {
+            const jwt = await signer.invoke.getDidAuthVp({ proofFormat: 'jwt', challenge });
+            if (typeof jwt !== 'string') throw new Error('Failed to sign account deletion');
+            return jwt;
         },
+        tenantId ? { 'X-Tenant-Id': tenantId } : undefined
+    );
+};
+
+export const useDeleteServerAccount = () =>
+    useMutation({
+        mutationFn: async (input: {
+            authToken: string;
+            providerType: 'firebase' | 'keycloak' | 'supertokens' | 'oidc';
+            operationId?: string;
+        }) =>
+            (await getDeletionClient()).keys.deleteUserKey.mutate({
+                ...input,
+                challenge: 'account-deletion',
+            }),
+    });
+
+export const useResumeAccountDeletion = () =>
+    useMutation({
+        mutationFn: async (operationId: string) =>
+            (await getDeletionClient()).keys.resumeAccountDeletion.mutate({
+                operationId,
+                challenge: 'account-deletion',
+            }),
     });
 
 export const useDeleteMyClassLinkData = () =>
-    useMutation<{ deleted: number }, Error, void>({
-        mutationFn: async () => {
-            if (switchedProfileStore.get.isSwitchedProfile()) {
-                throw new Error('Account cleanup requires the primary profile');
-            }
-            // Use the enrolled account DID, not a profile DID, and never report a missing
-            // signer or failed request as a completed cleanup.
-            const signer = await getSigningLearnCard(await requireCurrentUserPrivateKey());
-            const tenantId = networkStore.get.tenantId();
-            const client = await getClient(
-                networkStore.get.apiEndpoint(),
-                async challenge => {
-                    const jwt = await signer.invoke.getDidAuthVp({ proofFormat: 'jwt', challenge });
-                    if (typeof jwt !== 'string') throw new Error('Failed to sign account cleanup');
-                    return jwt;
-                },
-                tenantId ? { 'X-Tenant-Id': tenantId } : undefined
-            );
-            return client.classlink.deleteMyData.mutate();
-        },
+    useMutation({
+        mutationFn: async () => (await getDeletionClient()).classlink.deleteMyData.mutate(),
     });
 
 export const useVerifyContactMethodWithProofOfLogin = () => {

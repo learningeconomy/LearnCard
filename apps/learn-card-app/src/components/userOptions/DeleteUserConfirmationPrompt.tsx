@@ -4,6 +4,7 @@ import {
     getLogger,
     useDeleteMyClassLinkData,
     useDeleteServerAccount,
+    useResumeAccountDeletion,
     getContactEmail,
 } from 'learn-card-base';
 const log = getLogger('delete-user-confirmation-prompt');
@@ -38,6 +39,7 @@ const DeleteUserConfirmationPrompt: React.FC<{
     const { removeAllVCsFromWallet, initWallet } = useWallet();
     const { deleteFirebaseUser } = useFirebase();
     const { mutateAsync: deleteMyClassLinkData } = useDeleteMyClassLinkData();
+    const { mutateAsync: resumeAccountDeletion } = useResumeAccountDeletion();
     const { mutateAsync: deleteServerAccount } = useDeleteServerAccount();
     const { authProvider, forgetDevice } = useAppAuth();
     const currentUser = useCurrentUser();
@@ -122,8 +124,10 @@ const DeleteUserConfirmationPrompt: React.FC<{
                 const userDeleted = await deleteAccount({
                     authProvider,
                     getJournal: getAccountDeletionJournal,
+                    getCurrentUserCreatedAt: () => adapter.getCurrentUser()?.createdAt,
                     getCurrentUid: () => adapter.getCurrentUser()?.id,
                     deleteServerAccount,
+                    resumeAccountDeletion,
                     deleteFirebaseUser,
                     deleteMyClassLinkData,
                     log,

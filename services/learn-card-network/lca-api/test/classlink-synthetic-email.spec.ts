@@ -233,6 +233,104 @@ describe('account deletion cascade from keys.deleteUserKey', () => {
         expect(record?.primaryDid).toBe(second.did);
     });
 
+    it('recovers a dropped deletion response without touching a recreated Firebase account', async () => {
+        const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
+        e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
+        const first = await storeKey(uid, '7', Math.floor(Date.now() / 1000));
+        const request = { operationId: randomUUID(), challenge: 'challenge' };
+        const sendAndDropResponse = async () => {
+            await first.caller.keys.deleteUserKey({
+                ...request,
+                authToken: first.token,
+                providerType: 'firebase',
+            });
+            throw new TypeError('Network connection lost before response');
+        };
+
+        await expect(sendAndDropResponse()).rejects.toThrow('Network connection lost');
+        expect(e2eAdminAuth.peek(uid)).toBeUndefined();
+        e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
+        const second = await storeKey(uid, '6');
+        await expect(second.caller.keys.resumeAccountDeletion(request)).resolves.toBeNull();
+        await expect(first.caller.keys.resumeAccountDeletion(request)).resolves.toEqual({
+            success: true,
+            firebaseUserDeleted: true,
+        });
+        expect(e2eAdminAuth.peek(uid)).toBeDefined();
+        expect(
+            (await getUserKeysCollection().findOne({ 'authProviders.id': uid }))?.primaryDid
+        ).toBe(second.did);
+    });
+
+    it('recovers from a lost checkpoint after the key was removed and school cleanup stopped', async () => {
+        const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
+        const { caller, token, did } = await storeKey(uid, '8');
+        e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
+        const request = { operationId: randomUUID(), challenge: 'challenge' };
+        const jti = randomUUID();
+        await getTranscriptRequestsCollection().insertOne({
+            jti,
+            firebaseUid: uid,
+            did,
+            identityKey: randomUUID(),
+            state: 'XX',
+            consentAt: new Date(),
+            requestedAt: new Date(),
+            status: 'requested',
+        });
+        const receipts = await import('../src/models/AccountDeletion');
+        const cascade = await import('../src/helpers/classlinkDeletion.helpers');
+        vi.spyOn(cascade, 'deleteClassLinkDataForAccount').mockRejectedValueOnce(
+            new Error('offline')
+        );
+        vi.spyOn(receipts, 'completeDeletionReceipt').mockRejectedValueOnce(
+            new Error('lost checkpoint')
+        );
+        try {
+            await expect(
+                caller.keys.deleteUserKey({
+                    ...request,
+                    authToken: token,
+                    providerType: 'firebase',
+                })
+            ).rejects.toThrow('lost checkpoint');
+            expect(await getUserKeysCollection().findOne({ 'authProviders.id': uid })).toBeNull();
+            expect(await getTranscriptRequestsCollection().findOne({ jti })).toBeTruthy();
+            await expect(caller.keys.resumeAccountDeletion(request)).rejects.toMatchObject({
+                code: 'CONFLICT',
+            });
+            const now = Date.now();
+            vi.spyOn(Date, 'now').mockReturnValue(now + 61_000);
+            await expect(caller.keys.resumeAccountDeletion(request)).resolves.toEqual({
+                success: true,
+                firebaseUserDeleted: false,
+            });
+            expect(await getTranscriptRequestsCollection().findOne({ jti })).toBeNull();
+            expect(e2eAdminAuth.peek(uid)).toBeDefined();
+        } finally {
+            vi.restoreAllMocks();
+        }
+    });
+
+    it('records a verified legacy handoff before returning to the client', async () => {
+        const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
+        e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
+        const { clients } = await getUser('7'.repeat(64));
+        const request = { operationId: randomUUID(), challenge: 'challenge' };
+        const result = await clients.fullAuth.keys.deleteUserKey({
+            ...request,
+            authToken: tokenFor(uid, syntheticEmailForUid(uid)),
+            providerType: 'firebase',
+        });
+        expect(result).toMatchObject({
+            legacyAccount: true,
+            classLinkCleanupPending: true,
+            firebaseUserDeleted: false,
+        });
+        expect(await clients.fullAuth.keys.resumeAccountDeletion(request)).toEqual(result);
+        expect(e2eAdminAuth.peek(uid)).toBeDefined();
+    });
+
     it('keeps Firebase available when the ClassLink cascade must be retried', async () => {
         const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
         e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
