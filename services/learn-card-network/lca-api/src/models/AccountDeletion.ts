@@ -10,15 +10,19 @@ export interface DeletionOutcome {
     legacyAccount?: boolean;
 }
 
+export interface PendingAccountDeletion {
+    startedAt: Date;
+    keyId?: string;
+    provider: AuthProviderMapping;
+    account: Pick<MongoUserKeyType, 'authProviders' | 'primaryDid' | 'linkedDids'>;
+    /** Admin-only marker on the original user. Null means the user was already gone. */
+    firebaseGeneration?: string | null;
+}
+
 interface DeletionReceipt {
     _id: string;
     /** Only present until the server has recorded the result. Never copy key material. */
-    pending?: {
-        startedAt: Date;
-        keyId: string;
-        provider: AuthProviderMapping;
-        account: Pick<MongoUserKeyType, 'authProviders' | 'primaryDid' | 'linkedDids'>;
-    };
+    pending?: PendingAccountDeletion;
     outcome?: DeletionOutcome;
 }
 
@@ -34,17 +38,8 @@ export const readDeletionReceipt = (id: string) => receipts().findOne({ _id: id 
 /** Only one request can start this operation, even if two copies arrive together. */
 export const claimDeletionReceipt = async (
     id: string,
-    key: MongoUserKeyType,
-    provider: AuthProviderMapping
+    pending: PendingAccountDeletion
 ): Promise<boolean> => {
-    if (!key._id) throw new Error('Account key has no record ID');
-    const { primaryDid, linkedDids, authProviders } = key;
-    const pending = {
-        startedAt: new Date(),
-        keyId: key._id,
-        provider,
-        account: { primaryDid, linkedDids, authProviders },
-    };
     const result = await receipts().updateOne(
         { _id: id },
         { $setOnInsert: { pending } },
@@ -53,11 +48,20 @@ export const claimDeletionReceipt = async (
     return result.upsertedCount === 1;
 };
 
-export const completeDeletionReceipt = (id: string, outcome: DeletionOutcome) =>
-    receipts().updateOne({ _id: id }, { $set: { outcome }, $unset: { pending: '' } });
+export const completeDeletionReceipt = (id: string, startedAt: Date, outcome: DeletionOutcome) =>
+    receipts().updateOne(
+        { _id: id, 'pending.startedAt': startedAt },
+        { $set: { outcome }, $unset: { pending: '' } }
+    );
 
-export const releaseDeletionReceipt = (id: string, startedAt: Date) =>
-    receipts().deleteOne({ _id: id, 'pending.startedAt': startedAt, outcome: { $exists: false } });
+/** Only one worker takes over an expired lease. */
+export const renewDeletionReceipt = async (id: string, previous: Date, next: Date) =>
+    (
+        await receipts().updateOne(
+            { _id: id, 'pending.startedAt': previous, outcome: { $exists: false } },
+            { $set: { 'pending.startedAt': next } }
+        )
+    ).modifiedCount === 1;
 
 /** A verified legacy account has no key to remove. Persist its handoff before responding. */
 export const recordLegacyDeletion = async (id: string): Promise<DeletionOutcome | undefined> => {

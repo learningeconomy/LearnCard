@@ -3,6 +3,7 @@ import { useSignInAdapter } from 'learn-card-base';
 import {
     getLogger,
     useDeleteMyClassLinkData,
+    useAuthSessionProvider,
     useDeleteServerAccount,
     useResumeAccountDeletion,
     getContactEmail,
@@ -42,6 +43,7 @@ const DeleteUserConfirmationPrompt: React.FC<{
     const { mutateAsync: resumeAccountDeletion } = useResumeAccountDeletion();
     const { mutateAsync: deleteServerAccount } = useDeleteServerAccount();
     const { authProvider, forgetDevice } = useAppAuth();
+    const liveSessionProvider = useAuthSessionProvider();
     const currentUser = useCurrentUser();
     const { newModal } = useModal();
     const authToken = getAuthToken();
@@ -122,7 +124,7 @@ const DeleteUserConfirmationPrompt: React.FC<{
                 setIsLoading(false);
             } else {
                 const userDeleted = await deleteAccount({
-                    authProvider,
+                    authProvider: liveSessionProvider ?? authProvider,
                     getJournal: getAccountDeletionJournal,
                     getCurrentUserCreatedAt: () => adapter.getCurrentUser()?.createdAt,
                     getCurrentUid: () => adapter.getCurrentUser()?.id,

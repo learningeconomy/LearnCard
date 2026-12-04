@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     calls: [] as string[],
+    coordinatorAvailable: true,
+    legacySdkSignedIn: false,
+    signedOut: false,
     did: '',
     deleteFirebaseUser: vi.fn(),
     deleteMyClassLinkData: vi.fn(),
@@ -24,8 +27,18 @@ vi.mock('learn-card-base', async () => {
     return {
         getContactEmail: synthetic.getContactEmail,
         getLogger: () => mocks.log,
+        useAuthSessionProvider: () =>
+            mocks.legacySdkSignedIn
+                ? {
+                      getProviderType: () => 'firebase',
+                      getIdToken: async () => 'legacy-id-token',
+                  }
+                : null,
         useSignInAdapter: () => ({
-            getCurrentUser: () => ({ id: 'uid-1', email: mocks.firebaseEmail, phone: undefined }),
+            getCurrentUser: () =>
+                mocks.signedOut
+                    ? null
+                    : { id: 'uid-1', email: mocks.firebaseEmail, phone: undefined },
         }),
         useDeleteMyClassLinkData: () => ({ mutateAsync: mocks.deleteMyClassLinkData }),
         useResumeAccountDeletion: () => ({ mutateAsync: mocks.resumeAccountDeletion }),
@@ -57,10 +70,12 @@ vi.mock('../../hooks/useFirebase', () => ({
 }));
 vi.mock('../../providers/AuthCoordinatorProvider', () => ({
     useAppAuth: () => ({
-        authProvider: {
-            getIdToken: async () => 'id-token',
-            getProviderType: () => 'firebase',
-        },
+        authProvider: mocks.coordinatorAvailable
+            ? {
+                  getIdToken: async () => 'id-token',
+                  getProviderType: () => 'firebase',
+              }
+            : null,
         forgetDevice: mocks.forgetDevice,
     }),
 }));
@@ -89,6 +104,9 @@ describe('DeleteUserConfirmationPrompt', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.calls = [];
+        mocks.legacySdkSignedIn = false;
+        mocks.signedOut = false;
+        mocks.coordinatorAvailable = true;
         mocks.did = crypto.randomUUID();
         mocks.firebaseEmail = 'student@school.org';
         mocks.deleteFirebaseUser.mockImplementation(async () => {
@@ -167,6 +185,38 @@ describe('DeleteUserConfirmationPrompt', () => {
             );
         }
     );
+
+    it('resumes a legacy SDK sign-in after the delete response is lost and the user is signed out', async () => {
+        mocks.coordinatorAvailable = false;
+        mocks.legacySdkSignedIn = true;
+        mocks.deleteServerAccount.mockImplementationOnce(async () => {
+            mocks.legacySdkSignedIn = false;
+            mocks.signedOut = true;
+            throw new Error('Response lost after Firebase deletion');
+        });
+        mocks.resumeAccountDeletion.mockResolvedValueOnce({
+            success: true,
+            firebaseUserDeleted: true,
+        });
+        const open = () =>
+            render(
+                <DeleteUserConfirmationPrompt handleCloseModal={vi.fn()} handleLogout={vi.fn()} />
+            );
+        const first = open();
+        confirmAndDelete('student@school.org');
+        await screen.findByRole('alert');
+        expect(mocks.forgetDevice).not.toHaveBeenCalled();
+        first.unmount();
+        open();
+        await screen.findByRole('button', { name: /try again/i });
+        confirmAndDelete('DELETE');
+        await waitFor(() => expect(mocks.forgetDevice).toHaveBeenCalledOnce());
+        const request = mocks.deleteServerAccount.mock.calls[0]![0];
+        expect(request.authToken).toBe('legacy-id-token');
+        expect(mocks.resumeAccountDeletion).toHaveBeenCalledWith(request.operationId);
+        expect(mocks.deleteFirebaseUser).not.toHaveBeenCalled();
+        expect(mocks.deleteServerAccount).toHaveBeenCalledOnce();
+    });
 
     it('retains the device key until a failed ClassLink cleanup is retried', async () => {
         mocks.deleteServerAccount.mockResolvedValue({

@@ -218,6 +218,19 @@ describe('deleteAccount', () => {
         expect(deps.deleteMyClassLinkData).not.toHaveBeenCalled();
     });
 
+    it('finishes school cleanup from an older legacy checkpoint even when Firebase already signed out', async () => {
+        const deps = setup({ authProvider: null, getCurrentUid: () => undefined });
+        const journal = await deps.getJournal();
+        await journal.write({ classLink: true, firebaseUid: 'uid-1', legacyFirebaseFirst: true });
+        await expect(deleteAccount(deps)).resolves.toMatchObject({
+            success: false,
+            cleanupPending: true,
+        });
+        expect(deps.deleteMyClassLinkData).toHaveBeenCalledOnce();
+        expect(deps.deleteFirebaseUser).not.toHaveBeenCalled();
+        expect(await journal.read()).toMatchObject({ classLink: false, firebaseUid: 'uid-1' });
+    });
+
     it('does not delete a replacement provider account while finishing an older retry', async () => {
         const deps = setup({
             getCurrentUserCreatedAt: () => new Date(1000),

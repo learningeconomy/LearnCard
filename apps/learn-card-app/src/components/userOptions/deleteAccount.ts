@@ -2,7 +2,7 @@
  * LC-2409: account deletion. lca-api deletes the key record, the ClassLink data and the
  * Firebase user in one call (`keys.deleteUserKey`), so the next sign-in with the same login
  * (a ClassLink sign-in always maps to the same Firebase uid) starts a new account instead of
- * finding the deleted one. Accounts with no key record (legacy) keep the client-side path.
+ * finding the deleted one. Firebase accounts without a key use the same resumable operation.
  */
 
 export type AccountDeletionResult = {
@@ -94,6 +94,13 @@ const finishDeletion = async (
     if (hasReplacementProviderAccount(deps, pending)) {
         pending = { ...pending, firebaseUid: null };
     }
+    if (pending.legacyFirebaseFirst && pending.firebaseUid && !deps.getCurrentUid()) {
+        // A pre-receipt client may have stopped after Firebase signed it out. The
+        // device can finish its own school cleanup, but sign-out alone cannot prove
+        // provider deletion. Keep that step pending until the outcome is known.
+        pending = { ...pending, legacyFirebaseFirst: false };
+        await journal.write(pending);
+    }
     if (pending.legacyFirebaseFirst && pending.firebaseUid) {
         if (deps.getCurrentUid() !== pending.firebaseUid)
             return { success: false, message: RECENT_LOGIN };
@@ -137,15 +144,9 @@ export const deleteAccount = async (deps: AccountDeletionDeps): Promise<AccountD
 
         const providerType = deps.authProvider?.getProviderType();
         if (!outstanding && (!providerType || !isProviderType(providerType))) {
-            if (!originalUid) return { success: false, message: RECENT_LOGIN };
-            const legacy = {
-                providerCreatedAt: deps.getCurrentUserCreatedAt()?.getTime(),
-                classLink: true,
-                firebaseUid: originalUid,
-                legacyFirebaseFirst: true,
-            };
-            await journal.write(legacy);
-            return await finishDeletion(deps, journal, legacy);
+            // Never start an unjournaled provider deletion. A live SDK session (including
+            // legacy Firebase) can authorize a server receipt without an SSS coordinator.
+            return { success: false, message: RECENT_LOGIN };
         }
         const request = outstanding ?? {
             providerCreatedAt: deps.getCurrentUserCreatedAt()?.getTime(),

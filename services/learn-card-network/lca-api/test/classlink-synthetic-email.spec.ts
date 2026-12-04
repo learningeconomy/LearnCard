@@ -262,29 +262,70 @@ describe('account deletion cascade from keys.deleteUserKey', () => {
         ).toBe(second.did);
     });
 
-    it('recovers from a lost checkpoint after the key was removed and school cleanup stopped', async () => {
+    it.each([false, true])(
+        'resumes school and Firebase deletion with the device signature alone (same UID recreated: %s)',
+        async recreated => {
+            const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
+            const { caller, token, did } = await storeKey(uid, '8');
+            e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
+            const request = { operationId: randomUUID(), challenge: 'challenge' };
+            const jti = randomUUID();
+            await getTranscriptRequestsCollection().insertOne({
+                jti,
+                firebaseUid: uid,
+                did,
+                identityKey: randomUUID(),
+                state: 'XX',
+                consentAt: new Date(),
+                requestedAt: new Date(),
+                status: 'requested',
+            });
+            const cascade = await import('../src/helpers/classlinkDeletion.helpers');
+            vi.spyOn(cascade, 'deleteClassLinkDataForAccount').mockRejectedValueOnce(
+                new Error('worker stopped after key removal')
+            );
+            try {
+                await expect(
+                    caller.keys.deleteUserKey({
+                        ...request,
+                        authToken: token,
+                        providerType: 'firebase',
+                    })
+                ).rejects.toThrow('worker stopped after key removal');
+                expect(
+                    await getUserKeysCollection().findOne({ 'authProviders.id': uid })
+                ).toBeNull();
+                expect(await getTranscriptRequestsCollection().findOne({ jti })).toBeTruthy();
+                await expect(caller.keys.resumeAccountDeletion(request)).rejects.toMatchObject({
+                    code: 'CONFLICT',
+                });
+                if (recreated) {
+                    await e2eAdminAuth.auth.deleteUser(uid);
+                    e2eAdminAuth.setUser({ uid, email: 'replacement@example.org' });
+                }
+                const now = Date.now();
+                vi.spyOn(Date, 'now').mockReturnValue(now + 61_000);
+                await expect(caller.keys.resumeAccountDeletion(request)).resolves.toEqual({
+                    success: true,
+                    firebaseUserDeleted: true,
+                });
+                expect(await getTranscriptRequestsCollection().findOne({ jti })).toBeNull();
+                if (recreated)
+                    expect(e2eAdminAuth.peek(uid)?.email).toBe('replacement@example.org');
+                else expect(e2eAdminAuth.peek(uid)).toBeUndefined();
+            } finally {
+                vi.restoreAllMocks();
+            }
+        }
+    );
+
+    it('retains the authorized receipt when Firebase is unavailable, then finishes without another provider login', async () => {
         const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
-        const { caller, token, did } = await storeKey(uid, '8');
-        e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
+        e2eAdminAuth.setUser({ uid, customClaims: { existing: true } });
+        const { caller, token } = await storeKey(uid, 'b');
         const request = { operationId: randomUUID(), challenge: 'challenge' };
-        const jti = randomUUID();
-        await getTranscriptRequestsCollection().insertOne({
-            jti,
-            firebaseUid: uid,
-            did,
-            identityKey: randomUUID(),
-            state: 'XX',
-            consentAt: new Date(),
-            requestedAt: new Date(),
-            status: 'requested',
-        });
-        const receipts = await import('../src/models/AccountDeletion');
-        const cascade = await import('../src/helpers/classlinkDeletion.helpers');
-        vi.spyOn(cascade, 'deleteClassLinkDataForAccount').mockRejectedValueOnce(
-            new Error('offline')
-        );
-        vi.spyOn(receipts, 'completeDeletionReceipt').mockRejectedValueOnce(
-            new Error('lost checkpoint')
+        vi.spyOn(e2eAdminAuth.auth, 'deleteUser').mockRejectedValueOnce(
+            new Error('Firebase unavailable')
         );
         try {
             await expect(
@@ -293,42 +334,46 @@ describe('account deletion cascade from keys.deleteUserKey', () => {
                     authToken: token,
                     providerType: 'firebase',
                 })
-            ).rejects.toThrow('lost checkpoint');
-            expect(await getUserKeysCollection().findOne({ 'authProviders.id': uid })).toBeNull();
-            expect(await getTranscriptRequestsCollection().findOne({ jti })).toBeTruthy();
-            await expect(caller.keys.resumeAccountDeletion(request)).rejects.toMatchObject({
-                code: 'CONFLICT',
-            });
-            const now = Date.now();
-            vi.spyOn(Date, 'now').mockReturnValue(now + 61_000);
+            ).rejects.toThrow('Firebase unavailable');
+            expect(e2eAdminAuth.peek(uid)?.customClaims).toMatchObject({ existing: true });
+            vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
             await expect(caller.keys.resumeAccountDeletion(request)).resolves.toEqual({
                 success: true,
-                firebaseUserDeleted: false,
+                firebaseUserDeleted: true,
             });
-            expect(await getTranscriptRequestsCollection().findOne({ jti })).toBeNull();
-            expect(e2eAdminAuth.peek(uid)).toBeDefined();
+            expect(e2eAdminAuth.peek(uid)).toBeUndefined();
         } finally {
             vi.restoreAllMocks();
         }
     });
 
-    it('records a verified legacy handoff before returning to the client', async () => {
+    it('resumes a legacy Firebase deletion after provider removal but before the final checkpoint', async () => {
         const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
+        e2eAdminAuth.reset({ lazyUsers: false });
         e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
-        const { clients } = await getUser('7'.repeat(64));
+        const { clients } = await getUser('a'.repeat(64));
         const request = { operationId: randomUUID(), challenge: 'challenge' };
-        const result = await clients.fullAuth.keys.deleteUserKey({
-            ...request,
-            authToken: tokenFor(uid, syntheticEmailForUid(uid)),
-            providerType: 'firebase',
-        });
-        expect(result).toMatchObject({
-            legacyAccount: true,
-            classLinkCleanupPending: true,
-            firebaseUserDeleted: false,
-        });
-        expect(await clients.fullAuth.keys.resumeAccountDeletion(request)).toEqual(result);
-        expect(e2eAdminAuth.peek(uid)).toBeDefined();
+        const receipts = await import('../src/models/AccountDeletion');
+        vi.spyOn(receipts, 'completeDeletionReceipt').mockRejectedValueOnce(
+            new Error('worker stopped before checkpoint')
+        );
+        try {
+            await expect(
+                clients.fullAuth.keys.deleteUserKey({
+                    ...request,
+                    authToken: tokenFor(uid, syntheticEmailForUid(uid)),
+                    providerType: 'firebase',
+                })
+            ).rejects.toThrow('worker stopped before checkpoint');
+            expect(e2eAdminAuth.peek(uid)).toBeUndefined();
+            vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
+            const result = await clients.fullAuth.keys.resumeAccountDeletion(request);
+            expect(result).toEqual({ success: true, firebaseUserDeleted: true });
+            expect(await clients.fullAuth.keys.resumeAccountDeletion(request)).toEqual(result);
+        } finally {
+            vi.restoreAllMocks();
+            e2eAdminAuth.reset();
+        }
     });
 
     it('keeps Firebase available when the ClassLink cascade must be retried', async () => {
