@@ -576,22 +576,23 @@ jobs:
                   const { CHANNEL, SLACK_BOT_TOKEN, ANDROID, IOS, SUMMARY, PLATFORM_ALERTS } = process.env;
                   const url = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
                   const statuses = new Map([
-                      ['success', ':white_check_mark: Passed'],
-                      ['failure', ':x: Failed'],
-                      ['skipped', ':fast_forward: Skipped'],
-                      ['cancelled', ':warning: Cancelled'],
+                      ['success', { label: 'Passed', emoji: ':white_check_mark:' }],
+                      ['failure', { label: 'Failed', emoji: ':x:' }],
+                      ['skipped', { label: 'Skipped', emoji: ':fast_forward:' }],
+                      ['cancelled', { label: 'Cancelled', emoji: ':warning:' }],
                   ]);
+                  const unknownStatus = { label: 'Unknown', emoji: ':warning:' };
                   const alerts = JSON.parse(PLATFORM_ALERTS || '[]');
                   const artifactLink = (url, label) =>
                       /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+\/artifacts\/\d+$/.test(url)
                           ? `<${url}|${escapeSlackText(label)}>`
                           : '';
                   const platforms = [
-                      ['android', 'Android', ':robot_face:', ANDROID],
-                      ['ios', 'iOS', ':apple:', IOS],
-                  ].map(([platform, label, icon, result]) => {
+                      ['android', 'Android', ANDROID],
+                      ['ios', 'iOS', IOS],
+                  ].map(([platform, label, result]) => {
                       const alert = alerts.find(item => item.platform === platform) || {};
-                      const status = statuses.get(alert.scheduled === false ? 'skipped' : result) || ':warning: Unknown';
+                      const status = statuses.get(alert.scheduled === false ? 'skipped' : result) ?? unknownStatus;
                       const os = alert.os ? `${label} ${escapeSlackText(alert.os)}` : '';
                       const links = [];
                       if (alert.evidenceUrl !== alert.videoUrl) {
@@ -601,7 +602,7 @@ jobs:
                           links.push(`<${alert.sessionUrl}|Device Farm>`);
                       }
                       const device = [escapeSlackText(alert.device), os].filter(Boolean).join(' · ');
-                      const title = [`${icon} *${label}*`, status, device].filter(Boolean).join(' · ');
+                      const title = [`*${label}*`, status.label, device].filter(Boolean).join(' · ');
                       if (result === 'failure' || alert.reason) {
                           const details = [
                               escapeSlackText(alert.reason),
@@ -616,11 +617,12 @@ jobs:
                           : '';
                       return [title, checkpoint, ...links].filter(Boolean).join(' · ');
                   });
+                  const summaryStatus = statuses.get(SUMMARY) ?? unknownStatus;
                   await postReleaseAlert({
                       channel: CHANNEL,
                       token: SLACK_BOT_TOKEN,
                       text: [
-                          `:dash: *Device Farm smoke* · ${statuses.get(SUMMARY) || ':warning: Unknown'}`,
+                          `*Device Farm smoke* · ${summaryStatus.emoji} ${summaryStatus.label}`,
                           ...platforms,
                           `<${url}|View smoke summary>`,
                       ].join('\n'),
