@@ -104,7 +104,7 @@ test.describe('HCP connect and consent', () => {
         ).toBeVisible({
             timeout: 60_000,
         });
-        await expect(page.getByText('Your info')).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Your info', exact: true })).toBeVisible();
         await expect(page.getByText("LearnCard can't confirm who made this link.")).toHaveCount(0);
 
         await page.getByRole('button', { name: 'Accept', exact: true }).click();
@@ -133,7 +133,7 @@ test.describe('HCP connect and consent', () => {
             for (const scope of scopes) {
                 await expect(page.getByText(scope, { exact: true })).toBeVisible();
             }
-            await expect(page.getByLabel('4 hours')).toBeChecked();
+            await expect(page.getByRole('radio', { name: '4 hours', exact: true })).toBeChecked();
             await expect(
                 page.getByText("It can only look. It can't change anything.")
             ).toBeVisible();
