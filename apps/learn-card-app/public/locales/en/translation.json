@@ -1364,7 +1364,7 @@
             "requiresAgeBefore": "This app requires users to be ",
             "requiresAgeAfter": " years old."
         },
-        "aiDisabledLocked": "AI features are turned off for this account and can’t be enabled in settings.",
+        "aiDisabledLocked": "AI features are turned off for this account and can’t be enabled.",
         "aiDisabledMinor": "AI features are not available for users under 18.",
         "aiDisabledPrivacy": "AI features are currently disabled. You can enable them in Privacy & Data from your profile.",
         "appCard": {

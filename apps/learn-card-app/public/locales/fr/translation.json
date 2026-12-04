@@ -1315,7 +1315,7 @@
             "noCredentialsEarned": "Aucun justificatif obtenu pour l'instant",
             "keepExploring": "Continuez à explorer {{appName}} ! Les justificatifs que vous obtenez apparaîtront ici."
         },
-        "aiDisabledLocked": "Les fonctionnalités d’IA sont désactivées pour ce compte et ne peuvent pas être activées dans les paramètres.",
+        "aiDisabledLocked": "Les fonctionnalités d’IA sont désactivées pour ce compte et ne peuvent pas être activées.",
         "aiDisabledMinor": "Les fonctionnalités IA ne sont pas disponibles pour les utilisateurs de moins de 18 ans.",
         "aiDisabledPrivacy": "Les fonctionnalités IA sont actuellement désactivées. Vous pouvez les activer dans Confidentialité et données depuis votre profil.",
         "actions": {
