@@ -402,10 +402,31 @@ describe('runAndroidOnDeviceFarm', () => {
             ]),
             listArtifacts: vi.fn(async (arn, type) =>
                 arn !== testArn
-                    ? []
+                    ? type === 'SCREENSHOT'
+                        ? [
+                              {
+                                  name: 'LC-Smoke-Failure.png',
+                                  type: 'SCREENSHOT',
+                                  url: 'https://devicefarm.example/job-failure.png',
+                              },
+                          ]
+                        : []
                     : type === 'FILE'
                       ? [{ type: 'VIDEO', url: 'https://devicefarm.example/video.mp4' }]
-                      : [{ type: 'AUTOMATION_OUTPUT', url: 'https://devicefarm.example/log.txt' }]
+                      : type === 'SCREENSHOT'
+                        ? [
+                              {
+                                  name: 'Unrelated screen',
+                                  type: 'SCREENSHOT',
+                                  url: 'https://devicefarm.example/other.png',
+                              },
+                              {
+                                  name: 'LC-Smoke-Failure',
+                                  type: 'SCREENSHOT',
+                                  url: 'https://devicefarm.example/test-failure.png',
+                              },
+                          ]
+                        : [{ type: 'AUTOMATION_OUTPUT', url: 'https://devicefarm.example/log.txt' }]
             ),
         });
 
@@ -421,9 +442,28 @@ describe('runAndroidOnDeviceFarm', () => {
             detail: 'Assertion failed',
             videoUrl: 'https://devicefarm.example/video.mp4',
             automationLogUrl: 'https://devicefarm.example/log.txt',
+            screenshotUrl: 'https://devicefarm.example/test-failure.png',
         });
         expect(fake.listTests).toHaveBeenCalledWith(suiteArn);
+        expect(fake.listArtifacts).toHaveBeenCalledWith(testArn, 'SCREENSHOT');
         expect(result.cleanup?.status).toBe('deleted');
+    });
+
+    it('classifies failed provider teardown as infrastructure even if the smoke ran', async () => {
+        const fake = client({
+            getRun: vi.fn(async () => ({ ...passedRun, result: 'FAILED' })),
+            listSuites: vi.fn(async () => [
+                { arn: `${job.arn}/00001`, name: 'SmokeSignInWalletUITests', result: 'PASSED' },
+                { arn: `${job.arn}/00002`, name: 'Teardown Suite', result: 'FAILED' },
+            ]),
+        });
+
+        const result = await runAndroidOnDeviceFarm(request, fake, {
+            sleep: async () => undefined,
+        });
+
+        expect(result.runs[0]).toMatchObject({ status: 'failed', failureClass: 'infra' });
+        expect(fake.listTests).not.toHaveBeenCalledWith(`${job.arn}/00002`);
     });
 
     it('reports lookup denials and still includes the job message with the older role', async () => {
@@ -445,6 +485,7 @@ describe('runAndroidOnDeviceFarm', () => {
         expect(result.runs[0]).toMatchObject({
             status: 'failed',
             detail: 'App installation failed',
+            failureClass: 'infra',
             videoUrl: null,
             evidenceWarnings: ['Device Farm suite lookup failed (AccessDeniedException)'],
         });
@@ -508,7 +549,7 @@ describe('summarizeDeviceFarm', () => {
         );
 
         expect(markdown).toContain('## Native smoke — AWS Device Farm');
-        expect(markdown).toContain('| Platform | Device | Run | Result | Duration | Device Farm |');
+        expect(markdown).toContain('| Last checkpoint | Failed checkpoint | Failure class |');
         expect(markdown).toContain('[run](https://console.example/run)');
         expect(markdown).toContain(
             '[GitHub evidence](https://github.com/example/repo/actions/runs/1/artifacts/2)'
@@ -750,6 +791,8 @@ describe('native smoke runners', () => {
         expect(swift).toContain('scrollAndTap(openCredential, named: credentialTitle, in: web');
         expect(swift).toContain('guard frame == previousFrame, button.isEnabled');
         expect(swift).not.toContain('XCTNSPredicateExpectation');
+        expect(swift).toContain('pendingCheckpoint = (.walletRendered, .test)');
+        expect(swift).toContain('pendingCheckpoint = (.credentialDetailsOpen, .test)');
         expect(swift).toContain(
             'web.coordinate(withNormalizedOffset: .zero).withOffset(centerOffset).tap()'
         );

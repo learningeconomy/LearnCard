@@ -1,17 +1,42 @@
 import XCTest
 
 final class SmokeSignInWalletUITests: XCTestCase {
+    private enum Checkpoint: String {
+        case appLaunched = "app-launched"
+        case webBundleLoaded = "web-bundle-loaded"
+        case demoSignIn = "demo-sign-in"
+        case walletRendered = "wallet-rendered"
+        case credentialDetailsOpen = "credential-details-open"
+    }
+
+    private enum FailureClass: String {
+        case app, test, infra
+    }
+
     private let credentialTitle = "Capstone Project"
     private let credentialIssuer = "Hill Valley High School"
     private let credentialButtonIDPrefix = "wallet-open-capstone-project-"
     private let credentialButtonLabel = "Open Capstone Project"
+    private var pendingCheckpoint: (id: Checkpoint, kind: FailureClass) = (.appLaunched, .infra)
+    private var smokeApp: XCUIApplication?
+    private var recordedFailure = false
+    private var mayCaptureFailureScreenshot = true
 
     func testDemoEmailSignInOpensCredentialDetails() {
         continueAfterFailure = false
 
         let app = XCUIApplication()
+        smokeApp = app
+        pendingCheckpoint = (.appLaunched, .test)
         app.launch()
+        if app.state == .notRunning {
+            pendingCheckpoint = (.appLaunched, .app)
+            XCTFail("LearnCard stopped running after launch")
+            return
+        }
+        reached(.appLaunched)
 
+        pendingCheckpoint = (.webBundleLoaded, .test)
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 90), "LearnCard WebView did not launch")
 
@@ -27,6 +52,11 @@ final class SmokeSignInWalletUITests: XCTestCase {
             )
         ).firstMatch
         XCTAssertTrue(email.waitForExistence(timeout: 90), "Email field did not appear")
+        reached(.webBundleLoaded)
+
+        pendingCheckpoint = (.demoSignIn, .test)
+        // Keep failure screenshots out of sign-in fields and any unexpected OTP prompt.
+        mayCaptureFailureScreenshot = false
         email.tap()
         email.typeText("demo@learningeconomy.io")
 
@@ -55,7 +85,10 @@ final class SmokeSignInWalletUITests: XCTestCase {
             )
         ).firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 120), "Passport did not load after demo sign-in")
+        mayCaptureFailureScreenshot = true
+        reached(.demoSignIn)
 
+        pendingCheckpoint = (.walletRendered, .test)
         let portfolioLabels = ["Portfolio", "Portafolio", "المحفظة"]
         let portfolio = web.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates:
             portfolioLabels.map { name in
@@ -72,6 +105,9 @@ final class SmokeSignInWalletUITests: XCTestCase {
             NSPredicate(format: "label IN %@", ["Search", "Buscar", "Rechercher", "بحث"])
         ).firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 30), "Portfolio search did not appear")
+        reached(.walletRendered)
+
+        pendingCheckpoint = (.credentialDetailsOpen, .test)
         search.tap()
 
         let searchField = web.textFields.matching(NSPredicate(
@@ -137,11 +173,34 @@ final class SmokeSignInWalletUITests: XCTestCase {
             contentLoaded,
             "The details for \(credentialTitle) from \(credentialIssuer) did not appear"
         )
+        reached(.credentialDetailsOpen)
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Credential details opened"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    override func record(_ issue: XCTIssue) {
+        if !recordedFailure {
+            recordedFailure = true
+            let kind: FailureClass = issue.type == .system ? .infra : pendingCheckpoint.kind
+            print("LC_SMOKE_FAILURE \(pendingCheckpoint.id.rawValue) \(kind.rawValue)")
+            if mayCaptureFailureScreenshot, let app = smokeApp, app.state == .runningForeground {
+                let screenshot = XCTAttachment(screenshot: app.screenshot())
+                screenshot.name = "LC-Smoke-Failure"
+                screenshot.lifetime = .keepAlways
+                add(screenshot)
+            }
+        }
+        super.record(issue)
+    }
+
+    private func reached(_ checkpoint: Checkpoint) {
+        let marker = "LC_SMOKE_CHECKPOINT \(checkpoint.rawValue)"
+        XCTContext.runActivity(named: marker) { _ in
+            print(marker)
+        }
     }
 
     private func regionLabels(_ names: [String]) -> NSPredicate {
