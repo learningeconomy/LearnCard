@@ -5,7 +5,7 @@ import type { AccessRequest, Duration, OAuthTemporaryDuration } from './consentL
 import { categoryName } from './hcpModel';
 import { Spinner } from './HcpStates';
 
-const durationText = (duration: Duration): string => {
+export const durationText = (duration: Duration): string => {
     switch (duration) {
         case '1h':
             return m['hcp.connect.for1h']();

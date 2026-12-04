@@ -10854,6 +10854,13 @@
             "appSuggested": "{{app}} suggested info for your {{categories}}",
             "youAccepted": "You accepted a suggestion for your {{categories}}"
         },
+        "access": {
+            "title": "Your info",
+            "intro": "{{app}} can see the kinds of info you choose here. You can change this anytime.",
+            "groupLabel": "Info {{app}} can see",
+            "chooseOne": "Choose at least one kind of info to continue.",
+            "review": "Review and allow"
+        },
         "connect": {
             "heading": "Share your info",
             "title": "{{app}} would like to see some of your info",
