@@ -15,57 +15,124 @@ import { buildRecognitionCardHtml } from './card-shell';
 
 const batchCardStyles = `
     .batch-card {
-        --surface: light-dark(#fff, #1c1f27);
-        --panel: light-dark(#f4f5f9, #282c37);
-        --line: light-dark(#e2e3e9, #424757);
-        --soft: light-dark(#52597a, #bfc5d6);
-        --accent: light-dark(#18224e, #eef0fa);
+        --canvas: light-dark(#f6f7fb, #171b29);
+        --surface: light-dark(#fff, #22283a);
+        --line: light-dark(#dfe3ef, #45506d);
+        --soft: light-dark(#515a77, #c2cae2);
+        --accent: light-dark(#18224e, #f1f3ff);
         --on-accent: light-dark(#fff, #18224e);
-        --success: light-dark(#065f46, #a7f3d0);
-        --success-surface: light-dark(#ecfdf5, #17372e);
-        display: grid;
-        gap: 16px;
-        padding: 18px;
-        background: var(--surface);
+        --selected: light-dark(#edf0fc, #323c60);
+        --success: light-dark(#056247, #a7f3d0);
+        --success-surface: light-dark(#e7f8ef, #194139);
+        padding: 0;
+        overflow: hidden;
+        border-color: var(--line);
+        background: var(--canvas);
+        color: var(--accent);
     }
-    .batch-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-    .batch-header h1 { margin: 0; }
+    .batch-masthead {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px 16px;
+        padding: 20px clamp(16px, 4vw, 28px);
+        color: #fff;
+        background: linear-gradient(115deg, #17214d 22%, #28366f 100%);
+    }
+    .batch-brand-mark {
+        display: grid;
+        flex: 0 0 43px;
+        width: 43px;
+        height: 43px;
+        place-items: center;
+        border: 1px solid #7e8ab5;
+        border-radius: 13px;
+        background: #364478;
+    }
+    .batch-brand-mark::after {
+        content: '';
+        width: 21px;
+        height: 24px;
+        background: #f1f4ff;
+        clip-path: polygon(50% 0, 72% 9%, 88% 26%, 88% 49%, 75% 64%, 83% 99%, 50% 80%, 17% 99%, 25% 64%, 12% 49%, 12% 26%, 28% 9%);
+    }
+    .batch-titles { flex: 1 1 10rem; min-width: 0; }
+    .batch-brand { margin: 0 0 3px; color: #d2dbfa; font-size: 0.75rem; font-weight: 650; }
+    .batch-titles h1 { margin: 0; font-size: clamp(1.1rem, 4vw, 1.4rem); letter-spacing: -0.025em; }
     .batch-count, .batch-approved {
         width: fit-content;
         margin: 0;
         border-radius: 999px;
-        padding: 4px 10px;
-        background: var(--panel);
-        color: var(--soft);
+        padding: 5px 10px;
         font-size: 0.8rem;
         font-weight: 650;
     }
-    .batch-complete, .batch-approved { background: var(--success-surface); color: var(--success); }
-    .batch-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+    .batch-count { border: 1px solid #7e8ab5; color: #fff; background: #364478; }
+    .batch-complete, .batch-approved { border-color: transparent; background: var(--success-surface); color: var(--success); }
+    .batch-body {
+        display: grid;
+        gap: 16px;
+        padding: clamp(14px, 3vw, 24px);
+    }
+    @media (min-width: 610px) {
+        .batch-body { grid-template-columns: minmax(0, 1.6fr) minmax(13rem, 1fr); }
+    }
+    .batch-list { display: grid; align-content: start; gap: 8px; margin: 0; padding: 0; list-style: none; }
     .batch-row {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
         align-items: center;
         border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--surface);
+        transition: background-color .15s, border-color .15s;
+    }
+    .batch-row:has(input:checked) { border-color: light-dark(#8f9ac7, #9caad7); background: var(--selected); }
+    .batch-person { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 11px 12px; }
+    label.batch-person { cursor: pointer; }
+    .batch-person input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent); }
+    .batch-badge-mark {
+        display: grid;
+        flex: 0 0 35px;
+        width: 35px;
+        height: 38px;
+        place-items: center;
         border-radius: 12px;
+        color: var(--accent);
+        background: var(--canvas);
+        font-size: 0.83rem;
+        font-weight: 750;
+    }
+    .batch-badge-mark:empty::after {
+        content: '';
+        width: 13px;
+        height: 15px;
+        background: currentColor;
+        clip-path: polygon(50% 0, 90% 25%, 90% 57%, 50% 100%, 10% 57%, 10% 25%);
+    }
+    .batch-person strong, .batch-recipient { display: block; overflow-wrap: anywhere; }
+    .batch-person strong { font-size: 0.925rem; line-height: 1.3; }
+    .batch-recipient { margin-top: 3px; font-size: 0.8rem; color: var(--soft); }
+    .batch-approved { margin-inline: 8px; }
+    .batch-footer {
+        display: grid;
+        align-self: start;
+        gap: 9px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 14px;
         background: var(--surface);
     }
-    .batch-person { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 12px; }
-    label.batch-person { cursor: pointer; }
-    .batch-person input { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--accent); }
-    .batch-person strong, .batch-recipient { display: block; overflow-wrap: anywhere; }
-    .batch-recipient { font-size: 0.825rem; color: var(--soft); }
-    .batch-approved { margin-inline: 12px; }
-    .batch-footer { display: grid; gap: 10px; }
-    .batch-guidance, .batch-feedback { margin: 0; color: var(--soft); font-size: 0.875rem; }
-    .batch-guidance strong { color: var(--accent); }
+    .batch-footer h2 { margin: 0; font-size: 0.975rem; }
+    .batch-guidance, .batch-feedback { margin: 0; color: var(--soft); font-size: 0.825rem; }
     .batch-feedback:empty { display: none; }
-    .batch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
-    .batch-primary { justify-self: start; background: var(--accent); color: var(--on-accent); }
-    .batch-options { border-top: 1px solid var(--line); padding-top: 8px; font-size: 0.825rem; }
-    .batch-options summary { cursor: pointer; width: fit-content; color: var(--soft); }
-    .batch-options button { padding: 7px 4px; background: transparent; color: var(--accent); text-decoration: underline; }
+    .batch-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+    .batch-primary { min-height: 44px; background: var(--accent); color: var(--on-accent); font-size: 0.875rem; }
+    .batch-options { border-top: 1px solid var(--line); padding-top: 7px; font-size: 0.8rem; }
+    .batch-options summary { cursor: pointer; width: fit-content; padding-block: 4px; color: var(--soft); }
+    .batch-options button { padding: 7px 2px; background: transparent; color: var(--accent); text-decoration: underline; }
     .batch-card :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { .batch-row { transition: none; } }
 `;
 
 export const recognitionBatchCardResource: McpUiResource = {
@@ -171,7 +238,7 @@ const approveSelection = async (reconnect = false) => {
 const render = (result) => {
     if (result && Array.isArray(result.nominations) && typeof result.reviewUrl === 'string') {
         if (!batch || batch.batchId !== result.batchId) {
-            selected = new Set(result.nominations.filter(item => item.status === 'pending').map(item => item.draftId));
+            selected = new Set();
             cardAuthorization = undefined;
             feedback = '';
         }
@@ -185,10 +252,14 @@ const render = (result) => {
 
     const approved = batch.nominations.filter(item => item.status === 'approved').length;
     const hasPending = batch.nominations.some(item => item.status === 'pending');
-    const header = element('header', '', 'batch-header');
+    const header = element('header', '', 'batch-masthead');
+    const brandMark = element('span', '', 'batch-brand-mark');
+    brandMark.setAttribute('aria-hidden', 'true');
+    const titles = element('div', '', 'batch-titles');
+    titles.append(element('p', 'LearnCard Recognition', 'batch-brand'), element('h1', 'Review badge nominations'));
     const summary = element('p', approved + ' of ' + batch.draftCount + ' approved',
         approved === batch.draftCount ? 'batch-count batch-complete' : 'batch-count');
-    header.append(element('h1', 'Review badge nominations'), summary);
+    header.append(brandMark, titles, summary);
     const nominations = element('ul', '', 'batch-list');
     for (const item of batch.nominations) {
         const row = element('li', '', 'batch-row');
@@ -213,7 +284,10 @@ const render = (result) => {
         const description = element('span');
         description.append(element('strong', item.badgeName || 'Badge'),
             element('span', item.recipientProfileId, 'batch-recipient'));
-        person.append(description);
+        const level = item.badgeName?.match(/^L[1-9][0-9]?\b/)?.[0];
+        const badgeMark = element('span', level, 'batch-badge-mark');
+        badgeMark.setAttribute('aria-hidden', 'true');
+        person.append(badgeMark, description);
         row.append(person);
         if (!pending) row.append(element('span', 'Approved', 'batch-approved'));
         nominations.append(row);
@@ -263,19 +337,17 @@ const render = (result) => {
     });
     const message = element('p', '', 'batch-feedback');
     message.setAttribute('role', 'status');
-    const selectedCount = element('strong');
-    const nextStep = element('span');
+    const selection = element('h2');
     const guidance = element('p', '', 'batch-guidance');
-    guidance.append(selectedCount, nextStep);
 
     const updateActions = () => {
         const count = getSelectedDraftIds().length;
-        selectedCount.textContent = hasPending ? count + ' selected. ' : '';
-        let guidanceText = 'Review your selection in LearnCard before approving it here.';
+        selection.textContent = hasPending ? count + ' selected' : 'Review complete';
+        let guidanceText = 'Check the supporting work in LearnCard before you approve.';
         if (!hasPending) guidanceText = 'Recipients can claim approved badges from their LearnCard alerts.';
-        else if (!count) guidanceText = 'Choose a nomination to keep reviewing.';
+        else if (!count) guidanceText = 'Select the people whose nominations you want to review.';
         else if (cardAuthorization) guidanceText = 'Choose Connect to ChatGPT in LearnCard, then return here to approve.';
-        nextStep.textContent = guidanceText;
+        guidance.textContent = guidanceText;
         approve.textContent = cardAuthorization ? 'Approve selected' : 'Review selected in LearnCard';
         approve.disabled = approving || refreshing || !count;
         reconnect.hidden = !cardAuthorization;
@@ -287,12 +359,14 @@ const render = (result) => {
     actions.append(reconnect, review, refresh);
     options.append(element('summary', 'More options'), actions);
     const footer = element('footer', '', 'batch-footer');
-    footer.append(guidance);
+    footer.append(selection, guidance);
     if (hasPending) footer.append(approve);
     footer.append(message, options);
     updateActions();
+    const body = element('div', '', 'batch-body');
+    body.append(nominations, footer);
     cardRoot.className = 'batch-card';
-    cardRoot.replaceChildren(header, nominations, footer);
+    cardRoot.replaceChildren(header, body);
 };`,
         batchCardStyles
     ),

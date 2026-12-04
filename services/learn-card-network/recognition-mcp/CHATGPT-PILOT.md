@@ -4,6 +4,8 @@ The pilot uses a synthetic organization, test accounts, and a registered test si
 
 ## Start the pilot
 
+The local server listens on `127.0.0.1`, which is an address only this computer can reach. ChatGPT runs remotely, so give it the temporary HTTPS address from the Cloudflare tunnel in the **Server URL** field. The tunnel forwards requests to the local Recognition service, and OAuth controls what ChatGPT can do. The temporary address stops working when the tunnel closes. A deployed app uses its hosted MCP endpoint.
+
 1. Use the repository-pinned Bun and Node, install workspace dependencies, and make Docker available. Reserve a free loopback port and create a fresh private temp directory.
 2. Set `LEARNCARD_RECOGNITION_PILOT_URL` to the exact origin of a temporary HTTPS tunnel forwarding to that port. Set `LEARNCARD_RECOGNITION_PILOT_PORT` and `LEARNCARD_RECOGNITION_PILOT_DIR` accordingly.
 3. Run `LEARNCARD_RECOGNITION_CLAIM_DEMO=1 bun run test:integration test/chatgpt-pilot.spec.ts` from this package. The fixture writes `private-session.json` with disposable codes after it is ready. Keep that file private.

@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 
@@ -86,13 +86,30 @@ it('connects exactly the selected nominations and leaves approval to the ChatGPT
     expect(screen.getAllByRole('checkbox')[1]).toBeDisabled();
     fireEvent.click(connect);
 
-    expect(await screen.findByText(/Return to ChatGPT to approve/)).toBeVisible();
+    expect(await screen.findByRole('status')).toHaveTextContent(
+        'Return to ChatGPT to approve the selected nominations.'
+    );
+    expect(screen.queryByRole('button', { name: 'Connect to ChatGPT' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy ChatGPT prompt' })).not.toBeInTheDocument();
     expect(review.authorizeCardApproval.mutate).toHaveBeenCalledWith({
         batchId,
         challenge,
         selected: [{ draftId, reviewDigest }],
     });
     expect(review.approveBatch.mutate).not.toHaveBeenCalled();
+});
+
+it('shows the ChatGPT selection first and retains the rest for review', async () => {
+    openReview(otherDraftId, challenge);
+    const nominations = await screen.findByRole('list', { name: 'Badge nominations' });
+    const checkboxes = within(nominations).getAllByRole('checkbox');
+
+    expect(checkboxes[0]).toHaveAccessibleName(/L3 Reliability/);
+    expect(checkboxes[0]).toBeChecked();
+    expect(checkboxes[0]).toBeDisabled();
+    expect(checkboxes[1]).toHaveAccessibleName(/L4 Reliability/);
+    expect(checkboxes[1]).not.toBeChecked();
+    expect(checkboxes[1]).toBeDisabled();
 });
 
 it('links web evidence and renders other references as text', async () => {
@@ -123,6 +140,28 @@ it('shows the loading and request-failure states without a stale-selection alert
     const error = await screen.findByRole('alert');
     expect(error).toHaveTextContent('Could not load this batch');
     expect(error).not.toHaveTextContent('The selection changed');
+});
+
+it('copies a plain ChatGPT prompt from the direct review with no approval side effect', async () => {
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+        openReview(draftId);
+        const copy = await screen.findByRole('button', { name: 'Copy ChatGPT prompt' });
+        fireEvent.click(copy);
+
+        expect(await screen.findByRole('status')).toHaveTextContent('ChatGPT prompt copied.');
+        expect(writeText).toHaveBeenCalledExactlyOnceWith(
+            `Open the Recognition badge nomination review card for batch ${batchId}.`
+        );
+        expect(screen.getByRole('button', { name: 'Approve selected (1)' })).toBeEnabled();
+        expect(review.authorizeCardApproval.mutate).not.toHaveBeenCalled();
+        expect(review.approveBatch.mutate).not.toHaveBeenCalled();
+    } finally {
+        if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+        else Reflect.deleteProperty(navigator, 'clipboard');
+    }
 });
 
 it('keeps direct approval available for review notices opened in LearnCard', async () => {
