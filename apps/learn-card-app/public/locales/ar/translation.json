@@ -4408,6 +4408,7 @@
             }
         },
         "credential": {
+            "moreOptions": "المزيد من الخيارات",
             "lifecycle": {
                 "revoked": "ملغاة",
                 "suspended": "معلقة"
