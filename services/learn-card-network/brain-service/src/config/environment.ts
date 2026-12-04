@@ -74,6 +74,8 @@ export const brainServiceEnvironmentShape = {
     /** Both values gate review and claim notifications to one enrolled pilot learner. */
     RECOGNITION_NOTIFICATION_GRANT_ID: optionalEnvironmentString,
     RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID: optionalEnvironmentString,
+    /** Exact draft grant dedicated to scheduled Friday Recognition notifications. */
+    RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID: optionalEnvironmentString,
     APP_STORE_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_QUEUE_URL: optionalEnvironmentUrl,
