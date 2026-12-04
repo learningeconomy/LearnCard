@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
     APP_BOOT_CHUNK,
     APP_INITIAL_CHUNK,
+    APP_INTRO_SHARED_CHUNK,
+    APP_LOGIN_CHUNK,
     createCodeSplitting,
     createManualChunks,
     staticClosure,
@@ -137,17 +139,35 @@ describe('staticClosure', () => {
 describe('createCodeSplitting', () => {
     const entry = app('index.tsx');
     const routes = app('Routes.tsx');
+    const intro = app('intro/IntroSlides.tsx');
+    const login = app('pages/login/LoginPage.tsx');
     const meta = graphFrom({
         [entry]: [app('config.ts'), nm('react/index.js')],
         [app('config.ts')]: [],
         [routes]: [
             app('config.ts'),
             app('pages/Wallet.tsx'),
+            app('svgs/Caret.tsx'),
             app('Routes.scss'),
             nm('react/index.js'),
         ],
         [app('pages/Wallet.tsx')]: [],
+        [app('svgs/Caret.tsx')]: [],
         [app('Routes.scss')]: [],
+        [intro]: [
+            app('config.ts'),
+            app('svgs/Caret.tsx'),
+            app('intro/Slide.tsx'),
+            app('Routes.scss'),
+        ],
+        [app('intro/Slide.tsx')]: [],
+        [login]: [
+            app('config.ts'),
+            app('svgs/Caret.tsx'),
+            app('pages/Wallet.tsx'),
+            app('login/EmailForm.tsx'),
+        ],
+        [app('login/EmailForm.tsx')]: [],
         [nm('react/index.js')]: [],
         [app('pages/Lazy.tsx')]: [],
     });
@@ -155,16 +175,22 @@ describe('createCodeSplitting', () => {
         paraglideBaseLocale: 'en',
         entryRoots: [entry],
         bootRoots: [routes],
+        introRoots: [intro],
+        loginRoots: [login],
     });
     const nameOf = (group: (typeof groups)[number], id: string) =>
         typeof group.name === 'string' ? group.name : group.name(id, meta);
-    const bootGroup = groups.find(group => group.priority === 1)!;
+    const initialGroup = groups.find(group => group.name === APP_INITIAL_CHUNK)!;
+    const introGroup = groups[4];
+    const bootGroup = groups[5];
+    const loginGroup = groups[6];
 
-    it('lists vendors first, then lazy shared modules, the initial chunk, and the boot chunk', () => {
-        expect(groups.map(group => group.priority)).toEqual([4, 3, 3, 2, 1]);
+    it('lists vendors first, then lazy shared modules, the initial chunk, intro, boot, and login', () => {
+        expect(groups.map(group => group.priority)).toEqual([6, 5, 5, 4, 3, 2, 1]);
         expect(nameOf(groups[0], nm('react/index.js'))).toBe('vendor-react');
         expect(nameOf(groups[0], app('pages/Wallet.tsx'))).toBeNull();
-        expect(groups[3]).toMatchObject({ name: APP_INITIAL_CHUNK, tags: ['$initial'] });
+        expect(initialGroup).toMatchObject({ tags: ['$initial'], priority: 4 });
+        expect(groups[3]).toBe(initialGroup);
     });
 
     it('keeps the Paraglide dispatcher and learn-card-types out of the startup chunks', () => {
@@ -184,8 +210,26 @@ describe('createCodeSplitting', () => {
         expect(nameOf(bootGroup, app('Routes.scss'))).toBeNull();
     });
 
+    it('gives what the intro and the boot graph share their own chunk', () => {
+        expect(nameOf(introGroup, app('svgs/Caret.tsx'))).toBe(APP_INTRO_SHARED_CHUNK);
+        expect(nameOf(introGroup, app('Routes.scss'))).toBe(APP_INTRO_SHARED_CHUNK);
+        // Intro-only code, boot-only code, and the entry's code stay out.
+        expect(nameOf(introGroup, app('intro/Slide.tsx'))).toBeNull();
+        expect(nameOf(introGroup, app('pages/Wallet.tsx'))).toBeNull();
+        expect(nameOf(introGroup, routes)).toBeNull();
+        expect(nameOf(introGroup, app('config.ts'))).toBeNull();
+    });
+
+    it('keeps login-only code out of the boot chunk and in its own chunk', () => {
+        expect(nameOf(bootGroup, login)).toBeNull();
+        expect(nameOf(bootGroup, app('login/EmailForm.tsx'))).toBeNull();
+        expect(nameOf(loginGroup, login)).toBe(APP_LOGIN_CHUNK);
+        expect(nameOf(loginGroup, app('login/EmailForm.tsx'))).toBe(APP_LOGIN_CHUNK);
+        expect(nameOf(loginGroup, app('config.ts'))).toBeNull();
+    });
+
     it('leaves stylesheets out of the initial chunk', () => {
-        const test = groups[3].test as (id: string) => boolean;
+        const test = initialGroup.test as (id: string) => boolean;
         expect(test(app('index.scss'))).toBe(false);
         expect(test(app('index.tsx'))).toBe(true);
     });

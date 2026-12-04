@@ -295,14 +295,19 @@ const chunkPrefetchList = (): Plugin => {
 };
 
 // Lazy modules every launch loads right after the entry: the app shell, the route table, and
-// the pages AppRouter preloads (login, dashboard, wallet). Their static graphs share one chunk.
+// the pages AppRouter preloads (dashboard, wallet). Their static graphs share one chunk.
+// LoginPage is not here: it has no ROUTE_PRELOAD entry, so a signed-in launch must not load it.
 const BOOT_ROOTS = [
     'src/FullApp.tsx',
     'src/Routes.tsx',
-    'src/pages/login/LoginPage.tsx',
     'src/pages/dashboard/DashboardPage.tsx',
     'src/pages/wallet/WalletPage.tsx',
 ];
+
+// The native first-launch intro renders before FullApp loads, so what it shares with the boot
+// graph goes in its own chunk. LoginPage and what it pulls in load only on /login.
+const INTRO_ROOTS = ['src/components/intro-slides/IntroSlides.tsx'];
+const LOGIN_ROOTS = ['src/pages/login/LoginPage.tsx'];
 
 const paraglideBaseLocale = (
     JSON.parse(readFileSync(path.join(__dirname, 'project.inlang/settings.json'), 'utf8')) as {
@@ -385,11 +390,13 @@ export default defineConfig(async ({ mode, command }) => {
             rollupOptions: {
                 onwarn: paraglideMissingKeyOnWarn,
                 output: {
-                    // Vendor groups plus one initial and one boot chunk. See vendorChunks.ts.
+                    // Vendor groups plus one initial, one boot, one login and one intro-shared chunk. See vendorChunks.ts.
                     codeSplitting: createCodeSplitting({
                         paraglideBaseLocale,
                         entryRoots: [path.resolve(__dirname, 'src/index.tsx')],
                         bootRoots: BOOT_ROOTS.map(file => path.resolve(__dirname, file)),
+                        introRoots: INTRO_ROOTS.map(file => path.resolve(__dirname, file)),
+                        loginRoots: LOGIN_ROOTS.map(file => path.resolve(__dirname, file)),
                     }),
                 },
             },
