@@ -296,7 +296,7 @@ const BoostListItem: React.FC<BoostListItemProps> = ({
         if (!onClick || (event.key !== 'Enter' && event.key !== ' ')) return;
 
         event.preventDefault();
-        onClick();
+        event.currentTarget.click();
     };
 
     return (

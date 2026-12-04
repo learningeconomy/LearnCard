@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
+import { IonTabButton } from '@ionic/react';
 import { Router } from 'react-router-dom';
 import { createMemoryHistory } from 'history';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -314,6 +315,39 @@ describe('message host impressions', () => {
             });
             expect(screen.queryByText('Skip')).toBeNull();
             expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown']);
+        });
+        it('cycles through the mobile Apps tab shadow control and completes on its keyboard selection', async () => {
+            const selected = vi.fn();
+            const { container } = render(
+                <IonTabButton
+                    data-iam-anchor="nav.apps"
+                    tab="apps"
+                    href="/launchpad"
+                    onClick={selected}
+                >
+                    Apps
+                </IonTabButton>
+            );
+            const { onEvent, router } = await start([{ anchor: 'nav.apps', title: 'Find apps' }]);
+            selected.mockImplementation(() => router.push('/launchpad'));
+            const host = container.querySelector('ion-tab-button')!;
+            const control = host.shadowRoot!.querySelector<HTMLElement>('[role="tab"]')!;
+            const done = screen.getByRole('button', { name: 'Done' });
+            const skip = screen.getByRole('button', { name: 'Skip' });
+            expect(document.activeElement).toBe(done);
+            fireEvent.keyDown(done, { key: 'Tab' });
+            expect(document.activeElement).toBe(skip);
+            fireEvent.keyDown(skip, { key: 'Tab' });
+            expect(host.shadowRoot!.activeElement).toBe(control);
+            fireEvent.keyDown(control, { key: 'Tab', composed: true });
+            expect(document.activeElement).toBe(done);
+            fireEvent.keyDown(done, { key: 'Tab', shiftKey: true });
+            expect(host.shadowRoot!.activeElement).toBe(control);
+            fireEvent.keyUp(control, { key: ' ', composed: true });
+            expect(selected).toHaveBeenCalledOnce();
+            expect(router.location.pathname).toBe('/launchpad');
+            expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown', 'action']);
+            expect(screen.queryByRole('dialog')).toBeNull();
         });
         it('retains the active step on its own navigation, skips a missing anchor and permits the last click', async () => {
             const { activate, router, onEvent } = await start([

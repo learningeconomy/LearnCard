@@ -87,8 +87,9 @@ export const InAppMessageTour: React.FC<TourProps> = ({
     }, [index, ready]);
 
     useLayoutEffect(() => {
-        const includesAnchor = (event: Event) =>
-            Boolean(final && target && event.composedPath().includes(target.element));
+        const anchor = final ? target?.element : undefined;
+        const tab = anchor?.matches('ion-tab-button') ? anchor : undefined;
+        const activate = () => exit('action');
         const keyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 event.preventDefault();
@@ -96,9 +97,11 @@ export const InAppMessageTour: React.FC<TourProps> = ({
                 exit('dismissed');
             } else if (event.key === 'Tab') {
                 const controls: Array<HTMLElement | null> = [next.current, skip.current];
-                if (final && target && target.element.tabIndex >= 0) controls.push(target.element);
+                const anchorControl =
+                    tab?.shadowRoot?.querySelector<HTMLElement>('[part~="native"]') ?? anchor;
+                if (anchorControl && anchorControl.tabIndex >= 0) controls.push(anchorControl);
                 const available = controls.filter((el): el is HTMLElement => Boolean(el));
-                const focused = available.findIndex(el => el === document.activeElement);
+                const focused = available.findIndex(el => event.composedPath().includes(el));
                 const delta = event.shiftKey ? -1 : 1;
                 event.preventDefault();
                 available[(focused + delta + available.length) % available.length]?.focus({
@@ -108,16 +111,19 @@ export const InAppMessageTour: React.FC<TourProps> = ({
         };
         const click = (event: MouseEvent) => {
             if (layer.current && event.composedPath().includes(layer.current)) return;
-            if (includesAnchor(event)) {
-                exit('action');
+            if (anchor && event.composedPath().includes(anchor)) {
+                if (!tab) activate();
             } else {
                 event.preventDefault();
                 event.stopImmediatePropagation();
             }
         };
+        // Ionic emits the same selection event for pointer, Enter and Space activations.
+        tab?.addEventListener('ionTabButtonClick', activate, true);
         window.addEventListener('keydown', keyDown, true);
         window.addEventListener('click', click, true);
         return () => {
+            tab?.removeEventListener('ionTabButtonClick', activate, true);
             window.removeEventListener('keydown', keyDown, true);
             window.removeEventListener('click', click, true);
         };
