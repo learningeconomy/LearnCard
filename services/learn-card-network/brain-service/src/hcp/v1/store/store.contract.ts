@@ -794,6 +794,34 @@ export const describeHcpV1StoreContract = (
                 );
             });
 
+            it('serializes concurrent re-adds of one dismissed credential: exactly one wins', async () => {
+                // Repeated, so a race between the check and the write shows up reliably.
+                for (let round = 0; round < 10; round++) {
+                    const key = `re-add-${round}`;
+                    await store.putCredentialLink(
+                        link(key, { state: 'dismissed', entryId: null }),
+                        null
+                    );
+                    const ids = [0, 1, 2].map(n => `urn:uuid:${key}-entry-${n}`);
+                    const results = await Promise.all(
+                        ids.map(id =>
+                            store.insertEntryWithCredentialLink(
+                                entry(id),
+                                audit(),
+                                link(key, { entryId: id }),
+                                { entryId: null }
+                            )
+                        )
+                    );
+                    expect(results.filter(Boolean)).toHaveLength(1);
+                    const winner = ids[results.indexOf(true)]!;
+                    expect((await store.getCredentialLink(SUBJECT, key))?.entryId).toBe(winner);
+                    // Losers stored nothing: no active entry is left unlinked.
+                    for (const id of ids.filter(id => id !== winner))
+                        expect(await store.getEntry(SUBJECT, id)).toBeNull();
+                }
+            });
+
             it('stores nothing when the link compare-and-set loses', async () => {
                 await store.putCredentialLink(link('a'), null);
                 expect(

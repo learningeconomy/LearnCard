@@ -669,12 +669,21 @@ async function putLinkIn(
         );
         return Boolean(result.records[0]?.get('created'));
     }
-    const result = await tx.run(
-        `MATCH (l:HcpV1CredentialLink {subjectDid: $link.subjectDid, sourceKey: $link.sourceKey})
-        WHERE (l.entryId IS NULL AND $expected IS NULL) OR l.entryId = $expected
-        SET l = $link
-        RETURN count(l) AS changed`,
-        { link: linkProps(link), expected: expected.entryId }
+    // Lock the link first, then check its entryId (as rotateRefreshToken does): a
+    // concurrent re-add waits on the lock and then sees the winner's entryId. Without
+    // the lock both could pass the check before either wrote.
+    const locked = await tx.run(
+        `MATCH (l:HcpV1CredentialLink {subjectDid: $subjectDid, sourceKey: $sourceKey})
+        SET l._lock = coalesce(l._lock, 0) + 1
+        RETURN l.entryId AS entryId`,
+        { subjectDid: link.subjectDid, sourceKey: link.sourceKey }
     );
-    return num(result.records[0]!.get('changed')) > 0;
+    const row = locked.records[0];
+    if (!row || (row.get('entryId') ?? null) !== expected.entryId) return false;
+    await tx.run(
+        `MATCH (l:HcpV1CredentialLink {subjectDid: $link.subjectDid, sourceKey: $link.sourceKey})
+        SET l = $link`,
+        { link: linkProps(link) }
+    );
+    return true;
 }
