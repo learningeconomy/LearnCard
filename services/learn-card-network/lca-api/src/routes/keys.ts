@@ -24,7 +24,13 @@ import { encryptAuthShare, decryptAuthShare } from '@helpers/shareEncryption.hel
 import { maskEmail } from '@helpers/maskEmail';
 import { isSyntheticEmail } from '@helpers/syntheticEmail.helpers';
 import { deleteClassLinkDataForAccount } from '@helpers/classlinkDeletion.helpers';
+import { firebaseErrorCode } from '@helpers/classlinkFirebaseUser.helpers';
+import { getAdminAuth } from '@helpers/firebaseAdminAuth.helpers';
 import { pinClassLinkIdentitiesToAccount } from '@helpers/classlinkContext.helpers';
+import {
+    demoteUnlinkedPrimaryEmails,
+    getSchoolNoticeRecipients,
+} from '@helpers/classlinkPrimaryEmail.helpers';
 import cache from '@cache';
 import { setValidChallengeForDid } from '@cache/challenges';
 import { checkRateLimit, clearRateLimit } from '@helpers/rateLimit.helpers';
@@ -225,6 +231,42 @@ export async function verifyAndGetContactMethod(
     };
 }
 
+/** A deletion needs a sign-in this recent, like Firebase's own `requires-recent-login`. */
+export const ACCOUNT_DELETION_MAX_AUTH_AGE_SECONDS = 5 * 60;
+
+/** `PRECONDITION_FAILED` message the app maps to "sign in again to delete your account". */
+export const ACCOUNT_DELETION_RECENT_LOGIN_MESSAGE = 'requires-recent-login';
+
+/**
+ * Account deletion is destructive and now runs with Admin rights, so it keeps the guard the
+ * client-side Firebase delete had: the Firebase sign-in must be recent. Firebase tokens
+ * always carry `auth_time`; E2E tokens may omit it.
+ */
+const assertRecentSignInForDeletion = (user: { providerType: string; authTime?: number }) => {
+    if (user.providerType !== 'firebase') return;
+    if (user.authTime === undefined) {
+        if (environment.IS_E2E_TEST || environment.IS_OFFLINE) return;
+    } else if (Date.now() / 1000 - user.authTime <= ACCOUNT_DELETION_MAX_AUTH_AGE_SECONDS) return;
+    throw new TRPCError({
+        code: 'PRECONDITION_FAILED',
+        message: ACCOUNT_DELETION_RECENT_LOGIN_MESSAGE,
+    });
+};
+
+/** Delete the account's Firebase user. True when it is gone (already gone counts). */
+const deleteFirebaseUserForAccount = async (uid: string): Promise<boolean> => {
+    const auth = getAdminAuth();
+    if (!auth) return false;
+    try {
+        await auth.deleteUser(uid);
+        return true;
+    } catch (error) {
+        if (firebaseErrorCode(error) === 'auth/user-not-found') return true;
+        console.error('keys.account_deletion.firebase_user_failed');
+        return false;
+    }
+};
+
 export const requireUserKey = async (
     authProvider: AuthProviderMapping,
     message = 'User key not found. Set up SSS first.'
@@ -275,6 +317,19 @@ export const requireRecoverySessionRecord = async (
     return session as RecoverySessionRecord & { authProvider: AuthProviderMapping };
 };
 
+/**
+ * Refuse a `recover` token earned any way other than the email OTP. Tokens minted before
+ * `proof` existed have none and are accepted. Call after consuming the token.
+ */
+export const assertRecoverProof = (session: Pick<RecoverySessionRecord, 'proof'>): void => {
+    if (session.proof !== undefined && session.proof !== 'email-otp') {
+        throw new TRPCError({
+            code: 'UNAUTHORIZED',
+            message: 'This recovery session is invalid or expired. Start again.',
+        });
+    }
+};
+
 export const requireRecoverySession = async (
     token: string,
     scope: 'recover' | 'rebind'
@@ -304,13 +359,18 @@ export const assertRecoverySessionEpoch = (
 const notifyIdentityRebind = async (
     userKey: MongoUserKeyType,
     newContactMethod: ContactMethod,
-    branding: Partial<TenantBranding> | undefined
+    branding: Partial<TenantBranding> | undefined,
+    /** Read before a demote that would end the alias; looked up here when absent. */
+    schoolRecipients?: string[]
 ): Promise<void> => {
     const recipients = new Set<string>();
 
     if (userKey.contactMethod.type === 'email') recipients.add(userKey.contactMethod.value);
     if (userKey.recoveryEmail) recipients.add(userKey.recoveryEmail);
     if (newContactMethod.type === 'email') recipients.add(newContactMethod.value);
+    // LC-2409: the ClassLink school address while its alias is live (best effort).
+    for (const school of schoolRecipients ?? (await getSchoolNoticeRecipients(userKey)))
+        recipients.add(school);
     // Synthetic ClassLink account addresses are undeliverable; never mail them.
     for (const recipient of recipients) {
         if (isSyntheticEmail(recipient)) recipients.delete(recipient);
@@ -374,9 +434,13 @@ const getAccountSecuredRecipients = (userKey: MongoUserKeyType): string[] => {
 const notifyAccountSecured = async (
     userKey: MongoUserKeyType,
     branding: Partial<TenantBranding> | undefined,
-    securedAt: Date
+    securedAt: Date,
+    /** LC-2409: the ClassLink school addresses, read before the revoke's demote. */
+    schoolRecipients: string[] = []
 ): Promise<void> => {
     const recipients = getAccountSecuredRecipients(userKey);
+    for (const school of schoolRecipients)
+        if (!recipients.includes(school)) recipients.push(school);
     if (recipients.length === 0) return;
 
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -565,6 +629,7 @@ export const keysRouter = t.router({
                 scope: 'recover',
                 authProvider: verification.record.authProvider,
                 securityEpoch: getSecurityEpoch(userKey),
+                proof: 'email-otp',
             });
 
             return {
@@ -605,6 +670,7 @@ export const keysRouter = t.router({
                 input.recoverySessionToken,
                 'recover'
             );
+            assertRecoverProof(recoverSession);
             const { authProvider } = recoverSession;
             if (input.type === 'escrow') {
                 throw new TRPCError({
@@ -767,12 +833,19 @@ export const keysRouter = t.router({
             // Fill-only re-pin for a ClassLink identity created on the old uid between the
             // pin above and the commit. Best effort: the pin before the commit is the guarantee.
             await pinClassLinkIdentitiesToAccount(oldUserKey).catch(() => undefined);
+            // Read before the demote below ends the school alias, so the school address still
+            // hears about the rebind (LC-2409). Never throws.
+            const schoolRecipients = await getSchoolNoticeRecipients(oldUserKey);
+            // The old login no longer opens the account: demote a personal email promoted on
+            // it (or record demotePending). Never throws.
+            await demoteUnlinkedPrimaryEmails(input.primaryDid, 'rebind');
 
             // Notification is intentionally fail-open after the security update commits.
             void notifyIdentityRebind(
                 oldUserKey,
                 newContactMethod,
-                ctx.tenant?.emailBranding
+                ctx.tenant?.emailBranding,
+                schoolRecipients
             ).catch(error => console.error('[completeRecoveryRebind] Notification failed:', error));
 
             return {
@@ -1013,6 +1086,12 @@ export const keysRouter = t.router({
             // Fill-only re-pin for a ClassLink identity created on a removed uid between the pin
             // above and the commit. Best effort: the pin before the commit is the guarantee.
             await pinClassLinkIdentitiesToAccount(userKey).catch(() => undefined);
+            // Read before the demote below can end the school alias, so the school address
+            // still gets the account-secured notice (LC-2409). Never throws.
+            const schoolRecipients = await getSchoolNoticeRecipients(userKey);
+            // Unlinked logins no longer open the account: demote a personal email promoted on
+            // one of them (or record demotePending). Never throws.
+            await demoteUnlinkedPrimaryEmails(input.primaryDid, 'revoke');
 
             // Clean-up only: pending holds already cannot release once the commit lands
             // (`/complete` needs a confirmed escrow at the hold's version, and escrow is
@@ -1021,7 +1100,12 @@ export const keysRouter = t.router({
                 console.error('[revokeOtherDevices] Pending escrow hold clean-up failed')
             );
             // Fail-open after the commit: the owner may not be the one who ran this.
-            await notifyAccountSecured(userKey, ctx.tenant?.emailBranding, new Date());
+            await notifyAccountSecured(
+                userKey,
+                ctx.tenant?.emailBranding,
+                new Date(),
+                schoolRecipients
+            );
 
             return {
                 success: true as const,
@@ -2116,20 +2200,57 @@ export const keysRouter = t.router({
                 challenge: z.string().min(1),
             })
         )
-        .output(z.object({ success: z.boolean() }))
+        .output(
+            z.object({
+                success: z.boolean(),
+                /**
+                 * Whether the account's Firebase user was deleted here. When false (a
+                 * non-Firebase provider, or the Admin call failed) the client deletes it.
+                 */
+                firebaseUserDeleted: z.boolean().optional(),
+                classLinkCleanupPending: z.boolean().optional(),
+            })
+        )
         .mutation(async ({ ctx, input }) => {
-            const { authProvider } = await verifyAndGetContactMethod(input);
+            // A revoked session (e.g. after "Secure my account") cannot delete the account.
+            const { authProvider, user } = await verifyAndGetContactMethod(input, {
+                checkRevoked: true,
+            });
+            assertRecentSignInForDeletion(user);
             const userKey = await requireUserKey(authProvider);
 
             assertDidOwner(userKey, ctx.user.did);
+            // Preserve the DID ownership of legacy school identities before removing the
+            // key record, so a failed cascade can still be retried with the device signer.
+            await pinClassLinkIdentitiesToAccount(userKey);
             await deleteUserKeyByAuthProvider(authProvider);
 
-            // Cascade the account's ClassLink data. Best effort: the key is already gone, and
-            // classlink.deleteMyData (idempotent, DID-keyed) can finish the job later.
-            await deleteClassLinkDataForAccount(userKey, { clearPrivacyLock: true }).catch(() =>
-                console.error('classlink.account_deletion.cascade_failed')
-            );
+            // The key record is gone, but the device can still authorize the DID-keyed
+            // cleanup route. Surface incomplete work so the client can retry before forgetting.
+            let classLinkCleanupPending: boolean;
+            try {
+                const cleanup = await deleteClassLinkDataForAccount(userKey, {
+                    clearPrivacyLock: true,
+                    accountDeleted: true,
+                });
+                classLinkCleanupPending = Boolean(cleanup.deferredIdentities);
+            } catch {
+                classLinkCleanupPending = true;
+                console.error('classlink.account_deletion.cascade_failed');
+            }
 
-            return { success: true };
+            // LC-2409: delete the Firebase user last, with Admin rights. A ClassLink sign-in
+            // always maps to the same uid (`classLinkFirebaseUid`), so the uid comes back on
+            // the next school sign-in; with the key gone it then starts a new account.
+            const firebaseUserDeleted =
+                authProvider.type === 'firebase'
+                    ? await deleteFirebaseUserForAccount(authProvider.id)
+                    : false;
+
+            return {
+                success: true,
+                firebaseUserDeleted,
+                ...(classLinkCleanupPending ? { classLinkCleanupPending: true } : {}),
+            };
         }),
 });
