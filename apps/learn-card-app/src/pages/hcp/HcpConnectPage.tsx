@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { IonContent, IonPage } from '@ionic/react';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 import { useHistory, useLocation } from 'react-router-dom';
 
 import { ModalTypes, useConsentedContracts, useContract, useModal } from 'learn-card-base';
@@ -99,8 +99,8 @@ const HcpConnectPage: React.FC = () => {
     const parsed = useMemo(() => parseConsentLink(location.search), [location.search]);
 
     return (
-        <IonPage>
-            <IonContent fullscreen>
+        <AppPage>
+            <AppContent fullscreen>
                 <div className="font-poppins mx-auto w-full max-w-[480px] px-5 pt-[max(24px,calc(var(--ion-safe-area-top,0px)+12px))] pb-14">
                     <HcpHeader title={m['hcp.connect.heading']()} />
                     <HcpProfileGate>
@@ -132,8 +132,8 @@ const HcpConnectPage: React.FC = () => {
                         )}
                     </HcpProfileGate>
                 </div>
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 

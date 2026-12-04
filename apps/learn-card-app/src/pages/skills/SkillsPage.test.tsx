@@ -12,9 +12,10 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('react-router-dom', () => ({ useLocation: () => ({ search: '' }) }));
-vi.mock('@ionic/react', () => ({
-    IonPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    IonContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+vi.mock('learn-card-base/ui/chrome', async importOriginal => ({
+    ...(await importOriginal<typeof import('learn-card-base/ui/chrome')>()),
+    AppPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    AppContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 vi.mock('learn-card-base', async importOriginal => ({
     ...(await importOriginal<typeof import('learn-card-base')>()),

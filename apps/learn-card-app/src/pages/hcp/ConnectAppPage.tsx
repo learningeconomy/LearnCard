@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { IonContent, IonPage } from '@ionic/react';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 import { useLocation } from 'react-router-dom';
 
 import * as m from '../../paraglide/messages.js';
@@ -23,8 +23,8 @@ const ConnectAppPage: React.FC = () => {
     }, [location.search]);
 
     return (
-        <IonPage>
-            <IonContent fullscreen>
+        <AppPage>
+            <AppContent fullscreen>
                 <div className="font-poppins mx-auto w-full max-w-[480px] px-5 pt-[max(24px,calc(var(--ion-safe-area-top,0px)+12px))] pb-14">
                     <HcpHeader title={m['hcp.connect.heading']()} />
                     <HcpProfileGate>
@@ -35,8 +35,8 @@ const ConnectAppPage: React.FC = () => {
                         )}
                     </HcpProfileGate>
                 </div>
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 

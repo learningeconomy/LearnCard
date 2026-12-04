@@ -93,7 +93,10 @@ export default defineConfig(({ mode, command }) => {
             i18nImportGuard(),
             react(),
             svgr(),
-            basicSsl(),
+            // HTTPS by default. `start:android-server` serves plain HTTP because the Android
+            // live-reload WebView (`start-android`) loads http://localhost:3000 through
+            // `adb reverse` and would reject basicSsl's self-signed certificate.
+            ...(process.env.SCOUTS_DEV_HTTP === '1' ? [] : [basicSsl()]),
             tsconfigPaths({ projects: [path.resolve(__dirname, 'tsconfig.json')] }),
             paraglideVitePlugin({
                 project: './project.inlang',
