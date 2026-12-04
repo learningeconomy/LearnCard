@@ -20,11 +20,11 @@ const directLink = (client: string, extra: Record<string, string> = {}) =>
 const allowButton = (page: import('@playwright/test').Page) =>
     page.getByRole('button', { name: 'Allow', exact: true });
 
-const expectExpiresInAboutAnHour = (expiresAt: string | null) => {
+const expectExpiresInAbout = (expiresAt: string | null, hours: number) => {
     expect(expiresAt).not.toBeNull();
     const left = new Date(expiresAt!).getTime() - Date.now();
-    expect(left).toBeGreaterThan(50 * 60 * 1000);
-    expect(left).toBeLessThanOrEqual(HOUR + 60 * 1000);
+    expect(left).toBeGreaterThan((hours * 60 - 10) * 60 * 1000);
+    expect(left).toBeLessThanOrEqual((hours * 60 + 60) * 60 * 1000);
 };
 
 test.describe('HCP connect and consent', () => {
@@ -77,7 +77,7 @@ test.describe('HCP connect and consent', () => {
             'goals_and_constraints',
         ]);
         expect(grant!.grantType).toBe('temporary');
-        expectExpiresInAboutAnHour(grant!.expiresAt);
+        expectExpiresInAbout(grant!.expiresAt, 1);
     });
 
     test("Don't Allow on a direct link changes nothing", async ({ page }) => {
@@ -98,17 +98,16 @@ test.describe('HCP connect and consent', () => {
         await signIn(page, person);
         await page.goto(`/hcp/connect?${new URLSearchParams({ contract: uri })}`);
 
+        // ConsentFlow confirmation, not the old HCP consent screen.
         await expect(
-            page.getByRole('heading', {
-                name: 'E2E Study Buddy would like to see some of your info',
-            })
-        ).toBeVisible({ timeout: 60_000 });
-        await expect(
-            page.getByText("Offered by HCP E2E Person's LearnCard account.")
-        ).toBeVisible();
+            page.locator('header').getByText('E2E Study Buddy', { exact: true })
+        ).toBeVisible({
+            timeout: 60_000,
+        });
+        await expect(page.getByRole('heading', { name: 'Your info', exact: true })).toBeVisible();
         await expect(page.getByText("LearnCard can't confirm who made this link.")).toHaveCount(0);
 
-        await allowButton(page).click();
+        await page.getByRole('button', { name: 'Accept', exact: true }).click();
         await page.waitForURL(/\/hcp\?tab=apps$/);
 
         const grants = await grantsOf(person);
@@ -134,7 +133,7 @@ test.describe('HCP connect and consent', () => {
             for (const scope of scopes) {
                 await expect(page.getByText(scope, { exact: true })).toBeVisible();
             }
-            await expect(page.getByText('1 hour')).toBeVisible();
+            await expect(page.getByRole('radio', { name: '4 hours', exact: true })).toBeChecked();
             await expect(
                 page.getByText("It can only look. It can't change anything.")
             ).toBeVisible();
@@ -148,7 +147,7 @@ test.describe('HCP connect and consent', () => {
             expect(grants).toHaveLength(1);
             expect(grants[0]!.client.id).toBe(clientDid);
             expect(grants[0]!.grantType).toBe('temporary');
-            expectExpiresInAboutAnHour(grants[0]!.expiresAt);
+            expectExpiresInAbout(grants[0]!.expiresAt, 4);
         } finally {
             await oauth.callback.close();
         }
@@ -192,7 +191,7 @@ test.describe('HCP connect and consent', () => {
             await page.waitForURL(/\/login\?redirectTo=/, { timeout: 60_000 });
             const loginUrl = page.url();
             const redirectTo = new URL(loginUrl).searchParams.get('redirectTo') ?? '';
-            expect(redirectTo).toMatch(/^\/hcp\/connect\?oauth_request=[\w-]+\.[\w-]+\.[\w-]+$/);
+            expect(redirectTo).toMatch(/^\/connect-app\?oauth_request=[\w-]+\.[\w-]+\.[\w-]+$/);
 
             await signIn(page, person);
             // The login page resumes the saved redirect once the person is signed in.

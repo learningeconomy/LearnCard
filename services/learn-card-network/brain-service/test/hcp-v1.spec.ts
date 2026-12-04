@@ -603,6 +603,112 @@ describe('HCP v1 router (hcp.v1.*)', () => {
         ).rejects.toMatchObject({ hcp: { type: 'scope-denied' } });
     });
 
+    it("follows the HCP categories in the person's ConsentFlow terms (terms.hcp)", async () => {
+        await neogma.queryRunner.run(
+            'MATCH (n) WHERE n:ConsentFlowContract OR n:ConsentFlowContractVersion OR n:ConsentFlowTerms DETACH DELETE n'
+        );
+        const operator = await getUser('f'.repeat(64));
+        await operator.clients.fullAuth.profile.createProfile({
+            profileId: 'hcp-operator',
+            displayName: 'Tutor Co',
+        });
+        const own = subject.clients.fullAuth.hcp.v1;
+        const asAgent = agent.clients.fullAuth.hcp.v1;
+        const agentDid = agent.learnCard.id.did();
+        const contractUri = await operator.clients.fullAuth.contracts.createConsentFlowContract({
+            name: 'Demo Tutor',
+            contract: {
+                ...minimalContract,
+                hcp: {
+                    agents: [agentDid],
+                    categories: ['education_learner_profile', 'goals_and_constraints'],
+                    actions: ['read' as const],
+                    purposes: [{ code: PURPOSE, description: 'Tutoring' }],
+                    duration: '4h' as const,
+                },
+            },
+        });
+        const read = (grantId: string) =>
+            asAgent.entries
+                .query({ grantId, query: 'plan', purpose: PURPOSE })
+                .then(result => result.categoriesSearched);
+        const termsWith = (categories?: string[]) => ({
+            ...minimalTerms,
+            ...(categories ? { hcp: { categories } } : {}),
+        });
+        const storedHcp = async (termsUri: string) => {
+            const records = await subject.clients.fullAuth.contracts.getConsentedContracts();
+            return records.records.find(record => record.uri === termsUri)?.terms.hcp;
+        };
+
+        // A category the contract does not offer is not valid terms.
+        await expect(
+            subject.clients.fullAuth.contracts.consentToContract({
+                contractUri,
+                terms: termsWith(['health_context']),
+            })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+        const { termsUri } = await subject.clients.fullAuth.contracts.consentToContract({
+            contractUri,
+            terms: termsWith(['education_learner_profile']),
+        });
+        expect(await storedHcp(termsUri)).toEqual({ categories: ['education_learner_profile'] });
+
+        // The grant comes from the terms: no access in the request.
+        const source = { type: 'consentflow' as const, contractUri, contractVersion: 1, termsUri };
+        const first = await own.grants.create({ client: { id: agentDid }, source });
+        expect(first.access.flatMap(detail => detail.categories)).toEqual([
+            'education_learner_profile',
+        ]);
+        expect(await read(first.grantId)).toEqual(['education_learner_profile']);
+
+        // Adding a category in the terms does not widen the live grant; a new grant does.
+        const update = (terms: ReturnType<typeof termsWith>) =>
+            subject.clients.fullAuth.contracts.updateConsentedContractTerms({
+                uri: termsUri,
+                terms,
+            });
+        await update(termsWith(['education_learner_profile', 'goals_and_constraints']));
+        expect(await storedHcp(termsUri)).toEqual({
+            categories: ['education_learner_profile', 'goals_and_constraints'],
+        });
+        expect(await read(first.grantId)).toEqual(['education_learner_profile']);
+        const second = await own.grants.create({ client: { id: agentDid }, source });
+        expect(await read(second.grantId)).toEqual([
+            'goals_and_constraints',
+            'education_learner_profile',
+        ]);
+        expect((await own.grants.get({ grantId: first.grantId })).status).toBe('revoked');
+
+        // Dropping a category narrows the live grant at once.
+        await update(termsWith(['goals_and_constraints']));
+        expect(await storedHcp(termsUri)).toEqual({ categories: ['goals_and_constraints'] });
+        expect(await read(second.grantId)).toEqual(['goals_and_constraints']);
+
+        // Choosing none ends its access; terms stay live.
+        await update(termsWith([]));
+        expect(await storedHcp(termsUri)).toEqual({ categories: [] });
+        await expect(read(second.grantId)).rejects.toMatchObject({ hcp: { type: 'scope-denied' } });
+        await expect(own.grants.create({ client: { id: agentDid }, source })).rejects.toMatchObject(
+            {
+                hcp: { type: 'malformed-request' },
+            }
+        );
+
+        // Terms that say nothing about HCP leave the grant as the contract offers it.
+        await update(termsWith());
+        expect(await storedHcp(termsUri)).toBeUndefined();
+        expect(await read(second.grantId)).toEqual([
+            'goals_and_constraints',
+            'education_learner_profile',
+        ]);
+
+        // Withdrawing the terms ends it.
+        await subject.clients.fullAuth.contracts.withdrawConsent({ uri: termsUri });
+        await expect(read(second.grantId)).rejects.toMatchObject({ hcp: { type: 'scope-denied' } });
+    });
+
     it('rejects malformed requests at the boundary', async () => {
         const subjectDid = subject.learnCard.id.did();
         const own = subject.clients.fullAuth.hcp.v1;

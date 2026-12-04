@@ -10790,6 +10790,13 @@
             "appSuggested": "{{app}} sugirió información para tu {{categories}}",
             "youAccepted": "Aceptaste una sugerencia para tu {{categories}}"
         },
+        "access": {
+            "title": "Tu información",
+            "intro": "{{app}} puede ver los tipos de información que elijas aquí. Puedes cambiarlo en cualquier momento.",
+            "groupLabel": "Información que {{app}} puede ver",
+            "chooseOne": "Elige al menos un tipo de información para continuar.",
+            "review": "Revisar y permitir"
+        },
         "connect": {
             "heading": "Compartir tu información",
             "title": "{{app}} quiere ver parte de tu información",
