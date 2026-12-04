@@ -137,10 +137,21 @@ const hideTrailingPartial = (text: string): string => {
  * Prepare tutor Markdown for rendering:
  * - escape raw HTML inside complete annotations, so `<img ...>` in a definition stays text
  *   and can't split the annotation across Markdown nodes
- * - hide a trailing partial annotation while streaming
+ * - hide a trailing partial annotation, only while the tutor message is streaming
  * Code spans and fenced code blocks are untouched.
  */
-export const prepareTutorHintMarkdown = (source: string): string => {
+export interface PrepareTutorHintOptions {
+    /**
+     * True only for the live tutor message that is still streaming. Hides a trailing partial
+     * annotation. Finished replies and learner messages leave the text as written.
+     */
+    streaming?: boolean;
+}
+
+export const prepareTutorHintMarkdown = (
+    source: string,
+    { streaming = false }: PrepareTutorHintOptions = {}
+): string => {
     if (!source.includes(OPEN)) return source;
     const spans = splitCodeSpans(source);
     let result = '';
@@ -151,7 +162,7 @@ export const prepareTutorHintMarkdown = (source: string): string => {
         }
         let text = escapeHtmlInAnnotations(span.text);
         const isLast = index === spans.length - 1;
-        if (isLast) text = hideTrailingPartial(text);
+        if (streaming && isLast) text = hideTrailingPartial(text);
         result += text;
     });
     return result;

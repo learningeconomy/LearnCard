@@ -17,11 +17,26 @@ describe('prepareTutorHintMarkdown', () => {
         );
     });
 
-    it('hides a trailing partial annotation, showing only the term', () => {
-        expect(prepareTutorHintMarkdown('Thanks to {{NT')).toBe('Thanks to NT');
-        expect(prepareTutorHintMarkdown('Thanks to {{NTT|')).toBe('Thanks to NTT');
-        expect(prepareTutorHintMarkdown('Thanks to {{NTT|Number Theo')).toBe('Thanks to NTT');
-        expect(prepareTutorHintMarkdown('Thanks to {{')).toBe('Thanks to ');
+    it('hides a trailing partial annotation while streaming, showing only the term', () => {
+        const streaming = { streaming: true };
+        expect(prepareTutorHintMarkdown('Thanks to {{NT', streaming)).toBe('Thanks to NT');
+        expect(prepareTutorHintMarkdown('Thanks to {{NTT|', streaming)).toBe('Thanks to NTT');
+        expect(prepareTutorHintMarkdown('Thanks to {{NTT|Number Theo', streaming)).toBe(
+            'Thanks to NTT'
+        );
+        expect(prepareTutorHintMarkdown('Thanks to {{', streaming)).toBe('Thanks to ');
+    });
+
+    it('leaves a trailing partial annotation literal unless streaming', () => {
+        expect(prepareTutorHintMarkdown('What does {{term|description')).toBe(
+            'What does {{term|description'
+        );
+        expect(prepareTutorHintMarkdown('What does {{term|description', { streaming: false })).toBe(
+            'What does {{term|description'
+        );
+        expect(prepareTutorHintMarkdown('What does {{term|description', { streaming: true })).toBe(
+            'What does term'
+        );
     });
 
     it('leaves unclosed annotations that are not at the end alone', () => {

@@ -4,8 +4,19 @@ import { createPortal } from 'react-dom';
 interface TutorHintProps {
     children?: React.ReactNode;
     'data-definition'?: string;
-    node?: { properties?: Record<string, unknown> };
+    // Streamdown passes the HAST element. Nodes parsed from raw HTML carry a source
+    // `position`; nodes our remark plugin creates don't.
+    node?: { properties?: Record<string, unknown>; position?: unknown };
 }
+
+// The shared modal overlay (`aside[data-lc-surface]`, e.g. #right-modal) is `position: fixed`
+// with z-index 100000, so a popover portaled to document.body at a lower z-index ends up behind
+// it. Portal into the overlay that contains the trigger instead, and fall back to body when the
+// hint isn't inside a modal.
+const MODAL_OVERLAY_SELECTOR = 'aside[data-lc-surface]';
+
+const getPopoverContainer = (trigger: HTMLElement | null): HTMLElement =>
+    trigger?.closest<HTMLElement>(MODAL_OVERLAY_SELECTOR) ?? document.body;
 
 const VIEWPORT_MARGIN = 8;
 const GAP = 6;
@@ -86,6 +97,11 @@ const TutorHint: React.FC<TutorHintProps> = props => {
                 event.stopPropagation();
                 event.stopImmediatePropagation();
                 close();
+                // If the popover was opened by hover, the trigger isn't focused. Focusing it
+                // would fire onFocus and reopen the popover, so mark this as a pointer focus.
+                if (document.activeElement !== triggerRef.current) {
+                    pointerFocusRef.current = true;
+                }
                 triggerRef.current?.focus({ preventScroll: true });
             }
         };
@@ -174,7 +190,7 @@ const TutorHint: React.FC<TutorHintProps> = props => {
                         id={popoverId}
                         role="tooltip"
                         data-tutor-hint-popover="true"
-                        className="fixed z-[1000] rounded-lg bg-grayscale-800 px-3 py-2 text-sm leading-snug text-white shadow-lg"
+                        className="fixed z-[100001] rounded-lg bg-grayscale-800 px-3 py-2 text-sm leading-snug text-white shadow-lg"
                         style={{
                             top: position?.top ?? -9999,
                             left: position?.left ?? -9999,
@@ -194,7 +210,7 @@ const TutorHint: React.FC<TutorHintProps> = props => {
                         <span aria-hidden="true"> — </span>
                         <span>{definition}</span>
                     </div>,
-                    document.body
+                    getPopoverContainer(triggerRef.current)
                 )}
         </>
     );
