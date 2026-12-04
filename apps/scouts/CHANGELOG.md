@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.90.56
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/helpers@2.0.1
+    - @learncard/didkey-plugin@2.0.1
+    - @learncard/lca-api-plugin@4.0.1
+    - @learncard/react@5.0.1
+    - @learncard/sss-key-manager@1.0.1
+
 ## 1.90.55
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @learncard/credential-library
 
+## 3.0.1
+
+### Patch Changes
+
+- Updated dependencies [[`36681c3113deabdba4c9544b1667dd20c5b06ac2`](https://github.com/learningeconomy/LearnCard/commit/36681c3113deabdba4c9544b1667dd20c5b06ac2)]:
+    - @learncard/types@7.1.0
+    - @learncard/sd-jwt-vc-plugin@1.0.1
+
 ## 3.0.0
 
 ### Major Changes
