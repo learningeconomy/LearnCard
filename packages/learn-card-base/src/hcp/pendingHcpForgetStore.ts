@@ -11,10 +11,25 @@ export const FORGET_NOTICE_AFTER_ATTEMPTS = 3;
 const BASE_RETRY_DELAY_MS = 30_000;
 const MAX_RETRY_DELAY_MS = 30 * 60_000;
 
+/**
+ * Saved before the wallet's remote delete is sent. On retry or restart it's checked against
+ * the wallet: gone means the delete committed and `withdrawUris` move to `uris`; still
+ * present means the delete didn't happen and the intent is dropped.
+ */
+export type HcpForgetIntent = {
+    /** The credential's index record URI, used to look it up in the wallet. */
+    recordUri: string;
+    /** URIs to withdraw once the record is confirmed gone (the record and its shared copies). */
+    withdrawUris: string[];
+};
+
 export type PendingHcpForget = {
     /** The profile that deleted the credentials; only its own wallet may retry. */
     profileDid: string;
+    /** Withdrawals for credentials confirmed deleted from the wallet. */
     uris: string[];
+    /** Deletes started but not yet confirmed (older saved queues have none). */
+    intents?: HcpForgetIntent[];
     attempts: number;
     nextAttemptAt: number;
 };
@@ -38,14 +53,26 @@ const readStorage = (): State => {
     }
 };
 
-const writeStorage = (state: State): void => {
+/** Writes the state and reports whether it reached localStorage (not just the memory copy). */
+const writeStorage = (state: State): boolean => {
     snapshot = state;
+    let durable = false;
     try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        const serialized = JSON.stringify(state);
+        window.localStorage.setItem(STORAGE_KEY, serialized);
+        // Read back: some webviews accept the call but don't keep the value.
+        durable = window.localStorage.getItem(STORAGE_KEY) === serialized;
     } catch {
+        // Quota exceeded or storage blocked.
+    }
+    if (durable) {
+        // An earlier failed read may have pinned the memory copy; disk is good again.
+        if (memoryFallback) memoryFallback = undefined;
+    } else {
         memoryFallback = state;
     }
     listeners.forEach(listener => listener());
+    return durable;
 };
 
 const getState = (): State => {
@@ -92,6 +119,56 @@ export const enqueuePendingHcpForget = (profileDid: string, uris: readonly strin
     });
 };
 
+const intentKey = (intent: HcpForgetIntent): string =>
+    JSON.stringify([intent.recordUri, [...intent.withdrawUris].sort()]);
+
+/**
+ * Saves a delete intent for the profile. Returns true only when it is on disk, so the caller
+ * can refuse the delete when it isn't (the in-memory copy wouldn't survive a restart).
+ */
+export const addHcpForgetIntent = (profileDid: string, intent: HcpForgetIntent): boolean => {
+    const state = getState();
+    const existing = state[profileDid];
+    const intents = existing?.intents ?? [];
+    const next: PendingHcpForget = {
+        profileDid,
+        uris: existing?.uris ?? [],
+        intents: intents.some(i => intentKey(i) === intentKey(intent))
+            ? intents
+            : [...intents, intent],
+        attempts: existing?.attempts ?? 0,
+        nextAttemptAt: existing?.nextAttemptAt ?? 0,
+    };
+    return writeStorage({ ...state, [profileDid]: next });
+};
+
+const withoutIntent = (
+    state: State,
+    profileDid: string,
+    intent: HcpForgetIntent,
+    promote: boolean
+): State => {
+    const existing = state[profileDid];
+    if (!existing) return state;
+    const key = intentKey(intent);
+    const intents = (existing.intents ?? []).filter(i => intentKey(i) !== key);
+    const uris = promote ? [...new Set([...existing.uris, ...intent.withdrawUris])] : existing.uris;
+    const next = { ...state };
+    if (uris.length === 0 && intents.length === 0) delete next[profileDid];
+    else next[profileDid] = { ...existing, uris, intents };
+    return next;
+};
+
+/** The record is confirmed gone from the wallet: its withdrawal is now owed. */
+export const confirmHcpForgetIntent = (profileDid: string, intent: HcpForgetIntent): void => {
+    writeStorage(withoutIntent(getState(), profileDid, intent, true));
+};
+
+/** The record is still in the wallet: the delete didn't happen, so nothing is withdrawn. */
+export const dropHcpForgetIntent = (profileDid: string, intent: HcpForgetIntent): void => {
+    writeStorage(withoutIntent(getState(), profileDid, intent, false));
+};
+
 /** The brain confirmed `uris`: drop them; an empty queue clears the notice too. */
 export const resolvePendingHcpForget = (profileDid: string, uris: readonly string[]): void => {
     const state = getState();
@@ -100,7 +177,7 @@ export const resolvePendingHcpForget = (profileDid: string, uris: readonly strin
     const done = new Set(uris);
     const rest = existing.uris.filter(uri => !done.has(uri));
     const next = { ...state };
-    if (rest.length === 0) delete next[profileDid];
+    if (rest.length === 0 && (existing.intents?.length ?? 0) === 0) delete next[profileDid];
     else next[profileDid] = { ...existing, uris: rest };
     writeStorage(next);
 };

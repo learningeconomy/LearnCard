@@ -12,7 +12,11 @@ import { getLogger } from '../../logging/logger';
 import { connectionPromptKeys } from '../connectionPrompts';
 import { invalidateBoostRecipientQueries } from '../queries/queries';
 import { invalidateCredentialIndexQueries } from '../queries/credentialIndexCache';
-import { forgetHcpCredentials } from '../../hcp/forgetHcpCredentials';
+import {
+    beginHcpDeleteIntent,
+    flushPendingHcpForget,
+    hcpProfileDidOf,
+} from '../../hcp/forgetHcpCredentials';
 const log = getLogger('mutations');
 
 export const getDeletedUrisForCredentialRecord = (record: LCR): string[] => {
@@ -284,19 +288,40 @@ export const useDeleteCredentialRecord = () => {
                 const category = getRecordCategory(record);
                 const deletedUris = getDeletedUrisForCredentialRecord(recordToDelete);
 
-                // Direct deletion using the record ID - no need to search for it
-                if (recordToDelete.id) {
-                    try {
-                        await wallet.index.LearnCloud.remove(recordToDelete.id);
-                    } catch (error) {
-                        if (
-                            !record.ignoreMissingRemoteRecord ||
-                            !isMissingCredentialRecordError(error)
-                        ) {
-                            throw error;
-                        }
-                    }
+                // LC-2419: save the withdrawal intent before the remote delete can commit, so an
+                // app that stops before the cleanup below still withdraws on restart. Throws
+                // (refusing the delete) if the intent can't be saved to disk.
+                const hcpIntent = beginHcpDeleteIntent(wallet, recordToDelete.uri, [
+                    recordToDelete.uri,
+                    ...deletedUris,
+                ]);
+                let remoteDeleted = false;
 
+                try {
+                    // Direct deletion using the record ID - no need to search for it
+                    if (recordToDelete.id) {
+                        try {
+                            await wallet.index.LearnCloud.remove(recordToDelete.id);
+                            remoteDeleted = true;
+                        } catch (error) {
+                            if (
+                                !record.ignoreMissingRemoteRecord ||
+                                !isMissingCredentialRecordError(error)
+                            ) {
+                                throw error;
+                            }
+                        }
+                    } else {
+                        log.error('Record ID not provided for deletion');
+                    }
+                } finally {
+                    // A returned delete is confirmed. Otherwise (a thrown error, or no record
+                    // id) check the wallet, so a lost response still withdraws and a delete that
+                    // didn't happen never withdraws a live credential.
+                    await hcpIntent.settle(remoteDeleted ? 'deleted' : 'failed');
+                }
+
+                if (recordToDelete.id) {
                     // Also try SQLite index for completeness (if available)
                     try {
                         const sqliteIndex = await wallet.index.SQLite?.get?.().catch(err =>
@@ -312,24 +337,17 @@ export const useDeleteCredentialRecord = () => {
                     } catch (error) {
                         log.error('SQLite removal error:', error);
                     }
-
-                    try {
-                        record.onLocalDeleteComplete?.();
-                    } catch (error) {
-                        log.error('Local delete completion callback failed:', error);
-                    }
-                } else {
-                    log.error('Record ID not provided for deletion');
-
-                    try {
-                        record.onLocalDeleteComplete?.();
-                    } catch (error) {
-                        log.error('Local delete completion callback failed:', error);
-                    }
                 }
 
-                // LC-2419: entries drawn from this credential go with it. Not awaited.
-                void forgetHcpCredentials(wallet, [recordToDelete.uri, ...deletedUris]);
+                try {
+                    record.onLocalDeleteComplete?.();
+                } catch (error) {
+                    log.error('Local delete completion callback failed:', error);
+                }
+
+                // LC-2419: entries drawn from this credential go with it, once the intent above
+                // is confirmed. Not awaited; the saved queue and retry hook cover failures.
+                void flushPendingHcpForget(wallet, hcpProfileDidOf(wallet));
 
                 return {
                     uri: recordToDelete.uri,
