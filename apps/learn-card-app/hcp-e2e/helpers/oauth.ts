@@ -113,4 +113,4 @@ export const exchangeCode = async (input: {
 
 /** The DID the AS derives for an OAuth client (oauth/client-did.ts). */
 export const oauthClientDid = (clientId: string) =>
-    `did:web:${new URL(ISSUER_URL).host.replace(':', '%3A')}:hcp:oauth-clients:${clientId}`;
+    `did:web:${new URL(ISSUER_URL).host.toLowerCase().replace(/:/g, '%3A')}:hcp:oauth-clients:${clientId}`;
