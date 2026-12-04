@@ -2,7 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { useWallet } from '../hooks/useWallet';
 import { switchedProfileStore, walletStore } from '../stores/walletStore';
-import { flushPendingHcpForget } from './forgetHcpCredentials';
+import { flushPendingHcpForget, hcpProfileDidOf } from './forgetHcpCredentials';
 import {
     getPendingHcpForget,
     makePendingHcpForgetDue,
@@ -43,7 +43,9 @@ export const usePendingHcpForgetRetry = (enabled = true): void => {
             else if (pending.nextAttemptAt > Date.now()) return;
             try {
                 const wallet = await initWalletRef.current();
-                if (!cancelled) await flushPendingHcpForget(wallet, profileDid);
+                // Only this profile's own wallet may send or clear its queue.
+                if (!cancelled && hcpProfileDidOf(wallet) === profileDid)
+                    await flushPendingHcpForget(wallet, profileDid);
             } catch {
                 // Wallet not ready yet (signed out, restoring): try again on the next tick.
             }

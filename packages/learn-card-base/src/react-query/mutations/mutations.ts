@@ -285,6 +285,7 @@ export const useDeleteCredentialRecord = () => {
             try {
                 log.debug('deleting record (in mutation)', record);
                 const wallet = await initWallet();
+                const hcpOwnerDid = hcpProfileDidOf(wallet);
                 await wallet.cache.flushIndex();
                 const recordToDelete = await resolveRecordForDeletion(wallet, record);
                 const category = getRecordCategory(record);
@@ -293,10 +294,14 @@ export const useDeleteCredentialRecord = () => {
                 // LC-2419: save the withdrawal intent before the remote delete can commit, so an
                 // app that stops before the cleanup below still withdraws on restart. Throws
                 // (refusing the delete) if the intent can't be saved to disk.
-                const hcpIntent = beginHcpDeleteIntent(wallet, recordToDelete.uri, [
+                // The intent belongs to the profile this wallet speaks for, read once here; a
+                // profile switch mid-delete mustn't move it or flush another profile's queue.
+                const hcpIntent = beginHcpDeleteIntent(
+                    wallet,
                     recordToDelete.uri,
-                    ...deletedUris,
-                ]);
+                    [recordToDelete.uri, ...deletedUris],
+                    hcpOwnerDid
+                );
                 // No record id means no request is made.
                 let deleteOutcome: HcpDeleteOutcome = 'not-sent';
 
@@ -353,7 +358,7 @@ export const useDeleteCredentialRecord = () => {
 
                 // LC-2419: entries drawn from this credential go with it, once the intent above
                 // is confirmed. Not awaited; the saved queue and retry hook cover failures.
-                void flushPendingHcpForget(wallet, hcpProfileDidOf(wallet));
+                void flushPendingHcpForget(wallet, hcpIntent.profileDid);
 
                 return {
                     uri: recordToDelete.uri,

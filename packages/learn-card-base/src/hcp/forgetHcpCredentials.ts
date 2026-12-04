@@ -159,6 +159,12 @@ export const classifyHcpDeleteError = (error: unknown): 'rejected' | 'unknown' =
 };
 
 export type HcpDeleteIntent = {
+    /**
+     * The profile that owns this delete's withdrawal, captured when the delete started.
+     * Flush with it, not the active profile: the person may switch profiles mid-delete, and
+     * the wallet only speaks for this profile.
+     */
+    profileDid: string | undefined;
     /** Call once the remote delete has returned, thrown, or was never sent. */
     settle: (outcome: HcpDeleteOutcome) => Promise<void>;
 };
@@ -174,13 +180,13 @@ export type HcpDeleteIntent = {
 export const beginHcpDeleteIntent = (
     wallet: HcpForgetWallet,
     recordUri: string | undefined,
-    withdrawUris: readonly (string | undefined)[]
+    withdrawUris: readonly (string | undefined)[],
+    profileDid: string | undefined = hcpProfileDidOf(wallet)
 ): HcpDeleteIntent => {
     const unique = [...new Set(withdrawUris.filter((uri): uri is string => Boolean(uri)))];
-    const profileDid = hcpProfileDidOf(wallet);
     if (!recordUri || unique.length === 0 || !wallet?.invoke?.getHcpClient || !profileDid) {
         // Nothing HCP could withdraw for this delete: don't hold it up.
-        return { settle: async () => undefined };
+        return { profileDid, settle: async () => undefined };
     }
     const intent: HcpForgetIntent = { id: newIntentId(), recordUri, withdrawUris: unique };
     if (!addHcpForgetIntent(profileDid, intent)) {
@@ -189,6 +195,7 @@ export const beginHcpDeleteIntent = (
         );
     }
     return {
+        profileDid,
         settle: async outcome => {
             if (outcome === 'deleted') {
                 confirmHcpForgetIntent(profileDid, intent);
