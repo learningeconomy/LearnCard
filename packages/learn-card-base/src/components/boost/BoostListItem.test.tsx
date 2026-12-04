@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
 import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { InAppMessageTour } from '../../in-app-messages/InAppMessageTour';
 import moment from 'moment';
 import 'moment/dist/locale/fr';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -146,6 +148,75 @@ describe('BoostListItem', () => {
         expect(passiveRow.getAttribute('role')).toBeNull();
         expect(passiveRow.getAttribute('tabindex')).toBeNull();
     });
+
+    it.each(['Enter', ' '])(
+        'activates the transcript row once and closes its final tour step with %j',
+        key => {
+            const openTranscript = vi.fn();
+            const onClose = vi.fn();
+            render(
+                <BoostListItem
+                    credential={credential}
+                    categoryType="Learning History"
+                    title="Transcript"
+                    data-iam-anchor="learning-history.detail"
+                    onClick={openTranscript}
+                />
+            );
+            const row = screen.getByRole('button');
+            row.scrollIntoView = vi.fn();
+            vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 20, 100, 40));
+            vi.stubGlobal(
+                'ResizeObserver',
+                class {
+                    observe() {}
+                    disconnect() {}
+                }
+            );
+            const Tour = () => {
+                const [open, setOpen] = React.useState(true);
+                return (
+                    open && (
+                        <InAppMessageTour
+                            steps={[
+                                {
+                                    anchor: 'learning-history.detail',
+                                    title: 'View transcript',
+                                    actionLabel: 'Done',
+                                },
+                            ]}
+                            canShowFirstStep
+                            suppressedRoutePrefixes={[]}
+                            onNavigate={vi.fn()}
+                            onShown={vi.fn()}
+                            onClose={(...args) => {
+                                onClose(...args);
+                                setOpen(false);
+                            }}
+                        />
+                    )
+                );
+            };
+            try {
+                render(
+                    <MemoryRouter>
+                        <Tour />
+                    </MemoryRouter>
+                );
+                fireEvent.keyDown(screen.getByRole('button', { name: 'Done' }), {
+                    key: 'Tab',
+                    shiftKey: true,
+                });
+                expect(document.activeElement).toBe(row);
+                fireEvent.keyDown(row, { key });
+                expect(openTranscript).toHaveBeenCalledOnce();
+                expect(onClose).toHaveBeenCalledExactlyOnceWith('action', { stepIndex: 0 });
+                expect(screen.queryByRole('dialog')).toBeNull();
+            } finally {
+                vi.unstubAllGlobals();
+            }
+        }
+    );
 
     it('does not activate the row from nested controls', () => {
         const onClick = vi.fn();

@@ -16,6 +16,8 @@ import {
 } from './usePresentationGate';
 import { InAppMessageModal } from './InAppMessageModal';
 import { InAppMessageBanner } from './InAppMessageBanner';
+import { DEFAULT_SUPPRESSED_ROUTE_PREFIXES } from './routeSuppression';
+import { InAppMessageTour } from './InAppMessageTour';
 import { InAppMessageToast } from './InAppMessageToast';
 import { emitAppOpenedOnce } from './inAppMessageEvents';
 import { isFatigueControlled, recordBlockingShown } from './fatigueStore';
@@ -56,8 +58,10 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
     useLayoutEffect(() => {
         eventRef.current = onEvent;
     }, [onEvent]);
+    const [closedIds, setClosedIds] = useState<Set<string>>(() => new Set());
     const { message, messages, credentialFacts, report, context } = useInAppMessages(undefined, {
         campaigns: campaignSource?.campaigns,
+        closedIds,
     });
     const campaignReady = !campaignSource || campaignSource.ready;
     const campaignById = useMemo(
@@ -85,7 +89,10 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
         const item = campaignById.get(id);
         return !item || Boolean(context && isCampaignInWindow(item, context.now));
     };
-    const { canPresent, reason } = useInAppMessagePresentationGate(gateOptions);
+    // Tours retain only their own destination. An already visible story keeps its screen
+    // and action owner while an allowed destination settles.
+    const [navigation, setNavigation] = useState<{ key: string; pathname?: string } | null>(null);
+    const { canPresent, reason, pathname } = useInAppMessagePresentationGate(gateOptions);
     const override = useInAppMessageOverride();
     const request = useInAppMessageRequest();
     const launchDarklyClient = useLDClient();
@@ -143,7 +150,6 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
         accountDid?: string;
     } | null>(null);
 
-    const [closedIds, setClosedIds] = useState<Set<string>>(() => new Set());
     const shownRef = useRef<string | null>(null);
     const shownOverrideRef = useRef<string | null>(null);
     const gateReasonRef = useRef<string | null>(null);
@@ -197,9 +203,7 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
                       campaignAvailable(current.id)
               )
             : undefined;
-    const candidate = retained ?? message;
-    const messageKey = candidate ? `${accountDid ?? 'anonymous'}:${candidate.id}` : null;
-    const realActive = candidate && messageKey && !closedIds.has(messageKey) ? candidate : null;
+    const realActive = retained ?? message;
     const openingReady = opening.accountDid === credentialFacts.accountDid && opening.ready;
     const pendingTest =
         testDelivery &&
@@ -208,11 +212,18 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
         !closedIds.has(`${accountDid}:${testDelivery.message.id}`)
             ? testDelivery.message
             : null;
-    const requested =
-        override ??
-        (canPresent && openingReady
-            ? (pendingTest ?? (request ? (requestedMessage ?? null) : realActive))
-            : null);
+    const selected = pendingTest ?? (request ? requestedMessage : realActive);
+    const selectionKey = JSON.stringify([
+        accountDid,
+        pendingTest ? 'test' : (request?.token ?? 'flag'),
+        selected?.id,
+        selected?.presentation,
+    ]);
+    const continuing =
+        reason === 'settling' &&
+        navigation?.key === selectionKey &&
+        (selected?.presentation === 'story' || navigation.pathname === pathname);
+    const requested = override ?? (openingReady && (canPresent || continuing) ? selected : null);
     // Preview overrides bypass targeting and frequency, never platform security policy.
     const active = requested && isInAppMessagePresentationSupported(requested) ? requested : null;
     const isOverride = Boolean(override);
@@ -324,9 +335,17 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
         emit('shown');
     }, [accountDid, active, isOverride, isTest, testDelivery, isDeepLink, request, emit]);
 
+    const onRichShown = useCallback(() => {
+        if (!isOverride && active?.presentation === 'story') {
+            setNavigation(current =>
+                current?.key === selectionKey ? current : { key: selectionKey }
+            );
+        }
+        onShown();
+    }, [active?.presentation, isOverride, selectionKey, onShown]);
+
     useLayoutEffect(() => {
-        if (!active || (active.presentation !== 'story' && active.presentation !== 'iframe'))
-            onShown();
+        if (!active || !['story', 'iframe', 'tour'].includes(active.presentation)) onShown();
     }, [active, onShown]);
 
     // AnimatePresence must live here, in the always-mounted host: the
@@ -342,8 +361,31 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
     };
     const onAction = (details: MessageInteraction): void => emit('action', details);
 
+    if (navigation && (!active || isOverride || navigation.key !== selectionKey)) {
+        setNavigation(null);
+    }
+
     return (
         <MessageNavigationContext.Provider value={{ openApp: onOpenApp }}>
+            {localized?.presentation === 'tour' && localized.tour && (
+                <InAppMessageTour
+                    key={key}
+                    steps={localized.tour.steps}
+                    canShowFirstStep={isOverride || canPresent}
+                    suppressedRoutePrefixes={
+                        gateOptions.suppressedRoutePrefixes ?? DEFAULT_SUPPRESSED_ROUTE_PREFIXES
+                    }
+                    onNavigate={destination => {
+                        if (!isOverride)
+                            setNavigation({ key: selectionKey, pathname: destination });
+                    }}
+                    onShown={onShown}
+                    onClose={(reason, details) => {
+                        if (reason === 'action') onAction({ ...details, actionSource: 'step' });
+                        onClose(reason, details);
+                    }}
+                />
+            )}
             <AnimatePresence>
                 {localized && localized.presentation === 'toast' && (
                     <InAppMessageToast
@@ -377,7 +419,7 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
                             key={key}
                             message={localized}
                             onClose={onClose}
-                            onShown={onShown}
+                            onShown={onRichShown}
                             onAction={onAction}
                         />
                     )}

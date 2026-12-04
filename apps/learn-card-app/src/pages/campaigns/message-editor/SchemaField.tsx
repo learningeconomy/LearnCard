@@ -30,7 +30,8 @@ export const SchemaField: React.FC<Props> = props => {
     const { schema, value, path, onChange, onRemoveItem, depth = 0 } = props;
     const id = useId();
     const key = String(path[path.length - 1]);
-    const label = props.label ?? FIELD_LABELS[key] ?? key;
+    const tourSteps = path.length === 2 && path[0] === 'tour' && key === 'steps';
+    const label = props.label ?? (tourSteps ? 'Tour steps' : (FIELD_LABELS[key] ?? key));
     const hint = FIELD_HINTS[key];
     const nested = (nextSchema: z.ZodType, nextValue = value): React.ReactNode => (
         <SchemaField {...props} schema={nextSchema} value={nextValue} depth={depth + 1} />
@@ -169,7 +170,9 @@ export const SchemaField: React.FC<Props> = props => {
             key === 'actions'
                 ? 'button'
                 : key === 'steps'
-                  ? 'screen'
+                  ? tourSteps
+                      ? 'step'
+                      : 'screen'
                   : key === 'all' || key === 'any'
                     ? 'condition'
                     : 'value';

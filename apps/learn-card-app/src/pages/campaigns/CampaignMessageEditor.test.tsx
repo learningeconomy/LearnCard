@@ -100,7 +100,7 @@ describe('CampaignMessageEditor', () => {
 
     it('offers every format and frequency, validates numeric fields, and can repair invalid objects', () => {
         mount({ ...base, title: 12 });
-        expect(within(screen.getByLabelText('Format')).getAllByRole('option')).toHaveLength(5);
+        expect(within(screen.getByLabelText('Format')).getAllByRole('option')).toHaveLength(6);
         expect(within(screen.getByLabelText('Frequency')).getAllByRole('option')).toHaveLength(4);
         change('Title', 'Fixed title');
         change('Frequency', '3');
@@ -159,6 +159,78 @@ describe('CampaignMessageEditor', () => {
         jsonTab();
         expect(currentJson().steps).toBeUndefined();
         expect(currentJson().iframe).toEqual({ url: 'https://example.com/embed' });
+    });
+
+    it('confirms incompatible settings and initializes and clears tour fields', () => {
+        mount({
+            ...base,
+            dismissible: false,
+            actions: [{ label: 'Close', action: { type: 'dismiss' } }],
+            locales: { es: { title: 'Hola', actionLabels: ['Cerrar'] } },
+        });
+        change('Format', 'tour');
+        fireEvent.click(screen.getByRole('button', { name: 'Keep current format' }));
+        expect(screen.getByLabelText('Format')).toHaveValue('modal');
+        change('Format', 'tour');
+        fireEvent.click(screen.getByRole('button', { name: 'Change format' }));
+        change('Target control ID', 'nav.apps');
+        expect(screen.getByText('Valid message')).toBeInTheDocument();
+        jsonTab();
+        expect(currentJson().tour.steps).toEqual([{ anchor: 'nav.apps', title: 'Welcome' }]);
+        expect(currentJson().locales.es).toEqual({ title: 'Hola' });
+        change(
+            'Message JSON',
+            JSON.stringify({
+                ...currentJson(),
+                locales: { es: { title: 'Hola', steps: [{ title: 'Aplicaciones' }] } },
+            })
+        );
+        fieldsTab();
+        change('Format', 'banner');
+        fireEvent.click(screen.getByRole('button', { name: 'Keep current format' }));
+        expect(screen.getByLabelText('Target control ID')).toHaveValue('nav.apps');
+        change('Format', 'banner');
+        fireEvent.click(screen.getByRole('button', { name: 'Change format' }));
+        jsonTab();
+        expect(currentJson().tour).toBeUndefined();
+        expect(currentJson().locales.es).toEqual({ title: 'Hola' });
+    });
+
+    it('can repair a previously authored tour with unsupported settings in Fields', () => {
+        mount({
+            ...base,
+            presentation: 'tour',
+            dismissible: false,
+            actions: [{ label: 'Close', action: { type: 'dismiss' } }],
+            tour: { steps: [{ anchor: 'nav.apps', title: 'Apps' }] },
+        });
+        expect(screen.getByText('Needs attention')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Remove buttons 1' }));
+        fireEvent.click(screen.getByLabelText('Allow dismissal'));
+        expect(screen.getByText('Valid message')).toBeInTheDocument();
+    });
+
+    it('keeps localized tour titles, bodies and button labels with their targets on removal', () => {
+        const last = { title: 'Tres', body: 'Final', actionLabels: ['Listo'] };
+        mount({
+            ...base,
+            presentation: 'tour',
+            tour: { steps: ['one', 'two', 'three'].map(anchor => ({ anchor, title: anchor })) },
+            locales: {
+                es: { title: 'Hola', steps: [null, { title: 'Dos' }, last] },
+                fr: { steps: [null] },
+            },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Remove tour steps 2' }));
+        jsonTab();
+        expect(currentJson().tour.steps.map((step: { anchor: string }) => step.anchor)).toEqual([
+            'one',
+            'three',
+        ]);
+        expect(currentJson().locales).toEqual({
+            es: { title: 'Hola', steps: [null, last] },
+            fr: { steps: [null] },
+        });
     });
 
     it('edits nested targeting without flattening it and supports triggers and translations', () => {

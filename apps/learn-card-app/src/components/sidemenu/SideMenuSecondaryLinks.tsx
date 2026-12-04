@@ -165,6 +165,7 @@ const SideMenuSecondaryLinks: React.FC<{
             </button>
         ) : (
             <PreloadingLink
+                data-iam-anchor={linkPath === '/pathways' ? 'nav.pathways' : undefined}
                 to={linkPath}
                 onClick={handleLinkActivate}
                 className={`learn-card-side-menu-secondary-list-item-link ${linkBackgroundStyles} ${textStyles}`}

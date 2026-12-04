@@ -4357,6 +4357,8 @@
     },
     "base": {
         "inAppMessages": {
+            "skip": "Skip",
+            "tourProgress": "{{current}} of {{total}}",
             "next": "Next",
             "previous": "Previous",
             "done": "Done",

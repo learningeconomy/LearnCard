@@ -1,0 +1,134 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { createLocation } from 'history';
+import { useHistory } from 'react-router-dom';
+import type { InAppMessageTourStep } from '@learncard/types';
+import { isRouteSuppressed } from './routeSuppression';
+import type { TourRect } from './tourPlacement';
+
+const inViewport = (rect: TourRect): boolean =>
+    rect.right > 0 &&
+    rect.left < window.innerWidth &&
+    rect.bottom > 0 &&
+    rect.top < window.innerHeight;
+
+const findTourAnchor = (id: string): HTMLElement | undefined => {
+    // The same control can exist in cached Ionic pages and responsive navigation.
+    const matches = Array.from(
+        document.querySelectorAll<HTMLElement>(`[data-iam-anchor="${id}"]`)
+    ).filter(el => {
+        if (el.closest('[hidden], [inert], [aria-hidden="true"], .ion-page-hidden')) return false;
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility === 'visible';
+    });
+    return matches.find(el => inViewport(el.getBoundingClientRect())) ?? matches[0];
+};
+
+/** Resolve after route navigation, and rebind when a responsive layout replaces the target. */
+export const useTourAnchor = (
+    index: number,
+    { anchor, route }: InAppMessageTourStep,
+    reduced: boolean,
+    suppressedRoutePrefixes: string[],
+    onNavigate: (pathname: string) => void,
+    onMissing: () => void
+) => {
+    const history = useHistory();
+    const callbacks = useRef({ onNavigate, onMissing });
+    useLayoutEffect(() => {
+        callbacks.current = { onNavigate, onMissing };
+    });
+    const [target, setTarget] = useState<{
+        index: number;
+        element: HTMLElement;
+        rect: TourRect;
+    } | null>(null);
+
+    useLayoutEffect(() => {
+        const location = history.location;
+        const navigate = route && route !== location.pathname + location.search + location.hash;
+        if (route) {
+            const { pathname } = createLocation(route);
+            if (isRouteSuppressed(pathname, suppressedRoutePrefixes)) {
+                callbacks.current.onMissing();
+                return;
+            }
+            if (navigate) {
+                callbacks.current.onNavigate(pathname);
+                history.push(route);
+            }
+        }
+        let element: HTMLElement | undefined;
+        let missingSince = Date.now();
+        let timer: ReturnType<typeof setTimeout>;
+        let frame = 0;
+        const observer = new ResizeObserver(() => schedule());
+        const scrollRoots = new Set<ShadowRoot>();
+        const detachScroll = () => {
+            for (const root of scrollRoots) root.removeEventListener('scroll', schedule, true);
+            scrollRoots.clear();
+        };
+        const measure = () => {
+            clearTimeout(timer);
+            const found = findTourAnchor(anchor);
+            if (element !== found) {
+                observer.disconnect();
+                detachScroll();
+                element = found;
+                if (found) {
+                    found.scrollIntoView({
+                        block: 'center',
+                        inline: 'nearest',
+                        behavior: reduced ? 'instant' : 'smooth',
+                    });
+                    observer.observe(found);
+                    // Ionic's scroll container lives in a shadow root around slotted page content.
+                    for (let node: HTMLElement | null = found; node; node = node.parentElement) {
+                        if (node.shadowRoot) scrollRoots.add(node.shadowRoot);
+                    }
+                    for (const root of scrollRoots) root.addEventListener('scroll', schedule, true);
+                } else {
+                    missingSince = Date.now();
+                }
+            }
+            const rect = found?.getBoundingClientRect();
+            if (found && rect && inViewport(rect)) {
+                missingSince = Date.now();
+                setTarget(prev =>
+                    prev?.index === index &&
+                    prev.element === found &&
+                    prev.rect.left === rect.left &&
+                    prev.rect.top === rect.top &&
+                    prev.rect.width === rect.width &&
+                    prev.rect.height === rect.height
+                        ? prev
+                        : { index, element: found, rect }
+                );
+            } else {
+                setTarget(null);
+                if (Date.now() - missingSince >= 3000) {
+                    callbacks.current.onMissing();
+                    return;
+                }
+            }
+            // A sibling's layout or a CSS transform can move the anchor without resizing it.
+            timer = setTimeout(measure, 100);
+        };
+        function schedule() {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(measure);
+        }
+        if (navigate) schedule();
+        else measure();
+        window.addEventListener('resize', schedule);
+        window.addEventListener('scroll', schedule, true);
+        return () => {
+            clearTimeout(timer);
+            cancelAnimationFrame(frame);
+            observer.disconnect();
+            window.removeEventListener('resize', schedule);
+            window.removeEventListener('scroll', schedule, true);
+            detachScroll();
+        };
+    }, [anchor, history, index, reduced, route, suppressedRoutePrefixes]);
+    return target?.index === index ? target : null;
+};
