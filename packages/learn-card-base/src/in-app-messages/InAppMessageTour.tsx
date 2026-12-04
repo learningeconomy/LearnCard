@@ -8,6 +8,8 @@ import { useTourAnchor } from './useTourAnchor';
 
 interface TourProps {
     steps: InAppMessageTourStep[];
+    canShowFirstStep: boolean;
+    suppressedRoutePrefixes: string[];
     onNavigate: (pathname: string) => void;
     onShown: () => void;
     onClose: (stepIndex: number) => void;
@@ -16,6 +18,8 @@ interface TourProps {
 
 export const InAppMessageTour: React.FC<TourProps> = ({
     steps,
+    canShowFirstStep,
+    suppressedRoutePrefixes,
     onNavigate,
     onShown,
     onClose,
@@ -31,7 +35,15 @@ export const InAppMessageTour: React.FC<TourProps> = ({
     const seen = useRef(false);
     const exit = () => (seen.current ? onClose(index) : onAbort());
     const advance = () => (final ? exit() : setIndex(index + 1));
-    const target = useTourAnchor(index, step, reduced, onNavigate, advance);
+    const resolved = useTourAnchor(
+        index,
+        step,
+        reduced,
+        suppressedRoutePrefixes,
+        onNavigate,
+        advance
+    );
+    const target = seen.current || canShowFirstStep ? resolved : null;
     const layer = useRef<HTMLDivElement>(null);
     const bounds = useRef<HTMLDivElement>(null);
     const card = useRef<HTMLDivElement>(null);

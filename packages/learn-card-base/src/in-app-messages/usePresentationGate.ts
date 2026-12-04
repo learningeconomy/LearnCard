@@ -63,7 +63,7 @@ export const useInAppMessagePresentationGate = (
     const { pathname } = location;
     const [settledPath, setSettledPath] = useState<string | null>(null);
 
-    if (!eligible && settledPath !== null) setSettledPath(null);
+    if (settledPath !== null && (!eligible || settledPath !== pathname)) setSettledPath(null);
 
     useEffect(() => {
         if (!eligible) return;

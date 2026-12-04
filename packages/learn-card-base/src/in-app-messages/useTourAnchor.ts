@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { createLocation } from 'history';
 import { useHistory } from 'react-router-dom';
 import type { InAppMessageTourStep } from '@learncard/types';
+import { isRouteSuppressed } from './routeSuppression';
 import type { TourRect } from './tourPlacement';
 
 const inViewport = (rect: TourRect): boolean =>
@@ -26,6 +28,7 @@ export const useTourAnchor = (
     index: number,
     { anchor, route }: InAppMessageTourStep,
     reduced: boolean,
+    suppressedRoutePrefixes: string[],
     onNavigate: (pathname: string) => void,
     onMissing: () => void
 ) => {
@@ -43,9 +46,16 @@ export const useTourAnchor = (
     useLayoutEffect(() => {
         const location = history.location;
         const navigate = route && route !== location.pathname + location.search + location.hash;
-        if (navigate) {
-            callbacks.current.onNavigate(route.split(/[?#]/)[0]!);
-            history.push(route);
+        if (route) {
+            const { pathname } = createLocation(route);
+            if (isRouteSuppressed(pathname, suppressedRoutePrefixes)) {
+                callbacks.current.onMissing();
+                return;
+            }
+            if (navigate) {
+                callbacks.current.onNavigate(pathname);
+                history.push(route);
+            }
         }
         let element: HTMLElement | undefined;
         let missingSince = Date.now();
@@ -115,6 +125,6 @@ export const useTourAnchor = (
             window.removeEventListener('scroll', schedule, true);
             detachScroll();
         };
-    }, [anchor, history, index, reduced, route]);
+    }, [anchor, history, index, reduced, route, suppressedRoutePrefixes]);
     return target?.index === index ? target : null;
 };

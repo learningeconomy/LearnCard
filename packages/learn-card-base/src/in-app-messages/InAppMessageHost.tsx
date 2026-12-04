@@ -16,6 +16,7 @@ import {
 } from './usePresentationGate';
 import { InAppMessageModal } from './InAppMessageModal';
 import { InAppMessageBanner } from './InAppMessageBanner';
+import { DEFAULT_SUPPRESSED_ROUTE_PREFIXES } from './routeSuppression';
 import { InAppMessageTour } from './InAppMessageTour';
 import { InAppMessageToast } from './InAppMessageToast';
 import { emitAppOpenedOnce } from './inAppMessageEvents';
@@ -88,9 +89,9 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
         const item = campaignById.get(id);
         return !item || Boolean(context && isCampaignInWindow(item, context.now));
     };
-    const [tourNavigation, setTourNavigation] = useState<{ key: string; pathname: string } | null>(
-        null
-    );
+    // Tours retain only their own destination. An already visible story keeps its screen
+    // and action owner while an allowed destination settles.
+    const [navigation, setNavigation] = useState<{ key: string; pathname?: string } | null>(null);
     const { canPresent, reason, pathname } = useInAppMessagePresentationGate(gateOptions);
     const override = useInAppMessageOverride();
     const request = useInAppMessageRequest();
@@ -216,14 +217,13 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
         accountDid,
         pendingTest ? 'test' : (request?.token ?? 'flag'),
         selected?.id,
+        selected?.presentation,
     ]);
-    const continuingTour =
-        selected?.presentation === 'tour' &&
+    const continuing =
         reason === 'settling' &&
-        tourNavigation?.key === selectionKey &&
-        tourNavigation.pathname === pathname;
-    const requested =
-        override ?? (openingReady && (canPresent || continuingTour) ? selected : null);
+        navigation?.key === selectionKey &&
+        (selected?.presentation === 'story' || navigation.pathname === pathname);
+    const requested = override ?? (openingReady && (canPresent || continuing) ? selected : null);
     // Preview overrides bypass targeting and frequency, never platform security policy.
     const active = requested && isInAppMessagePresentationSupported(requested) ? requested : null;
     const isOverride = Boolean(override);
@@ -312,6 +312,11 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
             : `${accountDid ?? 'anonymous'}:${active.id}:${isDeepLink ? request?.token : 'flag'}`;
 
         const shown = isOverride ? shownOverrideRef : shownRef;
+        if (!isOverride && active.presentation === 'story') {
+            setNavigation(current =>
+                current?.key === selectionKey ? current : { key: selectionKey }
+            );
+        }
         if (shown.current === key) return;
 
         shown.current = key;
@@ -333,7 +338,17 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
             if (isFatigueControlled(active)) recordBlockingShown(Date.now(), accountDid);
         }
         emit('shown');
-    }, [accountDid, active, isOverride, isTest, testDelivery, isDeepLink, request, emit]);
+    }, [
+        accountDid,
+        active,
+        isOverride,
+        isTest,
+        testDelivery,
+        isDeepLink,
+        request,
+        selectionKey,
+        emit,
+    ]);
 
     useLayoutEffect(() => {
         if (!active || !['story', 'iframe', 'tour'].includes(active.presentation)) onShown();
@@ -352,8 +367,8 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
     };
     const onAction = (details: MessageInteraction): void => emit('action', details);
 
-    if (tourNavigation && (!active || isOverride || tourNavigation.key !== selectionKey)) {
-        setTourNavigation(null);
+    if (navigation && (!active || isOverride || navigation.key !== selectionKey)) {
+        setNavigation(null);
     }
 
     return (
@@ -362,9 +377,13 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
                 <InAppMessageTour
                     key={key}
                     steps={localized.tour.steps}
+                    canShowFirstStep={isOverride || canPresent}
+                    suppressedRoutePrefixes={
+                        gateOptions.suppressedRoutePrefixes ?? DEFAULT_SUPPRESSED_ROUTE_PREFIXES
+                    }
                     onNavigate={destination => {
                         if (!isOverride)
-                            setTourNavigation({ key: selectionKey, pathname: destination });
+                            setNavigation({ key: selectionKey, pathname: destination });
                     }}
                     onShown={onShown}
                     onClose={stepIndex => onClose('dismissed', { stepIndex })}
