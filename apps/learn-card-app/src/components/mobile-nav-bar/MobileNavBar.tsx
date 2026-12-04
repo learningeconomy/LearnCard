@@ -195,7 +195,12 @@ const MobileNavBar: React.FC = () => {
 
                             if (link.id === MobileNavBarLinks.launchpad) {
                                 return (
-                                    <IonTabButton key={link.id} tab={link.id} href={link.path}>
+                                    <IonTabButton
+                                        key={link.id}
+                                        tab={link.id}
+                                        href={link.path}
+                                        data-iam-anchor="nav.apps"
+                                    >
                                         <div className={iconPillClass(isLaunchPadTabActive)}>
                                             {LaunchPadIcon && (
                                                 <LaunchPadIcon

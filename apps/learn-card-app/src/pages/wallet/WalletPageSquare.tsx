@@ -105,6 +105,7 @@ const WalletPageSquare: React.FC<WalletPageSquareProps> = ({
 
     return (
         <button
+            data-iam-anchor={`wallet.category.${categoryType.toLowerCase().replaceAll(' ', '-')}`}
             type="button"
             key={walletPageItem.categoryId}
             aria-label={categoryTitle}

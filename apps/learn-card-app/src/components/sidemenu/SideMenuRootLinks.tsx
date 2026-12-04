@@ -197,6 +197,7 @@ const SideMenuRootLinks: React.FC<SideMenuRootLinksProps> = ({ activeTab, setAct
             </button>
         ) : (
             <PreloadingLink
+                data-iam-anchor={linkPath === '/launchpad' ? 'nav.apps' : undefined}
                 to={linkPath}
                 className={`learn-card-side-menu-secondary-list-item-link ${linkBackgroundStyles} ${textStyles}`}
             >
@@ -225,6 +226,7 @@ const SideMenuRootLinks: React.FC<SideMenuRootLinksProps> = ({ activeTab, setAct
             linkEl = (
                 <button
                     type="button"
+                    data-iam-anchor="nav.notifications"
                     onClick={() => openNotifications()}
                     className={`cursor-pointer learn-card-side-menu-secondary-list-item-link ${linkBackgroundStyles} ${textStyles}`}
                 >
