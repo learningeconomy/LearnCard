@@ -99,7 +99,9 @@ test.describe('HCP connect and consent', () => {
         await page.goto(`/hcp/connect?${new URLSearchParams({ contract: uri })}`);
 
         // ConsentFlow confirmation, not the old HCP consent screen.
-        await expect(page.getByText('E2E Study Buddy', { exact: true })).toBeVisible({
+        await expect(
+            page.locator('header').getByText('E2E Study Buddy', { exact: true })
+        ).toBeVisible({
             timeout: 60_000,
         });
         await expect(page.getByText('Your info')).toBeVisible();
@@ -131,7 +133,7 @@ test.describe('HCP connect and consent', () => {
             for (const scope of scopes) {
                 await expect(page.getByText(scope, { exact: true })).toBeVisible();
             }
-            await expect(page.getByLabelText('4 hours')).toBeChecked();
+            await expect(page.getByLabel('4 hours')).toBeChecked();
             await expect(
                 page.getByText("It can only look. It can't change anything.")
             ).toBeVisible();
