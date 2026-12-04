@@ -1,9 +1,10 @@
-import React, { useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import type { InAppMessageTourStep } from '@learncard/types';
 import { useT } from '../i18n';
 import { placeTourTooltip } from './tourPlacement';
+import type { MessageCloseReason, MessagePresentationProps } from './presentationTypes';
 import { useTourAnchor } from './useTourAnchor';
 
 interface TourProps {
@@ -12,8 +13,7 @@ interface TourProps {
     suppressedRoutePrefixes: string[];
     onNavigate: (pathname: string) => void;
     onShown: () => void;
-    onClose: (stepIndex: number) => void;
-    onAbort: () => void;
+    onClose: MessagePresentationProps['onClose'];
 }
 
 export const InAppMessageTour: React.FC<TourProps> = ({
@@ -23,7 +23,6 @@ export const InAppMessageTour: React.FC<TourProps> = ({
     onNavigate,
     onShown,
     onClose,
-    onAbort,
 }) => {
     const t = useT();
     const maskId = useId();
@@ -32,18 +31,15 @@ export const InAppMessageTour: React.FC<TourProps> = ({
     const step = steps[index]!;
     const final = index === steps.length - 1;
     const reduced = Boolean(useReducedMotion());
-    const seen = useRef(false);
-    const exit = () => (seen.current ? onClose(index) : onAbort());
-    const advance = () => (final ? exit() : setIndex(index + 1));
-    const resolved = useTourAnchor(
-        index,
-        step,
-        reduced,
-        suppressedRoutePrefixes,
-        onNavigate,
-        advance
+    const [seen, setSeen] = useState(false);
+    const exit = (reason: MessageCloseReason) =>
+        onClose(seen ? reason : 'expired', { stepIndex: index });
+    const advance = (reason: 'action' | 'expired') => (final ? exit(reason) : setIndex(index + 1));
+    const resolved = useTourAnchor(index, step, reduced, suppressedRoutePrefixes, onNavigate, () =>
+        advance('expired')
     );
-    const target = seen.current || canShowFirstStep ? resolved : null;
+    const target = seen || canShowFirstStep ? resolved : null;
+    if (target && !seen) setSeen(true);
     const layer = useRef<HTMLDivElement>(null);
     const bounds = useRef<HTMLDivElement>(null);
     const card = useRef<HTMLDivElement>(null);
@@ -67,12 +63,10 @@ export const InAppMessageTour: React.FC<TourProps> = ({
         return () => observer.disconnect();
     }, [target]);
 
+    const notifyShown = useEffectEvent(onShown);
     useLayoutEffect(() => {
-        if (target && !seen.current) {
-            seen.current = true;
-            onShown();
-        }
-    }, [onShown, target]);
+        if (seen) notifyShown();
+    }, [seen]);
 
     useLayoutEffect(() => {
         const previous = document.activeElement;
@@ -99,7 +93,7 @@ export const InAppMessageTour: React.FC<TourProps> = ({
             if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopImmediatePropagation();
-                exit();
+                exit('dismissed');
             } else if (event.key === 'Tab') {
                 const controls: Array<HTMLElement | null> = [next.current, skip.current];
                 if (final && target && target.element.tabIndex >= 0) controls.push(target.element);
@@ -115,7 +109,7 @@ export const InAppMessageTour: React.FC<TourProps> = ({
         const click = (event: MouseEvent) => {
             if (layer.current && event.composedPath().includes(layer.current)) return;
             if (includesAnchor(event)) {
-                exit();
+                exit('action');
             } else {
                 event.preventDefault();
                 event.stopImmediatePropagation();
@@ -233,7 +227,7 @@ export const InAppMessageTour: React.FC<TourProps> = ({
                             <button
                                 type="button"
                                 ref={next}
-                                onClick={advance}
+                                onClick={() => advance('action')}
                                 className="min-w-0 break-words rounded-[20px] bg-grayscale-900 px-4 py-3 text-sm font-medium text-white hover:opacity-90"
                             >
                                 {step.actionLabel ??
@@ -243,7 +237,7 @@ export const InAppMessageTour: React.FC<TourProps> = ({
                         <button
                             type="button"
                             ref={skip}
-                            onClick={exit}
+                            onClick={() => exit('dismissed')}
                             className="rounded-[20px] px-4 py-3 text-sm text-grayscale-600 hover:text-grayscale-900"
                         >
                             {t('inAppMessages.skip')}

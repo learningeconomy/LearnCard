@@ -291,6 +291,30 @@ describe('message host impressions', () => {
                 expect(onEvent).not.toHaveBeenCalled();
             }
         );
+        it.each([
+            ['Done', 'action'],
+            ['Skip', 'dismissed'],
+            ['Escape', 'dismissed'],
+        ])('reports the visible final control %s as %s', async (control, outcome) => {
+            const { onEvent } = await start([{ anchor: 'one', title: 'Last' }]);
+            if (control === 'Escape') fireEvent.keyDown(window, { key: 'Escape' });
+            else fireEvent.click(screen.getByRole('button', { name: control }));
+            expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown', outcome]);
+            expect(onEvent).toHaveBeenLastCalledWith(expect.objectContaining({ stepIndex: 0 }));
+            expect(screen.queryByRole('dialog')).toBeNull();
+        });
+        it('expires silently after the last target is missing in a previously visible tour', async () => {
+            const { onEvent } = await start([
+                { anchor: 'one', title: 'First' },
+                { anchor: 'missing', title: 'Missing' },
+            ]);
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(3000);
+            });
+            expect(screen.queryByText('Skip')).toBeNull();
+            expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown']);
+        });
         it('retains the active step on its own navigation, skips a missing anchor and permits the last click', async () => {
             const { activate, router, onEvent } = await start([
                 { anchor: 'one', title: 'First' },
@@ -310,7 +334,10 @@ describe('message host impressions', () => {
             fireEvent.click(screen.getByText('Real control'));
             expect(activate).toHaveBeenCalledOnce();
             expect(screen.queryByRole('dialog')).toBeNull();
-            expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown', 'dismissed']);
+            expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown', 'action']);
+            expect(onEvent).toHaveBeenLastCalledWith(
+                expect.objectContaining({ actionSource: 'step', stepIndex: 2 })
+            );
             expect(getInAppMessageFatigueState('alice').blockingShownThisSession).toBe(1);
         });
     });

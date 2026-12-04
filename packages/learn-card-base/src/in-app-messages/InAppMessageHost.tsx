@@ -312,11 +312,6 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
             : `${accountDid ?? 'anonymous'}:${active.id}:${isDeepLink ? request?.token : 'flag'}`;
 
         const shown = isOverride ? shownOverrideRef : shownRef;
-        if (!isOverride && active.presentation === 'story') {
-            setNavigation(current =>
-                current?.key === selectionKey ? current : { key: selectionKey }
-            );
-        }
         if (shown.current === key) return;
 
         shown.current = key;
@@ -338,17 +333,16 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
             if (isFatigueControlled(active)) recordBlockingShown(Date.now(), accountDid);
         }
         emit('shown');
-    }, [
-        accountDid,
-        active,
-        isOverride,
-        isTest,
-        testDelivery,
-        isDeepLink,
-        request,
-        selectionKey,
-        emit,
-    ]);
+    }, [accountDid, active, isOverride, isTest, testDelivery, isDeepLink, request, emit]);
+
+    const onRichShown = useCallback(() => {
+        if (!isOverride && active?.presentation === 'story') {
+            setNavigation(current =>
+                current?.key === selectionKey ? current : { key: selectionKey }
+            );
+        }
+        onShown();
+    }, [active?.presentation, isOverride, selectionKey, onShown]);
 
     useLayoutEffect(() => {
         if (!active || !['story', 'iframe', 'tour'].includes(active.presentation)) onShown();
@@ -386,8 +380,10 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
                             setNavigation({ key: selectionKey, pathname: destination });
                     }}
                     onShown={onShown}
-                    onClose={stepIndex => onClose('dismissed', { stepIndex })}
-                    onAbort={() => close(localized.id)}
+                    onClose={(reason, details) => {
+                        if (reason === 'action') onAction({ ...details, actionSource: 'step' });
+                        onClose(reason, details);
+                    }}
                 />
             )}
             <AnimatePresence>
@@ -423,7 +419,7 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
                             key={key}
                             message={localized}
                             onClose={onClose}
-                            onShown={onShown}
+                            onShown={onRichShown}
                             onAction={onAction}
                         />
                     )}

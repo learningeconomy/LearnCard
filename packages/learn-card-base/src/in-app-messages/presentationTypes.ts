@@ -19,8 +19,10 @@ export interface MessageInteraction {
     stepIndex?: number;
 }
 
+export type MessageCloseReason = 'dismissed' | 'action' | 'expired';
+
 export interface MessagePresentationProps {
     message: InAppMessage;
-    onClose: (reason?: 'dismissed' | 'action' | 'expired', details?: MessageInteraction) => void;
+    onClose: (reason?: MessageCloseReason, details?: MessageInteraction) => void;
     onAction?: (details: MessageInteraction) => void;
 }
