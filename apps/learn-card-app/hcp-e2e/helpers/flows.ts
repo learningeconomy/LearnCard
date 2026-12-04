@@ -44,7 +44,7 @@ export const prepareOAuthSignIn = async (
 /** The browser opens the AS authorize URL and the AS hands it to the app's consent screen. */
 export const openConsent = async (page: Page, signIn: OAuthSignIn) => {
     await page.goto(signIn.authorizeUrl);
-    await page.waitForURL(/\/hcp\/connect\?oauth_request=/, { timeout: 30_000 });
+    await page.waitForURL(/\/connect-app\?oauth_request=/, { timeout: 30_000 });
     await expect(
         page.getByRole('heading', {
             name: `${signIn.clientName} would like to see some of your info`,
