@@ -28,16 +28,21 @@ import type { InfiniteData } from '@tanstack/react-query';
 import type { CredentialMetadata, LCR } from 'learn-card-base/types/credential-records';
 import { getOrCreateSharedUriForWallet } from './useSharedUrisInTerms';
 import { loadContractAudience } from './consentAudience';
+import { getProfileFieldGenerationForUri } from './profileFieldGeneration';
 import { getOrFetchConsentedContracts } from './useConsentedContracts';
 import { queueAiInsightCredentialRefresh } from 'learn-card-base/react-query/mutations/ai-passport';
 import { isLearnCardAiPassportContractUri } from 'learn-card-base/constants/aiPassport';
 import { getLogger } from '../logging/logger';
-import { enqueuePendingContractSyncSafely } from '../stores/pendingContractSyncStore';
+import {
+    enqueuePendingContractSyncSafely,
+    type CredentialSyncSource,
+} from '../stores/pendingContractSyncStore';
 import {
     addCredentialSummary,
     getCredentialFactsEpoch,
 } from '../in-app-messages/credentialFactsStore';
 import { emitInAppMessageEvent } from '../in-app-messages/inAppMessageEvents';
+import { invalidateCredentialIndexQueries } from '../react-query/queries/credentialIndexCache';
 const log = getLogger('use-wallet');
 
 let generating = false; // Mutex flag to allow first init call to acquire a lock
@@ -223,13 +228,17 @@ export const useWallet = () => {
                 };
             });
 
-            await queryClient.cancelQueries({
-                queryKey: ['useGetCredentialCount', profileDid, category, readerDid],
-            });
-            queryClient.setQueryData<number>(
-                ['useGetCredentialCount', profileDid, category, readerDid],
-                currentCount => (currentCount ?? 0) + recordsByCategory.get(category)!.length
-            );
+            const countKey = ['useGetCredentialCount', profileDid, category, readerDid];
+            await queryClient.cancelQueries({ queryKey: countKey, exact: true });
+            // Only bump a count the server already returned. With nothing cached, `0 + added`
+            // would be a made-up total that CREDENTIAL_INDEX_STALE_TIME then treats as fresh.
+            const currentCount = queryClient.getQueryData(countKey);
+            if (typeof currentCount === 'number') {
+                queryClient.setQueryData<number>(
+                    countKey,
+                    currentCount + recordsByCategory.get(category)!.length
+                );
+            }
         }
 
         // Optimistic writes must settle before claim completion, but a background
@@ -239,7 +248,9 @@ export const useWallet = () => {
                 queryKey: [...listPrefix, category, readerDid],
                 exact: true,
             });
-            void queryClient.refetchQueries({
+            // Invalidate rather than refetch: mounted counts refetch now, and an unmounted
+            // (possibly bumped) count stays stale so its next observer reads the real total.
+            void queryClient.invalidateQueries({
                 queryKey: ['useGetCredentialCount', profileDid, category, readerDid],
                 exact: true,
             });
@@ -248,7 +259,14 @@ export const useWallet = () => {
             queryKey: [...listPrefix, '', readerDid],
             exact: true,
         });
+        // The unfiltered total (useProfileSnapshot) is not one of the category keys above.
+        void queryClient.invalidateQueries({
+            queryKey: ['useGetCredentialCount', profileDid, undefined, readerDid],
+            exact: true,
+        });
         void invalidateVisibleCredentialCounts(queryClient, profileDid);
+        // Do not await: index-query refetches should not hold up claim completion.
+        void invalidateCredentialIndexQueries(queryClient, didWeb, { includeCount: false });
     };
 
     const getWallet = async (
@@ -317,7 +335,7 @@ export const useWallet = () => {
      * not supported by the audience-copy cache or the persisted retry worker.
      */
     const syncCredentialToContracts = async (
-        { record, category }: { record: LCR; category: CredentialCategory },
+        { record, category }: CredentialSyncSource,
         wallet?: BespokeLearnCard,
         // Owned by one claim attempt (one actor, credential and network), not a global cache.
         // Supplying this also makes partial failures visible to the recovery UI.
@@ -343,8 +361,17 @@ export const useWallet = () => {
             });
             // Batch sync credentials to contracts, respecting share settings
             const outcomes = await Promise.allSettled(
-                allContracts.map(async ({ contract, terms, uri: termsUri, status }) => {
-                    if (status !== 'live' || syncedTerms.has(termsUri)) return;
+                allContracts.map(async consent => {
+                    const { contract, terms, uri: termsUri, status, oneTime, expiresAt } = consent;
+                    if (
+                        status !== 'live' ||
+                        oneTime ||
+                        (expiresAt && Date.parse(expiresAt) <= Date.now()) ||
+                        (contract.expiresAt && Date.parse(contract.expiresAt) <= Date.now()) ||
+                        terms.read.credentials.sharing === false ||
+                        syncedTerms.has(termsUri)
+                    )
+                        return;
 
                     const categoryInfo = terms.read.credentials.categories[category];
 
@@ -392,7 +419,18 @@ export const useWallet = () => {
                                     [category]: [sharedUri],
                                 },
                                 audience.audienceVersion,
-                                true
+                                true,
+                                ...(category.startsWith('VerifiableData:')
+                                    ? ([
+                                          {
+                                              [category]: await getProfileFieldGenerationForUri(
+                                                  learnCard,
+                                                  record.uri,
+                                                  category
+                                              ),
+                                          },
+                                      ] as const)
+                                    : ([] as const))
                             );
                             // Remember the acknowledged mutation before any cache/refresh work.
                             syncedTerms.add(termsUri);
@@ -622,6 +660,26 @@ export const useWallet = () => {
         let returnUri: string | undefined;
         let stage = 'initialize';
 
+        // Both save paths (including Partner Connect's skipLCNUser) must refresh the
+        // profile-scoped list, count, skills, and ID caches, or 5-min staleTime hides the save.
+        const cacheSavedRecord = async (
+            record: CredentialRecord<CredentialMetadata>,
+            category: CredentialCategory
+        ) => {
+            const batchRecords = context.batchRecords;
+            if (batchRecords) {
+                const records = batchRecords.get(category) ?? [];
+                records.push(record);
+                batchRecords.set(category, records);
+                return;
+            }
+            await refreshCredentialCaches(
+                new Map([[category, [record]]]),
+                context.profileDid,
+                context.readerDid
+            );
+        };
+
         try {
             const wallet = context.wallet;
 
@@ -664,6 +722,7 @@ export const useWallet = () => {
                 result = await wallet.index[location].add(record);
                 returnUri = uri2;
                 if (result) void recordCredentialClaim(wallet, uri2, vc, category);
+
                 if (result && !deferContractSync) {
                     // Persist before returning; the singleton worker owns network delivery.
                     await enqueuePendingContractSyncSafely({
@@ -673,6 +732,9 @@ export const useWallet = () => {
                         category,
                     });
                 }
+
+                stage = 'cache';
+                if (result) await cacheSavedRecord(record, category);
             }
 
             if (!skipLCNUser) {
@@ -697,20 +759,7 @@ export const useWallet = () => {
                 if (result) void recordCredentialClaim(wallet, uri, vc, category);
 
                 stage = 'cache';
-                if (result) {
-                    const batchRecords = context.batchRecords;
-                    if (batchRecords) {
-                        const records = batchRecords.get(category) ?? [];
-                        records.push(record);
-                        batchRecords.set(category, records);
-                    } else {
-                        await refreshCredentialCaches(
-                            new Map([[category, [record]]]),
-                            context.profileDid,
-                            context.readerDid
-                        );
-                    }
-                }
+                if (result) await cacheSavedRecord(record, category);
 
                 if (result && !deferContractSync) {
                     stage = 'sync';

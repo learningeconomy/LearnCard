@@ -1225,12 +1225,8 @@ const setNativeBuildEnv = (stageId: string): void => {
 
 const VITE_BUILD_COMMAND = 'NODE_OPTIONS="--max-old-space-size=16608" npx vite build';
 
-/**
- * Pinned to the same version CI uses (.github/workflows/capgo-upload.yml). `@latest`
- * (8.51.x) started requiring a capacitor config in the cwd for `bundle upload`, which
- * broke local uploads run from the monorepo root.
- */
-const CAPGO_CLI = '@capgo/cli@8.50.3';
+/** Pinned to the same version CI uses (.github/workflows/capgo-upload.yml). */
+const CAPGO_CLI = '@capgo/cli@8.90.1';
 
 const execBlocking = (cmd: string, label: string, cwd: string = APP_ROOT): void => {
     log.info('');
@@ -1909,8 +1905,8 @@ const logChannelRejection = (name: string): void => {
  * uploaded bundle as the channel default so `CapacitorUpdater.setChannel()`
  * (the in-app switcher) can opt into it.
  *
- * Capgo commands run from the monorepo root with the same paths CI uses
- * (`.github/workflows/capgo-upload.yml`) so delta/dependency calc matches.
+ * Capgo commands run from the app root so the CLI can load its Capacitor config;
+ * dependency paths match CI (`.github/workflows/capgo-upload.yml`).
  */
 const capgoPreview = async (tenantId?: string, stageId?: string, channelArg?: string) => {
     const token = process.env.CAPGO_TOKEN;
@@ -1997,30 +1993,12 @@ const capgoPreview = async (tenantId?: string, stageId?: string, channelArg?: st
     setNativeBuildEnv(stageId);
     execBlocking(VITE_BUILD_COMMAND, 'Step 2/4 — Building web app');
 
-    log.info('');
-    log.info(green('▶ Step 3/4 — Ensuring Capgo channel exists'));
-    log.info(dim(`  $ bunx ${CAPGO_CLI} channel add ${channel} ${appId}`));
-
-    try {
-        execFileSync('bunx', [CAPGO_CLI, 'channel', 'add', channel, appId], {
-            cwd: APP_ROOT,
-            stdio: 'pipe',
-            env: { ...process.env, CAPGO_TOKEN: token },
-        });
-        log.info(`   ${green('✓')} Created channel ${channel}`);
-    } catch (err) {
-        const e = err as { stdout?: Buffer; stderr?: Buffer };
-        const out = `${e.stdout?.toString() ?? ''}${e.stderr?.toString() ?? ''}`;
-
-        if (/already exist|duplicate key value violates unique constraint/i.test(out)) {
-            log.info(`   ${green('✓')} Channel ${channel} already exists — continuing.`);
-        } else {
-            if (out) log.error(out);
-            log.error(red('\n❌ Failed to create Capgo channel.'));
-            rl.close();
-            process.exit(1);
-        }
-    }
+    execFileBlocking(
+        'bunx',
+        [CAPGO_CLI, 'channel', 'add', channel, appId],
+        'Step 3/4 — Ensuring Capgo channel exists',
+        APP_ROOT
+    );
 
     execFileBlocking(
         'bunx',

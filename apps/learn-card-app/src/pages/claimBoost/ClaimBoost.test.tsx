@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
     syncCredentialToContracts: vi.fn(),
     push: vi.fn(),
     initWallet: vi.fn(),
+    newModal: vi.fn(),
     presentClaimSuccessToast: vi.fn(),
     presentToast: vi.fn(),
     replace: vi.fn(),
@@ -42,7 +43,10 @@ vi.mock('@ionic/react', () => ({
     useIonAlert: () => [vi.fn(), vi.fn()],
     useIonModal: () => [vi.fn(), vi.fn()],
 }));
-vi.mock('learn-card-base', () => ({
+vi.mock('learn-card-base', async () => ({
+    invalidateCredentialIndexQueries: (
+        await import('learn-card-base/react-query/queries/credentialIndexCache')
+    ).invalidateCredentialIndexQueries,
     CredentialCategoryEnum: { achievement: 'Achievement', family: 'Family' },
     ModalTypes: { Right: 'right', Center: 'center' },
     ProfilePicture: () => null,
@@ -62,7 +66,7 @@ vi.mock('learn-card-base', () => ({
     useGetCredentialWithEdits: () => ({ credentialWithEdits: undefined }),
     useGetVCInfo: () => ({ issuerName: 'Issuer', issuerProfileImageElement: null }),
     useIsLoggedIn: () => true,
-    useModal: () => ({ closeModal: vi.fn(), newModal: vi.fn() }),
+    useModal: () => ({ closeModal: vi.fn(), newModal: mocks.newModal }),
     usePathQuery: () => new URLSearchParams('boostUri=lc%3Aboost%3Aone&challenge=challenge'),
     useToast: () => ({ presentToast: mocks.presentToast }),
     useWallet: () => ({
@@ -192,11 +196,15 @@ vi.mock('../../components/accessibility/AccessibleBoostFooterLayout', () => ({
             disableClaimButton: boolean;
             handleClaim: () => void;
             handleClose?: () => void;
+            handleDetails?: () => void;
         };
     }>) => (
         <div>
             {children}
             {footerProps.handleClose && <button onClick={footerProps.handleClose}>Close</button>}
+            {footerProps.handleDetails && (
+                <button onClick={footerProps.handleDetails}>Details</button>
+            )}
             <button onClick={footerProps.handleClaim} disabled={footerProps.disableClaimButton}>
                 {footerProps.claimBtnText}
             </button>
@@ -298,6 +306,26 @@ describe('ClaimBoost recovery', () => {
             },
         });
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 200, json: async () => boost }));
+    });
+
+    it('uses the fetched signed credential, not the display credential with an added boostId', async () => {
+        const original = { ...boost, type: ['VerifiableCredential', 'BoostCredential'] } as VC;
+        const rows = [{ check: 'Boost Authenticity', status: 'Error', message: 'Missing' }];
+        mocks.verifyCredential.mockResolvedValue(rows);
+        vi.stubGlobal(
+            'fetch',
+            vi.fn().mockResolvedValue({ status: 200, json: async () => original })
+        );
+
+        await renderClaim();
+        await waitFor(() =>
+            expect(mocks.verifyCredential).toHaveBeenCalledWith(original, {}, true)
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+        const details = mocks.newModal.mock.lastCall?.[0];
+        expect(details.props.credential.boostId).toBe('lc:boost:one');
+        expect(details.props.verificationCredential).toBe(original);
+        expect(details.props.verificationItems).toEqual(rows);
     });
 
     it('does not turn unused count cache entries into a failed claim', async () => {
@@ -652,6 +680,37 @@ describe('ClaimBoost recovery', () => {
             expect(otherActor).not.toHaveBeenCalled();
             expect(otherReader).not.toHaveBeenCalled();
             expect(mocks.claimBoostWithLink).toHaveBeenCalledOnce();
+        } finally {
+            unsubscribe.forEach(stop => stop());
+            queryClient.clear();
+        }
+    });
+
+    it('refreshes the sticky credential-index queries for the claiming actor (LC-2383)', async () => {
+        mocks.switchedDid = 'did:web:test:child';
+        const queryClient = await renderClaim();
+        const skills = vi.fn().mockResolvedValue([]);
+        const credentials = vi.fn().mockResolvedValue([]);
+        const observers = [
+            new QueryObserver(queryClient, {
+                queryKey: ['useGetSkills', mocks.switchedDid],
+                queryFn: skills,
+                staleTime: Infinity,
+            }),
+            new QueryObserver(queryClient, {
+                queryKey: ['useGetCredentials', mocks.switchedDid, 'Achievement', undefined],
+                queryFn: credentials,
+                staleTime: Infinity,
+            }),
+        ];
+        const unsubscribe = observers.map(observer => observer.subscribe(() => {}));
+        try {
+            await waitFor(() => expect(skills).toHaveBeenCalledOnce());
+            await waitFor(() => expect(credentials).toHaveBeenCalledOnce());
+            fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+            await waitFor(() => expect(mocks.presentClaimSuccessToast).toHaveBeenCalledOnce());
+            await waitFor(() => expect(skills).toHaveBeenCalledTimes(2));
+            await waitFor(() => expect(credentials).toHaveBeenCalledTimes(2));
         } finally {
             unsubscribe.forEach(stop => stop());
             queryClient.clear();

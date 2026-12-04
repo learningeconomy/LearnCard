@@ -56,11 +56,17 @@ constructs:
                     - Ref: PrivateSubnetA
 
 custom:
+    sprintoTag:
+        production: prod
+        dev: notprod
+        staging: notprod
     prune:
         automatic: true
         number: 3
+    cacheInstanceSize:
+        dev: cache.t3.micro
     config:
-        CACHE_INSTANCE_SIZE: ${env:SERVERLESS_CACHE_INSTANCE_SIZE, 'cache.t2.micro'}
+        CACHE_INSTANCE_SIZE: ${env:SERVERLESS_CACHE_INSTANCE_SIZE, self:custom.cacheInstanceSize.${sls:stage}, 'cache.t2.micro'}
     esbuild:
         # serverless-esbuild does not support Bun as a Lambda artifact packager.
         # Bun remains the repo installer/runner; pnpm is used only for packaging externals.
@@ -152,6 +158,8 @@ layers:
             - x86_64
 
 provider:
+    tags:
+        sprinto: ${self:custom.sprintoTag.${sls:stage}, 'notprod'}
     name: aws
     runtime: nodejs24.x
     # Attach the native DIDKit layer to every function in this service.
@@ -336,6 +344,25 @@ functions:
             - httpApi: GET /campaigns/unsubscribe/browser
             - httpApi: POST /campaigns/unsubscribe/browser
 
+    # LC-2464: HCP OAuth AS + MCP resource server for auth.<tenant> hosts (HCP_OAUTH_TENANTS).
+    # Answers 404 to any other Host, so these routes are inert on network.learncard.com.
+    # The auth.<tenant> custom domains are mapped to this HTTP API outside this file.
+    hcpAuth:
+        handler: lambda.hcpAuthHandler
+        vpc:
+            securityGroupIds:
+                - 'Fn::GetAtt': [ServerlessSecurityGroup, GroupId]
+            subnetIds:
+                - Ref: PrivateSubnetA
+        events:
+            - httpApi: GET /.well-known/oauth-authorization-server
+            - httpApi: GET /.well-known/oauth-protected-resource
+            - httpApi: GET /.well-known/oauth-protected-resource/{path+}
+            - httpApi: GET /.well-known/jwks.json
+            - httpApi: GET /.well-known/hcp-configuration
+            - httpApi: ANY /oauth/{path+}
+            - httpApi: ANY /mcp
+
     skillsViewer:
         handler: lambda.skillsViewerHandler
         vpc:
@@ -376,6 +403,158 @@ functions:
 
 resources:
     Resources:
+        ReadableDeliveryKey:
+            Type: AWS::KMS::Key
+            DeletionPolicy: Retain
+            UpdateReplacePolicy: Retain
+            Properties:
+                Description: Envelope encryption for organization readable-delivery keys
+                KeySpec: SYMMETRIC_DEFAULT
+                KeyUsage: ENCRYPT_DECRYPT
+                EnableKeyRotation: true
+                PendingWindowInDays: 30
+                KeyPolicy:
+                    Version: '2012-10-17'
+                    Statement:
+                        - Sid: AccountKeyAdministration
+                          Effect: Allow
+                          Principal:
+                              AWS:
+                                  Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+                          Action:
+                              - kms:DescribeKey
+                              - kms:GetKeyPolicy
+                              - kms:PutKeyPolicy
+                              - kms:ListResourceTags
+                              - kms:TagResource
+                              - kms:UntagResource
+                              - kms:GetKeyRotationStatus
+                              - kms:EnableKeyRotation
+                              - kms:DisableKeyRotation
+                              - kms:UpdateKeyDescription
+                              - kms:EnableKey
+                              - kms:DisableKey
+                              - kms:ScheduleKeyDeletion
+                              - kms:CancelKeyDeletion
+                              - kms:CreateAlias
+                              - kms:UpdateAlias
+                              - kms:DeleteAlias
+                          Resource: '*'
+                        - Sid: ReadableDeliveryEncryption
+                          Effect: Allow
+                          Principal:
+                              AWS:
+                                  Fn::GetAtt: [IamRoleLambdaExecution, Arn]
+                          Action: [kms:Encrypt, kms:Decrypt]
+                          Resource: '*'
+                          Condition:
+                              StringEquals:
+                                  kms:EncryptionContext:purpose: learncard-readable-delivery-v1
+                        - Sid: DenyOtherCryptographicPrincipals
+                          Effect: Deny
+                          Principal: '*'
+                          Action:
+                              [kms:Decrypt, 'kms:ReEncrypt*', 'kms:GenerateDataKey*', kms:Encrypt]
+                          Resource: '*'
+                          Condition:
+                              ArnNotEquals:
+                                  aws:PrincipalArn:
+                                      Fn::GetAtt: [IamRoleLambdaExecution, Arn]
+        ReadableDeliveryKeyPolicy:
+            Type: AWS::IAM::Policy
+            Properties:
+                PolicyName: ${self:service}-${self:provider.stage}-readable-delivery
+                Roles:
+                    - Ref: IamRoleLambdaExecution
+                PolicyDocument:
+                    Version: '2012-10-17'
+                    Statement:
+                        - Effect: Allow
+                          Action: [kms:Encrypt, kms:Decrypt]
+                          Resource:
+                              Fn::GetAtt: [ReadableDeliveryKey, Arn]
+                          Condition:
+                              StringEquals:
+                                  kms:EncryptionContext:purpose: learncard-readable-delivery-v1
+        # LC-2464: signs HCP OAuth access tokens, request tickets and consent assertions
+        # (ES256). Only the Lambda role may Sign or read the public key; nobody can export
+        # the private key. Asymmetric keys do not rotate automatically; see the HCP OAuth README.
+        HcpOAuthSigningKey:
+            Type: AWS::KMS::Key
+            DeletionPolicy: Retain
+            UpdateReplacePolicy: Retain
+            Properties:
+                Description: HCP OAuth ES256 JWT signing (auth.<tenant>)
+                KeySpec: ECC_NIST_P256
+                KeyUsage: SIGN_VERIFY
+                PendingWindowInDays: 30
+                KeyPolicy:
+                    Version: '2012-10-17'
+                    Statement:
+                        - Sid: AccountKeyAdministration
+                          Effect: Allow
+                          Principal:
+                              AWS:
+                                  Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+                          Action:
+                              - kms:DescribeKey
+                              - kms:GetKeyPolicy
+                              - kms:PutKeyPolicy
+                              - kms:ListResourceTags
+                              - kms:TagResource
+                              - kms:UntagResource
+                              - kms:UpdateKeyDescription
+                              - kms:EnableKey
+                              - kms:DisableKey
+                              - kms:ScheduleKeyDeletion
+                              - kms:CancelKeyDeletion
+                              - kms:CreateAlias
+                              - kms:UpdateAlias
+                              - kms:DeleteAlias
+                          Resource: '*'
+                        - Sid: HcpOAuthSigning
+                          Effect: Allow
+                          Principal:
+                              AWS:
+                                  Fn::GetAtt: [IamRoleLambdaExecution, Arn]
+                          Action: kms:Sign
+                          Resource: '*'
+                          Condition:
+                              StringEquals:
+                                  kms:SigningAlgorithm: ECDSA_SHA_256
+                        - Sid: HcpOAuthPublicKey
+                          Effect: Allow
+                          Principal:
+                              AWS:
+                                  Fn::GetAtt: [IamRoleLambdaExecution, Arn]
+                          Action: kms:GetPublicKey
+                          Resource: '*'
+        HcpOAuthSigningKeyAlias:
+            Type: AWS::KMS::Alias
+            Properties:
+                AliasName: alias/${self:service}-${self:provider.stage}-hcp-oauth-signing
+                TargetKeyId:
+                    Ref: HcpOAuthSigningKey
+        HcpOAuthSigningKeyPolicy:
+            Type: AWS::IAM::Policy
+            Properties:
+                PolicyName: ${self:service}-${self:provider.stage}-hcp-oauth-signing
+                Roles:
+                    - Ref: IamRoleLambdaExecution
+                PolicyDocument:
+                    Version: '2012-10-17'
+                    Statement:
+                        - Effect: Allow
+                          Action: kms:Sign
+                          Resource:
+                              Fn::GetAtt: [HcpOAuthSigningKey, Arn]
+                          Condition:
+                              StringEquals:
+                                  kms:SigningAlgorithm: ECDSA_SHA_256
+                        - Effect: Allow
+                          Action: kms:GetPublicKey
+                          Resource:
+                              Fn::GetAtt: [HcpOAuthSigningKey, Arn]
         InboxQueueAgeAlarm:
             Type: AWS::CloudWatch::Alarm
             Properties:

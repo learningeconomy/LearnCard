@@ -4,7 +4,11 @@ import {
     type NotificationRuntimeEnvironment,
 } from '@environment';
 import { getDidWebLearnCard } from '@helpers/learnCard.helpers';
-import { LCNNotification, LCNNotificationTypeEnumValidator } from '@learncard/types';
+import {
+    isReferralUpdateNotification,
+    LCNNotification,
+    LCNNotificationTypeEnumValidator,
+} from '@learncard/types';
 import { getDidWeb } from '@helpers/did.helpers';
 import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs';
 import { createWebhookSentRelationship } from '@accesslayer/inbox-credential/relationships/create';
@@ -133,14 +137,19 @@ const resolveNotificationWebhookUrlForEnvironment = (
     notification: LCNNotification,
     runtimeEnvironment: NotificationRuntimeEnvironment
 ): string | undefined => {
+    const envWebhook = runtimeEnvironment.NOTIFICATIONS_SERVICE_WEBHOOK_URL;
+    if (isReferralUpdateNotification(notification)) {
+        // Referral updates stay in the first-party inbox, even with a custom webhook.
+        return runtimeEnvironment.IS_OFFLINE && (!envWebhook || !isLocalWebhookUrl(envWebhook))
+            ? getLocalNotificationsWebhookUrl(runtimeEnvironment)
+            : envWebhook;
+    }
     if (typeof notification.webhookUrl === 'string') {
         return notification.webhookUrl;
     }
 
     const profileWebhook =
         typeof notification.to !== 'string' ? notification.to.notificationsWebhook : undefined;
-    const envWebhook = runtimeEnvironment.NOTIFICATIONS_SERVICE_WEBHOOK_URL;
-
     if (runtimeEnvironment.IS_OFFLINE) {
         if (typeof envWebhook === 'string' && isLocalWebhookUrl(envWebhook)) {
             return envWebhook;

@@ -1,6 +1,9 @@
 {
     "name": "@learncard/sss-key-manager",
-    "version": "0.3.3",
+    "version": "1.0.0",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "Shamir Secret Sharing key manager for LearnCard - replaces Web3Auth SFA",
     "main": "./dist/index.js",
     "module": "./dist/sss-key-manager.esm.js",
@@ -30,7 +33,7 @@
     },
     "devDependencies": {
         "@esbuild-plugins/node-resolve": "^0.1.4",
-        "@types/node": "^18.7.19",
+        "@types/node": "^24.0.0",
         "esbuild": "^0.27.1",
         "fake-indexeddb": "^6.2.5",
         "jsdom": "^24.0.0",

@@ -56,6 +56,7 @@ import { getProfilesThatManageAProfile } from '@accesslayer/profile/relationship
 import { getDidWeb, updateDidForProfile } from '@helpers/did.helpers';
 import { getProfileByProfileId } from '@accesslayer/profile/read';
 import { sanitizeProfileForTier } from '@helpers/profile-privacy.helpers';
+import { lockContractAudience, runAudienceMutation } from './recipients';
 
 export const isProfileConsentFlowContractAdmin = async (
     profile: ProfileType,
@@ -155,10 +156,12 @@ export const getContractTermsForProfile = async (
     profile: ProfileType | string,
     contract: DbContractType
 ): Promise<DbTermsType | null> => {
-    const result = convertQueryResultToPropertiesObjectArray<{
-        terms: FlatDbTermsType;
-    }>(
-        await new QueryBuilder()
+    const matchTerms = (
+        query: QueryBuilder,
+        contractNode:
+            { identifier: string } | { model: typeof ConsentFlowContract; where: { id: string } }
+    ): QueryBuilder =>
+        query
             .match({
                 related: [
                     {
@@ -170,14 +173,40 @@ export const getContractTermsForProfile = async (
                     ConsentFlowTerms.getRelationshipByAlias('createdBy'),
                     { model: ConsentFlowTerms, identifier: 'terms' },
                     ConsentFlowTerms.getRelationshipByAlias('consentsTo'),
-                    { model: ConsentFlowContract, where: { id: contract.id } },
+                    contractNode,
                 ],
             })
-            .return('terms')
-            .run()
+            .return('terms');
+
+    const result = convertQueryResultToPropertiesObjectArray<{
+        terms: FlatDbTermsType;
+    }>(
+        await matchTerms(new QueryBuilder(), {
+            model: ConsentFlowContract,
+            where: { id: contract.id },
+        }).run()
+    );
+    if (!result.length) return null;
+
+    const unlocked = DbTermsValidator.safeParse(inflateObject(result[0]!.terms));
+    if (unlocked.success) return unlocked.data;
+
+    // Neo4j reads take no locks: while a consent mutation commits, a property that
+    // moves inside the node's property chain (status live -> withdrawn) can be absent
+    // from this read. Consent mutations hold the contract audience lock until their
+    // commit is applied, so a read behind that lock sees whole terms. Terms that are
+    // still invalid there are malformed in storage and fail as before.
+    const locked = convertQueryResultToPropertiesObjectArray<{
+        terms: FlatDbTermsType;
+    }>(
+        await runAudienceMutation(
+            matchTerms(lockContractAudience(new QueryBuilder(), contract.id), {
+                identifier: 'contract',
+            })
+        )
     );
 
-    return result.length > 0 ? DbTermsValidator.parse(inflateObject(result[0]!.terms)) : null;
+    return locked.length > 0 ? DbTermsValidator.parse(inflateObject(locked[0]!.terms)) : null;
 };
 
 export const getContractTermsById = async (
@@ -582,6 +611,8 @@ const matchesConsentedDataQuery = (
         ([key, required]) => required === (term.terms.read.personal?.[key] != null)
     ) &&
     Object.entries(query.credentials?.categories ?? {}).every(([name, required]) => {
+        // Outcome covers both native selections and the legacy category with that name.
+        if (name === 'Outcome' && term.terms.outcomes?.length) return required;
         const category = term.terms.read.credentials.categories[name];
         const shared =
             term.terms.read.credentials.sharing !== false &&
@@ -606,6 +637,11 @@ const projectConsentedData = (
                 ? (category.shared ?? [])
                 : []
         ),
+        // Selected outcomes are independent of the global category-sharing switch.
+        ...(term.terms.outcomes?.length &&
+        shouldIncludeCategory(query.credentials?.categories, 'Outcome')
+            ? { selected: term.terms.outcomes.map(uri => ({ category: 'Outcome' as const, uri })) }
+            : {}),
     },
     personal: term.terms.read.personal ?? {},
 });
@@ -664,7 +700,7 @@ const getPermittedContractData = async (
         required,
     }));
     const sharedCategories = Object.entries(query.credentials?.categories ?? {})
-        .filter(([, required]) => required)
+        .filter(([name, required]) => required && name !== 'Outcome')
         .map(([name]) => ({
             sharingKey: `terms.read.credentials.categories.${name}.sharing`,
             sharedKey: `terms.read.credentials.categories.${name}.shared`,
@@ -965,19 +1001,24 @@ AND ${contractWhereClause}
                         },
                     },
                 },
-                credentials: Object.entries(term.terms.read.credentials.categories).flatMap(
-                    ([category, { shared, sharing, shareUntil }]) => {
-                        if (
-                            term.terms.read.credentials.sharing === false ||
-                            !sharing ||
-                            !isConsentExpiryActive(shareUntil, now) ||
-                            !shouldIncludeCategory(params.credentials?.categories, category)
-                        )
-                            return [];
-
-                        return shared?.map(uri => ({ category, uri })) ?? [];
-                    }
-                ),
+                credentials: [
+                    ...Object.entries(term.terms.read.credentials.categories).flatMap(
+                        ([category, { shared, sharing, shareUntil }]) => {
+                            if (
+                                term.terms.read.credentials.sharing === false ||
+                                !sharing ||
+                                !isConsentExpiryActive(shareUntil, now) ||
+                                !shouldIncludeCategory(params.credentials?.categories, category)
+                            )
+                                return [];
+                            return shared?.map(uri => ({ category, uri })) ?? [];
+                        }
+                    ),
+                    // Outcomes are independent of category sharing, but respect the query projection.
+                    ...(shouldIncludeCategory(params.credentials?.categories, 'Outcome')
+                        ? (term.terms.outcomes ?? []).map(uri => ({ category: 'Outcome', uri }))
+                        : []),
+                ],
                 personal: term.terms.read.personal,
             });
             if (records.length >= limit) {
