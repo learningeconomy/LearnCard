@@ -14,6 +14,8 @@ import { invalidateBoostRecipientQueries } from '../queries/queries';
 import { invalidateCredentialIndexQueries } from '../queries/credentialIndexCache';
 import {
     beginHcpDeleteIntent,
+    classifyHcpDeleteError,
+    type HcpDeleteOutcome,
     flushPendingHcpForget,
     hcpProfileDidOf,
 } from '../../hcp/forgetHcpCredentials';
@@ -295,15 +297,19 @@ export const useDeleteCredentialRecord = () => {
                     recordToDelete.uri,
                     ...deletedUris,
                 ]);
-                let remoteDeleted = false;
+                // No record id means no request is made.
+                let deleteOutcome: HcpDeleteOutcome = 'not-sent';
 
                 try {
                     // Direct deletion using the record ID - no need to search for it
                     if (recordToDelete.id) {
                         try {
+                            // From here the request may reach the server before we hear back.
+                            deleteOutcome = 'unknown';
                             await wallet.index.LearnCloud.remove(recordToDelete.id);
-                            remoteDeleted = true;
+                            deleteOutcome = 'deleted';
                         } catch (error) {
+                            deleteOutcome = classifyHcpDeleteError(error);
                             if (
                                 !record.ignoreMissingRemoteRecord ||
                                 !isMissingCredentialRecordError(error)
@@ -315,10 +321,10 @@ export const useDeleteCredentialRecord = () => {
                         log.error('Record ID not provided for deletion');
                     }
                 } finally {
-                    // A returned delete is confirmed. Otherwise (a thrown error, or no record
-                    // id) check the wallet, so a lost response still withdraws and a delete that
-                    // didn't happen never withdraws a live credential.
-                    await hcpIntent.settle(remoteDeleted ? 'deleted' : 'failed');
+                    // A returned delete is confirmed, and one the server rejected (or that was
+                    // never sent) drops the intent. Anything else (timeout, connection error,
+                    // 5xx) keeps it for reconciliation, since the server may still commit.
+                    await hcpIntent.settle(deleteOutcome);
                 }
 
                 if (recordToDelete.id) {

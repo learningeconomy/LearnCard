@@ -41,6 +41,17 @@ import { usePendingHcpForgetRetry } from './usePendingHcpForget';
 const DID = 'did:key:zProfile';
 const RECORD = { id: 'r1', uri: 'lc:cred:1' };
 
+/**
+ * Shaped like the `TRPCClientError` that `LearnCloud.remove` rejects with: a server answer
+ * carries `data.httpStatus`; a request that got no answer has no `data`, only a `cause`.
+ */
+const trpcError = (message: string, httpStatus?: number, cause?: Error) =>
+    Object.assign(new Error(message), {
+        name: 'TRPCClientError',
+        data: httpStatus === undefined ? undefined : { httpStatus },
+        cause,
+    });
+
 /** A wallet whose remote index holds `walletUris`, with a SQLite cleanup we can stall. */
 const setup = () => {
     const walletUris = new Set<string>([RECORD.uri]);
@@ -150,27 +161,79 @@ describe('withdrawal intent saved before the wallet delete', () => {
         expect(stored()?.intents).toHaveLength(1);
     });
 
-    it('does not withdraw when the remote delete fails and the credential is still there', async () => {
-        const { remove, walletUris, forget, releaseSqlite } = setup();
-        remove.mockRejectedValue(new Error('network down'));
-        releaseSqlite();
-        const { result } = renderHook(() => useDeleteCredentialRecord(), { wrapper });
+    it.each([400, 401, 403, 404, 429])(
+        'does not withdraw when the server rejects the delete with a %s and the credential is still there',
+        async status => {
+            const { remove, walletUris, forget, releaseSqlite } = setup();
+            remove.mockRejectedValue(trpcError('Rejected', status));
+            releaseSqlite();
+            const { result } = renderHook(() => useDeleteCredentialRecord(), { wrapper });
 
-        await act(async () => {
-            await result.current
-                .mutateAsync({ ...RECORD, skipPostDeleteCleanup: true } as never)
-                .catch(() => undefined);
-        });
-        expect(walletUris.has(RECORD.uri)).toBe(true);
+            await act(async () => {
+                await result.current
+                    .mutateAsync({ ...RECORD, skipPostDeleteCleanup: true } as never)
+                    .catch(() => undefined);
+            });
+            expect(walletUris.has(RECORD.uri)).toBe(true);
+            expect(getPendingHcpForget(DID)).toBeUndefined();
 
-        await restart();
-        render(<RetryHarness />);
-        await act(async () => {
-            await new Promise(resolve => setTimeout(resolve, 50));
-        });
-        expect(forget).not.toHaveBeenCalled();
-        expect(getPendingHcpForget(DID)).toBeUndefined();
-    });
+            await restart();
+            render(<RetryHarness />);
+            await act(async () => {
+                await new Promise(resolve => setTimeout(resolve, 50));
+            });
+            expect(forget).not.toHaveBeenCalled();
+            expect(getPendingHcpForget(DID)).toBeUndefined();
+        }
+    );
+
+    it.each([
+        ['a timeout with no response', trpcError('Request timed out')],
+        [
+            'a connection error',
+            trpcError('Failed to fetch', undefined, new TypeError('fetch failed')),
+        ],
+        ['a 408 timeout', trpcError('Timeout', 408)],
+        ['a 499 client-closed', trpcError('Client closed request', 499)],
+        ['a 500 "Could not delete record"', trpcError('Could not delete record', 500)],
+        ['a 503', trpcError('Service unavailable', 503)],
+        ['a plain error', new Error('network down')],
+    ])(
+        'keeps the intent when the delete ends as %s, then withdraws once the server commits it',
+        async (_label, failure) => {
+            const { remove, walletUris, forget, get, releaseSqlite } = setup();
+            // The request went out but we never heard back: the record is still listed.
+            remove.mockRejectedValue(failure);
+            releaseSqlite();
+            const { result } = renderHook(() => useDeleteCredentialRecord(), { wrapper });
+
+            await act(async () => {
+                await result.current
+                    .mutateAsync({ ...RECORD, skipPostDeleteCleanup: true } as never)
+                    .catch(() => undefined);
+            });
+            // The first read still saw the record, and the intent survived it.
+            expect(get).toHaveBeenCalled();
+            expect(forget).not.toHaveBeenCalled();
+            expect(stored()?.intents).toHaveLength(1);
+
+            // A retry tick while the server is still working changes nothing.
+            await restart();
+            render(<RetryHarness />);
+            await act(async () => {
+                await new Promise(resolve => setTimeout(resolve, 50));
+            });
+            expect(forget).not.toHaveBeenCalled();
+            expect(stored()?.intents).toHaveLength(1);
+
+            // The server finishes the delete. A later reconcile withdraws the entry.
+            walletUris.delete(RECORD.uri);
+            await restart();
+            render(<RetryHarness />);
+            await vi.waitFor(() => expect(forget).toHaveBeenCalledWith({ uris: [RECORD.uri] }));
+            expect(getPendingHcpForget(DID)).toBeUndefined();
+        }
+    );
 
     it('refuses the delete when the intent cannot be saved to disk', async () => {
         const { remove, forget, releaseSqlite } = setup();

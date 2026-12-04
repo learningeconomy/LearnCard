@@ -122,14 +122,61 @@ describe('withdrawal intent shared by two tabs', () => {
         expect(stored()?.uris).toEqual([]);
     });
 
-    it('the owning tab drops its own intent when its delete failed and the credential is still there', async () => {
+    it('the owning tab drops its own intent when the server rejected its delete', async () => {
         const tabA = await openTab();
         const forget = vi.fn<ForgetMock>().mockResolvedValue({ withdrawn: [] });
         const intentA = tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
 
-        await intentA.settle('failed');
+        await intentA.settle('rejected');
         expect(stored()).toBeUndefined();
         await tabBRetry(tabA, forget);
         expect(forget).not.toHaveBeenCalled();
+    });
+
+    it("keeps the intent when tab A's delete ends unknown and the first read still sees the record, then withdraws once the server commits", async () => {
+        const tabA = await openTab();
+        const tabB = await openTab();
+        const forget = vi.fn<ForgetMock>().mockResolvedValue({ withdrawn: [] });
+        const intentA = tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
+
+        // A's request timed out; the server is still processing it. A reads the record, and
+        // so does B's retry.
+        await intentA.settle('unknown');
+        await tabBRetry(tabB, forget);
+        expect(forget).not.toHaveBeenCalled();
+        expect(stored()?.intents).toHaveLength(1);
+
+        // The server commits, and a later retry in any tab withdraws.
+        remote.records.delete(RECORD_URI);
+        await tabBRetry(tabB, forget);
+        expect(forget).toHaveBeenCalledWith({ uris: [RECORD_URI] });
+        expect(stored()).toBeUndefined();
+    });
+
+    it('drops the intent without a read when the request was never sent', async () => {
+        const tabA = await openTab();
+        const forget = vi.fn<ForgetMock>().mockResolvedValue({ withdrawn: [] });
+        const intentA = tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
+
+        await intentA.settle('not-sent');
+        expect(stored()).toBeUndefined();
+    });
+
+    it.each([
+        [{ data: { httpStatus: 401 } }, 'rejected'],
+        [{ data: { httpStatus: 403 } }, 'rejected'],
+        [{ data: { httpStatus: 400 } }, 'rejected'],
+        [{ data: { httpStatus: 408 } }, 'unknown'],
+        [{ data: { httpStatus: 499 } }, 'unknown'],
+        [{ data: { httpStatus: 500 } }, 'unknown'],
+        [{ data: { httpStatus: 504 } }, 'unknown'],
+        [{ data: undefined, cause: new TypeError('fetch failed') }, 'unknown'],
+        [new Error('plain'), 'unknown'],
+        [undefined, 'unknown'],
+        [null, 'unknown'],
+        ['boom', 'unknown'],
+    ])('classifies %j as %s', async (error, expected) => {
+        const tab = await openTab();
+        expect(tab.classifyHcpDeleteError(error)).toBe(expected);
     });
 });

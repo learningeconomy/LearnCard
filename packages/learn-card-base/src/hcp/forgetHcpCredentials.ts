@@ -85,9 +85,9 @@ const walletPresence = async (wallet: HcpForgetWallet, uri: string): Promise<Wal
 /**
  * Checks saved intents against the wallet and promotes the ones whose record is gone.
  * Never drops an intent: a read that still shows the record may race a delete running in
- * another tab. Only the owning delete drops its intent, once it has failed for good. An
- * intent left by a delete that failed and then closed stays saved but inert, since it's
- * only promoted when the record is gone.
+ * another tab, or a delete the server is still finishing. Only the owning delete drops its
+ * intent, and only when it knows the delete didn't run. An intent left by a delete that
+ * ended unknown stays saved but inert, since it's only promoted when the record is gone.
  */
 const reconcileHcpForgetIntents = async (
     wallet: HcpForgetWallet,
@@ -100,9 +100,41 @@ const reconcileHcpForgetIntents = async (
     }
 };
 
+/**
+ * How the wallet's remote delete ended:
+ * - `deleted`: it returned.
+ * - `rejected`: the server answered with an error that says it didn't delete.
+ * - `not-sent`: no request was made.
+ * - `unknown`: it may or may not have committed (timeout, connection error, 5xx, anything
+ *   else we can't classify).
+ */
+export type HcpDeleteOutcome = 'deleted' | 'rejected' | 'not-sent' | 'unknown';
+
+/**
+ * Sorts a thrown `LearnCloud.remove` error into `rejected` or `unknown`.
+ *
+ * `remove` is a tRPC mutation (`@trpc/client` httpBatchLink). A server answer arrives as a
+ * `TRPCClientError` whose `data.httpStatus` is the status of that procedure; a request that
+ * got no answer (timeout, connection error, aborted, bad response body) has no `data`. Only
+ * a 4xx answer proves the delete didn't run: auth, validation, not-found and the like are
+ * refused before the handler. Not counted as a rejection:
+ * - 408 and 499 (timeout, client closed): the handler may still be running.
+ * - 5xx: the handler can fail after `deleteOne` committed (its cache flush throws), and
+ *   `Could not delete record` is a 500 for both "no such record" and a database error.
+ * - Plain errors: the client can't tell whether they came before or after the request went
+ *   out, so they count as unknown.
+ */
+export const classifyHcpDeleteError = (error: unknown): 'rejected' | 'unknown' => {
+    const data = (error as { data?: { httpStatus?: unknown } } | null | undefined)?.data;
+    const status = typeof data?.httpStatus === 'number' ? data.httpStatus : undefined;
+    if (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 499)
+        return 'rejected';
+    return 'unknown';
+};
+
 export type HcpDeleteIntent = {
-    /** Call once the remote delete has returned or thrown. */
-    settle: (outcome: 'deleted' | 'failed') => Promise<void>;
+    /** Call once the remote delete has returned, thrown, or was never sent. */
+    settle: (outcome: HcpDeleteOutcome) => Promise<void>;
 };
 
 /**
@@ -136,12 +168,16 @@ export const beginHcpDeleteIntent = (
                 confirmHcpForgetIntent(profileDid, intent);
                 return;
             }
-            // The request failed, but the server may still have deleted the record. This is
-            // the owning delete, so it knows no delete of its own is still running: a fresh
-            // read that shows the record means the delete didn't happen.
-            const presence = await walletPresence(wallet, recordUri);
-            if (presence === 'gone') confirmHcpForgetIntent(profileDid, intent);
-            else if (presence === 'present') dropHcpForgetIntent(profileDid, intent);
+            if (outcome === 'rejected' || outcome === 'not-sent') {
+                // This delete definitely didn't run, so it has nothing to withdraw.
+                dropHcpForgetIntent(profileDid, intent);
+                return;
+            }
+            // Unknown: the server may still be finishing the delete, so a read that still
+            // shows the record proves nothing. Keep the intent; reconcile promotes it once
+            // the record is gone. Promote now if it already is.
+            if ((await walletPresence(wallet, recordUri)) === 'gone')
+                confirmHcpForgetIntent(profileDid, intent);
         },
     };
 };
