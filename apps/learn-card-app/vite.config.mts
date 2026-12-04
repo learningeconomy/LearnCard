@@ -20,6 +20,7 @@ import { paraglideLazyLocales } from './src/i18n/paraglideLazyLocales';
 import { minifySvgPathDataInSource } from './src/buildPlugins/minifySvgPathData';
 import {
     chunkPrefetchFiles,
+    findPrefetchChunk,
     CHUNK_PREFETCH_ELEMENT_ID,
     PREFETCH_CHUNKS,
     type BundleChunk,
@@ -262,13 +263,29 @@ const chunkPrefetchList = (): Plugin => {
                 const list = Object.fromEntries(
                     Object.entries(PREFETCH_CHUNKS).map(([key, source]) => {
                         if (!ctx.bundle || !ctx.chunk) return [key, [`${base}${source}`]];
-                        const files = chunkPrefetchFiles(
-                            ctx.bundle as Record<string, BundleChunk>,
-                            ctx.chunk.fileName,
-                            path.resolve(root, source)
-                        );
-                        if (files.length === 0)
-                            throw new Error(`[chunk-prefetch-list] no chunk for ${source}`);
+                        const moduleId = path.resolve(root, source);
+                        const bundle = ctx.bundle as Record<string, BundleChunk>;
+                        const files = chunkPrefetchFiles(bundle, ctx.chunk.fileName, moduleId);
+                        if (files.length === 0 && !findPrefetchChunk(bundle, moduleId)) {
+                            const baseName = path.basename(source);
+                            const looksLike = Object.values(bundle)
+                                .filter(chunk => chunk.type === 'chunk')
+                                .flatMap(chunk => {
+                                    const ids = [
+                                        chunk.facadeModuleId ?? '',
+                                        ...((chunk.moduleIds as Iterable<string> | undefined)
+                                            ? [...(chunk.moduleIds as Iterable<string>)]
+                                            : Object.keys(chunk.modules ?? {})),
+                                    ];
+                                    return ids
+                                        .filter(id => id.includes(baseName))
+                                        .map(id => `${chunk.fileName}:${id}`);
+                                });
+                            throw new Error(
+                                `[chunk-prefetch-list] no chunk for ${source}` +
+                                    (looksLike.length ? `; nearby=${looksLike.join(', ')}` : '')
+                            );
+                        }
                         return [key, files.map(file => `${base}${file}`)];
                     })
                 );

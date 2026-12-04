@@ -2,7 +2,6 @@ import React from 'react';
 import { useHistory } from 'react-router-dom';
 
 import SlimCaretRight from '../../svgs/SlimCaretRight';
-import AiSessionsContainer from '../../ai-sessions/AiSessionsContainer';
 
 import { useModal, useDeviceTypeByWidth } from 'learn-card-base';
 
@@ -32,14 +31,18 @@ export const TopicsItem: React.FC<{
                         `/ai/sessions?topicBoostUri=${encodeURIComponent(topicBoost?.uri ?? '')}`
                     );
                 } else {
-                    newModal(
-                        <AiSessionsContainer
-                            topicUri={topicBoost?.uri}
-                            hideNavBar
-                            handleGoBack={closeModal}
-                        />,
-                        { hideButton: true },
-                        { mobile: ModalTypes.FullScreen, desktop: ModalTypes.Right }
+                    void import('../../ai-sessions/AiSessionsContainer').then(
+                        ({ default: AiSessionsContainer }) => {
+                            newModal(
+                                <AiSessionsContainer
+                                    topicUri={topicBoost?.uri}
+                                    hideNavBar
+                                    handleGoBack={closeModal}
+                                />,
+                                { hideButton: true },
+                                { mobile: ModalTypes.FullScreen, desktop: ModalTypes.Right }
+                            );
+                        }
                     );
                 }
             }}

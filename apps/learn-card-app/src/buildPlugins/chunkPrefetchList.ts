@@ -11,7 +11,32 @@ export type BundleChunk = {
     fileName: string;
     facadeModuleId?: string | null;
     imports?: string[];
+    moduleIds?: Iterable<string>;
+    modules?: Record<string, unknown>;
     viteMetadata?: { importedCss: Set<string> };
+};
+
+/** Strip Vite/Rollup prefixes and query strings so a facade id can match a source path. */
+export const normalizeModuleId = (id: string | null | undefined): string =>
+    (id ?? '').replace(/^\0/, '').split('?')[0].split('#')[0];
+
+const chunkModuleIds = (chunk: BundleChunk): string[] => {
+    if (chunk.moduleIds) return [...chunk.moduleIds].map(normalizeModuleId);
+    if (chunk.modules) return Object.keys(chunk.modules).map(normalizeModuleId);
+    return [];
+};
+
+/** The chunk that will load `moduleId`: its facade chunk, or the chunk that contains it. */
+export const findPrefetchChunk = (
+    bundle: Record<string, BundleChunk>,
+    moduleId: string
+): BundleChunk | undefined => {
+    const want = normalizeModuleId(moduleId);
+    const chunks = Object.values(bundle).filter(chunk => chunk.type === 'chunk');
+    return (
+        chunks.find(chunk => normalizeModuleId(chunk.facadeModuleId) === want) ??
+        chunks.find(chunk => chunkModuleIds(chunk).includes(want))
+    );
 };
 
 export const CHUNK_PREFETCH_ELEMENT_ID = 'lc-chunk-prefetch';
@@ -113,17 +138,15 @@ const cssOf = (bundle: Record<string, BundleChunk>, files: Set<string>): Set<str
 
 /**
  * Files (relative to the build root) that loading `moduleId` will request and the entry page
- * hasn't already loaded: its chunk, its static imports, and their CSS. Empty when no chunk has
- * that module as its facade.
+ * hasn't already loaded: its chunk, its static imports, and their CSS. Empty when no chunk
+ * contains the module, or when the entry already loaded that chunk.
  */
 export const chunkPrefetchFiles = (
     bundle: Record<string, BundleChunk>,
     entryFileName: string,
     moduleId: string
 ): string[] => {
-    const target = Object.values(bundle).find(
-        chunk => chunk.type === 'chunk' && chunk.facadeModuleId === moduleId
-    );
+    const target = findPrefetchChunk(bundle, moduleId);
     if (!target) return [];
     const loaded = staticClosure(bundle, entryFileName);
     const needed = [...staticClosure(bundle, target.fileName)].filter(file => !loaded.has(file));
