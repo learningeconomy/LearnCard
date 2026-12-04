@@ -81,7 +81,7 @@ const getState = (): State => {
 };
 
 /** Another tab changed the queue. */
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('storage', event => {
         if (event.key !== STORAGE_KEY) return;
         snapshot = undefined;
