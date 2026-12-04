@@ -10793,6 +10793,13 @@
             "credentialRevoked": "Se quitó información de una credencial revocada de tu {{categories}}",
             "credentialDeleted": "Eliminaste una credencial, así que se quitó su información de tu {{categories}}"
         },
+        "access": {
+            "title": "Tu información",
+            "intro": "{{app}} puede ver los tipos de información que elijas aquí. Puedes cambiarlo en cualquier momento.",
+            "groupLabel": "Información que {{app}} puede ver",
+            "chooseOne": "Elige al menos un tipo de información para continuar.",
+            "review": "Revisar y permitir"
+        },
         "connect": {
             "heading": "Compartir tu información",
             "title": "{{app}} quiere ver parte de tu información",
@@ -10815,7 +10822,13 @@
             "offeredBy": "Ofrecido por la cuenta de LearnCard de {{owner}}.",
             "appIdLabel": "ID de la app",
             "scopesLabel": "Acceso solicitado",
-            "oauthPurpose": "Usar tu información en {{app}}"
+            "oauthPurpose": "Usar tu información en {{app}}",
+            "clientHostLabel": "Sitio web de la app",
+            "nameLabel": "Se presenta como",
+            "redirectHostLabel": "Te devuelve a",
+            "localhostWarning": "Esta app se ejecuta en este dispositivo. Permítela solo si tú iniciaste este inicio de sesión.",
+            "ongoingOptIn": "Mantener el acceso hasta que yo lo detenga",
+            "ongoingNote": "{{app}} mantiene el acceso hasta que lo detengas en Apps con acceso."
         },
         "error": {
             "title": "Algo salió mal",

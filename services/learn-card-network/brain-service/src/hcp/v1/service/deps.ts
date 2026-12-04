@@ -58,6 +58,11 @@ export type HcpTerms = {
     contractId: string;
     status: string;
     expiresAt: string | null;
+    /**
+     * The HCP categories the person chose in these terms (`terms.hcp.categories`), or
+     * null when the terms say nothing about HCP.
+     */
+    hcpCategories: string[] | null;
 };
 
 export interface HcpContracts {

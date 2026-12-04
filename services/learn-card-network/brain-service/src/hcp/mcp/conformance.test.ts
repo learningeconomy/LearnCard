@@ -25,8 +25,9 @@ import { createHcpMcpApp, HCP_MCP_PATH } from './app';
 import { HCP_MCP_EXTENSION_ID } from './discovery';
 import { HCP_MCP_TOOL_NAMES } from './tools';
 import type { TokenSignerConfig } from '../oauth/tokens';
+import { generateLocalSigner } from '../oauth/signer';
 
-const TOKEN_SECRET = 'unit-test-hcp-mcp-conformance-secret!!';
+const SIGNER = generateLocalSigner();
 const formBody = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
 
 const listenWithMatchingIssuer = async (
@@ -46,7 +47,7 @@ const listenWithMatchingIssuer = async (
         hcp: harness.deps,
         issuerUrl: baseUrl,
         resourceUrl: baseUrl,
-        tokenSecret: TOKEN_SECRET,
+        signer: SIGNER,
         now: harness.deps.now,
         consentAppUrl: 'http://app.test',
         // Pre-issued grants via the dev typed form; consent.test.ts covers the app path.
@@ -60,7 +61,7 @@ const listenWithMatchingIssuer = async (
     return {
         server,
         baseUrl,
-        tokenConfig: { secret: TOKEN_SECRET, issuerUrl: baseUrl, resourceUrl: baseUrl },
+        tokenConfig: { signer: SIGNER, issuerUrl: baseUrl, resourceUrl: baseUrl },
     };
 };
 

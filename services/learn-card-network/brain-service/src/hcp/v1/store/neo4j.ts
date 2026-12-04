@@ -22,6 +22,7 @@ import type {
     StoredEvent,
     StoredGrant,
     StoredOAuthClient,
+    StoredRefreshToken,
 } from './port';
 
 export const HCP_V1_LABELS = [
@@ -32,6 +33,7 @@ export const HCP_V1_LABELS = [
     'HcpV1Event',
     'HcpV1CredentialLink',
     'HcpV1OAuthClient',
+    'HcpV1RefreshToken',
 ] as const;
 
 const SCHEMA_QUERIES = [
@@ -43,6 +45,9 @@ const SCHEMA_QUERIES = [
     'CREATE CONSTRAINT hcp_v1_event_id IF NOT EXISTS FOR (n:HcpV1Event) REQUIRE n.eventId IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_credential_link IF NOT EXISTS FOR (n:HcpV1CredentialLink) REQUIRE (n.subjectDid, n.sourceKey) IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_oauth_client_id IF NOT EXISTS FOR (n:HcpV1OAuthClient) REQUIRE n.clientId IS UNIQUE',
+    'CREATE CONSTRAINT hcp_v1_refresh_token_hash IF NOT EXISTS FOR (n:HcpV1RefreshToken) REQUIRE n.tokenHash IS UNIQUE',
+    'CREATE INDEX hcp_v1_refresh_family IF NOT EXISTS FOR (n:HcpV1RefreshToken) ON (n.familyId)',
+    'CREATE INDEX hcp_v1_refresh_grant IF NOT EXISTS FOR (n:HcpV1RefreshToken) ON (n.grantId)',
     'CREATE INDEX hcp_v1_entry_subject IF NOT EXISTS FOR (n:HcpV1ContextEntry) ON (n.subjectDid, n.updatedAt)',
     'CREATE INDEX hcp_v1_version_subject IF NOT EXISTS FOR (n:HcpV1EntryVersion) ON (n.subjectDid)',
     'CREATE INDEX hcp_v1_grant_subject IF NOT EXISTS FOR (n:HcpV1Grant) ON (n.subjectDid, n.status)',
@@ -485,6 +490,7 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
                 'HcpV1Grant',
                 'HcpV1Event',
                 'HcpV1CredentialLink',
+                'HcpV1RefreshToken',
             ])
                 await tx.run(`MATCH (n:${label} {subjectDid: $subjectDid}) DETACH DELETE n`, {
                     subjectDid,
@@ -553,6 +559,89 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
         const row = result.records[0];
         return row ? parse<StoredOAuthClient>(row.get('metadata')) : null;
     },
+
+    async insertRefreshToken(token): Promise<void> {
+        await write(tx =>
+            tx.run(`CREATE (t:HcpV1RefreshToken) SET t = $props`, { props: refreshProps(token) })
+        );
+    },
+
+    async getRefreshToken(tokenHash): Promise<StoredRefreshToken | null> {
+        const result = await read(tx =>
+            tx.run(`MATCH (t:HcpV1RefreshToken {tokenHash: $tokenHash}) RETURN t`, { tokenHash })
+        );
+        const row = result.records[0];
+        return row ? toRefreshToken(props(row.get('t'))) : null;
+    },
+
+    async rotateRefreshToken(tokenHash, next, at): Promise<boolean> {
+        return write(async tx => {
+            // Lock the node first, then read its status (as transitionGrantStatus does):
+            // a concurrent rotation waits on the lock and then sees `rotated`.
+            const locked = await tx.run(
+                `MATCH (t:HcpV1RefreshToken {tokenHash: $tokenHash})
+                SET t._lock = coalesce(t._lock, 0) + 1
+                RETURN t.status AS status`,
+                { tokenHash }
+            );
+            if (locked.records[0]?.get('status') !== 'active') return false;
+            const result = await tx.run(
+                `MATCH (t:HcpV1RefreshToken {tokenHash: $tokenHash})
+                SET t.status = 'rotated', t.replacedByHash = $nextHash, t.rotatedAt = $at
+                RETURN t.tokenHash AS hash`,
+                { tokenHash, nextHash: next.tokenHash, at }
+            );
+            if (result.records.length === 0) return false;
+            await tx.run(`CREATE (t:HcpV1RefreshToken) SET t = $props`, {
+                props: refreshProps(next),
+            });
+            return true;
+        });
+    },
+
+    async revokeRefreshFamily(familyId, reason, at): Promise<number> {
+        return write(async tx => {
+            const result = await tx.run(
+                `MATCH (t:HcpV1RefreshToken {familyId: $familyId})
+                WHERE t.status <> 'revoked'
+                SET t.status = 'revoked', t.revokedReason = $reason, t.revokedAt = $at
+                RETURN count(t) AS changed`,
+                { familyId, reason, at }
+            );
+            return num(result.records[0]?.get('changed') ?? 0);
+        });
+    },
+
+    async revokeRefreshTokensForGrant(grantId, reason, at): Promise<number> {
+        return write(async tx => {
+            const result = await tx.run(
+                `MATCH (t:HcpV1RefreshToken {grantId: $grantId})
+                WHERE t.status <> 'revoked'
+                SET t.status = 'revoked', t.revokedReason = $reason, t.revokedAt = $at
+                RETURN count(t) AS changed`,
+                { grantId, reason, at }
+            );
+            return num(result.records[0]?.get('changed') ?? 0);
+        });
+    },
+});
+
+const refreshProps = (token: StoredRefreshToken): Props => ({ ...token });
+
+const toRefreshToken = (p: Props): StoredRefreshToken => ({
+    tokenHash: str(p.tokenHash),
+    familyId: str(p.familyId),
+    grantId: str(p.grantId),
+    subjectDid: str(p.subjectDid),
+    clientId: str(p.clientId),
+    resource: str(p.resource),
+    scope: str(p.scope),
+    status: str(p.status) as StoredRefreshToken['status'],
+    issuedAt: str(p.issuedAt),
+    idleExpiresAt: str(p.idleExpiresAt),
+    absoluteExpiresAt: str(p.absoluteExpiresAt),
+    replacedByHash: strOrNull(p.replacedByHash),
+    revokedReason: strOrNull(p.revokedReason),
 });
 
 /**

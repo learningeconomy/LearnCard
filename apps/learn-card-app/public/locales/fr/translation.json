@@ -10793,6 +10793,13 @@
             "credentialRevoked": "Une info d'un justificatif révoqué a été retirée de vos {{categories}}",
             "credentialDeleted": "Vous avez supprimé un justificatif, son info a donc été retirée de vos {{categories}}"
         },
+        "access": {
+            "title": "Vos informations",
+            "intro": "{{app}} peut voir les types d'informations que vous choisissez ici. Vous pouvez modifier ce choix à tout moment.",
+            "groupLabel": "Informations que {{app}} peut voir",
+            "chooseOne": "Choisissez au moins un type d'informations pour continuer.",
+            "review": "Vérifier et autoriser"
+        },
         "connect": {
             "heading": "Partager vos infos",
             "title": "{{app}} aimerait voir certaines de vos infos",
@@ -10815,7 +10822,13 @@
             "offeredBy": "Proposé par le compte LearnCard de {{owner}}.",
             "appIdLabel": "ID de l'app",
             "scopesLabel": "Accès demandé",
-            "oauthPurpose": "Utiliser vos infos dans {{app}}"
+            "oauthPurpose": "Utiliser vos infos dans {{app}}",
+            "clientHostLabel": "Site de l'app",
+            "nameLabel": "Se présente comme",
+            "redirectHostLabel": "Vous renvoie vers",
+            "localhostWarning": "Cette app s'exécute sur cet appareil. Autorisez-la seulement si vous avez lancé cette connexion vous-même.",
+            "ongoingOptIn": "Garder l'accès jusqu'à ce que je l'arrête",
+            "ongoingNote": "{{app}} garde l'accès jusqu'à ce que vous l'arrêtiez dans Apps avec accès."
         },
         "error": {
             "title": "Un problème est survenu",
