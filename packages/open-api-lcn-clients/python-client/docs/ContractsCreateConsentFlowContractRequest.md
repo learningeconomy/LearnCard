@@ -4,6 +4,7 @@
 
 | Name                       | Type                                                                                                                              | Description | Notes      |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
+| **referral_program**       | **str**                                                                                                                           |             | [optional] |
 | **contract**               | [**ContractsCreateConsentFlowContractRequestContract**](ContractsCreateConsentFlowContractRequestContract.md)                     |             |
 | **name**                   | **str**                                                                                                                           |             |
 | **subtitle**               | **str**                                                                                                                           |             | [optional] |

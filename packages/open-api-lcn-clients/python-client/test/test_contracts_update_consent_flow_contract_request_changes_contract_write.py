@@ -35,12 +35,13 @@ class TestContractsUpdateConsentFlowContractRequestChangesContractWrite(unittest
         model = ContractsUpdateConsentFlowContractRequestChangesContractWrite()
         if include_optional:
             return ContractsUpdateConsentFlowContractRequestChangesContractWrite(
-                credentials = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_read_credentials.contracts_updateConsentFlowContract_request_changes_contract_read_credentials(
+                credentials = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_write_credentials.contracts_updateConsentFlowContract_request_changes_contract_write_credentials(
                     categories = {
-                        'key' : openapi_client.models.contracts_create_consent_flow_contract_request_contract_read_personal_value.contracts_createConsentFlowContract_request_contract_read_personal_value(
+                        'key' : openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_write_credentials_categories_value.contracts_updateConsentFlowContract_request_changes_contract_write_credentials_categories_value(
                             required = True, 
                             default_enabled = True, 
-                            reason = '', )
+                            reason = '', 
+                            can_write = True, )
                         }, ),
                 personal = {
                     'key' : openapi_client.models.contracts_create_consent_flow_contract_request_contract_read_personal_value.contracts_createConsentFlowContract_request_contract_read_personal_value(

@@ -44,7 +44,8 @@ class TestContractsGetCredentialsForContract200Response(unittest.TestCase):
                         contract_uri = '', 
                         boost_uri = '', 
                         category = '', 
-                        date = '', )
+                        date = '', 
+                        action = 'write', )
                     ]
             )
         else:
@@ -57,7 +58,8 @@ class TestContractsGetCredentialsForContract200Response(unittest.TestCase):
                         contract_uri = '', 
                         boost_uri = '', 
                         category = '', 
-                        date = '', )
+                        date = '', 
+                        action = 'write', )
                     ],
         )
         """

@@ -35,7 +35,19 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContrac
         model = CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContract()
         if include_optional:
             return CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContract(
+                readable_delivery_recipients = [
+                    openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_readable_delivery_recipients_inner.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_readableDeliveryRecipients_inner(
+                        profile_id = '', 
+                        display_name = '', 
+                        agent_did = '', 
+                        enabled = True, 
+                        disclosure_version = '1', )
+                    ],
+                referral_program = '',
                 contract = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract(
+                    expected_issuers = [
+                        'did:8:?x!u\'K}qz^sEC)lJ*=-jQ+\'6`%cClu,k\'!\'su[.'
+                        ], 
                     read = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read(
                         anonymize = True, 
                         credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read_credentials(
@@ -54,14 +66,34 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContrac
                     write = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write(
                         credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write_credentials(
                             categories = {
-                                'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read_personal_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read_personal_value(
+                                'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write_credentials_categories_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write_credentials_categories_value(
                                     required = True, 
                                     default_enabled = True, 
-                                    reason = '', )
+                                    reason = '', 
+                                    can_write = True, )
                                 }, ), 
                         personal = {
-                            'key' : 
-                            }, ), ),
+                            'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read_personal_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read_personal_value(
+                                required = True, 
+                                default_enabled = True, 
+                                reason = '', )
+                            }, ), 
+                    hcp = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_hcp.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_hcp(
+                        agents = [
+                            '0'
+                            ], 
+                        categories = [
+                            '0'
+                            ], 
+                        actions = [
+                            'read'
+                            ], 
+                        purposes = [
+                            openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_hcp_purposes_inner.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_hcp_purposes_inner(
+                                code = '0', 
+                                description = '0', )
+                            ], 
+                        duration = '1h', ), ),
                 owner = openapi_client.models.boost_get_boost_recipients_200_response_inner_to_any_of_3.boost_getBoostRecipients_200_response_inner_to_anyOf_3(
                     profile_id = '012', 
                     display_name = '', 
@@ -194,7 +226,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContrac
                                 type = 'credential', 
                                 key = '', 
                                 required = True, 
-                                reason = '', )
+                                reason = '', 
+                                can_write = True, )
                             ], 
                         removed = [
                             openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_latest_update_diff_removed_inner.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_latestUpdate_diff_removed_inner(
@@ -202,7 +235,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContrac
                                 type = 'credential', 
                                 key = '', 
                                 required = True, 
-                                reason = '', )
+                                reason = '', 
+                                can_write = True, )
                             ], 
                         changed = [
                             openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_latest_update_diff_removed_inner.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_latestUpdate_diff_removed_inner(
@@ -210,7 +244,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContrac
                                 type = 'credential', 
                                 key = '', 
                                 required = True, 
-                                reason = '', )
+                                reason = '', 
+                                can_write = True, )
                             ], 
                         details = [
                             openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_latest_update_diff_details_inner.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_latestUpdate_diff_details_inner(
@@ -235,6 +270,9 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContrac
         else:
             return CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContract(
                 contract = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract(
+                    expected_issuers = [
+                        'did:8:?x!u\'K}qz^sEC)lJ*=-jQ+\'6`%cClu,k\'!\'su[.'
+                        ], 
                     read = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read(
                         anonymize = True, 
                         credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read_credentials(
@@ -253,14 +291,34 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContrac
                     write = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write(
                         credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write_credentials(
                             categories = {
-                                'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read_personal_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read_personal_value(
+                                'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write_credentials_categories_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write_credentials_categories_value(
                                     required = True, 
                                     default_enabled = True, 
-                                    reason = '', )
+                                    reason = '', 
+                                    can_write = True, )
                                 }, ), 
                         personal = {
-                            'key' : 
-                            }, ), ),
+                            'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read_personal_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read_personal_value(
+                                required = True, 
+                                default_enabled = True, 
+                                reason = '', )
+                            }, ), 
+                    hcp = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_hcp.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_hcp(
+                        agents = [
+                            '0'
+                            ], 
+                        categories = [
+                            '0'
+                            ], 
+                        actions = [
+                            'read'
+                            ], 
+                        purposes = [
+                            openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_hcp_purposes_inner.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_hcp_purposes_inner(
+                                code = '0', 
+                                description = '0', )
+                            ], 
+                        duration = '1h', ), ),
                 owner = openapi_client.models.boost_get_boost_recipients_200_response_inner_to_any_of_3.boost_getBoostRecipients_200_response_inner_to_anyOf_3(
                     profile_id = '012', 
                     display_name = '', 

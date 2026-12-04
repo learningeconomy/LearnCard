@@ -38,7 +38,10 @@ class TestContractsGetAllCredentialsForTermsRequest(unittest.TestCase):
                 limit = 1.337,
                 cursor = '',
                 sort = '',
-                include_received = True
+                include_received = True,
+                actions = [
+                    'write'
+                    ]
             )
         else:
             return ContractsGetAllCredentialsForTermsRequest(

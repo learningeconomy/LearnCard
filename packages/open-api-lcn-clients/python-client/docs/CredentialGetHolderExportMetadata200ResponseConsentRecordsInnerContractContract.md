@@ -2,10 +2,12 @@
 
 ## Properties
 
-| Name      | Type                                                                                                                                                                                | Description | Notes |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ----- |
-| **read**  | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractRead**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractRead.md)   |             |
-| **write** | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite.md) |             |
+| Name                 | Type                                                                                                                                                                                | Description | Notes      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
+| **expected_issuers** | **List[str]**                                                                                                                                                                       |             | [optional] |
+| **read**             | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractRead**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractRead.md)   |             |
+| **write**            | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite.md) |             |
+| **hcp**              | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractHcp**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractHcp.md)     |             | [optional] |
 
 ## Example
 

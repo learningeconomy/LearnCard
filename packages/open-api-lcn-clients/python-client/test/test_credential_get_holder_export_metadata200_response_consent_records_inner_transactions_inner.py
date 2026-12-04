@@ -38,6 +38,14 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransac
                 expires_at = '',
                 one_time = True,
                 terms = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms(
+                    external_grant = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_external_grant.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_externalGrant(
+                        issuer = 'k0', 
+                        ref = 'k0', 
+                        revision = 0, 
+                        hash = 'k0', ), 
+                    outcomes = [
+                        ''
+                        ], 
                     read = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_read.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_read(
                         anonymize = True, 
                         credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_read_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_read_credentials(
@@ -50,7 +58,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransac
                                         ''
                                         ], 
                                     share_all = True, 
-                                    share_until = '', )
+                                    share_until = '', 
+                                    field_generation = '', )
                                 }, ), 
                         personal = {
                             'key' : ''
@@ -59,13 +68,23 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransac
                         credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_terms_write_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_terms_write_credentials(
                             categories = {
                                 'key' : True
+                                }, 
+                            can_write = {
+                                'key' : True
                                 }, ), 
                         personal = {
                             'key' : True
                             }, ), 
                     denied_writers = [
                         ''
-                        ], ),
+                        ], 
+                    hcp = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_hcp.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_hcp(
+                        categories = [
+                            '0'
+                            ], ), ),
+                outcome_change = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_outcome_change.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_outcomeChange(
+                    uri = '', 
+                    remove = True, ),
                 guardian_approval = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_guardian_approval.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_guardianApproval(
                     guardian_profile_id = '', 
                     guardian_did = '', 

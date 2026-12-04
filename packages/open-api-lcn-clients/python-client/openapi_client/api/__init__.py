@@ -14,10 +14,12 @@ from openapi_client.api.credential_share_previews_api import CredentialSharePrev
 from openapi_client.api.credentials_api import CredentialsApi
 from openapi_client.api.did_metadata_api import DIDMetadataApi
 from openapi_client.api.federation_api import FederationApi
+from openapi_client.api.hcpv1_api import HCPV1Api
 from openapi_client.api.integrations_api import IntegrationsApi
 from openapi_client.api.presentations_api import PresentationsApi
 from openapi_client.api.profile_managers_api import ProfileManagersApi
 from openapi_client.api.profiles_api import ProfilesApi
+from openapi_client.api.readable_delivery_api import ReadableDeliveryApi
 from openapi_client.api.send_api import SendApi
 from openapi_client.api.share_links_api import ShareLinksApi
 from openapi_client.api.skills_api import SkillsApi
