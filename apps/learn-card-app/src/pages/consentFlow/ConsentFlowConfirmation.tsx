@@ -27,6 +27,7 @@ import BrokenLink from '../../components/svgs/BrokenLink';
 import SlimCaretRight from '../../components/svgs/SlimCaretRight';
 import ConsentFlowPrivacyAndData from './ConsentFlowPrivacyAndData';
 import ConsentFlowHcpAccess from './ConsentFlowHcpAccess';
+import HcpNamedAppConnect from './HcpNamedAppConnect';
 import { hasHcpSection, needsHcpChoice } from './hcpTerms';
 import AiInsightsConsentFlowHeader from './AiInsights/AiInsightsConsentFlowHeader';
 import ContractPermissionsAndDetailsText from './ContractPermissionsAndDetailsText';
@@ -52,6 +53,11 @@ type ConsentFlowConfirmationProps = {
     app?: LaunchPadAppListItem;
     isPreview?: boolean;
     isPostConsent?: boolean;
+    /**
+     * LC-2421 review: the named app of an `/hcp/connect?contract=` link. In the
+     * existing-terms view, Connect is offered for it when it has no active grant.
+     */
+    hcpConnectClient?: string | null;
     hideProfileButton?: boolean;
     insightsProfile?: LCNProfile;
     childInsightsProfile?: LCNProfile;
@@ -72,6 +78,7 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
     app,
     isPreview,
     isPostConsent,
+    hcpConnectClient,
     hideProfileButton,
     insightsProfile,
     isInlineInsightsRequest,
@@ -347,6 +354,13 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
                                 contractDetails={contractDetails}
                                 terms={terms}
                                 setTerms={setTerms}
+                            />
+                        )}
+                        {isPostConsent && hcpConnectClient && (
+                            <HcpNamedAppConnect
+                                contractDetails={contractDetails}
+                                terms={consentedContract?.terms}
+                                client={hcpConnectClient}
                             />
                         )}
                     </div>

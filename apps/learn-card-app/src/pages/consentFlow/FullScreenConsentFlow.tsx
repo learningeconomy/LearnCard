@@ -26,6 +26,7 @@ import ConsentFlowConnecting from './ConsentFlowConnecting';
 import ConsentFlowConfirmation from './ConsentFlowConfirmation';
 import ConsentFlowGetAnAdultPrompt from './ConsentFlowGetAnAdult';
 import { hasHcpSection } from './hcpTerms';
+import { namedHcpApp } from './hcpNamedApp';
 import AiPassportAppProfileConnectedView from '../../components/ai-passport-apps/AiPassportAppProfileConnectedView/AiPassportAppProfileConnectedView';
 
 import {
@@ -72,6 +73,11 @@ type FullScreenConsentFlowProps = {
     expectedRequestId?: string;
     /** LC-2421: grant HCP access to only this agent DID, when a link picked one. */
     hcpClient?: string | null;
+    /**
+     * LC-2421 review: opened from `/hcp/connect?contract=`. In the existing-terms view,
+     * offer Connect to the named app when it has no active grant.
+     */
+    hcpConnect?: boolean;
     onCloseCallback?: () => void;
     onBackCallback?: () => void;
 };
@@ -93,6 +99,7 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
     beforePublicationRetry,
     expectedRequestId,
     hcpClient,
+    hcpConnect = false,
     onCloseCallback,
     onBackCallback,
 }) => {
@@ -406,6 +413,11 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
                 handleAccept={handleAccept}
                 isPreview={isPreview}
                 isPostConsent={isPostConsent || isPostConsentLocal}
+                hcpConnectClient={
+                    hcpConnect
+                        ? namedHcpApp(hcpClient, contractDetails?.contract.hcp?.agents)
+                        : undefined
+                }
                 hideProfileButton={hideProfileButton}
                 insightsProfile={
                     typeof insightsProfile === 'string' ? _insightsProfile : insightsProfile

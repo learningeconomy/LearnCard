@@ -68,6 +68,7 @@ const ContractConsent: React.FC<{ contractUri: string; client: string | null }> 
                 hideProfileButton
                 disableRedirect
                 hcpClient={client}
+                hcpConnect
                 successCallback={() => history.replace('/hcp?tab=apps')}
                 onCloseCallback={() => history.replace('/hcp')}
             />,

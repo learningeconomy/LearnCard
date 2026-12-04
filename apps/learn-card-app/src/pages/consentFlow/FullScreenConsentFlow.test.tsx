@@ -130,27 +130,36 @@ vi.mock('./ConsentFlowGetAnAdult', () => ({
 vi.mock('./ConsentFlowConfirmation', () => ({
     default: ({
         handleAccept,
+        isPostConsent,
+        hcpConnectClient,
     }: {
         handleAccept: (terms: ConsentFlowTerms, duration: object) => Promise<void>;
+        isPostConsent?: boolean;
+        hcpConnectClient?: string | null;
     }) => (
-        <button
-            onClick={() =>
-                handleAccept(
-                    {
-                        read: {
-                            credentials: {
-                                categories: { Achievement: { shared: ['lc:credential'] } },
+        <>
+            <output data-testid="confirmation-props">
+                {JSON.stringify({ isPostConsent: !!isPostConsent, hcpConnectClient })}
+            </output>
+            <button
+                onClick={() =>
+                    handleAccept(
+                        {
+                            read: {
+                                credentials: {
+                                    categories: { Achievement: { shared: ['lc:credential'] } },
+                                },
+                                personal: {},
                             },
-                            personal: {},
+                            write: { credentials: { categories: {} }, personal: {} },
                         },
-                        write: { credentials: { categories: {} }, personal: {} },
-                    },
-                    { oneTimeShare: false, customDuration: '' }
-                )
-            }
-        >
-            Connect
-        </button>
+                        { oneTimeShare: false, customDuration: '' }
+                    )
+                }
+            >
+                Connect
+            </button>
+        </>
     ),
 }));
 vi.mock('./ConsentFlowConnecting', () => ({ default: () => <div>Connecting</div> }));
@@ -503,6 +512,8 @@ describe('guardian approval at the consent submission boundary', () => {
             ...contract,
             contract: { hcp: { categories: ['health.sleep'] } },
         } as unknown as ConsentFlowContractDetails;
+        const AGENT_A = 'did:key:z6MkAgentA';
+        const AGENT_B = 'did:key:z6MkAgentB';
 
         it('grants HCP access from the saved terms after consent', async () => {
             state.child = false;
@@ -576,6 +587,42 @@ describe('guardian approval at the consent submission boundary', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
             await waitFor(() => expect(success).toHaveBeenCalledOnce());
             expect(state.allowHcp).toHaveBeenCalledTimes(2);
+        });
+
+        const props = () => JSON.parse(screen.getByTestId('confirmation-props').textContent ?? '');
+        const twoAgents = {
+            ...contract,
+            contract: { hcp: { categories: ['health.sleep'], agents: [AGENT_A, AGENT_B] } },
+        } as unknown as ConsentFlowContractDetails;
+
+        it('existing terms from an /hcp/connect link: the existing-terms view gets the named app', () => {
+            state.child = false;
+            showFlow({
+                contractDetails: twoAgents,
+                isPostConsent: true,
+                hcpConnect: true,
+                hcpClient: AGENT_B,
+            });
+            expect(props()).toEqual({ isPostConsent: true, hcpConnectClient: AGENT_B });
+        });
+
+        it('a link with no client names the app only when the contract has one agent', () => {
+            state.child = false;
+            showFlow({ contractDetails: hcpContract, isPostConsent: true, hcpConnect: true });
+            expect(props().hcpConnectClient).toBeNull();
+            cleanup();
+            const oneAgent = {
+                ...contract,
+                contract: { hcp: { categories: ['health.sleep'], agents: [AGENT_A] } },
+            } as unknown as ConsentFlowContractDetails;
+            showFlow({ contractDetails: oneAgent, isPostConsent: true, hcpConnect: true });
+            expect(props().hcpConnectClient).toBe(AGENT_A);
+        });
+
+        it('existing terms opened from anywhere else get no named-app Connect', () => {
+            state.child = false;
+            showFlow({ contractDetails: twoAgents, isPostConsent: true, hcpClient: AGENT_B });
+            expect(props()).toEqual({ isPostConsent: true, hcpConnectClient: undefined });
         });
 
         it('leaves contracts without an HCP section alone', async () => {
