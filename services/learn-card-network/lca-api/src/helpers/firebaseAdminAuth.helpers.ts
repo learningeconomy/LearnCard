@@ -15,6 +15,8 @@ export type VerifiedFirebaseSignIn = {
     authTime: Date;
     /** `firebase.sign_in_provider`: `password`, `google.com`, `phone`, `custom`, … */
     signInProvider?: string;
+    /** Original upstream authentication time, signed into eligible custom tokens only. */
+    continuityAuthTime?: number;
 };
 
 type FakeUser = {
@@ -145,6 +147,10 @@ export const verifyFirebaseSignIn = async (
             uid: decoded.uid,
             authTime: new Date(decoded.auth_time * 1000),
             signInProvider: decoded.firebase?.sign_in_provider,
+            continuityAuthTime:
+                typeof decoded.continuityAuthTime === 'number'
+                    ? decoded.continuityAuthTime
+                    : undefined,
         };
     } catch {
         return undefined;

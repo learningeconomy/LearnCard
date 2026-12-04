@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ClassLinkAccountContinuity, LCAPluginMethods } from '@learncard/lca-api-plugin';
+import { usePersonalEmailSession } from './usePersonalEmailSession';
 import { walletStore } from '../../stores/walletStore';
 
 /**
@@ -163,25 +164,33 @@ export type SignInEmailChangeOptions = {
 };
 
 export const useStartPersonalEmail = (options: SignInEmailChangeOptions = {}) => {
+    const getSession = usePersonalEmailSession();
     const learnCard = walletStore.use.wallet();
     return useMutation({
         mutationFn: async (input: { email: string }) => {
             if (!learnCard) throw new Error('Account is not ready');
-            return withRecentSignInRetry(learnCard.invoke, options.getIdToken, () =>
-                learnCard.invoke.classlinkStartPersonalEmail(input)
+            return withRecentSignInRetry(learnCard.invoke, options.getIdToken, async () =>
+                learnCard.invoke.classlinkStartPersonalEmail({
+                    ...input,
+                    session: await getSession(),
+                })
             );
         },
     });
 };
 
 export const useVerifyPersonalEmail = (options: SignInEmailChangeOptions = {}) => {
+    const getSession = usePersonalEmailSession();
     const learnCard = walletStore.use.wallet();
     const queryClient = useQueryClient();
     return useMutation({
         mutationFn: async (input: { email: string; code: string }) => {
             if (!learnCard) throw new Error('Account is not ready');
-            return withRecentSignInRetry(learnCard.invoke, options.getIdToken, () =>
-                learnCard.invoke.classlinkVerifyPersonalEmail(input)
+            return withRecentSignInRetry(learnCard.invoke, options.getIdToken, async () =>
+                learnCard.invoke.classlinkVerifyPersonalEmail({
+                    ...input,
+                    session: await getSession(),
+                })
             );
         },
         onSuccess: (result, input) => {
@@ -205,13 +214,14 @@ export const useVerifyPersonalEmail = (options: SignInEmailChangeOptions = {}) =
  * and returns a custom token for the login it signed out (see `KeepAccountStep`).
  */
 export const useRemovePersonalEmail = (options: SignInEmailChangeOptions = {}) => {
+    const getSession = usePersonalEmailSession();
     const learnCard = walletStore.use.wallet();
     const queryClient = useQueryClient();
     return useMutation({
         mutationFn: async () => {
             if (!learnCard) throw new Error('Account is not ready');
-            return withRecentSignInRetry(learnCard.invoke, options.getIdToken, () =>
-                learnCard.invoke.classlinkRemovePersonalEmail()
+            return withRecentSignInRetry(learnCard.invoke, options.getIdToken, async () =>
+                learnCard.invoke.classlinkRemovePersonalEmail({ session: await getSession() })
             );
         },
         onSettled: () => {

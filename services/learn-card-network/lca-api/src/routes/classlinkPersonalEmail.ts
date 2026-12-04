@@ -9,6 +9,7 @@ import {
 } from '@helpers/accountContinuity.helpers';
 import { resolveClassLinkContext } from '@helpers/classlinkContext.helpers';
 import { canDeletePersonalEmailSubject } from '@helpers/classlinkDeletion.helpers';
+import { getKeycloakVerifyOptionsFromEnv, verifyKeycloakJwt } from '@helpers/keycloak.helpers';
 import { maskEmail } from '@helpers/maskEmail';
 import { isSyntheticEmail } from '@helpers/syntheticEmail.helpers';
 import { contactDigest } from '@helpers/escrowContactDigest';
@@ -23,6 +24,7 @@ import {
     getSchoolNoticeRecipients,
     hasLiveSchoolEmailAlias,
     hasRecentSignIn,
+    RECENT_SIGN_IN_MAX_AGE_MS,
     isSameRecord,
     lockBusy,
     planPrimaryEmail,
@@ -203,15 +205,62 @@ const needsReconcile = (
     );
 };
 
-/**
- * Refuse a sign-in email change (start, verify or remove) without a recent sign-in
- * (`hasRecentSignIn`: ClassLink, or an email code to the active promoted address, within 24
- * hours). `FORBIDDEN`, reason `recent_sign_in_required`; the app sends the user to sign in again.
- */
+const sessionProof = z
+    .object({
+        provider: z.enum(['firebase', 'keycloak']),
+        idToken: z.string().min(1).max(16384),
+    })
+    .optional();
+
+const isFreshSignIn = (seconds: number | undefined): boolean => {
+    if (!seconds || !Number.isFinite(seconds)) return false;
+    const age = Date.now() - seconds * 1000;
+    return age >= -30_000 && age <= RECENT_SIGN_IN_MAX_AGE_MS;
+};
+
+/** Verify this session on every mutation. Bind the mailed code to stable, verified
+ * sign-in claims so ordinary token refreshes can finish the same email change. */
 const assertRecentSignIn = async (
-    identity: Parameters<typeof hasRecentSignIn>[0] & Pick<MongoClassLinkIdentityType, 'tenantId'>
-): Promise<void> => {
-    if (await hasRecentSignIn(identity)) return;
+    identity: MongoClassLinkIdentityType,
+    session: z.infer<typeof sessionProof>,
+    userKey: MongoUserKeyType
+): Promise<string> => {
+    if (session?.provider === 'firebase') {
+        const proof = await verifyFirebaseSignIn(session.idToken);
+        const authTime = proof && proof.authTime.getTime() / 1000;
+        if (proof && proof.uid === identity.firebaseUid && isFreshSignIn(authTime)) {
+            const method = proof.signInProvider;
+            const eligible =
+                method === 'custom'
+                    ? isFreshSignIn(proof.continuityAuthTime) && (await hasRecentSignIn(identity))
+                    : Boolean(method && method !== 'anonymous');
+            if (eligible)
+                return sha256Hex(
+                    JSON.stringify([
+                        'firebase',
+                        proof.uid,
+                        method,
+                        authTime,
+                        proof.continuityAuthTime,
+                    ])
+                );
+        }
+    } else if (session?.provider === 'keycloak') {
+        const options = getKeycloakVerifyOptionsFromEnv();
+        const claims =
+            options && (await verifyKeycloakJwt(session.idToken, options).catch(() => null));
+        if (
+            claims?.exp &&
+            claims.exp > Date.now() / 1000 &&
+            claims.sub === identity.subject &&
+            userKey.authProviders.some(p => p.type === 'keycloak' && p.id === claims.sub) &&
+            isFreshSignIn(claims.auth_time)
+        ) {
+            return sha256Hex(
+                JSON.stringify(['keycloak', claims.iss, claims.sub, claims.auth_time, claims.sid])
+            );
+        }
+    }
     console.info('classlink.personal_email.recent_sign_in_required', {
         tenantId: identity.tenantId,
     });
@@ -309,7 +358,11 @@ type AccountContext = Pick<Context, 'authorizationHeader' | 'tenant'> & {
  * continuity policy does not allow a personal email for this account, and with reason
  * `recent_sign_in_required` without a sign-in in the last 24 hours (`assertRecentSignIn`).
  */
-const validateEmail = async (ctx: AccountContext, email: string) => {
+const validateEmail = async (
+    ctx: AccountContext,
+    email: string,
+    session: z.infer<typeof sessionProof>
+) => {
     await consumeBudget(
         `classlink:rate:personal-email-check:${sha256Hex(ctx.user.accountDid)}`,
         PERSONAL_EMAIL_CHECK_LIMIT,
@@ -337,7 +390,7 @@ const validateEmail = async (ctx: AccountContext, email: string) => {
         });
     }
     // Before any code is sent, so the student learns this before typing one.
-    await assertRecentSignIn(context.identity);
+    const sessionId = await assertRecentSignIn(context.identity, session, context.userKey);
     if (isSyntheticEmail(email))
         throw new TRPCError({
             code: 'BAD_REQUEST',
@@ -354,7 +407,7 @@ const validateEmail = async (ctx: AccountContext, email: string) => {
             message: 'Use a personal email, not your school email',
         });
     }
-    return { ...context, continuity };
+    return { ...context, continuity, sessionId };
 };
 
 /** Refuse an address another account already signs in with. Call only after code proof. */
@@ -634,10 +687,10 @@ export const personalEmailProcedures = {
             return { recorded: Boolean(signIn && (await recordReportedSignIn(identity, signIn))) };
         }),
     startPersonalEmail: accountRoute
-        .input(z.object({ email: personalEmail }))
+        .input(z.object({ email: personalEmail, session: sessionProof }))
         .output(z.object({ success: z.boolean() }))
-        .mutation(async ({ input: { email }, ctx }) => {
-            const { identity } = await validateEmail(ctx, email);
+        .mutation(async ({ input: { email, session }, ctx }) => {
+            const { identity, sessionId } = await validateEmail(ctx, email, session);
             await consumeBudget(
                 `classlink:rate:personal-email-send:${sha256Hex(ctx.user.accountDid)}`,
                 PERSONAL_EMAIL_SEND_LIMIT,
@@ -646,7 +699,11 @@ export const personalEmailProcedures = {
             );
             const code = randomInt(100000, 1000000).toString();
             // Keyed by the identity (stable across Firebase provider changes).
-            await cache.set(codeKey(identity.identityKey), JSON.stringify({ email, code }), 300);
+            await cache.set(
+                codeKey(identity.identityKey),
+                JSON.stringify({ email, code, sessionId }),
+                300
+            );
             // The attempt limit applies per issued code.
             await getRedis().del(attemptKey(identity.identityKey));
             try {
@@ -687,7 +744,13 @@ export const personalEmailProcedures = {
      * sends `sign-in-email-changed` to the previous real addresses and the school (best effort).
      */
     verifyPersonalEmail: accountRoute
-        .input(z.object({ email: personalEmail, code: z.string().regex(/^\d{6}$/) }))
+        .input(
+            z.object({
+                email: personalEmail,
+                code: z.string().regex(/^\d{6}$/),
+                session: sessionProof,
+            })
+        )
         .output(
             z.object({
                 success: z.literal(true),
@@ -697,15 +760,19 @@ export const personalEmailProcedures = {
                 customToken: z.string().optional(),
             })
         )
-        .mutation(({ input: { email, code }, ctx }) =>
+        .mutation(({ input: { email, code, session }, ctx }) =>
             withAccountLock(ctx.user.accountDid, async lock => {
-                const { identity, userKey, continuity } = await validateEmail(ctx, email);
+                const { identity, userKey, continuity, sessionId } = await validateEmail(
+                    ctx,
+                    email,
+                    session
+                );
                 const result = await getRedis().eval(
                     CHECK_CODE,
                     2,
                     codeKey(identity.identityKey),
                     attemptKey(identity.identityKey),
-                    JSON.stringify({ email, code }),
+                    JSON.stringify({ email, code, sessionId }),
                     PERSONAL_EMAIL_ATTEMPT_LIMIT,
                     300
                 );
@@ -1025,6 +1092,7 @@ export const personalEmailProcedures = {
      * to the removed address and the school (best effort).
      */
     removePersonalEmail: accountRoute
+        .input(z.object({ session: sessionProof }).optional())
         .output(
             z.object({
                 success: z.literal(true),
@@ -1032,7 +1100,7 @@ export const personalEmailProcedures = {
                 customToken: z.string().optional(),
             })
         )
-        .mutation(({ ctx }) =>
+        .mutation(({ ctx, input }) =>
             withAccountLock(ctx.user.accountDid, async lock => {
                 const { identity, userKey } = await resolveClassLinkContext(ctx.user.accountDid);
                 const address = identity.personalEmail?.trim().toLowerCase();
@@ -1052,7 +1120,7 @@ export const personalEmailProcedures = {
                             'Set up another sign-in or recovery method before removing this email.',
                         cause: { reason: 'no_alternate_recovery' },
                     });
-                await assertRecentSignIn(identity);
+                await assertRecentSignIn(identity, input?.session, userKey);
                 let customToken: string | undefined;
                 let account = userKey;
                 // Read before the demote: the school only hears while the promotion is active.

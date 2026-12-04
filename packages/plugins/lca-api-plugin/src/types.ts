@@ -382,6 +382,8 @@ export type AnalyticsPayload = {
 };
 
 /** @group LCA API Plugin */
+export type PersonalEmailSessionProof = { provider: 'firebase' | 'keycloak'; idToken: string };
+
 export type LCAPluginMethods = {
     registerDeviceForPushNotifications: (token: string) => Promise<boolean>;
     unregisterDeviceForPushNotifications: (token: string) => Promise<boolean>;
@@ -447,14 +449,21 @@ export type LCAPluginMethods = {
         token: string
     ) => Promise<{ success: boolean; message?: string; token?: string }>;
     classlinkGetPersonalEmail: () => Promise<{ email?: string; verified: boolean }>;
-    classlinkStartPersonalEmail: (args: { email: string }) => Promise<{ success: boolean }>;
+    classlinkStartPersonalEmail: (args: {
+        email: string;
+        session?: PersonalEmailSessionProof;
+    }) => Promise<{ success: boolean }>;
     /**
      * Prove the code and make the address the sign-in email. `primary: false` means T already
      * signs in with its own email and the address was only linked. `customToken` (for
      * `primaryUid`) must be used to sign back in before any other call: the change signed T's
      * sessions out.
      */
-    classlinkVerifyPersonalEmail: (args: { email: string; code: string }) => Promise<{
+    classlinkVerifyPersonalEmail: (args: {
+        email: string;
+        code: string;
+        session?: PersonalEmailSessionProof;
+    }) => Promise<{
         success: true;
         verified: true;
         primary: boolean;
@@ -467,7 +476,7 @@ export type LCAPluginMethods = {
      * Remove the personal email; the previous sign-in email and contact come back. Refused with
      * reason `placeholder_escrow` on a placeholder account with escrow. `customToken` as above.
      */
-    classlinkRemovePersonalEmail: () => Promise<{
+    classlinkRemovePersonalEmail: (args?: { session?: PersonalEmailSessionProof }) => Promise<{
         success: true;
         removed: true;
         customToken?: string;
