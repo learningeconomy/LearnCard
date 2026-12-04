@@ -1,0 +1,33 @@
+// Entirely invented test data, not a captured or verified provider response.
+// Annual and hourly rows are independently supplied; neither is a conversion.
+export const SYNTHETIC_WAGE_OCCUPATION = {
+    OnetTitle: 'Synthetic wage occupation',
+    OnetCode: 'synthetic-occupation',
+    Wages: {
+        WageYear: 'synthetic-year',
+        NationalWagesList: [
+            {
+                RateType: 'Annual',
+                Pct10: '40000',
+                Pct25: '55000',
+                Median: '85000',
+                Pct75: '115000',
+                Pct90: '160000',
+                Area: 'synthetic-area',
+                AreaName: 'Synthetic test area',
+                StFips: 'synthetic-code',
+            },
+            {
+                RateType: 'Hourly',
+                Pct10: '12.25',
+                Pct25: '18.50',
+                Median: '31.75',
+                Pct75: '44.25',
+                Pct90: '65.75',
+                Area: 'synthetic-area',
+                AreaName: 'Synthetic test area',
+                StFips: 'synthetic-code',
+            },
+        ],
+    },
+} as const;
