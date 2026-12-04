@@ -61,6 +61,18 @@ describe('AppSelect', () => {
         expect(screen.getByRole('radio', { name: 'ID' })).toHaveAttribute('tabindex', '-1');
     });
 
+    it('opens a named dialog popover, matching aria-haspopup="dialog" on the trigger', async () => {
+        render(<Harness />);
+        const trigger = screen.getByRole('button', { name: 'Category' });
+        expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+
+        fireEvent.click(trigger);
+        const dialog = await screen.findByRole('dialog', { name: 'Category' });
+        expect(dialog).toHaveClass('app-select-popover');
+        expect(dialog).toHaveAttribute('aria-modal', 'true');
+        expect(dialog.querySelector('[role="radiogroup"]')).not.toBeNull();
+    });
+
     it('reports a different pick, closes, and ignores re-picking the current value', async () => {
         const onValueChange = vi.fn();
         render(<Harness onValueChange={onValueChange} />);

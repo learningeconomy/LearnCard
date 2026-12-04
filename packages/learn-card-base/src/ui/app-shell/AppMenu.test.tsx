@@ -178,3 +178,74 @@ describe('AppMenu', () => {
         expect(appMenuController.getState().isOpen).toBe(true);
     });
 });
+
+describe('AppMenu swipe released while docking', () => {
+    const paneListeners: Array<(event: { matches: boolean }) => void> = [];
+    let paneVisible = false;
+
+    beforeEach(() => {
+        paneVisible = false;
+        paneListeners.length = 0;
+        Object.defineProperty(window, 'matchMedia', {
+            writable: true,
+            value: vi.fn().mockImplementation((query: string) => ({
+                matches: query === '(min-width: 992px)' ? paneVisible : false,
+                media: query,
+                onchange: null,
+                addListener: vi.fn(),
+                removeListener: vi.fn(),
+                addEventListener: (_: string, listener: (event: { matches: boolean }) => void) =>
+                    paneListeners.push(listener),
+                removeEventListener: vi.fn(),
+                dispatchEvent: vi.fn(),
+            })),
+        });
+        // Animations that stay pending until cancelled, as a release animation in progress.
+        Object.defineProperty(HTMLElement.prototype, 'animate', {
+            configurable: true,
+            writable: true,
+            value: () => {
+                let finish: () => void = () => undefined;
+                const finished = new Promise<void>(resolve => {
+                    finish = resolve;
+                });
+                return { finished, cancel: () => finish(), play: () => undefined };
+            },
+        });
+    });
+
+    afterEach(() => {
+        cleanup();
+        delete (HTMLElement.prototype as { animate?: unknown }).animate;
+    });
+
+    it('does not re-register the focus trap when docking cancels the swipe release', async () => {
+        const addSpy = vi.spyOn(document, 'addEventListener');
+        render(<Shell />);
+        const focusTrapAdds = (): number =>
+            addSpy.mock.calls.filter(([type, , capture]) => type === 'focus' && capture === true)
+                .length;
+
+        await act(async () => {
+            fireEvent.touchStart(document, { touches: [{ clientX: 10, clientY: 300 }] });
+            fireEvent.touchMove(document, { touches: [{ clientX: 40, clientY: 302 }] });
+            fireEvent.touchMove(document, { touches: [{ clientX: 220, clientY: 305 }] });
+            fireEvent.touchEnd(document, { changedTouches: [{ clientX: 220, clientY: 305 }] });
+        });
+        expect(appMenuController.getState().isOpen).toBe(false);
+
+        paneVisible = true;
+        await act(async () => {
+            paneListeners.forEach(listener => listener({ matches: true }));
+        });
+        expect(menuHost()).toHaveClass('menu-pane-visible');
+
+        // The cancelled release animation settles afterwards.
+        await act(async () => undefined);
+        await act(async () => undefined);
+
+        expect(appMenuController.getState().isOpen).toBe(false);
+        expect(focusTrapAdds()).toBe(0);
+        addSpy.mockRestore();
+    });
+});

@@ -111,6 +111,8 @@ export const AppSelect: React.FC<AppSelectProps> = ({
                 reference={openedByKeyboard(openEvent) ? 'trigger' : 'event'}
                 alignment="center"
                 className="app-select-popover"
+                role="dialog"
+                aria-label={ariaLabel}
                 onDidDismiss={() => setOpenEvent(null)}
             >
                 {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- focus stays on the radios; the group only moves it between them with the arrow keys. */}

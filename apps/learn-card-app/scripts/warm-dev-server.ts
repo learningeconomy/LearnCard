@@ -40,11 +40,22 @@ export const importSpecsInModule = (source: string, base: string): string[] => {
     return found;
 };
 
+/** Loopback host for a listening address; wildcard binds map to the loopback of the same family. */
+const loopbackHost = (address: string, family: string): string => {
+    if (address === '0.0.0.0') return '127.0.0.1';
+    if (address === '::') return '[::1]';
+    return family === 'IPv6' || address.includes(':') ? `[${address}]` : address;
+};
+
+/** Where the dev server actually listens, e.g. `http://[::1]:3000` when Vite bound only IPv6. */
 export const originForViteServer = (server: ViteDevServer): string => {
     const address = server.httpServer?.address();
-    const port = typeof address === 'object' && address ? address.port : server.config.server.port;
-    if (!port) throw new Error('Vite server is not listening');
-    return `http://127.0.0.1:${port}`;
+    if (typeof address === 'object' && address) {
+        return `http://${loopbackHost(address.address, String(address.family))}:${address.port}`;
+    }
+    const local = server.resolvedUrls?.local[0];
+    if (local) return new URL(local).origin;
+    throw new Error('Vite server is not listening');
 };
 
 /**
@@ -74,6 +85,9 @@ const HTTP_WARMUP_SEEDS = [
     '/src/components/app-url-listener/AppUrlListener.tsx',
 ] as const;
 
+/** Readiness requires both of these to load with a 2xx; everything else is best effort. */
+export const HTTP_WARMUP_REQUIRED = ['/developer/sign-in', '/src/entry.client.tsx'] as const;
+
 const HTTP_WARMUP_SKIP_PREFIXES = ['/src/FullApp.tsx', '/src/Routes.tsx'] as const;
 
 const isAppModule = (pathname: string): boolean =>
@@ -95,9 +109,11 @@ export const shouldFollowHttpWarmupImports = (pathname: string): boolean => {
 
 export const warmViteDevServerThroughHttp = async (
     origin: string,
-    seeds: readonly string[] = HTTP_WARMUP_SEEDS
+    seeds: readonly string[] = HTTP_WARMUP_SEEDS,
+    required: readonly string[] = HTTP_WARMUP_REQUIRED
 ): Promise<void> => {
     const seen = new Set<string>();
+    const missing = new Map(required.map(path => [new URL(path, origin).href, 'not requested']));
     const high: string[] = [];
     const low: string[] = [];
     const enqueue = (href: string): void => {
@@ -117,11 +133,23 @@ export const warmViteDevServerThroughHttp = async (
         const href = high.shift() ?? low.shift()!;
         if (seen.has(href)) continue;
         seen.add(href);
-        const response = await fetch(href).catch(() => undefined);
-        if (!response?.ok) continue;
+        let response: Response;
+        let text: string;
+        try {
+            response = await fetch(href);
+            if (!response.ok) {
+                if (missing.has(href)) missing.set(href, `HTTP ${response.status}`);
+                continue;
+            }
+            // Read the body even for skipped types: a required request only counts once it loaded.
+            text = await response.text();
+        } catch (error) {
+            if (missing.has(href)) missing.set(href, String(error));
+            continue;
+        }
+        missing.delete(href);
         const contentType = response.headers.get('content-type') ?? '';
         if (!/javascript|ecmascript|html|xml|css/.test(contentType)) continue;
-        const text = await response.text();
         const pathname = new URL(href).pathname;
         if (
             /javascript|ecmascript|html|xml/.test(contentType) &&
@@ -145,6 +173,10 @@ export const warmViteDevServerThroughHttp = async (
     console.info(
         `[warm] http crawl ${seen.size} urls (src=${src} fs=${fs} id=${id} other=${other}) in ${ms}ms`
     );
+    if (missing.size > 0) {
+        const failures = [...missing].map(([href, reason]) => `${href} (${reason})`).join(', ');
+        throw new Error(`[warm] required requests did not load: ${failures}`);
+    }
 };
 
 // vite.config.mts (loaded by Vite's config loader) and verification/server.ts each get
@@ -197,8 +229,10 @@ export const warmDevServer = (): Plugin => {
                 ready = true;
             })
             .catch(error => {
+                // startWarmup is fire-and-forget from the listen hook; rethrowing would be an
+                // unhandled rejection that can kill Vite. Stay up, keep readiness at 503.
+                console.error('[warm] dev server warmup failed; readiness stays 503', error);
                 warming = undefined;
-                throw error;
             });
     };
 

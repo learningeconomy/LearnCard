@@ -5,14 +5,17 @@
  * a signed *request ticket*; the signed-in person allows it there, the brain issues a
  * grant to the OAuth client, and returns a signed *consent assertion* naming the
  * grant and the authenticated subject. The AS completes the authorization only from
- * that assertion. Both are HS256 JWTs under HCP_OAUTH_TOKEN_SECRET, the secret the AS
- * signs access tokens with; `typ` and `aud` keep the three token kinds apart.
+ * that assertion. Both are ES256 JWTs from the same signer as access tokens (KMS in
+ * production, LC-2464), verified against its public keys; `typ` and `aud` keep the
+ * three token kinds apart. One brain serves several `auth.<tenant>` issuers: the
+ * ticket's `iss` must be one of them, and the assertion goes back to that issuer.
  *
  * This lives in v1 (not `oauth/`) because the v1 router signs the assertion, and a
  * version folder must not import its siblings; `oauth/` imports it from here.
  */
 import { randomUUID } from 'node:crypto';
-import { SignJWT, jwtVerify } from 'jose';
+
+import { verifyWithSigner, type HcpTokenSigner } from './signer';
 
 import { requireSubject } from '../auth';
 import { accessForScopes, parseScopeString, scopesForAccess } from '../scopes';
@@ -21,8 +24,6 @@ import { malformed } from './errors';
 import { asItStands, createGrant } from './grants';
 import type { StoredGrant } from '../store/port';
 
-const encoder = new TextEncoder();
-const key = (secret: string) => encoder.encode(secret);
 const trimSlash = (url: string) => url.replace(/\/$/, '');
 
 export const OAUTH_REQUEST_TYP = 'hcp-oauth-request';
@@ -37,20 +38,51 @@ export const CONSENT_ASSERTION_TTL_SECONDS = 120;
  * the grant names this one, the same default a direct consent link uses.
  */
 export const OAUTH_GRANT_PURPOSE_CODE = 'https://learncard.com/hcp/purposes/app-access';
-/** Same default a direct consent link uses (`duration=1h`). */
-export const OAUTH_GRANT_DURATION_MS = 60 * 60 * 1000;
+/** How long the person lets an OAuth client in for; the consent screen's choices. */
+export const OAUTH_GRANT_DURATIONS = ['1h', '4h', '24h', 'ongoing'] as const;
+export type OAuthGrantDuration = (typeof OAUTH_GRANT_DURATIONS)[number];
 
-/** The AS and the brain share these: the AS base URL and the HS256 secret. */
-export type OAuthConsentConfig = { issuerUrl: string; secret: string };
+/**
+ * The duration a sign-in gets when the person does not pick one: 4h (Taylor, 2 Dec
+ * 2026). `ongoing` is never a default: HCP Draft 3 §6.1.4 makes a persistent grant a
+ * separate act the person takes (`confirmOngoing`), never a pre-selected choice.
+ */
+export const OAUTH_DEFAULT_GRANT_DURATION: Exclude<OAuthGrantDuration, 'ongoing'> = '4h';
+
+const DURATION_MS: Record<Exclude<OAuthGrantDuration, 'ongoing'>, number> = {
+    '1h': 60 * 60 * 1000,
+    '4h': 4 * 60 * 60 * 1000,
+    '24h': 24 * 60 * 60 * 1000,
+};
+
+/**
+ * What the AS and the brain share: the signer, and every issuer (`https://auth.<tenant>`)
+ * this deployment runs an AS for. The AS passes just its own issuer.
+ */
+export type OAuthConsentConfig = { signer: HcpTokenSigner; issuers: readonly string[] };
 
 export type OAuthRequestTicket = {
     requestId: string;
     clientId: string;
+    /** Self-asserted by the client: show it, but never alone (CIMD §10.4). */
     clientName: string;
     clientDid: string;
     /** Space-separated, what the AS will grant (never empty). */
     scope: string;
+    /** `cimd`: client_id is an https URL the AS fetched; `registered`: DCR. */
+    clientKind: 'cimd' | 'registered';
+    /** The CIMD client_id URL's host, the client's verified identity (null for DCR). */
+    clientIdHost: string | null;
+    /** Where the browser goes after consent (host of the redirect_uri). */
+    redirectHost: string;
+    /** Every redirect_uri is loopback: an app on this device (MCP security, local servers). */
+    localhostOnly: boolean;
+    /** RFC 8707 resource the token will be for (CIMD -03: consent is per client and resource). */
+    resource: string;
 };
+
+/** The ticket plus the issuer that signed it (the AS the assertion goes back to). */
+export type VerifiedOAuthRequestTicket = OAuthRequestTicket & { issuer: string };
 
 /**
  * What the signed-in subject decided on a request: Allow names the grant issued to
@@ -65,41 +97,50 @@ export type VerifyResult<T> = { ok: true; claims: T } | { ok: false; error: stri
 const str = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 
 export const signOAuthRequestTicket = async (
-    config: OAuthConsentConfig,
+    config: { signer: HcpTokenSigner; issuerUrl: string },
     ticket: OAuthRequestTicket
-): Promise<string> =>
-    new SignJWT({
-        typ: OAUTH_REQUEST_TYP,
-        request_id: ticket.requestId,
-        client_id: ticket.clientId,
-        client_name: ticket.clientName,
-        client_did: ticket.clientDid,
-        scope: ticket.scope,
-    })
-        .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-        .setIssuer(trimSlash(config.issuerUrl))
-        .setAudience(OAUTH_REQUEST_AUDIENCE)
-        .setIssuedAt()
-        .setExpirationTime(`${OAUTH_REQUEST_TTL_SECONDS}s`)
-        .setJti(randomUUID())
-        .sign(key(config.secret));
+): Promise<string> => {
+    const iat = Math.floor(Date.now() / 1000);
+    return config.signer.signJwt(
+        {
+            typ: OAUTH_REQUEST_TYP,
+            request_id: ticket.requestId,
+            client_id: ticket.clientId,
+            client_name: ticket.clientName,
+            client_did: ticket.clientDid,
+            scope: ticket.scope,
+            client_kind: ticket.clientKind,
+            client_id_host: ticket.clientIdHost,
+            redirect_host: ticket.redirectHost,
+            localhost_only: ticket.localhostOnly,
+            resource: ticket.resource,
+            iss: trimSlash(config.issuerUrl),
+            aud: OAUTH_REQUEST_AUDIENCE,
+            iat,
+            exp: iat + OAUTH_REQUEST_TTL_SECONDS,
+            jti: randomUUID(),
+        },
+        'JWT'
+    );
+};
 
-/** Signature, `typ`, `iss` (this brain's AS), `aud` and `exp`. */
+/** Signature (JWKS), `typ`, `iss` (one of this brain's AS issuers), `aud` and `exp`. */
 export const verifyOAuthRequestTicket = async (
     config: OAuthConsentConfig,
     token: string
-): Promise<VerifyResult<OAuthRequestTicket>> => {
+): Promise<VerifyResult<VerifiedOAuthRequestTicket>> => {
     try {
-        const { payload } = await jwtVerify(token, key(config.secret), {
-            algorithms: ['HS256'],
-            issuer: trimSlash(config.issuerUrl),
+        if (config.issuers.length === 0) return { ok: false, error: 'no issuers configured' };
+        const payload = await verifyWithSigner(config.signer, token, {
+            issuer: config.issuers.map(trimSlash),
             audience: OAUTH_REQUEST_AUDIENCE,
-            requiredClaims: ['exp'],
+            requiredClaims: ['exp', 'iss'],
         });
-        const { typ, request_id, client_id, client_name, client_did, scope } = payload;
+        const { typ, request_id, client_id, client_name, client_did, scope, iss } = payload;
         if (typ !== OAUTH_REQUEST_TYP) return { ok: false, error: 'wrong typ' };
-        if (![request_id, client_id, client_name, client_did, scope].every(str))
+        if (![request_id, client_id, client_name, client_did, scope, iss].every(str))
             return { ok: false, error: 'missing claims' };
+        const clientKind = payload.client_kind === 'cimd' ? 'cimd' : 'registered';
         return {
             ok: true,
             claims: {
@@ -108,6 +149,12 @@ export const verifyOAuthRequestTicket = async (
                 clientName: client_name as string,
                 clientDid: client_did as string,
                 scope: scope as string,
+                clientKind,
+                clientIdHost: str(payload.client_id_host) ? payload.client_id_host : null,
+                redirectHost: str(payload.redirect_host) ? payload.redirect_host : '',
+                localhostOnly: payload.localhost_only === true,
+                resource: str(payload.resource) ? payload.resource : '',
+                issuer: iss as string,
             },
         };
     } catch (error) {
@@ -116,31 +163,35 @@ export const verifyOAuthRequestTicket = async (
 };
 
 export const signConsentAssertion = async (
-    config: OAuthConsentConfig,
+    config: { signer: HcpTokenSigner; issuerUrl: string },
     assertion: ConsentAssertion,
     ttlSeconds = CONSENT_ASSERTION_TTL_SECONDS
-): Promise<string> =>
-    new SignJWT({
-        typ: CONSENT_ASSERTION_TYP,
-        request_id: assertion.requestId,
-        ...('denied' in assertion ? { error: 'access_denied' } : { grant_id: assertion.grantId }),
-    })
-        .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-        .setSubject(assertion.subjectDid)
-        .setAudience(trimSlash(config.issuerUrl))
-        .setIssuedAt()
-        .setExpirationTime(Math.floor(Date.now() / 1000) + ttlSeconds)
-        .setJti(randomUUID())
-        .sign(key(config.secret));
+): Promise<string> => {
+    const iat = Math.floor(Date.now() / 1000);
+    return config.signer.signJwt(
+        {
+            typ: CONSENT_ASSERTION_TYP,
+            request_id: assertion.requestId,
+            ...('denied' in assertion
+                ? { error: 'access_denied' }
+                : { grant_id: assertion.grantId }),
+            sub: assertion.subjectDid,
+            aud: trimSlash(config.issuerUrl),
+            iat,
+            exp: iat + ttlSeconds,
+            jti: randomUUID(),
+        },
+        'JWT'
+    );
+};
 
 /** Signature, `typ`, `aud` (this AS's issuer URL) and `exp`. */
 export const verifyConsentAssertion = async (
-    config: OAuthConsentConfig,
+    config: { signer: HcpTokenSigner; issuerUrl: string },
     token: string
 ): Promise<VerifyResult<ConsentAssertion>> => {
     try {
-        const { payload } = await jwtVerify(token, key(config.secret), {
-            algorithms: ['HS256'],
+        const payload = await verifyWithSigner(config.signer, token, {
             audience: trimSlash(config.issuerUrl),
             requiredClaims: ['exp', 'sub', 'jti'],
         });
@@ -176,7 +227,7 @@ const sameScopes = (a: readonly string[], b: readonly string[]) =>
 const verifiedTicket = async (
     config: OAuthConsentConfig,
     token: string
-): Promise<OAuthRequestTicket> => {
+): Promise<VerifiedOAuthRequestTicket> => {
     const verified = await verifyOAuthRequestTicket(config, token);
     if (!verified.ok)
         throw malformed('The sign-in request is invalid or expired. Start again from the app.');
@@ -185,8 +236,9 @@ const verifiedTicket = async (
     return verified.claims;
 };
 
-const completeUrlFor = (config: OAuthConsentConfig, assertion: string): string => {
-    const url = new URL(`${trimSlash(config.issuerUrl)}/oauth/consent/complete`);
+/** The issuer is the verified ticket's, which must be one this brain is configured for. */
+const completeUrlFor = (issuer: string, assertion: string): string => {
+    const url = new URL(`${trimSlash(issuer)}/oauth/consent/complete`);
     url.searchParams.set('assertion', assertion);
     return url.toString();
 };
@@ -195,8 +247,10 @@ const completeUrlFor = (config: OAuthConsentConfig, assertion: string): string =
  * The signed-in subject allows an OAuth client: verify the AS's ticket, issue a fresh
  * grant to the client's DID, and sign the assertion the AS completes from.
  *
- * The subject is always the caller; nothing in the ticket can name another. Each
- * Allow gets a full OAUTH_GRANT_DURATION_MS. This only *adds* a grant: it never
+ * The subject is always the caller; nothing in the ticket can name another. The grant
+ * lasts the duration the person picked (default OAUTH_DEFAULT_GRANT_DURATION).
+ * `ongoing` (a persistent grant) needs `confirmOngoing: true` as well, the separate act
+ * HCP Draft 3 §6.1.4 asks for. This only *adds* a grant: it never
  * revokes one. The brain cannot see whether the AS's pending request is still live
  * (a replayed or failed approval must not cost the person a working grant), so
  * superseding earlier grants is the AS's job, after a successful token exchange
@@ -205,11 +259,14 @@ const completeUrlFor = (config: OAuthConsentConfig, assertion: string): string =
 export const approveOAuthRequest = async (
     deps: HcpV1Deps,
     caller: HcpV1Caller,
-    input: { ticket: string },
+    input: { ticket: string; duration?: OAuthGrantDuration; confirmOngoing?: boolean },
     config: OAuthConsentConfig
 ): Promise<{ completeUrl: string; grantId: string }> => {
     const subjectDid = requireSubject(caller);
     const ticket = await verifiedTicket(config, input.ticket);
+    const duration = input.duration ?? OAUTH_DEFAULT_GRANT_DURATION;
+    if (duration === 'ongoing' && input.confirmOngoing !== true)
+        throw malformed('Ongoing access needs its own confirmation.');
 
     const scopes = parseScopeString(ticket.scope);
     const access = accessForScopes(scopes, {
@@ -222,19 +279,22 @@ export const approveOAuthRequest = async (
     const grant = await createGrant(deps, caller, {
         client: { id: ticket.clientDid, name: ticket.clientName.slice(0, 200) },
         access,
-        grantType: 'temporary',
-        expiresAt: new Date(deps.now().getTime() + OAUTH_GRANT_DURATION_MS).toISOString(),
+        ...(duration === 'ongoing'
+            ? { grantType: 'persistent' as const }
+            : {
+                  grantType: 'temporary' as const,
+                  expiresAt: new Date(deps.now().getTime() + DURATION_MS[duration]).toISOString(),
+              }),
         // Writes land as suggestions until the person accepts (LC-2423).
         canWrite: false,
         source: { type: 'direct' },
     });
 
-    const assertion = await signConsentAssertion(config, {
-        requestId: ticket.requestId,
-        grantId: grant.grantId,
-        subjectDid,
-    });
-    return { completeUrl: completeUrlFor(config, assertion), grantId: grant.grantId };
+    const assertion = await signConsentAssertion(
+        { signer: config.signer, issuerUrl: ticket.issuer },
+        { requestId: ticket.requestId, grantId: grant.grantId, subjectDid }
+    );
+    return { completeUrl: completeUrlFor(ticket.issuer, assertion), grantId: grant.grantId };
 };
 
 /**
@@ -250,12 +310,11 @@ export const denyOAuthRequest = async (
 ): Promise<{ completeUrl: string }> => {
     const subjectDid = requireSubject(caller);
     const ticket = await verifiedTicket(config, input.ticket);
-    const assertion = await signConsentAssertion(config, {
-        requestId: ticket.requestId,
-        subjectDid,
-        denied: true,
-    });
-    return { completeUrl: completeUrlFor(config, assertion) };
+    const assertion = await signConsentAssertion(
+        { signer: config.signer, issuerUrl: ticket.issuer },
+        { requestId: ticket.requestId, subjectDid, denied: true }
+    );
+    return { completeUrl: completeUrlFor(ticket.issuer, assertion) };
 };
 
 /**

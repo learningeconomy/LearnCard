@@ -867,8 +867,9 @@ export type ConsentFlowContractNotificationData = z.infer<
 /**
  * Optional HCP (Human Context Protocol) section of a ConsentFlow contract (LC-2421).
  * The contract owner names the agent DIDs that may act under it and the HCP access a
- * person grants when they allow it. HCP grants are separate from ConsentFlow terms:
- * consenting to this section never creates terms, and changing it never moves them.
+ * person can grant when they allow it. The person's own choice among `categories` lives
+ * in their ConsentFlow terms (`terms.hcp`), which the HCP grant follows. Changing this
+ * section never moves terms holders to another version on its own.
  */
 export const ConsentFlowContractHcpValidator = z.object({
     /** DIDs of the agents (Context Clients) allowed to act under this contract. */
@@ -1302,6 +1303,15 @@ export type ConsentFlowExternalGrantExpectation = z.infer<
     typeof ConsentFlowExternalGrantExpectationValidator
 >;
 
+/**
+ * The person's choice among a contract's `hcp.categories` (LC-2421). Missing means the
+ * terms say nothing about HCP; an empty list means the person chose none.
+ */
+export const ConsentFlowTermsHcpValidator = z.object({
+    categories: z.array(z.string().min(1).max(2048)).max(20),
+});
+export type ConsentFlowTermsHcp = z.infer<typeof ConsentFlowTermsHcpValidator>;
+
 export const ConsentFlowTermsValidator = z.object({
     externalGrant: ConsentFlowExternalGrantValidator.optional(),
     outcomes: z.string().array().optional(),
@@ -1335,6 +1345,8 @@ export const ConsentFlowTermsValidator = z.object({
         })
         .prefault({ credentials: { categories: {} }, personal: {} }),
     deniedWriters: z.array(z.string()).optional(),
+    /** The HCP categories the person allows under the contract's `hcp` section. */
+    hcp: ConsentFlowTermsHcpValidator.optional(),
 });
 export type ConsentFlowTerms = z.infer<typeof ConsentFlowTermsValidator>;
 export type ConsentFlowTermsInput = z.input<typeof ConsentFlowTermsValidator>;

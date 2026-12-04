@@ -10,7 +10,7 @@ export const loginRedirectFor = (pathname: string, search = ''): string => {
         return `/login?redirectTo=${encodeURIComponent(getInAppMessageEntryPath(pathname))}`;
     if (path === '/notifications') return '/login?redirectTo=%2Fnotifications';
     if (path === '/account/secure') return '/login?redirectTo=%2Faccount%2Fsecure';
-    if (path === '/hcp' || path === '/hcp/connect')
+    if (path === '/hcp' || path === '/hcp/connect' || path === '/connect-app')
         return `/login?redirectTo=${encodeURIComponent(pathname + search)}`;
     return '/login';
 };

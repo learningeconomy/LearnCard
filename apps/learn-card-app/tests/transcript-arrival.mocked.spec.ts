@@ -59,7 +59,7 @@ test.describe('Transcript Arrival @mocked', () => {
         await expect(card.getByText('Example High School').first()).toBeVisible();
         await expect(page.getByText('Published by')).toHaveCount(0);
 
-        await card.getByText('Example High School').first().click();
+        await card.getByRole('button', { name: /^Learning record Example High School\b/ }).click();
         await expect(page.getByText('Published by')).toBeVisible();
         await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
     });

@@ -36,34 +36,86 @@ const getResizeContainer = (resizeMode: string | undefined): HTMLElement | null 
         ? null
         : (document.querySelector<HTMLElement>('.app-root') ?? document.body);
 
+/** Quiet time after the last container resize before a hide counts as settled. */
+const SETTLE_MS = 150;
+
 const getResizeContainerHeight = (resizeMode: string | undefined): number =>
     getResizeContainer(resizeMode)?.clientHeight ?? 0;
 
-/** Calls `onChange(visible)` on keyboard show and (resize-settled) hide. Returns a cleanup. */
+/**
+ * Calls `onChange(visible)` on keyboard show and (resize-settled) hide. Returns a cleanup.
+ *
+ * The pre-keyboard height is captured on every keyboard presentation (`keyboardWillShow` while the
+ * keyboard is closed), and on window resizes and orientation changes while it is closed, so a
+ * rotation between two keyboard sessions doesn't leave the old height behind. If the screen rotates
+ * while the keyboard is open, that height no longer applies: after `keyboardWillHide` the watcher
+ * then waits for the container to stop resizing instead of waiting for the old height.
+ */
 export const watchKeyboardVisibility = (onChange: (visible: boolean) => void): (() => void) => {
     let disposed = false;
     let initialHeight: number | undefined;
+    let keyboardOpen = false;
+    let resizedWhileOpen = false;
     let resizeMode: string | undefined;
     let observer: ResizeObserver | undefined;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
 
     const onShow = (): void => {
-        if (initialHeight === undefined) initialHeight = getResizeContainerHeight(resizeMode);
+        if (!keyboardOpen) {
+            initialHeight = getResizeContainerHeight(resizeMode);
+            keyboardOpen = true;
+            resizedWhileOpen = false;
+        }
         observer?.disconnect();
+        clearTimeout(settleTimer);
         onChange(true);
     };
 
+    /**
+     * `resize` also fires for the keyboard's own web view resize, so it can't tell a rotation apart.
+     * It only refreshes the baseline while the keyboard is closed; while open it is ignored, and
+     * `orientationchange` is what marks a rotation.
+     */
+    const onResize = (): void => {
+        if (keyboardOpen) return;
+        initialHeight = getResizeContainerHeight(resizeMode);
+    };
+
+    const onOrientationChange = (): void => {
+        if (keyboardOpen) resizedWhileOpen = true;
+        else initialHeight = getResizeContainerHeight(resizeMode);
+    };
+
     const onHide = (): void => {
+        keyboardOpen = false;
         const container = getResizeContainer(resizeMode);
         if (
             container === null ||
             initialHeight === 0 ||
-            initialHeight === container.clientHeight ||
+            (!resizedWhileOpen && initialHeight === container.clientHeight) ||
             typeof ResizeObserver === 'undefined'
         ) {
+            resizedWhileOpen = false;
             onChange(false);
             return;
         }
         observer?.disconnect();
+        if (resizedWhileOpen) {
+            resizedWhileOpen = false;
+            // The pre-keyboard height belongs to the old orientation. Finish once the container
+            // has gone SETTLE_MS without resizing (already settled counts too).
+            const settle = (): void => {
+                clearTimeout(settleTimer);
+                settleTimer = setTimeout(() => {
+                    observer?.disconnect();
+                    if (!disposed && !keyboardOpen) onChange(false);
+                }, SETTLE_MS);
+            };
+            observer = new ResizeObserver(settle);
+            observer.observe(container);
+            settle();
+            return;
+        }
         observer = new ResizeObserver(() => {
             if (container.clientHeight !== initialHeight) return;
             observer?.disconnect();
@@ -77,12 +129,17 @@ export const watchKeyboardVisibility = (onChange: (visible: boolean) => void): (
         resizeMode = mode;
         window.addEventListener('keyboardWillShow', onShow);
         window.addEventListener('keyboardWillHide', onHide);
+        window.addEventListener('resize', onResize);
+        window.addEventListener('orientationchange', onOrientationChange);
     });
 
     return () => {
         disposed = true;
         observer?.disconnect();
+        clearTimeout(settleTimer);
         window.removeEventListener('keyboardWillShow', onShow);
         window.removeEventListener('keyboardWillHide', onHide);
+        window.removeEventListener('resize', onResize);
+        window.removeEventListener('orientationchange', onOrientationChange);
     };
 };

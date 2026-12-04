@@ -40,6 +40,10 @@ export type AppPopoverProps = {
     animated?: boolean;
     mode?: IonMode;
     className?: string;
+    /** Role of the popover host, which takes focus on present (e.g. `dialog` for a select). */
+    role?: React.AriaRole;
+    'aria-label'?: string;
+    'aria-labelledby'?: string;
     /** Host style, e.g. `--width`, `--min-width`, `--max-width`, `--offset-x`, `--offset-y`. */
     style?: React.CSSProperties;
     onWillPresent?: () => void;
@@ -271,6 +275,9 @@ export const AppPopover: React.FC<AppPopoverProps> = ({
     animated = true,
     mode: modeProp,
     className,
+    role,
+    'aria-label': ariaLabel,
+    'aria-labelledby': ariaLabelledBy,
     style,
     onWillPresent,
     onDidPresent,
@@ -381,7 +388,10 @@ export const AppPopover: React.FC<AppPopoverProps> = ({
             ref={hostRef}
             className={hostClasses}
             data-app-overlay="popover"
+            role={role}
             aria-modal="true"
+            aria-label={ariaLabel}
+            aria-labelledby={ariaLabelledBy}
             tabIndex={-1}
             style={{ ...style, zIndex }}
             onClick={onClick}

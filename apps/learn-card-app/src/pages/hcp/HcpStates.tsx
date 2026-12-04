@@ -43,3 +43,11 @@ export const formatWhen = (iso: string): string =>
     new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
         new Date(iso)
     );
+
+/** A consent link that cannot be read (expired, tampered with, or not ours). */
+export const HcpBadLink: React.FC = () => (
+    <div role="alert" className="p-4 bg-red-50 border border-red-100 rounded-2xl">
+        <p className="text-sm font-medium text-red-700">{m['hcp.connect.badTitle']()}</p>
+        <p className="text-sm text-red-700">{m['hcp.connect.badBody']()}</p>
+    </div>
+);

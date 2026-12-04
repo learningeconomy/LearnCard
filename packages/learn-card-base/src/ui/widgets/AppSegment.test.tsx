@@ -190,6 +190,44 @@ describe('AppSegment', () => {
         expect(onValueChange).toHaveBeenCalledWith('three');
     });
 
+    it('restores the selection from before the gesture on pointercancel and does not emit', () => {
+        const onValueChange = vi.fn();
+        render(<Tabs onValueChange={onValueChange} />);
+        layOut();
+        document.elementFromPoint = vi.fn(() => tab('Three'));
+
+        // A vertical scroll that starts over the checked button and drags across the strip.
+        fireEvent.pointerDown(tab('One'), { button: 0 });
+        pointer('pointermove', 150);
+        expect(selected()).toEqual(['Two']);
+
+        pointer('pointercancel', 250);
+        expect(document.elementFromPoint).not.toHaveBeenCalled();
+        expect(selected()).toEqual(['One']);
+        expect(screen.getByTestId('segment').classList.contains('app-segment-activated')).toBe(
+            false
+        );
+        expect(onValueChange).not.toHaveBeenCalled();
+
+        // Listeners are gone: a later release doesn't select anything.
+        pointer('pointerup', 250);
+        expect(selected()).toEqual(['One']);
+        expect(onValueChange).not.toHaveBeenCalled();
+    });
+
+    it('does not select the button under a cancelled press on an unchecked button', () => {
+        const onValueChange = vi.fn();
+        render(<Tabs onValueChange={onValueChange} />);
+        layOut();
+        document.elementFromPoint = vi.fn(() => tab('Two'));
+
+        fireEvent.pointerDown(tab('Two'), { button: 0 });
+        pointer('pointercancel', 150);
+
+        expect(selected()).toEqual(['One']);
+        expect(onValueChange).not.toHaveBeenCalled();
+    });
+
     it('carries the document mode, or the mode prop, as a class', () => {
         document.documentElement.setAttribute('mode', 'ios');
         const { rerender } = render(<AppSegment data-testid="s" className="extra" />);

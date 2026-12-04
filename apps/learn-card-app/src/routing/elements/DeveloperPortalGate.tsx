@@ -3,6 +3,8 @@ import { Navigate, useLocation } from 'react-router';
 import { lazyWithRetry } from 'learn-card-base/helpers/lazyWithRetry';
 import { useIsLoggedIn } from 'learn-card-base/stores/currentUserStore';
 
+import { isPublishLinkPath } from '../../pages/appStoreDeveloper/developerPortalPaths';
+
 const DeveloperPortalRoutes = lazyWithRetry(
     () => import('../../pages/appStoreDeveloper/DeveloperPortalRoutes')
 );
@@ -17,6 +19,7 @@ export const DeveloperPortalGate: React.FC = () => {
     const location = useLocation();
 
     if (isLoggedIn) return <DeveloperPortalRoutes />;
-    if (/^\/app-store\/developer\/submit\/?$/.test(location.pathname)) return <PublishSignInGate />;
+    // Same matcher as the submit route, so mixed-case publish links keep their manifest.
+    if (isPublishLinkPath(location.pathname)) return <PublishSignInGate />;
     return <Navigate replace to="/login" />;
 };

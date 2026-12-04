@@ -11,6 +11,7 @@ import IntegrationDashboardPage from './integrations/IntegrationDashboardPage';
 import SubmissionForm from './SubmissionForm';
 
 import { SubmitFromManifestPage, EditListingPage } from './submit';
+import { DEVELOPER_SUBMIT_PATH } from './developerPortalPaths';
 
 /**
  * All developer portal routes wrapped in the context provider.
@@ -46,7 +47,7 @@ const DeveloperPortalRoutes: React.FC = () => {
                     path="guides"
                     element={<Navigate replace to="/app-store/developer/build" />}
                 />
-                <Route path="submit" element={<SubmitFromManifestPage />} />
+                <Route path={DEVELOPER_SUBMIT_PATH} element={<SubmitFromManifestPage />} />
 
                 {/* Apps routes with integration ID */}
                 <Route
