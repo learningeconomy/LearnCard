@@ -7,7 +7,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { unwrapBoostCredential } from '@learncard/helpers';
 import { initLearnCard } from '@learncard/init';
 import { getClient } from '@learncard/network-brain-client';
-import { JWEValidator, VCValidator } from '@learncard/types';
+import { JWEValidator, LCNNotificationValidator, VCValidator } from '@learncard/types';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
 import express from 'express';
 import Redis from 'ioredis';
@@ -68,6 +68,15 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
         const redis = new Redis(redisContainer.getHost(), redisContainer.getMappedPort(6379));
         let signer: Awaited<ReturnType<typeof startRecognitionClaimSigner>> | undefined;
         let appServer: ReturnType<ReturnType<typeof express>['listen']> | undefined;
+        const initialFridayGrant = environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID;
+        let fridayDraftId: string | undefined;
+        const readNotices = async () => {
+            const keys = await redis.keys('e2e:notification-queue:*');
+            if (!keys.length) return [];
+            return (await redis.mget(...keys)).map(value =>
+                LCNNotificationValidator.parse(JSON.parse(value ?? 'null'))
+            );
+        };
         try {
             await redis.ping();
             cache.redis = redis;
@@ -81,6 +90,9 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
             environment.DOMAIN_NAME = `localhost%3A${port}`;
             // Status list storage reads the runtime environment as well as Brain's request domain.
             vi.stubEnv('DOMAIN_NAME', environment.DOMAIN_NAME);
+            // The fixture exercises the real Brain queue on isolated test data.
+            // Keep the notifications in the test queue, away from live push delivery.
+            vi.stubEnv('NODE_ENV', 'test');
             const brainUrl = `http://localhost:${port}/trpc`;
             const didkit = await readFile(
                 new URL(
@@ -163,6 +175,12 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                 reviewer,
                 recipient: recipientClient,
                 recipientName,
+                readNotifications: async actor => {
+                    const profileId = actor === 'reviewer' ? ownerId : recipientId;
+                    return (await readNotices()).filter(
+                        notice => notice.to.profileId === profileId
+                    );
+                },
                 displayCredential: async uri => {
                     const raw = await recipient.invoke.resolveFromLCN(uri);
                     const encrypted = JWEValidator.safeParse(raw);
@@ -226,6 +244,7 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                             scope: `recognition:draft:${boostId}`,
                         });
                         draftGrant = { id, token: await owner.invoke.getAPITokenForAuthGrant(id) };
+                        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = id;
                         const result = await runFridayRecognition(
                             {
                                 schedule: {
@@ -254,7 +273,29 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                         if (result.status !== 'awaiting_approval')
                             throw new Error('Friday nominations were empty.');
                         expect(await recipient.invoke.getReceivedCredentials()).toEqual([]);
-                        await writeFile(batchPath, JSON.stringify(result.batch), { mode: 0o600 });
+                        expect(await readNotices()).toContainEqual(
+                            expect.objectContaining({
+                                type: 'RECOGNITION_REVIEW_PENDING',
+                                to: expect.objectContaining({ profileId: ownerId }),
+                                data: { metadata: { recognitionBatchId: result.batch.batchId } },
+                            })
+                        );
+                        const batch = await nominationBrain.getBatchStatus(
+                            { grantId: id, clientId: 'pilot-friday-runner' },
+                            { batchId: result.batch.batchId }
+                        );
+                        fridayDraftId = batch.nominations.find(
+                            item => item.recipientProfileId === recipientId
+                        )?.draftId;
+                        if (!fridayDraftId)
+                            throw new Error('The intended learner has no nomination.');
+                        const claimEntry = new URL(`/recognition/claim/${fridayDraftId}`, origin)
+                            .href;
+                        await writeFile(
+                            batchPath,
+                            JSON.stringify({ ...result.batch, claimEntry }),
+                            { mode: 0o600 }
+                        );
                         console.log('Friday nomination batch is ready for human review.');
                     }
                 }
@@ -263,6 +304,13 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
             expect(receipt).toBeDefined();
             expect(signer.successfulIssues).toBe(1);
             expect(await recipient.invoke.getReceivedCredentials()).toHaveLength(1);
+            expect(await readNotices()).toContainEqual(
+                expect.objectContaining({
+                    type: 'RECOGNITION_CLAIM_READY',
+                    to: expect.objectContaining({ profileId: recipientId }),
+                    data: { metadata: { recognitionDraftId: fridayDraftId } },
+                })
+            );
         } finally {
             if (appServer) {
                 appServer.closeAllConnections();
@@ -273,6 +321,7 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
             delete cache.redis;
             await redis.quit();
             await redisContainer.stop();
+            environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = initialFridayGrant;
             vi.unstubAllEnvs();
         }
     },

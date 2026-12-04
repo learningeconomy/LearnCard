@@ -28,10 +28,10 @@ const queueOnce = async (
     issuerProfileId: string,
     recipientProfileId: string,
     expiresAt: string
-): Promise<void> => {
+): Promise<boolean> => {
     const remainingSeconds = () => Math.ceil((Date.parse(expiresAt) - Date.now()) / 1000);
     const ttl = remainingSeconds();
-    if (ttl <= 0) return;
+    if (ttl <= 0) return false;
 
     const isReview = event.type === 'RECOGNITION_REVIEW_PENDING';
     const eventId = isReview ? event.batchId : event.draftId;
@@ -59,7 +59,9 @@ const queueOnce = async (
     };
 
     try {
-        if (!(await redis.set(key, lease, 'EX', Math.min(ttl, deliveryLeaseSeconds), 'NX'))) return;
+        if (!(await redis.set(key, lease, 'EX', Math.min(ttl, deliveryLeaseSeconds), 'NX'))) {
+            return (await redis.get(key)) === 'sent';
+        }
 
         let queued = false;
         try {
@@ -72,28 +74,44 @@ const queueOnce = async (
 
         if (!queued)
             console.warn('Recognition notification queue did not acknowledge delivery', event.type);
+        return queued;
     } catch {
         console.warn('Recognition notification enqueue failed', event.type);
+        return false;
     }
 };
 
-const isPilotBatch = (batch: RecognitionBatch): boolean => {
-    const { RECOGNITION_NOTIFICATION_GRANT_ID, RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID } =
-        environment;
-    return Boolean(
-        RECOGNITION_NOTIFICATION_GRANT_ID &&
-        RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID &&
-        batch.grantId === RECOGNITION_NOTIFICATION_GRANT_ID &&
-        batch.drafts.length === 1 &&
-        batch.drafts[0]?.recipientProfileId === RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID
-    );
+const getNotificationPolicy = (batch: RecognitionBatch): 'tutor' | 'friday' | undefined => {
+    const {
+        RECOGNITION_NOTIFICATION_GRANT_ID: tutorGrantId,
+        RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID: tutorLearnerProfileId,
+        RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID: fridayGrantId,
+    } = environment;
+
+    // A colliding Friday configuration must never bypass the tutor enrollment restriction.
+    if (tutorGrantId && batch.grantId === tutorGrantId) {
+        if (
+            tutorLearnerProfileId &&
+            batch.drafts.length === 1 &&
+            batch.drafts[0]?.recipientProfileId === tutorLearnerProfileId
+        ) {
+            return 'tutor';
+        }
+        return undefined;
+    }
+
+    // Only the dedicated grant identifies scheduled batches at the authenticated assembly boundary.
+    if (fridayGrantId && batch.grantId === fridayGrantId) return 'friday';
+    return undefined;
 };
 
+/** Returns false when a scheduled batch still needs its reviewer notifications queued. */
 export const queueRecognitionReviewPending = async (
     batch: RecognitionBatch,
     domain: string
-): Promise<void> => {
-    if (!isPilotBatch(batch)) return;
+): Promise<boolean> => {
+    const policy = getNotificationPolicy(batch);
+    if (!policy) return true;
 
     const recipients = new Set([batch.issuerProfileId]);
     try {
@@ -104,7 +122,7 @@ export const queueRecognitionReviewPending = async (
         console.warn('Recognition approval delegate is unavailable');
     }
 
-    await Promise.all(
+    const queued = await Promise.all(
         Array.from(recipients, profileId =>
             queueOnce(
                 { type: 'RECOGNITION_REVIEW_PENDING', batchId: batch.batchId },
@@ -115,6 +133,8 @@ export const queueRecognitionReviewPending = async (
             )
         )
     );
+
+    return policy === 'tutor' || queued.every(Boolean);
 };
 
 export const queueRecognitionClaimReady = async (
@@ -123,11 +143,14 @@ export const queueRecognitionClaimReady = async (
     domain: string
 ): Promise<void> => {
     if (
-        !isPilotBatch(batch) ||
+        !getNotificationPolicy(batch) ||
         batch.issuerProfileId !== approval.issuerProfileId ||
         batch.grantId !== approval.grantId ||
-        batch.drafts[0]?.draftId !== approval.draftId ||
-        batch.drafts[0]?.recipientProfileId !== approval.recipientProfileId
+        !batch.drafts.some(
+            draft =>
+                draft.draftId === approval.draftId &&
+                draft.recipientProfileId === approval.recipientProfileId
+        )
     ) {
         return;
     }

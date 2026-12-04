@@ -1,10 +1,10 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
@@ -13,6 +13,7 @@ import { getApiTokenClient, getClient } from '@learncard/network-brain-client';
 import { unwrapBoostCredential } from '@learncard/helpers';
 import {
     JWEValidator,
+    LCNNotificationValidator,
     RecognitionDraftReceiptValidator,
     type RecognitionDraftReceipt,
     VCValidator,
@@ -37,6 +38,7 @@ const claimDemo = process.env.LEARNCARD_RECOGNITION_CLAIM_DEMO === '1';
 const mcpServer = createServer();
 const configDomain = environment.DOMAIN_NAME;
 const configDelegates = environment.RECOGNITION_APPROVAL_DELEGATES;
+const configFridayNotificationGrant = environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID;
 let redis: Redis | undefined;
 let redisContainer: StartedTestContainer | undefined;
 let brainUrl: string;
@@ -71,7 +73,22 @@ afterAll(async () => {
     await redisContainer?.stop();
     environment.DOMAIN_NAME = configDomain;
     environment.RECOGNITION_APPROVAL_DELEGATES = configDelegates;
+    environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = configFridayNotificationGrant;
+    vi.unstubAllEnvs();
 }, 30_000);
+
+const readRecognitionNotifications = async () => {
+    if (!redis) throw new Error('The test notification queue is unavailable.');
+    const keys = await redis.keys('e2e:notification-queue:*');
+    if (!keys.length) return [];
+    return (await redis.mget(...keys))
+        .map(value => LCNNotificationValidator.parse(JSON.parse(value ?? 'null')))
+        .filter(
+            item =>
+                item.type === 'RECOGNITION_REVIEW_PENDING' ||
+                item.type === 'RECOGNITION_CLAIM_READY'
+        );
+};
 
 it('lists and stores a nomination through MCP and Brain until the grant is revoked', async () => {
     const didkit = await readFile(
@@ -285,8 +302,27 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
 
         const fridayState = await mkdtemp(join(tmpdir(), 'learncard-recognition-friday-'));
         const fixtureEvidence = 'https://github.com/demo/engineering/pull/42';
+        const delegate = claimDemo
+            ? await initLearnCard({
+                  seed: randomBytes(32).toString('hex'),
+                  didkit,
+                  network: brainUrl,
+              })
+            : undefined;
+        const delegateProfileId = `recognition-delegate-${randomUUID().slice(0, 8)}`;
+        if (delegate) {
+            await delegate.invoke.createProfile({ profileId: delegateProfileId });
+            environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({
+                [issuerProfileId]: delegateProfileId,
+            });
+            environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = grantId;
+            // Keep delivery inside the test queue. Brain's boot-time development
+            // config still uses the registered loopback signing authority.
+            vi.stubEnv('NODE_ENV', 'test');
+        }
         let scheduledBatchId: string;
         let scheduledDraftId: string;
+        let otherScheduledDraftId: string | undefined;
         try {
             const friday = new Date('2026-12-04T15:10:00Z');
             const scheduledReceipts: RecognitionDraftReceipt[] = [];
@@ -299,7 +335,9 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
                             repository: 'demo/engineering',
                             boostId,
                             nominationLabel: 'recognition:l4',
-                            contributorProfiles: { engineer: recipientProfileId },
+                            contributorProfiles: delegate
+                                ? { engineer: recipientProfileId, teammate: delegateProfileId }
+                                : { engineer: recipientProfileId },
                             binding,
                         },
                         source,
@@ -328,6 +366,17 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
                         authorLogin: 'engineer',
                         labels: ['recognition:l4'],
                     },
+                    ...(delegate
+                        ? [
+                              {
+                                  repository: 'demo/engineering',
+                                  number: 43,
+                                  mergedAt: '2026-12-03T16:00:00Z',
+                                  authorLogin: 'teammate',
+                                  labels: ['recognition:l4'],
+                              },
+                          ]
+                        : []),
                 ])
             ).rejects.toThrow('Simulated lost draft response');
 
@@ -338,33 +387,48 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
             if (fridayResult.status !== 'awaiting_approval') {
                 throw new Error('The scheduled nominations did not reach the review queue');
             }
-            expect(scheduledReceipts).toEqual([scheduledReceipts[0], scheduledReceipts[0]]);
+            expect(scheduledReceipts).toHaveLength(delegate ? 3 : 2);
+            expect(scheduledReceipts.slice(1)).toContainEqual(scheduledReceipts[0]);
             const batch = await brainAdapter.getBatchStatus(binding, {
                 batchId: fridayResult.batch.batchId,
             });
-            expect(batch).toMatchObject({ draftCount: 1 });
+            expect(batch).toMatchObject({ draftCount: delegate ? 2 : 1 });
             scheduledBatchId = batch.batchId;
-            scheduledDraftId = scheduledReceipts[0]!.draftId;
+            const scheduled = batch.nominations.find(
+                item => item.recipientProfileId === recipientProfileId
+            );
+            if (!scheduled) throw new Error('Expected a nomination for the fixture recipient.');
+            scheduledDraftId = scheduled.draftId;
+            otherScheduledDraftId = batch.nominations.find(
+                item => item.draftId !== scheduledDraftId
+            )?.draftId;
             const card = await client.callTool({
-                name: 'prepare_recognition_batch',
-                arguments: { draftIds: [scheduledDraftId] },
+                name: 'get_recognition_batch_status',
+                arguments: { batchId: scheduledBatchId },
             });
             expect(card.structuredContent).toMatchObject({
                 batchId: scheduledBatchId,
                 reviewUrl: 'https://learncard.example.test/recognition/review/' + scheduledBatchId,
             });
             expect(JSON.stringify(card)).not.toContain(fixtureEvidence);
-            expect(batch.nominations).toMatchObject([
-                { recipientProfileId, draftId: scheduledReceipts[0]?.draftId },
-            ]);
             expect(
-                await getRecognitionDraft(
-                    { issuerProfileId, grantId },
-                    scheduledReceipts[0]!.draftId
-                )
+                await getRecognitionDraft({ issuerProfileId, grantId }, scheduledDraftId)
             ).toMatchObject({ recipientProfileId, evidenceRefs: [fixtureEvidence] });
             await expect(run(sourceUnavailable)).resolves.toEqual(fridayResult);
-            expect(scheduledReceipts).toHaveLength(2);
+            expect(scheduledReceipts).toHaveLength(delegate ? 3 : 2);
+            if (delegate) {
+                const notices = await readRecognitionNotifications();
+                expect(notices).toHaveLength(2);
+                for (const profileId of [issuerProfileId, delegateProfileId]) {
+                    expect(notices).toContainEqual(
+                        expect.objectContaining({
+                            type: 'RECOGNITION_REVIEW_PENDING',
+                            to: expect.objectContaining({ profileId }),
+                            data: { metadata: { recognitionBatchId: scheduledBatchId } },
+                        })
+                    );
+                }
+            }
             expect(await recipient.invoke.getReceivedCredentials()).toEqual([]);
             process.stdout.write(
                 `Friday fixture assembled ${fridayResult.batch.batchId} for human review. Retrying the draft kept its ID. No badge was issued.\n`
@@ -373,7 +437,9 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
             await rm(fridayState, { recursive: true, force: true });
         }
 
-        if (claimDemo) {
+        if (delegate) {
+            if (!otherScheduledDraftId)
+                throw new Error('Expected a second nominee for the selection test.');
             const signer = await startRecognitionClaimSigner(issuerDid, didkit);
             try {
                 await issuer.invoke.registerSigningAuthority(
@@ -381,17 +447,6 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
                     signer.name,
                     signer.did
                 );
-                const delegate = await initLearnCard({
-                    seed: randomBytes(32).toString('hex'),
-                    didkit,
-                    network: brainUrl,
-                });
-                const delegateProfileId = `recognition-delegate-${randomUUID().slice(0, 8)}`;
-                await delegate.invoke.createProfile({ profileId: delegateProfileId });
-                environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({
-                    [issuerProfileId]: delegateProfileId,
-                });
-
                 const getProfileClient = (wallet: typeof issuer) =>
                     getClient(brainUrl, challenge =>
                         wallet.invoke.getDidAuthVp({ proofFormat: 'jwt', challenge })
@@ -446,7 +501,9 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
                     data: { code: 'FORBIDDEN' },
                 });
                 const batchReview = await delegateClient.recognition.reviewBatch.query(batchInput);
-                const nomination = batchReview.nominations[0];
+                const nomination = batchReview.nominations.find(
+                    item => item.draftId === scheduledDraftId
+                );
                 expect(nomination).toMatchObject({
                     status: 'pending',
                     draftId: scheduledDraftId,
@@ -467,23 +524,68 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
                 ).rejects.toMatchObject({
                     data: { code: 'UNAUTHORIZED' },
                 });
-                const { results } =
-                    await delegateClient.recognition.approveBatch.mutate(batchApproval);
-                const item = results[0];
-                if (item?.status !== 'approved')
-                    throw new Error('Did not approve the scheduled nomination');
-                const { claim: link } = item;
+                const verifier = randomBytes(32).toString('hex');
+                const authorization = {
+                    ...batchApproval,
+                    challenge: createHash('sha256').update(verifier).digest('hex'),
+                };
+                const approveInCard = (selectedDraftIds: string[] = [scheduledDraftId]) =>
+                    client.callTool({
+                        name: 'approve_recognition_batch',
+                        arguments: { ...batchInput, verifier, selectedDraftIds },
+                    });
+                await expect(approveInCard()).resolves.toMatchObject({ isError: true });
                 await expect(
-                    ownerClient.recognition.approveBatch.mutate(batchApproval)
-                ).resolves.toEqual({
-                    results,
+                    recipientClient.recognition.authorizeCardApproval.mutate(authorization)
+                ).rejects.toMatchObject({ data: { code: 'FORBIDDEN' } });
+                await delegateClient.recognition.authorizeCardApproval.mutate(authorization);
+                await expect(
+                    recipientClient.recognition.getMyRecognitionClaim.query({
+                        draftId: scheduledDraftId,
+                    })
+                ).resolves.toBeNull();
+                await expect(approveInCard([otherScheduledDraftId])).resolves.toMatchObject({
+                    isError: true,
                 });
+                const inCard = await approveInCard();
+                expect(inCard.structuredContent).toMatchObject({
+                    nominations: expect.arrayContaining([
+                        expect.objectContaining({ draftId: scheduledDraftId, status: 'approved' }),
+                        expect.objectContaining({
+                            draftId: otherScheduledDraftId,
+                            status: 'pending',
+                        }),
+                    ]),
+                });
+                await expect(approveInCard()).resolves.toMatchObject({
+                    structuredContent: inCard.structuredContent,
+                });
+                const link = await recipientClient.recognition.getMyRecognitionClaim.query({
+                    draftId: scheduledDraftId,
+                });
+                if (!link)
+                    throw new Error('The selected recipient did not receive an approved claim.');
+                const notices = await readRecognitionNotifications();
+                const claims = notices.filter(item => item.type === 'RECOGNITION_CLAIM_READY');
+                expect(claims).toEqual([
+                    expect.objectContaining({
+                        to: expect.objectContaining({ profileId: recipientProfileId }),
+                        data: { metadata: { recognitionDraftId: scheduledDraftId } },
+                    }),
+                ]);
+                expect(JSON.stringify(notices)).not.toContain(link.challenge);
                 const status = await client.callTool({
                     name: 'get_recognition_batch_status',
                     arguments: batchInput,
                 });
                 expect(status.structuredContent).toMatchObject({
-                    nominations: [{ draftId: scheduledDraftId, status: 'approved' }],
+                    nominations: expect.arrayContaining([
+                        expect.objectContaining({ draftId: scheduledDraftId, status: 'approved' }),
+                        expect.objectContaining({
+                            draftId: otherScheduledDraftId,
+                            status: 'pending',
+                        }),
+                    ]),
                 });
                 expect(JSON.stringify(status)).not.toContain(link.challenge);
                 await expect(

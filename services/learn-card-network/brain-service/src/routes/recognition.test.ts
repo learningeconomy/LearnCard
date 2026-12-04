@@ -1,15 +1,20 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACT_AS_HEADER, RECOGNITION_DRAFT_GRANT_HEADER } from '@learncard/types';
 
 const mocks = vi.hoisted(() => ({
     verifyPresentation: vi.fn(),
     findGrant: vi.fn(),
+    findGrantById: vi.fn(),
+    grantBelongsToIssuer: vi.fn(),
     findProfileByDid: vi.fn(),
     findProfileById: vi.fn(),
     findBoost: vi.fn(),
     findBoosts: vi.fn(),
     findBoostOwner: vi.fn(),
     canIssueBoost: vi.fn(),
+    getPrimarySigningAuthority: vi.fn(),
+    getNamedSigningAuthority: vi.fn(),
     countDraft: vi.fn(),
     storeDraft: vi.fn(),
 }));
@@ -19,6 +24,8 @@ vi.mock('@helpers/learnCard.helpers', () => ({
 }));
 vi.mock('@accesslayer/auth-grant/read', () => ({
     isAuthGrantChallengeValidForDID: mocks.findGrant,
+    getAuthGrantById: mocks.findGrantById,
+    isAuthGrantAssociatedWithProfile: mocks.grantBelongsToIssuer,
 }));
 vi.mock('@accesslayer/profile/read', () => ({
     getProfileByDid: mocks.findProfileByDid,
@@ -32,8 +39,15 @@ vi.mock('@accesslayer/boost/relationships/read', () => ({
     getBoostOwner: mocks.findBoostOwner,
     canProfileIssueBoost: mocks.canIssueBoost,
 }));
+vi.mock('@accesslayer/signing-authority/relationships/read', () => ({
+    getPrimarySigningAuthorityForUser: mocks.getPrimarySigningAuthority,
+    getSigningAuthorityForUserByName: mocks.getNamedSigningAuthority,
+}));
 
 import cache from '@cache';
+import { setValidChallengeForDid } from '@cache/challenges';
+import { environment } from '@environment';
+import { getRecognitionApproval } from 'src/recognition/approvals';
 import { createContext, didRoute, t, type Context } from './index';
 import { recognitionRouter } from './recognition';
 
@@ -187,6 +201,255 @@ describe('recipient Recognition claim lookup', () => {
             code: 'UNAUTHORIZED',
         });
         expect(read).not.toHaveBeenCalled();
+    });
+});
+
+describe('Recognition card approval', () => {
+    const batchId = 'b'.repeat(64);
+    const verifier = 'c'.repeat(64);
+    const cardChallenge = createHash('sha256').update(verifier).digest('hex');
+    const firstDraftId = 'd359b0a1-a4d5-468d-b92d-247c7ff8152f';
+    const secondDraftId = '53fd7b67-1725-45f1-9c74-36429d2044bb';
+    const delegate = { profileId: 'delegate', did: 'did:key:delegate', displayName: 'Delegate' };
+    const signer = {
+        signingAuthority: { endpoint: 'https://signer.example' },
+        relationship: { name: 'organization', did: issuer.did },
+    };
+    const approveInput = { batchId, verifier, selectedDraftIds: [firstDraftId] };
+    const originalDelegates = environment.RECOGNITION_APPROVAL_DELEGATES;
+
+    const holder = async (profile = issuer, signerDid = profile.did) => {
+        const nonce = randomUUID();
+        await setValidChallengeForDid(profile.did, nonce);
+        return recognitionRouter.createCaller(
+            await requestContext({ holder: profile.did, nonce, signer: signerDid })
+        );
+    };
+
+    const scopedCaller = async (options?: RequestOptions) =>
+        recognitionRouter.createCaller(
+            await requestContext({ expectedGrantId: grantId, ...options })
+        );
+
+    const reviewSelection = async (profile = issuer, ids = [firstDraftId]) => {
+        const caller = await holder(profile);
+        const review = await caller.reviewBatch({ batchId });
+        return review.nominations.flatMap(nomination =>
+            nomination.status === 'pending' && ids.includes(nomination.draftId)
+                ? [{ draftId: nomination.draftId, reviewDigest: nomination.reviewDigest }]
+                : []
+        );
+    };
+
+    beforeEach(async () => {
+        vi.mocked(cache.node.setex).mockRestore();
+        await cache.node.flushall();
+        environment.RECOGNITION_APPROVAL_DELEGATES = undefined;
+        const profiles = [issuer, otherIssuer, delegate];
+        mocks.findProfileById.mockImplementation(async (profileId: string) =>
+            profiles.find(profile => profile.profileId === profileId)
+        );
+        mocks.findProfileByDid.mockImplementation(async (did: string) =>
+            profiles.find(profile => profile.did === did)
+        );
+        mocks.findGrantById.mockResolvedValue({ ...grant, status: 'active', challenge });
+        mocks.grantBelongsToIssuer.mockResolvedValue(true);
+        mocks.getPrimarySigningAuthority.mockResolvedValue(signer);
+        mocks.getNamedSigningAuthority.mockResolvedValue(signer);
+        const boost = {
+            id: boostId,
+            status: 'LIVE',
+            name: 'Teamwork',
+            boost: badgeTemplateJson,
+            findRelationships: async () => [],
+        };
+        mocks.findBoost.mockResolvedValue(boost);
+        mocks.findBoosts.mockResolvedValue([boost]);
+        const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+        await cache.node.set(
+            `recognitionBatch|${batchId}`,
+            JSON.stringify({
+                batchId,
+                issuerProfileId: issuer.profileId,
+                grantId,
+                expiresAt,
+                drafts: [firstDraftId, secondDraftId].map((draftId, index) => ({
+                    draftId,
+                    boostId,
+                    issuerProfileId: issuer.profileId,
+                    grantId,
+                    expiresAt,
+                    evidenceRefs: ['https://example.test/reference'],
+                    recipientProfileId: index === 0 ? 'recipient' : 'second-recipient',
+                })),
+            })
+        );
+    });
+
+    afterEach(() => {
+        environment.RECOGNITION_APPROVAL_DELEGATES = originalDelegates;
+    });
+
+    it('requires holder confirmation and the exact scoped proof, then retries without leaking a claim', async () => {
+        const selected = await reviewSelection();
+        expect(selected).toHaveLength(1);
+        const card = await scopedCaller();
+        const authorization = { batchId, challenge: cardChallenge, selected };
+        await expect(card.approveCardBatch(approveInput)).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        });
+        await expect(card.authorizeCardApproval(authorization)).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        const reviewer = await holder();
+        const receipt = await reviewer.authorizeCardApproval(authorization);
+        expect(receipt).toEqual({ expiresAt: expect.any(String) });
+        expect(await getRecognitionApproval(firstDraftId)).toBeNull();
+
+        await expect(
+            card.approveCardBatch({ ...approveInput, verifier: 'e'.repeat(64) })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        await expect(
+            card.approveCardBatch({
+                ...approveInput,
+                selectedDraftIds: [firstDraftId, secondDraftId],
+            })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        await expect(reviewer.approveCardBatch(approveInput)).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        const alternateGrantId = '47720696-85b1-44fc-973a-67217bff3216';
+        mocks.findGrant.mockResolvedValueOnce({ ...grant, id: alternateGrantId });
+        const alternate = await scopedCaller({
+            expectedGrantId: alternateGrantId,
+            nonce: `auth-grant:recognition:draft:${alternateGrantId}`,
+        });
+        await expect(alternate.approveCardBatch(approveInput)).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+        });
+        expect(await getRecognitionApproval(firstDraftId)).toBeNull();
+
+        const retryReviewer = await holder();
+        await expect(retryReviewer.authorizeCardApproval(authorization)).resolves.toEqual(receipt);
+        const [status, sameStatus] = await Promise.all([
+            card.approveCardBatch(approveInput),
+            card.approveCardBatch(approveInput),
+        ]);
+        expect(sameStatus).toEqual(status);
+        expect(status.nominations).toEqual([
+            {
+                draftId: firstDraftId,
+                badgeName: 'Teamwork',
+                recipientProfileId: 'recipient',
+                status: 'approved',
+            },
+            {
+                draftId: secondDraftId,
+                badgeName: 'Teamwork',
+                recipientProfileId: 'second-recipient',
+                status: 'pending',
+            },
+        ]);
+        expect(await cache.node.keys('claimLink:v2:live|*')).toHaveLength(1);
+        expect(await getRecognitionApproval(firstDraftId)).toMatchObject({
+            approverProfileId: issuer.profileId,
+            reviewDigest: selected[0]?.reviewDigest,
+        });
+        expect(await getRecognitionApproval(secondDraftId)).toBeNull();
+    });
+
+    it('requires a direct verified holder and rechecks the named delegate on completion', async () => {
+        const selected = await reviewSelection();
+        const authorization = { batchId, challenge: cardChallenge, selected };
+        const unsigned = recognitionRouter.createCaller(
+            await createContext({ req: { headers: new Map() } })
+        );
+        await expect(unsigned.authorizeCardApproval(authorization)).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        const unverified = await holder(issuer, otherIssuer.did);
+        await expect(unverified.authorizeCardApproval(authorization)).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        });
+        const legacyGrant = recognitionRouter.createCaller(
+            await requestContext({ holder: issuer.did, nonce: `auth-grant:${grantId}` })
+        );
+        await expect(legacyGrant.authorizeCardApproval(authorization)).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        });
+        const unauthorizedDelegate = await holder(delegate);
+        await expect(
+            unauthorizedDelegate.authorizeCardApproval(authorization)
+        ).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        });
+
+        environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({
+            [issuer.profileId]: delegate.profileId,
+        });
+        const permittedDelegate = await holder(delegate);
+        const card = await scopedCaller();
+        await permittedDelegate.authorizeCardApproval(authorization);
+        environment.RECOGNITION_APPROVAL_DELEGATES = undefined;
+        await expect(card.approveCardBatch(approveInput)).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        });
+        expect(await getRecognitionApproval(firstDraftId)).toBeNull();
+
+        environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({
+            [issuer.profileId]: delegate.profileId,
+        });
+        await card.approveCardBatch(approveInput);
+        expect(await getRecognitionApproval(firstDraftId)).toMatchObject({
+            approverProfileId: delegate.profileId,
+        });
+    });
+
+    it('rejects stale reviews, rebinding and expired proofs', async () => {
+        const allSelected = await reviewSelection(issuer, [firstDraftId, secondDraftId]);
+        const selected = allSelected.filter(item => item.draftId === firstDraftId);
+        const authorization = { batchId, challenge: cardChallenge, selected };
+        const reviewer = await holder();
+        await expect(
+            reviewer.authorizeCardApproval({
+                ...authorization,
+                selected: [{ draftId: firstDraftId, reviewDigest: '0'.repeat(64) }],
+            })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        const receipt = await reviewer.authorizeCardApproval(authorization);
+        await expect(
+            reviewer.authorizeCardApproval({ ...authorization, selected: allSelected })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        const card = await scopedCaller();
+        const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(receipt.expiresAt));
+        await expect(card.approveCardBatch(approveInput)).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        });
+        await expect(reviewer.authorizeCardApproval(authorization)).rejects.toMatchObject({
+            code: 'CONFLICT',
+        });
+        now.mockRestore();
+        expect(await getRecognitionApproval(firstDraftId)).toBeNull();
+    });
+
+    it('leaves a draft pending if its template changes after confirmation', async () => {
+        const selected = await reviewSelection();
+        const reviewer = await holder();
+        await reviewer.authorizeCardApproval({ batchId, challenge: cardChallenge, selected });
+        mocks.findBoost.mockResolvedValue({
+            id: boostId,
+            status: 'LIVE',
+            boost: JSON.stringify({ name: 'Different' }),
+            findRelationships: async () => [],
+        });
+
+        const card = await scopedCaller();
+        await expect(card.approveCardBatch(approveInput)).resolves.toMatchObject({
+            nominations: expect.arrayContaining([
+                expect.objectContaining({ draftId: firstDraftId, status: 'pending' }),
+            ]),
+        });
+        expect(await getRecognitionApproval(firstDraftId)).toBeNull();
     });
 });
 
