@@ -46,7 +46,7 @@ const API_TOGGLES = [
     'LEGACY_KEY_ARCHIVE_KMS_KEY_ARN',
 ];
 
-// Serverless v3 supplies CLI options to file functions and preserves CF intrinsics.
+// Serverless supplies CLI options to file resolvers and preserves CloudFormation intrinsics.
 // No stage-file values are forwarded from the deployment environment.
 exports.provider = ({ options = {} } = {}) => ({
     LAMBDA_STAGE: options.stage || 'dev',

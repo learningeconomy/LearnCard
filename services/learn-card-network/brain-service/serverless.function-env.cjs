@@ -34,8 +34,8 @@ const PROVIDER_SECRETS = [
     'NOTIFICATIONS_SERVICE_WEBHOOK_URL',
 ];
 
-// Serverless v3 supplies CLI options to file functions and recursively resolves the strings
-// it returns, so CloudFormation intrinsics (Fn::GetAtt) and construct references survive.
+// Serverless supplies CLI options to file resolvers and resolves their returned construct
+// references without changing the CloudFormation intrinsics.
 // Every brain-service function shares the one generated execution role, so the bundle pointer
 // and the credential fallbacks sit together on the provider. Bundle mode emits only infra plus
 // the pointer; fallback mode retains the per-value GitHub secrets. Non-secret per-stage tuning

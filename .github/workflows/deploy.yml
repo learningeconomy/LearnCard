@@ -708,6 +708,8 @@ jobs:
               run: npm install -g pnpm@9.12.3
 
             - name: Validate deployment target
+              env:
+                  SERVERLESS_ACCESS_KEY: ${{ secrets.SERVERLESS_ACCESS_KEY }}
               run: |
                   echo "========================================"
                   echo "DEPLOYMENT TARGET VALIDATION"
@@ -715,7 +717,6 @@ jobs:
                   echo "GitHub Environment: ${{ matrix.brain_env }}"
                   echo "Service Name:       ${{ vars.SERVERLESS_SERVICE_NAME }}"
                   echo "Domain:             ${{ vars.SERVERLESS_DOMAIN_NAME }}"
-                  echo "Hosted Zone:        ${{ vars.SERVERLESS_HOSTED_ZONE_NAMES }}"
                   echo "Stage:              ${{ vars.SERVERLESS_STAGE }}"
                   echo "Region:             ${{ vars.SERVERLESS_REGION }}"
                   echo "========================================"
@@ -730,8 +731,8 @@ jobs:
                     echo "::error::SERVERLESS_DOMAIN_NAME is not set in environment '${{ matrix.brain_env }}'!"
                     FAILED=true
                   fi
-                  if [[ -z "${{ vars.SERVERLESS_HOSTED_ZONE_NAMES }}" ]]; then
-                    echo "::error::SERVERLESS_HOSTED_ZONE_NAMES is not set in environment '${{ matrix.brain_env }}'!"
+                  if [[ -z "$SERVERLESS_ACCESS_KEY" ]]; then
+                    echo "::error::SERVERLESS_ACCESS_KEY is required for Serverless Framework v4."
                     FAILED=true
                   fi
                   if [[ -z "${{ vars.SERVERLESS_STAGE }}" ]]; then
@@ -793,7 +794,7 @@ jobs:
                   AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
                   AWS_DEFAULT_REGION: us-east-1
                   SERVERLESS_CACHE_INSTANCE_SIZE: ${{ vars.SERVERLESS_CACHE_INSTANCE_SIZE }}
-                  SERVERLESS_HOSTED_ZONE_NAMES: ${{ vars.SERVERLESS_HOSTED_ZONE_NAMES }}
+                  SERVERLESS_ACCESS_KEY: ${{ secrets.SERVERLESS_ACCESS_KEY }}
                   SERVERLESS_DOMAIN_NAME: ${{ vars.SERVERLESS_DOMAIN_NAME }}
                   SERVERLESS_REGION: ${{ vars.SERVERLESS_REGION }}
                   SERVERLESS_SERVICE_NAME: ${{ vars.SERVERLESS_SERVICE_NAME }}
@@ -892,6 +893,8 @@ jobs:
               run: npm install -g pnpm@9.12.3
 
             - name: Validate deployment target
+              env:
+                  SERVERLESS_ACCESS_KEY: ${{ secrets.SERVERLESS_ACCESS_KEY }}
               run: |
                   echo "========================================"
                   echo "DEPLOYMENT TARGET VALIDATION"
@@ -899,7 +902,6 @@ jobs:
                   echo "GitHub Environment: ${{ matrix.cloud_env }}"
                   echo "Service Name:       ${{ vars.SERVERLESS_SERVICE_NAME }}"
                   echo "Domain:             ${{ vars.SERVERLESS_DOMAIN_NAME }}"
-                  echo "Hosted Zone:        ${{ vars.SERVERLESS_HOSTED_ZONE_NAMES }}"
                   echo "Stage:              ${{ vars.SERVERLESS_STAGE }}"
                   echo "Region:             ${{ vars.SERVERLESS_REGION }}"
                   echo "========================================"
@@ -914,8 +916,8 @@ jobs:
                     echo "::error::SERVERLESS_DOMAIN_NAME is not set in environment '${{ matrix.cloud_env }}'!"
                     FAILED=true
                   fi
-                  if [[ -z "${{ vars.SERVERLESS_HOSTED_ZONE_NAMES }}" ]]; then
-                    echo "::error::SERVERLESS_HOSTED_ZONE_NAMES is not set in environment '${{ matrix.cloud_env }}'!"
+                  if [[ -z "$SERVERLESS_ACCESS_KEY" ]]; then
+                    echo "::error::SERVERLESS_ACCESS_KEY is required for Serverless Framework v4."
                     FAILED=true
                   fi
                   if [[ -z "${{ vars.SERVERLESS_STAGE }}" ]]; then
@@ -946,7 +948,7 @@ jobs:
                   AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
                   AWS_DEFAULT_REGION: us-east-1
                   SERVERLESS_CACHE_INSTANCE_SIZE: ${{ vars.SERVERLESS_CACHE_INSTANCE_SIZE }}
-                  SERVERLESS_HOSTED_ZONE_NAMES: ${{ vars.SERVERLESS_HOSTED_ZONE_NAMES }}
+                  SERVERLESS_ACCESS_KEY: ${{ secrets.SERVERLESS_ACCESS_KEY }}
                   SERVERLESS_DOMAIN_NAME: ${{ vars.SERVERLESS_DOMAIN_NAME }}
                   SERVERLESS_REGION: ${{ vars.SERVERLESS_REGION }}
                   SERVERLESS_SERVICE_NAME: ${{ vars.SERVERLESS_SERVICE_NAME }}
@@ -1026,6 +1028,8 @@ jobs:
               run: npm install -g pnpm@9.12.3
 
             - name: Validate deployment target
+              env:
+                  SERVERLESS_ACCESS_KEY: ${{ secrets.SERVERLESS_ACCESS_KEY }}
               run: |
                   echo "========================================"
                   echo "DEPLOYMENT TARGET VALIDATION"
@@ -1033,7 +1037,6 @@ jobs:
                   echo "GitHub Environment: ${{ matrix.lca_api_env }}"
                   echo "Service Name:       ${{ vars.SERVERLESS_SERVICE_NAME }}"
                   echo "Domain:             ${{ vars.SERVERLESS_DOMAIN_NAME }}"
-                  echo "Hosted Zone:        ${{ vars.SERVERLESS_HOSTED_ZONE_NAMES }}"
                   echo "Stage:              ${{ vars.SERVERLESS_STAGE }}"
                   echo "Region:             ${{ vars.SERVERLESS_REGION }}"
                   echo "========================================"
@@ -1048,8 +1051,8 @@ jobs:
                     echo "::error::SERVERLESS_DOMAIN_NAME is not set in environment '${{ matrix.lca_api_env }}'!"
                     FAILED=true
                   fi
-                  if [[ -z "${{ vars.SERVERLESS_HOSTED_ZONE_NAMES }}" ]]; then
-                    echo "::error::SERVERLESS_HOSTED_ZONE_NAMES is not set in environment '${{ matrix.lca_api_env }}'!"
+                  if [[ -z "$SERVERLESS_ACCESS_KEY" ]]; then
+                    echo "::error::SERVERLESS_ACCESS_KEY is required for Serverless Framework v4."
                     FAILED=true
                   fi
                   if [[ -z "${{ vars.SERVERLESS_STAGE }}" ]]; then
@@ -1075,7 +1078,7 @@ jobs:
                   AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
                   AWS_DEFAULT_REGION: us-east-1
                   SERVERLESS_SERVICE_NAME: ${{ vars.SERVERLESS_SERVICE_NAME }}
-                  SERVERLESS_HOSTED_ZONE_NAMES: ${{ vars.SERVERLESS_HOSTED_ZONE_NAMES }}
+                  SERVERLESS_ACCESS_KEY: ${{ secrets.SERVERLESS_ACCESS_KEY }}
                   SERVERLESS_DOMAIN_NAME: ${{ vars.SERVERLESS_DOMAIN_NAME }}
                   SERVERLESS_REGION: ${{ vars.SERVERLESS_REGION }}
                   # Optional per-stage runtime-secrets bundle id. When set, the bundle

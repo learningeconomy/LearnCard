@@ -13,7 +13,7 @@ const PROVIDER_SECRETS = [
     'SENTRY_DSN',
 ];
 
-// Serverless v3 supplies CLI options to file functions and preserves CF intrinsics.
+// Serverless supplies CLI options to file resolvers and preserves CloudFormation intrinsics.
 // Every function shares the one generated execution role, so the bundle pointer and the
 // credential fallbacks sit together on the provider. Bundle mode emits only infra plus the
 // pointer; fallback mode retains the per-value GitHub secrets. XAPI_ENDPOINT is a

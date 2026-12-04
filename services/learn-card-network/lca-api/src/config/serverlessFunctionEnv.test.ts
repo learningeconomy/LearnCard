@@ -75,34 +75,14 @@ describe('lca-api serverless function environments', () => {
         expect(functions.api().OIDC_CLIENT_SECRET).toBeUndefined();
     });
 
-    it.each(['', 'bundle'])(
-        'resolves the full provider environment through Serverless v3 (%s)',
-        async bundle => {
-            const source = require('serverless/lib/configuration/variables/sources/file');
-            vi.stubEnv('RUNTIME_SECRETS_ID', bundle);
-            const options = { stage: 'production', httpPort: '5100' };
-            for (const name of ['provider', 'api', 'oidc'] as const) {
-                const result = await source.resolve({
-                    serviceDir: new URL('../../', import.meta.url).pathname,
-                    params: [
-                        new URL('../../serverless.function-env.cjs', import.meta.url).pathname,
-                    ],
-                    address: name,
-                    options,
-                    resolveConfigurationProperty: vi.fn(),
-                    resolveVariable: vi.fn(),
-                });
-                const expected =
-                    name === 'provider' ? functions.provider({ options }) : functions[name]();
-                expect(result.value).toEqual(expected);
-                if (name === 'provider') {
-                    expect(result.value.LAMBDA_STAGE).toBe('production');
-                    expect(result.value.PORT).toBe('5100');
-                    expect(result.value.SA_SEED_KMS_KEY_ARN).toEqual({
-                        'Fn::GetAtt': ['SigningAuthoritySeedKey', 'Arn'],
-                    });
-                }
-            }
-        }
-    );
+    it.each(['', 'bundle'])('preserves CLI options and the signing-key reference (%s)', bundle => {
+        vi.stubEnv('RUNTIME_SECRETS_ID', bundle);
+        expect(
+            functions.provider({ options: { stage: 'production', httpPort: '5100' } })
+        ).toMatchObject({
+            LAMBDA_STAGE: 'production',
+            PORT: '5100',
+            SA_SEED_KMS_KEY_ARN: { 'Fn::GetAtt': ['SigningAuthoritySeedKey', 'Arn'] },
+        });
+    });
 });

@@ -22,7 +22,7 @@ const smoke = async () => {
     // Resolve through the real service -> Serverless -> Dashboard dependency chain,
     // so this also covers nested installations rather than only a hoisted copy.
     const serviceRequire = createRequire(
-        path.join(root, 'services/learn-card-network/brain-service/package.json')
+        path.join(root, 'services/learn-card-network/vc-api-service/package.json')
     );
     const serverlessRequire = createRequire(serviceRequire.resolve('serverless'));
     const dashboardEntry = serverlessRequire.resolve('@serverless/dashboard-plugin');
@@ -46,7 +46,7 @@ const smoke = async () => {
     const configuration = {
         service: 'simple-git-startup-smoke',
         frameworkVersion: '3',
-        provider: { name: 'aws', runtime: 'nodejs24.x', region: 'us-east-1' },
+        provider: { name: 'aws', runtime: 'nodejs20.x', region: 'us-east-1' },
         dashboard: { disableMonitoring: true },
         functions: {},
     };

@@ -55,27 +55,4 @@ describe('learn-cloud-service serverless function environments', () => {
             'Fn::GetAtt': ['ElasticCacheCluster', 'RedisEndpoint.Port'],
         });
     });
-
-    it.each(['', 'bundle'])(
-        'resolves the full provider environment through Serverless v3 (%s)',
-        async bundle => {
-            const source = require('serverless/lib/configuration/variables/sources/file');
-            vi.stubEnv('RUNTIME_SECRETS_ID', bundle);
-            const options = { stage: 'production', httpPort: '5100' };
-            const result = await source.resolve({
-                serviceDir: new URL('../../', import.meta.url).pathname,
-                params: [new URL('../../serverless.function-env.cjs', import.meta.url).pathname],
-                address: 'provider',
-                options,
-                resolveConfigurationProperty: vi.fn(),
-                resolveVariable: vi.fn(),
-            });
-            expect(result.value).toEqual(functions.provider({ options }));
-            expect(result.value.LAMBDA_STAGE).toBe('production');
-            expect(result.value.PORT).toBe('5100');
-            expect(result.value.REDIS_HOST).toEqual({
-                'Fn::GetAtt': ['ElasticCacheCluster', 'RedisEndpoint.Address'],
-            });
-        }
-    );
 });

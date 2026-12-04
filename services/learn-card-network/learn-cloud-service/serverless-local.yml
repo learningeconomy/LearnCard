@@ -1,13 +1,15 @@
-# serverless.yml
+# serverless-local.yml
 
 service: learn-cloud-service
 
-frameworkVersion: '3'
+frameworkVersion: '4.39.0'
 
 useDotenv: true
 
+build:
+    esbuild: false
+
 plugins:
-    - ../../../scripts/serverless-node24-runtime.cjs
     - serverless-esbuild
     - serverless-offline
 

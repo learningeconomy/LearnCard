@@ -64,7 +64,9 @@ adoption remains a separate task.
 
 - Build: `bun run build`
 - Dev: `bun run dev` — watches and rebuilds
-- Start: `bun run start` — local server (default port from env, typically 5100)
+- Start offline: `bun run start` (port 3000).
+  Run `bun run serverless login` or set `SERVERLESS_ACCESS_KEY` first.
+  `bun run dev` does not require Serverless authentication.
 - Test: `bun run test`
 - Run tests once (non-watch): `bun run test -- run` (equivalent to `vitest run`)
 - Run single test: `bun run test test/credentials.spec.ts`

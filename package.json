@@ -130,7 +130,6 @@
         "did-jwt": "5.9.0",
         "typescript": "5.9.3",
         "uint8arrays": "^3.0.0",
-        "serverless": "3.40.0",
         "zod": "4.6.6",
         "zod-openapi": "5.4.5",
         "trpc-to-openapi": "3.3.0",

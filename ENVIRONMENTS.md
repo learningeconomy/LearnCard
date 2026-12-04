@@ -46,6 +46,20 @@ Each deployment environment provides secrets and variables for four service tier
 | ---------------------------------------------------------------------------------------------- | -------------- |
 | [ci-tests](https://github.com/learningeconomy/LearnCard/settings/environments/7846436359/edit) | CI test runner |
 
+## Network Lambda deploys
+
+Brain, LCA API, and LearnCloud use Serverless Framework 4.39. Set
+`SERVERLESS_ACCESS_KEY` as a GitHub Actions secret available to their staging and
+production deployment environments before enabling the upgrade. The deploy jobs
+do not send this key to the Lambda runtime. For local `serverless offline` use
+`serverless login` or set `SERVERLESS_ACCESS_KEY`; the `bun run dev` path does not
+require Serverless authentication.
+
+New regional API Gateway domains need a DNS-validated ACM certificate matching
+`SERVERLESS_DOMAIN_NAME` in `SERVERLESS_REGION` before deployment. Existing
+certificates stay in place. Request new certificates in ACM; these services no
+longer use `serverless create-cert` or `SERVERLESS_HOSTED_ZONE_NAMES`.
+
 ## Front-End (Netlify) Deploys
 
 Front-end deploys (staging and production) run from CI (`.github/workflows/deploy.yml`,

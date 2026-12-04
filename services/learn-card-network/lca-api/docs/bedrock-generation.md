@@ -95,10 +95,9 @@ packaged runtime dependencies, libc symbols no newer than glibc 2.34, and an act
 Node 24 native key-to-DID smoke check. Missing/incompatible artifacts stop the action
 before Serverless deployment; WASM fallback is not evidence of native compatibility.
 
-LCA pins serverless-esbuild 1.57.2 for Node 24 target support. The shared
-`scripts/serverless-node24-runtime.cjs` plugin adds Node 24 to Serverless 3.40's older
-runtime schema without disabling validation. Deployment tools run on
-the repo `.nvmrc` Node 24 in the LCA action. Local offline configuration uses Node 24 too.
+LCA uses Serverless Framework 4.39's native Node 24 runtime support. It keeps
+serverless-esbuild 1.57.2 for the native layer and external dependency packaging.
+Deployment tools use the repo `.nvmrc` Node 24 in CI. Local offline configuration uses Node 24 too.
 
 The `LcaDevBedrockGenerationPolicy` CloudFormation resource attaches the scoped
 policy to `SigningAuthorityExecutionRole` only for stage `dev` in `us-east-1`.
