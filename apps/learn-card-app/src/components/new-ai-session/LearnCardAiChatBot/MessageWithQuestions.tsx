@@ -78,7 +78,7 @@ export const MessageWithQuestions: React.FC<MessageProps> = React.memo(
         if (!message.content && !message?.artifact) return null;
 
         if (message.role === 'assistant') {
-            let text = <MarkdownRenderer>{message.content}</MarkdownRenderer>;
+            let text = <MarkdownRenderer tutorHints>{message.content}</MarkdownRenderer>;
             if (message.artifact) {
                 assistantBubbleStyles = 'bg-indigo-50 mr-auto max-w-full! px-4';
                 text = <MessageWithArtifact message={message} />;
@@ -174,7 +174,11 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ aiApp }) => 
 
     return (
         <AssistantBubble
-            content={<MarkdownRenderer>{msg.content}</MarkdownRenderer>}
+            content={
+                <MarkdownRenderer tutorHints streaming>
+                    {msg.content}
+                </MarkdownRenderer>
+            }
             bubbleStyles={bubbleStyles}
             mode={mode}
             aiApp={aiApp}

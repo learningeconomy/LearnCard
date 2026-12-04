@@ -14,9 +14,17 @@ export const preloadMarkdownRenderer = () => {
 
 interface MarkdownRendererProps {
     children?: string | null;
+    /** Parse tutor hint annotations. Enable only for tutor output. Defaults to false. */
+    tutorHints?: boolean;
+    /** True only for the live tutor message that is still streaming. */
+    streaming?: boolean;
 }
 
-const LazyMarkdownRendererWrapper: React.FC<MarkdownRendererProps> = ({ children }) => (
+const LazyMarkdownRendererWrapper: React.FC<MarkdownRendererProps> = ({
+    children,
+    tutorHints,
+    streaming,
+}) => (
     <Suspense
         fallback={
             <div className="animate-pulse text-grayscale-600" role="status">
@@ -24,7 +32,9 @@ const LazyMarkdownRendererWrapper: React.FC<MarkdownRendererProps> = ({ children
             </div>
         }
     >
-        <LazyMarkdownRenderer>{children}</LazyMarkdownRenderer>
+        <LazyMarkdownRenderer tutorHints={tutorHints} streaming={streaming}>
+            {children}
+        </LazyMarkdownRenderer>
     </Suspense>
 );
 
