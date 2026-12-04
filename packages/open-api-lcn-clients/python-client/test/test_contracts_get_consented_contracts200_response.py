@@ -42,6 +42,14 @@ class TestContractsGetConsentedContracts200Response(unittest.TestCase):
                         expires_at = '', 
                         one_time = True, 
                         terms = openapi_client.models.storage_resolve_200_response_any_of_1.storage_resolve_200_response_anyOf_1(
+                            external_grant = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_external_grant.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_externalGrant(
+                                issuer = 'k0', 
+                                ref = 'k0', 
+                                revision = 0, 
+                                hash = 'k0', ), 
+                            outcomes = [
+                                ''
+                                ], 
                             read = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_read.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_read(
                                 anonymize = True, 
                                 credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_read_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_read_credentials(
@@ -54,7 +62,8 @@ class TestContractsGetConsentedContracts200Response(unittest.TestCase):
                                                 ''
                                                 ], 
                                             share_all = True, 
-                                            share_until = '', )
+                                            share_until = '', 
+                                            field_generation = '', )
                                         }, ), 
                                 personal = {
                                     'key' : ''
@@ -63,22 +72,41 @@ class TestContractsGetConsentedContracts200Response(unittest.TestCase):
                                 credentials = openapi_client.models.storage_resolve_200_response_any_of_1_write_credentials.storage_resolve_200_response_anyOf_1_write_credentials(
                                     categories = {
                                         'key' : True
+                                        }, 
+                                    can_write = {
+                                        'key' : True
                                         }, ), 
                                 personal = {
                                     'key' : True
                                     }, ), 
                             denied_writers = [
                                 ''
-                                ], ), 
+                                ], 
+                            hcp = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_hcp.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_hcp(
+                                categories = [
+                                    '0'
+                                    ], ), ), 
                         referral = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_referral.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_referral(
                             request_id = '', 
                             requested_by = '', 
                             external_reference_id = '', ), 
                         contract = openapi_client.models.contracts_get_consent_flow_contract_200_response.contracts_getConsentFlowContract_200_response(
+                            readable_delivery_recipients = [
+                                openapi_client.models.contracts_get_consent_flow_contract_200_response_readable_delivery_recipients_inner.contracts_getConsentFlowContract_200_response_readableDeliveryRecipients_inner(
+                                    profile_id = '', 
+                                    display_name = '', 
+                                    agent_did = '', 
+                                    enabled = True, 
+                                    disclosure_version = '1', )
+                                ], 
+                            referral_program = '', 
                             contract = openapi_client.models.storage_resolve_200_response_any_of_any_of_1.storage_resolve_200_response_anyOf_anyOf_1(
+                                expected_issuers = [
+                                    'did:8:?x!u\'K}qz^sEC)lJ*=-jQ+\'6`%cClu,k\'!\'su[.'
+                                    ], 
                                 read = openapi_client.models.storage_resolve_200_response_any_of_any_of_1_read.storage_resolve_200_response_anyOf_anyOf_1_read(
                                     anonymize = True, 
-                                    credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write_credentials(
+                                    credentials = openapi_client.models.storage_resolve_200_response_any_of_any_of_1_read_credentials.storage_resolve_200_response_anyOf_anyOf_1_read_credentials(
                                         categories = {
                                             'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read_personal_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read_personal_value(
                                                 required = True, 
@@ -91,10 +119,13 @@ class TestContractsGetConsentedContracts200Response(unittest.TestCase):
                                             default_enabled = True, 
                                             reason = '', )
                                         }, ), 
-                                write = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write(
-                                    credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write_credentials(
+                                write = openapi_client.models.storage_resolve_200_response_any_of_any_of_1_write.storage_resolve_200_response_anyOf_anyOf_1_write(
+                                    credentials = openapi_client.models.storage_resolve_200_response_any_of_any_of_1_write_credentials.storage_resolve_200_response_anyOf_anyOf_1_write_credentials(
                                         categories = {
-                                            'key' : 
+                                            'key' : openapi_client.models.storage_resolve_200_response_any_of_any_of_1_write_credentials_categories_value.storage_resolve_200_response_anyOf_anyOf_1_write_credentials_categories_value(
+                                                required = True, 
+                                                default_enabled = True, 
+                                                reason = '', )
                                             }, ), 
                                     personal = {
                                         'key' : 
@@ -281,6 +312,14 @@ class TestContractsGetConsentedContracts200Response(unittest.TestCase):
                         expires_at = '', 
                         one_time = True, 
                         terms = openapi_client.models.storage_resolve_200_response_any_of_1.storage_resolve_200_response_anyOf_1(
+                            external_grant = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_external_grant.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_externalGrant(
+                                issuer = 'k0', 
+                                ref = 'k0', 
+                                revision = 0, 
+                                hash = 'k0', ), 
+                            outcomes = [
+                                ''
+                                ], 
                             read = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_read.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_read(
                                 anonymize = True, 
                                 credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_read_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_read_credentials(
@@ -293,7 +332,8 @@ class TestContractsGetConsentedContracts200Response(unittest.TestCase):
                                                 ''
                                                 ], 
                                             share_all = True, 
-                                            share_until = '', )
+                                            share_until = '', 
+                                            field_generation = '', )
                                         }, ), 
                                 personal = {
                                     'key' : ''
@@ -302,22 +342,41 @@ class TestContractsGetConsentedContracts200Response(unittest.TestCase):
                                 credentials = openapi_client.models.storage_resolve_200_response_any_of_1_write_credentials.storage_resolve_200_response_anyOf_1_write_credentials(
                                     categories = {
                                         'key' : True
+                                        }, 
+                                    can_write = {
+                                        'key' : True
                                         }, ), 
                                 personal = {
                                     'key' : True
                                     }, ), 
                             denied_writers = [
                                 ''
-                                ], ), 
+                                ], 
+                            hcp = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_hcp.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_hcp(
+                                categories = [
+                                    '0'
+                                    ], ), ), 
                         referral = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_referral.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_referral(
                             request_id = '', 
                             requested_by = '', 
                             external_reference_id = '', ), 
                         contract = openapi_client.models.contracts_get_consent_flow_contract_200_response.contracts_getConsentFlowContract_200_response(
+                            readable_delivery_recipients = [
+                                openapi_client.models.contracts_get_consent_flow_contract_200_response_readable_delivery_recipients_inner.contracts_getConsentFlowContract_200_response_readableDeliveryRecipients_inner(
+                                    profile_id = '', 
+                                    display_name = '', 
+                                    agent_did = '', 
+                                    enabled = True, 
+                                    disclosure_version = '1', )
+                                ], 
+                            referral_program = '', 
                             contract = openapi_client.models.storage_resolve_200_response_any_of_any_of_1.storage_resolve_200_response_anyOf_anyOf_1(
+                                expected_issuers = [
+                                    'did:8:?x!u\'K}qz^sEC)lJ*=-jQ+\'6`%cClu,k\'!\'su[.'
+                                    ], 
                                 read = openapi_client.models.storage_resolve_200_response_any_of_any_of_1_read.storage_resolve_200_response_anyOf_anyOf_1_read(
                                     anonymize = True, 
-                                    credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write_credentials(
+                                    credentials = openapi_client.models.storage_resolve_200_response_any_of_any_of_1_read_credentials.storage_resolve_200_response_anyOf_anyOf_1_read_credentials(
                                         categories = {
                                             'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read_personal_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read_personal_value(
                                                 required = True, 
@@ -330,10 +389,13 @@ class TestContractsGetConsentedContracts200Response(unittest.TestCase):
                                             default_enabled = True, 
                                             reason = '', )
                                         }, ), 
-                                write = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write(
-                                    credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write_credentials(
+                                write = openapi_client.models.storage_resolve_200_response_any_of_any_of_1_write.storage_resolve_200_response_anyOf_anyOf_1_write(
+                                    credentials = openapi_client.models.storage_resolve_200_response_any_of_any_of_1_write_credentials.storage_resolve_200_response_anyOf_anyOf_1_write_credentials(
                                         categories = {
-                                            'key' : 
+                                            'key' : openapi_client.models.storage_resolve_200_response_any_of_any_of_1_write_credentials_categories_value.storage_resolve_200_response_anyOf_anyOf_1_write_credentials_categories_value(
+                                                required = True, 
+                                                default_enabled = True, 
+                                                reason = '', )
                                             }, ), 
                                     personal = {
                                         'key' : 

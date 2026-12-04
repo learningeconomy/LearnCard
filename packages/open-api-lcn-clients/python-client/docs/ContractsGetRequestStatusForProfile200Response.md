@@ -9,6 +9,7 @@
 | **external_reference_id** | **str**                                                                                                   |             | [optional] |
 | **requested_at**          | **str**                                                                                                   |             | [optional] |
 | **message**               | **str**                                                                                                   |             | [optional] |
+| **referral_only**         | **bool**                                                                                                  |             | [optional] |
 | **profile**               | [**BoostGetBoostRecipients200ResponseInnerToAnyOf3**](BoostGetBoostRecipients200ResponseInnerToAnyOf3.md) |             |
 | **status**                | **str**                                                                                                   |             |
 | **read_status**           | **str**                                                                                                   |             | [optional] |

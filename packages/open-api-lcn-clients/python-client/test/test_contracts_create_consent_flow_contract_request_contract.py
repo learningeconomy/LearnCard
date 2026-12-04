@@ -35,6 +35,9 @@ class TestContractsCreateConsentFlowContractRequestContract(unittest.TestCase):
         model = ContractsCreateConsentFlowContractRequestContract()
         if include_optional:
             return ContractsCreateConsentFlowContractRequestContract(
+                expected_issuers = [
+                    'did:8:?x!u\'K}qz^sEC)lJ*=-jQ+\'6`%cClu,k\'!\'su[.'
+                    ],
                 read = openapi_client.models.contracts_create_consent_flow_contract_request_contract_read.contracts_createConsentFlowContract_request_contract_read(
                     anonymize = True, 
                     credentials = openapi_client.models.contracts_create_consent_flow_contract_request_contract_read_credentials.contracts_createConsentFlowContract_request_contract_read_credentials(
@@ -51,19 +54,36 @@ class TestContractsCreateConsentFlowContractRequestContract(unittest.TestCase):
                             reason = '', )
                         }, ),
                 write = openapi_client.models.contracts_create_consent_flow_contract_request_contract_write.contracts_createConsentFlowContract_request_contract_write(
-                    credentials = openapi_client.models.contracts_create_consent_flow_contract_request_contract_read_credentials.contracts_createConsentFlowContract_request_contract_read_credentials(
+                    credentials = openapi_client.models.contracts_create_consent_flow_contract_request_contract_write_credentials.contracts_createConsentFlowContract_request_contract_write_credentials(
                         categories = {
-                            'key' : openapi_client.models.contracts_create_consent_flow_contract_request_contract_read_credentials_categories_value.contracts_createConsentFlowContract_request_contract_read_credentials_categories_value(
+                            'key' : openapi_client.models.contracts_create_consent_flow_contract_request_contract_write_credentials_categories_value.contracts_createConsentFlowContract_request_contract_write_credentials_categories_value(
                                 required = True, 
                                 default_enabled = True, 
-                                reason = '', )
+                                reason = '', 
+                                can_write = True, )
                             }, ), 
                     personal = {
                         'key' : openapi_client.models.contracts_create_consent_flow_contract_request_contract_read_credentials_categories_value.contracts_createConsentFlowContract_request_contract_read_credentials_categories_value(
                             required = True, 
                             default_enabled = True, 
                             reason = '', )
-                        }, )
+                        }, ),
+                hcp = openapi_client.models.contracts_create_consent_flow_contract_request_contract_hcp.contracts_createConsentFlowContract_request_contract_hcp(
+                    agents = [
+                        '0'
+                        ], 
+                    categories = [
+                        '0'
+                        ], 
+                    actions = [
+                        'read'
+                        ], 
+                    purposes = [
+                        openapi_client.models.contracts_create_consent_flow_contract_request_contract_hcp_purposes_inner.contracts_createConsentFlowContract_request_contract_hcp_purposes_inner(
+                            code = '0', 
+                            description = '0', )
+                        ], 
+                    duration = '1h', )
             )
         else:
             return ContractsCreateConsentFlowContractRequestContract(

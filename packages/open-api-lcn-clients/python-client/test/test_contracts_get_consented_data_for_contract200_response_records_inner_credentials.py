@@ -39,7 +39,12 @@ class TestContractsGetConsentedDataForContract200ResponseRecordsInnerCredentials
                     'key' : [
                         ''
                         ]
-                    }
+                    },
+                selected = [
+                    openapi_client.models.contracts_get_consented_data_for_contract_200_response_records_inner_credentials_selected_inner.contracts_getConsentedDataForContract_200_response_records_inner_credentials_selected_inner(
+                        category = 'Outcome', 
+                        uri = '', )
+                    ]
             )
         else:
             return ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentials(

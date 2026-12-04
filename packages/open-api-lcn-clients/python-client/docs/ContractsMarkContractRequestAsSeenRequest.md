@@ -2,10 +2,11 @@
 
 ## Properties
 
-| Name                  | Type    | Description | Notes |
-| --------------------- | ------- | ----------- | ----- |
+| Name                  | Type    | Description | Notes      |
+| --------------------- | ------- | ----------- | ---------- |
 | **contract_uri**      | **str** |             |
 | **target_profile_id** | **str** |             |
+| **request_id**        | **str** |             | [optional] |
 
 ## Example
 

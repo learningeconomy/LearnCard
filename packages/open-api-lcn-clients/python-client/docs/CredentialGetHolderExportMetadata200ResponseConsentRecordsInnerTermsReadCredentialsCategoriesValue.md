@@ -2,12 +2,13 @@
 
 ## Properties
 
-| Name            | Type          | Description | Notes      |
-| --------------- | ------------- | ----------- | ---------- |
-| **sharing**     | **bool**      |             | [optional] |
-| **shared**      | **List[str]** |             | [optional] |
-| **share_all**   | **bool**      |             | [optional] |
-| **share_until** | **str**       |             | [optional] |
+| Name                 | Type          | Description | Notes      |
+| -------------------- | ------------- | ----------- | ---------- |
+| **sharing**          | **bool**      |             | [optional] |
+| **shared**           | **List[str]** |             | [optional] |
+| **share_all**        | **bool**      |             | [optional] |
+| **share_until**      | **str**       |             | [optional] |
+| **field_generation** | **str**       |             | [optional] |
 
 ## Example
 

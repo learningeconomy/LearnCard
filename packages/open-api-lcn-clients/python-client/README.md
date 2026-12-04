@@ -155,6 +155,7 @@ All URIs are relative to _/api_
 | _BoostsApi_                  | [**boost_allocate_credential_status**](docs/BoostsApi.md#boost_allocate_credential_status)                                                            | **POST** /boost/status/allocate                                          | Allocate Bitstring credential status entries                                 |
 | _BoostsApi_                  | [**boost_attach_framework_to_boost**](docs/BoostsApi.md#boost_attach_framework_to_boost)                                                              | **POST** /boost/attach-framework                                         | Attach framework to boost                                                    |
 | _BoostsApi_                  | [**boost_claim_boost_with_link**](docs/BoostsApi.md#boost_claim_boost_with_link)                                                                      | **POST** /boost/claim                                                    | Claim a boost using a claim link                                             |
+| _BoostsApi_                  | [**boost_claim_boost_with_link_status**](docs/BoostsApi.md#boost_claim_boost_with_link_status)                                                        | **POST** /boost/claim/status                                             | Reconcile claim-link request status                                          |
 | _BoostsApi_                  | [**boost_count_boost_children**](docs/BoostsApi.md#boost_count_boost_children)                                                                        | **POST** /boost/children/count                                           | Count boost children                                                         |
 | _BoostsApi_                  | [**boost_count_boost_parents**](docs/BoostsApi.md#boost_count_boost_parents)                                                                          | **POST** /boost/parents/count                                            | Count boost parents                                                          |
 | _BoostsApi_                  | [**boost_count_boost_siblings**](docs/BoostsApi.md#boost_count_boost_siblings)                                                                        | **POST** /boost/siblings/count                                           | Count boost siblings                                                         |
@@ -218,6 +219,7 @@ All URIs are relative to _/api_
 | _ContractsApi_               | [**contracts_delete_consent_flow_contract**](docs/ContractsApi.md#contracts_delete_consent_flow_contract)                                             | **DELETE** /consent-flow-contract                                        | Delete a Consent Flow Contract                                               |
 | _ContractsApi_               | [**contracts_delete_credential_from_all_contracts**](docs/ContractsApi.md#contracts_delete_credential_from_all_contracts)                             | **POST** /consent-flow-contract/consent/prune-deleted-uris               | Delete credential references from all consent terms                          |
 | _ContractsApi_               | [**contracts_deny_contract_request**](docs/ContractsApi.md#contracts_deny_contract_request)                                                           | **POST** /consent-flow-contracts/deny-request                            | Deny a pending contract request as its target                                |
+| _ContractsApi_               | [**contracts_dismiss_contract_suggestion**](docs/ContractsApi.md#contracts_dismiss_contract_suggestion)                                               | **POST** /consent-flow-contracts/credentials/dismiss                     | Dismiss a suggested credential                                               |
 | _ContractsApi_               | [**contracts_forward_contract_request_to_profile**](docs/ContractsApi.md#contracts_forward_contract_request_to_profile)                               | **POST** /consent-flow-contracts/forward-request-to-profile              | Forward a contract request                                                   |
 | _ContractsApi_               | [**contracts_get_all_contract_requests_for_profile**](docs/ContractsApi.md#contracts_get_all_contract_requests_for_profile)                           | **GET** /consent-flow-contracts/all-requests-for-profile                 | Get all contract requests for a target profile                               |
 | _ContractsApi_               | [**contracts_get_all_credentials_for_terms**](docs/ContractsApi.md#contracts_get_all_credentials_for_terms)                                           | **POST** /consent-flow-contracts/credentials                             | Get all credentials written to any terms                                     |
@@ -227,6 +229,8 @@ All URIs are relative to _/api_
 | _ContractsApi_               | [**contracts_get_consented_data**](docs/ContractsApi.md#contracts_get_consented_data)                                                                 | **POST** /consent-flow-contract/data                                     | Get the data that has been consented for all of your contracts               |
 | _ContractsApi_               | [**contracts_get_consented_data_for_contract**](docs/ContractsApi.md#contracts_get_consented_data_for_contract)                                       | **POST** /consent-flow-contract/data-for-contract                        | Get the data that has been consented for a contract                          |
 | _ContractsApi_               | [**contracts_get_consented_data_for_did**](docs/ContractsApi.md#contracts_get_consented_data_for_did)                                                 | **POST** /consent-flow-contract/data-for-did                             | Get the data that has been consented by a did                                |
+| _ContractsApi_               | [**contracts_get_contract_connections**](docs/ContractsApi.md#contracts_get_contract_connections)                                                     | **GET** /consent-flow-contracts/connections                              | Get the current connections of a contract                                    |
+| _ContractsApi_               | [**contracts_get_contract_request**](docs/ContractsApi.md#contracts_get_contract_request)                                                             | **GET** /consent-flow-contracts/request                                  | Get one contract request by its request ID                                   |
 | _ContractsApi_               | [**contracts_get_contract_sent_requests**](docs/ContractsApi.md#contracts_get_contract_sent_requests)                                                 | **GET** /consent-flow-contracts/sent-requests                            | Get requests sent for a given contract                                       |
 | _ContractsApi_               | [**contracts_get_credentials_for_contract**](docs/ContractsApi.md#contracts_get_credentials_for_contract)                                             | **POST** /consent-flow-contract/credentials                              | Get credentials issued via a contract                                        |
 | _ContractsApi_               | [**contracts_get_request_status_for_profile**](docs/ContractsApi.md#contracts_get_request_status_for_profile)                                         | **GET** /consent-flow-contracts/request-status                           | Get request status for a specific profile under a contract                   |
@@ -241,13 +245,17 @@ All URIs are relative to _/api_
 | _ContractsApi_               | [**contracts_sync_credentials_to_contract**](docs/ContractsApi.md#contracts_sync_credentials_to_contract)                                             | **POST** /consent-flow-contract/sync                                     | Sync credentials to a contract                                               |
 | _ContractsApi_               | [**contracts_update_consent_flow_contract**](docs/ContractsApi.md#contracts_update_consent_flow_contract)                                             | **POST** /consent-flow-contract/update                                   | Update Consent Flow Contract                                                 |
 | _ContractsApi_               | [**contracts_update_consented_contract_terms**](docs/ContractsApi.md#contracts_update_consented_contract_terms)                                       | **POST** /consent-flow-contract/consent/update                           | Updates Contract Terms                                                       |
+| _ContractsApi_               | [**contracts_update_referral_outcome**](docs/ContractsApi.md#contracts_update_referral_outcome)                                                       | **POST** /consent-flow-contract/outcome                                  | Attach or remove a referral outcome                                          |
 | _ContractsApi_               | [**contracts_verify_consent**](docs/ContractsApi.md#contracts_verify_consent)                                                                         | **GET** /consent-flow-contract/verify                                    | Verifies that a profile has consented to a contract                          |
 | _ContractsApi_               | [**contracts_withdraw_consent**](docs/ContractsApi.md#contracts_withdraw_consent)                                                                     | **DELETE** /consent-flow-contract/consent/withdraw                       | Deletes Contract Terms                                                       |
 | _ContractsApi_               | [**contracts_write_credential_to_contract**](docs/ContractsApi.md#contracts_write_credential_to_contract)                                             | **POST** /consent-flow-contract/write                                    | Writes a boost credential to a did that has consented to a contract          |
 | _ContractsApi_               | [**contracts_write_credential_to_contract_via_signing_authority**](docs/ContractsApi.md#contracts_write_credential_to_contract_via_signing_authority) | **POST** /consent-flow-contract/write/via-signing-authority              | Write credential through signing authority for a DID consented to a contract |
 | _CredentialRefreshApi_       | [**credential_refresh_allocate_credential_refresh**](docs/CredentialRefreshApi.md#credential_refresh_allocate_credential_refresh)                     | **POST** /credential-refresh/allocate                                    | Allocate a managed credential refresh service                                |
 | _CredentialRefreshApi_       | [**credential_refresh_get_credential_refresh_history**](docs/CredentialRefreshApi.md#credential_refresh_get_credential_refresh_history)               | **GET** /credential-refresh/history                                      | Get managed credential refresh history                                       |
+| _CredentialRefreshApi_       | [**credential_refresh_get_encryption_recipients**](docs/CredentialRefreshApi.md#credential_refresh_get_encryption_recipients)                         | **GET** /credential-refresh/encryption-recipients                        | Get the current holder-mode encryption recipients                            |
 | _CredentialRefreshApi_       | [**credential_refresh_publish_credential_refresh**](docs/CredentialRefreshApi.md#credential_refresh_publish_credential_refresh)                       | **POST** /credential-refresh/publish                                     | Publish a managed credential refresh version                                 |
+| _CredentialRefreshApi_       | [**credential_refresh_publish_holder_encrypted_refreshable**](docs/CredentialRefreshApi.md#credential_refresh_publish_holder_encrypted_refreshable)   | **POST** /credential-refresh/publish-holder-encrypted                    | Publish a holder-mode (student-only encrypted) refresh version               |
+| _CredentialRefreshApi_       | [**credential_refresh_send_holder_encrypted_refreshable**](docs/CredentialRefreshApi.md#credential_refresh_send_holder_encrypted_refreshable)         | **POST** /credential-refresh/send-holder-encrypted                       | Send a holder-mode (student-only encrypted) refreshable credential           |
 | _CredentialRefreshApi_       | [**credential_refresh_send_refreshable_credential**](docs/CredentialRefreshApi.md#credential_refresh_send_refreshable_credential)                     | **POST** /credential-refresh/send                                        | Send a refreshable credential                                                |
 | _CredentialSharePreviewsApi_ | [**credential_share_previews_delete**](docs/CredentialSharePreviewsApi.md#credential_share_previews_delete)                                           | **POST** /credential-share-previews/{id}/delete                          | Delete owned credential share preview                                        |
 | _CredentialSharePreviewsApi_ | [**credential_share_previews_get**](docs/CredentialSharePreviewsApi.md#credential_share_previews_get)                                                 | **GET** /credential-share-previews/{id}                                  | Get public credential share preview                                          |
@@ -267,11 +275,33 @@ All URIs are relative to _/api_
 | _DIDMetadataApi_             | [**did_metadata_update_did_metadata**](docs/DIDMetadataApi.md#did_metadata_update_did_metadata)                                                       | **POST** /did-metadata/update/{id}                                       | Update DID Metadata                                                          |
 | _FederationApi_              | [**federation_get_trusted_services**](docs/FederationApi.md#federation_get_trusted_services)                                                          | **GET** /federation/trusted-services                                     | Get list of trusted brain-services                                           |
 | _FederationApi_              | [**federation_receive**](docs/FederationApi.md#federation_receive)                                                                                    | **POST** /inbox/receive                                                  | Receive Federated Inbox Credential                                           |
+| _HCPV1Api_                   | [**hcp_v1_audit_list**](docs/HCPV1Api.md#hcp_v1_audit_list)                                                                                           | **POST** /hcp/v1/audit                                                   | Read the audit log                                                           |
+| _HCPV1Api_                   | [**hcp_v1_entries_accept**](docs/HCPV1Api.md#hcp_v1_entries_accept)                                                                                   | **POST** /hcp/v1/entries/accept                                          | Accept a suggested entry                                                     |
+| _HCPV1Api_                   | [**hcp_v1_entries_create**](docs/HCPV1Api.md#hcp_v1_entries_create)                                                                                   | **POST** /hcp/v1/entries                                                 | Create a context entry                                                       |
+| _HCPV1Api_                   | [**hcp_v1_entries_get**](docs/HCPV1Api.md#hcp_v1_entries_get)                                                                                         | **POST** /hcp/v1/entries/get                                             | Get a context entry                                                          |
+| _HCPV1Api_                   | [**hcp_v1_entries_list**](docs/HCPV1Api.md#hcp_v1_entries_list)                                                                                       | **POST** /hcp/v1/entries/list                                            | List the Context Subject&#39;s entries                                       |
+| _HCPV1Api_                   | [**hcp_v1_entries_query**](docs/HCPV1Api.md#hcp_v1_entries_query)                                                                                     | **POST** /hcp/v1/entries/query                                           | Query context entries                                                        |
+| _HCPV1Api_                   | [**hcp_v1_entries_revise**](docs/HCPV1Api.md#hcp_v1_entries_revise)                                                                                   | **POST** /hcp/v1/entries/revisions                                       | Revise a context entry                                                       |
+| _HCPV1Api_                   | [**hcp_v1_entries_withdraw**](docs/HCPV1Api.md#hcp_v1_entries_withdraw)                                                                               | **POST** /hcp/v1/entries/withdraw                                        | Withdraw a context entry                                                     |
+| _HCPV1Api_                   | [**hcp_v1_export**](docs/HCPV1Api.md#hcp_v1_export)                                                                                                   | **POST** /hcp/v1/export                                                  | Export context                                                               |
+| _HCPV1Api_                   | [**hcp_v1_grants_create**](docs/HCPV1Api.md#hcp_v1_grants_create)                                                                                     | **POST** /hcp/v1/grants                                                  | Issue a grant to a Context Client                                            |
+| _HCPV1Api_                   | [**hcp_v1_grants_get**](docs/HCPV1Api.md#hcp_v1_grants_get)                                                                                           | **GET** /hcp/v1/grants/{grantId}                                         | Read a grant                                                                 |
+| _HCPV1Api_                   | [**hcp_v1_grants_list**](docs/HCPV1Api.md#hcp_v1_grants_list)                                                                                         | **GET** /hcp/v1/grants                                                   | List grants                                                                  |
+| _HCPV1Api_                   | [**hcp_v1_grants_offer**](docs/HCPV1Api.md#hcp_v1_grants_offer)                                                                                       | **GET** /hcp/v1/contract-offer                                           | Read a contract&#39;s HCP offer                                              |
+| _HCPV1Api_                   | [**hcp_v1_grants_revoke**](docs/HCPV1Api.md#hcp_v1_grants_revoke)                                                                                     | **DELETE** /hcp/v1/grants/{grantId}                                      | Revoke a grant                                                               |
+| _HCPV1Api_                   | [**hcp_v1_meta**](docs/HCPV1Api.md#hcp_v1_meta)                                                                                                       | **GET** /hcp/v1/meta                                                     | HCP v1 discovery                                                             |
+| _HCPV1Api_                   | [**hcp_v1_oauth_approve**](docs/HCPV1Api.md#hcp_v1_oauth_approve)                                                                                     | **POST** /hcp/v1/oauth/approve                                           | Allow an HCP OAuth client                                                    |
+| _HCPV1Api_                   | [**hcp_v1_oauth_deny**](docs/HCPV1Api.md#hcp_v1_oauth_deny)                                                                                           | **POST** /hcp/v1/oauth/deny                                              | Don&#39;t allow an HCP OAuth client                                          |
 | _IntegrationsApi_            | [**integrations_add_integration**](docs/IntegrationsApi.md#integrations_add_integration)                                                              | **POST** /integration/create                                             | Create Integration                                                           |
 | _IntegrationsApi_            | [**integrations_count_integrations**](docs/IntegrationsApi.md#integrations_count_integrations)                                                        | **POST** /profile/integrations/count                                     | Count My Integrations                                                        |
 | _IntegrationsApi_            | [**integrations_delete_integration**](docs/IntegrationsApi.md#integrations_delete_integration)                                                        | **DELETE** /integration/{id}                                             | Delete Integration                                                           |
 | _IntegrationsApi_            | [**integrations_get_integration**](docs/IntegrationsApi.md#integrations_get_integration)                                                              | **GET** /integration/{id}                                                | Get Integration                                                              |
+| _IntegrationsApi_            | [**integrations_get_integration_events**](docs/IntegrationsApi.md#integrations_get_integration_events)                                                | **GET** /integration/{id}/events                                         | Get Integration Events                                                       |
+| _IntegrationsApi_            | [**integrations_get_integration_webhook**](docs/IntegrationsApi.md#integrations_get_integration_webhook)                                              | **GET** /integration/{id}/webhook                                        | Get Integration Webhook                                                      |
 | _IntegrationsApi_            | [**integrations_get_integrations**](docs/IntegrationsApi.md#integrations_get_integrations)                                                            | **POST** /profile/integrations                                           | Get My Integrations                                                          |
+| _IntegrationsApi_            | [**integrations_rotate_integration_webhook_secret**](docs/IntegrationsApi.md#integrations_rotate_integration_webhook_secret)                          | **POST** /integration/{id}/webhook-secret/rotate                         | Rotate Integration Webhook Secret                                            |
+| _IntegrationsApi_            | [**integrations_send_integration_test_event**](docs/IntegrationsApi.md#integrations_send_integration_test_event)                                      | **POST** /integration/{id}/webhook/test                                  | Send Integration Test Event                                                  |
+| _IntegrationsApi_            | [**integrations_set_integration_webhook**](docs/IntegrationsApi.md#integrations_set_integration_webhook)                                              | **POST** /integration/{id}/webhook                                       | Set Integration Webhook                                                      |
 | _IntegrationsApi_            | [**integrations_update_integration**](docs/IntegrationsApi.md#integrations_update_integration)                                                        | **POST** /integration/update/{id}                                        | Update Integration                                                           |
 | _PresentationsApi_           | [**presentation_accept_presentation**](docs/PresentationsApi.md#presentation_accept_presentation)                                                     | **POST** /presentation/accept                                            | Accept a Presentation                                                        |
 | _PresentationsApi_           | [**presentation_delete_presentation**](docs/PresentationsApi.md#presentation_delete_presentation)                                                     | **DELETE** /presentation                                                 | Delete a presentation                                                        |
@@ -292,6 +322,7 @@ All URIs are relative to _/api_
 | _ProfileManagersApi_         | [**profile_manager_update_profile_manager**](docs/ProfileManagersApi.md#profile_manager_update_profile_manager)                                       | **POST** /profile-manager                                                | Update the profile of your Profile Manager                                   |
 | _ProfilesApi_                | [**inbox_approve_guardian_request**](docs/ProfilesApi.md#inbox_approve_guardian_request)                                                              | **POST** /inbox/guardian-approval/approve                                | Approve Guardian Request                                                     |
 | _ProfilesApi_                | [**inbox_approve_guardian_request_by_path**](docs/ProfilesApi.md#inbox_approve_guardian_request_by_path)                                              | **GET** /inbox/guardian-approval/{token}                                 | Approve Guardian Request (GET)                                               |
+| _ProfilesApi_                | [**inbox_get_guardian_approval_status**](docs/ProfilesApi.md#inbox_get_guardian_approval_status)                                                      | **GET** /inbox/guardian-approval-status                                  | Get Guardian Approval Email Status                                           |
 | _ProfilesApi_                | [**inbox_send_guardian_approval_email**](docs/ProfilesApi.md#inbox_send_guardian_approval_email)                                                      | **POST** /inbox/guardian-approval/send                                   | Send Guardian Approval Email                                                 |
 | _ProfilesApi_                | [**profile_accept_connection_request**](docs/ProfilesApi.md#profile_accept_connection_request)                                                        | **POST** /profile/{profileId}/accept-connection                          | Accept Connection Request                                                    |
 | _ProfilesApi_                | [**profile_block_profile**](docs/ProfilesApi.md#profile_block_profile)                                                                                | **POST** /profile/{profileId}/block                                      | Block another profile                                                        |
@@ -328,6 +359,9 @@ All URIs are relative to _/api_
 | _ProfilesApi_                | [**profile_signing_authority**](docs/ProfilesApi.md#profile_signing_authority)                                                                        | **GET** /profile/signing-authority/get                                   | Get Signing Authority for user                                               |
 | _ProfilesApi_                | [**profile_unblock_profile**](docs/ProfilesApi.md#profile_unblock_profile)                                                                            | **POST** /profile/{profileId}/unblock                                    | Unblock another profile                                                      |
 | _ProfilesApi_                | [**profile_update_profile**](docs/ProfilesApi.md#profile_update_profile)                                                                              | **POST** /profile                                                        | Update your profile                                                          |
+| _ReadableDeliveryApi_        | [**readable_delivery_create_recipient**](docs/ReadableDeliveryApi.md#readable_delivery_create_recipient)                                              | **POST** /readable-delivery/recipients                                   | Create an explicitly delegated readable recipient                            |
+| _ReadableDeliveryApi_        | [**readable_delivery_disable**](docs/ReadableDeliveryApi.md#readable_delivery_disable)                                                                | **POST** /readable-delivery/disable                                      | Disable readable delivery for a recipient you created                        |
+| _ReadableDeliveryApi_        | [**readable_delivery_read**](docs/ReadableDeliveryApi.md#readable_delivery_read)                                                                      | **POST** /readable-delivery/data                                         | Read currently consented credentials with read AND decrypt permission        |
 | _SendApi_                    | [**boost_send**](docs/SendApi.md#boost_send)                                                                                                          | **POST** /send                                                           | Send data to a recipient                                                     |
 | _ShareLinksApi_              | [**public_share_links_acknowledge_view**](docs/ShareLinksApi.md#public_share_links_acknowledge_view)                                                  | **POST** /public/share-links/acknowledge-view                            | Acknowledge a share view receipt                                             |
 | _ShareLinksApi_              | [**public_share_links_attachment_chunk**](docs/ShareLinksApi.md#public_share_links_attachment_chunk)                                                  | **POST** /public/share-links/attachment-chunk                            | Fetch guarded encrypted attachment chunk                                     |
@@ -385,6 +419,7 @@ All URIs are relative to _/api_
 | _UniversalInboxApi_          | [**inbox_claim_pending_guardian_links**](docs/UniversalInboxApi.md#inbox_claim_pending_guardian_links)                                                | **POST** /inbox/claim-guardian-links                                     | Claim Pending Guardian Links                                                 |
 | _UniversalInboxApi_          | [**inbox_finalize**](docs/UniversalInboxApi.md#inbox_finalize)                                                                                        | **POST** /inbox/finalize                                                 | Finalize Universal Inbox Credentials                                         |
 | _UniversalInboxApi_          | [**inbox_get_batch**](docs/UniversalInboxApi.md#inbox_get_batch)                                                                                      | **GET** /inbox/batches/{batchId}                                         | Get Inbox Batch Progress                                                     |
+| _UniversalInboxApi_          | [**inbox_get_guardian_approval_status**](docs/UniversalInboxApi.md#inbox_get_guardian_approval_status)                                                | **GET** /inbox/guardian-approval-status                                  | Get Guardian Approval Email Status                                           |
 | _UniversalInboxApi_          | [**inbox_get_guardian_pending_credential**](docs/UniversalInboxApi.md#inbox_get_guardian_pending_credential)                                          | **GET** /inbox/guardian-credential-approval/{token}                      | Get Guardian Pending Credential                                              |
 | _UniversalInboxApi_          | [**inbox_get_inbox_credential**](docs/UniversalInboxApi.md#inbox_get_inbox_credential)                                                                | **GET** /inbox/credentials/{credentialId}                                | Get Universal Inbox Credential Details                                       |
 | _UniversalInboxApi_          | [**inbox_get_my_inbox_deliveries**](docs/UniversalInboxApi.md#inbox_get_my_inbox_deliveries)                                                          | **POST** /inbox/deliveries                                               | Recover claimed inbox deliveries                                             |
@@ -522,6 +557,12 @@ All URIs are relative to _/api_
 - [BoostAllocateCredentialStatusRequest](docs/BoostAllocateCredentialStatusRequest.md)
 - [BoostAttachFrameworkToBoostRequest](docs/BoostAttachFrameworkToBoostRequest.md)
 - [BoostClaimBoostWithLinkRequest](docs/BoostClaimBoostWithLinkRequest.md)
+- [BoostClaimBoostWithLinkStatus200Response](docs/BoostClaimBoostWithLinkStatus200Response.md)
+- [BoostClaimBoostWithLinkStatus200ResponseOneOf](docs/BoostClaimBoostWithLinkStatus200ResponseOneOf.md)
+- [BoostClaimBoostWithLinkStatus200ResponseOneOf1](docs/BoostClaimBoostWithLinkStatus200ResponseOneOf1.md)
+- [BoostClaimBoostWithLinkStatus200ResponseOneOf2](docs/BoostClaimBoostWithLinkStatus200ResponseOneOf2.md)
+- [BoostClaimBoostWithLinkStatus200ResponseOneOf3](docs/BoostClaimBoostWithLinkStatus200ResponseOneOf3.md)
+- [BoostClaimBoostWithLinkStatusRequest](docs/BoostClaimBoostWithLinkStatusRequest.md)
 - [BoostCountBoostChildrenRequest](docs/BoostCountBoostChildrenRequest.md)
 - [BoostCountBoostSiblingsRequest](docs/BoostCountBoostSiblingsRequest.md)
 - [BoostCountFamilialBoostsRequest](docs/BoostCountFamilialBoostsRequest.md)
@@ -599,6 +640,7 @@ All URIs are relative to _/api_
 - [BoostGetPaginatedBoosts200Response](docs/BoostGetPaginatedBoosts200Response.md)
 - [BoostGetPaginatedBoosts200ResponseRecordsInner](docs/BoostGetPaginatedBoosts200ResponseRecordsInner.md)
 - [BoostGetPaginatedBoostsRequest](docs/BoostGetPaginatedBoostsRequest.md)
+- [BoostGetPaginatedBoostsRequestExclude](docs/BoostGetPaginatedBoostsRequestExclude.md)
 - [BoostGetSkillsAvailableForBoost200ResponseInner](docs/BoostGetSkillsAvailableForBoost200ResponseInner.md)
 - [BoostGetSkillsAvailableForBoost200ResponseInnerFramework](docs/BoostGetSkillsAvailableForBoost200ResponseInnerFramework.md)
 - [BoostGetSkillsAvailableForBoost200ResponseInnerSkillsInner](docs/BoostGetSkillsAvailableForBoost200ResponseInnerSkillsInner.md)
@@ -622,7 +664,8 @@ All URIs are relative to _/api_
 - [BoostSend200ResponseInbox](docs/BoostSend200ResponseInbox.md)
 - [BoostSend200ResponseInboxRefresh](docs/BoostSend200ResponseInboxRefresh.md)
 - [BoostSend200ResponseInboxRefreshRefreshService](docs/BoostSend200ResponseInboxRefreshRefreshService.md)
-- [BoostSend200ResponseInboxRefreshRefreshServiceAuthorization](docs/BoostSend200ResponseInboxRefreshRefreshServiceAuthorization.md)
+- [BoostSend200ResponseInboxRefreshRefreshServiceAnyOf](docs/BoostSend200ResponseInboxRefreshRefreshServiceAnyOf.md)
+- [BoostSend200ResponseInboxRefreshRefreshServiceAnyOfAuthorization](docs/BoostSend200ResponseInboxRefreshRefreshServiceAnyOfAuthorization.md)
 - [BoostSend200ResponseRefresh](docs/BoostSend200ResponseRefresh.md)
 - [BoostSendBoostRequest](docs/BoostSendBoostRequest.md)
 - [BoostSendBoostRequestCredential](docs/BoostSendBoostRequestCredential.md)
@@ -660,6 +703,7 @@ All URIs are relative to _/api_
 - [BoostSendBoostViaSigningAuthorityRequest](docs/BoostSendBoostViaSigningAuthorityRequest.md)
 - [BoostSendBoostViaSigningAuthorityRequestSigningAuthority](docs/BoostSendBoostViaSigningAuthorityRequestSigningAuthority.md)
 - [BoostSendRequest](docs/BoostSendRequest.md)
+- [BoostSendRequestDisplay](docs/BoostSendRequestDisplay.md)
 - [BoostSendRequestOptions](docs/BoostSendRequestOptions.md)
 - [BoostSendRequestOptionsBranding](docs/BoostSendRequestOptionsBranding.md)
 - [BoostSendRequestTemplate](docs/BoostSendRequestTemplate.md)
@@ -717,9 +761,11 @@ All URIs are relative to _/api_
 - [ContactMethodsVerifyWithCredentialRequest](docs/ContactMethodsVerifyWithCredentialRequest.md)
 - [ContractsAddAutoBoostsToContractRequest](docs/ContractsAddAutoBoostsToContractRequest.md)
 - [ContractsAddContractRecipientRequest](docs/ContractsAddContractRecipientRequest.md)
+- [ContractsCancelContractRequestRequest](docs/ContractsCancelContractRequestRequest.md)
 - [ContractsConsentToContract200Response](docs/ContractsConsentToContract200Response.md)
 - [ContractsConsentToContractRequest](docs/ContractsConsentToContractRequest.md)
 - [ContractsConsentToContractRequestTerms](docs/ContractsConsentToContractRequestTerms.md)
+- [ContractsConsentToContractRequestTermsHcp](docs/ContractsConsentToContractRequestTermsHcp.md)
 - [ContractsConsentToContractRequestTermsRead](docs/ContractsConsentToContractRequestTermsRead.md)
 - [ContractsConsentToContractRequestTermsReadCredentials](docs/ContractsConsentToContractRequestTermsReadCredentials.md)
 - [ContractsConsentToContractRequestTermsReadCredentialsCategoriesValue](docs/ContractsConsentToContractRequestTermsReadCredentialsCategoriesValue.md)
@@ -728,19 +774,25 @@ All URIs are relative to _/api_
 - [ContractsCreateConsentFlowContractRequest](docs/ContractsCreateConsentFlowContractRequest.md)
 - [ContractsCreateConsentFlowContractRequestAutoboostsInner](docs/ContractsCreateConsentFlowContractRequestAutoboostsInner.md)
 - [ContractsCreateConsentFlowContractRequestContract](docs/ContractsCreateConsentFlowContractRequestContract.md)
+- [ContractsCreateConsentFlowContractRequestContractHcp](docs/ContractsCreateConsentFlowContractRequestContractHcp.md)
+- [ContractsCreateConsentFlowContractRequestContractHcpPurposesInner](docs/ContractsCreateConsentFlowContractRequestContractHcpPurposesInner.md)
 - [ContractsCreateConsentFlowContractRequestContractRead](docs/ContractsCreateConsentFlowContractRequestContractRead.md)
 - [ContractsCreateConsentFlowContractRequestContractReadCredentials](docs/ContractsCreateConsentFlowContractRequestContractReadCredentials.md)
 - [ContractsCreateConsentFlowContractRequestContractReadCredentialsCategoriesValue](docs/ContractsCreateConsentFlowContractRequestContractReadCredentialsCategoriesValue.md)
 - [ContractsCreateConsentFlowContractRequestContractReadPersonalValue](docs/ContractsCreateConsentFlowContractRequestContractReadPersonalValue.md)
 - [ContractsCreateConsentFlowContractRequestContractWrite](docs/ContractsCreateConsentFlowContractRequestContractWrite.md)
+- [ContractsCreateConsentFlowContractRequestContractWriteCredentials](docs/ContractsCreateConsentFlowContractRequestContractWriteCredentials.md)
+- [ContractsCreateConsentFlowContractRequestContractWriteCredentialsCategoriesValue](docs/ContractsCreateConsentFlowContractRequestContractWriteCredentialsCategoriesValue.md)
 - [ContractsDeleteCredentialFromAllContracts200Response](docs/ContractsDeleteCredentialFromAllContracts200Response.md)
 - [ContractsDeleteCredentialFromAllContractsRequest](docs/ContractsDeleteCredentialFromAllContractsRequest.md)
 - [ContractsDenyContractRequestRequest](docs/ContractsDenyContractRequestRequest.md)
+- [ContractsDismissContractSuggestionRequest](docs/ContractsDismissContractSuggestionRequest.md)
 - [ContractsForwardContractRequestToProfileRequest](docs/ContractsForwardContractRequestToProfileRequest.md)
 - [ContractsGetAllContractRequestsForProfile200ResponseInner](docs/ContractsGetAllContractRequestsForProfile200ResponseInner.md)
 - [ContractsGetAllContractRequestsForProfile200ResponseInnerContract](docs/ContractsGetAllContractRequestsForProfile200ResponseInnerContract.md)
 - [ContractsGetAllCredentialsForTermsRequest](docs/ContractsGetAllCredentialsForTermsRequest.md)
 - [ContractsGetConsentFlowContract200Response](docs/ContractsGetConsentFlowContract200Response.md)
+- [ContractsGetConsentFlowContract200ResponseReadableDeliveryRecipientsInner](docs/ContractsGetConsentFlowContract200ResponseReadableDeliveryRecipientsInner.md)
 - [ContractsGetConsentFlowContracts200Response](docs/ContractsGetConsentFlowContracts200Response.md)
 - [ContractsGetConsentFlowContracts200ResponseRecordsInner](docs/ContractsGetConsentFlowContracts200ResponseRecordsInner.md)
 - [ContractsGetConsentFlowContractsRequest](docs/ContractsGetConsentFlowContractsRequest.md)
@@ -756,9 +808,14 @@ All URIs are relative to _/api_
 - [ContractsGetConsentedContractsRequestQueryRead](docs/ContractsGetConsentedContractsRequestQueryRead.md)
 - [ContractsGetConsentedContractsRequestQueryReadCredentials](docs/ContractsGetConsentedContractsRequestQueryReadCredentials.md)
 - [ContractsGetConsentedContractsRequestQueryWrite](docs/ContractsGetConsentedContractsRequestQueryWrite.md)
+- [ContractsGetConsentedData200Response](docs/ContractsGetConsentedData200Response.md)
+- [ContractsGetConsentedData200ResponseRecordsInner](docs/ContractsGetConsentedData200ResponseRecordsInner.md)
+- [ContractsGetConsentedData200ResponseRecordsInnerCredentials](docs/ContractsGetConsentedData200ResponseRecordsInnerCredentials.md)
+- [ContractsGetConsentedData200ResponseRecordsInnerCredentialsSelectedInner](docs/ContractsGetConsentedData200ResponseRecordsInnerCredentialsSelectedInner.md)
 - [ContractsGetConsentedDataForContract200Response](docs/ContractsGetConsentedDataForContract200Response.md)
 - [ContractsGetConsentedDataForContract200ResponseRecordsInner](docs/ContractsGetConsentedDataForContract200ResponseRecordsInner.md)
 - [ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentials](docs/ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentials.md)
+- [ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentialsSelectedInner](docs/ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentialsSelectedInner.md)
 - [ContractsGetConsentedDataForContractRequest](docs/ContractsGetConsentedDataForContractRequest.md)
 - [ContractsGetConsentedDataForContractRequestQuery](docs/ContractsGetConsentedDataForContractRequestQuery.md)
 - [ContractsGetConsentedDataForContractRequestQueryCredentials](docs/ContractsGetConsentedDataForContractRequestQueryCredentials.md)
@@ -770,7 +827,15 @@ All URIs are relative to _/api_
 - [ContractsGetConsentedDataForDidRequest](docs/ContractsGetConsentedDataForDidRequest.md)
 - [ContractsGetConsentedDataForDidRequestQuery](docs/ContractsGetConsentedDataForDidRequestQuery.md)
 - [ContractsGetConsentedDataRequest](docs/ContractsGetConsentedDataRequest.md)
+- [ContractsGetContractConnections200Response](docs/ContractsGetContractConnections200Response.md)
+- [ContractsGetContractConnections200ResponseRecordsInner](docs/ContractsGetContractConnections200ResponseRecordsInner.md)
+- [ContractsGetContractRequest200Response](docs/ContractsGetContractRequest200Response.md)
+- [ContractsGetContractRequest200ResponseTarget](docs/ContractsGetContractRequest200ResponseTarget.md)
+- [ContractsGetContractRequest200ResponseTargetAnyOf](docs/ContractsGetContractRequest200ResponseTargetAnyOf.md)
+- [ContractsGetContractRequest200ResponseTargetAnyOf1](docs/ContractsGetContractRequest200ResponseTargetAnyOf1.md)
 - [ContractsGetContractSentRequests200ResponseInner](docs/ContractsGetContractSentRequests200ResponseInner.md)
+- [ContractsGetContractSentRequests200ResponseInnerTarget](docs/ContractsGetContractSentRequests200ResponseInnerTarget.md)
+- [ContractsGetContractSentRequests200ResponseInnerTargetAnyOf](docs/ContractsGetContractSentRequests200ResponseInnerTargetAnyOf.md)
 - [ContractsGetCredentialsForContract200Response](docs/ContractsGetCredentialsForContract200Response.md)
 - [ContractsGetCredentialsForContract200ResponseRecordsInner](docs/ContractsGetCredentialsForContract200ResponseRecordsInner.md)
 - [ContractsGetCredentialsForContractRequest](docs/ContractsGetCredentialsForContractRequest.md)
@@ -778,6 +843,7 @@ All URIs are relative to _/api_
 - [ContractsGetSharedInsightsRequestsForProfile200ResponseInner](docs/ContractsGetSharedInsightsRequestsForProfile200ResponseInner.md)
 - [ContractsGetTermsTransactionHistory200Response](docs/ContractsGetTermsTransactionHistory200Response.md)
 - [ContractsGetTermsTransactionHistory200ResponseRecordsInner](docs/ContractsGetTermsTransactionHistory200ResponseRecordsInner.md)
+- [ContractsGetTermsTransactionHistory200ResponseRecordsInnerOutcomeChange](docs/ContractsGetTermsTransactionHistory200ResponseRecordsInnerOutcomeChange.md)
 - [ContractsGetTermsTransactionHistoryRequest](docs/ContractsGetTermsTransactionHistoryRequest.md)
 - [ContractsGetTermsTransactionHistoryRequestQuery](docs/ContractsGetTermsTransactionHistoryRequestQuery.md)
 - [ContractsGetTermsTransactionHistoryRequestQueryAction](docs/ContractsGetTermsTransactionHistoryRequestQueryAction.md)
@@ -791,31 +857,42 @@ All URIs are relative to _/api_
 - [ContractsRemoveAutoBoostsFromContractRequest](docs/ContractsRemoveAutoBoostsFromContractRequest.md)
 - [ContractsSendAiInsightShareRequestRequest](docs/ContractsSendAiInsightShareRequestRequest.md)
 - [ContractsSendAiInsightsContractRequestRequest](docs/ContractsSendAiInsightsContractRequestRequest.md)
+- [ContractsSendContractRequest200Response](docs/ContractsSendContractRequest200Response.md)
 - [ContractsSendContractRequestRequest](docs/ContractsSendContractRequestRequest.md)
 - [ContractsSyncCredentialsToContractRequest](docs/ContractsSyncCredentialsToContractRequest.md)
 - [ContractsUpdateConsentFlowContract200Response](docs/ContractsUpdateConsentFlowContract200Response.md)
 - [ContractsUpdateConsentFlowContractRequest](docs/ContractsUpdateConsentFlowContractRequest.md)
 - [ContractsUpdateConsentFlowContractRequestChanges](docs/ContractsUpdateConsentFlowContractRequestChanges.md)
 - [ContractsUpdateConsentFlowContractRequestChangesContract](docs/ContractsUpdateConsentFlowContractRequestChangesContract.md)
+- [ContractsUpdateConsentFlowContractRequestChangesContractHcp](docs/ContractsUpdateConsentFlowContractRequestChangesContractHcp.md)
 - [ContractsUpdateConsentFlowContractRequestChangesContractRead](docs/ContractsUpdateConsentFlowContractRequestChangesContractRead.md)
 - [ContractsUpdateConsentFlowContractRequestChangesContractReadCredentials](docs/ContractsUpdateConsentFlowContractRequestChangesContractReadCredentials.md)
 - [ContractsUpdateConsentFlowContractRequestChangesContractWrite](docs/ContractsUpdateConsentFlowContractRequestChangesContractWrite.md)
+- [ContractsUpdateConsentFlowContractRequestChangesContractWriteCredentials](docs/ContractsUpdateConsentFlowContractRequestChangesContractWriteCredentials.md)
+- [ContractsUpdateConsentFlowContractRequestChangesContractWriteCredentialsCategoriesValue](docs/ContractsUpdateConsentFlowContractRequestChangesContractWriteCredentialsCategoriesValue.md)
+- [ContractsUpdateConsentFlowContractRequestReferralAudience](docs/ContractsUpdateConsentFlowContractRequestReferralAudience.md)
 - [ContractsUpdateConsentedContractTermsRequest](docs/ContractsUpdateConsentedContractTermsRequest.md)
+- [ContractsUpdateReferralOutcomeRequest](docs/ContractsUpdateReferralOutcomeRequest.md)
 - [ContractsWriteCredentialToContractRequest](docs/ContractsWriteCredentialToContractRequest.md)
 - [ContractsWriteCredentialToContractRequestCredential](docs/ContractsWriteCredentialToContractRequestCredential.md)
+- [ContractsWriteCredentialToContractRequestExpectedExternalGrant](docs/ContractsWriteCredentialToContractRequestExpectedExternalGrant.md)
 - [ContractsWriteCredentialToContractViaSigningAuthorityRequest](docs/ContractsWriteCredentialToContractViaSigningAuthorityRequest.md)
+- [ContractsWriteCredentialToContractViaSigningAuthorityRequestExpectedExternalGrant](docs/ContractsWriteCredentialToContractViaSigningAuthorityRequestExpectedExternalGrant.md)
 - [CredentialAcceptCredentialRequest](docs/CredentialAcceptCredentialRequest.md)
 - [CredentialAcceptCredentialRequestOptions](docs/CredentialAcceptCredentialRequestOptions.md)
 - [CredentialGetHolderExportMetadata200Response](docs/CredentialGetHolderExportMetadata200Response.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInner](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInner.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContract](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContract.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContract](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContract.md)
+- [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractHcp](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractHcp.md)
+- [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractHcpPurposesInner](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractHcpPurposesInner.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractRead](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractRead.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadCredentials](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadCredentials.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadCredentialsCategoriesValue](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadCredentialsCategoriesValue.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadPersonalValue](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadPersonalValue.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentials](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentials.md)
+- [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentialsCategoriesValue](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentialsCategoriesValue.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdate](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdate.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdateDiff](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdateDiff.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdateDiffAddedInner](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdateDiffAddedInner.md)
@@ -824,12 +901,15 @@ All URIs are relative to _/api_
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdateDiffRemovedInner](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdateDiffRemovedInner.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdatePreview](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdatePreview.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdatePreviewRowsInner](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdatePreviewRowsInner.md)
+- [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractReadableDeliveryRecipientsInner](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractReadableDeliveryRecipientsInner.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractRecipientsInner](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractRecipientsInner.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulativeUpdate](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulativeUpdate.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulativeUpdateDiff](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulativeUpdateDiff.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulativeUpdateDiffDetailsInner](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulativeUpdateDiffDetailsInner.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerReferral](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerReferral.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTerms](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTerms.md)
+- [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsExternalGrant](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsExternalGrant.md)
+- [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsHcp](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsHcp.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsRead](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsRead.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsReadCredentials](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsReadCredentials.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsReadCredentialsCategoriesValue](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsReadCredentialsCategoriesValue.md)
@@ -837,8 +917,11 @@ All URIs are relative to _/api_
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsWriteCredentials](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsWriteCredentials.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInner](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInner.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerGuardianApproval](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerGuardianApproval.md)
+- [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerOutcomeChange](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerOutcomeChange.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerReferral](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerReferral.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTerms](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTerms.md)
+- [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsExternalGrant](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsExternalGrant.md)
+- [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsHcp](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsHcp.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsRead](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsRead.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsReadCredentials](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsReadCredentials.md)
 - [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsReadCredentialsCategoriesValue](docs/CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsReadCredentialsCategoriesValue.md)
@@ -850,11 +933,17 @@ All URIs are relative to _/api_
 - [CredentialRefreshAllocateCredentialRefreshRequestHolder](docs/CredentialRefreshAllocateCredentialRefreshRequestHolder.md)
 - [CredentialRefreshGetCredentialRefreshHistory200Response](docs/CredentialRefreshGetCredentialRefreshHistory200Response.md)
 - [CredentialRefreshGetCredentialRefreshHistory200ResponseRecordsInner](docs/CredentialRefreshGetCredentialRefreshHistory200ResponseRecordsInner.md)
+- [CredentialRefreshGetEncryptionRecipients200Response](docs/CredentialRefreshGetEncryptionRecipients200Response.md)
 - [CredentialRefreshPublishCredentialRefresh200Response](docs/CredentialRefreshPublishCredentialRefresh200Response.md)
 - [CredentialRefreshPublishCredentialRefreshRequest](docs/CredentialRefreshPublishCredentialRefreshRequest.md)
 - [CredentialRefreshPublishCredentialRefreshRequestOneOf](docs/CredentialRefreshPublishCredentialRefreshRequestOneOf.md)
 - [CredentialRefreshPublishCredentialRefreshRequestOneOf1](docs/CredentialRefreshPublishCredentialRefreshRequestOneOf1.md)
 - [CredentialRefreshPublishCredentialRefreshRequestOneOf1SigningAuthority](docs/CredentialRefreshPublishCredentialRefreshRequestOneOf1SigningAuthority.md)
+- [CredentialRefreshPublishHolderEncryptedRefreshableRequest](docs/CredentialRefreshPublishHolderEncryptedRefreshableRequest.md)
+- [CredentialRefreshPublishHolderEncryptedRefreshableRequestHandoff](docs/CredentialRefreshPublishHolderEncryptedRefreshableRequestHandoff.md)
+- [CredentialRefreshSendHolderEncryptedRefreshable200Response](docs/CredentialRefreshSendHolderEncryptedRefreshable200Response.md)
+- [CredentialRefreshSendHolderEncryptedRefreshableRequest](docs/CredentialRefreshSendHolderEncryptedRefreshableRequest.md)
+- [CredentialRefreshSendHolderEncryptedRefreshableRequestHandoff](docs/CredentialRefreshSendHolderEncryptedRefreshableRequestHandoff.md)
 - [CredentialRefreshSendRefreshableCredentialRequest](docs/CredentialRefreshSendRefreshableCredentialRequest.md)
 - [CredentialSendCredentialRequest](docs/CredentialSendCredentialRequest.md)
 - [CredentialSendCredentialRequestCredential](docs/CredentialSendCredentialRequestCredential.md)
@@ -884,6 +973,96 @@ All URIs are relative to _/api_
 - [FederationReceive200Response](docs/FederationReceive200Response.md)
 - [FederationReceiveRequest](docs/FederationReceiveRequest.md)
 - [FederationReceiveRequestConfiguration](docs/FederationReceiveRequestConfiguration.md)
+- [HcpV1AuditList200Response](docs/HcpV1AuditList200Response.md)
+- [HcpV1AuditList200ResponseEventsInner](docs/HcpV1AuditList200ResponseEventsInner.md)
+- [HcpV1AuditList200ResponseEventsInnerDisclosedInner](docs/HcpV1AuditList200ResponseEventsInnerDisclosedInner.md)
+- [HcpV1AuditList200ResponseEventsInnerParticipants](docs/HcpV1AuditList200ResponseEventsInnerParticipants.md)
+- [HcpV1AuditList200ResponseEventsInnerParticipantsInitiator](docs/HcpV1AuditList200ResponseEventsInnerParticipantsInitiator.md)
+- [HcpV1AuditListRequest](docs/HcpV1AuditListRequest.md)
+- [HcpV1EntriesAcceptRequest](docs/HcpV1EntriesAcceptRequest.md)
+- [HcpV1EntriesCreate200Response](docs/HcpV1EntriesCreate200Response.md)
+- [HcpV1EntriesCreate200ResponseAnyOf](docs/HcpV1EntriesCreate200ResponseAnyOf.md)
+- [HcpV1EntriesCreate200ResponseAnyOf1](docs/HcpV1EntriesCreate200ResponseAnyOf1.md)
+- [HcpV1EntriesCreate200ResponseAnyOf1Assertion](docs/HcpV1EntriesCreate200ResponseAnyOf1Assertion.md)
+- [HcpV1EntriesCreate200ResponseAnyOf1AssertionBasis](docs/HcpV1EntriesCreate200ResponseAnyOf1AssertionBasis.md)
+- [HcpV1EntriesCreate200ResponseAnyOf1Classification](docs/HcpV1EntriesCreate200ResponseAnyOf1Classification.md)
+- [HcpV1EntriesCreate200ResponseAnyOf1Content](docs/HcpV1EntriesCreate200ResponseAnyOf1Content.md)
+- [HcpV1EntriesCreate200ResponseAnyOf1Record](docs/HcpV1EntriesCreate200ResponseAnyOf1Record.md)
+- [HcpV1EntriesCreate200ResponseAnyOf1RecordProvenance](docs/HcpV1EntriesCreate200ResponseAnyOf1RecordProvenance.md)
+- [HcpV1EntriesCreate200ResponseAnyOf1RecordProvenanceAssertedBy](docs/HcpV1EntriesCreate200ResponseAnyOf1RecordProvenanceAssertedBy.md)
+- [HcpV1EntriesCreate200ResponseAnyOf1RecordProvenanceSubmittedByClient](docs/HcpV1EntriesCreate200ResponseAnyOf1RecordProvenanceSubmittedByClient.md)
+- [HcpV1EntriesCreate200ResponseAnyOf1Subject](docs/HcpV1EntriesCreate200ResponseAnyOf1Subject.md)
+- [HcpV1EntriesCreate200ResponseAnyOfAssertion](docs/HcpV1EntriesCreate200ResponseAnyOfAssertion.md)
+- [HcpV1EntriesCreate200ResponseAnyOfAssertionBasis](docs/HcpV1EntriesCreate200ResponseAnyOfAssertionBasis.md)
+- [HcpV1EntriesCreate200ResponseAnyOfClassification](docs/HcpV1EntriesCreate200ResponseAnyOfClassification.md)
+- [HcpV1EntriesCreate200ResponseAnyOfContent](docs/HcpV1EntriesCreate200ResponseAnyOfContent.md)
+- [HcpV1EntriesCreate200ResponseAnyOfStanding](docs/HcpV1EntriesCreate200ResponseAnyOfStanding.md)
+- [HcpV1EntriesCreateRequest](docs/HcpV1EntriesCreateRequest.md)
+- [HcpV1EntriesCreateRequestAssertion](docs/HcpV1EntriesCreateRequestAssertion.md)
+- [HcpV1EntriesCreateRequestAssertionBasis](docs/HcpV1EntriesCreateRequestAssertionBasis.md)
+- [HcpV1EntriesCreateRequestClassification](docs/HcpV1EntriesCreateRequestClassification.md)
+- [HcpV1EntriesCreateRequestContent](docs/HcpV1EntriesCreateRequestContent.md)
+- [HcpV1EntriesCreateRequestContentValue](docs/HcpV1EntriesCreateRequestContentValue.md)
+- [HcpV1EntriesCreateRequestRecord](docs/HcpV1EntriesCreateRequestRecord.md)
+- [HcpV1EntriesCreateRequestRecordProvenance](docs/HcpV1EntriesCreateRequestRecordProvenance.md)
+- [HcpV1EntriesCreateRequestSubject](docs/HcpV1EntriesCreateRequestSubject.md)
+- [HcpV1EntriesGet200Response](docs/HcpV1EntriesGet200Response.md)
+- [HcpV1EntriesGet200ResponseMinimization](docs/HcpV1EntriesGet200ResponseMinimization.md)
+- [HcpV1EntriesGetRequest](docs/HcpV1EntriesGetRequest.md)
+- [HcpV1EntriesList200Response](docs/HcpV1EntriesList200Response.md)
+- [HcpV1EntriesList200ResponseSubject](docs/HcpV1EntriesList200ResponseSubject.md)
+- [HcpV1EntriesListRequest](docs/HcpV1EntriesListRequest.md)
+- [HcpV1EntriesQuery200Response](docs/HcpV1EntriesQuery200Response.md)
+- [HcpV1EntriesQuery200ResponseEntriesInner](docs/HcpV1EntriesQuery200ResponseEntriesInner.md)
+- [HcpV1EntriesQuery200ResponseEntriesInnerAnyOf](docs/HcpV1EntriesQuery200ResponseEntriesInnerAnyOf.md)
+- [HcpV1EntriesQuery200ResponseEntriesInnerAnyOf1](docs/HcpV1EntriesQuery200ResponseEntriesInnerAnyOf1.md)
+- [HcpV1EntriesQuery200ResponseEntriesInnerAnyOf1Record](docs/HcpV1EntriesQuery200ResponseEntriesInnerAnyOf1Record.md)
+- [HcpV1EntriesQuery200ResponseEntriesInnerAnyOf1RecordProvenance](docs/HcpV1EntriesQuery200ResponseEntriesInnerAnyOf1RecordProvenance.md)
+- [HcpV1EntriesQuery200ResponseEntriesInnerAnyOf1RecordProvenanceAssertedBy](docs/HcpV1EntriesQuery200ResponseEntriesInnerAnyOf1RecordProvenanceAssertedBy.md)
+- [HcpV1EntriesQuery200ResponseEntriesInnerAnyOf1RecordProvenanceSubmittedByClient](docs/HcpV1EntriesQuery200ResponseEntriesInnerAnyOf1RecordProvenanceSubmittedByClient.md)
+- [HcpV1EntriesQuery200ResponseEntriesInnerAnyOf1Subject](docs/HcpV1EntriesQuery200ResponseEntriesInnerAnyOf1Subject.md)
+- [HcpV1EntriesQuery200ResponseEntriesInnerAnyOfStanding](docs/HcpV1EntriesQuery200ResponseEntriesInnerAnyOfStanding.md)
+- [HcpV1EntriesQuery200ResponseMinimization](docs/HcpV1EntriesQuery200ResponseMinimization.md)
+- [HcpV1EntriesQueryRequest](docs/HcpV1EntriesQueryRequest.md)
+- [HcpV1EntriesReviseRequest](docs/HcpV1EntriesReviseRequest.md)
+- [HcpV1EntriesReviseRequestAssertion](docs/HcpV1EntriesReviseRequestAssertion.md)
+- [HcpV1EntriesWithdraw200Response](docs/HcpV1EntriesWithdraw200Response.md)
+- [HcpV1EntriesWithdrawRequest](docs/HcpV1EntriesWithdrawRequest.md)
+- [HcpV1Export200Response](docs/HcpV1Export200Response.md)
+- [HcpV1Export200ResponseOptions](docs/HcpV1Export200ResponseOptions.md)
+- [HcpV1ExportRequest](docs/HcpV1ExportRequest.md)
+- [HcpV1GrantsCreate200Response](docs/HcpV1GrantsCreate200Response.md)
+- [HcpV1GrantsCreate200ResponseAccessInner](docs/HcpV1GrantsCreate200ResponseAccessInner.md)
+- [HcpV1GrantsCreate200ResponseAccessInnerPurposesInner](docs/HcpV1GrantsCreate200ResponseAccessInnerPurposesInner.md)
+- [HcpV1GrantsCreate200ResponseSource](docs/HcpV1GrantsCreate200ResponseSource.md)
+- [HcpV1GrantsCreate200ResponseSourceOneOf](docs/HcpV1GrantsCreate200ResponseSourceOneOf.md)
+- [HcpV1GrantsCreate200ResponseSourceOneOf1](docs/HcpV1GrantsCreate200ResponseSourceOneOf1.md)
+- [HcpV1GrantsCreateRequest](docs/HcpV1GrantsCreateRequest.md)
+- [HcpV1GrantsCreateRequestAccessInner](docs/HcpV1GrantsCreateRequestAccessInner.md)
+- [HcpV1GrantsCreateRequestAccessInnerPurposesInner](docs/HcpV1GrantsCreateRequestAccessInnerPurposesInner.md)
+- [HcpV1GrantsCreateRequestClient](docs/HcpV1GrantsCreateRequestClient.md)
+- [HcpV1GrantsCreateRequestSource](docs/HcpV1GrantsCreateRequestSource.md)
+- [HcpV1GrantsCreateRequestSourceOneOf](docs/HcpV1GrantsCreateRequestSourceOneOf.md)
+- [HcpV1GrantsCreateRequestSourceOneOf1](docs/HcpV1GrantsCreateRequestSourceOneOf1.md)
+- [HcpV1GrantsList200ResponseInner](docs/HcpV1GrantsList200ResponseInner.md)
+- [HcpV1GrantsList200ResponseInnerAccessInner](docs/HcpV1GrantsList200ResponseInnerAccessInner.md)
+- [HcpV1GrantsList200ResponseInnerAccessInnerPurposesInner](docs/HcpV1GrantsList200ResponseInnerAccessInnerPurposesInner.md)
+- [HcpV1GrantsList200ResponseInnerSource](docs/HcpV1GrantsList200ResponseInnerSource.md)
+- [HcpV1GrantsList200ResponseInnerSourceOneOf](docs/HcpV1GrantsList200ResponseInnerSourceOneOf.md)
+- [HcpV1GrantsList200ResponseInnerSourceOneOf1](docs/HcpV1GrantsList200ResponseInnerSourceOneOf1.md)
+- [HcpV1GrantsList200ResponseInnerSubject](docs/HcpV1GrantsList200ResponseInnerSubject.md)
+- [HcpV1GrantsOffer200Response](docs/HcpV1GrantsOffer200Response.md)
+- [HcpV1GrantsOffer200ResponseOwner](docs/HcpV1GrantsOffer200ResponseOwner.md)
+- [HcpV1Meta200Response](docs/HcpV1Meta200Response.md)
+- [HcpV1Meta200ResponseAuditDurability](docs/HcpV1Meta200ResponseAuditDurability.md)
+- [HcpV1Meta200ResponseCustomCategories](docs/HcpV1Meta200ResponseCustomCategories.md)
+- [HcpV1Meta200ResponsePagination](docs/HcpV1Meta200ResponsePagination.md)
+- [HcpV1Meta200ResponseSpec](docs/HcpV1Meta200ResponseSpec.md)
+- [HcpV1Meta200ResponseSupportedCategoriesInner](docs/HcpV1Meta200ResponseSupportedCategoriesInner.md)
+- [HcpV1OauthApprove200Response](docs/HcpV1OauthApprove200Response.md)
+- [HcpV1OauthApproveRequest](docs/HcpV1OauthApproveRequest.md)
+- [HcpV1OauthDeny200Response](docs/HcpV1OauthDeny200Response.md)
+- [HcpV1OauthDenyRequest](docs/HcpV1OauthDenyRequest.md)
 - [InboxApproveGuardianCredential200Response](docs/InboxApproveGuardianCredential200Response.md)
 - [InboxApproveGuardianCredentialInApp200Response](docs/InboxApproveGuardianCredentialInApp200Response.md)
 - [InboxApproveGuardianCredentialInAppRequest](docs/InboxApproveGuardianCredentialInAppRequest.md)
@@ -910,6 +1089,7 @@ All URIs are relative to _/api_
 - [InboxGetBatch200ResponseItemsInnerResultOneOfRecipientOneOf](docs/InboxGetBatch200ResponseItemsInnerResultOneOfRecipientOneOf.md)
 - [InboxGetBatch200ResponseItemsInnerResultOneOfRecipientOneOf1](docs/InboxGetBatch200ResponseItemsInnerResultOneOfRecipientOneOf1.md)
 - [InboxGetBatch200ResponseSummary](docs/InboxGetBatch200ResponseSummary.md)
+- [InboxGetGuardianApprovalStatus200Response](docs/InboxGetGuardianApprovalStatus200Response.md)
 - [InboxGetGuardianPendingCredential200Response](docs/InboxGetGuardianPendingCredential200Response.md)
 - [InboxGetGuardianPendingCredential200ResponseIssuer](docs/InboxGetGuardianPendingCredential200ResponseIssuer.md)
 - [InboxGetMyInboxDeliveries200Response](docs/InboxGetMyInboxDeliveries200Response.md)
@@ -956,10 +1136,18 @@ All URIs are relative to _/api_
 - [IntegrationsAddIntegrationRequestWhitelistedDomainsInner](docs/IntegrationsAddIntegrationRequestWhitelistedDomainsInner.md)
 - [IntegrationsCountIntegrationsRequest](docs/IntegrationsCountIntegrationsRequest.md)
 - [IntegrationsGetIntegration200Response](docs/IntegrationsGetIntegration200Response.md)
+- [IntegrationsGetIntegrationEvents200Response](docs/IntegrationsGetIntegrationEvents200Response.md)
+- [IntegrationsGetIntegrationEvents200ResponseRecordsInner](docs/IntegrationsGetIntegrationEvents200ResponseRecordsInner.md)
+- [IntegrationsGetIntegrationEvents200ResponseRecordsInnerSubject](docs/IntegrationsGetIntegrationEvents200ResponseRecordsInnerSubject.md)
+- [IntegrationsGetIntegrationWebhook200Response](docs/IntegrationsGetIntegrationWebhook200Response.md)
 - [IntegrationsGetIntegrations200Response](docs/IntegrationsGetIntegrations200Response.md)
 - [IntegrationsGetIntegrations200ResponseRecordsInner](docs/IntegrationsGetIntegrations200ResponseRecordsInner.md)
 - [IntegrationsGetIntegrationsRequest](docs/IntegrationsGetIntegrationsRequest.md)
 - [IntegrationsGetIntegrationsRequestQuery](docs/IntegrationsGetIntegrationsRequestQuery.md)
+- [IntegrationsRotateIntegrationWebhookSecret200Response](docs/IntegrationsRotateIntegrationWebhookSecret200Response.md)
+- [IntegrationsSendIntegrationTestEvent200Response](docs/IntegrationsSendIntegrationTestEvent200Response.md)
+- [IntegrationsSetIntegrationWebhook200Response](docs/IntegrationsSetIntegrationWebhook200Response.md)
+- [IntegrationsSetIntegrationWebhookRequest](docs/IntegrationsSetIntegrationWebhookRequest.md)
 - [IntegrationsUpdateIntegrationRequest](docs/IntegrationsUpdateIntegrationRequest.md)
 - [IntegrationsUpdateIntegrationRequestUpdates](docs/IntegrationsUpdateIntegrationRequestUpdates.md)
 - [PresentationAcceptPresentationRequest](docs/PresentationAcceptPresentationRequest.md)
@@ -1012,6 +1200,14 @@ All URIs are relative to _/api_
 - [PublicShareLinksResolve200ResponseOneOf4](docs/PublicShareLinksResolve200ResponseOneOf4.md)
 - [PublicShareLinksResolve200ResponseOneOf5](docs/PublicShareLinksResolve200ResponseOneOf5.md)
 - [PublicShareLinksResolveRequest](docs/PublicShareLinksResolveRequest.md)
+- [ReadableDeliveryCreateRecipient200Response](docs/ReadableDeliveryCreateRecipient200Response.md)
+- [ReadableDeliveryCreateRecipientRequest](docs/ReadableDeliveryCreateRecipientRequest.md)
+- [ReadableDeliveryDisableRequest](docs/ReadableDeliveryDisableRequest.md)
+- [ReadableDeliveryRead200Response](docs/ReadableDeliveryRead200Response.md)
+- [ReadableDeliveryRead200ResponseRecordsInner](docs/ReadableDeliveryRead200ResponseRecordsInner.md)
+- [ReadableDeliveryRead200ResponseRecordsInnerCredential](docs/ReadableDeliveryRead200ResponseRecordsInnerCredential.md)
+- [ReadableDeliveryRead200ResponseRecordsInnerCredentialVerification](docs/ReadableDeliveryRead200ResponseRecordsInnerCredentialVerification.md)
+- [ReadableDeliveryReadRequest](docs/ReadableDeliveryReadRequest.md)
 - [Schema0](docs/Schema0.md)
 - [Schema1](docs/Schema1.md)
 - [ShareLinksCreate200Response](docs/ShareLinksCreate200Response.md)
@@ -1080,7 +1276,13 @@ All URIs are relative to _/api_
 - [StorageResolve200ResponseAnyOf1WriteCredentials](docs/StorageResolve200ResponseAnyOf1WriteCredentials.md)
 - [StorageResolve200ResponseAnyOfAnyOf](docs/StorageResolve200ResponseAnyOfAnyOf.md)
 - [StorageResolve200ResponseAnyOfAnyOf1](docs/StorageResolve200ResponseAnyOfAnyOf1.md)
+- [StorageResolve200ResponseAnyOfAnyOf1Hcp](docs/StorageResolve200ResponseAnyOfAnyOf1Hcp.md)
+- [StorageResolve200ResponseAnyOfAnyOf1HcpPurposesInner](docs/StorageResolve200ResponseAnyOfAnyOf1HcpPurposesInner.md)
 - [StorageResolve200ResponseAnyOfAnyOf1Read](docs/StorageResolve200ResponseAnyOfAnyOf1Read.md)
+- [StorageResolve200ResponseAnyOfAnyOf1ReadCredentials](docs/StorageResolve200ResponseAnyOfAnyOf1ReadCredentials.md)
+- [StorageResolve200ResponseAnyOfAnyOf1Write](docs/StorageResolve200ResponseAnyOfAnyOf1Write.md)
+- [StorageResolve200ResponseAnyOfAnyOf1WriteCredentials](docs/StorageResolve200ResponseAnyOfAnyOf1WriteCredentials.md)
+- [StorageResolve200ResponseAnyOfAnyOf1WriteCredentialsCategoriesValue](docs/StorageResolve200ResponseAnyOfAnyOf1WriteCredentialsCategoriesValue.md)
 - [StorageResolve200ResponseAnyOfAnyOfAnyOf](docs/StorageResolve200ResponseAnyOfAnyOfAnyOf.md)
 - [StorageResolve200ResponseAnyOfAnyOfAnyOf1](docs/StorageResolve200ResponseAnyOfAnyOfAnyOf1.md)
 - [StorageResolve200ResponseAnyOfAnyOfAnyOf1RecipientsInner](docs/StorageResolve200ResponseAnyOfAnyOfAnyOf1RecipientsInner.md)

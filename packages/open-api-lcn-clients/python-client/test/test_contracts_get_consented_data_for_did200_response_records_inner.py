@@ -61,6 +61,14 @@ class TestContractsGetConsentedDataForDid200ResponseRecordsInner(unittest.TestCa
                 status = 'live',
                 expires_at = '',
                 terms = openapi_client.models.storage_resolve_200_response_any_of_1.storage_resolve_200_response_anyOf_1(
+                    external_grant = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_external_grant.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_externalGrant(
+                        issuer = 'k0', 
+                        ref = 'k0', 
+                        revision = 0, 
+                        hash = 'k0', ), 
+                    outcomes = [
+                        ''
+                        ], 
                     read = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_read.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_read(
                         anonymize = True, 
                         credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_read_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_read_credentials(
@@ -73,7 +81,8 @@ class TestContractsGetConsentedDataForDid200ResponseRecordsInner(unittest.TestCa
                                         ''
                                         ], 
                                     share_all = True, 
-                                    share_until = '', )
+                                    share_until = '', 
+                                    field_generation = '', )
                                 }, ), 
                         personal = {
                             'key' : ''
@@ -82,13 +91,20 @@ class TestContractsGetConsentedDataForDid200ResponseRecordsInner(unittest.TestCa
                         credentials = openapi_client.models.storage_resolve_200_response_any_of_1_write_credentials.storage_resolve_200_response_anyOf_1_write_credentials(
                             categories = {
                                 'key' : True
+                                }, 
+                            can_write = {
+                                'key' : True
                                 }, ), 
                         personal = {
                             'key' : True
                             }, ), 
                     denied_writers = [
                         ''
-                        ], )
+                        ], 
+                    hcp = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_hcp.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_hcp(
+                        categories = [
+                            '0'
+                            ], ), )
             )
         else:
             return ContractsGetConsentedDataForDid200ResponseRecordsInner(
@@ -114,6 +130,14 @@ class TestContractsGetConsentedDataForDid200ResponseRecordsInner(unittest.TestCa
                 terms_uri = '',
                 status = 'live',
                 terms = openapi_client.models.storage_resolve_200_response_any_of_1.storage_resolve_200_response_anyOf_1(
+                    external_grant = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_external_grant.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_externalGrant(
+                        issuer = 'k0', 
+                        ref = 'k0', 
+                        revision = 0, 
+                        hash = 'k0', ), 
+                    outcomes = [
+                        ''
+                        ], 
                     read = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_read.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_read(
                         anonymize = True, 
                         credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_read_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_read_credentials(
@@ -126,7 +150,8 @@ class TestContractsGetConsentedDataForDid200ResponseRecordsInner(unittest.TestCa
                                         ''
                                         ], 
                                     share_all = True, 
-                                    share_until = '', )
+                                    share_until = '', 
+                                    field_generation = '', )
                                 }, ), 
                         personal = {
                             'key' : ''
@@ -135,13 +160,20 @@ class TestContractsGetConsentedDataForDid200ResponseRecordsInner(unittest.TestCa
                         credentials = openapi_client.models.storage_resolve_200_response_any_of_1_write_credentials.storage_resolve_200_response_anyOf_1_write_credentials(
                             categories = {
                                 'key' : True
+                                }, 
+                            can_write = {
+                                'key' : True
                                 }, ), 
                         personal = {
                             'key' : True
                             }, ), 
                     denied_writers = [
                         ''
-                        ], ),
+                        ], 
+                    hcp = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_hcp.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_hcp(
+                        categories = [
+                            '0'
+                            ], ), ),
         )
         """
 

@@ -10,6 +10,7 @@
 | **boost_uri**      | **str** |             |
 | **category**       | **str** |             | [optional] |
 | **var_date**       | **str** |             |
+| **action**         | **str** |             | [optional] |
 
 ## Example
 

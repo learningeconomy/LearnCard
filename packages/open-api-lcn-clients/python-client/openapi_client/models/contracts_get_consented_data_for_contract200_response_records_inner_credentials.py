@@ -18,7 +18,8 @@ import re  # noqa: F401
 import json
 
 from pydantic import BaseModel, ConfigDict, StrictStr
-from typing import Any, ClassVar, Dict, List
+from typing import Any, ClassVar, Dict, List, Optional
+from openapi_client.models.contracts_get_consented_data_for_contract200_response_records_inner_credentials_selected_inner import ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentialsSelectedInner
 from typing import Optional, Set
 from typing_extensions import Self
 from pydantic_core import to_jsonable_python
@@ -28,8 +29,9 @@ class ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentials(Bas
     ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentials
     """ # noqa: E501
     categories: Dict[str, List[StrictStr]]
+    selected: Optional[List[ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentialsSelectedInner]] = None
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["categories"]
+    __properties: ClassVar[List[str]] = ["categories", "selected"]
 
     model_config = ConfigDict(
         validate_by_name=True,
@@ -71,6 +73,12 @@ class ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentials(Bas
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of each item in selected (list)
+        _items = []
+        if self.selected:
+            for _item_selected in self.selected:
+                _items.append(_item_selected.to_dict() if _item_selected is not None else None)
+            _dict['selected'] = _items
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
@@ -88,7 +96,8 @@ class ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentials(Bas
             return cls.model_validate(obj)
 
         _values = {
-            "categories": obj.get("categories")
+            "categories": obj.get("categories"),
+            "selected": [ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentialsSelectedInner.from_dict(_item) for _item in obj["selected"]] if obj.get("selected") is not None else None
         }
         # Missing properties must remain unset; explicit nulls still participate in validation.
         _obj = cls.model_validate({key: value for key, value in _values.items() if key in obj})

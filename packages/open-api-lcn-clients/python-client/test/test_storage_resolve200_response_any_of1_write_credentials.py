@@ -37,6 +37,9 @@ class TestStorageResolve200ResponseAnyOf1WriteCredentials(unittest.TestCase):
             return StorageResolve200ResponseAnyOf1WriteCredentials(
                 categories = {
                     'key' : True
+                    },
+                can_write = {
+                    'key' : True
                     }
             )
         else:
