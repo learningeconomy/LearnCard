@@ -4305,6 +4305,8 @@
     },
     "base": {
         "inAppMessages": {
+            "skip": "Passer",
+            "tourProgress": "{{current}} sur {{total}}",
             "next": "Suivant",
             "previous": "Précédent",
             "done": "Terminé",
