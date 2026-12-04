@@ -176,14 +176,15 @@ describe('career salary consumers', () => {
         }
     );
     it.each([true, false])(
-        'renders summary with compact=%j and mounts legacy chart only when expanded',
+        'renders summary with compact=%j and mounts percentile chart only when expanded',
         compact => {
             render(<AiPathwayCareerSalaries occupation={occupation()} compact={compact} />);
             expect(screen.getByText('Middle 80% of wages')).toBeInTheDocument();
-            expect(Boolean(screen.queryByTestId('legacy-chart'))).toBe(!compact);
+            expect(Boolean(screen.queryByTestId('percentile-plot'))).toBe(!compact);
+            expect(screen.queryByTestId('legacy-chart')).not.toBeInTheDocument();
             const range = screen.getByText('82,460 to 214,670 per year');
             const explanation = screen.getByText(/About 10% earn below/);
-            const chart = screen.queryByTestId('legacy-chart');
+            const chart = screen.queryByTestId('percentile-plot');
             expect(
                 (chart ?? range).compareDocumentPosition(explanation) &
                     Node.DOCUMENT_POSITION_FOLLOWING
@@ -195,15 +196,22 @@ describe('career salary consumers', () => {
         }
     );
     it.each([
-        { Median: '' },
-        { Pct25: '' },
-        { Pct10: 'N/A' },
         { Pct75: '220000' },
         { Pct10: '10', Pct25: '10', Median: '10', Pct75: '10', Pct90: '10' },
-    ])('withholds legacy chart for incomplete or invalid input %j', overrides => {
+    ])('withholds the percentile plot for inconsistent or zero-span input %j', overrides => {
         render(<AiPathwayCareerSalaries occupation={occupation([{ ...wage, ...overrides }])} />);
-        expect(screen.queryByTestId('legacy-chart')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('percentile-plot')).not.toBeInTheDocument();
     });
+    it.each([{ Median: '' }, { Pct25: '' }, { Pct10: 'N/A' }])(
+        'plots valid partial percentile data %j',
+        overrides => {
+            render(
+                <AiPathwayCareerSalaries occupation={occupation([{ ...wage, ...overrides }])} />
+            );
+            expect(screen.getByTestId('percentile-plot')).toBeInTheDocument();
+            expect(screen.queryByTestId('legacy-chart')).not.toBeInTheDocument();
+        }
+    );
     it('does not convert hourly-only data into annual card or drawer wages', () => {
         render(
             <AiPathwayCareerSalaries occupation={occupation([{ ...wage, RateType: 'Hourly' }])} />

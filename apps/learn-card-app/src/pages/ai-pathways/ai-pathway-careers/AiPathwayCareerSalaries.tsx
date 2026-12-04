@@ -2,7 +2,7 @@ import React from 'react';
 
 import * as m from '../../../paraglide/messages.js';
 import AiPathwayAvgSalaryDisplay from './AiPathwayAvgSalaryDisplay';
-import AiPathwayCareerPipeChart from './AiPathwayCareerPipeChart';
+import AiPathwayWagePercentileChart from './AiPathwayWagePercentileChart';
 import AiPathwayCareerSection from './AiPathwayCareerSection';
 import { type OccupationDetailsResponse } from 'learn-card-base';
 import { getYearlyWages } from './ai-pathway-careers.helpers';
@@ -19,12 +19,6 @@ export const AiPathwayCareerSalaries: React.FC<{
         source: yearly ?? {},
         referenceYear: wages?.WageYear,
     });
-    // The legacy histogram requires all five values. Its modeled counts, tails and
-    // currency formatting are deferred to the chart replacement slice of LC-2291.
-    const canShowLegacyChart =
-        presentation.status === 'available' &&
-        presentation.chart.status === 'available' &&
-        Object.values(presentation.values).every(value => value.status === 'available');
     const sectionTitle = compact
         ? m['wagePresentation.compactTitle']()
         : m['wagePresentation.sectionTitle']({ occupation: occupation.OnetTitle });
@@ -35,12 +29,10 @@ export const AiPathwayCareerSalaries: React.FC<{
                 <AiPathwayAvgSalaryDisplay
                     presentation={presentation}
                     chart={
-                        !compact && canShowLegacyChart ? (
-                            <AiPathwayCareerPipeChart
-                                wages={occupation.Wages}
-                                estimatedEmployment={
-                                    occupation.Projections?.Projections?.[0]?.EstimatedEmployment
-                                }
+                        !compact ? (
+                            <AiPathwayWagePercentileChart
+                                presentation={presentation}
+                                occupation={occupation.OnetTitle}
                             />
                         ) : undefined
                     }
