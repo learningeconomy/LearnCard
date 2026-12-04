@@ -408,7 +408,13 @@ export const AppMenu: React.FC<AppMenuProps> = ({
                 current.progress,
                 GESTURE_RELEASE_EASING,
                 GESTURE_RELEASE_DURATION * remaining
-            ).then(() => afterAnimation(shouldOpen));
+            ).then(() => {
+                if (operationCancelledRef.current) {
+                    operationCancelledRef.current = false;
+                    return;
+                }
+                afterAnimation(shouldOpen);
+            });
         };
 
         const onTouchStart = (event: TouchEvent): void => {
