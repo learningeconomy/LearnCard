@@ -177,12 +177,15 @@ describe('message host impressions', () => {
             const router = history();
             const view = render(
                 <Router history={router}>
-                    <>
+                    <I18nProvider
+                        locale="es"
+                        resolve={key => (key === 'inAppMessages.loading' ? 'Cargando…' : undefined)}
+                    >
                         <button data-iam-anchor="one" onClick={activate}>
                             Real control
                         </button>
                         <InAppMessageHost settleDelayMs={100} {...hostProps} onEvent={onEvent} />
-                    </>
+                    </I18nProvider>
                 </Router>
             );
             await act(async () => {
@@ -219,6 +222,7 @@ describe('message host impressions', () => {
             });
             const waitingLayer = document.querySelector('[data-iam-tour]');
             expect(waitingLayer).toBeTruthy();
+            expect(screen.getByRole('status').textContent).toBe('Cargando…');
             expect(screen.queryByRole('heading', { name: 'First' })).toBeNull();
             expect(onEvent).not.toHaveBeenCalled();
             expect(getMessageLastSeen('tour', 'alice')).toBeFalsy();
@@ -227,8 +231,30 @@ describe('message host impressions', () => {
                 await vi.advanceTimersByTimeAsync(50);
             });
             expect(screen.getByRole('heading', { name: 'First' })).toBeTruthy();
+            expect(screen.queryByRole('status')).toBeNull();
             expect(document.querySelector('[data-iam-tour]')).toBe(waitingLayer);
             expect(onEvent).toHaveBeenCalledOnce();
+        });
+        it('moves the final hit region and tooltip when layout shifts a same-sized anchor', async () => {
+            let top = 80;
+            vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (
+                this: HTMLElement
+            ) {
+                if (this.dataset.iamAnchor) return new DOMRect(80, top, 80, 40);
+                if (this.getAttribute('role') === 'dialog') return new DOMRect(0, 0, 100, 60);
+                return new DOMRect(0, 0, 800, 600);
+            });
+            await start([{ anchor: 'one', title: 'First' }]);
+            const hole = document.querySelector('[data-iam-tour] svg path');
+            const dialog = screen.getByRole('dialog');
+            expect(hole?.getAttribute('d')).toContain('M80 80h80v40');
+            expect(dialog.style.top).toBe('136px');
+            top = 160;
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(150);
+            });
+            expect(hole?.getAttribute('d')).toContain('M80 160h80v40');
+            expect(dialog.style.top).toBe('216px');
         });
         it('silently aborts an unresolved tour without consuming frequency or fatigue', async () => {
             const { onEvent } = await start([{ anchor: 'missing', title: 'Missing' }]);

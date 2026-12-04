@@ -105,9 +105,13 @@ export const useTourAnchor = (
                 );
             } else {
                 setTarget(null);
-                if (Date.now() - missingSince >= 3000) callbacks.current.onMissing();
-                else timer = setTimeout(measure, 100);
+                if (Date.now() - missingSince >= 3000) {
+                    callbacks.current.onMissing();
+                    return;
+                }
             }
+            // A sibling's layout or a CSS transform can move the anchor without resizing it.
+            timer = setTimeout(measure, 100);
         };
         function schedule() {
             cancelAnimationFrame(frame);

@@ -196,10 +196,22 @@ export const InAppMessageTour: React.FC<TourProps> = ({
                     className={
                         ready
                             ? 'pointer-events-auto absolute max-h-full w-full max-w-[320px] overflow-y-auto rounded-[20px] bg-white/95 p-5 text-grayscale-900 shadow-xl backdrop-blur-md'
-                            : 'pointer-events-auto absolute bottom-0 end-0 rounded-[20px] bg-white shadow-md'
+                            : 'pointer-events-auto absolute bottom-0 end-0 flex items-center gap-2 rounded-[20px] bg-white ps-4 shadow-md'
                     }
                     style={ready ? position : undefined}
                 >
+                    {!ready && (
+                        <span
+                            role="status"
+                            className="flex items-center gap-2 text-sm text-grayscale-700"
+                        >
+                            <span
+                                aria-hidden="true"
+                                className="h-4 w-4 rounded-full border-2 border-grayscale-300 border-t-grayscale-700 motion-safe:animate-spin"
+                            />
+                            {t('inAppMessages.loading')}
+                        </span>
+                    )}
                     {ready && (
                         <div aria-live="polite">
                             <p className="text-xs font-medium text-grayscale-700">
