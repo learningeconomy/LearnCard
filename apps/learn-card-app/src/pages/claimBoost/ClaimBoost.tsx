@@ -94,7 +94,9 @@ const ClaimBoostBodyPreviewOverride: React.FC<{
     const isLoggedIn = useIsLoggedIn();
     const currentUser = useCurrentUser();
 
-    const { issuerName, issuerProfileImageElement } = useGetVCInfo(vc || boostVC || {});
+    const { issuerName, issuerProfileImageElement } = useGetVCInfo(vc || boostVC || {}, undefined, {
+        walletQueries: authSettled,
+    });
 
     let issueDate = moment(boostVC?.issuanceDate).format('MMM DD, YYYY');
     if (vc) {
@@ -911,6 +913,7 @@ const ClaimBoost: React.FC<{
                 claimStatusText={actionButtonText}
                 handleClaim={handleClaimBoost}
                 claimDisabled={claimDisabled}
+                deferWalletQueries={!authSettled}
             />
         </AccessibleCredentialCard>
     );

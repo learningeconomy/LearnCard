@@ -122,6 +122,8 @@ const ConnectPage: React.FC = () => {
                 )}
                 {!loading && profile && (
                     <AddContactView
+                        // A request sent to one contact must not show as pending on the next.
+                        key={`${viewer}:${profileId}`}
                         user={profile}
                         handleCancel={() => navigate('/')}
                         customContainerClass="mb-20"

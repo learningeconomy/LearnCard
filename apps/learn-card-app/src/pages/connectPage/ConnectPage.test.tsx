@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -44,18 +44,25 @@ vi.mock('learn-card-base/ui/chrome', () => ({
 vi.mock('learn-card-base/ui/feedback/AppSpinner', () => ({ AppSpinner: () => null }));
 vi.mock('../addressBook/addContactView/AddContactView', () => ({
     AddContactViewMode: { requestConnection: 'requestConnection' },
-    default: ({
+    default: function AddContactView({
         user,
         actionsPending,
     }: {
         user: { displayName: string };
         actionsPending: boolean;
-    }) => (
-        <div>
-            <p>{user.displayName}</p>
-            <p>{actionsPending ? 'actions pending' : 'actions ready'}</p>
-        </div>
-    ),
+    }) {
+        // Local state like the real view's connectionRequested flag.
+        const [requested, setRequested] = React.useState(false);
+        return (
+            <div>
+                <p>{user.displayName}</p>
+                <p>{actionsPending ? 'actions pending' : 'actions ready'}</p>
+                <button onClick={() => setRequested(true)}>
+                    {requested ? 'Pending request' : 'Request connection'}
+                </button>
+            </div>
+        );
+    },
 }));
 
 const renderPage = () => {
@@ -201,6 +208,30 @@ describe('ConnectPage for a signed-in viewer', () => {
         nextRead.resolve({ profileId: 'grace', displayName: 'Grace' });
         expect(await screen.findByText('Grace')).toBeTruthy();
         expect(screen.getByText('actions ready')).toBeTruthy();
+    });
+
+    it("doesn't carry a pending request from one contact to the next", async () => {
+        const profiles: Record<string, object> = {
+            ada: { profileId: 'ada', displayName: 'Ada' },
+            grace: { profileId: 'grace', displayName: 'Grace' },
+        };
+        mocks.walletGetProfile.mockImplementation(async (id: string) => profiles[id]);
+        mocks.profileId = 'ada';
+        const { rerenderPage } = renderPage();
+        expect(await screen.findByText('Ada')).toBeTruthy();
+
+        mocks.profileId = 'grace';
+        rerenderPage();
+        expect(await screen.findByText('Grace')).toBeTruthy();
+        fireEvent.click(screen.getByText('Request connection'));
+        expect(screen.getByText('Pending request')).toBeTruthy();
+
+        // Ada's cached profile renders at once, in the same tree position.
+        mocks.profileId = 'ada';
+        rerenderPage();
+        expect(await screen.findByText('Ada')).toBeTruthy();
+        expect(screen.getByText('Request connection')).toBeTruthy();
+        expect(screen.queryByText('Pending request')).toBeNull();
     });
 
     it('holds the actions on the public placeholder until the signed-in read resolves', async () => {

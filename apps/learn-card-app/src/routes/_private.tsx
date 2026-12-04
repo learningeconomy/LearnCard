@@ -3,14 +3,23 @@ import { Navigate, Outlet, useLocation } from 'react-router';
 import { useIsLoggedIn } from 'learn-card-base/stores/currentUserStore';
 import { getInAppMessageEntryPath } from 'learn-card-base/in-app-messages/authRedirectHistory';
 
+// Private paths that come back to the visitor's destination after login. React Router matches
+// paths case-insensitively, so these do too.
+const RESUMABLE_PATHS = new Set([
+    '/notifications',
+    '/account/secure',
+    '/hcp',
+    '/hcp/connect',
+    '/connect-app',
+]);
+
 /** Where a signed-out visitor to a private path goes. Most paths don't come back after login. */
 export const loginRedirectFor = (pathname: string, search = ''): string => {
-    const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+    const path = (pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname).toLowerCase();
+    // In-app message links keep their original (case-preserved, still-encoded) message ID.
     if (/^\/m\/[^/]+$/.test(path))
-        return `/login?redirectTo=${encodeURIComponent(getInAppMessageEntryPath(pathname))}`;
-    if (path === '/notifications') return '/login?redirectTo=%2Fnotifications';
-    if (path === '/account/secure') return '/login?redirectTo=%2Faccount%2Fsecure';
-    if (path === '/hcp' || path === '/hcp/connect' || path === '/connect-app')
+        return `/login?redirectTo=${encodeURIComponent(getInAppMessageEntryPath(pathname) + search)}`;
+    if (RESUMABLE_PATHS.has(path))
         return `/login?redirectTo=${encodeURIComponent(pathname + search)}`;
     return '/login';
 };

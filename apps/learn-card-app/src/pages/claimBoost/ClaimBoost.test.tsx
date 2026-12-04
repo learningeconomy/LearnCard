@@ -219,7 +219,11 @@ vi.mock('../../components/accessibility/AccessibleCredentialCard', () => ({
     default: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock('learn-card-base/components/vcmodal/VCDisplayCardWrapper2', () => ({
-    default: (props: { handleClaim?: () => void; claimDisabled?: boolean }) => {
+    default: (props: {
+        handleClaim?: () => void;
+        claimDisabled?: boolean;
+        deferWalletQueries?: boolean;
+    }) => {
         cardProps.current = props;
         return (
             <div>
@@ -231,7 +235,9 @@ vi.mock('learn-card-base/components/vcmodal/VCDisplayCardWrapper2', () => ({
         );
     },
 }));
-const cardProps: { current: { handleClaim?: () => void; claimDisabled?: boolean } } = {
+const cardProps: {
+    current: { handleClaim?: () => void; claimDisabled?: boolean; deferWalletQueries?: boolean };
+} = {
     current: {},
 };
 vi.mock('../../components/render-method/RenderMethodDisplay', () => ({ default: () => null }));
@@ -333,6 +339,8 @@ describe('ClaimBoost recovery', () => {
         expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
         expect(mocks.initWallet).not.toHaveBeenCalled();
         expect(mocks.verifyCredential).not.toHaveBeenCalled();
+        // The card's own wallet lookups (VCDisplayCardWrapper2.deferWallet.test) wait too.
+        expect(cardProps.current.deferWalletQueries).toBe(true);
     });
 
     it("disables the card's Join like the footer and ignores its handler while restoring", async () => {

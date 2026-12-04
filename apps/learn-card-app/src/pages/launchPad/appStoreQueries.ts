@@ -17,6 +17,9 @@ import type {
  * doesn't wait on wallet start-up.
  */
 
+/** Anything in the cache with an older dataUpdatedAt was restored from the persisted cache. */
+const SESSION_STARTED_AT = Date.now();
+
 const publicAppStore = () => getAnonymousNetworkClient().appStore;
 
 type BrowseOptions = {
@@ -114,7 +117,8 @@ export const installedAppsQuery = (
             });
         },
         staleTime: 1000 * 60 * 2, // 2 minutes
-        // A reload can restore the pre-install persisted snapshot before its throttled
-        // write completes. Revalidate on mount instead of trusting that snapshot's age.
-        refetchOnMount: 'always',
+        // A reload can restore the pre-install persisted snapshot before its throttled write
+        // completes, so data restored from disk always revalidates on mount. A response fetched in
+        // this session (e.g. by the route loader just now) follows staleTime instead.
+        refetchOnMount: query => (query.state.dataUpdatedAt < SESSION_STARTED_AT ? 'always' : true),
     });

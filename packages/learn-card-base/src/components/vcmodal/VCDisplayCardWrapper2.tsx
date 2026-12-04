@@ -72,6 +72,8 @@ type VCDisplayCardWrapper2Props = {
     customFooterVerification?: React.ReactNode;
     customThumbComponent?: React.ReactNode;
     subjectDID?: string;
+    /** Hold the card's wallet lookups and verification (see useGetVCInfo's `walletQueries`) while true. */
+    deferWalletQueries?: boolean;
     subjectImageComponent?: React.ReactNode;
     issuerImageComponent?: React.ReactNode;
     customDescription?: React.ReactNode;
@@ -130,6 +132,7 @@ export const VCDisplayCardWrapper2: React.FC<VCDisplayCardWrapper2Props> = ({
     lifecycleStatus,
     customThumbComponent,
     subjectDID,
+    deferWalletQueries = false,
     subjectImageComponent,
     issuerImageComponent,
     customDescription: customDescriptionProp,
@@ -209,16 +212,17 @@ export const VCDisplayCardWrapper2: React.FC<VCDisplayCardWrapper2Props> = ({
         idAccentColor,
         idDisplayBackgroundImage,
         idDisplayDimBackgroundImage,
-    } = useGetVCInfo(credential, categoryType || _category);
+    } = useGetVCInfo(credential, categoryType || _category, { walletQueries: !deferWalletQueries });
 
     const { data: knownDIDRegistry } = useKnownDIDRegistry(issuerDid);
 
     useEffect(() => {
-        if (skipVerification) return;
+        // Verifying builds a wallet too, so it also waits for deferWalletQueries.
+        if (skipVerification || deferWalletQueries) return;
         verifyCredential(credential, (verificationItems: VerificationItem[]) => {
             setVCVerification(verificationItems);
         });
-    }, [credential, skipVerification]);
+    }, [credential, skipVerification, deferWalletQueries]);
 
     // Override the client-verified "Status" row with the authoritative lifecycle status
     // (the WASM status-list check doesn't surface a set suspension bit — see helper).

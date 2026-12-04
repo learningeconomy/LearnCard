@@ -54,7 +54,13 @@ import useCredentialEndorsements from './useCredentialEndorsements';
  */
 export const useGetVCInfo = (
     vc: UnsignedVC | UnsignedAchievementCredential,
-    categoryType?: string
+    categoryType?: string,
+    /**
+     * `walletQueries: false` holds every lookup that builds a wallet (the viewer's DID, issuer,
+     * subject, and app profiles, endorsements). Pages that render before sign-in settles pass it
+     * until then, so the card shows the credential's own fields without starting wallet init.
+     */
+    { walletQueries = true }: { walletQueries?: boolean } = {}
 ) => {
     type CredentialResultDisplay = {
         name: string;
@@ -66,7 +72,7 @@ export const useGetVCInfo = (
     // --- Current user context ---
     const currentUser = useCurrentUser();
     const { currentLCNUser } = useGetCurrentLCNUser();
-    const { data: currentUserDidKey } = useGetDid('key');
+    const { data: currentUserDidKey } = useGetDid('key', walletQueries);
 
     // --- Basic VC fields ---
     const credentialSubject = getCredentialSubject(vc);
@@ -86,18 +92,18 @@ export const useGetVCInfo = (
     const issuerProfileId = getProfileIdFromLCNDidWeb(issuerDid);
     const { data: issuerProfile, isLoading: issuerProfileLoading } = useGetProfile(
         issuerProfileId!,
-        Boolean(issuerProfileId)
+        walletQueries && Boolean(issuerProfileId)
     );
 
     const { data: issuerAppListing, isLoading: issuerAppLoading } = useGetAppStoreListingBySlug(
         issuerAppSlug,
-        Boolean(issuerAppSlug)
+        walletQueries && Boolean(issuerAppSlug)
     );
 
     const issueeProfileId = getProfileIdFromLCNDidWeb(issueeDid);
     const { data: issueeProfile, isLoading: issueeProfileLoading } = useGetProfile(
         issueeProfileId!,
-        Boolean(issueeProfileId)
+        walletQueries && Boolean(issueeProfileId)
     );
 
     // ========================================================================
@@ -420,7 +426,7 @@ export const useGetVCInfo = (
 
     // Endorsements are keyed to the displayed credential so a reused modal cannot retain
     // results from the previously opened credential.
-    const endorsements = useCredentialEndorsements(vc);
+    const endorsements = useCredentialEndorsements(vc, walletQueries);
     const endorsementComment = vc?.credentialSubject?.endorsementComment ?? '';
 
     // ========================================================================
