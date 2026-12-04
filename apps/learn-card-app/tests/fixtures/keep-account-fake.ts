@@ -17,9 +17,9 @@ import type {
  * (`primaryUid`, here `uid-t`), verify and remove return a custom token for it, and the
  * escrow backup names the contact it was last sealed to (`contactStale` until a PIN
  * confirm, a new PIN or the silent no-PIN re-seal seals the sign-in email). Query params:
- * - `step`: email | pin | confirmPin | method | done (the server's starting state)
+ * - `step`: email | pin | confirmPin | confirmEmail | method | done (the server's starting state)
  * - `escrow`: 0 for an account without escrow; default 1, except for `step=method`
- * - `pin`: none | enabled | locked (the escrow PIN; default enabled, none for `step=pin`)
+ * - `pin`: none | enabled | locked (the escrow PIN; default enabled, none for pin or confirmEmail)
  * - `reason`: a refusal reason (makes the email step not allowed)
  * - `shared`: 1 to refuse the verified address as another account's (`CONFLICT`)
  * - `student`: 0 for staff or another adult (the headline drops "after school")
@@ -92,8 +92,11 @@ export const installKeepAccountFake = (
     let sameReject = params.get('sameReject') === '1';
     let pinMismatch = params.get('pinMismatch') === '1';
     const sessionUid = params.get('otherUid') === '1' ? 'uid-other' : PRIMARY_UID;
+    const needsEmailConfirmation = startStep === 'confirmEmail';
     const startPin = (params.get('pin') ??
-        (startStep === 'pin' ? 'none' : 'enabled')) as ClassLinkAccountContinuity['pinState'];
+        (startStep === 'pin' || needsEmailConfirmation
+            ? 'none'
+            : 'enabled')) as ClassLinkAccountContinuity['pinState'];
     const accountEmail = placeholder ? PLACEHOLDER_EMAIL : SCHOOL_EMAIL;
     const hasPersonal = startStep !== 'email';
 
@@ -116,15 +119,18 @@ export const installKeepAccountFake = (
     if (placeholder && hasPersonal && !escrowOff) server.escrow = true;
     if (server.escrow) {
         server.pin = startPin;
-        // `confirmPin` starts with the backup still sealed to the school email.
-        server.sealed = startStep === 'confirmPin' ? accountEmail : (server.email ?? accountEmail);
+        // Both confirmation steps start with the backup still sealed to the school email.
+        server.sealed =
+            startStep === 'confirmPin' || needsEmailConfirmation
+                ? accountEmail
+                : (server.email ?? accountEmail);
     }
     const signInEmail = (): string =>
         server.email ?? (server.removed ? `${PRIMARY_UID}@users.classlink.invalid` : accountEmail);
     // What this device's session knows (a stale session keeps the old one until reauth).
     const session = {
         email: sessionUid === PRIMARY_UID ? signInEmail() : 'other-login@example.net',
-        confirmed: hasPersonal ? STARTING_PERSONAL_EMAIL : undefined,
+        confirmed: hasPersonal && !needsEmailConfirmation ? STARTING_PERSONAL_EMAIL : undefined,
     };
     /** The coordinator's gate: only an address confirmed on this device, or re-typed now. */
     const confirmable = (retypedEmail?: string): void => {

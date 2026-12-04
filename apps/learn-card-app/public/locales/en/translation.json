@@ -2088,6 +2088,7 @@
             "deleteForever": "Delete Forever",
             "loading": "Loading...",
             "deleting": "Deleting Account...",
+            "cleanupPending": "Account deletion is incomplete. Try again to finish deleting your account.",
             "recentLoginRequired": "A recent login is required!",
             "reauthenticateHere": "Reauthenticate here",
             "fallbackPhrase": "DELETE"

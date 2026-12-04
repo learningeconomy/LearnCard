@@ -184,6 +184,26 @@ test.describe('Keep your account @mocked', () => {
         await expect(step(page)).toHaveAttribute('data-step', 'confirmPin');
     });
 
+    test('confirms the personal email on a new device before updating a no-PIN backup', async ({
+        page,
+    }) => {
+        await page.goto(`${HARNESS}?step=confirmEmail&method=1`);
+        await expect(step(page)).toHaveAttribute('data-step', 'confirmEmail');
+        const input = page.getByTestId('keep-account-confirm-email');
+        const confirm = page.getByTestId('keep-account-confirm-email-submit');
+        await input.fill('wrong@example.org');
+        await confirm.click();
+        await expect(page.getByRole('alert')).toHaveText("That isn't your sign-in email.");
+        expect(await page.evaluate(() => window.keepAccountHarness.sealedContacts)).toEqual([]);
+
+        await input.fill('student@example.org');
+        await confirm.click();
+        await expect(step(page)).toHaveAttribute('data-step', 'done');
+        expect(await page.evaluate(() => window.keepAccountHarness.sealedContacts)).toEqual([
+            'student@example.org',
+        ]);
+    });
+
     test('asks for another address when another account already uses it', async ({ page }) => {
         await page.goto(`${HARNESS}?step=email&shared=1`);
         await verifyEmail(page);

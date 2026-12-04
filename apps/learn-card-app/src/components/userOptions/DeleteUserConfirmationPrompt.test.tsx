@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
+import 'fake-indexeddb/auto';
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     calls: [] as string[],
+    did: '',
     deleteFirebaseUser: vi.fn(),
     deleteMyClassLinkData: vi.fn(),
     deleteServerAccount: vi.fn(),
@@ -22,7 +24,7 @@ vi.mock('learn-card-base', async () => {
         getContactEmail: synthetic.getContactEmail,
         getLogger: () => mocks.log,
         useSignInAdapter: () => ({
-            getCurrentUser: () => ({ email: mocks.firebaseEmail, phone: undefined }),
+            getCurrentUser: () => ({ id: 'uid-1', email: mocks.firebaseEmail, phone: undefined }),
         }),
         useDeleteMyClassLinkData: () => ({ mutateAsync: mocks.deleteMyClassLinkData }),
         useDeleteServerAccount: () => ({ mutateAsync: mocks.deleteServerAccount }),
@@ -36,6 +38,18 @@ vi.mock('learn-card-base', async () => {
         useModal: () => ({ newModal: vi.fn() }),
     };
 });
+vi.mock('learn-card-base/helpers/privateKeyHelpers', () => ({
+    requireCurrentUserPrivateKey: async () => 'fixture',
+}));
+vi.mock('learn-card-base/helpers/walletHelpers', () => ({
+    getSigningLearnCard: async () => ({ id: { did: () => mocks.did } }),
+}));
+vi.mock('learn-card-base/stores/NetworkStore', () => ({
+    networkStore: { get: { apiEndpoint: () => 'local', tenantId: () => 'test' } },
+}));
+vi.mock('learn-card-base/stores/walletStore', () => ({
+    switchedProfileStore: { get: { isSwitchedProfile: () => false } },
+}));
 vi.mock('../../hooks/useFirebase', () => ({
     default: () => ({ deleteFirebaseUser: mocks.deleteFirebaseUser }),
 }));
@@ -66,13 +80,14 @@ import DeleteUserConfirmationPrompt from './DeleteUserConfirmationPrompt';
 
 const confirmAndDelete = (phrase: string): void => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: phrase } });
-    fireEvent.click(screen.getByRole('button', { name: /delete forever/i }));
+    fireEvent.click(screen.getByRole('button', { name: /delete forever|try again/i }));
 };
 
 describe('DeleteUserConfirmationPrompt', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.calls = [];
+        mocks.did = crypto.randomUUID();
         mocks.firebaseEmail = 'student@school.org';
         mocks.deleteFirebaseUser.mockImplementation(async () => {
             mocks.calls.push('firebase');
@@ -115,12 +130,52 @@ describe('DeleteUserConfirmationPrompt', () => {
         mocks.deleteMyClassLinkData.mockRejectedValueOnce(new Error('Unavailable'));
         render(<DeleteUserConfirmationPrompt handleCloseModal={vi.fn()} handleLogout={vi.fn()} />);
         confirmAndDelete('student@school.org');
-        expect(await screen.findByRole('alert')).toBeTruthy();
+        expect((await screen.findByRole('alert')).textContent).toMatch(/deletion is incomplete/i);
         expect(mocks.forgetDevice).not.toHaveBeenCalled();
         fireEvent.click(screen.getByRole('button', { name: /try again/i }));
         await waitFor(() => expect(mocks.forgetDevice).toHaveBeenCalledTimes(1));
         expect(mocks.deleteServerAccount).toHaveBeenCalledTimes(1);
         expect(mocks.deleteMyClassLinkData).toHaveBeenCalledTimes(2);
+    });
+
+    it('resumes a Firebase-only retry after reopening, isolated from another account with the same UID', async () => {
+        const originalDid = mocks.did;
+        mocks.deleteServerAccount.mockResolvedValueOnce({
+            success: true,
+            firebaseUserDeleted: false,
+            classLinkCleanupPending: true,
+        });
+        mocks.deleteFirebaseUser.mockResolvedValueOnce({
+            success: false,
+            message: 'auth/network-request-failed',
+        });
+        const open = () =>
+            render(
+                <DeleteUserConfirmationPrompt handleCloseModal={vi.fn()} handleLogout={vi.fn()} />
+            );
+        const first = open();
+        confirmAndDelete('student@school.org');
+        expect((await screen.findByRole('alert')).textContent).toMatch(/deletion is incomplete/i);
+        expect(mocks.forgetDevice).not.toHaveBeenCalled();
+        first.unmount();
+
+        mocks.did = 'different-account';
+        const other = open();
+        confirmAndDelete('student@school.org');
+        await waitFor(() => expect(mocks.forgetDevice).toHaveBeenCalledTimes(1));
+        expect(mocks.deleteServerAccount).toHaveBeenCalledTimes(2);
+        expect(mocks.deleteFirebaseUser).toHaveBeenCalledTimes(1);
+        other.unmount();
+
+        mocks.did = originalDid;
+        open();
+        expect(await screen.findByRole('button', { name: /try again/i })).toBeTruthy();
+        expect(mocks.deleteFirebaseUser).toHaveBeenCalledTimes(1);
+        confirmAndDelete('student@school.org');
+        await waitFor(() => expect(mocks.forgetDevice).toHaveBeenCalledTimes(2));
+        expect(mocks.deleteServerAccount).toHaveBeenCalledTimes(2);
+        expect(mocks.deleteMyClassLinkData).toHaveBeenCalledTimes(1);
+        expect(mocks.deleteFirebaseUser).toHaveBeenCalledTimes(2);
     });
 
     it('asks for a recent sign-in and keeps everything when lca-api refuses a stale one', async () => {

@@ -10,7 +10,8 @@ const log = getLogger('delete-user-confirmation-prompt');
 
 import useFirebase from '../../hooks/useFirebase';
 import { useAppAuth } from '../../providers/AuthCoordinatorProvider';
-import { deleteAccount, finishClassLinkCleanup } from './deleteAccount';
+import { getAccountDeletionJournal } from './accountDeletionJournal';
+import { deleteAccount } from './deleteAccount';
 import { useWallet } from 'learn-card-base';
 import { useCurrentUser, useModal } from 'learn-card-base';
 import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
@@ -64,6 +65,20 @@ const DeleteUserConfirmationPrompt: React.FC<{
     const [error, setError] = useState<'recent-login' | 'failed' | null>(null);
 
     useEffect(() => {
+        if (authToken === 'dummy') return;
+        let active = true;
+        void getAccountDeletionJournal()
+            .then(journal => journal.read())
+            .then(pending => {
+                if (active && pending) setCleanupPending(true);
+            })
+            .catch(error => log.error('account.deletion.read_pending', error));
+        return () => {
+            active = false;
+        };
+    }, [authToken, currentUser?.uid]);
+
+    useEffect(() => {
         const getLCNeworkProfile = async () => {
             try {
                 const wallet = await initWallet();
@@ -104,17 +119,15 @@ const DeleteUserConfirmationPrompt: React.FC<{
                 confirmationStore.set.showConfirmation(true);
                 setIsLoading(false);
             } else {
-                // lca-api deletes the key record, ClassLink data and Firebase user together,
-                // so signing in again with the same login starts a new account.
-                const userDeleted = cleanupPending
-                    ? await finishClassLinkCleanup({ deleteMyClassLinkData, log })
-                    : await deleteAccount({
-                          authProvider,
-                          deleteServerAccount,
-                          deleteFirebaseUser,
-                          deleteMyClassLinkData,
-                          log,
-                      });
+                const userDeleted = await deleteAccount({
+                    authProvider,
+                    getJournal: getAccountDeletionJournal,
+                    getCurrentUid: () => adapter.getCurrentUser()?.id,
+                    deleteServerAccount,
+                    deleteFirebaseUser,
+                    deleteMyClassLinkData,
+                    log,
+                });
 
                 if (userDeleted.success) {
                     setCleanupPending(false);
@@ -216,7 +229,7 @@ const DeleteUserConfirmationPrompt: React.FC<{
                             : 'delete-account-confirmation-description'
                     }
                 />
-                {error && (
+                {(error || cleanupPending) && (
                     <p
                         id="delete-account-error"
                         role="alert"
@@ -233,6 +246,8 @@ const DeleteUserConfirmationPrompt: React.FC<{
                                     {m['profile.delete.reauthenticateHere']()}
                                 </button>
                             </>
+                        ) : cleanupPending ? (
+                            m['profile.delete.cleanupPending']()
                         ) : (
                             m['error.generic']()
                         )}

@@ -14,7 +14,21 @@ export type AccountDeletionResult = {
 
 type ProviderType = 'firebase' | 'keycloak' | 'supertokens' | 'oidc';
 
+export interface PendingDeletion {
+    classLink: boolean;
+    /** Only the provider user that originally requested deletion can be removed. */
+    firebaseUid: string | null;
+}
+
+export interface AccountDeletionJournal {
+    read: () => Promise<PendingDeletion | null>;
+    write: (pending: PendingDeletion) => Promise<void>;
+    clear: () => Promise<void>;
+}
+
 export interface AccountDeletionDeps {
+    getJournal: () => Promise<AccountDeletionJournal>;
+    getCurrentUid: () => string | undefined;
     /** The signed-in provider, or null without a session. */
     authProvider: { getIdToken: () => Promise<string>; getProviderType: () => string } | null;
     deleteServerAccount: (input: { authToken: string; providerType: ProviderType }) => Promise<{
@@ -36,67 +50,92 @@ const trpcCode = (error: unknown): string | undefined =>
 const isProviderType = (value: string): value is ProviderType =>
     ['firebase', 'keycloak', 'supertokens', 'oidc'].includes(value);
 
-/** A partial deletion keeps this device's signer available until cleanup succeeds. */
-export const finishClassLinkCleanup = async (
-    deps: Pick<AccountDeletionDeps, 'deleteMyClassLinkData' | 'log'>
+/** Finish only the outstanding operations. Keep the signer and the journal on failure. */
+const finishDeletion = async (
+    deps: AccountDeletionDeps,
+    journal: AccountDeletionJournal,
+    pending: PendingDeletion
 ): Promise<AccountDeletionResult> => {
-    try {
-        await deps.deleteMyClassLinkData();
-        return { success: true, message: null };
-    } catch (error) {
-        deps.log.error('classlink.cleanup.failed', error);
-        return { success: false, message: null, cleanupPending: true };
+    if (pending.classLink) {
+        try {
+            await deps.deleteMyClassLinkData();
+        } catch (error) {
+            deps.log.error('classlink.cleanup.failed', error);
+            return { success: false, cleanupPending: true, message: null };
+        }
+        pending = { ...pending, classLink: false };
+        await journal.write(pending);
     }
+    if (pending.firebaseUid) {
+        if (deps.getCurrentUid() !== pending.firebaseUid) {
+            return { success: false, cleanupPending: true, message: RECENT_LOGIN };
+        }
+        const deleted = await deps.deleteFirebaseUser();
+        if (!deleted.success && deleted.message !== 'auth/user-not-found') {
+            return { ...deleted, cleanupPending: true };
+        }
+    }
+    await journal.clear();
+    return { success: true, message: null };
 };
 
-/** Client-side deletion, for an account lca-api has no key record for. */
+/** Legacy accounts must pass the provider's recent-login check before removing school data. */
 const deleteWithoutKeyRecord = async (
-    deps: AccountDeletionDeps
+    deps: AccountDeletionDeps,
+    journal: AccountDeletionJournal,
+    originalUid: string | undefined
 ): Promise<AccountDeletionResult> => {
+    if (!originalUid || deps.getCurrentUid() !== originalUid)
+        return { success: false, message: RECENT_LOGIN };
     const deleted = await deps.deleteFirebaseUser();
     if (!deleted.success) return deleted;
-    // Only after Firebase deletion succeeds: on requires-recent-login the account must keep
-    // its ClassLink link. Idempotent and DID-authenticated, so it still works now.
-    return finishClassLinkCleanup(deps);
+    const pending = { classLink: true, firebaseUid: null };
+    await journal.write(pending);
+    return finishDeletion(deps, journal, pending);
 };
 
-/**
- * Delete the signed-in account everywhere lca-api and Firebase hold it. Never throws; on
- * a partial deletion, cleanupPending keeps the signer available. The caller clears the wallet and this device's key
- * share (`forgetDevice`).
- */
+/** A retry on this device resumes after the last completed deletion step. */
 export const deleteAccount = async (deps: AccountDeletionDeps): Promise<AccountDeletionResult> => {
-    const providerType = deps.authProvider?.getProviderType();
-    if (!deps.authProvider || !providerType || !isProviderType(providerType))
-        return deleteWithoutKeyRecord(deps);
-
-    let result: {
-        success: boolean;
-        firebaseUserDeleted?: boolean;
-        classLinkCleanupPending?: boolean;
-    };
     try {
+        const originalUid = deps.getCurrentUid();
+        const journal = await deps.getJournal();
+        const outstanding = await journal.read();
+        if (outstanding) return await finishDeletion(deps, journal, outstanding);
+
+        const providerType = deps.authProvider?.getProviderType();
+        if (!deps.authProvider || !providerType || !isProviderType(providerType))
+            return await deleteWithoutKeyRecord(deps, journal, originalUid);
+        if (providerType === 'firebase' && (!originalUid || deps.getCurrentUid() !== originalUid))
+            return { success: false, message: RECENT_LOGIN };
+
         const authToken = await deps.authProvider.getIdToken();
-        result = await deps.deleteServerAccount({ authToken, providerType });
+        let result: Awaited<ReturnType<AccountDeletionDeps['deleteServerAccount']>>;
+        try {
+            result = await deps.deleteServerAccount({ authToken, providerType });
+        } catch (error) {
+            if (trpcCode(error) === 'NOT_FOUND')
+                return await deleteWithoutKeyRecord(deps, journal, originalUid);
+            if (trpcCode(error) === 'PRECONDITION_FAILED')
+                return { success: false, message: RECENT_LOGIN };
+            throw error;
+        }
+        if (!result.success) return { success: false, message: null };
+
+        const pending = {
+            classLink: Boolean(result.classLinkCleanupPending),
+            firebaseUid:
+                providerType === 'firebase' && !result.firebaseUserDeleted
+                    ? (originalUid ?? null)
+                    : null,
+        };
+        if (!pending.classLink && !pending.firebaseUid) return { success: true, message: null };
+        await journal.write(pending);
+        return await finishDeletion(deps, journal, pending);
     } catch (error) {
-        const code = trpcCode(error);
-        if (code === 'NOT_FOUND') return deleteWithoutKeyRecord(deps);
-        if (code === 'PRECONDITION_FAILED') return { success: false, message: RECENT_LOGIN };
         deps.log.error('account.deletion.failed', error);
         return {
             success: false,
             message: error instanceof Error ? error.message : String(error ?? ''),
         };
     }
-    if (!result.success) return { success: false, message: null };
-
-    // The key record is gone, so the account is deleted whatever happens next: a Firebase
-    // user left behind only signs in to a new, empty account.
-    if (providerType === 'firebase' && !result.firebaseUserDeleted) {
-        const deleted = await deps.deleteFirebaseUser();
-        if (!deleted.success)
-            deps.log.error('account.deletion.firebase_user_kept', deleted.message);
-    }
-    if (result.classLinkCleanupPending) return finishClassLinkCleanup(deps);
-    return { success: true, message: null };
 };

@@ -1,9 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { deleteAccount, type AccountDeletionDeps } from './deleteAccount';
+import { deleteAccount, type AccountDeletionDeps, type PendingDeletion } from './deleteAccount';
 
 const setup = (overrides: Partial<AccountDeletionDeps> = {}) => {
+    let stored: PendingDeletion | null = null;
     const deps: AccountDeletionDeps = {
+        getCurrentUid: () => 'uid-1',
+        getJournal: async () => ({
+            read: async () => stored,
+            write: async pending => {
+                stored = pending;
+            },
+            clear: async () => {
+                stored = null;
+            },
+        }),
         authProvider: {
             getIdToken: vi.fn(async () => 'id-token'),
             getProviderType: () => 'firebase',
@@ -29,21 +40,57 @@ describe('deleteAccount', () => {
         expect(deps.deleteMyClassLinkData).not.toHaveBeenCalled();
     });
 
-    it('deletes the Firebase user client-side when the server could not', async () => {
+    it('resumes just Firebase when ClassLink finishes but the client delete needs a recent login', async () => {
         const deps = setup({
-            deleteServerAccount: vi.fn(async () => ({ success: true, firebaseUserDeleted: false })),
-            deleteFirebaseUser: vi.fn(async () => ({
-                success: false,
-                message: 'auth/network-request-failed',
+            deleteServerAccount: vi.fn(async () => ({
+                success: true,
+                firebaseUserDeleted: false,
+                classLinkCleanupPending: true,
             })),
         });
-        // The key record is gone, so the deletion still succeeds.
+        vi.mocked(deps.deleteFirebaseUser).mockResolvedValueOnce({
+            success: false,
+            message: 'auth/requires-recent-login',
+        });
+        await expect(deleteAccount(deps)).resolves.toEqual({
+            success: false,
+            cleanupPending: true,
+            message: 'auth/requires-recent-login',
+        });
+        expect(await (await deps.getJournal()).read()).toEqual({
+            firebaseUid: 'uid-1',
+            classLink: false,
+        });
+        // A different provider login on the same device cannot complete the original request.
+        await expect(
+            deleteAccount({ ...deps, getCurrentUid: () => 'uid-2' })
+        ).resolves.toMatchObject({ success: false });
+        expect(deps.deleteFirebaseUser).toHaveBeenCalledTimes(1);
         await expect(deleteAccount(deps)).resolves.toEqual({ success: true, message: null });
-        expect(deps.deleteFirebaseUser).toHaveBeenCalled();
-        expect(deps.log.error).toHaveBeenCalledWith(
-            'account.deletion.firebase_user_kept',
-            'auth/network-request-failed'
-        );
+        expect(deps.deleteMyClassLinkData).toHaveBeenCalledTimes(1);
+        expect(deps.deleteServerAccount).toHaveBeenCalledTimes(1);
+        expect(deps.deleteFirebaseUser).toHaveBeenCalledTimes(2);
+        expect(await (await deps.getJournal()).read()).toBeNull();
+    });
+
+    it('keeps the Firebase session available while ClassLink is still pending', async () => {
+        const deps = setup({
+            deleteServerAccount: vi.fn(async () => ({
+                success: true,
+                firebaseUserDeleted: false,
+                classLinkCleanupPending: true,
+            })),
+        });
+        vi.mocked(deps.deleteMyClassLinkData).mockRejectedValueOnce(new Error('offline'));
+        await expect(deleteAccount(deps)).resolves.toMatchObject({
+            success: false,
+            cleanupPending: true,
+        });
+        expect(deps.deleteFirebaseUser).not.toHaveBeenCalled();
+        await expect(deleteAccount(deps)).resolves.toMatchObject({ success: true });
+        expect(deps.deleteServerAccount).toHaveBeenCalledTimes(1);
+        expect(deps.deleteMyClassLinkData).toHaveBeenCalledTimes(2);
+        expect(deps.deleteFirebaseUser).toHaveBeenCalledTimes(1);
     });
 
     it('retries incomplete ClassLink cleanup before reporting success', async () => {

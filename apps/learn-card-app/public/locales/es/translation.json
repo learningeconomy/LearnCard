@@ -2060,6 +2060,7 @@
             "deleteForever": "Eliminar para siempre",
             "loading": "Cargando...",
             "deleting": "Eliminando cuenta...",
+            "cleanupPending": "La eliminación de tu cuenta está incompleta. Vuelve a intentarlo para terminar.",
             "recentLoginRequired": "¡Se requiere un inicio de sesión reciente!",
             "reauthenticateHere": "Volver a autenticarse aquí",
             "fallbackPhrase": "ELIMINAR"

@@ -2060,6 +2060,7 @@
             "deleteForever": "حذف إلى الأبد",
             "loading": "تحميل...",
             "deleting": "جارٍ حذف الحساب...",
+            "cleanupPending": "لم يكتمل حذف حسابك. حاول مرة أخرى لإكمال الحذف.",
             "recentLoginRequired": "مطلوب تسجيل الدخول الأخير!",
             "reauthenticateHere": "إعادة المصادقة هنا",
             "fallbackPhrase": "حذف"

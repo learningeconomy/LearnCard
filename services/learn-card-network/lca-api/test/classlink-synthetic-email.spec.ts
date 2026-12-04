@@ -233,6 +233,32 @@ describe('account deletion cascade from keys.deleteUserKey', () => {
         expect(record?.primaryDid).toBe(second.did);
     });
 
+    it('keeps Firebase available when the ClassLink cascade must be retried', async () => {
+        const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
+        e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
+        const { token, caller } = await storeKey(uid, '2', Math.floor(Date.now() / 1000));
+        const deletion = await import('../src/helpers/classlinkDeletion.helpers');
+        const unavailable = vi
+            .spyOn(deletion, 'deleteClassLinkDataForAccount')
+            .mockRejectedValueOnce(new Error('offline'));
+        try {
+            await expect(
+                caller.keys.deleteUserKey({
+                    authToken: token,
+                    providerType: 'firebase',
+                    challenge: 'challenge',
+                })
+            ).resolves.toEqual({
+                success: true,
+                classLinkCleanupPending: true,
+                firebaseUserDeleted: false,
+            });
+            expect(e2eAdminAuth.peek(uid)).toBeDefined();
+        } finally {
+            unavailable.mockRestore();
+        }
+    });
+
     it('keeps the student account when a different key presents its fresh provider token', async () => {
         const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
         e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });

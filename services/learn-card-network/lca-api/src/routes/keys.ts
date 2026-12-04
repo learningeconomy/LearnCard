@@ -2204,8 +2204,8 @@ export const keysRouter = t.router({
             z.object({
                 success: z.boolean(),
                 /**
-                 * Whether the account's Firebase user was deleted here. When false (a
-                 * non-Firebase provider, or the Admin call failed) the client deletes it.
+                 * Whether the Admin call deleted the Firebase user. A Firebase client
+                 * finishes this step after any deferred ClassLink cleanup.
                  */
                 firebaseUserDeleted: z.boolean().optional(),
                 classLinkCleanupPending: z.boolean().optional(),
@@ -2242,8 +2242,9 @@ export const keysRouter = t.router({
             // LC-2409: delete the Firebase user last, with Admin rights. A ClassLink sign-in
             // always maps to the same uid (`classLinkFirebaseUid`), so the uid comes back on
             // the next school sign-in; with the key gone it then starts a new account.
+            // Keep the provider session available to retry deferred school cleanup.
             const firebaseUserDeleted =
-                authProvider.type === 'firebase'
+                authProvider.type === 'firebase' && !classLinkCleanupPending
                     ? await deleteFirebaseUserForAccount(authProvider.id)
                     : false;
 
