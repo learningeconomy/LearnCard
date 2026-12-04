@@ -18,7 +18,9 @@ import { paraglideLazyLocales } from './src/i18n/paraglideLazyLocales';
 import { minifySvgPathDataInSource } from './src/buildPlugins/minifySvgPathData';
 import {
     chunkPrefetchFiles,
+    findPrefetchChunk,
     CHUNK_PREFETCH_ELEMENT_ID,
+    PREFETCH_CHUNKS,
     type BundleChunk,
 } from './src/buildPlugins/chunkPrefetchList';
 import { createManualChunks } from './src/buildPlugins/vendorChunks';
@@ -250,12 +252,9 @@ const paraglideBarrelWithoutSideEffects = (): Plugin => ({
 });
 
 // Lazy chunks the app warms ahead of time with plain fetch() (src/helpers/prefetchChunk.ts).
+// PREFETCH_CHUNKS lives in src/buildPlugins/chunkPrefetchList.ts (shared with the runtime keys).
 // Writes each one's file URLs into index.html as JSON. Dev has no chunks, so it lists the
 // source module, which is what the dev server's import() requests.
-const PREFETCH_CHUNKS = {
-    'my-learncard': 'src/components/learncard/MyLearnCardModalContent.tsx',
-} as const;
-
 const chunkPrefetchList = (): Plugin => {
     let base = '/';
     let root = __dirname;
@@ -271,13 +270,29 @@ const chunkPrefetchList = (): Plugin => {
                 const list = Object.fromEntries(
                     Object.entries(PREFETCH_CHUNKS).map(([key, source]) => {
                         if (!ctx.bundle || !ctx.chunk) return [key, [`${base}${source}`]];
-                        const files = chunkPrefetchFiles(
-                            ctx.bundle as Record<string, BundleChunk>,
-                            ctx.chunk.fileName,
-                            path.resolve(root, source)
-                        );
-                        if (files.length === 0)
-                            throw new Error(`[chunk-prefetch-list] no chunk for ${source}`);
+                        const moduleId = path.resolve(root, source);
+                        const bundle = ctx.bundle as Record<string, BundleChunk>;
+                        const files = chunkPrefetchFiles(bundle, ctx.chunk.fileName, moduleId);
+                        if (files.length === 0 && !findPrefetchChunk(bundle, moduleId)) {
+                            const baseName = path.basename(source);
+                            const looksLike = Object.values(bundle)
+                                .filter(chunk => chunk.type === 'chunk')
+                                .flatMap(chunk => {
+                                    const ids = [
+                                        chunk.facadeModuleId ?? '',
+                                        ...((chunk.moduleIds as Iterable<string> | undefined)
+                                            ? [...(chunk.moduleIds as Iterable<string>)]
+                                            : Object.keys(chunk.modules ?? {})),
+                                    ];
+                                    return ids
+                                        .filter(id => id.includes(baseName))
+                                        .map(id => `${chunk.fileName}:${id}`);
+                                });
+                            throw new Error(
+                                `[chunk-prefetch-list] no chunk for ${source}` +
+                                    (looksLike.length ? `; nearby=${looksLike.join(', ')}` : '')
+                            );
+                        }
                         return [key, files.map(file => `${base}${file}`)];
                     })
                 );
