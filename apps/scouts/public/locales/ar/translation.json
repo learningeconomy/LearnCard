@@ -304,6 +304,7 @@
             }
         },
         "credential": {
+            "moreOptions": "المزيد من الخيارات",
             "about": "حول",
             "criteria": "المعايير",
             "alignments": "المواءمات",

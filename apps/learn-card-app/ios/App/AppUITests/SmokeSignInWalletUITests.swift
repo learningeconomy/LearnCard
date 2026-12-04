@@ -56,45 +56,62 @@ final class SmokeSignInWalletUITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 120), "Passport did not load after demo sign-in")
 
-        let seeAll = web.buttons.matching(
-            NSPredicate(
-                format: "identifier == %@ OR label IN %@",
-                argumentArray: [
-                    "wallet-credentials-see-all",
-                    ["See all", "Ver todo", "Voir tout", "عرض الكل"],
-                ]
-            )
-        ).firstMatch
-        XCTAssertTrue(
-            scrollToTappable(seeAll, in: web, clippedTo: web, timeout: 35),
-            "See all credentials was not tappable"
-        )
-        seeAll.tap()
-
-        let allCredentials = web.otherElements.matching(
-            NSCompoundPredicate(orPredicateWithSubpredicates: [
-                NSPredicate(format: "identifier == %@", "wallet-all-credentials"),
-                regionLabels([
-                    "All credentials", "Todas las credenciales",
-                    "Tous les justificatifs", "جميع الشهادات",
-                ]),
-            ])
-        ).firstMatch
-        XCTAssertTrue(allCredentials.waitForExistence(timeout: 30), "All credentials did not open")
-        // Some WKWebView versions expose the explicit accessible name but omit the DOM ID.
-        let openCredential = web.buttons.matching(
-            NSPredicate(
-                format: "identifier BEGINSWITH %@ OR label == %@ OR label BEGINSWITH %@",
-                credentialButtonIDPrefix, credentialButtonLabel, "\(credentialButtonLabel), "
-            )
-        ).firstMatch
-        guard scrollToTappable(openCredential, in: allCredentials, clippedTo: web, timeout: 120) else {
-            XCTFail(openCredential.exists
-                ? "The staging credential \(credentialTitle) appeared but was not tappable"
-                : "The staging credential \(credentialTitle) was not found while scrolling All credentials")
+        let portfolioLabels = ["Portfolio", "Portafolio", "المحفظة"]
+        let portfolio = web.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates:
+            portfolioLabels.map { name in
+                NSPredicate(format: "label == %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@",
+                            name, "\(name) ", "\(name),")
+            }
+        )).firstMatch
+        guard scrollAndTap(portfolio, named: "Portfolio", in: web, timeout: 35) else {
+            XCTFail("The Portfolio category was not tappable")
             return
         }
-        openCredential.tap()
+
+        let search = web.buttons.matching(
+            NSPredicate(format: "label IN %@", ["Search", "Buscar", "Rechercher", "بحث"])
+        ).firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 30), "Portfolio search did not appear")
+        search.tap()
+
+        let searchField = web.textFields.matching(NSPredicate(
+            format: "label IN %@ OR placeholderValue IN %@",
+            argumentArray: [
+                ["Search credentials...", "Buscar credenciales...", "Rechercher des titres...", "البحث في الشهادات..."],
+                ["Browse earned...", "Explorar obtenidos...", "Parcourir les obtenus...", "تصفّح المكتسبة..."],
+            ]
+        )).firstMatch
+        XCTAssertTrue(searchField.waitForExistence(timeout: 15), "Portfolio search field did not appear")
+        searchField.tap()
+        searchField.typeText(credentialTitle)
+
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            // Tapping the category heading keeps the search active while dismissing the keyboard.
+            let portfolioHeading = web.staticTexts.matching(NSCompoundPredicate(orPredicateWithSubpredicates:
+                portfolioLabels.map { NSPredicate(format: "label CONTAINS %@", $0) }
+            )).firstMatch
+            XCTAssertTrue(portfolioHeading.exists, "Portfolio heading was missing after entering the search")
+            portfolioHeading.tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "Portfolio search keyboard did not dismiss")
+        }
+
+        // Some WKWebView versions expose the loaded card's accessible name in place of its DOM ID.
+        let openCredential = web.buttons.matching(
+            NSPredicate(
+                format: "identifier BEGINSWITH %@ OR label == %@",
+                credentialButtonIDPrefix, "\(credentialButtonLabel), \(credentialIssuer)"
+            )
+        ).firstMatch
+        guard openCredential.waitForExistence(timeout: 90) else {
+            XCTFail("Portfolio search did not find \(credentialTitle)")
+            return
+        }
+        logHierarchy(of: openCredential, when: "found")
+        guard scrollAndTap(openCredential, named: credentialTitle, in: web, timeout: 30) else {
+            XCTFail("The Portfolio result \(credentialTitle) did not settle in the visible area")
+            return
+        }
 
         let details = web.descendants(matching: .any).matching(
             NSCompoundPredicate(orPredicateWithSubpredicates: [
@@ -111,12 +128,13 @@ final class SmokeSignInWalletUITests: XCTestCase {
         let issuer = details.descendants(matching: .staticText).matching(
             NSPredicate(format: "label CONTAINS %@", credentialIssuer)
         ).firstMatch
-        let contentLoaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            title.exists && title.frame.intersects(web.frame) &&
-                issuer.exists && issuer.frame.intersects(web.frame)
-        }, object: nil)
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [contentLoaded], timeout: 30), .completed,
+        let contentLoaded = poll(timeout: 30) {
+            guard title.exists, issuer.exists, web.exists else { return false }
+            let viewport = web.frame
+            return title.frame.intersects(viewport) && issuer.frame.intersects(viewport)
+        }
+        XCTAssertTrue(
+            contentLoaded,
             "The details for \(credentialTitle) from \(credentialIssuer) did not appear"
         )
 
@@ -133,39 +151,64 @@ final class SmokeSignInWalletUITests: XCTestCase {
         })
     }
 
-    private func scrollToTappable(
-        _ button: XCUIElement, in container: XCUIElement, clippedTo web: XCUIElement,
+    /// Prints the element's ancestor path and frames to Automation Output (LC-2471 hit-point triage).
+    private func logHierarchy(of element: XCUIElement, when moment: String) {
+        // Device Farm exposes no xcresult, so stdout is the only place this can be read.
+        print("[LC-2471] Capstone hierarchy (\(moment)) begin")
+        print(element.debugDescription)
+        print("[LC-2471] Capstone hierarchy (\(moment)) end")
+    }
+
+    private func scrollAndTap(
+        _ button: XCUIElement,
+        named name: String,
+        in web: XCUIElement,
         timeout: TimeInterval
     ) -> Bool {
+        print("[LC-2471] Waiting for \(name) in the WebView")
         let clock = ProcessInfo.processInfo
-        let deadline = clock.systemUptime + timeout
-        let tappable = NSPredicate { _, _ in button.exists && button.isEnabled && button.isHittable }
-        while clock.systemUptime < deadline {
-            let ready = XCTNSPredicateExpectation(predicate: tappable, object: nil)
-            let wait = min(2, max(0, deadline - clock.systemUptime))
-            if XCTWaiter.wait(for: [ready], timeout: wait) == .completed { return true }
-            if clock.systemUptime >= deadline { break }
-
-            let scrollFrame = container.frame
-            let viewport = scrollFrame.intersection(web.frame)
-            if viewport.isEmpty { continue }
-            let exists = button.exists
-            let frame = exists ? button.frame : .zero
+        var nextScrollAt = clock.systemUptime + 2
+        var previousFrame = CGRect.zero
+        return poll(timeout: timeout) {
+            guard web.exists else {
+                previousFrame = .zero
+                return false
+            }
+            let viewport = web.frame
+            let frame = button.exists ? button.frame : .zero
             let center = CGPoint(x: frame.midX, y: frame.midY)
-            // Give a visible loading card time to enable before scrolling again.
-            if !frame.isEmpty && viewport.contains(center) && !button.isEnabled { continue }
+            let safeViewport = viewport.insetBy(dx: 12, dy: 24)
+            if !frame.isEmpty && safeViewport.contains(center) {
+                defer { previousFrame = frame }
+                guard frame == previousFrame, button.isEnabled else { return false }
+                // WebKit can fail to supply a hit point for a visible accessibility element.
+                let centerOffset = CGVector(dx: center.x - viewport.minX, dy: center.y - viewport.minY)
+                print("[LC-2471] Tapping \(name) at the visible center \(center)")
+                web.coordinate(withNormalizedOffset: .zero).withOffset(centerOffset).tap()
+                return true
+            }
 
-            let origin = container.coordinate(withNormalizedOffset: .zero)
-            let x = viewport.midX - scrollFrame.minX
-            let top = viewport.minY - scrollFrame.minY
-            let start = origin.withOffset(CGVector(dx: x, dy: top + viewport.height * 0.65))
-            let end = origin.withOffset(CGVector(dx: x, dy: top + viewport.height * 0.32))
-            // Keep adjacent viewports overlapping and let the list fetch more near the end.
+            previousFrame = .zero
+            guard !viewport.isEmpty, clock.systemUptime >= nextScrollAt else { return false }
+            let start = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+            let end = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
             if !frame.isEmpty && center.y < viewport.midY {
                 end.press(forDuration: 0.03, thenDragTo: start)
             } else {
                 start.press(forDuration: 0.03, thenDragTo: end)
             }
+            nextScrollAt = clock.systemUptime + 1
+            return false
+        }
+    }
+
+    /// Probe accessibility outside XCTWaiter so a waiter's deadline cannot interrupt a frame read.
+    private func poll(timeout: TimeInterval, until ready: () -> Bool) -> Bool {
+        let clock = ProcessInfo.processInfo
+        let deadline = clock.systemUptime + timeout
+        while clock.systemUptime < deadline {
+            if ready() { return true }
+            Thread.sleep(forTimeInterval: min(0.25, max(0, deadline - clock.systemUptime)))
         }
         return false
     }

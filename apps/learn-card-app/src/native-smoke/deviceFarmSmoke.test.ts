@@ -741,17 +741,26 @@ describe('native smoke runners', () => {
         expect(swift).toContain('"login-email-submit"');
         expect(swift).toContain('"wallet-heading"');
         expect(swift).toContain('demo@learningeconomy.io');
-        expect(swift).toContain('wallet-credentials-see-all');
-        expect(swift).toContain('wallet-all-credentials');
+        expect(swift).toContain('"Portfolio"');
+        expect(swift).toContain('searchField.typeText(credentialTitle)');
+        expect(swift).toContain('keyboard.waitForNonExistence');
         expect(swift).toContain('wallet-open-capstone-project');
         expect(swift).toContain('Open Capstone Project');
-        expect(swift).toContain('button.isEnabled && button.isHittable');
+        expect(swift).toContain('scrollAndTap(portfolio, named: "Portfolio", in: web');
+        expect(swift).toContain('scrollAndTap(openCredential, named: credentialTitle, in: web');
+        expect(swift).toContain('guard frame == previousFrame, button.isEnabled');
+        expect(swift).not.toContain('XCTNSPredicateExpectation');
+        expect(swift).toContain(
+            'web.coordinate(withNormalizedOffset: .zero).withOffset(centerOffset).tap()'
+        );
+        expect(swift).not.toMatch(/openCredential\.(?:isHittable|tap\()/);
         expect(swift).toContain('credential-preview-content-');
         expect(espresso).toContain('login-email-submit');
         expect(espresso).toContain('wallet-heading');
         expect(espresso).toContain('wallet-credentials-see-all');
-        expect(espresso).toContain('wallet-all-credentials');
-        expect(espresso).toContain('button[not(@disabled)');
+        expect(espresso).toContain(
+            "#wallet-all-credentials button[id^='wallet-open-capstone-project-']:enabled"
+        );
         expect(espresso).toContain('credential-preview-content-');
         expect(espresso).toContain('forceJavascriptEnabled');
         for (const testSource of [swift, espresso]) {
