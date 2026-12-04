@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
+import { Router } from 'react-router-dom';
+import { createMemoryHistory } from 'history';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { inAppMessageValidator, type InAppMessage } from '@learncard/types';
 import { InAppMessageHost } from '../InAppMessageHost';
@@ -27,6 +29,7 @@ const launchDarkly = vi.hoisted(() => {
     const state = {
         native: false,
         gate: false,
+        settlingPath: '',
         messages: [] as InAppMessage[],
         accountDid: 'alice' as string | null,
         flagDeliveryReady: true,
@@ -71,8 +74,9 @@ vi.mock('../useCredentialFacts', () => ({
 vi.mock('../debug', () => ({ isInAppMessagesDebug: () => false, iamDebug: vi.fn() }));
 vi.mock('../usePresentationGate', () => ({
     useInAppMessagePresentationGate: () => ({
-        canPresent: state.gate,
-        reason: state.gate ? 'ok' : 'suppressed-route',
+        canPresent: state.gate && !state.settlingPath,
+        pathname: state.settlingPath,
+        reason: state.gate ? (state.settlingPath ? 'settling' : 'ok') : 'suppressed-route',
     }),
 }));
 vi.mock('../debugGlobals', () => ({ installInAppMessagesDebugGlobals: () => undefined }));
@@ -111,6 +115,7 @@ describe('message host impressions', () => {
         resetInAppMessageDismissals();
         resetInAppMessageEventSession();
         state.gate = false;
+        state.settlingPath = '';
         state.native = false;
         state.accountDid = 'alice';
         state.flagDeliveryReady = true;
@@ -122,6 +127,124 @@ describe('message host impressions', () => {
         setInAppMessageOverride(null);
         vi.useRealTimers();
         vi.restoreAllMocks();
+    });
+
+    describe('spotlight tours', () => {
+        const history = () => createMemoryHistory({ initialEntries: ['/passport'] });
+        beforeEach(() => {
+            vi.useFakeTimers();
+            state.gate = true;
+            vi.stubGlobal(
+                'ResizeObserver',
+                class {
+                    observe() {}
+                    disconnect() {}
+                }
+            );
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+                () => new DOMRect(80, 80, 80, 40)
+            );
+            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+                configurable: true,
+                value: vi.fn(),
+            });
+        });
+        afterEach(() => {
+            vi.unstubAllGlobals();
+            Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        });
+        const start = async (
+            steps: Array<{ anchor: string; title: string; route?: string }>,
+            siblings: InAppMessage[] = []
+        ) => {
+            state.messages = [
+                inAppMessageValidator.parse({
+                    id: 'tour',
+                    title: 'Guide',
+                    presentation: 'tour',
+                    tour: { steps },
+                    priority: 1,
+                }),
+                ...siblings,
+            ];
+            const onEvent = vi.fn();
+            const activate = vi.fn();
+            const router = history();
+            router.listen(location => {
+                state.settlingPath = location.pathname;
+            });
+            const view = render(
+                <Router history={router}>
+                    <>
+                        <button data-iam-anchor="one" onClick={activate}>
+                            Real control
+                        </button>
+                        <InAppMessageHost onEvent={onEvent} />
+                    </>
+                </Router>
+            );
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(1);
+            });
+            return { onEvent, activate, router, view };
+        };
+        it('silently aborts an unresolved tour without consuming frequency or fatigue', async () => {
+            const { onEvent } = await start([{ anchor: 'missing', title: 'Missing' }]);
+            expect(screen.queryByRole('dialog')).toBeNull();
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(3000);
+            });
+            expect(screen.queryByText('Skip')).toBeNull();
+            expect(getMessageLastSeen('tour', 'alice')).toBeFalsy();
+            expect(getInAppMessageFatigueState('alice').blockingShownThisSession).toBe(0);
+            expect(onEvent).not.toHaveBeenCalled();
+        });
+        it('releases the next eligible message after an all-missing tour aborts', async () => {
+            await start(
+                [{ anchor: 'missing', title: 'Missing' }],
+                [inAppMessageValidator.parse({ id: 'next', title: 'Another message' })]
+            );
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(3000);
+            });
+            expect(screen.getByText('Another message')).toBeTruthy();
+            expect(getMessageLastSeen('tour', 'alice')).toBeFalsy();
+        });
+        it.each(['Skip', 'Escape'])(
+            'allows %s while waiting for the first target',
+            async action => {
+                const { onEvent } = await start([{ anchor: 'absent', title: 'Wait' }]);
+                if (action === 'Skip') fireEvent.click(screen.getByText('Skip'));
+                else fireEvent.keyDown(window, { key: 'Escape' });
+                await act(async () => {
+                    await vi.advanceTimersByTimeAsync(3000);
+                });
+                expect(screen.queryByText('Skip')).toBeNull();
+                expect(onEvent).not.toHaveBeenCalled();
+            }
+        );
+        it('retains the active step on its own navigation, skips a missing anchor and permits the last click', async () => {
+            const { activate, router, onEvent } = await start([
+                { anchor: 'one', title: 'First' },
+                { anchor: 'missing', title: 'Missing', route: '/launchpad' },
+                { anchor: 'one', title: 'Last' },
+            ]);
+            expect(screen.getByRole('heading', { name: 'First' })).toBeTruthy();
+            fireEvent.click(screen.getByText('Real control'));
+            expect(activate).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByText('Next'));
+            expect(router.location.pathname).toBe('/launchpad');
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(3200);
+            });
+            expect(screen.getByText('3 of 3')).toBeTruthy();
+            expect(screen.getByText('Last')).toBeTruthy();
+            fireEvent.click(screen.getByText('Real control'));
+            expect(activate).toHaveBeenCalledOnce();
+            expect(screen.queryByRole('dialog')).toBeNull();
+            expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown', 'dismissed']);
+            expect(getInAppMessageFatigueState('alice').blockingShownThisSession).toBe(1);
+        });
     });
 
     it('gates private tests by account and route without engagement or fatigue state', async () => {

@@ -81,6 +81,8 @@ export interface UseInAppMessagesOptions {
     /** Load credential facts even when no active flag message currently requires them. */
     forceCredentialFacts?: boolean;
     campaigns?: MyCampaign[];
+    /** Account-scoped closures from this host, including tours with no available anchors. */
+    closedIds?: ReadonlySet<string>;
 }
 
 const EMPTY_REPORT: InAppMessagesReport = {
@@ -259,6 +261,9 @@ export const useInAppMessages = (
         const suppressed = (m: InAppMessage): boolean => {
             const campaign = campaignById.get(m.id);
             return (
+                Boolean(
+                    options.closedIds?.has(`${credentialFacts.accountDid ?? 'anonymous'}:${m.id}`)
+                ) ||
                 shouldSuppressMessage(
                     m.id,
                     m.frequency,
@@ -348,6 +353,7 @@ export const useInAppMessages = (
         ready,
         context,
         suppressionRevision,
+        options.closedIds,
     ]);
 
     useEffect(() => {
