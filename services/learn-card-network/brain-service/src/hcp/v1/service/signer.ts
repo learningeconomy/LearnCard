@@ -220,23 +220,39 @@ type ResolvedKmsKey = { keyArn: string; jwk: JWK & { kid: string } };
 export const KMS_KEY_REFRESH_INTERVAL_MS = 5 * 60_000;
 /** Floor between refreshes forced by an unknown `kid`, so junk tokens cannot spam KMS. */
 export const KMS_KEY_FORCED_REFRESH_MIN_MS = 30_000;
+/** Retry delay after a failed lookup, independent of the refresh interval. */
+export const KMS_KEY_RETRY_MS = 30_000;
+/**
+ * How long past a due refresh a failing instance may keep signing with the key it last
+ * resolved, so a short GetPublicKey outage does not stop sign-in.
+ */
+export const KMS_STALE_SIGNING_ALLOWANCE_MS = 5 * 60_000;
 /**
  * Longest-lived JWT this signer issues: the 15 min access token (request tickets are
  * 10 min, consent assertions 2 min). signer.test.ts fails if a token TTL outgrows it.
  */
 const LONGEST_SIGNED_TOKEN_MS = 15 * 60_000;
 /**
- * How long a retired key stays published after this instance sees the alias move. This
- * instance stops signing with it at once; a peer still on it notices within one refresh
- * interval; its last token then lives at most LONGEST_SIGNED_TOKEN_MS. So no valid token
- * outlives the window.
+ * How long a retired key stays published after an instance sees the alias move. The
+ * alias can move right after an instance's last successful lookup (L), and a healthy
+ * peer may retire the key at that moment. So every token signed with the cached key must
+ * expire by L + this window: signJwt enforces exp <= L + window and fails closed past it.
+ * With a refresh interval, the stale allowance and a 15 min token, that holds whenever
+ * the instance signs within L + interval + allowance.
  */
-export const KMS_RETIRED_KEY_GRACE_MS = KMS_KEY_REFRESH_INTERVAL_MS + LONGEST_SIGNED_TOKEN_MS;
+export const KMS_RETIRED_KEY_GRACE_MS =
+    KMS_KEY_REFRESH_INTERVAL_MS + KMS_STALE_SIGNING_ALLOWANCE_MS + LONGEST_SIGNED_TOKEN_MS;
 
 export const createKmsSigner = (options: KmsSignerOptions): HcpTokenSigner => {
-    const now = options.now ?? Date.now;
+    const now = options.now ?? (() => Date.now());
+    const graceMs = options.retiredKeyGraceMs ?? KMS_RETIRED_KEY_GRACE_MS;
     let current: ResolvedKmsKey | null = null;
-    let checkedAt = 0;
+    /** Last lookup that returned a key: bounds how long that key may still sign. */
+    let lastSuccessAt = 0;
+    /** No scheduled or forced lookup before this (set after a failure). */
+    let retryAt = 0;
+    /** Last lookup forced by an unknown kid: rate-limits those alone. */
+    let lastForcedAt = Number.NEGATIVE_INFINITY;
     let retired: { key: ResolvedKmsKey; retiredAt: number }[] = [];
     let inFlight: Promise<void> | null = null;
 
@@ -267,12 +283,12 @@ export const createKmsSigner = (options: KmsSignerOptions): HcpTokenSigner => {
                     retired = [{ key: current, retiredAt: at }, ...retired];
                 retired = retired.filter(entry => entry.key.jwk.kid !== next.jwk.kid);
                 current = next;
-                checkedAt = at;
+                lastSuccessAt = at;
             } catch (error) {
                 // No key yet: the caller fails and the next call retries. A warm instance
-                // keeps signing with its resolved key and tries again next interval.
+                // keeps its key (signJwt bounds how long) and retries on its own timer.
+                retryAt = now() + KMS_KEY_RETRY_MS;
                 if (!current) throw error;
-                checkedAt = now();
                 console.error('hcp-oauth kms key refresh', error);
             }
         })().finally(() => {
@@ -280,15 +296,14 @@ export const createKmsSigner = (options: KmsSignerOptions): HcpTokenSigner => {
         }));
 
     const resolved = async (force = false): Promise<ResolvedKmsKey> => {
-        const age = now() - checkedAt;
-        if (
-            !current ||
-            age >= KMS_KEY_REFRESH_INTERVAL_MS ||
-            (force && age >= KMS_KEY_FORCED_REFRESH_MIN_MS)
-        )
+        const at = now();
+        if (!current) await refresh();
+        else if (force && at - lastForcedAt >= KMS_KEY_FORCED_REFRESH_MIN_MS) {
+            lastForcedAt = at;
             await refresh();
-        const cutoff = now() - (options.retiredKeyGraceMs ?? KMS_RETIRED_KEY_GRACE_MS);
-        retired = retired.filter(entry => entry.retiredAt >= cutoff);
+        } else if (at - lastSuccessAt >= KMS_KEY_REFRESH_INTERVAL_MS && at >= retryAt)
+            await refresh();
+        retired = retired.filter(entry => entry.retiredAt >= now() - graceMs);
         return current!;
     };
 
@@ -297,6 +312,17 @@ export const createKmsSigner = (options: KmsSignerOptions): HcpTokenSigner => {
         async signJwt(payload, typ) {
             // kid, public key and Sign KeyId all come from this one snapshot.
             const key = await resolved();
+            // The alias may have moved right after the last successful lookup; a peer that
+            // saw it then drops this key at lastSuccessAt + grace. Fail closed rather than
+            // issue a token that outlives that.
+            const expMs =
+                typeof payload.exp === 'number'
+                    ? payload.exp * 1000
+                    : now() + LONGEST_SIGNED_TOKEN_MS;
+            if (expMs > lastSuccessAt + graceMs)
+                throw new Error(
+                    'HCP OAuth KMS key lookup is stale; refusing to sign until GetPublicKey succeeds'
+                );
             return compactJws(key.jwk.kid, typ, payload, async input => {
                 const output = (await options.client.send(
                     new options.commands.SignCommand({

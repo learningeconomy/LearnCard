@@ -12,7 +12,7 @@ import {
     jwtVerify,
     compactVerify,
 } from 'jose';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
     assertSignerAllowed,
@@ -22,6 +22,7 @@ import {
     KMS_KEY_FORCED_REFRESH_MIN_MS,
     KMS_KEY_REFRESH_INTERVAL_MS,
     KMS_RETIRED_KEY_GRACE_MS,
+    KMS_STALE_SIGNING_ALLOWANCE_MS,
     localSignerFromSecret,
     verifyWithSigner,
 } from './signer';
@@ -212,7 +213,7 @@ describe('KMS signer: alias repointed under a warm instance', () => {
         await expect(verifyWithSigner(signer, after, {})).resolves.toMatchObject({ n: 'after' });
     });
 
-    it('bounds the grace window by the refresh interval plus the longest token it signs', () => {
+    it('bounds the grace window by the refresh interval, the stale allowance and the longest token', () => {
         const longestTokenMs =
             Math.max(
                 DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
@@ -220,7 +221,7 @@ describe('KMS signer: alias repointed under a warm instance', () => {
                 CONSENT_ASSERTION_TTL_SECONDS
             ) * 1000;
         expect(KMS_RETIRED_KEY_GRACE_MS).toBeGreaterThanOrEqual(
-            KMS_KEY_REFRESH_INTERVAL_MS + longestTokenMs
+            KMS_KEY_REFRESH_INTERVAL_MS + KMS_STALE_SIGNING_ALLOWANCE_MS + longestTokenMs
         );
     });
 
@@ -271,6 +272,99 @@ describe('KMS signer: alias repointed under a warm instance', () => {
         expect(decodeProtectedHeader(token).kid).toBe(kid);
         await expect(verifyWithSigner(signer, token, {})).resolves.toMatchObject({ n: 1 });
         failing = false;
+    });
+});
+
+describe('KMS signer: failed and forced lookups (fake timers)', () => {
+    const START = Date.parse('2026-12-04T20:00:00Z');
+    const MIN = 60_000;
+    const at = (minutes: number) => vi.setSystemTime(START + minutes * MIN);
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('a failed lookup never lets an old-key token outlive a healthy peer retirement', async () => {
+        vi.useFakeTimers();
+        const kms = createFakeKms();
+        let failing = false;
+        const flaky = {
+            send: async (command: unknown) => {
+                if (failing && command instanceof kms.commands.GetPublicKeyCommand)
+                    throw new Error('ThrottlingException');
+                return kms.client.send(command);
+            },
+        };
+        const base = { keyId: 'alias/hcp-oauth-test', commands: kms.commands };
+
+        at(-5);
+        const peer = createKmsSigner({ ...base, client: kms.client });
+        await peer.signJwt({}, 'JWT');
+        at(0);
+        const stale = createKmsSigner({ ...base, client: flaky });
+        await stale.signJwt({}, 'JWT');
+        const oldKid = await kidOf(kms.privateKey);
+
+        // The alias moves right after stale's lookup; the peer retires the old key at 0.
+        kms.repointAlias();
+        const newKid = await kidOf(kms.privateKey);
+        await peer.signJwt({}, 'JWT');
+        expect((await peer.jwks()).keys.map(key => key.kid)).toEqual([newKid, oldKid]);
+
+        // One failed lookup at minute 5, then an old-key token at minute 9 expiring at 24.
+        failing = true;
+        at(5);
+        await stale.signJwt({ exp: (START + 20 * MIN) / 1000 }, 'JWT');
+        at(9);
+        const token = await stale.signJwt({ n: 'stale', exp: (START + 24 * MIN) / 1000 }, 'JWT');
+        expect(decodeProtectedHeader(token).kid).toBe(oldKid);
+
+        // Past the bound the stale instance fails closed instead of outliving the window.
+        at(11);
+        await expect(stale.signJwt({ exp: (START + 26 * MIN) / 1000 }, 'JWT')).rejects.toThrow(
+            /stale/
+        );
+
+        // It retries on its own timer and recovers onto the new key.
+        failing = false;
+        at(11.5);
+        const recovered = await stale.signJwt({ exp: (START + 26 * MIN) / 1000 }, 'JWT');
+        expect(decodeProtectedHeader(recovered).kid).toBe(newKid);
+
+        // The peer still accepts the minute-9 token until it expires.
+        at(23.9);
+        await expect(verifyWithSigner(peer, token, {})).resolves.toMatchObject({ n: 'stale' });
+    });
+
+    it('the first unknown kid right after a normal load refreshes at once; repeats stay rate-limited', async () => {
+        vi.useFakeTimers();
+        const kms = createFakeKms();
+        const base = { keyId: 'alias/hcp-oauth-test', client: kms.client, commands: kms.commands };
+        const lookups = () => kms.calls.filter(call => call === 'GetPublicKey').length;
+
+        at(0);
+        const self = createKmsSigner(base);
+        await self.signJwt({}, 'JWT');
+        kms.repointAlias();
+        const peer = createKmsSigner(base);
+        const fromPeer = await peer.signJwt({ n: 'peer' }, 'JWT');
+
+        // One second after a normal load, the first miss still re-resolves.
+        vi.setSystemTime(START + 1_000);
+        const before = lookups();
+        await expect(verifyWithSigner(self, fromPeer, {})).resolves.toMatchObject({ n: 'peer' });
+        expect(lookups()).toBe(before + 1);
+
+        // Repeated misses inside the cooldown do not reach KMS.
+        const forged = await generateLocalSigner().signJwt({}, 'JWT');
+        vi.setSystemTime(START + 2_000);
+        for (let i = 0; i < 5; i += 1)
+            await expect(verifyWithSigner(self, forged, {})).rejects.toThrow();
+        expect(lookups()).toBe(before + 1);
+
+        // After the cooldown one more miss gets one more lookup.
+        vi.setSystemTime(START + 31_000);
+        await expect(verifyWithSigner(self, forged, {})).rejects.toThrow();
+        expect(lookups()).toBe(before + 2);
     });
 });
 
