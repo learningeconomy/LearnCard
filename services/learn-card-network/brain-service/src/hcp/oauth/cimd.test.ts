@@ -173,7 +173,7 @@ describe('CIMD cache TTL', () => {
 });
 
 describe('CIMD fetch over real TLS', () => {
-    const tls = createTestTls(['client.lc.test', 'redirect.lc.test']);
+    const tls = createTestTls(['client.lc.test', 'redirect.lc.test', '127.0.0.1']);
     let server: https.Server;
     let port = 0;
     const hits: string[] = [];
@@ -235,6 +235,53 @@ describe('CIMD fetch over real TLS', () => {
                 resolve: async () => [{ address: '10.0.0.5', family: 4 }],
             }).resolve(id)
         ).rejects.toThrow(/special-use/);
+    });
+
+    describe('IP-literal client_id hosts are vetted before any connection (review of a86d3cc9a)', () => {
+        const literalId = (host: string, path = '/literal.json') =>
+            `https://${host}:${port}${path}`;
+
+        it.each([
+            '127.0.0.1',
+            '[::1]',
+            '[::ffff:127.0.0.1]',
+            '10.0.0.5',
+            '169.254.169.254',
+            '192.168.1.1',
+            '[fd12::1]',
+            '[64:ff9b::a9fe:a9fe]',
+        ])('refuses the special-use literal %s without connecting', async host => {
+            const before = hits.length;
+            await expect(
+                resolver({ allowLoopback: false }).resolve(literalId(host))
+            ).rejects.toMatchObject({
+                kind: 'terminal',
+                message: expect.stringMatching(/special-use/),
+            });
+            expect(hits.length - before).toBe(0);
+        });
+
+        it.each(['10.0.0.5', '169.254.169.254', '[fd12::1]'])(
+            'the dev loopback exception does not open other special-use literals: %s',
+            async host => {
+                const before = hits.length;
+                await expect(
+                    resolver({ allowLoopback: true }).resolve(literalId(host))
+                ).rejects.toThrow(/special-use/);
+                expect(hits.length - before).toBe(0);
+            }
+        );
+
+        it.each(['127.0.0.1'])(
+            'the dev loopback exception still fetches a loopback literal: %s',
+            async host => {
+                const id = literalId(host, '/dev-literal.json');
+                respond = () => ({ status: 200, body: JSON.stringify(doc({ client_id: id })) });
+                await expect(resolver({ allowLoopback: true }).resolve(id)).resolves.toMatchObject({
+                    client_id: id,
+                });
+            }
+        );
     });
 
     it('refuses to allow loopback fetches in production', () => {

@@ -148,26 +148,37 @@ export type CimdFetchOptions = {
 
 type FetchedDocument = { body: string; cacheControl: string | undefined };
 
+/**
+ * The one address check for CIMD fetches (CIMD §10.7), used by the DNS lookup callback
+ * and, for IP-literal hosts (Node skips `lookup` for those), before https.request.
+ */
+const addressProblem = (address: string, allowLoopback: boolean): CimdError | null => {
+    if (allowLoopback && isLoopbackAddress(address)) return null;
+    if (isSpecialUseAddress(address))
+        return new CimdError('terminal', 'client_id host resolves to a special-use address');
+    return null;
+};
+
+/** The host as an IP literal (brackets stripped from IPv6), or null for a name. */
+const literalAddress = (hostname: string): string | null => {
+    const bare = hostname.replace(/^\[|\]$/g, '');
+    return isIP(bare) ? bare : null;
+};
+
 /** A DNS lookup that vets every address, then pins the connection to a vetted one. */
 const guardedLookup =
     (resolve: ResolveHost, allowLoopback: boolean): LookupFunction =>
     (hostname, options, callback) => {
         const vet = async () => {
-            const literal = isIP(hostname.replace(/^\[|\]$/g, ''))
-                ? hostname.replace(/^\[|\]$/g, '')
-                : null;
+            const literal = literalAddress(hostname);
             const addresses = literal
                 ? [{ address: literal, family: isIP(literal) }]
                 : await resolve(hostname);
             if (addresses.length === 0)
                 throw new CimdError('transient', 'client_id host did not resolve');
             for (const { address } of addresses) {
-                if (allowLoopback && isLoopbackAddress(address)) continue;
-                if (isSpecialUseAddress(address))
-                    throw new CimdError(
-                        'terminal',
-                        'client_id host resolves to a special-use address'
-                    );
+                const problem = addressProblem(address, allowLoopback);
+                if (problem) throw problem;
             }
             return addresses[0]!;
         };
@@ -195,6 +206,11 @@ export const fetchCimdDocument = (
     const maxBytes = options.maxBytes ?? CIMD_MAX_BYTES;
     const timeoutMs = options.timeoutMs ?? CIMD_TIMEOUT_MS;
     const url = new URL(clientId);
+    // Node connects straight to an IP-literal host without calling `lookup`, so vet
+    // literals here, before any connection is opened.
+    const literal = literalAddress(url.hostname);
+    const problem = literal ? addressProblem(literal, options.allowLoopback === true) : null;
+    if (problem) return Promise.reject(problem);
     return new Promise((resolvePromise, reject) => {
         let settled = false;
         const done = (error: Error | null, value?: FetchedDocument) => {
