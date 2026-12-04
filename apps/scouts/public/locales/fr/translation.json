@@ -304,6 +304,7 @@
             }
         },
         "credential": {
+            "moreOptions": "Plus d’options",
             "about": "À propos",
             "criteria": "Critères",
             "alignments": "Alignements",

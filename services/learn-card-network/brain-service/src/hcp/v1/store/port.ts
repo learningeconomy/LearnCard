@@ -122,6 +122,35 @@ export type StoredOAuthClient = {
 };
 
 /**
+ * An OAuth refresh token (LC-2464). Opaque to the client; only its SHA-256 is stored.
+ * Each use rotates it: the presented token becomes `rotated` and names its successor,
+ * and every token minted from one login shares `familyId`. Presenting a token that is
+ * no longer `active` is reuse (OAuth 2.1 §4.3.1) and revokes the family and the grant.
+ */
+export type StoredRefreshToken = {
+    /** base64url SHA-256 of the token. */
+    tokenHash: string;
+    familyId: string;
+    grantId: string;
+    /** The grant's subject, so deleteSubjectData removes the family too. */
+    subjectDid: string;
+    /** OAuth client_id the token was issued to. */
+    clientId: string;
+    /** RFC 8707 resource (access token audience). */
+    resource: string;
+    scope: string;
+    status: 'active' | 'rotated' | 'revoked';
+    /** ISO 8601. */
+    issuedAt: string;
+    /** Unused for this long after issue and it is dead (sliding idle limit). */
+    idleExpiresAt: string;
+    /** The family's hard end, fixed at the first login. */
+    absoluteExpiresAt: string;
+    replacedByHash: string | null;
+    revokedReason: string | null;
+};
+
+/**
  * Every lifecycle change takes the audit event that records it (Draft 3 §8.1). The
  * adapter writes change and event in one transaction: both commit or neither does,
  * and a change that does not happen (a `false` result) writes no event.
@@ -201,4 +230,18 @@ export interface HcpV1Store {
      */
     saveOAuthClient(client: StoredOAuthClient): Promise<void>;
     getOAuthClient(clientId: string): Promise<StoredOAuthClient | null>;
+
+    /** Stores a new refresh token (first of its family). */
+    insertRefreshToken(token: StoredRefreshToken): Promise<void>;
+    getRefreshToken(tokenHash: string): Promise<StoredRefreshToken | null>;
+    /**
+     * Marks `tokenHash` rotated (naming `next`) and stores `next`, only when `tokenHash`
+     * is still active: one atomic check, so two concurrent uses cannot both rotate.
+     * Returns false, changing nothing, when it was not active.
+     */
+    rotateRefreshToken(tokenHash: string, next: StoredRefreshToken, at: string): Promise<boolean>;
+    /** Revokes every non-revoked token in a family. Returns how many changed. */
+    revokeRefreshFamily(familyId: string, reason: string, at: string): Promise<number>;
+    /** Revokes every non-revoked token bound to a grant. Returns how many changed. */
+    revokeRefreshTokensForGrant(grantId: string, reason: string, at: string): Promise<number>;
 }

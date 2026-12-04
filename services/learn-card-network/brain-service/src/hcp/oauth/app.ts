@@ -4,8 +4,8 @@
  * Runs on a free high port against an injected HcpV1Store so Roadie's :4319 need
  * not restart. Fastify mount (docker-entry) can wrap the same controllers later.
  *
- * Consent is DID-authenticated: authorize hands off to the LearnCard app's
- * `/hcp/connect?oauth_request=<ticket>`, and `/oauth/consent/complete?assertion=`
+ * Consent is DID-authenticated: authorize hands off to the LearnCard app's consent
+ * route (`/connect-app?oauth_request=<ticket>` by default, LC-2464), and `/oauth/consent/complete?assertion=`
  * finishes from the brain's signed assertion (Allow or Don't allow). Once a request's
  * client and redirect_uri are validated, errors redirect there with `state`. The
  * typed subject/grant form exists only with `devTypedConsent` outside production.
@@ -22,13 +22,20 @@ import {
     registerClient,
     type AsDeps,
 } from './as';
+import type { CimdResolver } from './cimd';
 import {
     bearerChallenge,
     buildAuthorizationServerMetadata,
     buildProtectedResourceMetadata,
     DEFAULT_SCOPES_SUPPORTED,
+    defaultScopes,
+    JWKS_PATH,
+    protectedResourceMetadataUrl,
 } from './metadata';
 import { hcpOAuthEnvironment } from './environment';
+import { createMemoryKv, type HcpOAuthKv } from './kv';
+import type { HcpTokenSigner } from './signer';
+import { DEFAULT_CONSENT_PATH } from './tenants';
 import { createHcpHttpRateLimiter, type HcpHttpRateLimitOptions } from './rate-limit';
 import { extractBearer, resolveBearerToGrant } from './rs';
 import { createMemoryOAuthSessionStore, type HcpOAuthSessionStore } from './session-store';
@@ -39,14 +46,24 @@ export type CreateHcpOAuthAppOptions = {
     /** settleGrantExpiry needs these. */
     hcp: Pick<HcpV1Deps, 'store' | 'now' | 'newId' | 'providerId' | 'contracts'>;
     issuerUrl: string;
+    /** RFC 8707 resource (token audience). Production: `<issuer>/mcp`. Defaults to issuerUrl. */
     resourceUrl?: string;
-    tokenSecret: string;
+    /** ES256 signer: KMS in production, a local key in dev and tests. */
+    signer: HcpTokenSigner;
     sessions?: HcpOAuthSessionStore;
+    /** Shared short-lived state (refresh grace window). Redis in production. */
+    kv?: HcpOAuthKv;
+    /** Accept CIMD (https client_id URLs) and advertise it. */
+    cimd?: CimdResolver;
+    /** Serve RFC 7591 registration (HCP_OAUTH_DCR_ENABLED). Defaults to true. */
+    dcrEnabled?: boolean;
     scopesSupported?: string[];
     accessTokenTtlSeconds?: number;
     now?: () => Date;
-    /** The LearnCard app (origin, no trailing path) whose `/hcp/connect` takes consent. */
-    consentAppUrl: string;
+    /** The LearnCard app origin; consent is at `${consentAppUrl}${DEFAULT_CONSENT_PATH}`. */
+    consentAppUrl?: string;
+    /** Full consent URL; overrides consentAppUrl. */
+    consentUrl?: string;
     /**
      * Local dev and tests only: serve the typed subject DID + grant id form at
      * `/oauth/consent` instead of handing off to the app. It authenticates nobody.
@@ -99,7 +116,7 @@ const consentPage = (requestId: string): string => `<!doctype html>
   <h1>HCP grant consent (dev typed form)</h1>
   <p>Select an <strong>already-issued</strong> active grant. Dev and tests only
   (<code>devTypedConsent</code>): this form authenticates nobody. Real consent runs in the
-  LearnCard app (<code>/hcp/connect</code>) with DID auth.</p>
+  LearnCard app with DID auth.</p>
   <form method="post" action="/oauth/consent">
     <input type="hidden" name="request_id" value="${escapeHtml(requestId)}"/>
     <label for="subject_did">Subject DID</label>
@@ -120,8 +137,15 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
     const issuerUrl = options.issuerUrl.replace(/\/$/, '');
     const resourceUrl = (options.resourceUrl ?? options.issuerUrl).replace(/\/$/, '');
     const sessions = options.sessions ?? createMemoryOAuthSessionStore(options.store);
+    const dcrEnabled = options.dcrEnabled ?? true;
+    const consentUrl =
+        options.consentUrl ??
+        (options.consentAppUrl
+            ? `${options.consentAppUrl.replace(/\/$/, '')}${DEFAULT_CONSENT_PATH}`
+            : null);
+    if (!consentUrl && !typedConsent) throw new Error('createHcpOAuthApp needs consentUrl');
     const tokenConfig: TokenSignerConfig = {
-        secret: options.tokenSecret,
+        signer: options.signer,
         issuerUrl,
         resourceUrl,
         accessTokenTtlSeconds: options.accessTokenTtlSeconds,
@@ -133,34 +157,61 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
         tokens: tokenConfig,
         hcp: options.hcp,
         now: options.now,
-        consentAppUrl: options.consentAppUrl,
+        consentUrl: consentUrl ?? '',
+        cimd: options.cimd,
+        kv: options.kv ?? createMemoryKv(),
+        // During the move from the origin to `<origin>/mcp`, the bare origin is accepted.
+        resourceAliases: resourceUrl !== issuerUrl ? [issuerUrl] : [],
         scopesSupported,
         typedConsent,
     };
+    const metadataUrl = protectedResourceMetadataUrl(resourceUrl);
+    // RFC 9728 §3: PRM at the path-inserted URL for the resource; the root copy stays for
+    // clients that probe the origin.
+    const prmPaths = [
+        ...new Set([new URL(metadataUrl).pathname, '/.well-known/oauth-protected-resource']),
+    ];
+    /** The 401 challenge names the minimal read set: SDKs request what it names. */
+    const challengeScopes = defaultScopes(scopesSupported);
 
     const app = express();
     app.use(express.json());
     app.use(express.urlencoded({ extended: false }));
     const httpRateLimit = createHcpHttpRateLimiter(options.rateLimit);
 
-    app.get('/.well-known/oauth-protected-resource', (_req, res) => {
+    app.get(prmPaths, (_req, res) => {
         res.json(buildProtectedResourceMetadata({ issuerUrl, resourceUrl }, scopesSupported));
     });
 
     app.get('/.well-known/oauth-authorization-server', httpRateLimit, (_req, res) => {
-        res.json(buildAuthorizationServerMetadata({ issuerUrl, resourceUrl }, scopesSupported));
+        res.json(
+            buildAuthorizationServerMetadata({ issuerUrl, resourceUrl }, scopesSupported, {
+                cimd: Boolean(options.cimd),
+                dcr: dcrEnabled,
+            })
+        );
     });
 
-    app.post('/oauth/register', async (req, res, next) => {
+    app.get(JWKS_PATH, async (_req, res, next) => {
         try {
-            const result = await registerClient(asDeps, req.body ?? {});
-            if (!result.ok)
-                return jsonError(res, result.status, result.error, result.error_description);
-            res.status(201).json(result.data);
+            res.set('Cache-Control', 'public, max-age=300');
+            res.json(await options.signer.jwks());
         } catch (error) {
             next(error);
         }
     });
+
+    if (dcrEnabled)
+        app.post('/oauth/register', async (req, res, next) => {
+            try {
+                const result = await registerClient(asDeps, req.body ?? {});
+                if (!result.ok)
+                    return jsonError(res, result.status, result.error, result.error_description);
+                res.status(201).json(result.data);
+            } catch (error) {
+                next(error);
+            }
+        });
 
     app.get('/oauth/authorize', httpRateLimit, async (req, res, next) => {
         try {
@@ -234,9 +285,22 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
     app.post('/oauth/token', async (req, res, next) => {
         try {
             const body = req.body ?? {};
+            res.set('Cache-Control', 'no-store');
+            // Public clients only: a client that authenticates anyway is invalid_client
+            // (CIMD -03 §5; RFC 6749 §2.3).
+            if (req.header('authorization') || body.client_secret !== undefined) {
+                return jsonError(
+                    res,
+                    401,
+                    'invalid_client',
+                    'this server supports only public clients (no client authentication)'
+                );
+            }
             const str = (value: unknown): string | null =>
                 typeof value === 'string' ? value : null;
             const result = await exchangeToken(asDeps, {
+                refresh_token: str(body.refresh_token),
+                scope: str(body.scope),
                 grant_type: str(body.grant_type),
                 code: str(body.code),
                 redirect_uri: str(body.redirect_uri),
@@ -262,8 +326,8 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
                 res.set(
                     'WWW-Authenticate',
                     bearerChallenge({
-                        scope: scopesSupported,
-                        resourceMetadataUrl: `${resourceUrl}/.well-known/oauth-protected-resource`,
+                        scope: challengeScopes,
+                        resourceMetadataUrl: metadataUrl,
                     })
                 );
                 return jsonError(res, 401, 'invalid_token', 'Bearer token required');
@@ -274,8 +338,8 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
                     'WWW-Authenticate',
                     bearerChallenge({
                         error: resolved.error,
-                        scope: scopesSupported,
-                        resourceMetadataUrl: `${resourceUrl}/.well-known/oauth-protected-resource`,
+                        scope: challengeScopes,
+                        resourceMetadataUrl: metadataUrl,
                     })
                 );
                 return jsonError(res, resolved.status, resolved.error);

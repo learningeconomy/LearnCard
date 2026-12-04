@@ -2,32 +2,19 @@ import React, { useMemo } from 'react';
 import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 import { useHistory, useLocation } from 'react-router-dom';
 
-import {
-    useHcpChange,
-    useHcpContractOffer,
-    useHcpOAuthApprove,
-    useHcpOAuthDeny,
-} from 'learn-card-base/hcp/useHcp';
+import { useHcpChange, useHcpContractOffer } from 'learn-card-base/hcp/useHcp';
 import * as m from '../../paraglide/messages.js';
 import ConsentScreen from './ConsentScreen';
 import {
     contractGrantRequest,
     grantRequestFor,
     parseConsentLink,
-    requestFromOAuth,
     requestFromOffer,
-    type OAuthSignIn,
 } from './consentLink';
 import { HcpHeader } from './HcpPage';
 import HcpProfileGate from './HcpProfileGate';
-import { HcpLoading } from './HcpStates';
-
-const BadLink: React.FC = () => (
-    <div role="alert" className="p-4 bg-red-50 border border-red-100 rounded-2xl">
-        <p className="text-sm font-medium text-red-700">{m['hcp.connect.badTitle']()}</p>
-        <p className="text-sm text-red-700">{m['hcp.connect.badBody']()}</p>
-    </div>
-);
+import { HcpBadLink, HcpLoading } from './HcpStates';
+import OAuthConsent from './OAuthConsent';
 
 /** LC-2421: the brain resolves the contract; Allow grants under the version shown. */
 const ContractConsent: React.FC<{ contractUri: string; client: string | null }> = ({
@@ -40,7 +27,7 @@ const ContractConsent: React.FC<{ contractUri: string; client: string | null }> 
 
     if (offer.isPending) return <HcpLoading />;
     const request = offer.data ? requestFromOffer(offer.data, client) : null;
-    if (!offer.data || !request) return <BadLink />;
+    if (!offer.data || !request) return <HcpBadLink />;
     const data = offer.data;
 
     return (
@@ -63,46 +50,6 @@ const ContractConsent: React.FC<{ contractUri: string; client: string | null }> 
     );
 };
 
-/**
- * An MCP host (e.g. Claude Code) signing in through the HCP OAuth AS. Allow issues a
- * grant to the host's DID for the scopes shown; either answer hands the browser back
- * to the AS (at the URL the brain returns), which tells the host, so it never hangs.
- * Only if the brain cannot answer Don't allow (e.g. a bad ticket) does it go to /hcp.
- */
-const OAuthConsent: React.FC<{ signIn: OAuthSignIn }> = ({ signIn }) => {
-    const history = useHistory();
-    const approve = useHcpOAuthApprove();
-    const deny = useHcpOAuthDeny();
-    const request = requestFromOAuth(
-        signIn,
-        m['hcp.connect.oauthPurpose']({ app: signIn.clientName })
-    );
-
-    return (
-        <ConsentScreen
-            request={request}
-            oauth={{ scopes: signIn.scopes }}
-            pending={approve.isPending || approve.isSuccess || deny.isPending || deny.isSuccess}
-            failed={approve.isError}
-            onAllow={() =>
-                approve.mutate(
-                    { ticket: signIn.ticket },
-                    { onSuccess: ({ completeUrl }) => window.location.assign(completeUrl) }
-                )
-            }
-            onDeny={() =>
-                deny.mutate(
-                    { ticket: signIn.ticket },
-                    {
-                        onSuccess: ({ completeUrl }) => window.location.assign(completeUrl),
-                        onError: () => history.replace('/hcp'),
-                    }
-                )
-            }
-        />
-    );
-};
-
 /** `/hcp/connect?...`: an app asks to see some of the person's info. */
 const HcpConnectPage: React.FC = () => {
     const location = useLocation();
@@ -117,9 +64,9 @@ const HcpConnectPage: React.FC = () => {
                     <HcpHeader title={m['hcp.connect.heading']()} />
                     <HcpProfileGate>
                         {parsed.kind === 'bad' ? (
-                            <BadLink />
+                            <HcpBadLink />
                         ) : parsed.kind === 'oauth' ? (
-                            <OAuthConsent signIn={parsed.signIn} />
+                            <OAuthConsent signIn={parsed.signIn} fallbackPath="/hcp" />
                         ) : parsed.kind === 'contract' ? (
                             <ContractConsent
                                 contractUri={parsed.contractUri}
