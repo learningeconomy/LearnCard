@@ -1,9 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { useSignInAdapter } from 'learn-card-base';
-import { getLogger, useDeleteMyClassLinkData, getContactEmail } from 'learn-card-base';
+import {
+    getLogger,
+    useDeleteMyClassLinkData,
+    useAuthSessionProvider,
+    useDeleteServerAccount,
+    useResumeAccountDeletion,
+    getContactEmail,
+} from 'learn-card-base';
 const log = getLogger('delete-user-confirmation-prompt');
 
 import useFirebase from '../../hooks/useFirebase';
+import { useAppAuth } from '../../providers/AuthCoordinatorProvider';
+import { getAccountDeletionJournal } from './accountDeletionJournal';
+import { deleteAccount } from './deleteAccount';
 import { useWallet } from 'learn-card-base';
 import { useCurrentUser, useModal } from 'learn-card-base';
 import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
@@ -30,6 +40,10 @@ const DeleteUserConfirmationPrompt: React.FC<{
     const { removeAllVCsFromWallet, initWallet } = useWallet();
     const { deleteFirebaseUser } = useFirebase();
     const { mutateAsync: deleteMyClassLinkData } = useDeleteMyClassLinkData();
+    const { mutateAsync: resumeAccountDeletion } = useResumeAccountDeletion();
+    const { mutateAsync: deleteServerAccount } = useDeleteServerAccount();
+    const { authProvider, forgetDevice } = useAppAuth();
+    const liveSessionProvider = useAuthSessionProvider();
     const currentUser = useCurrentUser();
     const { newModal } = useModal();
     const authToken = getAuthToken();
@@ -51,7 +65,22 @@ const DeleteUserConfirmationPrompt: React.FC<{
         null
     );
     const [isLoading, setIsLoading] = useState<boolean>(false);
-    const [error, setError] = useState<string>('');
+    const [cleanupPending, setCleanupPending] = useState(false);
+    const [error, setError] = useState<'recent-login' | 'failed' | null>(null);
+
+    useEffect(() => {
+        if (authToken === 'dummy') return;
+        let active = true;
+        void getAccountDeletionJournal()
+            .then(journal => journal.read())
+            .then(pending => {
+                if (active && pending) setCleanupPending(true);
+            })
+            .catch(error => log.error('account.deletion.read_pending', error));
+        return () => {
+            active = false;
+        };
+    }, [authToken, currentUser?.uid]);
 
     useEffect(() => {
         const getLCNeworkProfile = async () => {
@@ -83,6 +112,7 @@ const DeleteUserConfirmationPrompt: React.FC<{
     const handleDeleteAccount = async (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
         e.preventDefault();
         deletingAccountStore.set.deletingAccount(true);
+        setError(null);
         setIsLoading(true);
         if (canDelete) {
             if (authToken === 'dummy') {
@@ -93,28 +123,48 @@ const DeleteUserConfirmationPrompt: React.FC<{
                 confirmationStore.set.showConfirmation(true);
                 setIsLoading(false);
             } else {
-                const userDeleted = await deleteFirebaseUser();
+                const userDeleted = await deleteAccount({
+                    authProvider: liveSessionProvider ?? authProvider,
+                    getJournal: getAccountDeletionJournal,
+                    getCurrentUserCreatedAt: () => adapter.getCurrentUser()?.createdAt,
+                    getCurrentUid: () => adapter.getCurrentUser()?.id,
+                    deleteServerAccount,
+                    resumeAccountDeletion,
+                    deleteFirebaseUser,
+                    deleteMyClassLinkData,
+                    log,
+                });
 
                 if (userDeleted.success) {
-                    // Only after Firebase deletion succeeds: on auth/requires-recent-login the
-                    // account must keep its ClassLink link. Uses DID auth (the wallet still
-                    // works) and is idempotent; lca-api also cascades it server-side, so a
-                    // failure is logged and deletion still completes.
-                    await deleteMyClassLinkData().catch(error =>
-                        log.error('classlink.cleanup.failed', error)
+                    setCleanupPending(false);
+                    // The server already deleted the account. A local cleanup failure must
+                    // not leave a stale device signer active or strand the modal.
+                    try {
+                        await removeAllVCsFromWallet();
+                    } catch (error) {
+                        log.error('account.deletion.wallet_cleanup', error);
+                    }
+                    try {
+                        await handleLCNetworkProfileDelete();
+                    } catch (error) {
+                        log.error('account.deletion.profile_cleanup', error);
+                    }
+                    // The key share belongs to the deleted account: a later sign-in on this
+                    // device must not rebuild it.
+                    await forgetDevice().catch(error =>
+                        log.error('account.deletion.forget_device', error)
                     );
-                    await removeAllVCsFromWallet();
-                    await handleLCNetworkProfileDelete();
                     newModal(<DeleteAccountModal />, { sectionClassName: 'max-w-[350px]!' });
                     handleLogout(e);
                     confirmationStore.set.showConfirmation(true);
                     setIsLoading(false);
                 } else {
-                    if (userDeleted.message === 'auth/requires-recent-login') {
-                        setError(m['profile.delete.recentLoginRequired']());
-                    } else {
-                        setError(String(userDeleted.message ?? ''));
-                    }
+                    setCleanupPending(Boolean(userDeleted.cleanupPending));
+                    setError(
+                        userDeleted.message === 'auth/requires-recent-login'
+                            ? 'recent-login'
+                            : 'failed'
+                    );
                     setIsLoading(false);
                     deletingAccountStore.set.deletingAccount(false);
                 }
@@ -185,20 +235,28 @@ const DeleteUserConfirmationPrompt: React.FC<{
                             : 'delete-account-confirmation-description'
                     }
                 />
-                {error && (
+                {(error || cleanupPending) && (
                     <p
                         id="delete-account-error"
                         role="alert"
                         className="text-center login-input-error-msg"
                     >
-                        {error}{' '}
-                        <button
-                            type="button"
-                            onClick={handleReAuthenticateRedirect}
-                            className="text-mv_blue-700 font-bold mt-2"
-                        >
-                            {m['profile.delete.reauthenticateHere']()}
-                        </button>
+                        {error === 'recent-login' ? (
+                            <>
+                                {m['profile.delete.recentLoginRequired']()}{' '}
+                                <button
+                                    type="button"
+                                    onClick={handleReAuthenticateRedirect}
+                                    className="text-mv_blue-700 font-bold mt-2"
+                                >
+                                    {m['profile.delete.reauthenticateHere']()}
+                                </button>
+                            </>
+                        ) : cleanupPending ? (
+                            m['profile.delete.cleanupPending']()
+                        ) : (
+                            m['error.generic']()
+                        )}
                     </p>
                 )}
             </IonRow>
@@ -218,7 +276,9 @@ const DeleteUserConfirmationPrompt: React.FC<{
                     >
                         {isLoading
                             ? m['profile.delete.loading']()
-                            : m['profile.delete.deleteForever']()}
+                            : cleanupPending
+                              ? m['common.tryAgain']()
+                              : m['profile.delete.deleteForever']()}
                     </button>
                 </IonCol>
             </IonRow>

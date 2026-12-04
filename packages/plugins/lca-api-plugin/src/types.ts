@@ -547,7 +547,7 @@ export type LCAPluginMethods = {
     ) => Promise<{ success: boolean; error?: string; vp?: string }>;
     updatePreferences: (preferences: PreferencesType) => Promise<boolean>;
     createPreferences: (preferences: CreatePreferencesType) => Promise<boolean>;
-    getPreferencesForDid: () => Promise<PreferencesType>;
+    getPreferencesForDid: () => Promise<PreferencesType & { readonly locked?: boolean }>;
     sendEndorsementShareLink: (
         email: string,
         shareLink: string,
@@ -594,11 +594,19 @@ export type LCAPluginMethods = {
         providerType: AuthProviderType
     ) => Promise<{ success: boolean }>;
 
+    /**
+     * Delete the account's key record, its ClassLink data and (Firebase) its Firebase user.
+     * Needs a recent sign-in. `firebaseUserDeleted: false` means the client deletes it.
+     */
     deleteUserKey: (
         authToken: string,
         providerType: AuthProviderType,
         challenge: string
-    ) => Promise<{ success: boolean }>;
+    ) => Promise<{
+        success: boolean;
+        firebaseUserDeleted?: boolean;
+        classLinkCleanupPending?: boolean;
+    }>;
 
     deleteMyClassLinkData: () => Promise<{ deleted: number }>;
 };

@@ -6,7 +6,13 @@ import app from '@firebase';
 /** The Firebase Admin calls the sign-in email helpers use. */
 export type AdminAuth = Pick<
     admin.auth.Auth,
-    'getUser' | 'getUserByEmail' | 'updateUser' | 'createUser' | 'deleteUser' | 'createCustomToken'
+    | 'getUser'
+    | 'getUserByEmail'
+    | 'updateUser'
+    | 'createUser'
+    | 'setCustomUserClaims'
+    | 'deleteUser'
+    | 'createCustomToken'
 >;
 
 /** A verified Firebase ID token's sign-in: who, when (`auth_time`) and how. */
@@ -20,6 +26,7 @@ export type VerifiedFirebaseSignIn = {
 };
 
 type FakeUser = {
+    customClaims?: Record<string, unknown>;
     uid: string;
     email?: string;
     emailVerified: boolean;
@@ -89,6 +96,11 @@ export const createInMemoryAdminAuth = () => {
             else if (request.phoneNumber) current.phoneNumber = request.phoneNumber;
             users.set(uid, current);
             return toRecord(current);
+        },
+        setCustomUserClaims: async (uid, claims) => {
+            const user = users.get(uid);
+            if (!user) throw authError('auth/user-not-found');
+            user.customClaims = { ...claims };
         },
         deleteUser: async uid => {
             if (!users.delete(uid) && !state.lazyUsers) throw authError('auth/user-not-found');

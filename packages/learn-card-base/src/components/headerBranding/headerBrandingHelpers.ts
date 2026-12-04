@@ -50,6 +50,7 @@ export const getLearnCardHeaderBrandingColors = (path: string = '/') => {
         path === '/wallet' ||
         path === '/notifications' ||
         path === '/lc-preview' ||
+        /^\/school-connect\/?$/.test(path) ||
         path.includes('/connect') ||
         path === '/invite' ||
         path === '/claim/boost' ||
