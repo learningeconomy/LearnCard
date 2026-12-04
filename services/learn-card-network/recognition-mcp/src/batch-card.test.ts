@@ -175,7 +175,9 @@ describe('Recognition batch card', () => {
     it('passes only the hash to LearnCard and uses the raw verifier only for final card approval', async () => {
         const { find, load, openExternal, postMessage, receiveMessage } = mountCard();
         load(batch);
-        find('button', 'Approve selected').events.get('click')!();
+        expect(find('button', 'Approve selected')).toBeUndefined();
+        expect(find('strong', '1 selected. ')).toBeDefined();
+        find('button', 'Review selected in LearnCard').events.get('click')!();
         await vi.waitFor(() => expect(openExternal).toHaveBeenCalledTimes(1));
         const outbound = new URL(openExternal.mock.calls[0]?.[0].href);
         const hash = new URLSearchParams(outbound.hash.slice(1));
@@ -211,7 +213,9 @@ describe('Recognition batch card', () => {
             },
         });
         await vi.waitFor(() => expect(find('p', 'Selected nominations approved.')).toBeDefined());
-        expect(find('button', 'Approve selected').disabled).toBe(true);
+        expect(find('button', 'Approve selected')).toBeUndefined();
+        expect(find('button', 'Review selected in LearnCard')).toBeUndefined();
+        expect(find('p', '1 of 1 approved')).toBeDefined();
     });
 
     it('starts a fresh connection after the selected nominations change', async () => {
@@ -228,7 +232,7 @@ describe('Recognition batch card', () => {
                 },
             ],
         });
-        find('button', 'Approve selected').events.get('click')!();
+        find('button', 'Review selected in LearnCard').events.get('click')!();
         await vi.waitFor(() => expect(find('button', 'Approve selected').disabled).toBe(false));
         const first = new URLSearchParams(
             new URL(openExternal.mock.calls[0]?.[0].href).hash.slice(1)
@@ -238,7 +242,9 @@ describe('Recognition batch card', () => {
         const firstCheckbox = find('input');
         firstCheckbox.checked = false;
         firstCheckbox.events.get('change')!();
-        find('button', 'Approve selected').events.get('click')!();
+        expect(find('button', 'Approve selected')).toBeUndefined();
+        expect(find('strong', '1 selected. ')).toBeDefined();
+        find('button', 'Review selected in LearnCard').events.get('click')!();
         await vi.waitFor(() => expect(openExternal).toHaveBeenCalledTimes(2));
         const next = new URLSearchParams(
             new URL(openExternal.mock.calls[1]?.[0].href).hash.slice(1)

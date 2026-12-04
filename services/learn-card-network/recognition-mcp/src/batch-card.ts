@@ -13,6 +13,61 @@ import type { RecognitionBatchBrain } from './brain';
 import { parseRecognitionEndpoint } from './endpoint';
 import { buildRecognitionCardHtml } from './card-shell';
 
+const batchCardStyles = `
+    .batch-card {
+        --surface: light-dark(#fff, #1c1f27);
+        --panel: light-dark(#f4f5f9, #282c37);
+        --line: light-dark(#e2e3e9, #424757);
+        --soft: light-dark(#52597a, #bfc5d6);
+        --accent: light-dark(#18224e, #eef0fa);
+        --on-accent: light-dark(#fff, #18224e);
+        --success: light-dark(#065f46, #a7f3d0);
+        --success-surface: light-dark(#ecfdf5, #17372e);
+        display: grid;
+        gap: 16px;
+        padding: 18px;
+        background: var(--surface);
+    }
+    .batch-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+    .batch-header h1 { margin: 0; }
+    .batch-count, .batch-approved {
+        width: fit-content;
+        margin: 0;
+        border-radius: 999px;
+        padding: 4px 10px;
+        background: var(--panel);
+        color: var(--soft);
+        font-size: 0.8rem;
+        font-weight: 650;
+    }
+    .batch-complete, .batch-approved { background: var(--success-surface); color: var(--success); }
+    .batch-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+    .batch-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--surface);
+    }
+    .batch-person { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 12px; }
+    label.batch-person { cursor: pointer; }
+    .batch-person input { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--accent); }
+    .batch-person strong, .batch-recipient { display: block; overflow-wrap: anywhere; }
+    .batch-recipient { font-size: 0.825rem; color: var(--soft); }
+    .batch-approved { margin-inline: 12px; }
+    .batch-footer { display: grid; gap: 10px; }
+    .batch-guidance, .batch-feedback { margin: 0; color: var(--soft); font-size: 0.875rem; }
+    .batch-guidance strong { color: var(--accent); }
+    .batch-feedback:empty { display: none; }
+    .batch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+    .batch-primary { justify-self: start; background: var(--accent); color: var(--on-accent); }
+    .batch-options { border-top: 1px solid var(--line); padding-top: 8px; font-size: 0.825rem; }
+    .batch-options summary { cursor: pointer; width: fit-content; color: var(--soft); }
+    .batch-options button { padding: 7px 4px; background: transparent; color: var(--accent); text-decoration: underline; }
+    .batch-card :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+`;
+
 export const recognitionBatchCardResource: McpUiResource = {
     uri: 'ui://recognition/batch-review.html',
     name: 'Review badge nominations',
@@ -26,9 +81,10 @@ let approving = false;
 let refreshing = false;
 let feedback = '';
 
-const element = (name, text) => {
+const element = (name, text, className) => {
     const node = document.createElement(name);
     if (text) node.textContent = text;
+    if (className) node.className = className;
     return node;
 };
 const getSelectedDraftIds = () => batch.nominations
@@ -59,7 +115,7 @@ const connectForApproval = async (currentBatch, selectedDraftIds) => {
     await openReview(currentBatch.reviewUrl, selectedDraftIds, hex(new Uint8Array(digest)));
     if (!hasSelection(currentBatch.batchId, selectedDraftIds)) return;
     cardAuthorization = { verifier, selectedDraftIds };
-    feedback = 'In LearnCard, review the selected nominations and choose Connect to ChatGPT. Then return here and choose Approve selected.';
+    feedback = '';
 };
 const approveSelection = async (reconnect = false) => {
     const selectedDraftIds = getSelectedDraftIds();
@@ -128,42 +184,47 @@ const render = (result) => {
     if (!batch) return;
 
     const approved = batch.nominations.filter(item => item.status === 'approved').length;
-    const heading = element('h1', 'Review badge nominations');
-    const summary = element('p', approved + ' of ' + batch.draftCount + ' approved');
-    const nominations = element('ul');
+    const hasPending = batch.nominations.some(item => item.status === 'pending');
+    const header = element('header', '', 'batch-header');
+    const summary = element('p', approved + ' of ' + batch.draftCount + ' approved',
+        approved === batch.draftCount ? 'batch-count batch-complete' : 'batch-count');
+    header.append(element('h1', 'Review badge nominations'), summary);
+    const nominations = element('ul', '', 'batch-list');
     for (const item of batch.nominations) {
-        const row = element('li');
-        const label = element('label');
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.disabled = approving || refreshing || item.status === 'approved';
-        checkbox.checked = item.status === 'approved' || selected.has(item.draftId);
-        checkbox.addEventListener('change', () => {
-            if (checkbox.checked) selected.add(item.draftId);
-            else selected.delete(item.draftId);
-            if (cardAuthorization) {
-                cardAuthorization = undefined;
-                feedback = 'Selection changed. Connect in LearnCard for the new selection.';
-            }
-            approve.disabled = !getSelectedDraftIds().length;
-            reconnect.hidden = true;
-            message.textContent = feedback;
-        });
-        const description = element('span', ' ' + (item.badgeName || 'Badge') + ' · ' +
-            item.recipientProfileId + (item.status === 'approved' ? ' · Approved' : ''));
-        label.append(checkbox, description);
-        row.append(label);
+        const row = element('li', '', 'batch-row');
+        const pending = item.status === 'pending';
+        const person = element(pending ? 'label' : 'div', '', 'batch-person');
+        if (pending) {
+            const checkbox = element('input');
+            checkbox.type = 'checkbox';
+            checkbox.disabled = approving || refreshing;
+            checkbox.checked = selected.has(item.draftId);
+            checkbox.addEventListener('change', () => {
+                if (checkbox.checked) selected.add(item.draftId);
+                else selected.delete(item.draftId);
+                if (cardAuthorization) {
+                    cardAuthorization = undefined;
+                    feedback = 'Selection changed. Confirm the new selection in LearnCard.';
+                }
+                updateActions();
+            });
+            person.append(checkbox);
+        }
+        const description = element('span');
+        description.append(element('strong', item.badgeName || 'Badge'),
+            element('span', item.recipientProfileId, 'batch-recipient'));
+        person.append(description);
+        row.append(person);
+        if (!pending) row.append(element('span', 'Approved', 'batch-approved'));
         nominations.append(row);
     }
 
-    const approve = element('button', 'Approve selected');
+    const approve = element('button', '', 'batch-primary');
     approve.type = 'button';
-    approve.disabled = approving || refreshing || !getSelectedDraftIds().length;
     approve.addEventListener('click', () => { void approveSelection(); });
 
     const reconnect = element('button', 'Connect again');
     reconnect.type = 'button';
-    reconnect.hidden = !cardAuthorization;
     reconnect.disabled = approving || refreshing;
     reconnect.addEventListener('click', () => { void approveSelection(true); });
 
@@ -192,7 +253,7 @@ const render = (result) => {
             const reply = await callTool('get_recognition_batch_status', { batchId });
             if (reply?.isError) throw new Error('Status unavailable');
             refreshing = false;
-            feedback = cardAuthorization ? 'Finish connecting in LearnCard, then choose Approve selected.' : '';
+            feedback = '';
             render(batch.batchId === batchId ? reply?.structuredContent : undefined);
         } catch {
             refreshing = false;
@@ -200,13 +261,40 @@ const render = (result) => {
             render();
         }
     });
-    const message = element('p', feedback);
+    const message = element('p', '', 'batch-feedback');
     message.setAttribute('role', 'status');
-    const actions = element('div');
-    actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px';
-    actions.append(approve, reconnect, review, refresh);
-    cardRoot.replaceChildren(heading, summary, nominations, actions, message);
-};`
+    const selectedCount = element('strong');
+    const nextStep = element('span');
+    const guidance = element('p', '', 'batch-guidance');
+    guidance.append(selectedCount, nextStep);
+
+    const updateActions = () => {
+        const count = getSelectedDraftIds().length;
+        selectedCount.textContent = hasPending ? count + ' selected. ' : '';
+        let guidanceText = 'Review your selection in LearnCard before approving it here.';
+        if (!hasPending) guidanceText = 'Recipients can claim approved badges from their LearnCard alerts.';
+        else if (!count) guidanceText = 'Choose a nomination to keep reviewing.';
+        else if (cardAuthorization) guidanceText = 'Choose Connect to ChatGPT in LearnCard, then return here to approve.';
+        nextStep.textContent = guidanceText;
+        approve.textContent = cardAuthorization ? 'Approve selected' : 'Review selected in LearnCard';
+        approve.disabled = approving || refreshing || !count;
+        reconnect.hidden = !cardAuthorization;
+        message.textContent = feedback;
+    };
+
+    const actions = element('div', '', 'batch-actions');
+    const options = element('details', '', 'batch-options');
+    actions.append(reconnect, review, refresh);
+    options.append(element('summary', 'More options'), actions);
+    const footer = element('footer', '', 'batch-footer');
+    footer.append(guidance);
+    if (hasPending) footer.append(approve);
+    footer.append(message, options);
+    updateActions();
+    cardRoot.className = 'batch-card';
+    cardRoot.replaceChildren(header, nominations, footer);
+};`,
+        batchCardStyles
     ),
 };
 
