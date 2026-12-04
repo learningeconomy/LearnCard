@@ -31,6 +31,12 @@ export type HcpForgetWallet =
                       query?: { uri?: string },
                       options?: FreshReadOptions
                   ) => Promise<unknown[]>;
+                  // A method signature, so wallets typed for other queries still fit.
+                  getPage?(
+                      query?: unknown,
+                      pagination?: { cursor?: string; limit?: number },
+                      options?: FreshReadOptions
+                  ): Promise<{ records?: unknown; hasMore?: boolean; cursor?: string }>;
               };
           };
       }
@@ -67,16 +73,36 @@ const newIntentId = (): string => {
 type WalletPresence = 'present' | 'gone' | 'unknown';
 
 /**
- * Asks the remote wallet index, skipping the local SQLite cache (which can still list a
- * record deleted remotely if the app stopped before the cache was cleared).
+ * Asks the remote wallet index, bypassing both SDK index caches. `LearnCloud.get` builds its
+ * answer from `getPage` calls without forwarding cache options, so `get(..., 'skip-cache')`
+ * can still return a cached page: a cached empty page would read as "gone" and withdraw a
+ * credential that was never deleted. So this walks `getPage` with `skip-cache` on every page
+ * (same as the native account reader). A throw, a missing or repeated cursor, or a page
+ * without a records array is `unknown`, never `gone`.
  */
 const walletPresence = async (wallet: HcpForgetWallet, uri: string): Promise<WalletPresence> => {
-    const get = wallet?.index?.LearnCloud?.get;
-    if (!get) return 'unknown';
+    const index = wallet?.index?.LearnCloud;
+    if (!index) return 'unknown';
+    const fresh: FreshReadOptions = { cache: 'skip-cache' };
     try {
-        const records = await get({ uri }, { cache: 'skip-cache' });
-        if (!Array.isArray(records)) return 'unknown';
-        return records.length > 0 ? 'present' : 'gone';
+        if (!index.getPage) {
+            // No paged reader to bypass the page cache with: use the full read.
+            if (!index.get) return 'unknown';
+            const records = await index.get({ uri }, fresh);
+            if (!Array.isArray(records)) return 'unknown';
+            return records.length > 0 ? 'present' : 'gone';
+        }
+        const cursors = new Set<string>();
+        let cursor: string | undefined;
+        while (true) {
+            const page = await index.getPage({ uri }, { cursor, limit: 100 }, fresh);
+            if (!page || !Array.isArray(page.records)) return 'unknown';
+            if (page.records.length > 0) return 'present';
+            if (!page.hasMore) return 'gone';
+            if (!page.cursor || cursors.has(page.cursor)) return 'unknown';
+            cursors.add(page.cursor);
+            cursor = page.cursor;
+        }
     } catch {
         return 'unknown';
     }
