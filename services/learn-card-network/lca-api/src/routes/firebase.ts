@@ -382,7 +382,12 @@ export const firebaseRouter = t.router({
                 }
 
                 // Create Firebase custom auth token
-                const token = await auth.createCustomToken(resolved.uid);
+                const token = await auth.createCustomToken(
+                    resolved.uid,
+                    resolved.status === 'found'
+                        ? { continuityAuthTime: Math.floor(Date.now() / 1000) }
+                        : undefined
+                );
                 // A fresh email-code sign-in (LC-2409: lets the account change its sign-in
                 // email, see hasRecentSignIn). Only an existing `email:` subject is touched.
                 await recordEmailCodeSignIn(email);

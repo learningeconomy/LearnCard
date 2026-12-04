@@ -435,10 +435,10 @@ export const getLCAPlugin = async (
                     await updateLearnCard(_learnCard);
                     return client.classlink.getAccountContinuity.query();
                 },
-                classlinkRemovePersonalEmail: async _learnCard => {
+                classlinkRemovePersonalEmail: async (_learnCard, args) => {
                     await initialized;
                     await updateLearnCard(_learnCard);
-                    return client.classlink.removePersonalEmail.mutate();
+                    return client.classlink.removePersonalEmail.mutate(args);
                 },
                 classlinkReconcilePersonalEmail: async _learnCard => {
                     await initialized;

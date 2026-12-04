@@ -441,6 +441,7 @@ export const classlinkRouter = t.router({
                     token: auth
                         ? await auth.createCustomToken(uid, {
                               classlink: true,
+                              continuityAuthTime: claims.iat,
                               // Lets onboarding show student privacy settings before the account exists.
                               ...(isStudent ? { classlinkStudent: true } : {}),
                           })

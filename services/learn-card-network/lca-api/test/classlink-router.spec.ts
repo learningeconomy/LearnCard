@@ -254,6 +254,7 @@ describe('ClassLink sign-in broker', () => {
         });
         expect(firebase.createCustomToken).toHaveBeenLastCalledWith(uid, {
             classlink: true,
+            continuityAuthTime: claims.iat,
             classlinkStudent: true,
         });
         expect(await findClassLinkIdentityByIdentityKey(identityKey)).toMatchObject({

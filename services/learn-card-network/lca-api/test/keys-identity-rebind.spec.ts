@@ -695,9 +695,17 @@ describe('ClassLink account continuity (LC-2409)', () => {
         continuityConfig();
         const owner = getClient({ did, isChallengeValid: true });
         const send = captureSend();
-        await owner.classlink.startPersonalEmail({ email: personal });
+        const session = {
+            provider: 'firebase' as const,
+            idToken: e2eAdminAuth.issueIdToken({
+                uid,
+                signInProvider: 'password',
+                authTime: new Date(),
+            }),
+        };
+        await owner.classlink.startPersonalEmail({ email: personal, session });
         await expect(
-            owner.classlink.verifyPersonalEmail({ email: personal, code: lastCode(send) })
+            owner.classlink.verifyPersonalEmail({ email: personal, session, code: lastCode(send) })
         ).resolves.toEqual({
             success: true,
             verified: true,
@@ -886,9 +894,21 @@ describe('ClassLink account continuity (LC-2409)', () => {
             });
 
             let send = captureSend();
-            await owner.classlink.startPersonalEmail({ email: personal });
+            const session = {
+                provider: 'firebase' as const,
+                idToken: e2eAdminAuth.issueIdToken({
+                    uid,
+                    signInProvider: 'password',
+                    authTime: new Date(),
+                }),
+            };
+            await owner.classlink.startPersonalEmail({ email: personal, session });
             await expect(
-                owner.classlink.verifyPersonalEmail({ email: personal, code: lastCode(send) })
+                owner.classlink.verifyPersonalEmail({
+                    email: personal,
+                    session,
+                    code: lastCode(send),
+                })
             ).resolves.toMatchObject({ verified: true, primary: true, primaryUid: uid });
             await expect(owner.classlink.getAccountContinuity()).resolves.toMatchObject({
                 emailPrimary: true,
