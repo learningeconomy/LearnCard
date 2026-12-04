@@ -1,4 +1,9 @@
-import { generateKeyPairSync, sign as nodeSign } from 'node:crypto';
+import {
+    createPublicKey,
+    generateKeyPairSync,
+    sign as nodeSign,
+    type KeyObject,
+} from 'node:crypto';
 import {
     calculateJwkThumbprint,
     createLocalJWKSet,
@@ -14,10 +19,23 @@ import {
     createKmsSigner,
     derToJoseSignature,
     generateLocalSigner,
+    KMS_KEY_FORCED_REFRESH_MIN_MS,
+    KMS_KEY_REFRESH_INTERVAL_MS,
+    KMS_RETIRED_KEY_GRACE_MS,
     localSignerFromSecret,
     verifyWithSigner,
 } from './signer';
 import { createFakeKms } from './kms-fake.fixture';
+import { DEFAULT_ACCESS_TOKEN_TTL_SECONDS } from './tokens';
+import {
+    CONSENT_ASSERTION_TTL_SECONDS,
+    OAUTH_REQUEST_TTL_SECONDS,
+} from '../v1/service/oauth-consent';
+
+const kidOf = (privateKey: KeyObject) => {
+    const { x, y } = createPublicKey(privateKey).export({ format: 'jwk' });
+    return calculateJwkThumbprint({ kty: 'EC', crv: 'P-256', x: x!, y: y! });
+};
 
 describe('derToJoseSignature', () => {
     it('turns DER ECDSA signatures into 64-byte R||S that verify (many random keys)', async () => {
@@ -128,6 +146,131 @@ describe('KMS signer', () => {
         const kms = createFakeKms(override);
         const signer = createKmsSigner({ keyId: 'k', client: kms.client, commands: kms.commands });
         await expect(signer.signJwt({}, 'JWT')).rejects.toThrow(message);
+    });
+});
+
+describe('KMS signer: alias repointed under a warm instance', () => {
+    const START = Date.parse('2026-12-04T20:00:00Z');
+    const warmSigner = (kms: ReturnType<typeof createFakeKms>, clock: { now: number }) =>
+        createKmsSigner({
+            keyId: 'alias/hcp-oauth-test',
+            client: kms.client,
+            commands: kms.commands,
+            now: () => clock.now,
+        });
+
+    it('keeps every token verifiable across the repoint and labels each with the key that signed it', async () => {
+        const kms = createFakeKms();
+        const clock = { now: START };
+        const signer = warmSigner(kms, clock);
+        const oldKey = kms.privateKey;
+        const oldArn = kms.keyArn;
+        const oldKid = await kidOf(oldKey);
+
+        const before = await signer.signJwt({ n: 'before' }, 'at+jwt');
+
+        // Repoint the alias. Until the next refresh this instance still signs with the key
+        // it resolved, so the token's kid and public key agree with the signature.
+        const newArn = kms.repointAlias();
+        const newKey = kms.privateKey;
+        const newKid = await kidOf(newKey);
+        clock.now += 60_000;
+        const during = await signer.signJwt({ n: 'during' }, 'at+jwt');
+        expect(decodeProtectedHeader(during).kid).toBe(oldKid);
+        await expect(compactVerify(during, createPublicKey(oldKey))).resolves.toBeTruthy();
+        await expect(verifyWithSigner(signer, during, {})).resolves.toMatchObject({ n: 'during' });
+        expect(kms.signKeyIds).toEqual([oldArn, oldArn]); // the key ARN, never the alias
+
+        // After the refresh interval the instance moves to the new key.
+        clock.now = START + KMS_KEY_REFRESH_INTERVAL_MS;
+        const after = await signer.signJwt({ n: 'after' }, 'at+jwt');
+        expect(decodeProtectedHeader(after).kid).toBe(newKid);
+        expect(kms.signKeyIds.at(-1)).toBe(newArn);
+        await expect(compactVerify(after, createPublicKey(newKey))).resolves.toBeTruthy();
+
+        // Old and new keys are both published and accepted during the grace window.
+        const retiredAt = clock.now;
+        const published = await signer.jwks();
+        expect(published.keys.map(key => key.kid)).toEqual([newKid, oldKid]);
+        for (const [token, n] of [
+            [before, 'before'],
+            [during, 'during'],
+            [after, 'after'],
+        ] as const) {
+            await expect(verifyWithSigner(signer, token, {})).resolves.toMatchObject({ n });
+            const { payload } = await jwtVerify(token, createLocalJWKSet(published));
+            expect(payload.n).toBe(n);
+        }
+
+        clock.now = retiredAt + KMS_RETIRED_KEY_GRACE_MS;
+        expect((await signer.jwks()).keys.map(key => key.kid)).toEqual([newKid, oldKid]);
+
+        // Past the window the old key is dropped.
+        clock.now += 1;
+        expect((await signer.jwks()).keys.map(key => key.kid)).toEqual([newKid]);
+        await expect(verifyWithSigner(signer, before, {})).rejects.toThrow();
+        await expect(verifyWithSigner(signer, after, {})).resolves.toMatchObject({ n: 'after' });
+    });
+
+    it('bounds the grace window by the refresh interval plus the longest token it signs', () => {
+        const longestTokenMs =
+            Math.max(
+                DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
+                OAUTH_REQUEST_TTL_SECONDS,
+                CONSENT_ASSERTION_TTL_SECONDS
+            ) * 1000;
+        expect(KMS_RETIRED_KEY_GRACE_MS).toBeGreaterThanOrEqual(
+            KMS_KEY_REFRESH_INTERVAL_MS + longestTokenMs
+        );
+    });
+
+    it('an instance that has not refreshed yet accepts a peer token signed by the new key', async () => {
+        const kms = createFakeKms();
+        const selfClock = { now: START };
+        const self = warmSigner(kms, selfClock);
+        await self.signJwt({}, 'JWT');
+        const oldKid = await kidOf(kms.privateKey);
+
+        // A peer that resolved the alias after the repoint signs with the new key.
+        kms.repointAlias();
+        const newKid = await kidOf(kms.privateKey);
+        const peer = warmSigner(kms, { now: START });
+        const fromPeer = await peer.signJwt({ n: 'peer' }, 'at+jwt');
+        expect(decodeProtectedHeader(fromPeer).kid).toBe(newKid);
+
+        // Inside its refresh interval, the unknown kid makes self re-resolve the alias once.
+        selfClock.now = START + KMS_KEY_FORCED_REFRESH_MIN_MS;
+        expect(KMS_KEY_FORCED_REFRESH_MIN_MS).toBeLessThan(KMS_KEY_REFRESH_INTERVAL_MS);
+        await expect(verifyWithSigner(self, fromPeer, {})).resolves.toMatchObject({ n: 'peer' });
+        expect((await self.jwks()).keys.map(key => key.kid)).toEqual([newKid, oldKid]);
+    });
+
+    it('limits forced refreshes from unknown kids and keeps the current key when a refresh fails', async () => {
+        const kms = createFakeKms();
+        const clock = { now: START };
+        const signer = warmSigner(kms, clock);
+        await signer.signJwt({}, 'JWT');
+        const stranger = generateLocalSigner();
+        const forged = await stranger.signJwt({}, 'JWT');
+
+        clock.now += KMS_KEY_FORCED_REFRESH_MIN_MS;
+        for (let i = 0; i < 5; i += 1)
+            await expect(verifyWithSigner(signer, forged, {})).rejects.toThrow();
+        expect(kms.calls.filter(call => call === 'GetPublicKey')).toHaveLength(2);
+
+        const send = kms.client.send.bind(kms.client);
+        let failing = true;
+        kms.client.send = async (command: unknown) => {
+            if (failing && command instanceof kms.commands.GetPublicKeyCommand)
+                throw new Error('ThrottlingException');
+            return send(command);
+        };
+        const kid = await kidOf(kms.privateKey);
+        clock.now += KMS_KEY_REFRESH_INTERVAL_MS;
+        const token = await signer.signJwt({ n: 1 }, 'JWT');
+        expect(decodeProtectedHeader(token).kid).toBe(kid);
+        await expect(verifyWithSigner(signer, token, {})).resolves.toMatchObject({ n: 1 });
+        failing = false;
     });
 });
 
