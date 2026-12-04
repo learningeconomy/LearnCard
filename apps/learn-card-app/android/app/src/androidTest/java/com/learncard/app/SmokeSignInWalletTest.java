@@ -3,6 +3,7 @@ package com.learncard.app;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -10,6 +11,7 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.PixelCopy;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.webkit.WebView;
 import android.widget.EditText;
@@ -172,7 +174,7 @@ public class SmokeSignInWalletTest {
         CompletableFuture<Bitmap> capture = new CompletableFuture<>();
         try {
             // Capture only the app window, excluding system notifications and the keyboard.
-            activity.onActivity(current -> captureWindow(current.getWindow(), capture));
+            activity.onActivity(current -> captureWindowAfterDraw(current.getWindow(), capture));
             Bitmap screenshot = capture.get(5, TimeUnit.SECONDS);
             Context targetContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
             // Device Farm collects Espresso screenshots from the app-private Spoon directory.
@@ -197,8 +199,55 @@ public class SmokeSignInWalletTest {
         }
     }
 
-    private static void captureWindow(Window window, CompletableFuture<Bitmap> capture) {
+    private static void captureWindowAfterDraw(Window window, CompletableFuture<Bitmap> capture) {
         View decor = window.getDecorView();
+        ViewTreeObserver observer = decor.getViewTreeObserver();
+        Handler main = new Handler(Looper.getMainLooper());
+        Runnable copy = () -> {
+            if (capture.isDone()) {
+                return;
+            }
+            try {
+                captureWindow(window, decor, main, capture);
+            } catch (RuntimeException | AssertionError error) {
+                capture.completeExceptionally(error);
+            }
+        };
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && decor.isHardwareAccelerated()) {
+            Runnable onCommit = () -> main.post(copy);
+            observer.registerFrameCommitCallback(onCommit);
+            capture.whenComplete((bitmap, error) -> main.post(() -> {
+                if (observer.isAlive()) {
+                    observer.unregisterFrameCommitCallback(onCommit);
+                }
+            }));
+        } else {
+            // On older API levels, post the copy so the main thread can finish drawing first.
+            ViewTreeObserver.OnDrawListener onDraw = new ViewTreeObserver.OnDrawListener() {
+                private boolean requested;
+
+                @Override
+                public void onDraw() {
+                    if (!requested) {
+                        requested = true;
+                        main.post(copy);
+                    }
+                }
+            };
+            observer.addOnDrawListener(onDraw);
+            capture.whenComplete((bitmap, error) -> main.post(() -> {
+                if (observer.isAlive()) {
+                    observer.removeOnDrawListener(onDraw);
+                }
+            }));
+        }
+        decor.invalidate();
+    }
+
+    private static void captureWindow(
+        Window window, View decor, Handler main, CompletableFuture<Bitmap> capture
+    ) {
         Bitmap screenshot = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
         try {
             PixelCopy.request(window, screenshot, result -> {
@@ -209,8 +258,8 @@ public class SmokeSignInWalletTest {
                     // The test timed out or was interrupted before the copy finished.
                     screenshot.recycle();
                 }
-            }, new Handler(Looper.getMainLooper()));
-        } catch (RuntimeException error) {
+            }, main);
+        } catch (RuntimeException | AssertionError error) {
             screenshot.recycle();
             throw error;
         }
