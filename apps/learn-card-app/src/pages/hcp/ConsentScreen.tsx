@@ -1,7 +1,7 @@
 import React from 'react';
 
 import * as m from '../../paraglide/messages.js';
-import type { AccessRequest, Duration } from './consentLink';
+import type { AccessRequest, Duration, OAuthTemporaryDuration } from './consentLink';
 import { categoryName } from './hcpModel';
 import { Spinner } from './HcpStates';
 
@@ -23,8 +23,67 @@ const durationText = (duration: Duration): string => {
 };
 
 /**
+ * LC-2464: the person picks how long an app signs in for. The temporary lengths are a
+ * radio group (starting at the brain's default); "until I stop it" is a separate
+ * checkbox, never pre-selected, because ongoing access is its own decision.
+ */
+export type DurationChoice = {
+    options: readonly OAuthTemporaryDuration[];
+    value: OAuthTemporaryDuration;
+    onChange: (value: OAuthTemporaryDuration) => void;
+    ongoing: boolean;
+    onOngoingChange: (ongoing: boolean) => void;
+};
+
+const DurationPicker: React.FC<{ choice: DurationChoice; app: string; disabled: boolean }> = ({
+    choice,
+    app,
+    disabled,
+}) => (
+    <div>
+        <fieldset disabled={disabled || choice.ongoing}>
+            <legend className="text-xs font-medium text-grayscale-500 mb-1">
+                {m['hcp.connect.howLongLabel']()}
+            </legend>
+            <div className="flex flex-wrap gap-2">
+                {choice.options.map(option => (
+                    <label
+                        key={option}
+                        className="flex items-center gap-1.5 text-sm text-grayscale-900"
+                    >
+                        <input
+                            type="radio"
+                            name="hcp-duration"
+                            value={option}
+                            checked={!choice.ongoing && choice.value === option}
+                            onChange={() => choice.onChange(option)}
+                        />
+                        {durationText(option)}
+                    </label>
+                ))}
+            </div>
+        </fieldset>
+        <label className="mt-2 flex items-center gap-1.5 text-sm text-grayscale-900">
+            <input
+                type="checkbox"
+                checked={choice.ongoing}
+                disabled={disabled}
+                onChange={event => choice.onOngoingChange(event.target.checked)}
+            />
+            {m['hcp.connect.ongoingOptIn']()}
+        </label>
+        {choice.ongoing && (
+            <p className="mt-1 text-xs text-grayscale-600">
+                {m['hcp.connect.ongoingNote']({ app })}
+            </p>
+        )}
+    </div>
+);
+
+/**
  * Presentational: what the app asks for, and Allow / Don't allow. An OAuth sign-in
- * (an MCP host) also shows the app's DID and the exact scopes it asked for.
+ * (an MCP host) also shows the app's DID and the exact scopes it asked for, and for a
+ * CIMD client the client_id host (the only verified part; the name is self-asserted).
  */
 const ConsentScreen: React.FC<{
     request: AccessRequest;
@@ -32,8 +91,14 @@ const ConsentScreen: React.FC<{
     failed: boolean;
     onAllow: () => void;
     onDeny: () => void;
-    oauth?: { scopes: string[] };
-}> = ({ request, pending, failed, onAllow, onDeny, oauth }) => (
+    oauth?: {
+        scopes: string[];
+        clientIdHost?: string;
+        redirectHost?: string;
+        localhostOnly?: boolean;
+    };
+    durationChoice?: DurationChoice;
+}> = ({ request, pending, failed, onAllow, onDeny, oauth, durationChoice }) => (
     <div className="space-y-5">
         <div>
             <h2 className="text-[20px] font-semibold text-grayscale-900 mb-1">
@@ -60,14 +125,42 @@ const ConsentScreen: React.FC<{
                 </p>
                 <p className="text-sm text-grayscale-900">{request.purpose.description}</p>
             </div>
-            <div>
-                <p className="text-xs font-medium text-grayscale-500 mb-1">
-                    {m['hcp.connect.howLongLabel']()}
-                </p>
-                <p className="text-sm text-grayscale-900">{durationText(request.duration)}</p>
-            </div>
+            {durationChoice ? (
+                <DurationPicker
+                    choice={durationChoice}
+                    app={request.client.name}
+                    disabled={pending}
+                />
+            ) : (
+                <div>
+                    <p className="text-xs font-medium text-grayscale-500 mb-1">
+                        {m['hcp.connect.howLongLabel']()}
+                    </p>
+                    <p className="text-sm text-grayscale-900">{durationText(request.duration)}</p>
+                </div>
+            )}
             {oauth && (
                 <>
+                    {oauth.clientIdHost && (
+                        <div>
+                            <p className="text-xs font-medium text-grayscale-500 mb-1">
+                                {m['hcp.connect.clientHostLabel']()}
+                            </p>
+                            <p className="text-sm text-grayscale-900 font-mono break-all">
+                                {oauth.clientIdHost}
+                            </p>
+                        </div>
+                    )}
+                    {oauth.redirectHost && (
+                        <div>
+                            <p className="text-xs font-medium text-grayscale-500 mb-1">
+                                {m['hcp.connect.redirectHostLabel']()}
+                            </p>
+                            <p className="text-sm text-grayscale-900 font-mono break-all">
+                                {oauth.redirectHost}
+                            </p>
+                        </div>
+                    )}
                     <div>
                         <p className="text-xs font-medium text-grayscale-500 mb-1">
                             {m['hcp.connect.appIdLabel']()}
@@ -89,6 +182,14 @@ const ConsentScreen: React.FC<{
                 </>
             )}
         </section>
+        {oauth?.localhostOnly && (
+            <p
+                role="note"
+                className="p-3 bg-amber-50 border border-amber-100 rounded-2xl text-xs text-amber-800"
+            >
+                {m['hcp.connect.localhostWarning']()}
+            </p>
+        )}
         <p className="text-xs text-grayscale-500">{m['hcp.connect.stopAnytime']()}</p>
         <p className="text-xs text-grayscale-500">
             {request.offeredBy

@@ -1,6 +1,6 @@
 {
     "name": "@learncard/ler-rs-plugin",
-    "version": "0.1.39",
+    "version": "1.0.0",
     "engines": {
         "node": ">=24"
     },
