@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { clearPendingRecordsOnDisk, pendingOnDisk } from './testing/pendingOnDisk';
+
 vi.mock('../stores/walletStore', () => ({
     switchedProfileStore: {
         get: { switchedDid: () => undefined },
@@ -11,7 +13,6 @@ vi.mock('../stores/walletStore', () => ({
 
 const DID = 'did:key:zProfile';
 const RECORD_URI = 'lc:cred:1';
-const STORAGE_KEY = 'learn-card-pending-hcp-forget';
 
 /** Loads a fresh copy of the HCP modules: a separate tab with its own in-memory state. */
 const openTab = async () => {
@@ -40,7 +41,7 @@ const walletFor = (forget: ForgetMock) => ({
     },
 });
 
-const stored = () => JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')[DID];
+const stored = () => pendingOnDisk(DID);
 
 /** Tab B's retry tick: reconcile saved intents, then send confirmed withdrawals. */
 const tabBRetry = (tabB: Tab, forget: ForgetMock) =>
@@ -80,8 +81,8 @@ describe('withdrawal intent shared by two tabs', () => {
         const forget = vi.fn<ForgetMock>().mockResolvedValue({ withdrawn: [] });
         const intentA = tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
 
-        // Another tab removed the whole queue entry (older behavior, or manual clearing).
-        localStorage.setItem(STORAGE_KEY, '{}');
+        // Another tab or the user removed every withdrawal record.
+        clearPendingRecordsOnDisk();
 
         remote.records.delete(RECORD_URI);
         await intentA.settle('deleted');
@@ -160,6 +161,41 @@ describe('withdrawal intent shared by two tabs', () => {
 
         await intentA.settle('not-sent');
         expect(stored()).toBeUndefined();
+    });
+
+    it("keeps both tabs' intents when each saves from a stale copy of the queue", async () => {
+        const SECOND_URI = 'lc:cred:2';
+        remote.records = new Set([RECORD_URI, SECOND_URI]);
+        const tabA = await openTab();
+        const tabB = await openTab();
+        const forget = vi.fn<ForgetMock>().mockResolvedValue({ withdrawn: [] });
+
+        // Tab B's view of the shared queue key, taken before tab A writes.
+        const queueKey = 'learn-card-pending-hcp-forget';
+        const staleQueue = localStorage.getItem(queueKey);
+        tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
+
+        // Tab B saves its own intent after reading the queue as it was before tab A wrote
+        // (its first read is stale): localStorage has no cross-tab transaction.
+        const realGetItem = localStorage.getItem.bind(localStorage);
+        let staleReads = 1;
+        const spy = vi.spyOn(localStorage, 'getItem').mockImplementation(key => {
+            if (key === queueKey && staleReads > 0) {
+                staleReads -= 1;
+                return staleQueue;
+            }
+            return realGetItem(key);
+        });
+        tabB.beginHcpDeleteIntent(walletFor(forget), SECOND_URI, [SECOND_URI]);
+        spy.mockRestore();
+
+        // Both remote deletes commit, then both tabs close before settling.
+        remote.records.clear();
+        const restarted = await openTab();
+        await restarted.flushPendingHcpForget(walletFor(forget), DID);
+
+        const sent = forget.mock.calls.flatMap(([input]) => input.uris);
+        expect(sent).toEqual(expect.arrayContaining([RECORD_URI, SECOND_URI]));
     });
 
     it.each([

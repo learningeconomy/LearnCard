@@ -19,6 +19,7 @@ import {
     getPendingHcpForget,
     resetPendingHcpForgetForTests,
 } from './pendingHcpForgetStore';
+import { pendingOnDisk, pendingRecordKeysOnDisk } from './testing/pendingOnDisk';
 import { useHcpForgetNotice, usePendingHcpForgetRetry } from './usePendingHcpForget';
 
 const DID = 'did:key:zProfile';
@@ -66,9 +67,7 @@ describe('durable retry for My info withdrawals after a wallet delete', () => {
         await forgetHcpCredentials(wallet, ['lc:a']);
         expect(forget).toHaveBeenCalledTimes(1);
         // Kept on disk for a retry.
-        expect(
-            JSON.parse(localStorage.getItem('learn-card-pending-hcp-forget') ?? '{}')[DID].uris
-        ).toEqual(['lc:a']);
+        expect(pendingOnDisk(DID)?.uris).toEqual(['lc:a']);
 
         await restart();
         render(<Harness />);
@@ -77,7 +76,7 @@ describe('durable retry for My info withdrawals after a wallet delete', () => {
 
         expect(forget).toHaveBeenLastCalledWith({ uris: ['lc:a'] });
         expect(getPendingHcpForget(DID)).toBeUndefined();
-        expect(localStorage.getItem('learn-card-pending-hcp-forget')).toBe('{}');
+        expect(pendingRecordKeysOnDisk()).toEqual([]);
         expect(screen.queryByRole('status')).toBeNull();
     });
 

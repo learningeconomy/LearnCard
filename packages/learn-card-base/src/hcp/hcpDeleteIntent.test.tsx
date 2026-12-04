@@ -36,6 +36,7 @@ vi.mock('../logging/logger', () => ({
 import { useDeleteCredentialRecord } from '../react-query/mutations/mutations';
 import { beginHcpDeleteIntent } from './forgetHcpCredentials';
 import { getPendingHcpForget, resetPendingHcpForgetForTests } from './pendingHcpForgetStore';
+import { pendingOnDisk } from './testing/pendingOnDisk';
 import { usePendingHcpForgetRetry } from './usePendingHcpForget';
 
 const DID = 'did:key:zProfile';
@@ -101,7 +102,7 @@ const restart = async () => {
     store.forgetInMemoryPendingHcpForgetForTests();
 };
 
-const stored = () => JSON.parse(localStorage.getItem('learn-card-pending-hcp-forget') ?? '{}')[DID];
+const stored = () => pendingOnDisk(DID);
 
 beforeEach(() => {
     localStorage.clear();
