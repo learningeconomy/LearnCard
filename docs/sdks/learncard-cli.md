@@ -1,6 +1,6 @@
 # LearnCard CLI
 
-`@learncard/cli` is two things: a set of commands for setting up and operating an issuer (below), and an interactive REPL for exploring the SDK ([further down](#interactive-repl)). It needs Node.js 20 or later.
+`@learncard/cli` is two things: a set of commands for setting up and operating an issuer (below), and an interactive REPL for exploring the SDK ([further down](#interactive-repl)). It needs Node.js 24 or later.
 
 ```bash
 npx @learncard/cli <command>

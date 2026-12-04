@@ -3,6 +3,7 @@
  * `@instance` and the router's tRPC builders). Keep it small: if v1 needs more
  * from the brain, it is named here.
  */
+import { GetPublicKeyCommand, KMSClient, SignCommand } from '@aws-sdk/client-kms';
 import { environment } from '@environment';
 import {
     getContractDetailsByUri,
@@ -12,6 +13,18 @@ import { getServerDidWebDID } from '@helpers/learnCard.helpers';
 import { getUriParts } from '@helpers/uri.helpers';
 
 import type { HcpContracts } from './service/deps';
+import type { OAuthConsentConfig } from './service/oauth-consent';
+import {
+    isProductionTenant,
+    parseHcpOAuthTenants,
+    type HcpOAuthTenant,
+} from './service/oauth-tenants';
+import {
+    assertSignerAllowed,
+    createKmsSigner,
+    localSignerFromSecret,
+    type HcpTokenSigner,
+} from './service/signer';
 
 /** The HCP Provider identifier: this brain instance's did:web. */
 export const providerId = (): string => getServerDidWebDID();
@@ -60,17 +73,59 @@ export const contracts: HcpContracts = {
             contractId: details.contract.id,
             status: details.terms.status,
             expiresAt: details.terms.expiresAt ?? null,
+            hcpCategories: details.terms.terms.hcp?.categories ?? null,
         };
     },
 };
 
+/** The `auth.<tenant>` AS records this deployment serves (HCP_OAUTH_TENANTS). */
+export const oauthTenants = (): HcpOAuthTenant[] =>
+    parseHcpOAuthTenants(environment.HCP_OAUTH_TENANTS, { nodeEnv: environment.NODE_ENV });
+
+let cachedSigner: { key: string; signer: HcpTokenSigner } | null = null;
+
 /**
- * The HCP OAuth AS this brain approves sign-ins for: its base URL and the HS256
- * secret it shares with the AS. Null when either is unset (OAuth consent is off).
+ * The one ES256 signer for HCP OAuth (access tokens, request tickets, consent
+ * assertions). HCP_OAUTH_KMS_KEY_ID selects KMS. Without it, HCP_OAUTH_TOKEN_SECRET
+ * derives a local dev key, which assertSignerAllowed refuses when NODE_ENV is production
+ * or any public tenant is configured: production never falls back to a local key.
+ * Null when neither is set.
  */
-export const oauthConsentConfig = (): { issuerUrl: string; secret: string } | null => {
-    const issuerUrl = environment.HCP_OAUTH_ISSUER_URL?.trim();
+export const oauthSigner = (): HcpTokenSigner | null => {
+    const kmsKeyId = environment.HCP_OAUTH_KMS_KEY_ID?.trim();
     const secret = environment.HCP_OAUTH_TOKEN_SECRET;
-    if (!issuerUrl || !secret) return null;
-    return { issuerUrl, secret };
+    const cacheKey = kmsKeyId ? `kms:${kmsKeyId}` : secret ? 'local' : '';
+    if (!cacheKey) return null;
+    if (cachedSigner?.key === cacheKey) return cachedSigner.signer;
+    const signer = kmsKeyId
+        ? createKmsSigner({
+              keyId: kmsKeyId,
+              client: new KMSClient({}),
+              commands: { GetPublicKeyCommand, SignCommand },
+          })
+        : localSignerFromSecret(secret!);
+    assertSignerAllowed(signer, {
+        nodeEnv: environment.NODE_ENV,
+        productionTenants: oauthTenants().some(isProductionTenant),
+    });
+    cachedSigner = { key: cacheKey, signer };
+    return signer;
+};
+
+/**
+ * What hcp.v1.oauth.approve needs: the signer and every AS issuer this brain approves
+ * sign-ins for (each tenant, plus HCP_OAUTH_ISSUER_URL for a local AS). Null when OAuth
+ * consent is off (no signer or no issuer).
+ */
+export const oauthConsentConfig = (): OAuthConsentConfig | null => {
+    const issuers = [
+        ...oauthTenants().map(tenant => tenant.issuer),
+        ...(environment.HCP_OAUTH_ISSUER_URL?.trim()
+            ? [environment.HCP_OAUTH_ISSUER_URL.trim().replace(/\/$/, '')]
+            : []),
+    ];
+    if (issuers.length === 0) return null;
+    const signer = oauthSigner();
+    if (!signer) return null;
+    return { signer, issuers };
 };

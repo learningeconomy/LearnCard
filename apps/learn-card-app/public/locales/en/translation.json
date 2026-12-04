@@ -4463,6 +4463,7 @@
             }
         },
         "credential": {
+            "moreOptions": "More options",
             "lifecycle": {
                 "revoked": "Revoked",
                 "suspended": "Suspended"
@@ -10852,6 +10853,13 @@
             "appSuggested": "{{app}} suggested info for your {{categories}}",
             "youAccepted": "You accepted a suggestion for your {{categories}}"
         },
+        "access": {
+            "title": "Your info",
+            "intro": "{{app}} can see the kinds of info you choose here. You can change this anytime.",
+            "groupLabel": "Info {{app}} can see",
+            "chooseOne": "Choose at least one kind of info to continue.",
+            "review": "Review and allow"
+        },
         "connect": {
             "heading": "Share your info",
             "title": "{{app}} would like to see some of your info",
@@ -10874,7 +10882,13 @@
             "offeredBy": "Offered by {{owner}}'s LearnCard account.",
             "appIdLabel": "App ID",
             "scopesLabel": "Access requested",
-            "oauthPurpose": "Use your info in {{app}}"
+            "oauthPurpose": "Use your info in {{app}}",
+            "clientHostLabel": "App's website",
+            "nameLabel": "Calls itself",
+            "redirectHostLabel": "Sends you back to",
+            "localhostWarning": "This app runs on this device. Only allow it if you started this sign-in yourself.",
+            "ongoingOptIn": "Keep access until I stop it",
+            "ongoingNote": "{{app}} keeps access until you stop it in Apps with access."
         },
         "error": {
             "title": "Something went wrong",

@@ -1,5 +1,13 @@
 # @learncard/escrow-canary
 
+## 0.3.7
+
+### Patch Changes
+
+- Updated dependencies [[`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7)]:
+    - @learncard/init@4.0.0
+    - @learncard/sss-key-manager@1.0.0
+
 ## 0.3.6
 
 ### Patch Changes
