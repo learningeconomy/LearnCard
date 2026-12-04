@@ -6,6 +6,7 @@ import type { HcpEntry, HcpGrant } from 'learn-card-base/hcp/useHcp';
 
 import ActivitySection from './ActivitySection';
 import AppsSection from './AppsSection';
+import ConnectAppPage from './ConnectAppPage';
 import HcpConnectPage from './HcpConnectPage';
 import HcpPage from './HcpPage';
 import MyInfoSection from './MyInfoSection';
@@ -103,6 +104,7 @@ const renderAt = (url: string) => {
     render(
         <MemoryRouter initialEntries={[url]}>
             <Route exact path="/hcp/connect" component={HcpConnectPage} />
+            <Route exact path="/connect-app" component={ConnectAppPage} />
             <Route
                 path="*"
                 render={({ location }) => {
@@ -260,6 +262,7 @@ describe('HCP contract consent (LC-2421)', () => {
         const { unmount } = render(
             <MemoryRouter initialEntries={[contractUrl]}>
                 <Route exact path="/hcp/connect" component={HcpConnectPage} />
+                <Route exact path="/connect-app" component={ConnectAppPage} />
             </MemoryRouter>
         );
         expect(screen.getByRole('status')).toBeTruthy();
@@ -437,6 +440,7 @@ describe('HCP without a LearnCard profile', () => {
             <MemoryRouter initialEntries={[url]}>
                 <Route exact path="/hcp" component={HcpPage} />
                 <Route exact path="/hcp/connect" component={HcpConnectPage} />
+                <Route exact path="/connect-app" component={ConnectAppPage} />
             </MemoryRouter>
         );
 
@@ -533,7 +537,7 @@ describe('HCP OAuth sign-in (MCP host)', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
             expect(state.approve).toHaveBeenCalledTimes(1);
             const [input, callbacks] = state.approve.mock.calls[0];
-            expect(input).toEqual({ ticket });
+            expect(input).toEqual({ ticket, duration: '4h' });
             expect(assign).not.toHaveBeenCalled();
             callbacks.onSuccess({
                 completeUrl: 'http://as.test/oauth/consent/complete?assertion=a',
@@ -597,5 +601,86 @@ describe('HCP OAuth sign-in (MCP host)', () => {
         renderAt(`/hcp/connect?oauth_request=${ticketFor(claims)}`);
         expect(screen.getByText("This link doesn't work")).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+    });
+});
+
+describe('LC-2464 /connect-app (production MCP sign-in)', () => {
+    const cimdClaims = {
+        ...oauthClaims,
+        client_id: 'https://claude.ai/oauth/mcp-client.json',
+        client_name: 'Totally Claude',
+        client_id_host: 'claude.ai',
+        redirect_host: '127.0.0.1',
+        localhost_only: true,
+        scope: 'hcp:general_preferences:read',
+    };
+    const at = (claims: Record<string, unknown> = cimdClaims) =>
+        renderAt(`/connect-app?oauth_request=${ticketFor(claims)}`);
+    const allowWith = () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+        return state.approve.mock.calls.at(-1)?.[0];
+    };
+
+    beforeEach(() => {
+        state.approve.mockReset();
+        state.approveFailed = false;
+    });
+
+    it('titles a CIMD client by its client_id host and shows where it sends you back', () => {
+        at();
+        expect(screen.getByText('claude.ai would like to see some of your info')).toBeTruthy();
+        expect(screen.queryByText('Totally Claude would like to see some of your info')).toBeNull();
+        expect(screen.getByText("App's website")).toBeTruthy();
+        expect(screen.getByText('127.0.0.1')).toBeTruthy();
+        expect(screen.getByRole('note').textContent).toContain('runs on this device');
+    });
+
+    it('starts at 4 hours, with ongoing unchecked', () => {
+        at();
+        expect((screen.getByLabelText('4 hours') as HTMLInputElement).checked).toBe(true);
+        expect((screen.getByLabelText('1 hour') as HTMLInputElement).checked).toBe(false);
+        expect((screen.getByLabelText('24 hours') as HTMLInputElement).checked).toBe(false);
+        expect(
+            (screen.getByLabelText('Keep access until I stop it') as HTMLInputElement).checked
+        ).toBe(false);
+        expect(screen.queryByLabelText('Until you stop sharing')).toBeNull();
+        expect(allowWith()).toEqual({ ticket: ticketFor(cimdClaims), duration: '4h' });
+    });
+
+    it.each([
+        ['1 hour', '1h'],
+        ['24 hours', '24h'],
+    ])('sends %s when picked', (label, duration) => {
+        at();
+        fireEvent.click(screen.getByLabelText(label));
+        expect(allowWith()).toEqual({ ticket: ticketFor(cimdClaims), duration });
+    });
+
+    it('sends ongoing only with its own confirmation, and says what it means', () => {
+        at();
+        fireEvent.click(screen.getByLabelText('Keep access until I stop it'));
+        expect(
+            screen.getByText('claude.ai keeps access until you stop it in Apps with access.')
+        ).toBeTruthy();
+        expect((screen.getByLabelText('4 hours') as HTMLInputElement).checked).toBe(false);
+        expect(allowWith()).toEqual({
+            ticket: ticketFor(cimdClaims),
+            duration: 'ongoing',
+            confirmOngoing: true,
+        });
+    });
+
+    it('takes only an OAuth ticket', () => {
+        renderAt(consentUrl.replace('/hcp/connect', '/connect-app'));
+        expect(screen.getByText("This link doesn't work")).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+    });
+
+    it("Don't Allow falls back to home when the brain cannot deny", () => {
+        const { location } = at();
+        fireEvent.click(screen.getByRole('button', { name: "Don't Allow" }));
+        const [, callbacks] = state.deny.mock.calls.at(-1)!;
+        act(() => callbacks.onError(new Error('bad ticket')));
+        expect(location()).toBe('/');
     });
 });
