@@ -1,5 +1,24 @@
 # @learncard/network-brain-service
 
+## 2.6.1
+
+### Patch Changes
+
+- Updated dependencies [[`3b63d99cda89b7f528cd7f76e60b48a824b03bd8`](https://github.com/learningeconomy/LearnCard/commit/3b63d99cda89b7f528cd7f76e60b48a824b03bd8), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`4ed7c2118336bd3ab97faab700c6826160b6265f`](https://github.com/learningeconomy/LearnCard/commit/4ed7c2118336bd3ab97faab700c6826160b6265f), [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7), [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d)]:
+    - @learncard/types@7.0.0
+    - @learncard/helpers@2.0.0
+    - @learncard/core@11.0.0
+    - @learncard/crypto-plugin@3.0.0
+    - @learncard/did-web-plugin@2.0.0
+    - @learncard/didkey-plugin@2.0.0
+    - @learncard/didkit-plugin@2.0.0
+    - @learncard/didkit-plugin-node@1.0.0
+    - @learncard/encryption-plugin@2.0.0
+    - @learncard/expiration-plugin@2.0.0
+    - @learncard/learn-card-plugin@2.0.0
+    - @learncard/vc-plugin@2.0.0
+    - @learncard/vc-templates-plugin@2.0.0
+
 ## 2.6.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
     "name": "@learncard/network-plugin",
-    "version": "4.3.0",
+    "version": "5.0.0",
     "engines": {
         "node": ">=24"
     },
