@@ -1,10 +1,14 @@
+import { isPublicComputerMode } from '@learncard/sss-key-manager';
+
 import { getLogger } from '../logging/logger';
+import { publishSecureStorageSignal, subscribeSecureStorageSignals } from './secureStorageSignals';
+
 const log = getLogger('web-secure-storage');
 /*
  Web secure storage for sensitive secrets (e.g., Web3Auth private key)
  - AES-GCM 256 encryption with a non-extractable CryptoKey stored in IndexedDB
  - Stores ciphertext in IndexedDB 'secrets' store
- - Provides set/get/clear helpers specific to the Web3Auth private key
+ - Provides set/get/clear helpers specific to the Web3Auth private key and the LCA API key
 
  Notes:
  - CryptoKey objects are structured-cloneable and can be stored in IndexedDB in modern browsers.
@@ -69,40 +73,65 @@ async function getStoredCryptoKey(db: IDBDatabase, id: string): Promise<CryptoKe
     }
 }
 
-async function putStoredCryptoKey(db: IDBDatabase, key: CryptoKey, id: string): Promise<void> {
-    await tx(db, KEYS_STORE, 'readwrite', s => s.put(key, id));
+/**
+ * Saves `candidate` as the master key unless one is already stored, and returns whichever key is
+ * stored. The read and the write share one readwrite transaction, and IndexedDB runs readwrite
+ * transactions on a store one at a time across every tab and connection. So callers that all
+ * found no key still end up with the same one: first writer wins, the rest adopt its key.
+ */
+function putStoredCryptoKeyIfAbsent(
+    db: IDBDatabase,
+    candidate: CryptoKey,
+    id: string
+): Promise<CryptoKey> {
+    return new Promise((resolve, reject) => {
+        const t = db.transaction(KEYS_STORE, 'readwrite');
+        const s = t.objectStore(KEYS_STORE);
+        let winner = candidate;
+        const read = s.get(id);
+        read.onsuccess = () => {
+            if (read.result) {
+                winner = read.result as CryptoKey;
+            } else {
+                s.put(candidate, id);
+            }
+        };
+        t.oncomplete = () => resolve(winner);
+        t.onerror = () => reject(t.error);
+        t.onabort = () => reject(t.error);
+    });
 }
 
 async function getOrCreateMasterKey(version = KEY_VERSION): Promise<CryptoKey> {
     const db = await openDB();
 
-    // Attempt to load a stored CryptoKey for the requested version
-    const keyId = keyIdForVersion(version);
-    const existing = await getStoredCryptoKey(db, keyId);
-    if (existing) {
-        db.close();
-        return existing;
-    }
-
-    // Generate new non-extractable key
-    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
-        'encrypt',
-        'decrypt',
-    ]);
-
-    // Persist CryptoKey directly. If this fails, the browser is unsupported for secure storage.
     try {
-        await putStoredCryptoKey(db, key, keyId);
-    } catch (e) {
-        log.warn('WebSecureStorage: CryptoKey persistence failed', e);
-        db.close();
-        throw new Error(
-            'Secure key persistence unsupported in this browser (CryptoKey not storable).'
-        );
-    }
+        // Attempt to load a stored CryptoKey for the requested version
+        const keyId = keyIdForVersion(version);
+        const existing = await getStoredCryptoKey(db, keyId);
+        if (existing) return existing;
 
-    db.close();
-    return key;
+        // Generate a new non-extractable key. Another caller (a second tab, or the private key
+        // and the LCA key written together) may be doing the same, so this one is only a
+        // candidate until the transaction below says it won.
+        const candidate = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
+            'encrypt',
+            'decrypt',
+        ]);
+
+        // Persist CryptoKey directly. If this fails, the browser is unsupported for secure storage.
+        try {
+            return await putStoredCryptoKeyIfAbsent(db, candidate, keyId);
+        } catch (e) {
+            log.warn('WebSecureStorage: CryptoKey persistence failed', e);
+            throw new Error(
+                'Secure key persistence unsupported in this browser (CryptoKey not storable).',
+                { cause: e }
+            );
+        }
+    } finally {
+        db.close();
+    }
 }
 
 function bufferToBase64(buf: ArrayBuffer): string {
@@ -149,6 +178,100 @@ async function decryptString(payload: EncryptedPayload, id: string): Promise<str
     );
     const dec = new TextDecoder();
     return dec.decode(plainBuf);
+}
+
+/*
+ Sign-out generation. clearAll() (sign-out) deletes the database, and a session that started before
+ it can still have a LCA API answer in flight. In another tab that answer would find the database
+ gone and recreate it with the account's key, so the count of sign-outs lives in its own small
+ database that clearAll() never deletes, and every tab reads the same number. A session notes the
+ number when it starts and its writes check it again, inside the same Web Lock clearAll() holds
+ while it bumps the number and deletes the database. Without Web Locks the check is still shared
+ but not atomic with the write.
+
+ Shared Computer mode (sessionStorage 'lc-session-mode') keeps the LCA key in memory only, so its
+ generation is a per-tab counter that clearAll() bumps here and other tabs bump on their
+ 'cleared' signal.
+*/
+const GENERATION_DB_NAME = 'lcb-secure-web-generation';
+const GENERATION_STORE = 'meta';
+const GENERATION_ID = 'generation';
+const STORAGE_LOCK = 'lcb-secure-web';
+
+/** The sign-out generation a session started in. Compare with ===, never order them. */
+export type SecureStorageGeneration = string;
+
+function openGenerationDB(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+        const req = indexedDB.open(GENERATION_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+            if (!req.result.objectStoreNames.contains(GENERATION_STORE)) {
+                req.result.createObjectStore(GENERATION_STORE);
+            }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+async function readPersistedGeneration(): Promise<number> {
+    const db = await openGenerationDB();
+    try {
+        const value = await tx<number | undefined>(db, GENERATION_STORE, 'readonly', s =>
+            s.get(GENERATION_ID)
+        );
+        return typeof value === 'number' ? value : 0;
+    } finally {
+        db.close();
+    }
+}
+
+async function bumpPersistedGeneration(): Promise<void> {
+    const db = await openGenerationDB();
+    try {
+        await new Promise<void>((resolve, reject) => {
+            const t = db.transaction(GENERATION_STORE, 'readwrite');
+            const s = t.objectStore(GENERATION_STORE);
+            const read = s.get(GENERATION_ID);
+            read.onsuccess = () =>
+                s.put((typeof read.result === 'number' ? read.result : 0) + 1, GENERATION_ID);
+            t.oncomplete = () => resolve();
+            t.onerror = () => reject(t.error);
+            t.onabort = () => reject(t.error);
+        });
+    } finally {
+        db.close();
+    }
+}
+
+/** Runs `fn` while holding the secure storage lock, which every tab of the origin shares. */
+async function withStorageLock<T>(fn: () => Promise<T>): Promise<T> {
+    const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+    return locks ? locks.request(STORAGE_LOCK, fn) : fn();
+}
+
+/** Memory-only entries for Shared Computer mode: nothing here touches any web storage. */
+const memoryLcaKeys = new Map<string, LcaEncryptionKeyEntry>();
+let memoryGeneration = 0;
+
+const dropMemoryLcaKeys = () => {
+    memoryLcaKeys.clear();
+    memoryGeneration += 1;
+};
+
+// Another tab signed out: whatever this tab holds in memory goes too, and so does any write
+// from a session that started before it.
+subscribeSecureStorageSignals(signal => {
+    if (signal === 'cleared') dropMemoryLcaKeys();
+});
+
+/**
+ * The generation a session starts in. Call it when the session starts and pass the result to the
+ * writes it makes later (setLcaEncryptionKey).
+ */
+export async function getSecureStorageGeneration(): Promise<SecureStorageGeneration> {
+    if (isPublicComputerMode()) return `memory:${memoryGeneration}`;
+    return `stored:${await readPersistedGeneration()}`;
 }
 
 async function setSecret(id: string, value: string): Promise<void> {
@@ -201,12 +324,121 @@ export async function clearPrivateKey(): Promise<void> {
     await deleteSecret(PK_SECRET_ID);
 }
 
-export async function clearAll(): Promise<void> {
-    // Delete entire database (removes both keys and secrets)
-    await new Promise<void>((resolve, reject) => {
-        const req = indexedDB.deleteDatabase(DB_NAME);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-        req.onblocked = () => resolve();
+/**
+ * The LCA API encryption key for one account, so the app can hash and decrypt before LCA API
+ * answers. Encrypted like the private key above (non-extractable master key, entry ID as AAD),
+ * and wiped with it by clearAll() on sign-out.
+ */
+export type LcaEncryptionKeyEntry = { didWeb: string; key: string };
+
+export const getLcaEncryptionKeyId = (lcaUrl: string, didKey: string) =>
+    `lcaKey:v1:${lcaUrl}:${didKey}`;
+
+const isLcaEncryptionKeyEntry = (value: unknown): value is LcaEncryptionKeyEntry =>
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as LcaEncryptionKeyEntry).didWeb === 'string' &&
+    (value as LcaEncryptionKeyEntry).didWeb.startsWith('did:web:') &&
+    typeof (value as LcaEncryptionKeyEntry).key === 'string' &&
+    /^[0-9a-f]{64}$/i.test((value as LcaEncryptionKeyEntry).key);
+
+/**
+ * Saves the entry unless sign-out has cleared storage since `generation` (from
+ * getSecureStorageGeneration() when the session started). In Shared Computer mode the entry stays
+ * in memory and never reaches IndexedDB, localStorage or sessionStorage.
+ */
+export async function setLcaEncryptionKey(
+    lcaUrl: string,
+    didKey: string,
+    entry: LcaEncryptionKeyEntry,
+    generation?: SecureStorageGeneration
+): Promise<void> {
+    if (!isLcaEncryptionKeyEntry(entry)) throw new Error('Invalid LCA encryption key entry');
+    const id = getLcaEncryptionKeyId(lcaUrl, didKey);
+    const clean = { didWeb: entry.didWeb, key: entry.key };
+    const started = generation ?? (await getSecureStorageGeneration());
+
+    if (isPublicComputerMode()) {
+        if ((await getSecureStorageGeneration()) === started) memoryLcaKeys.set(id, clean);
+        return;
+    }
+
+    await withStorageLock(async () => {
+        // openDB() would recreate a database clearAll() just deleted, so check first.
+        if ((await getSecureStorageGeneration()) !== started) return;
+        await setSecret(id, JSON.stringify(clean));
     });
+}
+
+export async function getLcaEncryptionKey(
+    lcaUrl: string,
+    didKey: string,
+    generation?: SecureStorageGeneration
+): Promise<LcaEncryptionKeyEntry | null> {
+    const id = getLcaEncryptionKeyId(lcaUrl, didKey);
+
+    if (generation !== undefined && (await getSecureStorageGeneration()) !== generation) {
+        return null;
+    }
+
+    if (isPublicComputerMode()) {
+        const entry = memoryLcaKeys.get(id);
+        return entry ? { ...entry } : null;
+    }
+
+    const value = await getSecret(id);
+    if (!value) return null;
+    try {
+        const entry: unknown = JSON.parse(value);
+        return isLcaEncryptionKeyEntry(entry) ? { didWeb: entry.didWeb, key: entry.key } : null;
+    } catch {
+        return null;
+    }
+}
+
+export async function clearLcaEncryptionKey(
+    lcaUrl: string,
+    didKey: string,
+    generation?: SecureStorageGeneration
+): Promise<void> {
+    const id = getLcaEncryptionKeyId(lcaUrl, didKey);
+
+    if (generation !== undefined && (await getSecureStorageGeneration()) !== generation) return;
+
+    if (isPublicComputerMode()) {
+        memoryLcaKeys.delete(id);
+        return;
+    }
+
+    await deleteSecret(id);
+}
+
+/** Drops this tab's memory-only entries (Shared Computer mode). Stored entries are untouched. */
+export function clearMemoryLcaEncryptionKeys(): void {
+    memoryLcaKeys.clear();
+}
+
+export async function clearAll(): Promise<void> {
+    dropMemoryLcaKeys();
+
+    // Bump the shared sign-out generation and delete the database as one step, so a write in
+    // another tab either finished before this or sees the new generation and is dropped.
+    await withStorageLock(async () => {
+        try {
+            await bumpPersistedGeneration();
+        } catch (e) {
+            // Still wipe the secrets: a stale write is better than a key that stays.
+            log.warn('WebSecureStorage: could not bump the sign-out generation', e);
+        }
+
+        // Delete entire database (removes both keys and secrets)
+        await new Promise<void>((resolve, reject) => {
+            const req = indexedDB.deleteDatabase(DB_NAME);
+            req.onsuccess = () => resolve();
+            req.onerror = () => reject(req.error);
+            req.onblocked = () => resolve();
+        });
+    });
+
+    publishSecureStorageSignal('cleared');
 }

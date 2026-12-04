@@ -257,6 +257,33 @@ export const GetAuthShareResponseValidator = z
 export type GetAuthShareResponse = z.infer<typeof GetAuthShareResponseValidator>;
 
 /** @group LCA API Plugin */
+export type LCAEncryptionKeyCacheEntry = {
+    /** The profile DID LCA API gave this key to. */
+    didWeb: string;
+    /** The 32-byte key, as hex. */
+    key: string;
+};
+
+/**
+ * Device storage for the account's LCA API encryption key, keyed by LCA API URL and the
+ * account's did:key. It holds key material: implementations must keep it encrypted at rest.
+ *
+ * @group LCA API Plugin
+ */
+export type LCAEncryptionKeyCache = {
+    get: (url: string, didKey: string) => Promise<LCAEncryptionKeyCacheEntry | null>;
+    set: (url: string, didKey: string, entry: LCAEncryptionKeyCacheEntry) => Promise<void>;
+    clear: (url: string, didKey: string) => Promise<void>;
+};
+
+/** @group LCA API Plugin */
+export type LCAPluginOptions = {
+    encryptionKeyCache?: LCAEncryptionKeyCache;
+    /** LCA API returned a different key than the cached one, so reads hashed with it are stale. */
+    onEncryptionKeyReplaced?: () => void;
+};
+
+/** @group LCA API Plugin */
 export type LCAPluginDependentMethods = {
     getDidAuthVp: (options?: ProofOptions) => Promise<VP | string>;
     getProfile: () => Promise<LCNVisibleProfile | undefined>;
@@ -333,6 +360,11 @@ export type LCAPluginMethods = {
     generateAnalyticsAccessToken: (payload: AnalyticsPayload) => Promise<string | null>;
     decryptDagJwe: <T>(jwe: JWE, jwks?: JWKWithPrivateKey[]) => Promise<T>;
     hash: (message: string, algorithm?: string) => Promise<string | undefined>;
+    /**
+     * Resolves once LCA API has confirmed this session's encryption key (or the check failed).
+     * Until then `hash` may use a cached key, so anything that writes hashes should wait on this.
+     */
+    awaitVerifiedEncryptionKey: () => Promise<void>;
     getFirebaseUserByEmail: (email: string) => Promise<UserRecordType | null>;
     authenticateWithKeycloak: (token: string) => Promise<FirebaseCustomAuthResponse>;
     authenticateWithScoutsSSO: (

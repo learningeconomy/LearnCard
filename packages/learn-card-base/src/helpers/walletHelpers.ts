@@ -4,6 +4,10 @@ import type { CredentialRecord } from '@learncard/types';
 import didkit from '@learncard/didkit-plugin/dist/didkit/didkit_wasm_bg.wasm?url';
 import { initDidKit, installWalletDidWebDocumentFetchCache } from '@learncard/didkit-plugin';
 import { getLCAPlugin } from '@learncard/lca-api-plugin';
+import {
+    getLcaEncryptionKeyCache,
+    notifyLcaEncryptionKeyReplaced,
+} from 'learn-card-base/security/lcaEncryptionKeyCache';
 import { getLinkedClaimsPlugin } from '@learncard/linked-claims-plugin';
 import { getLerRsPlugin } from '@learncard/ler-rs-plugin';
 import { getRenderMethodPlugin } from '@learncard/render-method-plugin';
@@ -141,7 +145,10 @@ const buildBespokeLearnCard = async (
           });
 
     const lcaLearnCard = await networkLearnCard.addPlugin(
-        await getLCAPlugin(networkLearnCard, apiEndpoint, Boolean(didWeb), extraHeaders)
+        await getLCAPlugin(networkLearnCard, apiEndpoint, Boolean(didWeb), extraHeaders, {
+            encryptionKeyCache: getLcaEncryptionKeyCache(),
+            onEncryptionKeyReplaced: notifyLcaEncryptionKeyReplaced,
+        })
     );
 
     const linkedClaimsLca = await lcaLearnCard.addPlugin(await getLinkedClaimsPlugin(lcaLearnCard));

@@ -64,6 +64,16 @@ const getLearnCloudClient = async (
 };
 
 /**
+ * The LCA API plugin (when present) may hash with a key cached on the device until LCA API has
+ * confirmed it. Reads can use that; anything that writes hashes waits for the confirmed key.
+ */
+const awaitVerifiedHashKey = async (learnCard: unknown): Promise<void> => {
+    const invoke = (learnCard as { invoke?: { awaitVerifiedEncryptionKey?: () => Promise<void> } })
+        .invoke;
+    await invoke?.awaitVerifiedEncryptionKey?.();
+};
+
+/**
  * @group Plugins
  */
 export const getLearnCloudPlugin = async (
@@ -249,6 +259,7 @@ export const getLearnCloudPlugin = async (
                 });
             },
             learnCloudCreate: async (_learnCard, document) => {
+                await awaitVerifiedHashKey(_learnCard);
                 const currentClient = await updateLearnCard(_learnCard);
 
                 const item = await generateEncryptedRecord(
@@ -266,6 +277,7 @@ export const getLearnCloudPlugin = async (
                 });
             },
             learnCloudCreateMany: async (_learnCard, documents) => {
+                await awaitVerifiedHashKey(_learnCard);
                 const currentClient = await updateLearnCard(_learnCard);
 
                 const items = await Promise.all(
@@ -409,6 +421,7 @@ export const getLearnCloudPlugin = async (
                     return () => currentClient.customStorage.count.query(input);
                 }),
             learnCloudUpdate: async (_learnCard, query, update) => {
+                await awaitVerifiedHashKey(_learnCard);
                 const currentClient = await updateLearnCard(_learnCard);
 
                 const documents = await _learnCard.invoke.learnCloudRead(query);
@@ -439,6 +452,7 @@ export const getLearnCloudPlugin = async (
                 return updates.reduce((sum, current) => current + sum, 0);
             },
             learnCloudDelete: async (_learnCard, query, includeAssociatedDids) => {
+                await awaitVerifiedHashKey(_learnCard);
                 const currentClient = await updateLearnCard(_learnCard);
 
                 if (!query)
@@ -600,6 +614,9 @@ export const getLearnCloudPlugin = async (
             },
             delete: async (_learnCard, uri) => {
                 _learnCard.debug?.("learnCard.store['LearnCloud'].delete", { uri });
+                // The index cleanup below looks records up by hashed uri: with an unchecked key it
+                // could find nothing and leave the index entry behind after the blob is gone.
+                await awaitVerifiedHashKey(_learnCard);
                 const currentClient = await updateLearnCard(_learnCard);
 
                 let deleted = false;
@@ -762,6 +779,7 @@ export const getLearnCloudPlugin = async (
                 return count;
             },
             add: async (_learnCard, record) => {
+                await awaitVerifiedHashKey(_learnCard);
                 const currentClient = await updateLearnCard(_learnCard);
 
                 // Already indexed: nothing to add, and callers treat it as stored.
@@ -781,6 +799,7 @@ export const getLearnCloudPlugin = async (
                 });
             },
             addMany: async (_learnCard, _records) => {
+                await awaitVerifiedHashKey(_learnCard);
                 const currentClient = await updateLearnCard(_learnCard);
 
                 const results = await Promise.all(
@@ -813,6 +832,7 @@ export const getLearnCloudPlugin = async (
                 return results.every(Boolean);
             },
             update: async (_learnCard, id, updates) => {
+                await awaitVerifiedHashKey(_learnCard);
                 const currentClient = await updateLearnCard(_learnCard);
 
                 const records = await _learnCard.index.LearnCloud.get({ id });
@@ -833,6 +853,7 @@ export const getLearnCloudPlugin = async (
                 });
             },
             remove: async (_learnCard, id) => {
+                await awaitVerifiedHashKey(_learnCard);
                 const currentClient = await updateLearnCard(_learnCard);
 
                 return currentClient.index.remove.mutate({ id: await hash(_learnCard, id) });
