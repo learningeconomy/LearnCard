@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppOverlayModal } from './AppOverlayModal';
-import { AppPopover } from './AppPopover';
+import { AppPopover, type AppPopoverProps } from './AppPopover';
 import { AppToast } from './AppToast';
 import { dismissClosestOverlay, type OverlayDismissEvent } from './overlayStack';
 
@@ -30,7 +30,9 @@ const Harness: React.FC<{
     onDidDismiss?: (e: OverlayDismissEvent) => void;
     backdropDismiss?: boolean;
     dismissOnSelect?: boolean;
-}> = ({ onWillDismiss, onDidDismiss, backdropDismiss, dismissOnSelect }) => {
+    role?: AppPopoverProps['role'];
+    labelledBy?: string;
+}> = ({ onWillDismiss, onDidDismiss, backdropDismiss, dismissOnSelect, role, labelledBy }) => {
     const [open, setOpen] = useState(false);
     const [event, setEvent] = useState<Event | undefined>();
     return (
@@ -56,6 +58,8 @@ const Harness: React.FC<{
                 backdropDismiss={backdropDismiss}
                 dismissOnSelect={dismissOnSelect}
                 className="share-menu"
+                role={role}
+                aria-labelledby={labelledBy}
                 style={{ '--width': '304px' } as React.CSSProperties}
                 onWillDismiss={onWillDismiss}
                 onDidDismiss={e => {
@@ -96,6 +100,25 @@ describe('AppPopover', () => {
         expect(screen.getByText('First')).toBeInTheDocument();
         expect(root()).toHaveAttribute('aria-hidden', 'true');
         expect(document.body).toHaveClass('backdrop-no-scroll');
+    });
+
+    it('takes the role and accessible name the caller passes to the focused host', async () => {
+        render(<Harness role="dialog" labelledBy="share-heading" />);
+        const heading = document.createElement('h2');
+        heading.id = 'share-heading';
+        heading.textContent = 'Share';
+        document.body.appendChild(heading);
+
+        await openPopover();
+        const dialog = screen.getByRole('dialog', { name: 'Share' });
+        expect(dialog).toBe(host());
+        heading.remove();
+    });
+
+    it('has no role by default, so menu-style popovers keep their own semantics', async () => {
+        render(<Harness />);
+        await openPopover();
+        expect(host()).not.toHaveAttribute('role');
     });
 
     it('hides the AppOutlet view container while open', async () => {
