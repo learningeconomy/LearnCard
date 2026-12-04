@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SignJWT } from 'jose';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
 import { fastifyTRPCOpenApiPlugin } from 'trpc-to-openapi';
 
 import { Profile } from '@models';
 import { neogma } from '@instance';
+import { environment } from '@environment';
 import { setValidChallengeForDid } from '@cache/challenges';
 import { deleteProfile } from '@accesslayer/profile/delete';
 import { getProfileByProfileId } from '@accesslayer/profile/read';
@@ -15,6 +17,16 @@ import { acceptCredential, sendCredential } from '@helpers/credential.helpers';
 import { getUriParts } from '@helpers/uri.helpers';
 
 import { appRouter, createContext } from '../src/app';
+import {
+    OAUTH_REQUEST_AUDIENCE,
+    signOAuthRequestTicket,
+    supersedeEarlierOAuthGrants,
+    verifyConsentAssertion,
+} from '../src/hcp/v1/service/oauth-consent';
+import { createNeo4jHcpV1DepsFactory } from '../src/hcp/v1/neo4j-deps';
+import { resolveBearerToGrant } from '../src/hcp/oauth/rs';
+import { mintAccessToken } from '../src/hcp/oauth/tokens';
+import { minimalContract, minimalTerms } from './helpers/contract';
 import { getClient, getUser } from './helpers/getClient';
 
 const PURPOSE = 'https://purpose.example/tutoring';
@@ -498,6 +510,104 @@ describe('HCP v1 router (hcp.v1.*)', () => {
         expect(Number(terms.records[0]?.get('n'))).toBe(0);
     });
 
+    it("ties a contract grant to the person's live terms: withdrawn or expired → 401", async () => {
+        await neogma.queryRunner.run(
+            'MATCH (n) WHERE n:ConsentFlowContract OR n:ConsentFlowContractVersion OR n:ConsentFlowTerms DETACH DELETE n'
+        );
+        const operator = await getUser('f'.repeat(64));
+        await operator.clients.fullAuth.profile.createProfile({
+            profileId: 'hcp-operator',
+            displayName: 'Tutor Co',
+        });
+        const own = subject.clients.fullAuth.hcp.v1;
+        const agentDid = agent.learnCard.id.did();
+        const contractUri = await operator.clients.fullAuth.contracts.createConsentFlowContract({
+            name: 'Demo Tutor',
+            contract: {
+                ...minimalContract,
+                hcp: {
+                    agents: [agentDid],
+                    categories: ['education_learner_profile', 'goals_and_constraints'],
+                    actions: ['read' as const],
+                    purposes: [{ code: PURPOSE, description: 'Tutoring' }],
+                    duration: '4h' as const,
+                },
+            },
+        });
+        const { termsUri } = await subject.clients.fullAuth.contracts.consentToContract({
+            contractUri,
+            terms: minimalTerms,
+        });
+        const source = { type: 'consentflow' as const, contractUri, contractVersion: 1, termsUri };
+
+        // Someone else's terms do not tie a grant.
+        const stranger = await getUser('d'.repeat(64));
+        await stranger.clients.fullAuth.profile.createProfile({ profileId: 'hcp-stranger' });
+        const { termsUri: theirs } = await stranger.clients.fullAuth.contracts.consentToContract({
+            contractUri,
+            terms: minimalTerms,
+        });
+        await expect(
+            own.grants.create({ client: { id: agentDid }, source: { ...source, termsUri: theirs } })
+        ).rejects.toMatchObject({ hcp: { type: 'malformed-request' } });
+
+        // The selection narrows the contract's access.
+        const grant = await own.grants.create({
+            client: { id: agentDid },
+            access: [
+                {
+                    actions: ['read', 'write'],
+                    categories: ['goals_and_constraints', 'general_preferences'],
+                    purposes: [{ code: PURPOSE, description: 'Tutoring' }],
+                },
+            ],
+            source,
+        });
+        expect(grant.source).toEqual(source);
+        expect(grant.access.flatMap(detail => detail.categories)).toEqual([
+            'goals_and_constraints',
+        ]);
+        expect(grant.access.flatMap(detail => detail.actions)).toEqual(['read']);
+
+        const deps = createNeo4jHcpV1DepsFactory()();
+        const tokens = {
+            secret: 'integration-hcp-terms-secret-32bytes!!!',
+            issuerUrl: 'http://as.test',
+            resourceUrl: 'http://rs.test/mcp',
+        };
+        const bearer = async () => {
+            const { accessToken } = await mintAccessToken(tokens, {
+                grantId: grant.grantId,
+                clientDid: agentDid,
+                oauthClientId: 'client-1',
+                scope: 'hcp:goals_and_constraints:read',
+            });
+            return resolveBearerToGrant(deps, tokens, accessToken);
+        };
+        const setTermsExpiry = (expiresAt: string | null) =>
+            neogma.queryRunner.run(
+                'MATCH (t:ConsentFlowTerms) WHERE t.id = $id SET t.expiresAt = $expiresAt',
+                { id: termsUri.split(':').pop(), expiresAt }
+            );
+
+        expect(await bearer()).toMatchObject({ ok: true });
+
+        await setTermsExpiry(new Date(Date.now() - 1000).toISOString());
+        expect(await bearer()).toEqual({ ok: false, status: 401, error: 'revoked_grant' });
+        await setTermsExpiry(new Date(Date.now() + 60 * 60 * 1000).toISOString());
+        expect(await bearer()).toMatchObject({ ok: true });
+
+        await subject.clients.fullAuth.contracts.withdrawConsent({ uri: termsUri });
+        expect(await bearer()).toEqual({ ok: false, status: 401, error: 'revoked_grant' });
+        await expect(
+            agent.clients.fullAuth.hcp.v1.entries.query({
+                grantId: grant.grantId,
+                query: 'plan',
+                purpose: PURPOSE,
+            })
+        ).rejects.toMatchObject({ hcp: { type: 'scope-denied' } });
+    });
+
     it('rejects malformed requests at the boundary', async () => {
         const subjectDid = subject.learnCard.id.did();
         const own = subject.clients.fullAuth.hcp.v1;
@@ -751,6 +861,8 @@ describe('HCP v1 router (hcp.v1.*)', () => {
             '/hcp/v1/grants',
             '/hcp/v1/grants/{grantId}',
             '/hcp/v1/meta',
+            '/hcp/v1/oauth/approve',
+            '/hcp/v1/oauth/deny',
         ]);
     });
 });
@@ -930,7 +1042,6 @@ describe('HCP v1 Core errors over HTTP (Draft 3 §5.5)', () => {
 
 describe('HCP v1 credentials (LC-2419)', () => {
     const CREDENTIAL_CATEGORY = 'https://learncard.com/hcp/categories/credential';
-
     beforeAll(async () => {
         subject = await getUser('a'.repeat(64));
         agent = await getUser('b'.repeat(64));
@@ -1260,5 +1371,246 @@ describe('HCP v1 credentials (LC-2419)', () => {
             'MATCH (n:HcpV1CredentialLink) RETURN count(n) AS n'
         );
         expect(Number(links.records[0]!.get('n'))).toBe(0);
+    });
+});
+
+describe('HCP v1 OAuth consent (hcp.v1.oauth.approve)', () => {
+    const ISSUER = 'http://127.0.0.1:18799';
+    const SECRET = 'integration-test-hcp-oauth-secret-32b!';
+    const CONFIG = { issuerUrl: ISSUER, secret: SECRET };
+    const CLIENT_DID = 'did:web:127.0.0.1%3A18799:hcp:oauth-clients:hcp_oauth_0011223344556677';
+
+    const ticket = (overrides: Partial<Parameters<typeof signOAuthRequestTicket>[1]> = {}) =>
+        signOAuthRequestTicket(CONFIG, {
+            requestId: randomUUID(),
+            clientId: 'hcp_oauth_0011223344556677',
+            clientName: 'Claude Code',
+            clientDid: CLIENT_DID,
+            scope: 'hcp:general_preferences:read hcp:health_context:read',
+            ...overrides,
+        });
+
+    beforeAll(async () => {
+        subject = await getUser('a'.repeat(64));
+        agent = await getUser('b'.repeat(64));
+    });
+
+    const ORIGINAL = {
+        HCP_OAUTH_ISSUER_URL: environment.HCP_OAUTH_ISSUER_URL,
+        HCP_OAUTH_TOKEN_SECRET: environment.HCP_OAUTH_TOKEN_SECRET,
+    };
+
+    beforeEach(async () => {
+        Object.assign(environment, {
+            HCP_OAUTH_ISSUER_URL: ISSUER,
+            HCP_OAUTH_TOKEN_SECRET: SECRET,
+        });
+        await resetHcp();
+        await Profile.delete({ detach: true, where: {} });
+        await subject.clients.fullAuth.profile.createProfile({ profileId: 'hcp-subject' });
+    });
+
+    afterEach(() => {
+        Object.assign(environment, ORIGINAL);
+    });
+
+    it('requires DID auth with a valid challenge', async () => {
+        const input = { ticket: await ticket() };
+        await expect(getClient().hcp.v1.oauth.approve(input)).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+            hcp: { type: 'invalid-token' },
+        });
+        await expect(subject.clients.partialAuth.hcp.v1.oauth.approve(input)).rejects.toMatchObject(
+            { code: 'UNAUTHORIZED' }
+        );
+        expect(await subject.clients.fullAuth.hcp.v1.grants.list()).toEqual([]);
+    });
+
+    it('issues a grant from the authenticated subject to the ticket client and signs the assertion', async () => {
+        const subjectDid = subject.learnCard.id.did();
+        const result = await subject.clients.fullAuth.hcp.v1.oauth.approve({
+            ticket: await ticket(),
+        });
+
+        const completeUrl = new URL(result.completeUrl);
+        expect(`${completeUrl.origin}${completeUrl.pathname}`).toBe(
+            `${ISSUER}/oauth/consent/complete`
+        );
+        const verified = await verifyConsentAssertion(
+            CONFIG,
+            completeUrl.searchParams.get('assertion')!
+        );
+        expect(verified).toMatchObject({
+            ok: true,
+            claims: { grantId: result.grantId, subjectDid },
+        });
+
+        const grants = await subject.clients.fullAuth.hcp.v1.grants.list();
+        expect(grants).toHaveLength(1);
+        expect(grants[0]).toMatchObject({
+            grantId: result.grantId,
+            subject: { id: subjectDid },
+            client: { id: CLIENT_DID, name: 'Claude Code' },
+            scopes: ['hcp:general_preferences:read', 'hcp:health_context:read'],
+            grantType: 'temporary',
+            canWrite: false,
+            status: 'active',
+        });
+        const audit = await subject.clients.fullAuth.hcp.v1.audit.list({ grantId: result.grantId });
+        expect(audit.events.map(e => e.eventType)).toEqual(['grant.issued']);
+
+        // Same client and scopes again: approving only adds a grant. Superseding the
+        // earlier one is the AS's job after a successful token exchange (consent.test.ts),
+        // so a replayed or failed approval can never revoke the working grant.
+        const again = await subject.clients.fullAuth.hcp.v1.oauth.approve({
+            ticket: await ticket(),
+        });
+        expect(again.grantId).not.toBe(result.grantId);
+        const after = await subject.clients.fullAuth.hcp.v1.grants.list();
+        expect(after.map(g => g.grantId).sort()).toEqual([again.grantId, result.grantId].sort());
+        expect(await subject.clients.fullAuth.hcp.v1.grants.list({ status: 'revoked' })).toEqual(
+            []
+        );
+        const firstAudit = await subject.clients.fullAuth.hcp.v1.audit.list({
+            grantId: result.grantId,
+        });
+        expect(firstAudit.events.map(e => e.eventType)).toEqual(['grant.issued']);
+    });
+
+    it('re-login near expiry gets a full hour, persisted in Neo4j', async () => {
+        const HOUR = 60 * 60 * 1000;
+        const realNow = Date.now();
+        const first = await subject.clients.fullAuth.hcp.v1.oauth.approve({
+            ticket: await ticket(),
+        });
+        // 55 minutes later (the brain's clock; tickets and assertions stay valid).
+        vi.useFakeTimers({ now: realNow + 55 * 60 * 1000, toFake: ['Date'] });
+        try {
+            const [old] = await subject.clients.fullAuth.hcp.v1.grants.list();
+            expect(new Date(old!.expiresAt!).getTime() - Date.now()).toBeLessThanOrEqual(
+                5 * 60 * 1000 + 5000
+            );
+            const second = await subject.clients.fullAuth.hcp.v1.oauth.approve({
+                ticket: await ticket(),
+            });
+            const grants = (await subject.clients.fullAuth.hcp.v1.grants.list()).filter(
+                g => g.grantId === second.grantId
+            );
+            expect(grants).toHaveLength(1);
+            const remaining = new Date(grants[0]!.expiresAt!).getTime() - Date.now();
+            expect(remaining).toBeGreaterThan(HOUR - 5000);
+            expect(remaining).toBeLessThanOrEqual(HOUR);
+            // Approving revokes nothing; the AS supersedes the first grant at token exchange.
+            const firstNow = await subject.clients.fullAuth.hcp.v1.grants.get({
+                grantId: first.grantId,
+            });
+            expect(firstNow.status).toBe('active');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('overlapping supersedes from two instances converge on the newest grant, once each', async () => {
+        const realNow = Date.now();
+        const approveAt = async (offsetMs: number) => {
+            vi.useFakeTimers({ now: realNow + offsetMs, toFake: ['Date'] });
+            try {
+                return (
+                    await subject.clients.fullAuth.hcp.v1.oauth.approve({ ticket: await ticket() })
+                ).grantId;
+            } finally {
+                vi.useRealTimers();
+            }
+        };
+        const base = await approveAt(0);
+        const a = await approveAt(1000);
+        const b = await approveAt(2000);
+
+        // Two brain instances (separate deps, same Neo4j), both exchanging at once.
+        const one = createNeo4jHcpV1DepsFactory()();
+        const two = createNeo4jHcpV1DepsFactory()();
+        const grantOf = async (grantId: string) => (await one.store.getGrant(grantId))!;
+        const subjectDid = subject.learnCard.id.did();
+        const [byA, byB, byBAgain] = await Promise.all([
+            supersedeEarlierOAuthGrants(one, await grantOf(a), subjectDid),
+            supersedeEarlierOAuthGrants(two, await grantOf(b), subjectDid),
+            supersedeEarlierOAuthGrants(one, await grantOf(b), subjectDid),
+        ]);
+
+        expect((await grantOf(b)).status).toBe('active');
+        expect((await grantOf(a)).status).toBe('revoked');
+        expect((await grantOf(base)).status).toBe('revoked');
+        // Every older grant was revoked by exactly one call.
+        expect([...byA, ...byB, ...byBAgain].sort()).toEqual([a, base].sort());
+        for (const grantId of [a, base]) {
+            const audit = await subject.clients.fullAuth.hcp.v1.audit.list({ grantId });
+            expect(audit.events.filter(e => e.eventType === 'grant.revoked')).toHaveLength(1);
+        }
+    });
+
+    it("Don't allow issues nothing and returns the AS URL with a signed denial", async () => {
+        const subjectDid = subject.learnCard.id.did();
+        const result = await subject.clients.fullAuth.hcp.v1.oauth.deny({
+            ticket: await ticket(),
+        });
+        const completeUrl = new URL(result.completeUrl);
+        expect(`${completeUrl.origin}${completeUrl.pathname}`).toBe(
+            `${ISSUER}/oauth/consent/complete`
+        );
+        expect(
+            await verifyConsentAssertion(CONFIG, completeUrl.searchParams.get('assertion')!)
+        ).toMatchObject({ ok: true, claims: { subjectDid, denied: true } });
+        expect(await subject.clients.fullAuth.hcp.v1.grants.list()).toEqual([]);
+
+        await expect(
+            getClient().hcp.v1.oauth.deny({ ticket: await ticket() })
+        ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+        await expect(
+            subject.clients.fullAuth.hcp.v1.oauth.deny({ ticket: 'not-a-jwt' })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST', hcp: { type: 'malformed-request' } });
+    });
+
+    it('refuses a profile-less caller, and bad, expired or wrong-typ tickets', async () => {
+        await expect(
+            agent.clients.fullAuth.hcp.v1.oauth.approve({ ticket: await ticket() })
+        ).rejects.toMatchObject({ hcp: { type: 'scope-denied' } });
+
+        const key = new TextEncoder().encode(SECRET);
+        const now = Math.floor(Date.now() / 1000);
+        const claims = {
+            typ: 'hcp-oauth-request',
+            request_id: randomUUID(),
+            client_id: 'hcp_oauth_0011223344556677',
+            client_name: 'Claude Code',
+            client_did: CLIENT_DID,
+            scope: 'hcp:general_preferences:read',
+            iss: ISSUER,
+            aud: OAUTH_REQUEST_AUDIENCE,
+        };
+        const sign = (payload: Record<string, unknown>, secret = key) =>
+            new SignJWT(payload).setProtectedHeader({ alg: 'HS256' }).sign(secret);
+        const bad = [
+            await sign({ ...claims, iat: now - 1200, exp: now - 600 }),
+            await sign({ ...claims, typ: 'hcp-consent', exp: now + 60 }),
+            await sign({ ...claims, exp: now + 60 }, new TextEncoder().encode('x'.repeat(40))),
+            await ticket({ scope: 'hcp:not_a_category:read' }),
+            'not-a-jwt',
+        ];
+        for (const candidate of bad) {
+            await expect(
+                subject.clients.fullAuth.hcp.v1.oauth.approve({ ticket: candidate })
+            ).rejects.toMatchObject({ code: 'BAD_REQUEST', hcp: { type: 'malformed-request' } });
+        }
+        expect(await subject.clients.fullAuth.hcp.v1.grants.list()).toEqual([]);
+    });
+
+    it('says so when this brain has no HCP OAuth AS configured', async () => {
+        Object.assign(environment, { HCP_OAUTH_ISSUER_URL: undefined });
+        await expect(
+            subject.clients.fullAuth.hcp.v1.oauth.approve({ ticket: await ticket() })
+        ).rejects.toMatchObject({
+            code: 'PRECONDITION_FAILED',
+            message: expect.stringContaining('HCP_OAUTH_ISSUER_URL'),
+        });
     });
 });

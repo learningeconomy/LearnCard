@@ -45,8 +45,19 @@ Mounted once in `src/app.ts` as `hcp`; every procedure is `hcp.v1.<area>.<op>`.
 | `hcp.v1.credentials.dismiss` | `POST /hcp/v1/credentials/dismiss` | none (LearnCard addition, LC-2419) | subject only                                                    |
 | `hcp.v1.credentials.status`  | `POST /hcp/v1/credentials/status`  | none (LearnCard addition, LC-2419) | subject only                                                    |
 | `hcp.v1.credentials.forget`  | `POST /hcp/v1/credentials/forget`  | none (LearnCard addition, LC-2419) | subject only                                                    |
+| `hcp.v1.oauth.approve`       | `POST /hcp/v1/oauth/approve`       | none (LearnCard addition, §13)     | subject only                                                    |
+| `hcp.v1.oauth.deny`          | `POST /hcp/v1/oauth/deny`          | none (LearnCard addition, §13)     | subject only                                                    |
 
 Wire types live in `schemas.ts`; read it alongside this table.
+
+`oauth.approve` is the DID-authenticated consent step for the HCP OAuth AS
+(`../oauth/`): it verifies the AS's signed request ticket, issues a fresh 1-hour grant
+from the caller to the OAuth client's DID, and returns the AS URL that completes the
+sign-in. It never revokes anything: an earlier grant to the same client with the same
+scopes is revoked as superseded only by the AS, after a successful token exchange. `oauth.deny` verifies the ticket, issues nothing, and returns the AS URL that
+answers the client `access_denied`. It needs `HCP_OAUTH_ISSUER_URL` (the AS base URL) and `HCP_OAUTH_TOKEN_SECRET`
+(the AS's HS256 secret); without them it fails with `PRECONDITION_FAILED`. See
+`service/oauth-consent.ts`.
 
 ### Who is calling
 
@@ -209,6 +220,11 @@ contractVersion } })` issues the grant. Only the agent DID and the version the
   from the contract. A contract that moved past that version is `version-conflict`;
   an agent the contract does not name, or a contract without an HCP section (gone,
   retired or expired), is `malformed-request`.
+- Two optional fields tie the grant to the person's consent. `access` is the
+  person's selection: it is intersected with the contract's section, never wider,
+  and a selection with nothing offered is `malformed-request`. `source.termsUri`
+  names the person's ConsentFlow terms for this contract; at create they must be
+  the subject's, for this contract, `live` and unexpired, else `malformed-request`.
 - The grant stores the resolved access, `source.contractUri` and
   `source.contractVersion` (its pin). `ongoing` is `persistent`; the others are
   `temporary`, capped by the contract's `expiresAt`.
@@ -216,7 +232,11 @@ contractVersion } })` issues the grant. Only the agent DID and the version the
   (`service/contracts.ts` `effectiveGrant`, from `resolveActor` and the grant views):
   categories, actions and purposes are intersected, a shorter duration or the
   contract expiry pulls in the end, and a contract that is gone, retired, expired,
-  without its section, or no longer naming the agent leaves no access. So a narrowing
+  without its section, or no longer naming the agent leaves no access. With
+  `source.termsUri`, terms that are withdrawn, gone, not `live` or past `expiresAt`
+  also leave no access, read fresh each time (no cache). The OAuth resource server
+  (`oauth/rs.ts`) applies the same view, so such a bearer token gets 401
+  `revoked_grant`. So a narrowing
   (`relaxed`) version applies to existing grants at once, and a widening version
   reaches no further than the pin. A later version that adds back something the pin
   already held reaches the grant again: the person allowed it.
@@ -384,9 +404,25 @@ Not implemented yet (Draft 3 has them): Idempotency-Key (§9.6), onward sharing 
 (§3.8), recategorize and restrict purposes,
 hard delete and import (§5.4), narrowed grants (§6.1.5.1), the `provenance` action
 (§7.4.1), relationships and conflicts (§4.2.3, §4.7), §14 attestation verification
-(content VCs in evidence; LC-2419 entries carry none),
-the MCP binding. Relevance ordering is `lexical` (§7.3).
-`conformsTo` is not claimed: tRPC paths are not the Draft 3 HTTP binding.
+(content VCs in evidence; LC-2419 entries carry none).
+Relevance ordering is `lexical` (§7.3).
+
+### MCP + OAuth (Units 1–3) - proven locally, official URIs unclaimed
+
+OAuth AS + PRM (`src/hcp/oauth/`) and MCP §10.3 tools + §10.2 extension
+(`src/hcp/mcp/`) are implemented and covered by `src/hcp/mcp/conformance.test.ts`
+(see `src/hcp/mcp/CONFORMANCE.md`). What is **proven**: six tools on Streamable
+HTTP, grant-bound bearer, PRM/AS metadata, `example.hcp/hcp` on initialize,
+LC-adapted `/.well-known/hcp-configuration`.
+
+What is **not** claimed (Draft 3 §18.1: a Part is claimed whole):
+
+- `conformsTo` Part URIs (`core/2.0`, `bindings/mcp/2.0`, `profiles/oauth-interop/2.0`)
+- `bindings:["mcp"]` on discovery or on tRPC `hcp.v1.meta` (meta still has neither field)
+- Agent Interop package (§18.2) - needs HTTP Binding + full OAuth Interop
+
+`hcp_reportSharing` stays registered and returns `not-implemented` until
+`context.shared` audit lands. tRPC paths are not the Draft 3 HTTP binding.
 
 ## Management UI (LC-2424)
 
@@ -525,7 +561,7 @@ Suggestions (LC-2423), with the same env:
    reads it; a second suggestion is dismissed; a grant with `canWrite: true` writes
    directly.
 2. Hand-test in the app: `suggest-link` prints a consent URL with `suggest=1`. Open it
-   signed in and Allow — the screen says the app can look and suggest additions. Copy
+   signed in and Allow - the screen says the app can look and suggest additions. Copy
    `grantId` from the `hcp.v1.grants.list` network response, then
    `suggest '<grantId>'` (optional text after the id; default "Practice fractions twice
    a week"). The JSON includes `suggested: true`. In My info the entry shows as

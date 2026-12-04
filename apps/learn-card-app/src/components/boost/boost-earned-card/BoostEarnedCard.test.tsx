@@ -6,6 +6,8 @@ import type { VC } from '@learncard/types';
 
 type CardWrapperProps = {
     innerOnClick?: () => void;
+    openDisabled?: boolean;
+    openButtonAttributes?: Pick<React.ComponentPropsWithoutRef<'button'>, 'id' | 'aria-label'>;
     optionsTriggerOnClick?: () => void;
     dateDisplay?: string;
     title?: string;
@@ -70,13 +72,20 @@ vi.mock('learn-card-base', () => ({
     BoostPageViewMode: { Card: 'card', List: 'list' },
     BoostGenericCardWrapper: ({
         innerOnClick,
+        openDisabled,
+        openButtonAttributes,
         optionsTriggerOnClick,
         dateDisplay,
         title,
         issuerName,
     }: CardWrapperProps) => (
         <div>
-            <button type="button" onClick={innerOnClick}>
+            <button
+                {...openButtonAttributes}
+                type="button"
+                disabled={openDisabled}
+                onClick={innerOnClick}
+            >
                 Open credential
             </button>
             <div>{dateDisplay}</div>
@@ -257,18 +266,75 @@ describe('BoostEarnedCard', () => {
         expect(screen.getByRole('heading').textContent).toBe('Animation 101');
     });
 
-    it('does not expose card options while the credential is loading', () => {
-        render(
+    it('disables opening and hides card options while the credential is loading', () => {
+        const getOpenButtonAttributes = vi.fn(() => ({
+            id: 'wallet-open-capstone-project',
+            'aria-label': 'Open Capstone Project',
+        }));
+        const { rerender } = render(
             <BoostEarnedCard
                 credential={credential}
                 record={{ uri: 'urn:credential:achievement' }}
                 categoryType="Achievement"
                 useWrapper={false}
+                getOpenButtonAttributes={getOpenButtonAttributes}
                 loading
             />
         );
 
         expect(screen.queryByRole('button', { name: 'Card options' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Open Capstone Project' })).toHaveProperty(
+            'disabled',
+            true
+        );
+
+        rerender(
+            <BoostEarnedCard
+                credential={credential}
+                record={{ uri: 'urn:credential:achievement' }}
+                categoryType="Achievement"
+                useWrapper={false}
+                getOpenButtonAttributes={getOpenButtonAttributes}
+            />
+        );
+        const openCredential = screen.getByRole('button', { name: 'Open Capstone Project' });
+        expect(getOpenButtonAttributes).toHaveBeenCalledWith(
+            credential,
+            expect.objectContaining({
+                title: 'Example Achievement',
+                issuerName: 'Example University',
+            })
+        );
+        expect(openCredential.id).toBe('wallet-open-capstone-project');
+        expect(openCredential).toHaveProperty('disabled', false);
+        fireEvent.click(openCredential);
+        expect(mocks.newModal).toHaveBeenCalledOnce();
+    });
+
+    it('exposes the fixture button on a loaded category card', () => {
+        const openButtonAttributes = {
+            id: 'wallet-open-capstone-project',
+            'aria-label': 'Open Capstone Project, Hill Valley High School',
+        };
+        const card = (loading: boolean) => (
+            <BoostEarnedCard
+                credential={credential}
+                categoryType="Accomplishment"
+                boostPageViewMode="card"
+                getOpenButtonAttributes={() => openButtonAttributes}
+                loading={loading}
+            />
+        );
+        const { rerender } = render(card(true));
+        const fixtureButton = { name: openButtonAttributes['aria-label'] };
+        expect(screen.queryByRole('button', fixtureButton)).toBeNull();
+
+        rerender(card(false));
+
+        const openCredential = screen.getByRole('button', fixtureButton);
+        expect(openCredential).toHaveProperty('id', openButtonAttributes.id);
+        fireEvent.click(openCredential);
+        expect(mocks.newModal).toHaveBeenCalledOnce();
     });
 
     it.each([

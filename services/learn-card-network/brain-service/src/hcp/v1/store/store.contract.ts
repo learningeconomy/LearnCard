@@ -538,6 +538,25 @@ export const describeHcpV1StoreContract = (
             expect(stored).not.toHaveProperty('purposeDescription');
         });
 
+        it('keeps registered OAuth clients by client_id', async () => {
+            const client = {
+                client_id: 'hcp_oauth_contract',
+                client_name: 'Claude Code',
+                redirect_uris: ['http://127.0.0.1:33418/callback'],
+                grant_types: ['authorization_code'],
+                response_types: ['code'],
+                token_endpoint_auth_method: 'none',
+                created_at: 1_800_000_000,
+            };
+            expect(await store.getOAuthClient(client.client_id)).toBeNull();
+            await store.saveOAuthClient(client);
+            expect(await store.getOAuthClient(client.client_id)).toEqual(client);
+            const { client_name: _, ...unnamed } = client;
+            await store.saveOAuthClient(unnamed);
+            expect(await store.getOAuthClient(client.client_id)).toEqual(unnamed);
+            expect(await store.getOAuthClient('hcp_oauth_other')).toBeNull();
+        });
+
         describe('writes each lifecycle change and its event atomically', () => {
             const DUP = 'urn:uuid:dup';
             const dup = (): StoredEvent => event(DUP, 0);

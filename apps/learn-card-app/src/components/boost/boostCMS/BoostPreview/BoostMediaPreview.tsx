@@ -41,6 +41,7 @@ export const BoostMediaPreview: React.FC<{
     handleShareBoost: () => void;
     onDotsClick: () => void;
     verifications: VerificationItem[];
+    verificationCredential?: VC;
     handleCloseModal?: () => void;
 }> = ({
     credential,
@@ -50,6 +51,7 @@ export const BoostMediaPreview: React.FC<{
     handleShareBoost,
     onDotsClick,
     verifications,
+    verificationCredential,
     handleCloseModal,
 }) => {
     const { closeModal } = useModal();
@@ -333,6 +335,7 @@ export const BoostMediaPreview: React.FC<{
                                 shareCredentialUri={shareCredentialUri}
                                 categoryType={BoostCategoryOptionsEnum.accomplishment}
                                 verificationItems={verifications}
+                                verificationCredential={verificationCredential}
                                 renderMethodCredential={credential}
                                 displayType={DisplayTypeEnum.Media}
                             />

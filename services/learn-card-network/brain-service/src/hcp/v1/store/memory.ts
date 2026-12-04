@@ -10,6 +10,7 @@ import type {
     StoredCredentialLink,
     StoredEvent,
     StoredGrant,
+    StoredOAuthClient,
 } from './port';
 import type { EntryStatus, GrantStatus } from '../schemas';
 
@@ -29,6 +30,7 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
     const versions = new Map<string, EntryVersion[]>();
     const refs = new Map<string, string>();
     const grants = new Map<string, StoredGrant>();
+    const oauthClients = new Map<string, StoredOAuthClient>();
     const events: StoredEvent[] = [];
     const links = new Map<string, StoredCredentialLink>();
     const linkKey = (subjectDid: string, sourceKey: string): string =>
@@ -248,6 +250,15 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
             versions.set(entry.header.id, [clone(entry.current)]);
             events.push(clone(event));
             return true;
+        },
+
+        async saveOAuthClient(client): Promise<void> {
+            oauthClients.set(client.client_id, clone(client));
+        },
+
+        async getOAuthClient(clientId): Promise<StoredOAuthClient | null> {
+            const client = oauthClients.get(clientId);
+            return client ? clone(client) : null;
         },
     };
 

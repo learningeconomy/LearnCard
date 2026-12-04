@@ -7,7 +7,7 @@ description: 'Describe your organization in one file, apply it to staging, check
 An _organization_ on LearnCard is an issuer profile, the signing authority that signs for it, optionally the profiles it manages (districts, campuses, chapters), and the API tokens your systems use to reach it. Set it up by hand once and you will set it up wrong the second time. Instead, describe it in a file and let the CLI make the network match.
 
 {% hint style="info" %}
-**~15 min** · Needs Node.js 20+. Everything below runs against **staging**; the last step shows how the same file moves to production. Related: [Who Signs Your Credentials?](create-signing-authority.md) · [Generate API Tokens](deploy-infrastructure/generate-api-tokens.md) · [Test Safely](deploy-infrastructure/test-safely.md)
+**~15 min** · Needs Node.js 24 or later. Everything below runs against **staging**; the last step shows how the same file moves to production. Related: [Who Signs Your Credentials?](create-signing-authority.md) · [Generate API Tokens](deploy-infrastructure/generate-api-tokens.md) · [Test Safely](deploy-infrastructure/test-safely.md)
 {% endhint %}
 
 ## The one-line version

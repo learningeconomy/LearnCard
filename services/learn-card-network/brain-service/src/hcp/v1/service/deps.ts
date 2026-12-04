@@ -49,7 +49,20 @@ export type HcpContract = {
     hcp: ConsentFlowContractHcp | null;
 };
 
+/** ConsentFlow terms as this brain holds them now (the person's consent to a contract). */
+export type HcpTerms = {
+    uri: string;
+    /** The DID of the profile that consented. */
+    consenterDid: string;
+    /** The id of the contract the terms consent to (the id in its contract URI). */
+    contractId: string;
+    status: string;
+    expiresAt: string | null;
+};
+
 export interface HcpContracts {
     /** The contract's current version, or null when it does not exist. */
     current(contractUri: string): Promise<HcpContract | null>;
+    /** The terms' current state, read fresh (no cache), or null when they do not exist. */
+    terms(termsUri: string): Promise<HcpTerms | null>;
 }

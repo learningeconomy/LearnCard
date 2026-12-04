@@ -1,4 +1,25 @@
 {
+    "referralOutcomes": {
+        "add": "Añadir un resultado",
+        "count": "Resultados seleccionados: {{count}}",
+        "title": "Resultados de la derivación",
+        "description": "Comparte un archivo de credencial solo con los destinatarios de esta derivación.",
+        "privacy": "Esto no activa la sincronización ni comparte el archivo con otras derivaciones.",
+        "file": "Archivo del resultado",
+        "hint": "Una credencial JSON de hasta 1 MB.",
+        "sharing": "Compartiendo resultado…",
+        "removing": "Eliminando…",
+        "remove": "Eliminar resultado {{number}}",
+        "outcome": "Resultado {{number}}",
+        "empty": "Todavía no hay resultados adjuntos.",
+        "added": "Resultado compartido con esta derivación.",
+        "removed": "Resultado eliminado de esta derivación.",
+        "error": "No se pudo actualizar esta derivación. Comprueba tu conexión e inténtalo de nuevo.",
+        "fileError": "Elige un archivo JSON con una credencial de hasta 1 MB.",
+        "limit": "Puedes adjuntar hasta {{count}} resultados a esta derivación.",
+        "unavailable": "Conéctate a esta derivación y revisa los cambios pendientes antes de añadir un resultado.",
+        "loading": "Cargando derivación…"
+    },
     "classlinkPersonalEmail": {
         "title": "Añade un correo personal",
         "body": "Para conservar tu cuenta cuando dejes la escuela.",
@@ -387,6 +408,12 @@
             "itemCountOther": "{{count}} elementos",
             "record": "Registro",
             "recordDetails": "Detalles del registro",
+            "credentialIdentifiers": "Identificadores de la credencial",
+            "copyIdentifier": "Copiar {{label}}",
+            "verificationDetails": "Detalles de la verificación",
+            "issuerDid": "DID del emisor",
+            "verificationMethod": "Método de verificación",
+            "checksCompleted": "Comprobaciones realizadas",
             "closeRecordDetails": "Cerrar detalles del registro"
         }
     },
@@ -4384,6 +4411,7 @@
             }
         },
         "credential": {
+            "moreOptions": "Más opciones",
             "lifecycle": {
                 "revoked": "Revocada",
                 "suspended": "Suspendida"
@@ -4727,6 +4755,11 @@
     },
     "verification": {
         "title": "Verificaciones de credenciales",
+        "boostAssociation": {
+            "check": "Autenticidad:",
+            "notVerified": "Sin verificar",
+            "absent": "Esta credencial no tiene una vinculación firmada con LearnCard Network."
+        },
         "viewJson": "Ver json",
         "hideJson": "Ocultar json",
         "status": {
@@ -10570,7 +10603,52 @@
         "status": "Estado: {{status}}",
         "revocationCheck": "Comprobación de revocación disponible",
         "evidenceCount": "Elementos de evidencia: {{count}}",
-        "evidence": "Evidencia de apoyo"
+        "evidence": "Evidencia de apoyo",
+        "recordsNotFullyVerified": "Registros no verificados por completo: {{count}}",
+        "checkingVerification": "Comprobando verificación",
+        "issuedDifferentLearner": "Emitido para otro estudiante",
+        "learnerMatchUnknown": "No se pudo confirmar la coincidencia del estudiante",
+        "signatureUnconfirmed": "No se pudo confirmar la firma",
+        "credentialExpired": "Caducado",
+        "notYetValid": "Aún no es válido",
+        "recordsExpired": "Registros caducados: {{count}}",
+        "recordsNotYetValid": "Registros aún no válidos: {{count}}",
+        "revoked": "Revocado",
+        "suspended": "Suspendido",
+        "couldNotVerify": "No se pudo verificar ahora",
+        "retryVerification": "Reintentar verificación",
+        "verificationDetailsFor": "Detalles de verificación de {{issuer}}",
+        "issuerDid": "DID del emisor: {{did}}",
+        "verificationMethod": "Método de verificación: {{method}}",
+        "trustedRegistry": "Entrada de registro confiable",
+        "untrustedRegistry": "Entrada de registro señalada",
+        "notListed": "No figura en el registro",
+        "registryUnavailable": "No se pudo consultar el registro",
+        "verifiedLabel": "Verificado",
+        "publisherSummary": "{{status}} · Emitido por {{publisher}}",
+        "certificationSummary": "Firma y estado de la certificación: {{status}}",
+        "certificationAuthenticity": "Autenticidad del Boost: {{status}}",
+        "certificationTrusted": "El emisor figura en el registro de confianza",
+        "certificationUnlisted": "El emisor no figura en el registro de confianza",
+        "certificationMissingId": "Falta el identificador del Boost",
+        "certificationMismatchedId": "Los identificadores del Boost no coinciden",
+        "certifyingIssuers": "Emisores certificadores: {{count}}",
+        "verificationRecordsCount": "Registros: {{count}}",
+        "recordVerificationLabel": "{{record}} · {{issuer}} · {{status}}",
+        "includedRecord": "Registro incluido",
+        "issuerUnknown": "Emisor no identificado",
+        "registryEntry": "Entrada del registro",
+        "verificationRegistryInfo": "Figurar en un registro es una señal de identidad, no una verificación de firma.",
+        "recordsSignatureUnconfirmed": "Firmas sin confirmar: {{count}}",
+        "recordsRevoked": "{{count}} revocados",
+        "recordsSuspended": "{{count}} suspendidos",
+        "recordsCouldNotVerify": "No se pudieron verificar {{count}} registros en este momento",
+        "recordsLearnerUnconfirmed": "Coincidencias del estudiante sin confirmar: {{count}}",
+        "checksRun": "Comprobaciones realizadas: {{checks}}",
+        "publisherDetails": "Detalles del publicador",
+        "includedRecordAttention": "Los registros incluidos necesitan revisión",
+        "signatureCheckFailedExplanation": "Este registro no superó la comprobación de firma. La firma del publicador se comprueba por separado.",
+        "verificationIncompleteExplanation": "No se pudo completar la comprobación. Revisa tu conexión y vuelve a intentarlo."
     },
     "schoolConnect": {
         "signInFirst": "Inicia sesión y vuelve a conectar tu escuela.",
@@ -10734,7 +10812,10 @@
             "badTitle": "Este enlace no funciona",
             "badBody": "Pide a la app un enlace nuevo e inténtalo de nuevo.",
             "unverified": "Permite solo apps en las que confíes. LearnCard no puede confirmar quién creó este enlace.",
-            "offeredBy": "Ofrecido por la cuenta de LearnCard de {{owner}}."
+            "offeredBy": "Ofrecido por la cuenta de LearnCard de {{owner}}.",
+            "appIdLabel": "ID de la app",
+            "scopesLabel": "Acceso solicitado",
+            "oauthPurpose": "Usar tu información en {{app}}"
         },
         "error": {
             "title": "Algo salió mal",

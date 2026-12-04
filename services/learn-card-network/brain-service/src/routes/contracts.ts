@@ -35,6 +35,7 @@ import { uploadSmartResume } from '@helpers/smartResume.helpers';
 import { isConsentExpiryActive } from '@helpers/consent-expiry.helpers';
 import { TRPCError } from '@trpc/server';
 import { getDeliveryDisclosures } from '@accesslayer/readable-delivery';
+import { isReferralOutcomeUri } from '@helpers/referral-outcome-uri.helpers';
 import { z } from 'zod';
 
 import { t, profileRoute, credentialProfileRoute, openRoute, guardianGatedRoute } from '@routes';
@@ -115,6 +116,7 @@ import { InvalidContractConnectionsCursorError } from '@helpers/contract-connect
 import { areTermsValid } from '@helpers/contract.helpers';
 import { updateDidForProfile, getProfileIdFromString } from '@helpers/did.helpers';
 import {
+    attachReferralOutcomeToContract,
     reconsentTerms,
     syncCredentialsToContract,
     updateTerms,
@@ -1459,6 +1461,8 @@ export const contractsRouter = t.router({
                 }
             }
 
+            // Outcome selections can only be attached through updateReferralOutcome.
+            delete terms.outcomes;
             if (!areTermsValid(terms, contractDetails.contract.contract)) {
                 throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid Terms for Contract' });
             }
@@ -2116,6 +2120,75 @@ export const contractsRouter = t.router({
             );
 
             return result;
+        }),
+
+    updateReferralOutcome: guardianGatedRoute
+        .meta({
+            openapi: {
+                protect: true,
+                method: 'POST',
+                path: '/consent-flow-contract/outcome',
+                tags: ['Contracts'],
+                summary: 'Attach or remove a referral outcome',
+                description: 'Adds or removes one encrypted outcome URI from consent terms',
+            },
+            requiredScope: 'contracts-data:write',
+        })
+        .input(
+            z
+                .object({
+                    termsUri: z.string(),
+                    uri: z.string(),
+                    audienceVersion: z.number().int().nonnegative().optional(),
+                    remove: z.boolean().default(false),
+                })
+                .refine(input => input.remove || isReferralOutcomeUri(input.uri), {
+                    message: 'Invalid credential URI',
+                    path: ['uri'],
+                })
+        )
+        .output(z.boolean())
+        .mutation(async ({ ctx, input }) => {
+            const { profile } = ctx.user;
+            const relationship = await getContractTermsByUri(input.termsUri);
+            if (!relationship)
+                throw new TRPCError({
+                    code: 'NOT_FOUND',
+                    message: 'Could not find contract terms',
+                });
+            if (relationship.consenter.profileId !== profile.profileId)
+                throw new TRPCError({
+                    code: 'UNAUTHORIZED',
+                    message: 'Profile does not own these terms',
+                });
+            const { isChildAccount, hasGuardianApproval, guardianIdentity } = ctx;
+            assertLatestContractApproval(
+                relationship.terms,
+                Number(relationship.contract.currentVersion ?? 1)
+            );
+            if (relationship.terms.status !== 'live')
+                throw new TRPCError({
+                    code: 'FORBIDDEN',
+                    message: 'Only live contract terms can attach an outcome',
+                });
+            if (isChildAccount && !hasGuardianApproval)
+                throw new TRPCError({
+                    code: 'FORBIDDEN',
+                    message:
+                        'Child accounts require guardian approval to update consented contract terms',
+                });
+            if (!guardianIdentity && (await hasGuardianApprovalHistory(relationship.terms)))
+                throw new TRPCError({
+                    code: 'FORBIDDEN',
+                    message: 'This consent requires approval from a current guardian',
+                });
+            return attachReferralOutcomeToContract(
+                relationship,
+                input.uri,
+                input.audienceVersion ?? Number(relationship.contract.audienceVersion ?? 0),
+                ctx.domain,
+                input.remove
+            );
         }),
 
     getCredentialsForContract: profileRoute
