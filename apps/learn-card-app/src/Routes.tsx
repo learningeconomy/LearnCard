@@ -1,4 +1,5 @@
 import { useHcpEnabled } from './pages/hcp/useHcpEnabled';
+import { isPublishLinkPath } from './pages/appStoreDeveloper/developerPortalPaths';
 import UnsubscribePage from './pages/unsubscribe/UnsubscribePage';
 import React, { Suspense } from 'react';
 import { Navigate, Route, Routes as RouterRoutes, useLocation } from 'react-router';
@@ -242,7 +243,8 @@ const DeveloperPortalGate: React.FC = () => {
     const location = useLocation();
 
     if (isLoggedIn) return <DeveloperPortalRoutes />;
-    if (/^\/app-store\/developer\/submit\/?$/.test(location.pathname)) return <PublishSignInGate />;
+    // Same matcher as the submit route, so mixed-case publish links keep their manifest.
+    if (isPublishLinkPath(location.pathname)) return <PublishSignInGate />;
     return <Navigate replace to="/login" />;
 };
 
