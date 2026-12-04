@@ -195,6 +195,20 @@ test.describe('ClassLink login hint @mocked', () => {
         await expect(page.locator('input[type="email"]').first()).toBeFocused();
     });
 
+    test('denied school sign-in offers the linked personal email alternative', async ({ page }) => {
+        await installNetwork(page);
+        await withClassLinkSso(page, true);
+        // Simulate the provider refusing school access, with no existing browser session.
+        await page.goto('/auth/classlink/callback?error=access_denied');
+        await page.waitForURL(/\/login/);
+        await expect(page.getByText(/cancel/i)).toBeVisible({ timeout: FIRST_PAINT_MS });
+        await page.getByTestId('login-classlink-personal-email-hint').click();
+        const email = page.locator('input[type="email"]').first();
+        await expect(email).toBeFocused();
+        await email.fill('personal@example.com');
+        await expect(email).toHaveValue('personal@example.com');
+    });
+
     test('no hint on a ClassLink tenant without the keep-account flags', async ({ page }) => {
         await installNetwork(page);
         await withClassLinkSso(page, true, false);
