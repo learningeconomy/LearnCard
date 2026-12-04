@@ -53,14 +53,16 @@ export const hcpProfileDidOf = (wallet: HcpForgetWallet): string | undefined => 
 
 const inFlight = new Map<string, Promise<boolean>>();
 
-/**
- * Intents whose delete is still running in this session. Retry must not reconcile them: the
- * record may still be in the wallet only because the delete hasn't come back yet. A restart
- * clears this set, and then the saved intent is reconciled against the wallet.
- */
-const deletesInFlight = new Set<string>();
-const inFlightKey = (profileDid: string, intent: HcpForgetIntent): string =>
-    JSON.stringify([profileDid, intent.recordUri, [...intent.withdrawUris].sort()]);
+let intentCounter = 0;
+/** Unique per delete operation and per tab, so intents from different tabs never collide. */
+const newIntentId = (): string => {
+    intentCounter += 1;
+    const random =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : Math.random().toString(36).slice(2);
+    return `${Date.now().toString(36)}-${intentCounter}-${random}`;
+};
 
 type WalletPresence = 'present' | 'gone' | 'unknown';
 
@@ -80,17 +82,21 @@ const walletPresence = async (wallet: HcpForgetWallet, uri: string): Promise<Wal
     }
 };
 
-/** Checks saved intents against the wallet. Unknown (offline) leaves the intent for later. */
+/**
+ * Checks saved intents against the wallet and promotes the ones whose record is gone.
+ * Never drops an intent: a read that still shows the record may race a delete running in
+ * another tab. Only the owning delete drops its intent, once it has failed for good. An
+ * intent left by a delete that failed and then closed stays saved but inert, since it's
+ * only promoted when the record is gone.
+ */
 const reconcileHcpForgetIntents = async (
     wallet: HcpForgetWallet,
     profileDid: string
 ): Promise<void> => {
     const intents = [...(getPendingHcpForget(profileDid)?.intents ?? [])];
     for (const intent of intents) {
-        if (deletesInFlight.has(inFlightKey(profileDid, intent))) continue;
         const presence = await walletPresence(wallet, intent.recordUri);
         if (presence === 'gone') confirmHcpForgetIntent(profileDid, intent);
-        else if (presence === 'present') dropHcpForgetIntent(profileDid, intent);
     }
 };
 
@@ -118,29 +124,24 @@ export const beginHcpDeleteIntent = (
         // Nothing HCP could withdraw for this delete: don't hold it up.
         return { settle: async () => undefined };
     }
-    const intent: HcpForgetIntent = { recordUri, withdrawUris: unique };
+    const intent: HcpForgetIntent = { id: newIntentId(), recordUri, withdrawUris: unique };
     if (!addHcpForgetIntent(profileDid, intent)) {
         throw new Error(
             "Couldn't save a record of this deletion, so nothing was deleted. Try again."
         );
     }
-    const key = inFlightKey(profileDid, intent);
-    deletesInFlight.add(key);
-
     return {
         settle: async outcome => {
-            try {
-                if (outcome === 'deleted') {
-                    confirmHcpForgetIntent(profileDid, intent);
-                    return;
-                }
-                // The request failed, but the server may still have deleted the record.
-                const presence = await walletPresence(wallet, recordUri);
-                if (presence === 'gone') confirmHcpForgetIntent(profileDid, intent);
-                else if (presence === 'present') dropHcpForgetIntent(profileDid, intent);
-            } finally {
-                deletesInFlight.delete(key);
+            if (outcome === 'deleted') {
+                confirmHcpForgetIntent(profileDid, intent);
+                return;
             }
+            // The request failed, but the server may still have deleted the record. This is
+            // the owning delete, so it knows no delete of its own is still running: a fresh
+            // read that shows the record means the delete didn't happen.
+            const presence = await walletPresence(wallet, recordUri);
+            if (presence === 'gone') confirmHcpForgetIntent(profileDid, intent);
+            else if (presence === 'present') dropHcpForgetIntent(profileDid, intent);
         },
     };
 };
@@ -215,9 +216,4 @@ export const forgetHcpCredentials = async (
     enqueuePendingHcpForget(profileDid, unique);
     const pending = getPendingHcpForget(profileDid);
     if (pending && isPendingHcpForgetDue(pending)) await flushPendingHcpForget(wallet, profileDid);
-};
-
-/** Test helper: forget which deletes were running, like an app restart. */
-export const forgetInFlightHcpDeletesForTests = (): void => {
-    deletesInFlight.clear();
 };

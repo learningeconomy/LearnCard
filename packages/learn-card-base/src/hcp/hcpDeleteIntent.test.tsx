@@ -34,7 +34,7 @@ vi.mock('../logging/logger', () => ({
 }));
 
 import { useDeleteCredentialRecord } from '../react-query/mutations/mutations';
-import { beginHcpDeleteIntent, forgetInFlightHcpDeletesForTests } from './forgetHcpCredentials';
+import { beginHcpDeleteIntent } from './forgetHcpCredentials';
 import { getPendingHcpForget, resetPendingHcpForgetForTests } from './pendingHcpForgetStore';
 import { usePendingHcpForgetRetry } from './usePendingHcpForget';
 
@@ -86,7 +86,6 @@ const RetryHarness: React.FC = () => {
 /** Simulates closing the app mid-delete and reopening it: in-memory state is gone. */
 const restart = async () => {
     cleanup();
-    forgetInFlightHcpDeletesForTests();
     const store = await import('./pendingHcpForgetStore');
     store.forgetInMemoryPendingHcpForgetForTests();
 };

@@ -12,11 +12,16 @@ const BASE_RETRY_DELAY_MS = 30_000;
 const MAX_RETRY_DELAY_MS = 30 * 60_000;
 
 /**
- * Saved before the wallet's remote delete is sent. On retry or restart it's checked against
- * the wallet: gone means the delete committed and `withdrawUris` move to `uris`; still
- * present means the delete didn't happen and the intent is dropped.
+ * Saved before the wallet's remote delete is sent. It's removed in only two ways:
+ * - the owning delete settles: success promotes `withdrawUris` to `uris`; a failure the
+ *   owner confirmed (the record is still in the wallet) drops it;
+ * - a later check finds the record gone from the wallet, which promotes it.
+ * A check that still sees the record never drops it: another tab may be mid-delete.
+ * Intents saved by older builds have no `id`; they're matched by their URIs.
  */
 export type HcpForgetIntent = {
+    /** Unique per delete operation, so two deletes of the same credential don't share one. */
+    id?: string;
     /** The credential's index record URI, used to look it up in the wallet. */
     recordUri: string;
     /** URIs to withdraw once the record is confirmed gone (the record and its shared copies). */
@@ -75,8 +80,13 @@ const writeStorage = (state: State): boolean => {
     return durable;
 };
 
+/**
+ * Always re-reads localStorage (synchronously) so a change another tab made is never
+ * overwritten by this tab's stale copy. Only when storage is unusable does the memory copy win.
+ */
 const getState = (): State => {
-    snapshot ??= readStorage();
+    if (memoryFallback) return memoryFallback;
+    snapshot = readStorage();
     return snapshot;
 };
 
@@ -111,6 +121,7 @@ export const enqueuePendingHcpForget = (profileDid: string, uris: readonly strin
     writeStorage({
         ...state,
         [profileDid]: {
+            ...existing,
             profileDid,
             uris: merged,
             attempts: existing?.attempts ?? 0,
@@ -120,7 +131,7 @@ export const enqueuePendingHcpForget = (profileDid: string, uris: readonly strin
 };
 
 const intentKey = (intent: HcpForgetIntent): string =>
-    JSON.stringify([intent.recordUri, [...intent.withdrawUris].sort()]);
+    intent.id ?? JSON.stringify([intent.recordUri, [...intent.withdrawUris].sort()]);
 
 /**
  * Saves a delete intent for the profile. Returns true only when it is on disk, so the caller
@@ -133,9 +144,7 @@ export const addHcpForgetIntent = (profileDid: string, intent: HcpForgetIntent):
     const next: PendingHcpForget = {
         profileDid,
         uris: existing?.uris ?? [],
-        intents: intents.some(i => intentKey(i) === intentKey(intent))
-            ? intents
-            : [...intents, intent],
+        intents: [...intents, intent],
         attempts: existing?.attempts ?? 0,
         nextAttemptAt: existing?.nextAttemptAt ?? 0,
     };
@@ -148,10 +157,15 @@ const withoutIntent = (
     intent: HcpForgetIntent,
     promote: boolean
 ): State => {
-    const existing = state[profileDid];
-    if (!existing) return state;
     const key = intentKey(intent);
+    const existing: PendingHcpForget = state[profileDid] ?? {
+        profileDid,
+        uris: [],
+        attempts: 0,
+        nextAttemptAt: 0,
+    };
     const intents = (existing.intents ?? []).filter(i => intentKey(i) !== key);
+    // Promoting recreates the withdrawal even if another tab removed the queue entry.
     const uris = promote ? [...new Set([...existing.uris, ...intent.withdrawUris])] : existing.uris;
     const next = { ...state };
     if (uris.length === 0 && intents.length === 0) delete next[profileDid];
@@ -159,12 +173,18 @@ const withoutIntent = (
     return next;
 };
 
-/** The record is confirmed gone from the wallet: its withdrawal is now owed. */
+/**
+ * The delete is confirmed (its response came back, or a later check found the record gone):
+ * its withdrawal is now owed. Idempotent; recreates the queue entry if it was removed.
+ */
 export const confirmHcpForgetIntent = (profileDid: string, intent: HcpForgetIntent): void => {
     writeStorage(withoutIntent(getState(), profileDid, intent, true));
 };
 
-/** The record is still in the wallet: the delete didn't happen, so nothing is withdrawn. */
+/**
+ * Only the owning delete calls this, after it failed and a fresh read still shows the record
+ * in the wallet. Reconciliation never drops an intent.
+ */
 export const dropHcpForgetIntent = (profileDid: string, intent: HcpForgetIntent): void => {
     writeStorage(withoutIntent(getState(), profileDid, intent, false));
 };
