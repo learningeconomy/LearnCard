@@ -922,6 +922,27 @@ export type LearnCardNetworkPluginMethods = {
         /** Source generations for automatically synchronized profile fields. */
         fieldGenerations?: Record<string, string>
     ) => Promise<boolean>;
+    /**
+     * Attach one encrypted outcome to this referral's audience only.
+     * Pass the audienceVersion the learner reviewed. Omitting it snapshots the server's
+     * current version, not the audience previously reviewed by the caller.
+     * Returns false when this URI is already attached; at most 100 outcomes may be selected.
+     */
+    attachReferralOutcome: (
+        termsUri: string,
+        uri: string,
+        audienceVersion?: number
+    ) => Promise<boolean>;
+    /**
+     * Remove a previously attached outcome from this referral.
+     * Pass the reviewed audienceVersion to reject intervening audience changes.
+     * Returns false when the URI is already absent.
+     */
+    detachReferralOutcome: (
+        termsUri: string,
+        uri: string,
+        audienceVersion?: number
+    ) => Promise<boolean>;
 
     deleteCredentialFromAllContracts: (deletedUris: string[]) => Promise<{
         contractsUpdated: number;
@@ -1483,8 +1504,19 @@ export type LearnCardNetworkPlugin = Plugin<
     LearnCardNetworkPluginDependentMethods
 >;
 
+/** Registry and signed Boost ID evidence, not a signature or status check. */
+export type BoostAuthenticity =
+    | { state: 'trusted'; registry: TrustedBoostRegistryEntry }
+    | { state: 'unlisted' | 'missing-id' | 'mismatched-id' | 'unavailable' };
+
 /** @group VerifyBoostPlugin Plugin */
-export type VerifyBoostPlugin = Plugin<'VerifyBoost', any, VerifyExtension>;
+export type VerifyBoostPlugin = Plugin<
+    'VerifyBoost',
+    never,
+    VerifyExtension & {
+        checkBoostAuthenticity(credential: VC): Promise<BoostAuthenticity | undefined>;
+    }
+>;
 
 /** @group VerifyBoostPlugin Plugin */
 export type TrustedBoostRegistryEntry = {

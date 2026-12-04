@@ -13,6 +13,7 @@ import {
     useGetConnections,
     useGetConnectionsRequests,
     useGetCurrentLCNUser,
+    useIsProfileRestoring,
     useGetUnreadUserNotifications,
     useVerifiableData,
     useExistingAiInsightCredential,
@@ -36,6 +37,7 @@ import { ErrorBoundaryFallback } from '../../components/boost/boostErrors/BoostE
 import { ErrorBoundary } from 'react-error-boundary';
 
 import pathwayStore from '../../stores/pathways/pathwayStore';
+import { isHeroLoading } from './helpers/heroLoading';
 import { usePathwaysEnabled } from '../pathways/hooks/usePathwaysEnabled';
 import useTheme from '../../theme/hooks/useTheme';
 import useHeaderScrollSync from '../../hooks/useHeaderScrollSync';
@@ -133,6 +135,7 @@ const DashboardPage: React.FC = () => {
 
     const currentUser = useCurrentUser();
     const { currentLCNUser } = useGetCurrentLCNUser();
+    const profileLoading = useIsProfileRestoring();
 
     // Totals come from index counts; only the newest records are listed (LC-2412, LC-2413).
     const collection = useVisibleCredentialCount();
@@ -151,7 +154,7 @@ const DashboardPage: React.FC = () => {
 
     const { data: skillProfileData } =
         useVerifiableData<SkillProfileProfileData>(SKILL_PROFILE_PROFILE_KEY);
-    const { data: skillProfileGoalsData } =
+    const { data: skillProfileGoalsData, isLoading: skillProfileGoalsLoading } =
         useVerifiableData<SkillProfileGoalsData>(SKILL_PROFILE_GOALS_KEY);
 
     const { data: unreadNotificationsData } = useGetUnreadUserNotifications();
@@ -349,6 +352,14 @@ const DashboardPage: React.FC = () => {
         (!hasCredentials || !secondStepDone);
     const heroSlot: 'getStarted' | 'goal' = showGetStarted ? 'getStarted' : 'goal';
 
+    const heroLoading = isHeroLoading({
+        profileLoading,
+        credentialCountLoading: collection.loading,
+        credentialCountFetching: collection.isFetching,
+        pathwaysEnabled,
+        savedGoalsLoading: skillProfileGoalsLoading,
+    });
+
     const withChecklistTracking = (item: {
         key: string;
         label: string;
@@ -534,8 +545,10 @@ const DashboardPage: React.FC = () => {
             onNotificationsClick: openNotifications,
             unreadCount: unreadNotifications.length,
             roleSwitcher: <DashboardRoleSwitcher />,
+            profileLoading,
         },
         heroSlot,
+        heroLoading,
         checklistItems: checklistItems.map(withChecklistTracking),
         onDismissGetStarted: dismissGetStarted,
         goalSummary,

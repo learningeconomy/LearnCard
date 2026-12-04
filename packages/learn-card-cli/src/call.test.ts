@@ -253,6 +253,8 @@ describe('write gating', () => {
         'getClaimBoostWithLinkStatus',
         'createReadableDeliveryRecipient',
         'disableReadableDelivery',
+        'attachReferralOutcome',
+        'detachReferralOutcome',
         'getReadableDeliveryData',
     ])('refuses %s without --write, before any wallet I/O', async method => {
         await writeEnv(`SECURE_SEED=${SEED}\n`);

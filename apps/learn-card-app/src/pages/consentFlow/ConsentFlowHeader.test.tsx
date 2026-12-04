@@ -31,6 +31,9 @@ vi.mock('learn-card-base/hooks/useGetCurrentLCNUser', () => ({
 vi.mock('learn-card-base/stores/walletStore', () => ({
     switchedProfileStore: { use: { switchedDid: () => state.switchedDid } },
 }));
+vi.mock('learn-card-base/auth-status/useIsProfileRestoring', () => ({
+    useIsProfileRestoring: () => false,
+}));
 vi.mock('learn-card-base/helpers/web3AuthHelpers', () => ({
     transformWeb3AuthProfileImage: (image: string) => image,
 }));

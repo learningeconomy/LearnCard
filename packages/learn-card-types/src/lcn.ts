@@ -1244,7 +1244,14 @@ export const PaginatedConsentFlowContractsValidator = PaginationResponseValidato
 export type PaginatedConsentFlowContracts = z.infer<typeof PaginatedConsentFlowContractsValidator>;
 
 export const ConsentFlowContractDataValidator = z.object({
-    credentials: z.object({ categories: z.record(z.string(), z.string().array()).default({}) }),
+    credentials: z.object({
+        categories: z.record(z.string(), z.string().array()).default({}),
+        /** Individually attached referral outcomes, independent of category grants. */
+        selected: z
+            .object({ category: z.literal('Outcome'), uri: z.string() })
+            .array()
+            .optional(),
+    }),
     personal: z.record(z.string(), z.string()).default({}),
     date: z.string(),
 });
@@ -1307,6 +1314,7 @@ export type ConsentFlowTermsHcp = z.infer<typeof ConsentFlowTermsHcpValidator>;
 
 export const ConsentFlowTermsValidator = z.object({
     externalGrant: ConsentFlowExternalGrantValidator.optional(),
+    outcomes: z.string().array().optional(),
     read: z
         .object({
             anonymize: z.boolean().optional(),
@@ -1512,10 +1520,13 @@ export type ConsentFlowTransactionsQueryInput = z.input<
     typeof ConsentFlowTransactionsQueryValidator
 >;
 
+export const MAX_REFERRAL_OUTCOMES = 100;
+
 export const ConsentFlowTransactionValidator = z.object({
     expiresAt: z.string().optional(),
     oneTime: z.boolean().optional(),
     terms: ConsentFlowTermsValidator.optional(),
+    outcomeChange: z.object({ uri: z.string(), remove: z.boolean() }).optional(),
     guardianApproval: ConsentFlowGuardianApprovalValidator.optional(),
     referral: ConsentFlowReferralValidator.optional(),
     id: z.string(),

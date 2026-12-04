@@ -1,6 +1,6 @@
 {
     "name": "@learncard/escrow-relay-service",
-    "version": "0.1.12",
+    "version": "0.1.14",
     "private": true,
     "description": "Isolated, transient recovery-key email relay",
     "scripts": {
@@ -15,11 +15,11 @@
     "dependencies": {
         "@learncard/email-templates": "workspace:*",
         "@learncard/sss-key-manager": "workspace:*",
-        "postmark": "^4.0.5"
+        "postmark": "^5.1.0"
     },
     "devDependencies": {
         "@types/aws-lambda": "^8.10.106",
-        "@types/node": "^18.19.68",
+        "@types/node": "^24.0.0",
         "serverless": "3.40.0",
         "serverless-esbuild": "1.55.0",
         "typescript": "^5.9.3",

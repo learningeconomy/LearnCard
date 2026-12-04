@@ -14,6 +14,7 @@ import { createMcpServer, type McpServerInfo, type McpToolDefinition } from '@le
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import { createHcpOAuthApp, type CreateHcpOAuthAppOptions } from '../oauth/app';
+import { createHcpHttpRateLimiter } from '../oauth/rate-limit';
 import { createMemoryOAuthSessionStore } from '../oauth/session-store';
 import type { TokenSignerConfig } from '../oauth/tokens';
 import type { HcpV1Deps } from '../v1/service/deps';
@@ -77,8 +78,11 @@ export const createHcpMcpApp = (options: CreateHcpMcpAppOptions): Express => {
         res.json(buildHcpConfiguration({ resourceUrl, mcpPath }));
     });
 
+    const mcpRateLimit = createHcpHttpRateLimiter(options.rateLimit);
+
     app.post(
         mcpPath,
+        mcpRateLimit,
         requireHcpBearer({
             verifyAccessToken,
             scope: options.scopesSupported ?? DEFAULT_SCOPES_SUPPORTED,
