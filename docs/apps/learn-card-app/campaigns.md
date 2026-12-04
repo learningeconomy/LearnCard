@@ -29,3 +29,9 @@ If no eligible recipients remain, confirmation is disabled. Check the stored aud
 **Send Test to Me** targets the signed-in administrator and supports saved drafts without an audience. It uses the selected channels: an in-app test appears on the next app visit outside the editor; an inbox/push test uses notification delivery. Tests do not change audience membership or campaign engagement statistics.
 
 Campaign inbox notifications show the saved notification title and body, an announcement icon, their sent time, and an unread indicator. Recipients can mark them as read, archive them, or restore them from Archived. Existing campaign notifications use this display too; there is no need to resend them.
+
+## Follow a guided tour
+
+A campaign can highlight a control in LearnCard and explain what it does. Choose **Next** to move to the next step. Some steps take you to another page. On the last step, choose **Done** or select the highlighted control to use it.
+
+Choose **Skip** or press Escape to leave at any point. If your account or device does not show one of the controls, LearnCard skips that step automatically.
