@@ -383,6 +383,22 @@ export const inAppMessageAuthoringValidator = z
                 message: message.tour ? 'Only tours can define tour steps' : 'Tours require steps',
             });
         }
+        if (message.presentation === 'tour') {
+            if (!message.dismissible) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ['dismissible'],
+                    message: 'Tours must allow dismissal',
+                });
+            }
+            if (message.actions.length) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ['actions'],
+                    message: 'Tours use step controls and cannot define message buttons',
+                });
+            }
+        }
         if (message.presentation === 'story') {
             message.steps?.slice(0, -1).forEach((step, index) => {
                 if (step.actions !== undefined) {

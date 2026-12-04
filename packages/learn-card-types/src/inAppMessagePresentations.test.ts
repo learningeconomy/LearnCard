@@ -61,6 +61,24 @@ describe('rich message schema', () => {
             ).toBe(false);
         }
     });
+    it.each([
+        { dismissible: false },
+        { actions: [{ label: 'Open', action: { type: 'dismiss' } }] },
+    ])('isolates a tour with unsupported settings %j', settings => {
+        const tour = {
+            presentation: 'tour',
+            title: 'Guide',
+            tour: { steps: [{ anchor: 'nav.apps', title: 'Apps' }] },
+        };
+        const result = parseInAppMessagesFlagWithErrors({
+            messages: [
+                { ...tour, id: 'invalid', ...settings },
+                { ...tour, id: 'valid' },
+            ],
+        });
+        expect(result.flag.messages.map(message => message.id)).toEqual(['valid']);
+        expect(result.invalid).toHaveLength(1);
+    });
     it('keeps legacy defaults', () => {
         expect(inAppMessageValidator.parse({ id: 'old', title: 'Hello' })).toMatchObject({
             presentation: 'modal',
