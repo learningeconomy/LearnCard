@@ -21,7 +21,7 @@ describe('HCP OAuth clients in Neo4j', () => {
     it('keep working after an AS restart (a fresh store instance)', async () => {
         const outcome = await registerThenRestart(() => createNeo4jHcpV1Store());
         expect(outcome.afterRestart.status).toBe(302);
-        expect(outcome.afterRestart.location).toMatch(/^http:\/\/app\.test\/hcp\/connect\?/);
+        expect(outcome.afterRestart.location).toMatch(/^http:\/\/app\.test\/connect-app\?/);
         expect(outcome.unknownToken).toMatchObject({
             status: 401,
             body: {
