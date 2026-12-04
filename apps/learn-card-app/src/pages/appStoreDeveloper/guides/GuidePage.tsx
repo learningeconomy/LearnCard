@@ -30,7 +30,9 @@ export interface GuideProps {
     setSelectedIntegration: (integration: LCNIntegration | null) => void;
 }
 
-const GUIDE_COMPONENTS: Record<UseCaseId, React.FC<GuideProps>> = {
+type ProjectGuideId = Exclude<UseCaseId, 'referrals'>;
+
+const GUIDE_COMPONENTS: Record<ProjectGuideId, React.FC<GuideProps>> = {
     'issue-credentials': IssueCredentialsGuide,
     'embed-claim': EmbedClaimGuide,
     'embed-app': EmbedAppGuide,
@@ -90,7 +92,7 @@ const GuidePage: React.FC = () => {
         // Integration changes happen via the selector, which triggers navigation
     };
 
-    const useCaseId = useCase as UseCaseId;
+    const useCaseId = useCase as ProjectGuideId;
     const useCaseConfig = USE_CASES[useCaseId];
     const GuideComponent = GUIDE_COMPONENTS[useCaseId];
 

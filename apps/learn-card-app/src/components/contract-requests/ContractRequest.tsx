@@ -1,12 +1,7 @@
 import { useContractProfileFieldLabel } from '../../hooks/useContractProfileFieldLabel';
 import React, { useCallback, useEffect, useState } from 'react';
 import { IonIcon } from '@ionic/react';
-import {
-    closeOutline,
-    alertCircleOutline,
-    peopleOutline,
-    shieldCheckmarkOutline,
-} from 'ionicons/icons';
+import { closeOutline, alertCircleOutline, shieldCheckmarkOutline } from 'ionicons/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
     useWallet,
@@ -25,10 +20,17 @@ import { ConsentFlowTermsValidator, type ConsentFlowContractDetails } from '@lea
 import { ReferralConsentReview, useReferralGate, useReferralModal } from './ReferralModal';
 import { useContractRequestsEnabled } from '../../hooks/useContractRequestsEnabled';
 import * as m from '../../paraglide/messages.js';
-import { getLocale } from '../../paraglide/runtime.js';
 import { localizeCategoryTitle } from '../../i18n/categoryTitle';
 import { localizeContractPersonalField } from '../../i18n/contractPersonalField';
 import { ContractAudience } from './ContractAudience';
+import {
+    CONTRACT_REQUEST_SECONDARY_CLASS,
+    ContractRequestActions,
+    ContractRequestDataSummary,
+    ContractRequestHeader,
+    ContractRequestHeading,
+    contractRequestTitle,
+} from './ContractRequestPresentation';
 import useLCNGatedAction from '../network-prompts/hooks/useLCNGatedAction';
 import { useGuardianGate } from '../../hooks/useGuardianGate';
 import { AddReferralOutcomeButton } from './AddReferralOutcomeButton';
@@ -38,16 +40,6 @@ const isExpired = (expiresAt?: string): boolean =>
         expiresAt?.trim() &&
         (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now())
     );
-const formatLabels = (labels: string[]): string =>
-    labels.length
-        ? new Intl.ListFormat(getLocale(), { style: 'long', type: 'conjunction' }).format(labels)
-        : m['contractRequests.none']();
-
-const primary =
-    'min-h-11 py-3 px-4 rounded-[20px] bg-grayscale-900 text-white font-medium text-sm leading-5 hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2';
-const secondary =
-    'min-h-11 py-3 px-4 rounded-[20px] border border-solid border-grayscale-300 bg-white text-grayscale-700 font-medium text-sm leading-5 hover:bg-grayscale-10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2';
-
 type RequestProps = {
     contractUri: string;
     requestId: string;
@@ -279,13 +271,12 @@ export const ContractRequest: React.FC<RequestProps> = ({
     const unavailable = !request.isPending && !request.isError && (!request.data || expired);
     const owner =
         contract?.owner?.displayName || contract?.owner?.profileId || contract?.name || '';
-    const title =
+    const title = contractRequestTitle(
+        owner,
         status?.requestedBy && status.requestedBy !== contract?.owner.profileId
-            ? m['contractRequests.referred']({
-                  referrer: referrer?.displayName || status.requestedBy,
-                  owner,
-              })
-            : m['contractRequests.invitation']({ owner });
+            ? referrer?.displayName || status.requestedBy
+            : undefined
+    );
 
     if (!enabled) return null;
 
@@ -299,19 +290,11 @@ export const ContractRequest: React.FC<RequestProps> = ({
                     : 'p-5 sm:p-6 border border-solid border-grayscale-200 rounded-[20px]'
             }`}
         >
-            <header
-                className={`flex items-center gap-3 ${details ? 'shrink-0 px-6 py-5 border-b border-grayscale-200' : 'mb-4'}`}
+            <ContractRequestHeader
+                image={contract?.image}
+                label={branding.contractRequestLabel}
+                details={details}
             >
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-emerald-50 text-emerald-700">
-                    {contract?.image ? (
-                        <img src={contract.image} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                        <IonIcon icon={peopleOutline} aria-hidden="true" className="text-xl" />
-                    )}
-                </div>
-                <p className="flex-1 text-xs font-medium text-grayscale-700">
-                    {branding.contractRequestLabel || m['contractRequests.label']()}
-                </p>
                 {(onDismiss || details) && (
                     <button
                         type="button"
@@ -331,7 +314,7 @@ export const ContractRequest: React.FC<RequestProps> = ({
                         )}
                     </button>
                 )}
-            </header>
+            </ContractRequestHeader>
             <div
                 className={
                     details
@@ -352,13 +335,13 @@ export const ContractRequest: React.FC<RequestProps> = ({
                     </div>
                 ) : (
                     <>
-                        <h3 className="text-lg font-semibold leading-snug text-grayscale-900 wrap-break-word">
+                        <ContractRequestHeading>
                             {unavailable
                                 ? m['contractRequests.unavailable']()
                                 : request.isError && !contract
                                   ? m['error.generic']()
                                   : title}
-                        </h3>
+                        </ContractRequestHeading>
                         {referralOnly && pending && (
                             <div className="space-y-v3-3 text-sm text-grayscale-600 leading-relaxed">
                                 <p>
@@ -389,37 +372,18 @@ export const ContractRequest: React.FC<RequestProps> = ({
                                     testId="contract-request-shared-with"
                                     alwaysShowOwner
                                 />
-                                <dl className="space-y-v3-4 rounded-2xl border border-grayscale-200 p-4 text-sm leading-relaxed">
-                                    <div>
-                                        <dt className="font-medium text-grayscale-900">
-                                            {m['contractRequests.dataRequested']()}
-                                        </dt>
-                                        <dd className="mt-1 text-grayscale-600">
-                                            {formatLabels(
-                                                Object.keys(contract.contract.read.personal)
-                                                    .map(localizeContractPersonalField)
-                                                    .concat(
-                                                        Object.keys(
-                                                            contract.contract.read.credentials
-                                                                .categories
-                                                        ).map(categoryLabel)
-                                                    )
-                                            )}
-                                        </dd>
-                                    </div>
-                                    <div className="border-t border-grayscale-100 pt-4">
-                                        <dt className="font-medium text-grayscale-900">
-                                            {m['contractRequests.outcomes']()}
-                                        </dt>
-                                        <dd className="mt-1 text-grayscale-600">
-                                            {formatLabels(
-                                                Object.keys(
-                                                    contract.contract.write.credentials.categories
-                                                ).map(categoryLabel)
-                                            )}
-                                        </dd>
-                                    </div>
-                                </dl>
+                                <ContractRequestDataSummary
+                                    requested={Object.keys(contract.contract.read.personal)
+                                        .map(localizeContractPersonalField)
+                                        .concat(
+                                            Object.keys(
+                                                contract.contract.read.credentials.categories
+                                            ).map(categoryLabel)
+                                        )}
+                                    outcomes={Object.keys(
+                                        contract.contract.write.credentials.categories
+                                    ).map(categoryLabel)}
+                                />
                             </>
                         )}
                         {status && status.status !== 'pending' && (
@@ -500,57 +464,26 @@ export const ContractRequest: React.FC<RequestProps> = ({
                         </p>
                     )}
                     {pending && (
-                        <div className="flex flex-col sm:flex-row gap-2.5">
-                            <button
-                                type="button"
-                                className={`${primary} ${details ? 'flex-1' : ''}`}
-                                disabled={busy}
-                                onClick={() => void accept()}
-                            >
-                                {busyAction === 'accept' ? (
-                                    <span className="flex items-center justify-center gap-2">
-                                        <span
-                                            aria-hidden="true"
-                                            className="w-4 h-4 shrink-0 border-2 border-white/30 border-t-white rounded-full animate-spin"
-                                        />
-                                        {m['contractRequests.working']()}
-                                    </span>
-                                ) : referralOnly ? (
-                                    m['contractRequests.acceptReferral']()
-                                ) : (
-                                    m['contractRequests.accept']()
-                                )}
-                            </button>
-                            {!details ? (
-                                <button
-                                    type="button"
-                                    className={secondary}
-                                    disabled={busy}
-                                    onClick={() =>
-                                        openReferralModal(
-                                            <ContractRequest
-                                                contractUri={contractUri}
-                                                requestId={requestId}
-                                                details
-                                            />
-                                        )
-                                    }
-                                >
-                                    {m['contractRequests.details']()}
-                                </button>
-                            ) : (
-                                <button
-                                    type="button"
-                                    className={`${secondary} flex-1`}
-                                    disabled={busy}
-                                    onClick={() => void decline()}
-                                >
-                                    {busyAction === 'decline'
-                                        ? m['contractRequests.working']()
-                                        : m['contractRequests.decline']()}
-                                </button>
-                            )}
-                        </div>
+                        <ContractRequestActions
+                            details={details}
+                            referralOnly={referralOnly}
+                            busy={busy}
+                            accepting={busyAction === 'accept'}
+                            declining={busyAction === 'decline'}
+                            onAccept={() => void accept()}
+                            onSecondary={
+                                details
+                                    ? () => void decline()
+                                    : () =>
+                                          openReferralModal(
+                                              <ContractRequest
+                                                  contractUri={contractUri}
+                                                  requestId={requestId}
+                                                  details
+                                              />
+                                          )
+                            }
+                        />
                     )}
                     {details && (
                         <button
@@ -591,7 +524,7 @@ const PendingRequests: React.FC = () => {
                 <div role="alert" className="text-sm text-red-700">
                     {m['contractRequests.error']()}{' '}
                     <button
-                        className={secondary}
+                        className={CONTRACT_REQUEST_SECONDARY_CLASS}
                         disabled={requests.isFetching}
                         onClick={() => void requests.refetch()}
                     >
@@ -605,7 +538,7 @@ const PendingRequests: React.FC = () => {
             {pending.map(request => (
                 <button
                     key={request.requestId}
-                    className={`${secondary} w-full text-start`}
+                    className={`${CONTRACT_REQUEST_SECONDARY_CLASS} w-full text-start`}
                     onClick={() =>
                         openReferralModal(
                             <ContractRequest

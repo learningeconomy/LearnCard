@@ -5,6 +5,7 @@ import {
     Award,
     Layout,
     ShieldCheck,
+    UsersRound,
     CheckCircle,
     Webhook,
     MousePointerClick,
@@ -20,7 +21,7 @@ import { AppStoreHeader } from '../components/AppStoreHeader';
 import { HeaderIntegrationSelector } from '../components/HeaderIntegrationSelector';
 import { useDeveloperPortalContext } from '../DeveloperPortalContext';
 import { useDeveloperPortal } from '../useDeveloperPortal';
-import { USE_CASES, UseCaseId } from './types';
+import { getGuidePath, USE_CASES, UseCaseId } from './types';
 import * as m from '../../../paraglide/messages.js';
 import { mDynamic } from '../../../i18n/mDynamic';
 import { openExternalLink } from '../../../helpers/externalLinkHelpers';
@@ -30,6 +31,7 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
     'mouse-pointer-click': MousePointerClick,
     'layout': Layout,
     'shield-check': ShieldCheck,
+    'people': UsersRound,
     'check-circle': CheckCircle,
     'webhook': Webhook,
     'rocket': Rocket,
@@ -154,6 +156,11 @@ const IntegrationHub: React.FC = () => {
     const activeGuideType = currentIntegration?.guideType || null;
 
     const handleUseCaseClick = async (useCaseId: UseCaseId) => {
+        if (useCaseId === 'referrals') {
+            history.push(getGuidePath(useCaseId));
+            return;
+        }
+
         if (!currentIntegrationId) return;
 
         try {
@@ -344,11 +351,11 @@ const IntegrationHub: React.FC = () => {
                                                         ? USE_CASES[
                                                               integration.guideType as UseCaseId
                                                           ]?.titleKey
-                                                            ? m[
+                                                            ? mDynamic(
                                                                   USE_CASES[
                                                                       integration.guideType as UseCaseId
                                                                   ]?.titleKey
-                                                              ]()
+                                                              )
                                                             : USE_CASES[
                                                                   integration.guideType as UseCaseId
                                                               ]?.title
