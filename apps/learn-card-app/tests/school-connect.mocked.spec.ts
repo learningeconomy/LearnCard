@@ -1,5 +1,8 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/mocked-test';
+import { TEST_USER_PROFILE_ID } from './constants';
+import { installNetwork } from './mocks/network';
+import { waitForAuthenticatedState } from './test.helpers';
 
 const HARNESS = '/school-connect-harness.html';
 const SHOTS = 'test-results/school-connect';
@@ -7,6 +10,26 @@ const connectCalls = (page: Page) => page.evaluate(() => window.schoolConnectHar
 const connectButton = (page: Page) => page.getByRole('button', { name: 'Connect with ClassLink' });
 
 test.describe('School Connect @mocked', () => {
+    test('shows a dark alerts bell on the light header at desktop and mobile widths', async ({
+        page,
+    }) => {
+        await installNetwork(page);
+        await waitForAuthenticatedState(page, {
+            path: '/school-connect',
+            nextPath: '/school-connect',
+            profileId: TEST_USER_PROFILE_ID,
+            waitUntil: 'commit',
+        });
+
+        const bell = page.getByRole('button', { name: 'Alerts', exact: true }).locator('svg');
+        for (const width of [1280, 390]) {
+            await page.setViewportSize({ width, height: 844 });
+            await expect(page).toHaveURL(/\/school-connect$/);
+            await expect(bell).toBeInViewport();
+            await expect(bell.locator('path').first()).toHaveCSS('stroke', 'rgb(24, 34, 78)');
+        }
+    });
+
     test('intro explains the value, shows ClassLink and a way to ask for a school', async ({
         page,
     }) => {
