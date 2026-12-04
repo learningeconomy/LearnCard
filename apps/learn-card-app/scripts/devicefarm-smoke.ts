@@ -374,11 +374,10 @@ const downloadFailureSuffix = (error: unknown): string => {
     return error.name === 'TimeoutError' ? ' (timed out)' : '';
 };
 
-const readAutomationLog = async (url: string): Promise<SmokeLogDiagnostics> => {
+const readAutomationLog = async (url: string, diagnostics: SmokeLogDiagnostics): Promise<void> => {
     const response = await fetchEvidence(url, 15_000);
     const reader = response.body?.getReader();
-    const diagnostics: SmokeLogDiagnostics = { assertions: new Set() };
-    if (!reader) return diagnostics;
+    if (!reader) return;
     const maxPendingLineLength = 64 * 1024;
     const decoder = new TextDecoder();
     // undefined means a long, unfinished line is being skipped until its newline.
@@ -404,9 +403,8 @@ const readAutomationLog = async (url: string): Promise<SmokeLogDiagnostics> => {
                 break;
             }
         }
-        return diagnostics;
     } finally {
-        await reader.cancel();
+        await reader.cancel().catch(() => undefined);
     }
 };
 
@@ -474,22 +472,27 @@ const saveEvidence = async (): Promise<void> => {
             }
         }
         if (sample.automationLogUrl) {
+            const diagnostics: SmokeLogDiagnostics = { assertions: new Set() };
             try {
-                const diagnostics = await readAutomationLog(sample.automationLogUrl);
-                sample.lastCheckpoint = diagnostics.lastCheckpoint;
-                if (sample.status !== 'passed') {
-                    sample.failedCheckpoint = diagnostics.failedCheckpoint;
-                    sample.failureClass ??= diagnostics.failureClass;
-                    const lines = [...diagnostics.assertions];
-                    if (lines.length) {
-                        sample.assertion = lines[0];
-                        await writeFile(`${prefix}-failure.txt`, `${lines.join('\n')}\n`);
-                    }
-                }
+                await readAutomationLog(sample.automationLogUrl, diagnostics);
             } catch (error) {
                 (sample.evidenceWarnings ??= []).push(
                     `Automation log download failed${downloadFailureSuffix(error)}`
                 );
+            }
+            sample.lastCheckpoint = diagnostics.lastCheckpoint;
+            if (sample.status !== 'passed') {
+                sample.failedCheckpoint = diagnostics.failedCheckpoint;
+                sample.failureClass ??= diagnostics.failureClass;
+                const lines = [...diagnostics.assertions];
+                if (lines.length) {
+                    sample.assertion = lines[0];
+                    await writeFile(`${prefix}-failure.txt`, `${lines.join('\n')}\n`).catch(() => {
+                        (sample.evidenceWarnings ??= []).push(
+                            'Automation log excerpt write failed'
+                        );
+                    });
+                }
             }
         }
         if (sample.status !== 'passed' && sample.screenshotUrl) {

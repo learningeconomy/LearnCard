@@ -390,15 +390,29 @@ test('collects green checkpoints, a late failure and its screenshot without expo
         const output = join(temporary, 'github-output');
         const message = 'XCTAssertTrue failed - Credential did not become tappable';
         const failedTest = 'testDemoEmailSignInOpensCredentialDetails';
+        const interruptedMessage = 'XCTAssertTrue failed - Credential details did not open';
+        const interruptedLog = [
+            'LC_SMOKE_CHECKPOINT wallet-rendered',
+            'LC_SMOKE_FAILURE credential-details-open test',
+            `${interruptedMessage} token=secret-value`,
+            'LC_SMOKE_CHECKPOINT credential-details-open',
+        ].join('\n');
         const evidenceUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/2';
         const videoUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/3';
         const screenshotUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/4';
         mkdirSync(results);
         writeFileSync(
             mock,
-            `globalThis.fetch = async url => new Response(url.includes('screenshot.png')
+            `let sentPartialLog = false;
+            globalThis.fetch = async url => new Response(url.includes('screenshot.png')
                 ? Buffer.from(${JSON.stringify(failurePng)}, 'base64')
                 : url.includes('passed.txt') ? 'LC_SMOKE_CHECKPOINT credential-details-open'
+                : url.includes('interrupted.txt')
+                ? new ReadableStream({ pull(controller) {
+                    if (sentPartialLog) throw new DOMException('Interrupted log', 'TimeoutError');
+                    sentPartialLog = true;
+                    controller.enqueue(new TextEncoder().encode(${JSON.stringify(interruptedLog)}));
+                } })
                 : url.includes('log.txt')
                 ? new ReadableStream({ start(controller) {
                     const encoder = new TextEncoder();
@@ -456,6 +470,16 @@ test('collects green checkpoints, a late failure and its screenshot without expo
                         buildId: 'timed-out-run',
                         detail: 'Timed out waiting for Device Farm',
                     },
+                    {
+                        platform: 'ios',
+                        device: 'iPhone 16',
+                        run: 4,
+                        status: 'failed',
+                        buildId: 'interrupted-log-run',
+                        artifactLookupAttempted: true,
+                        automationLogUrl:
+                            'https://example.test/interrupted.txt?X-Amz-Signature=secret-value',
+                    },
                 ],
             })
         );
@@ -471,13 +495,25 @@ test('collects green checkpoints, a late failure and its screenshot without expo
             'ios-run-1-iPhone-16-failure.png',
             'ios-run-1-iPhone-16-failure.txt',
             'ios-run-1-iPhone-16.mp4',
+            'ios-run-4-iPhone-16-failure.txt',
         ]);
         const excerpt = readFileSync(join(evidence, 'ios-run-1-iPhone-16-failure.txt'), 'utf8');
         const uploaded = readFileSync(report, 'utf8');
         assert.ok(excerpt.includes(message));
         assert.doesNotMatch(excerpt, /secret-value|irrelevant device log|SmokeUITests.swift/);
         assert.doesNotMatch(uploaded, /secret-value|videoUrl|automationLogUrl|screenshotUrl/);
-        const [passed, failed] = JSON.parse(uploaded).runs;
+        const [passed, failed, , interrupted] = JSON.parse(uploaded).runs;
+        assert.equal(interrupted.lastCheckpoint, 'wallet-rendered');
+        assert.equal(interrupted.failedCheckpoint, 'credential-details-open');
+        assert.equal(interrupted.failureClass, 'test');
+        assert.deepEqual(interrupted.evidenceWarnings, [
+            'Automation log download failed (timed out)',
+        ]);
+        assert.equal(interrupted.assertion, `${interruptedMessage} [secret redacted]`);
+        assert.equal(
+            readFileSync(join(evidence, 'ios-run-4-iPhone-16-failure.txt'), 'utf8'),
+            `${interruptedMessage} [secret redacted]\n`
+        );
         assert.equal(failed.lastCheckpoint, 'wallet-rendered');
         assert.equal(failed.failedCheckpoint, 'credential-details-open');
         assert.equal(failed.failureClass, 'test');
