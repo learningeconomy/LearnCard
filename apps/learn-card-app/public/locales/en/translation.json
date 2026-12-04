@@ -10907,7 +10907,8 @@
             "add": "Add",
             "fromCredential": "From a credential",
             "fromNamedCredential": "From your credential: {{name}}",
-            "suspended": "The credential this came from is suspended. Apps can still see this until you remove it."
+            "suspended": "The credential this came from is suspended. Apps can still see this until you remove it.",
+            "forgetPending": "You deleted a credential, but My info couldn't remove the info drawn from it yet. We keep trying. Until then, apps you share My info with can still see it. To remove it now, use Remove on the entries below marked as from a credential."
         }
     }
 }

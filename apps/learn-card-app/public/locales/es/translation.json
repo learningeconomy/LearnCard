@@ -10844,7 +10844,8 @@
             "add": "Agregar",
             "fromCredential": "De una credencial",
             "fromNamedCredential": "De tu credencial: {{name}}",
-            "suspended": "La credencial de la que viene está suspendida. Las apps todavía pueden verla hasta que la quites."
+            "suspended": "La credencial de la que viene está suspendida. Las apps todavía pueden verla hasta que la quites.",
+            "forgetPending": "Eliminaste una credencial, pero Mi información aún no pudo quitar la información que salió de ella. Seguimos intentándolo. Mientras tanto, las apps con las que compartes Mi información todavía pueden verla. Para quitarla ahora, usa Quitar en las entradas de abajo marcadas como provenientes de una credencial."
         }
     }
 }

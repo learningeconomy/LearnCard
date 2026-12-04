@@ -10844,7 +10844,8 @@
             "add": "Ajouter",
             "fromCredential": "Issu d'un justificatif",
             "fromNamedCredential": "Issu de votre justificatif : {{name}}",
-            "suspended": "Le justificatif d'origine est suspendu. Les apps peuvent encore voir cette info jusqu'à ce que vous la retiriez."
+            "suspended": "Le justificatif d'origine est suspendu. Les apps peuvent encore voir cette info jusqu'à ce que vous la retiriez.",
+            "forgetPending": "Vous avez supprimé un justificatif, mais Mes infos n'a pas encore pu retirer les infos qui en proviennent. Nous continuons d'essayer. En attendant, les apps avec lesquelles vous partagez Mes infos peuvent encore les voir. Pour les retirer maintenant, utilisez Retirer sur les entrées ci-dessous marquées comme provenant d'un justificatif."
         }
     }
 }

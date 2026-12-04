@@ -7,6 +7,7 @@ import {
     useHcpCredentialSuggestions,
     type CredentialPreviewItem,
 } from 'learn-card-base/hcp/useHcpCredentials';
+import { useHcpForgetNotice } from 'learn-card-base/hcp/usePendingHcpForget';
 import * as m from '../../paraglide/messages.js';
 import {
     categoryName,
@@ -406,9 +407,30 @@ const MyInfoSection: React.FC = () => {
     const fromCredentials = useHcpCredentialSuggestions(loaded);
     const [editing, setEditing] = useState<Editing>({ kind: 'closed' });
     const close = () => setEditing({ kind: 'closed' });
+    const forgetNotice = useHcpForgetNotice();
 
-    if (entries.isPending) return <HcpLoading />;
-    if (entries.isError) return <HcpError onRetry={() => void entries.refetch()} />;
+    // Withdrawing entries for deleted credentials kept failing: say so, even if the list
+    // itself can't load right now (the same outage can cause both).
+    const notice = forgetNotice && (
+        <div role="status" className="mb-5 p-3 rounded-xl bg-amber-50 border border-amber-200">
+            <p className="text-sm text-amber-900">{m['hcp.credentials.forgetPending']()}</p>
+        </div>
+    );
+
+    if (entries.isPending)
+        return (
+            <>
+                {notice}
+                <HcpLoading />
+            </>
+        );
+    if (entries.isError)
+        return (
+            <>
+                {notice}
+                <HcpError onRetry={() => void entries.refetch()} />
+            </>
+        );
 
     const groups = groupEntries(entries.data.entries);
     const suspended = credentialStatus.data?.suspended;
@@ -417,6 +439,7 @@ const MyInfoSection: React.FC = () => {
     return (
         <div className="space-y-5">
             <CredentialSuggestions suggestions={fromCredentials.data?.suggestions ?? []} />
+            {notice}
             {editing.kind === 'closed' ? (
                 <button
                     type="button"
