@@ -18,6 +18,7 @@ import {
     credentialSourceStatus,
     dismissCredential,
     forgetCredentials,
+    HeldSearchIncomplete,
     previewCredentials,
     REVOKED_REASON,
     type CredentialSources,
@@ -567,6 +568,18 @@ describe('wallet and network URIs on the link (gerardopar)', () => {
             suspended: [],
         });
         expect((await entry(entryId))?.record.status).toBe('deleted');
+    });
+
+    it('refuses an add, storing nothing, when the held-credential search is incomplete', async () => {
+        const credential = held(SUBJECT_DID, {}, { id: undefined });
+        sources.heldReadable = async () => {
+            throw new HeldSearchIncomplete();
+        };
+        const before = await h.snapshot();
+        await expect(add(credential, { uri: WALLET_COPY, hold: false })).rejects.toMatchObject({
+            message: expect.stringContaining('credential-lookup-incomplete'),
+        });
+        expect(await h.snapshot()).toEqual(before);
     });
 
     it('reports a suspension on any held copy', async () => {

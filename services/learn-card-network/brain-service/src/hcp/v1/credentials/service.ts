@@ -37,7 +37,8 @@ export type CredentialSources = {
      * Plaintext credentials sent to or accepted by this profile on the network, with
      * their canonical URIs. Pending (not yet accepted) deliveries are included, so a
      * revoked credential can't be relabeled. `hint` narrows the search to credentials
-     * whose stored text contains it.
+     * whose stored text contains it. Throws `HeldSearchIncomplete` when it couldn't
+     * search every held credential, so a missed match never reads as "not held".
      */
     heldReadable(holder: CredentialHolder, hint?: string): Promise<HeldNetworkCredential[]>;
     /**
@@ -48,6 +49,14 @@ export type CredentialSources = {
 };
 
 export type HeldNetworkCredential = { uri: string; credential: Record<string, unknown> | null };
+
+/** A held-credential search that stopped before reading everything the profile holds. */
+export class HeldSearchIncomplete extends Error {
+    constructor() {
+        super('The held-credential search stopped before it read every credential.');
+        this.name = 'HeldSearchIncomplete';
+    }
+}
 
 /** The signed-in holder, on the brain `domain` they called. A credential binds to them by their did:key or LearnCard did:web. */
 export type CredentialHolder = { profileId: string; didWeb: string; domain: string };
@@ -82,6 +91,7 @@ const NETWORK_URI_PREFIX = 'lc:network:';
 /** Stable codes at the front of the `malformed-request` detail, for clients to branch on. */
 export const SOURCE_NOT_HELD = 'credential-not-held';
 export const SOURCE_MISMATCH = 'credential-mismatch';
+export const SOURCE_LOOKUP_INCOMPLETE = 'credential-lookup-incomplete';
 
 /**
  * The credential a request names, tied to what the brain knows the profile holds.
@@ -110,7 +120,18 @@ const resolveSource = async (
     const hint = sourceKey.startsWith('sha256:')
         ? undefined
         : JSON.stringify(sourceKey).slice(1, -1);
-    const matches = (await sources.heldReadable(holder, hint)).filter(
+    let candidates: HeldNetworkCredential[];
+    try {
+        candidates = await sources.heldReadable(holder, hint);
+    } catch (error) {
+        // Not knowing whether a tracked copy exists must not accept this one untracked.
+        if (error instanceof HeldSearchIncomplete)
+            throw malformed(
+                `${SOURCE_LOOKUP_INCOMPLETE}: we couldn't check every credential in your wallet.`
+            );
+        throw error;
+    }
+    const matches = candidates.filter(
         held => held.credential !== null && credentialSourceKey(held.credential) === sourceKey
     );
     if (matches.length > 0)
