@@ -85,11 +85,11 @@ export const SOURCE_MISMATCH = 'credential-mismatch';
 
 /**
  * The credential a request names, tied to what the brain knows the profile holds.
- * `uri` is the wallet URI to track (null when LearnCard cannot track it); `uris` is
- * every held copy found, all of which must be live. `forgetUri` is the submitted URI
- * when untracked, used only to match a later wallet delete.
+ * `uris` is every network copy found (all must be live now, and all are checked
+ * later); empty when LearnCard can't track it. `walletUri` is the URI the person sent,
+ * kept to match a later wallet delete even when it differs from the network URIs.
  */
-type ResolvedSource = { uri: string | null; uris: string[]; forgetUri: string | null };
+type ResolvedSource = { uris: string[]; walletUri: string };
 
 /**
  * The client's `uri` is a claim, not a fact. The credential's `sourceKey` is looked up
@@ -114,25 +114,26 @@ const resolveSource = async (
         held => held.credential !== null && credentialSourceKey(held.credential) === sourceKey
     );
     if (matches.length > 0)
-        return { uri: matches[0]!.uri, uris: matches.map(m => m.uri), forgetUri: null };
+        return { uris: [...new Set(matches.map(m => m.uri))], walletUri: submittedUri };
 
-    if (!submittedUri.startsWith(NETWORK_URI_PREFIX))
-        return { uri: null, uris: [], forgetUri: submittedUri };
+    if (!submittedUri.startsWith(NETWORK_URI_PREFIX)) return { uris: [], walletUri: submittedUri };
 
     const held = await sources.heldAt(holder, submittedUri);
     if (!held) throw malformed(`${SOURCE_NOT_HELD}: this credential isn't in your wallet.`);
-    if (held.credential === null) return { uri: null, uris: [], forgetUri: submittedUri };
+    if (held.credential === null) return { uris: [], walletUri: submittedUri };
     if (credentialSourceKey(held.credential) !== sourceKey)
         throw malformed(`${SOURCE_MISMATCH}: that wallet entry is a different credential.`);
-    return { uri: held.uri, uris: [held.uri], forgetUri: null };
+    return { uris: [held.uri], walletUri: submittedUri };
 };
 
-/** Fields written on the internal credential link: lifecycle URI vs forget-only URI. */
-const linkUris = (
-    source: ResolvedSource
-): { sourceUri: string | null; forgetUri: string | null } => ({
-    sourceUri: source.uri,
-    forgetUri: source.uri ? null : source.forgetUri,
+/**
+ * Fields written on the internal credential link: every network URI for lifecycle, and
+ * the wallet URI the person sent for deletion. A network credential is often saved
+ * under its own encrypted LearnCloud URI, and that is the URI a wallet delete sends.
+ */
+const linkUris = (source: ResolvedSource): { sourceUris: string[]; forgetUri: string } => ({
+    sourceUris: source.uris,
+    forgetUri: source.walletUri,
 });
 
 /** A link whose entry is still held (any status but withdrawn). */
@@ -306,11 +307,17 @@ export const dismissCredential = async (
     return { status: 'dismissed' };
 };
 
-/** Live links with a wallet URI, by entry id. */
+/** Live links with a network URI to track, by entry id. */
 const linksByEntry = (links: StoredCredentialLink[]): Map<string, StoredCredentialLink> =>
     new Map(
-        links.filter(l => l.state === 'added' && l.entryId && l.sourceUri).map(l => [l.entryId!, l])
+        links
+            .filter(l => l.state === 'added' && l.entryId && l.sourceUris.length > 0)
+            .map(l => [l.entryId!, l])
     );
+
+/** The worst status across a credential's held copies: one revoked copy revokes it. */
+const worstStatus = (found: (LifecycleStatus | undefined)[]): LifecycleStatus | undefined =>
+    found.includes('revoked') ? 'revoked' : found.includes('suspended') ? 'suspended' : found[0];
 
 const withdrawnByProvider = (
     deps: HcpV1Deps,
@@ -353,7 +360,10 @@ const settle = async (
     const byProfile = new Map<string, string[]>();
     for (const record of linked) {
         const link = byEntry.get(record.header.id)!;
-        byProfile.set(link.profileId, [...(byProfile.get(link.profileId) ?? []), link.sourceUri!]);
+        byProfile.set(link.profileId, [
+            ...(byProfile.get(link.profileId) ?? []),
+            ...link.sourceUris,
+        ]);
     }
     const statuses = new Map<string, LifecycleStatus>();
     for (const [profileId, uris] of byProfile) {
@@ -363,7 +373,9 @@ const settle = async (
     }
     const statusOf = (record: EntryRecord): LifecycleStatus | undefined => {
         const link = byEntry.get(record.header.id);
-        return link ? statuses.get(`${link.profileId} ${link.sourceUri}`) : undefined;
+        return link
+            ? worstStatus(link.sourceUris.map(uri => statuses.get(`${link.profileId} ${uri}`)))
+            : undefined;
     };
 
     const at = deps.now().toISOString();
@@ -434,7 +446,7 @@ export const forgetCredentials = async (
     const uris = new Set(input.uris);
     const links = (await deps.store.listCredentialLinks(subjectDid)).filter(
         link =>
-            (link.sourceUri !== null && uris.has(link.sourceUri)) ||
+            link.sourceUris.some(uri => uris.has(uri)) ||
             (link.forgetUri !== null && uris.has(link.forgetUri))
     );
     const withdrawn: string[] = [];

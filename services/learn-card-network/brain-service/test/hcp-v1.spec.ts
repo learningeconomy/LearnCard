@@ -1405,9 +1405,9 @@ describe('HCP v1 credentials (LC-2419)', () => {
         const uri = 'lc:cloud:learncard.example/trpc:credential:abc';
         const { entryId } = await own.credentials.add({ uri, credential });
         const links = await neogma.queryRunner.run(
-            'MATCH (l:HcpV1CredentialLink) RETURN l.sourceUri AS source, l.forgetUri AS forget'
+            'MATCH (l:HcpV1CredentialLink) RETURN l.sourceUris AS source, l.forgetUri AS forget'
         );
-        expect(links.records.map(r => r.toObject())).toEqual([{ source: null, forget: uri }]);
+        expect(links.records.map(r => r.toObject())).toEqual([{ source: [], forget: uri }]);
         await expect(own.credentials.status()).resolves.toEqual({ withdrawn: [], suspended: [] });
         await expect(own.credentials.forget({ uris: [uri] })).resolves.toEqual({
             withdrawn: [entryId],
@@ -1420,9 +1420,9 @@ describe('HCP v1 credentials (LC-2419)', () => {
         const held = await receiveEncrypted();
         const { entryId } = await own.credentials.add(held);
         const links = await neogma.queryRunner.run(
-            'MATCH (l:HcpV1CredentialLink) RETURN l.sourceUri AS source, l.forgetUri AS forget'
+            'MATCH (l:HcpV1CredentialLink) RETURN l.sourceUris AS source, l.forgetUri AS forget'
         );
-        expect(links.records.map(r => r.toObject())).toEqual([{ source: null, forget: held.uri }]);
+        expect(links.records.map(r => r.toObject())).toEqual([{ source: [], forget: held.uri }]);
         await expect(own.credentials.forget({ uris: [held.uri] })).resolves.toEqual({
             withdrawn: [entryId],
         });

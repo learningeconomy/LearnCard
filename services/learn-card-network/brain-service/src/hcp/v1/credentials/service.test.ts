@@ -198,7 +198,8 @@ describe('addCredential', () => {
             expect.objectContaining({
                 state: 'added',
                 entryId: result.entryId,
-                sourceUri: URI,
+                sourceUris: [URI],
+                forgetUri: URI,
                 profileId: 'holder',
             }),
         ]);
@@ -413,7 +414,7 @@ describe('the uri must be the credential the body is (Critic P1)', () => {
             uri: 'lc:cloud:brain.test/trpc:credential:relabeled',
             hold: false,
         });
-        expect((await link(credential))?.sourceUri).toBe(URI);
+        expect((await link(credential))?.sourceUris).toEqual([URI]);
         sources.statuses[URI] = 'revoked';
         expect(await credentialSourceStatus(h.deps, sources, subject)).toEqual({
             withdrawn: [entryId],
@@ -425,7 +426,7 @@ describe('the uri must be the credential the body is (Critic P1)', () => {
         const credential = held();
         const uri = 'lc:cloud:learncard.example:credential:abc';
         const { entryId } = await add(credential, { uri, hold: false });
-        expect(await link(credential)).toMatchObject({ sourceUri: null, forgetUri: uri });
+        expect(await link(credential)).toMatchObject({ sourceUris: [], forgetUri: uri });
         expect((await entry(entryId))?.record.status).toBe('active');
         expect(await credentialSourceStatus(h.deps, sources, subject)).toEqual({
             withdrawn: [],
@@ -440,7 +441,7 @@ describe('the uri must be the credential the body is (Critic P1)', () => {
         await expect(add(credential, { uri: URI, hold: false })).resolves.toMatchObject({
             status: 'added',
         });
-        expect(await link(credential)).toMatchObject({ sourceUri: null, forgetUri: URI });
+        expect(await link(credential)).toMatchObject({ sourceUris: [], forgetUri: URI });
     });
 
     it('withdraws the entry when an lc:cloud or encrypted credential is deleted from the wallet', async () => {
@@ -520,8 +521,63 @@ describe('the uri must be the credential the body is (Critic P1)', () => {
             })
         ).resolves.toEqual({ status: 'dismissed' });
         expect(await link(credential)).toMatchObject({
-            sourceUri: null,
+            sourceUris: [],
             forgetUri: 'lc:cloud:learncard.example:credential:abc',
+        });
+    });
+});
+
+describe('wallet and network URIs on the link (gerardopar)', () => {
+    const WALLET_COPY = 'lc:cloud:learncard.example:credential:wallet-copy';
+    const SECOND_COPY = 'lc:network:brain.test/trpc:credential:cred-2';
+    const link = async (credential: Record<string, unknown>) =>
+        h.store.getCredentialLink(SUBJECT_DID, credentialSourceKey(credential));
+
+    it('withdraws a network credential when its LearnCloud wallet copy is deleted', async () => {
+        const credential = held();
+        sources.held[URI] = credential;
+        const { entryId } = await add(credential, { uri: WALLET_COPY, hold: false });
+        expect(await link(credential)).toMatchObject({ sourceUris: [URI], forgetUri: WALLET_COPY });
+
+        await expect(forgetCredentials(h.deps, subject, { uris: [WALLET_COPY] })).resolves.toEqual({
+            withdrawn: [entryId],
+        });
+        expect((await entry(entryId))?.record.status).toBe('deleted');
+    });
+
+    it('still withdraws on a delete of the network URI itself', async () => {
+        const credential = held();
+        sources.held[URI] = credential;
+        const { entryId } = await add(credential, { uri: WALLET_COPY, hold: false });
+        await expect(forgetCredentials(h.deps, subject, { uris: [URI] })).resolves.toEqual({
+            withdrawn: [entryId],
+        });
+    });
+
+    it('withdraws the entry when any held copy is revoked, not just the first', async () => {
+        const credential = held();
+        sources.held[URI] = credential;
+        sources.held[SECOND_COPY] = credential;
+        const { entryId } = await add(credential, { uri: URI, hold: false });
+        expect((await link(credential))?.sourceUris).toEqual([URI, SECOND_COPY]);
+
+        sources.statuses[SECOND_COPY] = 'revoked';
+        expect(await credentialSourceStatus(h.deps, sources, subject)).toEqual({
+            withdrawn: [entryId],
+            suspended: [],
+        });
+        expect((await entry(entryId))?.record.status).toBe('deleted');
+    });
+
+    it('reports a suspension on any held copy', async () => {
+        const credential = held();
+        sources.held[URI] = credential;
+        sources.held[SECOND_COPY] = credential;
+        const { entryId } = await add(credential, { uri: URI, hold: false });
+        sources.statuses[SECOND_COPY] = 'suspended';
+        expect(await credentialSourceStatus(h.deps, sources, subject)).toEqual({
+            withdrawn: [],
+            suspended: [entryId],
         });
     });
 });

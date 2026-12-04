@@ -106,12 +106,15 @@ export type StoredCredentialLink = {
     state: CredentialLinkState;
     /** The entry made from the credential; null while dismissed. */
     entryId: string | null;
-    /** The holder's wallet URI for the credential, for its lifecycle status. */
-    sourceUri: string | null;
     /**
-     * Wallet URI used only to match a delete from this person's wallet. Set when
-     * `sourceUri` is null (lc:cloud, or stored encrypted). Never used for lifecycle,
-     * and never shown to clients.
+     * Every network URI the profile held for this credential when it was added, for its
+     * lifecycle status: revoking any of them withdraws the entry. Empty when LearnCard
+     * can't track it (lc:cloud only, or stored encrypted).
+     */
+    sourceUris: string[];
+    /**
+     * The wallet URI the person sent (often their encrypted LearnCloud copy), used only
+     * to match a delete from their wallet. Never used for lifecycle, never shown to clients.
      */
     forgetUri: string | null;
     /** The profile that holds the credential, for its lifecycle status. */
