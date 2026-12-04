@@ -428,6 +428,120 @@ describe('HCP OAuth refresh tokens and durations (LC-2464)', () => {
         });
     });
 
+    describe('grace responses are bound to the effective scope (review of a86d3cc9a)', () => {
+        const PREFS = 'hcp:general_preferences:read';
+        const HEALTH = 'hcp:health_context:read';
+
+        it('rotated-token grace: a retry with a scope outside the grant is invalid_scope', async () => {
+            const client = await register(['authorization_code', 'refresh_token']);
+            const { tokens } = await signIn(client.client_id, {}, PREFS);
+            const first = await refresh(client.client_id, tokens.refresh_token!);
+            expect(first.status).toBe(200);
+
+            harness.advance(5 * 1000);
+            const retry = await refresh(client.client_id, tokens.refresh_token!, {
+                scope: HEALTH,
+            });
+            expect(retry.status).toBe(400);
+            expect(retry.body.error).toBe('invalid_scope');
+            expect(retry.body.access_token).toBeUndefined();
+        });
+
+        it('rotated-token grace: a retry with the same effective scope still gets the same pair', async () => {
+            const client = await register(['authorization_code', 'refresh_token']);
+            const { tokens } = await signIn(client.client_id, {}, `${PREFS} ${HEALTH}`);
+            const first = await refresh(client.client_id, tokens.refresh_token!, { scope: PREFS });
+            expect(first.status).toBe(200);
+            expect(first.body.scope).toBe(PREFS);
+
+            harness.advance(5 * 1000);
+            expect(
+                await refresh(client.client_id, tokens.refresh_token!, { scope: PREFS })
+            ).toEqual(first);
+        });
+
+        it('rotated-token grace: a retry asking for a different valid scope is invalid_scope, and nothing is revoked', async () => {
+            const client = await register(['authorization_code', 'refresh_token']);
+            const { tokens, grantId } = await signIn(client.client_id, {}, `${PREFS} ${HEALTH}`);
+            const first = await refresh(client.client_id, tokens.refresh_token!);
+            expect(first.status).toBe(200);
+
+            harness.advance(5 * 1000);
+            const retry = await refresh(client.client_id, tokens.refresh_token!, { scope: PREFS });
+            expect(retry.status).toBe(400);
+            expect(retry.body.error).toBe('invalid_scope');
+            expect(retry.body.access_token).toBeUndefined();
+            // Not reuse: the successor still works, and the grant is untouched.
+            expect((await refresh(client.client_id, first.body.refresh_token!)).status).toBe(200);
+            expect((await harness.store.getGrant(grantId))!.status).toBe('active');
+        });
+
+        /**
+         * Holds every refresh at the rotation call until `count` requests are there, so
+         * all of them read the token as active and all but one lose the rotation.
+         */
+        const gateRotations = (count: number) => {
+            const rotate = harness.store.rotateRefreshToken.bind(harness.store);
+            let arrived = 0;
+            let release = () => {};
+            const gate = new Promise<void>(resolve => (release = resolve));
+            harness.store.rotateRefreshToken = async (...args) => {
+                arrived += 1;
+                if (arrived >= count) release();
+                await gate;
+                return rotate(...args);
+            };
+        };
+
+        it('concurrent loser: gets the winner’s pair only when its effective scope is the same', async () => {
+            const client = await register(['authorization_code', 'refresh_token']);
+            const { tokens } = await signIn(client.client_id, {}, `${PREFS} ${HEALTH}`);
+            gateRotations(2);
+            const [a, b] = await Promise.all([
+                refresh(client.client_id, tokens.refresh_token!, { scope: `${HEALTH} ${PREFS}` }),
+                refresh(client.client_id, tokens.refresh_token!, { scope: `${PREFS} ${HEALTH}` }),
+            ]);
+            expect(a.status).toBe(200);
+            expect(b).toEqual(a);
+        });
+
+        it('concurrent loser: a narrower valid scope than the winner’s is invalid_scope', async () => {
+            const client = await register(['authorization_code', 'refresh_token']);
+            const { tokens, grantId } = await signIn(client.client_id, {}, `${PREFS} ${HEALTH}`);
+            gateRotations(2);
+            const results = await Promise.all([
+                refresh(client.client_id, tokens.refresh_token!),
+                refresh(client.client_id, tokens.refresh_token!, { scope: PREFS }),
+            ]);
+            const [full, narrow] = results;
+            const winner = [full, narrow].find(r => r.status === 200)!;
+            expect(winner).toBeDefined();
+            if (winner === full) {
+                // The loser asked for PREFS only; it must not receive the broader pair.
+                expect(narrow.status).toBe(400);
+                expect(narrow.body.error).toBe('invalid_scope');
+            } else {
+                // The narrower request won: the full-scope loser must not get a narrower pair.
+                expect(full.status).toBe(400);
+                expect(full.body.error).toBe('invalid_scope');
+            }
+            expect((await harness.store.getGrant(grantId))!.status).toBe('active');
+        });
+
+        it('concurrent: a request with a scope outside the grant is invalid_scope', async () => {
+            const client = await register(['authorization_code', 'refresh_token']);
+            const { tokens } = await signIn(client.client_id, {}, PREFS);
+            gateRotations(1);
+            const [ok, bad] = await Promise.all([
+                refresh(client.client_id, tokens.refresh_token!),
+                refresh(client.client_id, tokens.refresh_token!, { scope: HEALTH }),
+            ]);
+            expect(ok.status).toBe(200);
+            expect(bad.status).toBe(400);
+            expect(bad.body.error).toBe('invalid_scope');
+        });
+    });
+
     it('is bound to its client, resource and scope', async () => {
         const client = await register(['authorization_code', 'refresh_token']);
         const other = await register(['authorization_code', 'refresh_token']);

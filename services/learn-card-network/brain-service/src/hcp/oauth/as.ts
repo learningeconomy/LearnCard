@@ -622,6 +622,32 @@ const awaitGrace = async (deps: AsDeps, key: string): Promise<string | null> => 
 type RefreshRecord = NonNullable<Awaited<ReturnType<HcpV1Store['getRefreshToken']>>>;
 
 /**
+ * The scope this refresh asks for, narrowed to the refresh token's scope and the live
+ * grant: the scope the access token would carry. `invalid_scope` when the request names
+ * a scope outside the refresh token's; `invalid_grant` when the live grant covers none.
+ */
+const effectiveRefreshScope = (
+    record: RefreshRecord,
+    requestedScope: string | null | undefined,
+    grant: StoredGrant
+): AsResult<string> => {
+    let scope = record.scope;
+    if (requestedScope) {
+        const requested = withoutOfflineAccess(parseScopeString(requestedScope));
+        const allowed = new Set(parseScopeString(record.scope));
+        if (!requested.every(value => allowed.has(value)))
+            return fail(400, 'invalid_scope', 'scope exceeds the original grant');
+        if (requested.length > 0) scope = requested.join(' ');
+    }
+    scope = scopeWithin(scope, grant);
+    if (!scope) return fail(400, 'invalid_grant', 'grant no longer covers any scope');
+    return { ok: true, data: scope };
+};
+
+const sameScope = (a: string, b: string | undefined) =>
+    b !== undefined && parseScopeString(a).join(' ') === parseScopeString(b).join(' ');
+
+/**
  * The grace answer for a rotated token (F11): the same successor pair, only while that
  * successor is the committed, still-active replacement and the grant is live and
  * unexpired, the same checks the active-token path makes (F7-A). It waits briefly for
@@ -630,7 +656,8 @@ type RefreshRecord = NonNullable<Awaited<ReturnType<HcpV1Store['getRefreshToken'
 const graceReplay = async (
     deps: AsDeps,
     token: string,
-    record: RefreshRecord
+    record: RefreshRecord,
+    requestedScope: string | null | undefined
 ): Promise<AsResult<TokenResponse> | null> => {
     const successor = record.replacedByHash
         ? await deps.store.getRefreshToken(record.replacedByHash)
@@ -655,6 +682,15 @@ const graceReplay = async (
     if (refreshExpired(successor, grant, nowOf(deps))) {
         return fail(400, 'invalid_grant', 'refresh token expired');
     }
+    // The cached pair is only the answer to the same request: its scope (the sealed
+    // response's `scope`) must be the scope this request would get. A scope outside the
+    // grant is invalid_scope, as on the active path. A different but valid scope is also
+    // invalid_scope: handing back the cached pair could be broader than asked, and
+    // minting a new pair would need a second successor. Not reuse, so nothing is revoked.
+    const effective = effectiveRefreshScope(record, requestedScope, grant);
+    if (!effective.ok) return effective;
+    if (!sameScope(effective.data, replay.scope))
+        return fail(400, 'invalid_scope', 'scope differs from the earlier refresh of this token');
     return { ok: true, data: replay };
 };
 
@@ -724,7 +760,7 @@ const exchangeRefresh = async (
     if (record.status === 'rotated') {
         // Grace: the immediately previous token (its successor still unused), within
         // REFRESH_GRACE_SECONDS, gets the same successor pair. Anything else is reuse.
-        const grace = await graceReplay(deps, token, record);
+        const grace = await graceReplay(deps, token, record, body.scope);
         if (grace) return grace;
         await revokeFamilyForReuse(deps, record);
         return fail(400, 'invalid_grant', 'refresh token was already used');
@@ -744,16 +780,9 @@ const exchangeRefresh = async (
         return fail(400, 'invalid_grant', 'refresh token expired');
     }
 
-    let scope = record.scope;
-    if (body.scope) {
-        const requested = withoutOfflineAccess(parseScopeString(body.scope));
-        const allowed = new Set(parseScopeString(record.scope));
-        if (!requested.every(value => allowed.has(value)))
-            return fail(400, 'invalid_scope', 'scope exceeds the original grant');
-        if (requested.length > 0) scope = requested.join(' ');
-    }
-    scope = scopeWithin(scope, grant);
-    if (!scope) return fail(400, 'invalid_grant', 'grant no longer covers any scope');
+    const effective = effectiveRefreshScope(record, body.scope, grant);
+    if (!effective.ok) return effective;
+    const scope = effective.data;
 
     const minted = await mintAccessToken(
         { ...deps.tokens, resourceUrl: resource },
@@ -792,7 +821,9 @@ const exchangeRefresh = async (
     if (!rotated) {
         const current = await deps.store.getRefreshToken(tokenHash);
         const grace =
-            current?.status === 'rotated' ? await graceReplay(deps, token, current) : null;
+            current?.status === 'rotated'
+                ? await graceReplay(deps, token, current, body.scope)
+                : null;
         return grace ?? fail(400, 'invalid_grant');
     }
     try {
