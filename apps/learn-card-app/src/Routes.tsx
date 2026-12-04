@@ -61,6 +61,7 @@ const SkillsPage = lazyWithRetry(() => import('./pages/skills/SkillsPage'));
 const AiInsights = lazyWithRetry(() => import('./pages/ai-insights/AiInsights'));
 const HcpPage = lazyWithRetry(() => import('./pages/hcp/HcpPage'));
 const HcpConnectPage = lazyWithRetry(() => import('./pages/hcp/HcpConnectPage'));
+const ConnectAppPage = lazyWithRetry(() => import('./pages/hcp/ConnectAppPage'));
 const PrivacySettingsPage = lazyWithRetry(
     () => import('./pages/privacy-settings/PrivacySettingsPage')
 );
@@ -214,7 +215,7 @@ const PrivateRoute = ({
                       ? '/login?redirectTo=%2Fnotifications'
                       : path === '/account/secure'
                         ? '/login?redirectTo=%2Faccount%2Fsecure'
-                        : path === '/hcp' || path === '/hcp/connect'
+                        : path === '/hcp' || path === '/hcp/connect' || path === '/connect-app'
                           ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
                           : '/login'
             }
@@ -516,6 +517,13 @@ export const Routes: React.FC = () => {
                                 }
                             />
                         )}
+                        {/* LC-2464: production MCP sign-in consent; not behind enableHcp. */}
+                        <Route
+                            path="/connect-app"
+                            element={
+                                <PrivateRoute path="/connect-app" component={ConnectAppPage} />
+                            }
+                        />
                         <Route
                             path="/resume-builder"
                             element={

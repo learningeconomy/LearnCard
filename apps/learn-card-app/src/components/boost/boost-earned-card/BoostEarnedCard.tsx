@@ -215,6 +215,8 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
         : subjectProfileImageElement;
     const displaySubjectName = displayIssuerAsSubject ? issuerName || issuerDid : issueeName;
     const title = titleOverride ?? credentialTitle;
+    const openButtonAttributes =
+        credential && getOpenButtonAttributes?.(credential, { instanceId, title, issuerName });
 
     const isCertificate = displayType === DisplayTypeEnum.Certificate;
     const isID = displayType === DisplayTypeEnum.ID || categoryType === 'ID';
@@ -518,10 +520,7 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
                 <BoostGenericCardWrapper
                     lifecycleStatus={lifecycleStatus}
                     openDisabled={!canOpenCredential}
-                    openButtonAttributes={
-                        credential &&
-                        getOpenButtonAttributes?.(credential, { instanceId, title, issuerName })
-                    }
+                    openButtonAttributes={openButtonAttributes}
                     innerOnClick={
                         canOpenCredential
                             ? () => {
@@ -695,6 +694,7 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
             >
                 <BoostGenericCardWrapper
                     lifecycleStatus={lifecycleStatus}
+                    openButtonAttributes={showSkeleton ? undefined : openButtonAttributes}
                     innerOnClick={
                         cred && !showSkeleton
                             ? () => {

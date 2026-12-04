@@ -311,6 +311,32 @@ describe('BoostEarnedCard', () => {
         expect(mocks.newModal).toHaveBeenCalledOnce();
     });
 
+    it('exposes the fixture button on a loaded category card', () => {
+        const openButtonAttributes = {
+            id: 'wallet-open-capstone-project',
+            'aria-label': 'Open Capstone Project, Hill Valley High School',
+        };
+        const card = (loading: boolean) => (
+            <BoostEarnedCard
+                credential={credential}
+                categoryType="Accomplishment"
+                boostPageViewMode="card"
+                getOpenButtonAttributes={() => openButtonAttributes}
+                loading={loading}
+            />
+        );
+        const { rerender } = render(card(true));
+        const fixtureButton = { name: openButtonAttributes['aria-label'] };
+        expect(screen.queryByRole('button', fixtureButton)).toBeNull();
+
+        rerender(card(false));
+
+        const openCredential = screen.getByRole('button', fixtureButton);
+        expect(openCredential).toHaveProperty('id', openButtonAttributes.id);
+        fireEvent.click(openCredential);
+        expect(mocks.newModal).toHaveBeenCalledOnce();
+    });
+
     it.each([
         ['Boost', true, mocks.boostPreview],
         ['non-Boost', false, mocks.nonBoostPreview],

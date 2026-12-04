@@ -173,19 +173,28 @@ export function AppSegment<T extends string>({
             }
         }
         const onMove = (move: PointerEvent): void => moveTo(move.clientX, false, sliding);
-        const onUp = (up: PointerEvent): void => {
+        const stopListening = (): void => {
             document.removeEventListener('pointermove', onMove, true);
             document.removeEventListener('pointerup', onUp, true);
-            document.removeEventListener('pointercancel', onUp, true);
+            document.removeEventListener('pointercancel', onCancel, true);
             setActivated(false);
+        };
+        const onUp = (up: PointerEvent): void => {
+            stopListening();
             moveTo(up.clientX, true, sliding);
             if (valueRef.current !== undefined && valueRef.current !== valueBefore) {
                 emit(valueRef.current);
             }
         };
+        // The browser took the gesture over (e.g. a vertical scroll): put the selection back and
+        // don't report a change.
+        const onCancel = (): void => {
+            stopListening();
+            if (valueRef.current !== valueBefore) setValue(valueBefore);
+        };
         document.addEventListener('pointermove', onMove, true);
         document.addEventListener('pointerup', onUp, true);
-        document.addEventListener('pointercancel', onUp, true);
+        document.addEventListener('pointercancel', onCancel, true);
     };
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {

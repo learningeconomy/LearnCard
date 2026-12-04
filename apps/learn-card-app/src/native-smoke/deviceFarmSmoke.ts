@@ -9,10 +9,12 @@ import {
     renderSmokeSummary,
     safeSmokeTestName,
     safeSmokeText,
-    smokeFailureReason,
+    smokePlatformAlerts,
     smokeReportFailed,
     type DevicePoolCleanup,
     type SmokeDeviceRun,
+    type SmokeFailureMedia,
+    type SmokePlatformAlert,
     type SmokePlatform,
     type SmokeResultFile,
     type SmokeRunStatus,
@@ -40,7 +42,7 @@ const PROJECT_ARN =
 
 const DEVICE_ARN = /^arn:aws:devicefarm:us-west-2:(?:\d{12})?:device:[A-Za-z0-9_-]+$/;
 
-export type DeviceFarmArtifactQuery = 'FILE' | 'LOG';
+export type DeviceFarmArtifactQuery = 'FILE' | 'LOG' | 'SCREENSHOT';
 
 export type DeviceFarmDevice = {
     arn: string;
@@ -408,6 +410,16 @@ const automationArtifactUrl = (artifacts: DeviceFarmArtifact[]): string | null =
                 'INSTRUMENTATION_OUTPUT',
                 'TESTSPEC_OUTPUT',
             ].includes(artifact.type ?? '')
+    )?.url ??
+    artifacts.find(artifact => artifact.type === 'DEVICE_LOG' && artifact.url)?.url ??
+    null;
+
+const failureScreenshotUrl = (artifacts: DeviceFarmArtifact[]): string | null =>
+    artifacts.find(
+        item =>
+            item.type === 'SCREENSHOT' &&
+            item.url &&
+            /^LC-Smoke-Failure(?:[._-]|$)/i.test(item.name ?? '')
     )?.url ?? null;
 
 export const runDurationSeconds = (run: DeviceFarmRun): number | null => {
@@ -480,25 +492,32 @@ const readRunEvidence = async (
     const failed = run.result?.toUpperCase() !== 'PASSED';
     const artifacts: DeviceFarmArtifact[] = [];
     const readArtifacts = async (arn: string, scope: string) => {
-        artifacts.push(
-            ...(await lookup(`${scope} file lookup`, () => client.listArtifacts(arn, 'FILE')))
+        const listed = await lookup(`${scope} file lookup`, () =>
+            client.listArtifacts(arn, 'FILE')
         );
-        if (!videoArtifactUrl(artifacts) || (failed && !automationArtifactUrl(artifacts))) {
-            artifacts.push(
+        if (!videoArtifactUrl(listed) || !automationArtifactUrl(listed)) {
+            listed.push(
                 ...(await lookup(`${scope} log lookup`, () => client.listArtifacts(arn, 'LOG')))
             );
         }
+        return listed;
     };
+    const readScreenshots = (arn: string, scope: string) =>
+        lookup(`${scope} screenshot lookup`, () => client.listArtifacts(arn, 'SCREENSHOT'));
     let failedTest: DeviceFarmJob | undefined;
+    let failedProviderPhase = false;
     for (const job of jobs) {
-        await readArtifacts(job.arn, 'Device Farm job artifact');
-        if (!failed && videoArtifactUrl(artifacts)) continue;
+        artifacts.push(...(await readArtifacts(job.arn, 'Device Farm job artifact')));
+        if (context.framework === 'maestro' && videoArtifactUrl(artifacts) && !failed) continue;
 
-        // Standard Device Farm environments can put the video and automation output on the test.
+        // Prefer the smoke test's log and screenshot over setup, teardown, or job artifacts.
         const suites = await lookup('Device Farm suite lookup', () => client.listSuites(job.arn));
         for (const suite of suites) {
-            if (/^(setup|teardown) suite$/i.test(suite.name ?? '') && suite.result === 'PASSED')
+            if (/^(setup|teardown) suite$/i.test(suite.name ?? '')) {
+                failedProviderPhase ||=
+                    failed && /^(FAILED|ERRORED|STOPPED)$/i.test(suite.result ?? '');
                 continue;
+            }
             const tests = await lookup('Device Farm test lookup', () =>
                 client.listTests(suite.arn)
             );
@@ -509,20 +528,38 @@ const readRunEvidence = async (
             );
             failedTest ??= failures[0];
             for (const test of failures.length ? failures : tests) {
-                if (videoArtifactUrl(artifacts) && (!failed || automationArtifactUrl(artifacts)))
-                    break;
-                await readArtifacts(test.arn, 'Device Farm test artifact');
+                const listed = await readArtifacts(test.arn, 'Device Farm test artifact');
+                if (failed && failures.includes(test)) {
+                    listed.push(...(await readScreenshots(test.arn, 'Device Farm test artifact')));
+                }
+                artifacts.unshift(...listed);
+                if (videoArtifactUrl(artifacts) && automationArtifactUrl(artifacts)) break;
             }
+        }
+        if (failed && !failureScreenshotUrl(artifacts)) {
+            artifacts.push(...(await readScreenshots(job.arn, 'Device Farm job artifact')));
         }
     }
     const interpreted = interpretDeviceFarmRun(run, jobs, artifacts, context);
     if (!interpreted) return null;
     const testMessage = safeSmokeText(failedTest?.message || '');
+    const infrastructureFailure =
+        failed &&
+        !failedTest &&
+        (failedProviderPhase || /^App installation failed\b/i.test(interpreted.detail ?? ''));
+    if (failedProviderPhase && failedTest)
+        warnings.add('Device Farm setup or teardown also failed');
     return {
         ...interpreted,
         detail: testMessage || interpreted.detail,
         failedTest: failedTest?.name ? safeSmokeTestName(failedTest.name) : undefined,
-        automationLogUrl: failed ? automationArtifactUrl(artifacts) : null,
+        automationLogUrl: automationArtifactUrl(artifacts),
+        screenshotUrl: failed ? failureScreenshotUrl(artifacts) : null,
+        failureClass: infrastructureFailure
+            ? 'infra'
+            : failed && artifacts.some(item => item.type === 'APPLICATION_CRASH_REPORT')
+              ? 'app'
+              : undefined,
         artifactLookupAttempted: jobs.length > 0,
         evidenceWarnings: [...warnings],
     };
@@ -1124,19 +1161,22 @@ const isUnscheduledIos = (file: unknown): file is UnscheduledIosResult => {
 export const summarizeDeviceFarm = (
     files: unknown[],
     expectedPlatforms: SmokePlatform[] = ['android', 'ios'],
-    evidenceUrls: Partial<Record<SmokePlatform, string>> = {}
-): { markdown: string; failed: boolean; failureReason: string } => {
+    evidenceUrls: Partial<Record<SmokePlatform, string>> = {},
+    failureMedia: SmokeFailureMedia = {}
+): { markdown: string; failed: boolean; platformAlerts: SmokePlatformAlert[] } => {
     const scheduled = readSmokeResultFiles(files.filter(file => !isUnscheduledIos(file)));
     const missingPlatforms = expectedPlatforms.filter(
         platform => !scheduled.some(file => file.platform === platform)
     );
+    const platformAlerts = smokePlatformAlerts(
+        scheduled,
+        missingPlatforms,
+        evidenceUrls,
+        failureMedia
+    );
     return {
-        markdown: renderSmokeSummary(scheduled, missingPlatforms, evidenceUrls),
+        markdown: renderSmokeSummary(scheduled, missingPlatforms, evidenceUrls, platformAlerts),
         failed: smokeReportFailed(scheduled, missingPlatforms),
-        failureReason:
-            smokeFailureReason(scheduled) ||
-            (missingPlatforms.length
-                ? `${missingPlatforms.join(', ')} — no Device Farm result`
-                : ''),
+        platformAlerts,
     };
 };

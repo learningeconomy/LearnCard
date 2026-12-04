@@ -9,6 +9,7 @@ import React, {
 import { useLocation, useNavigationType, useNavigate } from 'react-router';
 
 import { getIonMode } from './ionMode';
+import { watchKeyboardVisibility } from '../chrome/keyboardVisibility';
 import './app-shell.css';
 import { AppContent } from '../chrome';
 
@@ -212,80 +213,10 @@ export const AppTabs: React.FC<AppTabsProps> = ({ className, children }) => {
     );
 };
 
-type CapacitorKeyboard = { getResizeMode?: () => Promise<{ mode?: string } | undefined> };
-type CapacitorGlobal = {
-    isPluginAvailable?: (name: string) => boolean;
-    Plugins?: { Keyboard?: CapacitorKeyboard };
-};
-
-const getKeyboardResizeMode = async (): Promise<string | undefined> => {
-    const capacitor = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
-    const keyboard = capacitor?.isPluginAvailable?.('Keyboard')
-        ? capacitor.Plugins?.Keyboard
-        : undefined;
-    if (!keyboard?.getResizeMode) return undefined;
-    try {
-        return (await keyboard.getResizeMode())?.mode;
-    } catch {
-        return undefined;
-    }
-};
-
-/**
- * ion-tab-bar hid itself while the native keyboard was open (`keyboardWillShow` /
- * `keyboardWillHide` window events from @capacitor/keyboard). On hide it waited for the resized
- * container (the app root (`AppRoot`)) to grow back first, so the bar didn't flash above the keyboard.
- */
 const useKeyboardVisible = (): boolean => {
     const [visible, setVisible] = useState(false);
 
-    useEffect(() => {
-        let disposed = false;
-        let resizeMode: string | undefined;
-        let initialHeight: number | undefined;
-        let observer: ResizeObserver | undefined;
-
-        const container = (): Element | null =>
-            resizeMode === undefined || resizeMode === 'none'
-                ? null
-                : (document.querySelector('.app-root') ?? document.body);
-        const height = (): number => container()?.clientHeight ?? 0;
-
-        const onShow = (): void => {
-            if (initialHeight === undefined) initialHeight = height();
-            observer?.disconnect();
-            setVisible(true);
-        };
-        const onHide = (): void => {
-            const target = container();
-            if (!target || initialHeight === 0 || initialHeight === height()) {
-                setVisible(false);
-                return;
-            }
-            observer?.disconnect();
-            observer = new ResizeObserver(() => {
-                if (target.clientHeight === initialHeight) {
-                    observer?.disconnect();
-                    setVisible(false);
-                }
-            });
-            observer.observe(target);
-        };
-
-        void getKeyboardResizeMode().then(mode => {
-            if (disposed) return;
-            resizeMode = mode;
-            window.addEventListener('keyboardWillShow', onShow);
-            window.addEventListener('keyboardWillHide', onHide);
-        });
-
-        return () => {
-            disposed = true;
-            observer?.disconnect();
-            window.removeEventListener('keyboardWillShow', onShow);
-            window.removeEventListener('keyboardWillHide', onHide);
-        };
-    }, []);
+    useEffect(() => watchKeyboardVisibility(setVisible), []);
 
     return visible;
 };
