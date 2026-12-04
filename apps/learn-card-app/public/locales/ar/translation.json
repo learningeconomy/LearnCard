@@ -1,4 +1,25 @@
 {
+    "referralOutcomes": {
+        "add": "إضافة نتيجة",
+        "count": "النتائج المحددة: {{count}}",
+        "title": "نتائج الإحالة",
+        "description": "شارك ملف اعتماد واحدًا مع الجهات المعنية بهذه الإحالة فقط.",
+        "privacy": "لن يؤدي ذلك إلى تفعيل المزامنة أو مشاركة الملف مع إحالات أخرى.",
+        "file": "ملف النتيجة",
+        "hint": "اعتماد واحد بصيغة JSON، بحجم لا يتجاوز 1 ميغابايت.",
+        "sharing": "جارٍ مشاركة النتيجة…",
+        "removing": "جارٍ الإزالة…",
+        "remove": "إزالة النتيجة {{number}}",
+        "outcome": "النتيجة {{number}}",
+        "empty": "لم تُرفق أي نتائج بعد.",
+        "added": "تمت مشاركة النتيجة مع هذه الإحالة.",
+        "removed": "تمت إزالة النتيجة من هذه الإحالة.",
+        "error": "تعذر تحديث هذه الإحالة. تحقق من اتصالك وحاول مرة أخرى.",
+        "fileError": "اختر ملف JSON يحتوي على اعتماد واحد، بحجم لا يتجاوز 1 ميغابايت.",
+        "limit": "يمكنك إرفاق ما يصل إلى {{count}} نتيجة بهذه الإحالة.",
+        "unavailable": "اتصل بهذه الإحالة وراجع التغييرات المعلقة قبل إضافة نتيجة.",
+        "loading": "جارٍ تحميل الإحالة…"
+    },
     "classlinkPersonalEmail": {
         "title": "أضف بريدًا إلكترونيًا شخصيًا",
         "body": "لتتمكن من الاحتفاظ بحسابك بعد مغادرة المدرسة.",
@@ -387,6 +408,12 @@
             "itemCountOther": "{{count}} عناصر",
             "record": "سجل",
             "recordDetails": "تفاصيل السجل",
+            "credentialIdentifiers": "معرّفات الوثيقة",
+            "copyIdentifier": "نسخ {{label}}",
+            "verificationDetails": "تفاصيل التحقق",
+            "issuerDid": "معرّف DID للجهة المصدرة",
+            "verificationMethod": "طريقة التحقق",
+            "checksCompleted": "عمليات التحقق المكتملة",
             "closeRecordDetails": "إغلاق تفاصيل السجل"
         }
     },
@@ -4381,6 +4408,7 @@
             }
         },
         "credential": {
+            "moreOptions": "المزيد من الخيارات",
             "lifecycle": {
                 "revoked": "ملغاة",
                 "suspended": "معلقة"
@@ -4724,6 +4752,11 @@
     },
     "verification": {
         "title": "التحقق من الاعتمادات",
+        "boostAssociation": {
+            "check": "الأصالة:",
+            "notVerified": "لم يتم التحقق",
+            "absent": "لا تتضمّن بيانات الاعتماد هذه ارتباطًا موقّعًا بشبكة LearnCard."
+        },
         "viewJson": "عرض json",
         "hideJson": "إخفاء json",
         "status": {
@@ -10659,7 +10692,52 @@
         "status": "الحالة: {{status}}",
         "revocationCheck": "التحقق من الإلغاء متاح",
         "evidenceCount": "عناصر الأدلة: {{count}}",
-        "evidence": "الأدلة الداعمة"
+        "evidence": "الأدلة الداعمة",
+        "recordsNotFullyVerified": "سجلات لم يكتمل التحقق منها: {{count}}",
+        "checkingVerification": "جارٍ التحقق",
+        "issuedDifferentLearner": "صادرة لمتعلم آخر",
+        "learnerMatchUnknown": "تعذر تأكيد تطابق المتعلم",
+        "signatureUnconfirmed": "تعذر تأكيد التوقيع",
+        "credentialExpired": "منتهي الصلاحية",
+        "notYetValid": "غير صالح بعد",
+        "recordsExpired": "السجلات منتهية الصلاحية: {{count}}",
+        "recordsNotYetValid": "السجلات غير الصالحة بعد: {{count}}",
+        "revoked": "ملغاة",
+        "suspended": "موقوفة",
+        "couldNotVerify": "تعذر التحقق الآن",
+        "retryVerification": "إعادة محاولة التحقق",
+        "verificationDetailsFor": "تفاصيل التحقق من {{issuer}}",
+        "issuerDid": "معرّف DID للجهة المصدرة: {{did}}",
+        "verificationMethod": "طريقة التحقق: {{method}}",
+        "trustedRegistry": "إدخال موثوق في السجل",
+        "untrustedRegistry": "إدخال مُعلّم في السجل",
+        "notListed": "غير مدرجة",
+        "registryUnavailable": "تعذر التحقق من السجل",
+        "verifiedLabel": "تم التحقق",
+        "publisherSummary": "{{status}} · صادر عن {{publisher}}",
+        "certificationSummary": "توقيع الاعتماد وحالته: {{status}}",
+        "certificationAuthenticity": "أصالة Boost: {{status}}",
+        "certificationTrusted": "الجهة المُصدِرة مُدرجة في سجل الثقة",
+        "certificationUnlisted": "الجهة المُصدِرة غير مُدرجة في سجل الثقة",
+        "certificationMissingId": "معرّف Boost مفقود",
+        "certificationMismatchedId": "معرّفات Boost غير متطابقة",
+        "certifyingIssuers": "جهات الإصدار المصدّقة: {{count}}",
+        "verificationRecordsCount": "السجلات: {{count}}",
+        "recordVerificationLabel": "{{record}} · {{issuer}} · {{status}}",
+        "includedRecord": "سجل مضمّن",
+        "issuerUnknown": "جهة الإصدار غير محددة",
+        "registryEntry": "قيد السجل",
+        "verificationRegistryInfo": "الإدراج في السجل مؤشر على الهوية وليس تحققًا من التوقيع.",
+        "recordsSignatureUnconfirmed": "التوقيعات غير المؤكدة: {{count}}",
+        "recordsRevoked": "{{count}} ملغاة",
+        "recordsSuspended": "{{count}} معلّقة",
+        "recordsCouldNotVerify": "تعذر التحقق من {{count}} سجلات الآن",
+        "recordsLearnerUnconfirmed": "حالات تطابق المتعلم غير المؤكدة: {{count}}",
+        "checksRun": "عمليات التحقق المكتملة: {{checks}}",
+        "publisherDetails": "تفاصيل الجهة الناشرة",
+        "includedRecordAttention": "تحتاج السجلات المضمّنة إلى مراجعة",
+        "signatureCheckFailedExplanation": "لم يجتز هذا السجل فحص التوقيع. يُفحص توقيع الجهة الناشرة بشكل منفصل.",
+        "verificationIncompleteExplanation": "تعذر إكمال هذا الفحص. تحقق من اتصالك وحاول مرة أخرى."
     },
     "schoolConnect": {
         "signInFirst": "قم بتسجيل الدخول، ثم قم بتوصيل مدرستك مرة أخرى.",

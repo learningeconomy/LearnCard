@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { cloneDeep, isEqual } from 'lodash-es';
+import { cloneDeep, isEqual, omit } from 'lodash-es';
 import { Updater, useImmer } from 'use-immer';
 
 import {
@@ -22,6 +22,7 @@ import ConsentFlowWriteSharing from './ConsentFlowWriteSharing';
 import ContractPermissionsAndDetailsText from './ContractPermissionsAndDetailsText';
 import PrivacyAndDataHeader from './PrivacyAndDataHeader';
 import { ContractAudience } from '../../components/contract-requests/ContractAudience';
+import { AddReferralOutcomeButton } from '../../components/contract-requests/AddReferralOutcomeButton';
 import ConsentFlowVerifiableDataSharingItem from './ConsentFlowVerifiableDataSharingItem';
 
 import { curriedStateSlice } from '@learncard/helpers';
@@ -238,7 +239,8 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
         }
     };
 
-    const isUpdated = !isEqual(initialTerms, terms);
+    // Outcomes are saved separately; refreshing them doesn't change the permission draft.
+    const isUpdated = !isEqual(omit(initialTerms, 'outcomes'), omit(terms, 'outcomes'));
 
     const handleToggleAnonymize = () => {
         const nextAnonymize = !readTerms.anonymize;
@@ -360,6 +362,12 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
 
             <div className="min-h-0 flex-1 w-full flex flex-col gap-4 overflow-y-auto bg-grayscale-10 px-6 py-5">
                 <ContractAudience contract={contractDetails} testId="consent-shared-with" />
+                {isPostConsent && (
+                    <AddReferralOutcomeButton
+                        contractUri={contractDetails.uri}
+                        disabled={updatingTerms || isUpdated}
+                    />
+                )}
                 <div className="text-sm leading-relaxed text-grayscale-600 rounded-2xl border border-grayscale-200 bg-white w-full p-4 flex flex-col gap-3">
                     <ContractPermissionsAndDetailsText
                         contractDetails={contractDetails}

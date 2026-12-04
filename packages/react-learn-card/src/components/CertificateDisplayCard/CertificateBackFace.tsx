@@ -20,6 +20,7 @@ type CertificateBackFaceProps = {
     credential: VC | BoostAchievementCredential;
     categoryType?: LCCategoryEnum;
     verificationItems: VerificationItem[];
+    customBackFaceVerifications?: React.ReactNode;
     customSkillsComponent?: React.ReactNode;
 
     getFileMetadata?: (url: string) => MediaMetadata;
@@ -35,6 +36,7 @@ export const CertificateBackFace: React.FC<CertificateBackFaceProps> = ({
     credential,
     categoryType,
     verificationItems,
+    customBackFaceVerifications,
     customSkillsComponent,
 
     getFileMetadata,
@@ -122,9 +124,10 @@ export const CertificateBackFace: React.FC<CertificateBackFaceProps> = ({
 
             {alignment && <AlignmentsBox alignment={alignment} style="Certificate" />}
 
-            {verificationItems && verificationItems.length > 0 && (
-                <VerificationsBox verificationItems={verificationItems} />
-            )}
+            {customBackFaceVerifications ??
+                (verificationItems && verificationItems.length > 0 && (
+                    <VerificationsBox verificationItems={verificationItems} />
+                ))}
 
             {/* so that tailwind will put these colors in the css */}
             <span className="hidden bg-amber-700 bg-spice-700 bg-rose-700 bg-yellow-700 bg-teal-700"></span>

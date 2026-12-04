@@ -60,7 +60,7 @@ function graphs() {
                     ]),
                 ]),
                 dependencies: {
-                    [id]: names.map(name => `${name}:build`),
+                    [id]: names.map(name => ({ id: `${name}:build` })),
                     ...Object.fromEntries(names.map(name => [`${name}:build`, []])),
                 },
             },
@@ -178,6 +178,7 @@ for (const change of [
     'app-dependency',
     'unknown-dependency',
     'missing-task',
+    'malformed-edge',
 ]) {
     test(`unsupported ${change} disables the optimized plan`, async () => {
         const { plan } = await modulePromise;
@@ -189,7 +190,9 @@ for (const change of [
         if (change === 'missing-output') delete task.outputs;
         if (change === 'app-dependency') b.graph.nodes.common.data.root = 'apps/frontend';
         if (change === 'unknown-dependency') b.graph.dependencies.common = [{ target: 'missing' }];
-        if (change === 'missing-task') b.tasks.dependencies[task.id].push('missing:build');
+        if (change === 'missing-task') b.tasks.dependencies[task.id].push({ id: 'missing:build' });
+        if (change === 'malformed-edge')
+            b.tasks.dependencies[task.id].push({ target: 'common:build' });
         assert.throws(() => plan(g));
     });
 }

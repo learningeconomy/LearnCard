@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import devConfig from '../../config/config.dev.json';
+import productionConfig from '../../config/config.production.json';
 const mocks = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('@accesslayer/credential/read', () => ({ getCredentialById: mocks.get }));
 // Use the production URI parser while isolating its unrelated database resolvers.
@@ -38,6 +40,32 @@ describe('readable delivery storage boundary', () => {
         expect(options.redirect).toBe('error');
         expect(options.signal).toBeInstanceOf(AbortSignal);
     });
+    it.each([
+        ['staging', devConfig, 'staging.cloud.learncard.com', 'cloud.learncard.com'],
+        ['production', productionConfig, 'cloud.learncard.com', 'staging.cloud.learncard.com'],
+    ] as const)(
+        'resolves only the deployed LearnCloud origin: %s',
+        async (_stageName, stage, cloud, otherCloud) => {
+            const deployedConfig = {
+                domain: stage.DOMAIN_NAME,
+                cloudUrl: stage.READABLE_DELIVERY_CLOUD_URL,
+                local: false,
+            };
+            const fetcher = vi.fn().mockResolvedValue(Response.json(jwe));
+            const uri = `lc:cloud:${cloud}/trpc:credential:one`;
+            expect(await readDeliveryCiphertext(uri, deployedConfig, fetcher)).toEqual(jwe);
+            expect(fetcher.mock.calls[0]?.[0].origin).toBe(`https://${cloud}`);
+            fetcher.mockClear();
+            await expect(
+                readDeliveryCiphertext(
+                    `lc:cloud:${otherCloud}/trpc:credential:one`,
+                    deployedConfig,
+                    fetcher
+                )
+            ).rejects.toThrow('Unsupported storage reference');
+            expect(fetcher).not.toHaveBeenCalled();
+        }
+    );
     it.each([
         'https://cloud.example/secret',
         'lc:network:foreign.example/trpc:credential:one',

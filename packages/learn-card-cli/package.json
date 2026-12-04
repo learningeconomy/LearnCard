@@ -1,6 +1,6 @@
 {
     "name": "@learncard/cli",
-    "version": "4.1.1",
+    "version": "5.0.0",
     "description": "Command Line Interface for LearnCard",
     "main": "dist/index.js",
     "bin": {
@@ -14,7 +14,7 @@
         "CHANGELOG.md"
     ],
     "engines": {
-        "node": ">=20"
+        "node": ">=24"
     },
     "scripts": {
         "start": "bun scripts/embed-snippets.ts && bun --conditions=development src/index.tsx",
@@ -51,7 +51,7 @@
     "devDependencies": {
         "@learncard/credential-library": "workspace:*",
         "@types/cors": "^2.8.12",
-        "@types/node": "^18.0.0",
+        "@types/node": "^24.0.0",
         "esbuild": "^0.27.1",
         "nodemon": "^2.0.16",
         "ts-node": "^10.8.1",

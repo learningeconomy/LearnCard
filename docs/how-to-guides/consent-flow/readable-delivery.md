@@ -69,27 +69,43 @@ For a version 2 recipient, each readable record also contains `fullCredential`, 
 
 The API limits full credential content to 2 MiB per page and bounds page processing time. Follow the returned cursor even if fewer records than requested are returned: processing resumes at the first record that did not fit or could not finish in time. If the page makes no progress before its deadline, HTTP 503 with `READABLE_DELIVERY_PAGE_TIMEOUT` means to retry with the same cursor (or no cursor on the first page). The summary includes available name, types, issuer, dates, and boost URI. Each summary has a `verification` object:
 
-| Field        | Values / meaning                                                                                        |
-| ------------ | ------------------------------------------------------------------------------------------------------- |
-| `proof`      | `valid`, `invalid`, or `unavailable`                                                                    |
-| `status`     | `valid`, `invalid`, `unavailable`, or `not_applicable` when the credential declares no status mechanism |
-| `dates`      | `valid` or `invalid`; expiry and not-before dates are checked                                           |
-| `label`      | The outcome label below                                                                                 |
-| `issuerName` | Registry display name when the issuer is recognized                                                     |
+| Field        | Values / meaning                                                                                                   |
+| ------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `proof`      | `valid`, `invalid`, or `unavailable`                                                                               |
+| `status`     | `valid`, `invalid`, `unavailable`, or `not_applicable` when the credential declares no status mechanism            |
+| `dates`      | `valid` or `invalid`; expiry and not-before dates are checked                                                      |
+| `label`      | The outcome label below                                                                                            |
+| `issuerName` | Registry display name only for a valid proof from a recognized, non-learner signer with a matching learner subject |
 
-| Label                   | Meaning                                                                                                                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verified`              | Signature and applicable status/date checks passed, and the issuer is expected for this contract                                                                          |
-| `recognized_issuer`     | Checks passed and the issuer is in a configured registry, but is not expected for this contract                                                                           |
-| `signed_unknown_issuer` | Checks passed; the issuer is neither expected nor recognized by the successfully checked registries                                                                       |
-| `self_reported`         | Missing/invalid signature or signed by the learner's known identity, even if that identity was listed as expected                                                         |
-| `unverified`            | A required check could not complete, the credential is revoked/suspended/expired/not yet valid, or registry recognition could not be established for an unexpected issuer |
+| Label                   | Meaning                                                                                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verified`              | Valid proof, learner subject match, applicable status/date checks passed, and an expected issuer for this contract                                                                    |
+| `recognized_issuer`     | Valid proof, learner subject match and checks passed; issuer recognized in a configured registry but not expected for this contract                                                   |
+| `signed_unknown_issuer` | Valid proof, learner subject match and checks passed; issuer neither expected nor recognized by successfully checked registries                                                       |
+| `self_reported`         | Missing/invalid signature or signed by the learner's known identity, even if that identity was listed as expected                                                                     |
+| `unverified`            | Missing/foreign learner subject, a required check could not complete, revoked/suspended/expired/not-yet-valid credential, or incomplete registry recognition for an unexpected issuer |
 
 Expected issuers are the contract owner and explicit writers (both their stored DID and network DID), plus their registered signing-authority DIDs. The owner can supply additional DIDs with `contract.expectedIssuers` when creating or updating a contract; send an empty array to remove those additions. These expectations do not grant write permission or data access. Current expectations are checked again before a response is released.
 
 Proof and status verification run in a disposable WASM worker. Public verification documents use bounded HTTPS GETs with DNS-pinned public addresses and no redirects; private addresses, credentials in URLs, and arbitrary outbound methods are rejected. Only the exact owned network origin is allowed over HTTP in local development. Verification has a time/request budget and incomplete checks never produce a positive label. Unsupported proof/status formats produce an explicit failure or unavailable result, not a verified credential. No status mechanism means `not_applicable`, not proof that the issuer can never revoke the credential. Integrators should use the label and individual checks together and set their own acceptance policy.
 
 Pages reflect current consent, rather than a historical snapshot. Continuations use a stable category and URI order. If the selection or delivery context changes, HTTP 409 with `READABLE_DELIVERY_CURSOR_STALE` tells you to restart without a cursor and reconcile the fresh result rather than appending it to the old pages. Suspended, withdrawn, or pending-renewal consent is denied. The API checks consent again before releasing results and returns `Cache-Control: private, no-store`.
+
+### Uploaded referral outcomes
+
+Learners may upload an outcome credential they received outside LearnCard (including a JSON credential supplied by a partner) and attach it to a referral. Uploading makes the credential available through that referral's consented audience; it does not prove who issued it. OBv2 credentials re-signed by the learner are classified as `self_reported`, not as verified partner-issued credentials.
+
+Choose **Add an outcome** on an accepted referral card or open its connection in **Privacy & Data**. Select one JSON credential (up to 1 MB, leaving room for encryption overhead), review the named audience, then confirm sharing. Outcomes are stored as separate selected URIs in `terms.outcomes`, not as category grants or entries in the general credential index; live-sync and other contracts never discover these uploads. Up to 100 outcomes may be attached to one consent. Uploads append rather than replace earlier outcomes. You can remove a selected outcome from the same screen. Withdrawing consent clears all selected outcomes; consenting again does not share them unless the learner explicitly attaches them again.
+
+Renewing completed one-time consent or restarting consent that is paused pending review does not re-share earlier outcomes either.
+
+For SDK integrations, encrypt the credential for the contract owner and recipients using the current audience, then call `learnCard.invoke.attachReferralOutcome(termsUri, encryptedUri, audienceVersion)`. Use `detachReferralOutcome` with the same arguments to remove it. Pass the version the learner reviewed; omitting it snapshots the server's current audience, not a prior client review. Both require the learner's current consent and authorization; neither changes category sharing. Only bounded `lc:network:...:credential:...` and `lc:cloud:...:credential:...` storage references are accepted. An already attached URI or already absent removal returns `false` without creating another transaction/event or increasing the term mutation version. Audit transactions and event payloads describe the delta in `outcomeChange: { uri, remove }`, not a pre-lock snapshot. Recipient data exposes selections with `category: "Outcome"` and respects category query filters even when broad category sharing is off.
+
+New attachments must use the supported storage-reference format above. Removal also accepts an existing legacy reference that no longer passes attachment validation; it only removes that exact selection and does not fetch or validate its content.
+
+Use `verification.label` as a signal, not as an authorization decision. Positive labels require a valid proof and a credential subject matching a known DID of the consenting learner. A valid credential for someone else is `unverified`, even when its issuer is expected. `verified` also requires applicable status/date checks and an expected issuer for this contract; it does not establish that the outcome meets a program's substantive criteria. HHUSA determines and documents its own acceptance policy for each label, including whether any `unverified` or `self_reported` outcomes may be considered. Registry recognition alone never makes an issuer expected for the referral.
+
+Subject matching uses the request's learner DID and the learner's current stored and network DIDs. It does not resolve historical or rotated `did:key` identities, holder-continuity history, or other identifiers. A credential issued before a key migration may therefore remain `unverified` despite a valid proof and an expected issuer. This fails closed; HHUSA's acceptance policy must account for these cases rather than treating the label as proof that the credential is fraudulent.
 
 ## Stop access
 
@@ -104,7 +120,7 @@ Learners can withdraw consent using the existing app flow. The creating administ
 | `READABLE_DELIVERY_CLOUD_INTERNAL_URL` | Optional trusted internal origin; HTTPS required outside local development           |
 | `READABLE_DELIVERY_LOCAL_KEY`          | 64 hex characters, accepted only by an offline, nonproduction runtime outside Lambda |
 
-For Lambda, set the trusted origins in the brain service's checked-in per-stage configuration (`config/config.<stage>.json`); they are applied at cold start. The deployment helper supplies the KMS ARN and deliberately never forwards a local wrapping key. Local standalone processes can use their own `.env`.
+For Lambda, set the trusted origins in the brain service's checked-in per-stage configuration (`config/config.<stage>.json`); they are applied at cold start. LearnCard staging uses `https://staging.cloud.learncard.com` (`config.dev.json`), and production uses `https://cloud.learncard.com` (`config.production.json`). An absent trusted origin makes LearnCloud-backed credentials return `unavailable`; network-backed credentials do not use this origin. The deployment helper supplies the KMS ARN and deliberately never forwards a local wrapping key. Local standalone processes can use their own `.env`.
 
 The infrastructure creates a retained, automatically rotating KMS wrapping key restricted to the brain service execution role and the readable-delivery encryption context. That role is shared by the existing brain service functions; it is the runtime trust boundary. The recipient, domain, and key version are bound to each ciphertext. KMS failure never falls back to a local key. Automatic KMS rotation preserves access to existing envelopes; rotating a recipient's agent identity is not supported by this API.
 

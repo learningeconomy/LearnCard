@@ -95,7 +95,7 @@ const ConsentFlowWriteSharingItem: React.FC<ConsentFlowWriteSharingItemProps> = 
     } else if (isImage && isAnonymous) {
         specialIcon = (
             <div className="h-full w-full rounded-full bg-grayscale-900 overflow-hidden">
-                <img src={contractAnonImageSrc} className="h-full w-full" />
+                <img src={contractAnonImageSrc} alt="" className="h-full w-full" />
             </div>
         );
     } else if (isImage) {
@@ -135,7 +135,7 @@ const ConsentFlowWriteSharingItem: React.FC<ConsentFlowWriteSharingItemProps> = 
             {specialIcon ? (
                 specialIcon
             ) : iconSrc ? (
-                <img src={iconSrc} className="h-[30px] w-[30px] text-white" />
+                <img src={iconSrc} alt="" className="h-[30px] w-[30px] text-white" />
             ) : IconComponent ? (
                 <IconComponent className={`h-[30px] w-[30px] ${iconClassName}`} />
             ) : null}
@@ -231,7 +231,7 @@ const ConsentFlowWriteSharingItem: React.FC<ConsentFlowWriteSharingItemProps> = 
                         {specialIcon ? (
                             specialIcon
                         ) : iconSrc ? (
-                            <img src={iconSrc} className="h-[30px] w-[30px] text-white" />
+                            <img src={iconSrc} alt="" className="h-[30px] w-[30px] text-white" />
                         ) : (
                             <IconComponent className={`h-[30px] w-[30px] ${iconClassName}`} />
                         )}

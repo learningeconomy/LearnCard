@@ -66,6 +66,18 @@ export const resolveBearerToGrant = async (
 
 export const extractBearer = (authorization: string | undefined): string | null => {
     if (!authorization) return null;
-    const match = /^Bearer\s+(.+)$/i.exec(authorization.trim());
-    return match?.[1]?.trim() || null;
+    const value = authorization.trim();
+    const scheme = 'Bearer';
+    if (value.length < scheme.length) return null;
+    if (value.slice(0, scheme.length).toLowerCase() !== 'bearer') return null;
+    const rest = value.slice(scheme.length);
+    // Require at least one whitespace character between the scheme and the token,
+    // then trim. Reject empty tokens and tokens that contain any whitespace.
+    if (rest.length === 0 || rest.trimStart() === rest) return null;
+    const token = rest.trim();
+    if (!token) return null;
+    for (const char of token) {
+        if (char.trim() === '') return null;
+    }
+    return token;
 };

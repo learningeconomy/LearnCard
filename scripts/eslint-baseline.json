@@ -974,7 +974,7 @@
         "f2f17f0c52aea78496597681a9e097758c3923b17a58fc6e62e237e1531de983": 1
     },
     "packages/learn-card-base/src/components/IssueVC/IssueVCCreator.tsx": {
-        "3375d6b96bc1e7eb22d272af0704eb3b6a21c33dbcb023c2ca8c816c24ba685f": 1,
+        "1c0f679cdc44de580d9e952937df61252b17524245adb27e8582dd4861752367": 1,
         "3d6864b0c235c667c1a003e1d21641c137310a3143f2c0a4df27a19e96ae4505": 1,
         "c71a3378fdd3e022879c2aa3fe4e76c0379706d3825769d92894750693386900": 1,
         "fac2acf0d9e4c6fe50e060c990976d87f94b4909f15bb80a2d93f40c78f0d102": 1
@@ -2230,22 +2230,6 @@
     "packages/learn-card-base/src/utils/regexes.js": {
         "103390c6c4ed1694684f8bb21bd4454debfda75f8ea3fcabc13819eaa69105cf": 2,
         "746034cb7ea10b9cac6327845f8090c8dddb85435ddc979214727737cde1339f": 1
-    },
-    "packages/learn-card-bridge-http/src/app.ts": {
-        "4bf284bbecd3611510876f97c303868d9bf8746df541b2ed800f116895e5ae4d": 1,
-        "55883f70c2aab03e44dd6a2121fc90349f5c757c49096b3debecd75c685bc5b6": 1,
-        "6b1c7e60c3b350cfdf5f5fa399d6d0cbb8585c4715982fa9ea8c049fddba1560": 1,
-        "6f0d305d014f379467050f8ffea68e216ecdd30aa90e87a32b060b5881dd4d82": 1,
-        "75cf5e1a7af2ec0d5321b8971bd45e5836aa1bdb9e0f25b81a02d992028c066b": 1,
-        "94b65dd92ebec65ab3c6610c0737f4098d6a772b0cfe17e974579ecaeb99c344": 1,
-        "9ac872921bb3458cfc775e361bcfc5b14d3a580e4a781be3090577cd573dba8a": 1,
-        "b34ff1c14d127f982f8e909460353c2c13ced112e310346c6f96a0472fb97b52": 1,
-        "c2a47120ec513c7a080c1a72f070b406f1987563d6ab98b05461ba94d4e1943e": 1,
-        "c679748c38458df73d3ffcf2a3bceba937b20276c420f00f2477e3a87bf88428": 1,
-        "da73d0842d2977b204b4808347227f4f9083fbd1672653e060e0ee5e07a00f40": 1
-    },
-    "packages/learn-card-bridge-http/src/types.helpers.ts": {
-        "d2fa166d31e15d247ea8e028c2fb882012194c2fd1fa95d371955c459e0fbd82": 1
     },
     "packages/learn-card-cli/src/index.tsx": {
         "0b3addd6fb9f6cef2edcf659a53fe11b579991d9cc977ccc4d681c4d308defe5": 1,
