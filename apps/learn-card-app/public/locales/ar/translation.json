@@ -10908,7 +10908,13 @@
             "offeredBy": "مقدَّم من حساب LearnCard الخاص بـ {{owner}}.",
             "appIdLabel": "معرّف التطبيق",
             "scopesLabel": "الوصول المطلوب",
-            "oauthPurpose": "استخدام معلوماتك في {{app}}"
+            "oauthPurpose": "استخدام معلوماتك في {{app}}",
+            "clientHostLabel": "موقع التطبيق",
+            "nameLabel": "يقدّم نفسه باسم",
+            "redirectHostLabel": "يعيدك إلى",
+            "localhostWarning": "يعمل هذا التطبيق على هذا الجهاز. اسمح به فقط إذا بدأت تسجيل الدخول هذا بنفسك.",
+            "ongoingOptIn": "الإبقاء على الوصول حتى أوقفه",
+            "ongoingNote": "يحتفظ {{app}} بالوصول حتى توقفه من التطبيقات التي لديها وصول."
         },
         "error": {
             "title": "حدث خطأ ما",

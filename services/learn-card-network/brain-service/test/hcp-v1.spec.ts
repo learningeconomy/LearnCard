@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SignJWT } from 'jose';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
 import { fastifyTRPCOpenApiPlugin } from 'trpc-to-openapi';
@@ -22,6 +21,7 @@ import {
 import { createNeo4jHcpV1DepsFactory } from '../src/hcp/v1/neo4j-deps';
 import { resolveBearerToGrant } from '../src/hcp/oauth/rs';
 import { mintAccessToken } from '../src/hcp/oauth/tokens';
+import { generateLocalSigner, localSignerFromSecret } from '../src/hcp/oauth/signer';
 import { minimalContract, minimalTerms } from './helpers/contract';
 import { getClient, getUser } from './helpers/getClient';
 
@@ -566,7 +566,7 @@ describe('HCP v1 router (hcp.v1.*)', () => {
 
         const deps = createNeo4jHcpV1DepsFactory()();
         const tokens = {
-            secret: 'integration-hcp-terms-secret-32bytes!!!',
+            signer: generateLocalSigner(),
             issuerUrl: 'http://as.test',
             resourceUrl: 'http://rs.test/mcp',
         };
@@ -1137,7 +1137,8 @@ describe('HCP v1 Core errors over HTTP (Draft 3 §5.5)', () => {
 describe('HCP v1 OAuth consent (hcp.v1.oauth.approve)', () => {
     const ISSUER = 'http://127.0.0.1:18799';
     const SECRET = 'integration-test-hcp-oauth-secret-32b!';
-    const CONFIG = { issuerUrl: ISSUER, secret: SECRET };
+    // The brain derives its dev signer from HCP_OAUTH_TOKEN_SECRET; the AS here does too.
+    const CONFIG = { issuerUrl: ISSUER, signer: localSignerFromSecret(SECRET) };
     const CLIENT_DID = 'did:web:127.0.0.1%3A18799:hcp:oauth-clients:hcp_oauth_0011223344556677';
 
     const ticket = (overrides: Partial<Parameters<typeof signOAuthRequestTicket>[1]> = {}) =>
@@ -1147,6 +1148,11 @@ describe('HCP v1 OAuth consent (hcp.v1.oauth.approve)', () => {
             clientName: 'Claude Code',
             clientDid: CLIENT_DID,
             scope: 'hcp:general_preferences:read hcp:health_context:read',
+            clientKind: 'registered',
+            clientIdHost: null,
+            redirectHost: '127.0.0.1',
+            localhostOnly: true,
+            resource: ISSUER,
             ...overrides,
         });
 
@@ -1237,14 +1243,14 @@ describe('HCP v1 OAuth consent (hcp.v1.oauth.approve)', () => {
         expect(firstAudit.events.map(e => e.eventType)).toEqual(['grant.issued']);
     });
 
-    it('re-login near expiry gets a full hour, persisted in Neo4j', async () => {
-        const HOUR = 60 * 60 * 1000;
+    it('re-login near expiry gets a full default term (4h), persisted in Neo4j', async () => {
+        const HOUR = 4 * 60 * 60 * 1000; // OAUTH_DEFAULT_GRANT_DURATION
         const realNow = Date.now();
         const first = await subject.clients.fullAuth.hcp.v1.oauth.approve({
             ticket: await ticket(),
         });
-        // 55 minutes later (the brain's clock; tickets and assertions stay valid).
-        vi.useFakeTimers({ now: realNow + 55 * 60 * 1000, toFake: ['Date'] });
+        // 3h55m later (the brain's clock). The ticket below is signed at that time.
+        vi.useFakeTimers({ now: realNow + HOUR - 5 * 60 * 1000, toFake: ['Date'] });
         try {
             const [old] = await subject.clients.fullAuth.hcp.v1.grants.list();
             expect(new Date(old!.expiresAt!).getTime() - Date.now()).toBeLessThanOrEqual(
@@ -1335,7 +1341,6 @@ describe('HCP v1 OAuth consent (hcp.v1.oauth.approve)', () => {
             agent.clients.fullAuth.hcp.v1.oauth.approve({ ticket: await ticket() })
         ).rejects.toMatchObject({ hcp: { type: 'scope-denied' } });
 
-        const key = new TextEncoder().encode(SECRET);
         const now = Math.floor(Date.now() / 1000);
         const claims = {
             typ: 'hcp-oauth-request',
@@ -1347,12 +1352,13 @@ describe('HCP v1 OAuth consent (hcp.v1.oauth.approve)', () => {
             iss: ISSUER,
             aud: OAUTH_REQUEST_AUDIENCE,
         };
-        const sign = (payload: Record<string, unknown>, secret = key) =>
-            new SignJWT(payload).setProtectedHeader({ alg: 'HS256' }).sign(secret);
+        const sign = (payload: Record<string, unknown>, signer = CONFIG.signer) =>
+            signer.signJwt(payload, 'JWT');
         const bad = [
             await sign({ ...claims, iat: now - 1200, exp: now - 600 }),
             await sign({ ...claims, typ: 'hcp-consent', exp: now + 60 }),
-            await sign({ ...claims, exp: now + 60 }, new TextEncoder().encode('x'.repeat(40))),
+            await sign({ ...claims, exp: now + 60 }, generateLocalSigner()),
+            await sign({ ...claims, iss: 'https://auth.unknown.test', exp: now + 60 }),
             await ticket({ scope: 'hcp:not_a_category:read' }),
             'not-a-jwt',
         ];
@@ -1364,13 +1370,61 @@ describe('HCP v1 OAuth consent (hcp.v1.oauth.approve)', () => {
         expect(await subject.clients.fullAuth.hcp.v1.grants.list()).toEqual([]);
     });
 
+    it('grant length: 4h by default, 1h/4h/24h on request, ongoing only with its own confirmation', async () => {
+        const HOUR = 60 * 60 * 1000;
+        const lengthOf = async (grantId: string) => {
+            const grant = await subject.clients.fullAuth.hcp.v1.grants.get({ grantId });
+            return grant.expiresAt ? new Date(grant.expiresAt).getTime() - Date.now() : null;
+        };
+        const byDefault = await subject.clients.fullAuth.hcp.v1.oauth.approve({
+            ticket: await ticket(),
+        });
+        expect(await lengthOf(byDefault.grantId)).toBeGreaterThan(4 * HOUR - 10_000);
+        expect(await lengthOf(byDefault.grantId)).toBeLessThanOrEqual(4 * HOUR);
+
+        for (const [duration, hours] of [
+            ['1h', 1],
+            ['24h', 24],
+        ] as const) {
+            const approved = await subject.clients.fullAuth.hcp.v1.oauth.approve({
+                ticket: await ticket(),
+                duration,
+            });
+            expect(await lengthOf(approved.grantId)).toBeGreaterThan(hours * HOUR - 10_000);
+            expect(await lengthOf(approved.grantId)).toBeLessThanOrEqual(hours * HOUR);
+        }
+
+        await expect(
+            subject.clients.fullAuth.hcp.v1.oauth.approve({
+                ticket: await ticket(),
+                duration: 'ongoing',
+            })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST', hcp: { type: 'malformed-request' } });
+        await expect(
+            subject.clients.fullAuth.hcp.v1.oauth.approve({
+                ticket: await ticket(),
+                duration: '48h' as '24h',
+            })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+        const ongoing = await subject.clients.fullAuth.hcp.v1.oauth.approve({
+            ticket: await ticket(),
+            duration: 'ongoing',
+            confirmOngoing: true,
+        });
+        const grant = await subject.clients.fullAuth.hcp.v1.grants.get({
+            grantId: ongoing.grantId,
+        });
+        expect(grant).toMatchObject({ grantType: 'persistent', expiresAt: null });
+    });
+
     it('says so when this brain has no HCP OAuth AS configured', async () => {
         Object.assign(environment, { HCP_OAUTH_ISSUER_URL: undefined });
         await expect(
             subject.clients.fullAuth.hcp.v1.oauth.approve({ ticket: await ticket() })
         ).rejects.toMatchObject({
             code: 'PRECONDITION_FAILED',
-            message: expect.stringContaining('HCP_OAUTH_ISSUER_URL'),
+            message: expect.stringContaining('HCP_OAUTH_TENANTS'),
         });
     });
 });

@@ -19,6 +19,7 @@ import {
 } from '../v1/service/test-harness';
 import { resolveBearerToGrant } from './rs';
 import { mintAccessToken, type TokenSignerConfig } from './tokens';
+import { generateLocalSigner } from './signer';
 
 const URI = 'lc:network:brain.test/trpc:contract:tutor';
 const HOUR = 60 * 60 * 1000;
@@ -49,7 +50,7 @@ const searched = async (h: Harness, grantId: string) =>
 describe('HCP v1 contract grants tied to ConsentFlow terms', () => {
     const TERMS = 'lc:network:brain.test/trpc:terms:t1';
     const tokens: TokenSignerConfig = {
-        secret: 'unit-test-hcp-terms-secret-32bytes!!!!',
+        signer: generateLocalSigner(),
         issuerUrl: 'http://as.test',
         resourceUrl: 'http://rs.test/mcp',
     };
