@@ -1318,10 +1318,24 @@ describe('KeepAccountStep', () => {
         });
     });
 
-    it('shows a brief Saved check in onboarding before handing back', async () => {
+    it('shows Saved before handing back even when continuity refreshes before verification returns', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: false });
-        const { onComplete } = renderStep({ variant: 'onboarding', emailOnly: true });
-        await verifyEmail();
+        const props = { variant: 'onboarding', emailOnly: true, source: 'dashboard' } as const;
+        const { onComplete, rerender } = renderStep(props);
+        let finishVerification!: (result: typeof VERIFY_RESULT) => void;
+        mocks.verify.mockReturnValueOnce(
+            new Promise(resolve => {
+                finishVerification = resolve;
+            })
+        );
+        await sendCode();
+        await enterCode();
+        mocks.continuity = DONE;
+        rerender(<KeepAccountStep {...props} onComplete={onComplete} />);
+        expect(onComplete).not.toHaveBeenCalled();
+        await act(async () => {
+            finishVerification(VERIFY_RESULT);
+        });
         expect(screen.getByTestId('keep-account-step').dataset.step).toBe('saved');
         const heading = screen.getByRole('heading', { name: m['classlinkKeepAccount.saved']() });
         // Focus follows the screen instead of falling to the page.

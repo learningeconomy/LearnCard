@@ -330,7 +330,6 @@ test.describe('Keep your account @mocked', () => {
         page,
     }) => {
         await page.setViewportSize({ width: 390, height: 844 });
-        // Holds the "Saved" check on screen until the test moves the clock.
         await page.clock.install();
         await page.goto(`${HARNESS}?step=email&variant=onboarding`);
         await expect(
@@ -354,7 +353,10 @@ test.describe('Keep your account @mocked', () => {
         expect(await cardTop()).toBe(emailTop);
         expect((await notNow.boundingBox())?.y).toBe(emailNotNow);
         await page.screenshot({ path: `${SHOTS}/onboarding-code.png`, animations: 'disabled' });
+        // Keep the brief Saved screen visible while checking its layout and taking the screenshot.
+        await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
         await enterCode(page);
+        await page.clock.runFor(50);
         await expect(step(page)).toHaveAttribute('data-step', 'saved');
         await expect(page.getByRole('heading', { name: 'Saved' })).toBeVisible();
         await expect(page.getByRole('heading', { name: 'Saved' })).toBeFocused();

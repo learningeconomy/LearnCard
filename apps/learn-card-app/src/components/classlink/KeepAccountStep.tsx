@@ -516,6 +516,9 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
     // only until the server's next answer is in (sheet).
     const [saved, setSaved] = useState<'no' | 'showing' | 'shown'>('no');
     const [savedEmail, setSavedEmail] = useState('');
+    // The verify mutation can refresh continuity before onVerified finishes. Once a code
+    // has been sent here, only the Saved timer may hand this host back to onboarding.
+    const [codeSentHere, setCodeSentHere] = useState(false);
     // A sign-in email change this device has not applied yet (its token is kept by the
     // coordinator, so a remount, a reopened sheet or another surface can still retry it).
     const [pendingFinish] = useState<FinishParams | undefined>(() =>
@@ -581,7 +584,7 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
         finish === 'idle' &&
         emailOnly &&
         (!resealStatus || resealStatus === 'succeeded') &&
-        (saved === 'no' ? pastEmail : saved === 'shown' && !continuity.isFetching);
+        (saved === 'no' ? pastEmail && !codeSentHere : saved === 'shown' && !continuity.isFetching);
     const awaitingNext = saved === 'shown' && view === 'email' && continuity.isFetching;
     const savedView = emailOnly ? saved !== 'no' && !handOff : variant === 'sheet' && awaitingNext;
     const inlineSaved =
@@ -940,9 +943,10 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
             }
             // What the address is for, right where it is typed.
             emailNote={<StoredNote />}
-            onCodeSent={() =>
-                track(AnalyticsEvents.KEEP_ACCOUNT_STEP_COMPLETED, { source, step: 'email' })
-            }
+            onCodeSent={() => {
+                setCodeSentHere(true);
+                track(AnalyticsEvents.KEEP_ACCOUNT_STEP_COMPLETED, { source, step: 'email' });
+            }}
             onVerified={(result, email) => {
                 track(AnalyticsEvents.KEEP_ACCOUNT_STEP_COMPLETED, { source, step: 'code' });
                 void runFinish({
