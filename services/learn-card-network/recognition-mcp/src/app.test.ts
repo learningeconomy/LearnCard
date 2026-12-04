@@ -167,6 +167,12 @@ describe('Recognition MCP HTTP authentication', () => {
                 ui: { visibility: ['app'] },
                 securitySchemes: [{ type: 'oauth2', scopes: [RECOGNITION_DRAFT_SCOPE] }],
             });
+            const openReview = tools.find(
+                (tool: { name: string }) => tool.name === 'get_recognition_batch_status'
+            );
+            expect(openReview?._meta).toMatchObject({
+                ui: { resourceUri: recognitionBatchCardResource.uri },
+            });
 
             const resource = await rpc(
                 token,

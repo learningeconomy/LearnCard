@@ -302,14 +302,16 @@ export const createRecognitionBatchTools = (
         defineMcpTool({
             name: 'get_recognition_batch_status',
             oauthScopes: [RECOGNITION_DRAFT_SCOPE],
-            title: 'Check Badge Nomination Status',
-            description: 'Read the approval status of a badge nomination batch from this grant.',
+            title: 'Open Badge Nomination Review',
+            description:
+                'Open the review card for an existing nomination batch and read its current status.',
             annotations: {
                 readOnlyHint: true,
                 destructiveHint: false,
                 idempotentHint: true,
                 openWorldHint: false,
             },
+            uiResourceUri: recognitionBatchCardResource.uri,
             inputSchema: RecognitionBatchIdValidator.shape,
             outputSchema: RecognitionBatchCardValidator.shape,
             handler: async (args, context) => {
