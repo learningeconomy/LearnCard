@@ -4,11 +4,11 @@ const preload = vi.hoisted(() => ({
     run: vi.fn(async (): Promise<void> => undefined),
 }));
 const wait = vi.hoisted(() => ({
-    run: vi.fn(async (): Promise<void> => undefined),
+    run: vi.fn(async (_key: string): Promise<void> => undefined),
 }));
 
 vi.mock('../../../helpers/prefetchChunk', () => ({
-    waitForPrefetch: (...args: unknown[]) => wait.run(...args),
+    waitForPrefetch: (key: string) => wait.run(key),
 }));
 vi.mock('../DashboardPageRoute', () => ({
     preloadDashboardPage: () => preload.run(),
