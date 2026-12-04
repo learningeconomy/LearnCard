@@ -1,5 +1,15 @@
 # @learncard/ai-agent-service
 
+## 0.0.22
+
+### Patch Changes
+
+- Updated dependencies [[`862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1`](https://github.com/learningeconomy/LearnCard/commit/862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1)]:
+    - @learncard/didkit-plugin@2.0.1
+    - @learncard/init@4.0.1
+    - @learncard/network-brain-client@3.0.1
+    - @learncard/didkit-plugin-node@1.0.1
+
 ## 0.0.21
 
 ### Patch Changes

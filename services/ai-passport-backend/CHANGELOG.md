@@ -1,5 +1,14 @@
 # ai-passport-backend
 
+## 0.0.8
+
+### Patch Changes
+
+- Updated dependencies [[`36681c3113deabdba4c9544b1667dd20c5b06ac2`](https://github.com/learningeconomy/LearnCard/commit/36681c3113deabdba4c9544b1667dd20c5b06ac2), [`862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1`](https://github.com/learningeconomy/LearnCard/commit/862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1)]:
+    - @learncard/types@7.1.0
+    - @learncard/didkit-plugin@2.0.1
+    - @learncard/init@4.0.1
+
 ## 0.0.7
 
 ### Patch Changes

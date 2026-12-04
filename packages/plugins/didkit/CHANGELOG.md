@@ -1,5 +1,15 @@
 # learn-card-core
 
+## 2.0.1
+
+### Patch Changes
+
+- [#2191](https://github.com/learningeconomy/LearnCard/pull/2191) [`862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1`](https://github.com/learningeconomy/LearnCard/commit/862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1) Thanks [@e2e-test-playwright-runner](https://github.com/apps/e2e-test-playwright-runner)! - Update DIDKit WASM from didkit 4aee5f303753 and ssi d7773fed7975.
+
+- Updated dependencies [[`36681c3113deabdba4c9544b1667dd20c5b06ac2`](https://github.com/learningeconomy/LearnCard/commit/36681c3113deabdba4c9544b1667dd20c5b06ac2)]:
+    - @learncard/types@7.1.0
+    - @learncard/core@11.0.1
+
 ## 2.0.0
 
 ### Major Changes
