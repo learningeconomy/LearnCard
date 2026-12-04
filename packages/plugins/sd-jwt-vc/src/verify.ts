@@ -1,6 +1,5 @@
 import type { VerificationCheck } from '@learncard/types';
 import type { DidDocument } from '@learncard/types';
-import { SDJwtVcInstance } from '@sd-jwt/sd-jwt-vc';
 import type { JWK } from 'jose';
 import { base64url } from 'jose';
 import { base58 } from '@scure/base';
@@ -233,14 +232,20 @@ export const verifySdJwtVc = async (
     }
 
     const { verifier, getLastError } = await createJoseVerifier(issuerJwk, issuerAlg);
+    // @sd-jwt/sd-jwt-vc pulls the status-list decoder (pako); load it with the first SD-JWT.
+    const { SDJwtVcInstance } = await import('@sd-jwt/sd-jwt-vc');
     const instance = new SDJwtVcInstance({
         hasher: sha256Hasher,
         hashAlg: 'sha-256',
         saltGenerator: randomSalt,
         verifier,
+        // 0.20 no longer falls back to `verifier` for the status list JWT, so keep 0.19's issuer-key check.
+        statusVerifier: verifier,
     });
 
     try {
+        // Preserve 0.19 behavior: skipStatusCheck only suppresses the legacy
+        // warning below; a status list declared by the credential is still checked.
         await instance.verify(compact);
         checks.push('issuer_signature');
     } catch (e) {

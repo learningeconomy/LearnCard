@@ -1,5 +1,29 @@
 # @learncard/app-store-demo-basic-sync
 
+## 1.0.29
+
+### Patch Changes
+
+- Updated dependencies [[`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7)]:
+    - @learncard/init@4.0.0
+    - @learncard/partner-connect@1.0.0
+
+## 1.0.28
+
+### Patch Changes
+
+- Updated dependencies [[`29d6949fd19a6179bd012932ee40fe4014b18941`](https://github.com/learningeconomy/LearnCard/commit/29d6949fd19a6179bd012932ee40fe4014b18941)]:
+    - @learncard/init@3.0.1
+    - @learncard/partner-connect@0.6.10
+
+## 1.0.27
+
+### Patch Changes
+
+- Updated dependencies [[`acda1d1bd362add238a7c6ff8096c295e844e586`](https://github.com/learningeconomy/LearnCard/commit/acda1d1bd362add238a7c6ff8096c295e844e586)]:
+    - @learncard/init@3.0.0
+    - @learncard/partner-connect@0.6.9
+
 ## 1.0.26
 
 ### Patch Changes

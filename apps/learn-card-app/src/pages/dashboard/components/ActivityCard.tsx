@@ -1,8 +1,6 @@
 import React, { useMemo } from 'react';
 import moment from 'moment';
-import 'moment/locale/ar';
-import 'moment/locale/es';
-import 'moment/locale/fr';
+import './momentLocales';
 import { useHistory } from 'react-router-dom';
 
 import {

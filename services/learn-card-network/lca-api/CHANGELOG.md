@@ -1,5 +1,71 @@
 # @welibraryos/lca-api-service
 
+## 1.9.2
+
+### Patch Changes
+
+- Updated dependencies [[`3b63d99cda89b7f528cd7f76e60b48a824b03bd8`](https://github.com/learningeconomy/LearnCard/commit/3b63d99cda89b7f528cd7f76e60b48a824b03bd8), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`4ed7c2118336bd3ab97faab700c6826160b6265f`](https://github.com/learningeconomy/LearnCard/commit/4ed7c2118336bd3ab97faab700c6826160b6265f), [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7), [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d), [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d)]:
+    - @learncard/types@7.0.0
+    - @learncard/helpers@2.0.0
+    - @learncard/core@11.0.0
+    - @learncard/did-web-plugin@2.0.0
+    - @learncard/didkit-plugin@2.0.0
+    - @learncard/didkit-plugin-node@1.0.0
+    - @learncard/email-templates@2.0.0
+    - @learncard/init@4.0.0
+    - @learncard/sss-key-manager@1.0.0
+
+## 1.9.1
+
+### Patch Changes
+
+- [#2126](https://github.com/learningeconomy/LearnCard/pull/2126) [`b113454e247a67c301dbd42427a979ba3d201eb7`](https://github.com/learningeconomy/LearnCard/commit/b113454e247a67c301dbd42427a979ba3d201eb7) Thanks [@goblincore](https://github.com/goblincore)! - Allow authorized referrers to add a new reference to an existing live consent. Record the change in consent history and the integration feed. Email invitations require explicit learner acceptance before attaching the new reference.
+
+- [#2110](https://github.com/learningeconomy/LearnCard/pull/2110) [`f29f91012022057bf6b4b5890c61de2bdd66a38a`](https://github.com/learningeconomy/LearnCard/commit/f29f91012022057bf6b4b5890c61de2bdd66a38a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - LC-2435: switch default AI Sol model from gpt-6.1-sol to gpt-6.2-sol (OpenAI id and Bedrock us.openai / openai profiles).
+
+- [#2078](https://github.com/learningeconomy/LearnCard/pull/2078) [`818979835a305dea973eac06f7b2fd5a6f100305`](https://github.com/learningeconomy/LearnCard/commit/818979835a305dea973eac06f7b2fd5a6f100305) Thanks [@Custard7](https://github.com/Custard7)! - [LC-2448] Let accounts that never had a legacy key finish setup instead of staying on "Account Upgrade Needed", without risking a new identity for an existing user.
+
+    - `POST /keys/archived-key` adds `reason: 'not_archived'` to `{ available: false }` only when storage confirms no archive object exists for the login. Older clients ignore the field.
+    - `fetchArchivedKey` returns an `ArchivedKeyLookup` (`found` / `absent` / `failed`) instead of `null`. Only `reason: 'not_archived'` maps to `absent`; HTTP errors, timeouts, malformed data and unreleasable archives are `failed`.
+    - `AuthCoordinator.handleMigrationKeyError(error, archivedKey)` enters `needs_setup` on `LegacyKeyUnassignedError` only after an `absent` lookup. After a `failed` lookup it stays a retryable error.
+
+- [#2135](https://github.com/learningeconomy/LearnCard/pull/2135) [`a08f1f4b915777984cab960e16b4b217c979c8b5`](https://github.com/learningeconomy/LearnCard/commit/a08f1f4b915777984cab960e16b4b217c979c8b5) Thanks [@rhen92](https://github.com/rhen92)! - chore: [LC-2212] Auto-tag all Serverless Framework Lambdas with `sprinto=prod|notprod` for compliance scoping
+
+- [#2171](https://github.com/learningeconomy/LearnCard/pull/2171) [`e1f54f50ebd50b89d5a95cb906819a7ef56ed5c7`](https://github.com/learningeconomy/LearnCard/commit/e1f54f50ebd50b89d5a95cb906819a7ef56ed5c7) Thanks [@Custard7](https://github.com/Custard7)! - fix: [LC-2212] Drop `sprinto` stackTags; keep function-level tags only
+
+- Updated dependencies [[`afb25c9b840c75db9eccfe792428b0327a98afb6`](https://github.com/learningeconomy/LearnCard/commit/afb25c9b840c75db9eccfe792428b0327a98afb6), [`b113454e247a67c301dbd42427a979ba3d201eb7`](https://github.com/learningeconomy/LearnCard/commit/b113454e247a67c301dbd42427a979ba3d201eb7), [`e168ad0d0e550700733b28eee656e7e375f0871d`](https://github.com/learningeconomy/LearnCard/commit/e168ad0d0e550700733b28eee656e7e375f0871d), [`818979835a305dea973eac06f7b2fd5a6f100305`](https://github.com/learningeconomy/LearnCard/commit/818979835a305dea973eac06f7b2fd5a6f100305), [`902aebe9ba82986c6be52c46bc16f22cc1822294`](https://github.com/learningeconomy/LearnCard/commit/902aebe9ba82986c6be52c46bc16f22cc1822294), [`8439138165e4c7406a123693480d2ed54a557fe6`](https://github.com/learningeconomy/LearnCard/commit/8439138165e4c7406a123693480d2ed54a557fe6), [`3f0df39d575604176fe5394eb738f5028531c7cc`](https://github.com/learningeconomy/LearnCard/commit/3f0df39d575604176fe5394eb738f5028531c7cc), [`29d6949fd19a6179bd012932ee40fe4014b18941`](https://github.com/learningeconomy/LearnCard/commit/29d6949fd19a6179bd012932ee40fe4014b18941)]:
+    - @learncard/types@6.3.0
+    - @learncard/helpers@1.8.4
+    - @learncard/sss-key-manager@0.3.4
+    - @learncard/init@3.0.1
+    - @learncard/core@10.0.1
+    - @learncard/did-web-plugin@1.1.48
+    - @learncard/didkit-plugin@1.11.1
+    - @learncard/didkit-plugin-node@0.3.14
+
+## 1.9.0
+
+### Minor Changes
+
+- [#2056](https://github.com/learningeconomy/LearnCard/pull/2056) [`98674f16ea4ff1b8407749da2edcfbe5e023a7ac`](https://github.com/learningeconomy/LearnCard/commit/98674f16ea4ff1b8407749da2edcfbe5e023a7ac) Thanks [@Custard7](https://github.com/Custard7)! - Transcript issuers can be marked as sending `official` or `unofficial` records. The optional `recordType` on a `TRANSCRIPT_ISSUERS` entry is validated by `config:check` and returned from `transcripts.getStatus` (and the plugin's `transcriptsGetStatus` type). The app labels the wallet banner and the request step accordingly ("Get your unofficial transcript"). Without it, transcript copy no longer claims the record is official: "Get your transcript", "Your transcript, in your pocket.", "your school records", and the transcript viewer's fallback title is "Academic Transcript".
+
+### Patch Changes
+
+- [#2065](https://github.com/learningeconomy/LearnCard/pull/2065) [`dfefe5c718901dd67a5d44865194aecffe38cc29`](https://github.com/learningeconomy/LearnCard/commit/dfefe5c718901dd67a5d44865194aecffe38cc29) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Remove an outdated DIDKit WASM copy from lca-api's `src/`. Nothing loaded it; lca-api keeps loading DIDKit from `@learncard/didkit-plugin` (or the copy its build places next to the bundle).
+
+- [#2057](https://github.com/learningeconomy/LearnCard/pull/2057) [`e1e080633b9b795fb564808cea9ca33f1d4a06d3`](https://github.com/learningeconomy/LearnCard/commit/e1e080633b9b795fb564808cea9ca33f1d4a06d3) Thanks [@Custard7](https://github.com/Custard7)! - Allow S3 to decrypt SSE-KMS archive objects for the archived legacy key route. The previous grant only permitted decrypting the payload with its own encryption context, so reading the object itself was denied and the route returned an error.
+
+- Updated dependencies [[`e096512e4291bcaa5e424b7abbfc0932ca2a2317`](https://github.com/learningeconomy/LearnCard/commit/e096512e4291bcaa5e424b7abbfc0932ca2a2317), [`ff6f013bdedc9aee84e9849fa5736a8ad4a90c81`](https://github.com/learningeconomy/LearnCard/commit/ff6f013bdedc9aee84e9849fa5736a8ad4a90c81), [`e096512e4291bcaa5e424b7abbfc0932ca2a2317`](https://github.com/learningeconomy/LearnCard/commit/e096512e4291bcaa5e424b7abbfc0932ca2a2317), [`154941805bd8e2aa626afe3582e7794921debd27`](https://github.com/learningeconomy/LearnCard/commit/154941805bd8e2aa626afe3582e7794921debd27), [`1e4a9e97b825c18300ae0f00c2b9324120be196f`](https://github.com/learningeconomy/LearnCard/commit/1e4a9e97b825c18300ae0f00c2b9324120be196f), [`bd450e7b0467a94bbd30573fa0aebfcd6333db22`](https://github.com/learningeconomy/LearnCard/commit/bd450e7b0467a94bbd30573fa0aebfcd6333db22), [`261e0f46814595d06460dc617ba50800671f03b1`](https://github.com/learningeconomy/LearnCard/commit/261e0f46814595d06460dc617ba50800671f03b1), [`acda1d1bd362add238a7c6ff8096c295e844e586`](https://github.com/learningeconomy/LearnCard/commit/acda1d1bd362add238a7c6ff8096c295e844e586), [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97), [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97), [`6d5afc9c348c20ac6ac9c7b35651e5b850b13401`](https://github.com/learningeconomy/LearnCard/commit/6d5afc9c348c20ac6ac9c7b35651e5b850b13401), [`0bb92c2cc8047aa4bf307fd0952c1714219286a9`](https://github.com/learningeconomy/LearnCard/commit/0bb92c2cc8047aa4bf307fd0952c1714219286a9)]:
+    - @learncard/types@6.2.0
+    - @learncard/email-templates@1.4.0
+    - @learncard/didkit-plugin@1.11.0
+    - @learncard/core@10.0.0
+    - @learncard/init@3.0.0
+    - @learncard/sss-key-manager@0.3.3
+    - @learncard/helpers@1.8.3
+    - @learncard/did-web-plugin@1.1.47
+    - @learncard/didkit-plugin-node@0.3.13
+
 ## 1.8.1
 
 ### Patch Changes

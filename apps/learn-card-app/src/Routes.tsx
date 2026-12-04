@@ -1,3 +1,4 @@
+import { useHcpEnabled } from './pages/hcp/useHcpEnabled';
 import UnsubscribePage from './pages/unsubscribe/UnsubscribePage';
 import React, { Suspense } from 'react';
 import { Redirect, Route, Switch, useLocation } from 'react-router-dom';
@@ -22,7 +23,7 @@ import GenericErrorBoundary from './components/generic/GenericErrorBoundary';
 
 const CampaignsPage = lazyWithRetry(() => import('./pages/campaigns/CampaignsPage'));
 const WalletPage = lazyWithRetry(() => import('./pages/wallet/WalletPage'));
-const DashboardPage = lazyWithRetry(() => import('./pages/dashboard/DashboardPage'));
+import { DashboardPageRoute, preloadDashboardPage } from './pages/dashboard/DashboardPageRoute';
 const LaunchPad = lazyWithRetry(() => import('./pages/launchPad/LaunchPad'));
 const MyAppsLanding = lazyWithRetry(() => import('./pages/myApps/MyAppsLanding'));
 const EmbedAppFullScreen = lazyWithRetry(() => import('./pages/launchPad/EmbedAppFullScreen'));
@@ -59,6 +60,9 @@ const IssueCredentialPage = lazyWithRetry(() => import('./pages/issue/IssueCrede
 const BoostAFriendPage = lazyWithRetry(() => import('./pages/boostAFriend/BoostAFriendPage'));
 const SkillsPage = lazyWithRetry(() => import('./pages/skills/SkillsPage'));
 const AiInsights = lazyWithRetry(() => import('./pages/ai-insights/AiInsights'));
+const HcpPage = lazyWithRetry(() => import('./pages/hcp/HcpPage'));
+const HcpConnectPage = lazyWithRetry(() => import('./pages/hcp/HcpConnectPage'));
+const ConnectAppPage = lazyWithRetry(() => import('./pages/hcp/ConnectAppPage'));
 const PrivacySettingsPage = lazyWithRetry(
     () => import('./pages/privacy-settings/PrivacySettingsPage')
 );
@@ -100,6 +104,12 @@ const ApproveAccount = lazyWithRetry(() => import('./pages/approveAccount/Approv
 const SocialBadgesPage = lazyWithRetry(() => import('./pages/socialBadgesPage/SocialBadgesPage'));
 
 import { LoadingPage2 } from './pages/loadingPage/LoadingPage';
+import {
+    FallbackMarker,
+    markDashboardPath,
+    useDashboardPathMark,
+} from './helpers/dashboardPathMarks';
+const markRoutesFallbackTimer = () => markDashboardPath('routes_fallback_timer', true);
 const AccomplishmentsPage = lazyWithRetry(
     () => import('./pages/accomplishments/AccomplishmentsPage')
 );
@@ -202,7 +212,11 @@ const PrivateRoute = ({
                       ? '/login?redirectTo=%2Fnotifications'
                       : rest.path === '/account/secure'
                         ? '/login?redirectTo=%2Faccount%2Fsecure'
-                        : '/login'
+                        : rest.path === '/hcp' ||
+                            rest.path === '/hcp/connect' ||
+                            rest.path === '/connect-app'
+                          ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
+                          : '/login'
             }
         />
     );
@@ -216,9 +230,12 @@ const PublishFromManifestRoute: React.FC = () => {
 };
 
 export const Routes: React.FC = () => {
+    markDashboardPath('routes_render');
+    useDashboardPathMark('routes_commit');
     const isLoggedIn = useIsLoggedIn();
     const location = useLocation<{ background: any }>();
     const flags = useFlags();
+    const hcpEnabled = useHcpEnabled();
     const learnCardAssistantEnabled = environment.DEV || Boolean(flags.enableLearnCardAssistant);
     // Pathways v2 visibility — see `usePathwaysEnabled` for the
     // tenant + LaunchDarkly layering. Same hook is used by the side
@@ -238,9 +255,11 @@ export const Routes: React.FC = () => {
         <ChunkBoundary>
             <Suspense
                 fallback={
-                    <DelayedFallback delayMs={200}>
-                        <RouteTransitionLoader />
-                    </DelayedFallback>
+                    <FallbackMarker boundary="routes">
+                        <DelayedFallback delayMs={200} onShow={markRoutesFallbackTimer}>
+                            <RouteTransitionLoader />
+                        </DelayedFallback>
+                    </FallbackMarker>
                 }
             >
                 <GenericErrorBoundary>
@@ -281,7 +300,7 @@ export const Routes: React.FC = () => {
                             path="/share-creds/:uri/:seed"
                             component={ViewCredsBundle}
                         />
-                        <PrivateRoute exact path="/dashboard" component={DashboardPage} />
+                        <PrivateRoute exact path="/dashboard" component={DashboardPageRoute} />
                         <PrivateRoute exact path="/home" component={WalletPage} />
                         <PrivateRoute exact path="/wallet" component={WalletPage} />
                         <PrivateRoute exact path="/passport" component={WalletPage} />
@@ -348,6 +367,12 @@ export const Routes: React.FC = () => {
                             path="/privacy-and-data"
                             component={PrivacySettingsPage}
                         />
+                        {hcpEnabled && <PrivateRoute exact path="/hcp" component={HcpPage} />}
+                        {hcpEnabled && (
+                            <PrivateRoute exact path="/hcp/connect" component={HcpConnectPage} />
+                        )}
+                        {/* LC-2464: production MCP sign-in consent; not behind enableHcp. */}
+                        <PrivateRoute exact path="/connect-app" component={ConnectAppPage} />
                         <PrivateRoute exact path="/resume-builder" component={ResumeBuilderPage} />
                         <PrivateRoute exact path="/ai/pathways" component={AiPathways} />
                         <Route
@@ -455,13 +480,16 @@ export const Routes: React.FC = () => {
                         <SentryRoute
                             exact
                             path="/"
-                            render={() =>
-                                isLoggedIn ? (
+                            render={() => {
+                                markDashboardPath(
+                                    isLoggedIn ? 'root_redirect' : 'root_redirect_login'
+                                );
+                                return isLoggedIn ? (
                                     <Redirect to={dashboardAsHome ? '/dashboard' : '/wallet'} />
                                 ) : (
                                     <Redirect to="/login" />
-                                )
-                            }
+                                );
+                            }}
                         />
 
                         <SentryRoute exact path="/verify-email" component={UserVerifyEmail} />
@@ -500,7 +528,7 @@ const AI_GATED_PATHS = new Set([
  * chunk is in memory.
  */
 export const ROUTE_PRELOAD: Record<string, () => Promise<void>> = {
-    '/dashboard': () => DashboardPage.preload(),
+    '/dashboard': preloadDashboardPage,
     // Wallet (Passport) — same chunk for all three aliases.
     '/passport': () => WalletPage.preload(),
     '/wallet': () => WalletPage.preload(),

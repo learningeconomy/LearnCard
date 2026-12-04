@@ -4,7 +4,7 @@ description: Send attributed contract requests and consume correlated consent ev
 
 # Contract Requests and Events
 
-A contract request invites an existing network profile to review a ConsentFlow contract. Sending a request grants no permission to read or write the user's data. The user chooses consent terms through the existing consent flow, including guardian approval when required.
+A contract request invites a person to review a ConsentFlow contract. Address it to an existing network profile, or to an email address when you do not know the profile. Sending a request grants no permission to read or write the user's data. The user chooses consent terms through the existing consent flow, including guardian approval when required.
 
 The Salesforce Data Mediator, or any other external integration, is a client of these APIs and webhooks.
 
@@ -42,25 +42,75 @@ Being a data recipient does not grant access to other organizations' invitations
 Use an initialized network-enabled LearnCard instance with an existing profile. Generic send, deny, seen and cancel actions require `contracts:write` scope when using an auth grant.
 
 ```typescript
-await referrer.invoke.sendContractRequest({
+const { requestId, status } = await referrer.invoke.sendContractRequest({
     contractUri,
     targetProfileId: learnerProfileId,
     externalReferenceId: 'referral-123',
     message: 'Career support is available through this partner.',
 });
+// status is 'pending'. Store requestId next to your own referral record.
 
-const status = await referrer.invoke.getRequestStatusForProfile(
-    learnerProfileId,
-    undefined,
-    contractUri
-);
-// status includes requestId, requestedBy, externalReferenceId, requestedAt,
-// message, status and readStatus. Legacy requests may omit attribution fields.
+const request = await referrer.invoke.getContractRequest(contractUri, requestId);
+// { requestId, status, externalReferenceId, requestedAt, expiresAt?, target }
+// target is { profile } for a request sent to a profile.
+
+// Cancel by request ID, or by the target profile ID.
+await referrer.invoke.cancelContractRequest(contractUri, { requestId });
 ```
 
-`externalReferenceId` is an opaque integration reference, limited to 256 characters; `message` is limited to 500. Avoid putting sensitive data in either field. Targets may also be addressed by a resolvable network DID. Sending a request to yourself returns `BAD_REQUEST`, including when addressed by DID. Missing targets return `NOT_FOUND`; email-only invitations are not supported by this endpoint. Requests are limited to 500 per hour per contract and sender.
+{% hint style="warning" %}
+**Breaking change.** `sendContractRequest` used to return `true`. It now returns `{ requestId, status }`. Code that compared the result with `true` must read `status` instead.
+{% endhint %}
 
-There is one request per contract/target pair in this version. An identical pending retry keeps the same request and event IDs. Conflicting sender, reference or message returns `CONFLICT`. Terminal requests and existing legacy requests are not replaced. Sending to a target with an unexpired active consent, including a one-time snapshot, also returns `CONFLICT`.
+`getRequestStatusForProfile(learnerProfileId, undefined, contractUri)` still returns the request for a known profile, with `requestId`, `requestedBy`, `externalReferenceId`, `requestedAt`, `message`, `status` and `readStatus`. Legacy requests may omit attribution fields.
+
+`externalReferenceId` is an opaque integration reference, limited to 256 characters; `message` is limited to 500. Avoid putting sensitive data in either field. Targets may also be addressed by a resolvable network DID. Sending a request to yourself returns `BAD_REQUEST`, including when addressed by DID. A missing profile target returns `NOT_FOUND`. To invite someone whose profile you do not know, see [Invite by email](#invite-by-email). Requests are limited to 500 per hour per contract and sender.
+
+LearnCard keeps one current direct request per contract and profile. An exact pending retry keeps the same request and event IDs. Two conflicting pending direct requests return `CONFLICT`. A direct send preserves another sender’s pending email invitation under its original ID, and the learner can review either request. After denial, cancellation, or an accepted consent ending, an eligible send creates a new request ID. Earlier transactions keep their original referral details. A direct send can replace the sender’s own pending or expired email request. Its old ID still reads as an invitation to that email.
+
+If the learner accepts the email invitation to create or renew consent, the direct sender can still look up the overlapping request by its original ID. An earlier denial or cancellation keeps its original status and event. A pending direct request closes as `cancelled` and emits `request_cancelled` with the learner as the actor because their acceptance closed it. Consent withdrawals have their own `consent_withdrawn` event.
+
+If the learner accepts the direct request instead, the email invitation is removed from the learner’s pending list. To its sender it stays redacted and reads as pending until it expires, unless the sender cancels it. Learner clients can pass the request ID to select the intended request. A profile-only lookup returns the current request. The app only marks pending requests seen.
+
+In a rolling 30-day window, each sender can make up to three new direct requests to the same profile for the same contract. Email attachments have their own allowance of three for that same sender, profile, and contract. A direct send that reaches its limit returns `TOO_MANY_REQUESTS`. A capped email invitation still reads as pending and can attach on a later profile check if a slot opens before it expires. Exact retries reuse the current request ID. Self-hosted Brain Service deployments can set `CONTRACT_REQUEST_CAP_PER_30_DAYS` to a positive integer.
+
+### Add a referral to a live connection
+
+A direct update to `targetProfileId` requires a new, non-empty `externalReferenceId`. The contract owner, the current referrer with access to send, or an authorized sender when the connection has no referral can update the existing connection. An eligible call returns `{ requestId, status: 'accepted' }`. A direct update preserves another sender’s pending email referral for the same consent. The learner can accept that invitation if the sender still has a contract role. The direct sender can still look up the accepted request by ID. Within the same consent, an exact retry of the current or retained direct request returns its original ID and leaves the latest attribution and request cap unchanged. A missing or unchanged reference, a conflicting direct request, or an ineligible sender returns `CONFLICT`. One-time snapshots do not accept referral updates.
+
+The learner receives an in-app update. Sharing permissions and the expiry date stay the same. The connection and subsequent transactions carry the new reference, and earlier transactions retain their original reference. The signed [Integration Webhooks and Change Feed](integration-webhooks.md) reports `referral_attached` with event ID `<requestId>:attached`.
+
+You can also send a new reference by email. The invitation stays pending until the learner accepts it. For a referral-only invitation, LearnCard updates the live connection and leaves its sharing permissions in place. The email-to-profile link becomes visible on acceptance. If the learner withdraws and later consents again, send a fresh invitation for the new consent. To resend identical details, cancel the previous pending invitation by ID first. An exact retry keeps the previous ID.
+
+## Invite by email
+
+Pass `targetEmail` instead of `targetProfileId`. Pass exactly one of the two.
+
+```typescript
+const { requestId } = await referrer.invoke.sendContractRequest({
+    contractUri,
+    targetEmail: 'learner@example.com',
+    externalReferenceId: 'referral-123',
+});
+
+const request = await referrer.invoke.getContractRequest(contractUri, requestId);
+// request.target is { email: 'learner@example.com' } until the person accepts.
+```
+
+- The answer is always `{ requestId, status: 'pending' }`. It is the same whether or not the email belongs to an account, and whatever that account has already consented to. You cannot use this call to find out who has an account.
+- Delivery happens shortly after the call, usually within a minute. If no account has verified that email, LearnCard sends one invitation email with the branding of the tenant that made the call, and retries it if delivery fails. At most 3 invitation emails go to one address per contract in 24 hours. The email does not contain your `message`.
+- When a profile verifies that email (at sign-up or later), the invitation becomes an ordinary request with the same `requestId`, and the person gets the usual in-app `request_sent` notification. If the normal request rules do not pass (for example the person has a conflicting pending request or has reached the rolling limit), the invitation stays `pending` and expires. You cannot tell this apart from no response.
+- An identical retry (same contract, email, sender, reference and message) while the first is pending returns the same `requestId` and sends nothing.
+- A send that differs in sender, reference or message creates a separate invitation with its own `requestId`; it does not answer `CONFLICT`. If several invitations reach the same profile, the first becomes the request and the others stay `pending` and expire.
+- Once your earlier invitation has expired or been cancelled, sending again creates a new invitation with a new `requestId`. If the person's profile still holds your earlier request, the new one replaces it.
+- An invitation that is still pending 30 days after it was sent expires. One that was accepted, declined or cancelled before then keeps that status. An expired invitation reads `expired`, whether or not it reached a profile, and it can no longer be accepted, declined or cancelled (cancelling answers `CONFLICT`). The person can still consent to the contract on their own; that consent carries no referral.
+- Emails are compared without regard to letter case.
+
+**What you can see.** Until the status is `accepted`, an email-addressed request shows `target: { email }` and no profile, DID or read state in `getContractRequest` and `getContractSentRequests`. If the profile already had a visible request, profile-based reads and actions still refer to that previous request while the email invitation is private. Use the invitation's `requestId` to read or cancel it. A `request_denied` or `request_cancelled` notification caused by the invited person names the contract owner as sender, not the person. The person's DID reaches you through the consent event on acceptance, together with your `externalReferenceId`.
+
+Integration webhooks report an email-addressed request too: `request_sent` once when you make it, `request_denied`, `request_cancelled` and `request_expired` without a subject, and either `request_accepted` for new consent or `referral_attached` for a referral added to a live connection, with the subject. See [Integration Webhooks and Change Feed](integration-webhooks.md) for the event reference.
+
+Sending the same email to several contracts, or timing your calls, does not change these answers: the call returns before LearnCard looks the email up.
 
 ## Target actions
 
@@ -69,13 +119,14 @@ const requests = await learner.invoke.getAllContractRequestsForProfile(learnerPr
 await learner.invoke.markContractRequestAsSeen(contractUri, learnerProfileId);
 
 // Explicitly decline; merely dismissing a card is not denial.
-await learner.invoke.denyContractRequest(contractUri);
+await learner.invoke.denyContractRequest(contractUri, requestId);
 
-// Or cancel a pending request; authorized senders use this method too.
+// Or cancel a pending request; authorized senders use this method too,
+// with the target profile ID or with { requestId }.
 await learner.invoke.cancelContractRequest(contractUri, learnerProfileId);
 ```
 
-Acceptance uses `consentToContract` after the user reviews the latest contract, audience and permissions. For referral acceptance, pass `expectedRequestId` in the consent options. The server checks that this exact request is still pending under the same contract lock as the consent write. A missing, mismatched, denied, or cancelled request returns `CONFLICT` without recording consent or a consent event. New consent and re-consent also reject expired contracts. Omit `expectedRequestId` for independent direct or legacy consent links; cancelling an invitation does not disable a valid direct consent link. Include its current `audienceVersion` for recipient-bearing contracts. Encryption must cover the owner and current recipients before sharing credential URIs. See [ConsentFlow](../../core-concepts/consent-and-permissions/consentflow-overview.md).
+Acceptance uses `consentToContract` after the user reviews the latest contract, audience and permissions. For referral acceptance, pass `expectedRequestId` in the consent options. The server checks that this exact request is still pending under the same contract lock as the consent write. A supplied ID for a missing, mismatched, denied, or cancelled request returns `CONFLICT` without recording consent or a consent event. New consent and re-consent also reject expired contracts. Omit `expectedRequestId` for independent direct or legacy consent links. Independent consent leaves an unreviewed email invitation redacted and creates the connection without that invitation's referral information. Include the current `audienceVersion` for recipient-bearing contracts. Encryption must cover the owner and current recipients before sharing credential URIs. See [ConsentFlow](../../core-concepts/consent-and-permissions/consentflow-overview.md).
 
 ```mermaid
 stateDiagram-v2
@@ -84,15 +135,20 @@ stateDiagram-v2
     pending --> accepted: Consent committed
     pending --> denied: Target declines
     pending --> cancelled: Authorized cancellation
+    pending --> expired: Email invitation not accepted within 30 days
 ```
 
-Denied and cancelled generic requests retain their correlation fields. Withdrawing consent retains an accepted generic request and the referral captured on consent history. It revokes current data access; it does not reset a terminal request to pending. If the learner later consents again, the original referral remains attached to the consent and subsequent transactions. This does not reopen the request or send another acceptance decision to a requester outside the audience. A legacy AI request cannot replace an attributed request; it returns `CONFLICT`.
+Withdrawing consent revokes current data access and preserves its transaction history. A new request can get a new ID, and if the learner accepts it the next consent transaction records the new referral. The current request lookup follows the replacement. Use the transaction history and integration event feed for earlier referrals. Legacy AI requests retain their separate behavior and cannot replace an attributed request.
 
 ## Polling fallback
 
-Use `getContractSentRequests(contractUri)` to reconcile visible invitation statuses. The brain route `getConsentedDataForDid` is exposed by the SDK as `getConsentFlowDataForDid(did, { limit, cursor })`; follow pagination and filter records by `contractUri`. An accepted request can outlive consent, so always read current permitted data before relying on the decision. Polling does not claim credentials or run client synchronization. See the [integrator example](../../how-to-guides/consent-flow/brokered-referrals.md#poll-when-webhooks-are-unavailable).
+Use `getContractSentRequests(contractUri)` to reconcile visible invitation statuses, or `getContractRequest(contractUri, requestId)` for one request. Each row has `target`; a row for an email-addressed request has no `profile` until it is accepted, and email invitations that have not reached a profile are listed too. The brain route `getConsentedDataForDid` is exposed by the SDK as `getConsentFlowDataForDid(did, { limit, cursor })`; follow pagination and filter records by `contractUri`. An accepted request can outlive consent, so always read current permitted data before relying on the decision. Polling does not claim credentials or run client synchronization. See the [integrator example](../../how-to-guides/consent-flow/brokered-referrals.md#poll-when-webhooks-are-unavailable).
 
 ## Webhook events
+
+{% hint style="info" %}
+This section describes **profile notification webhooks**. A server-to-server integration that needs HMAC-signed requests, an ordered feed it can poll, or a way to rebuild its state after an outage should use [Integration Webhooks and Change Feed](integration-webhooks.md) instead. That channel also reports contract retirement, re-consent pauses, suspension and expiry, which profile webhooks do not, and offers a connections snapshot (`getContractConnections`).
+{% endhint %}
 
 Configure the receiving profile's `notificationsWebhook` using the existing profile API. Events use `type: "CONSENT_FLOW_TRANSACTION"` and a localized `message`. Correlation lives in `data.metadata`:
 

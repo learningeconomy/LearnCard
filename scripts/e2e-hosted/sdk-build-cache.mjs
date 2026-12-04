@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { taskDependencyId } from '../nx-task-dependency.cjs';
 
 const ROOTS = { browser: 'learn-card-app:docker-build', service: 'e2e:test:e2e' };
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -203,10 +204,17 @@ export const plan = graphs => {
             visit(task.target.project);
         }
         for (const dependencies of Object.values(taskGraph.dependencies)) {
-            for (const id of dependencies)
-                if (!tasks[id] || tasks[id].target.target !== 'build') {
+            if (!Array.isArray(dependencies)) throw new Error('Missing task dependencies');
+            for (const edge of dependencies) {
+                const id = taskDependencyId(edge);
+                if (
+                    id === undefined ||
+                    !Object.hasOwn(tasks, id) ||
+                    tasks[id].target.target !== 'build'
+                ) {
                     throw new Error('Non-build dependency requires ordinary Nx execution');
                 }
+            }
         }
         consumers[role] = {
             projects: selected.map(task => task.project).sort(),
@@ -318,7 +326,14 @@ export const specification = workspace => {
     ) {
         throw new Error('Untracked SDK cache input');
     }
-    const files = tracked.filter(selected);
+    // Hash LearnCard Base UI sources if either SDK consumer depends on their project.
+    const files = tracked.filter(file => {
+        if (!selected(file)) return false;
+        if (file.startsWith('packages/learn-card-base/src/')) {
+            return builtPlan.sourceRoots.some(root => file.startsWith(`${root}/`));
+        }
+        return true;
+    });
     const trackedSet = new Set(tracked);
     for (const directory of ['', ...builtPlan.sourceRoots]) {
         for (const name of fs.readdirSync(path.join(workspace, directory))) {

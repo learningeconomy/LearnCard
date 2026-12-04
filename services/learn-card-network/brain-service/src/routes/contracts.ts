@@ -1,22 +1,44 @@
-import { SendContractRequestValidator, ContractRequestFieldsValidator } from '@learncard/types';
+import {
+    ReferralAudienceContractUpdateValidator,
+    ReferralAudienceInputValidator,
+    ReferralAudienceResultValidator,
+    SendContractRequestValidator,
+    SendContractRequestResultValidator,
+    ContractRequestFieldsValidator,
+    ContractRequestValidator,
+    ContractSentRequestValidator,
+    type ContractRequestTarget,
+} from '@learncard/types';
 import {
     sendGenericContractRequest,
     decideGenericContractRequest,
+    cancelContractRequestById,
     markGenericContractRequestSeen,
     assertGenericRequestWriteScope,
     canManageContractRequests,
     resolveContractRequest,
 } from '@helpers/contract-requests.helpers';
+import {
+    sendContractRequestToEmail,
+    contractRequestFromInvite,
+    attachContractRequestInvitesForProfile,
+} from '@helpers/contract-request-invites.helpers';
+import { getContractRequestInvite } from '@accesslayer/contract-request-invite/read';
+import { acceptContractRequestOnLiveConsent } from '@helpers/live-referral.helpers';
 import { environment } from '@environment';
+import { reserveProfileFieldRevision } from '@accesslayer/profile/update';
 import {
     smartResumeFingerprint,
     publishSmartResume,
 } from '@accesslayer/consentflowcontract/relationships/smartResume';
 import { uploadSmartResume } from '@helpers/smartResume.helpers';
+import { isConsentExpiryActive } from '@helpers/consent-expiry.helpers';
 import { TRPCError } from '@trpc/server';
+import { getDeliveryDisclosures } from '@accesslayer/readable-delivery';
+import { isReferralOutcomeUri } from '@helpers/referral-outcome-uri.helpers';
 import { z } from 'zod';
 
-import { t, profileRoute, openRoute, guardianGatedRoute } from '@routes';
+import { t, profileRoute, credentialProfileRoute, openRoute, guardianGatedRoute } from '@routes';
 
 import {
     CONTRACT_APPROVAL_REQUIRED,
@@ -24,6 +46,8 @@ import {
     ConsentFlowContractDetailsValidator,
     ConsentFlowContractQueryValidator,
     ConsentFlowTermsValidator,
+    ProfileFieldGenerationValidator,
+    ConsentFlowExternalGrantExpectationValidator,
     ConsentFlowTermsQueryValidator,
     PaginationOptionsValidator,
     PaginatedConsentFlowContractsValidator,
@@ -34,6 +58,7 @@ import {
     ConsentFlowDataQueryValidator,
     ConsentFlowDataForDidQueryValidator,
     PaginatedConsentFlowDataForDidValidator,
+    PaginatedContractConnectionsValidator,
     PaginatedContractCredentialsValidator,
     VCValidator,
     JWEValidator,
@@ -76,6 +101,7 @@ import { constructUri, getIdFromUri } from '@helpers/uri.helpers';
 import {
     getContractByUri,
     getStoredContractRequest,
+    getContractRequestById,
     getRequestedForList,
     getRequestedForForUser,
     getContractById,
@@ -85,17 +111,22 @@ import {
 import { deleteStorageForUri } from '@cache/storage';
 import { deleteConsentFlowContract } from '@accesslayer/consentflowcontract/delete';
 import { removeRequestedForRelationship } from '@accesslayer/consentflowcontract/relationships/delete';
+import { getContractConnections } from '@accesslayer/consentflowcontract/relationships/connections';
+import { InvalidContractConnectionsCursorError } from '@helpers/contract-connections-cursor.helpers';
 import { areTermsValid } from '@helpers/contract.helpers';
 import { updateDidForProfile, getProfileIdFromString } from '@helpers/did.helpers';
 import {
+    attachReferralOutcomeToContract,
     reconsentTerms,
     syncCredentialsToContract,
     updateTerms,
     pruneDeletedUrisFromConsentTerms,
     upsertRequestedForRelationship,
+    markLegacyContractRequestSeen,
     withdrawTerms,
 } from '@accesslayer/consentflowcontract/relationships/update';
 import { consentToContract } from '@accesslayer/consentflowcontract/relationships/create';
+import { dismissContractSuggestion } from '@accesslayer/consentflowcontract/relationships/suggestions';
 import { getProfileByDid, getProfileByProfileId } from '@accesslayer/profile/read';
 import { sendBoost, isDraftBoost } from '@helpers/boost.helpers';
 import { setCredentialSubjectIds } from '@helpers/credentialSubject.helpers';
@@ -125,8 +156,10 @@ import { ProfileType } from 'types/profile';
 import {
     getRecipientsForContract,
     addRecipientToContract,
+    reconcileReferralAudience,
     removeRecipientFromContract,
     canReadContractData,
+    canReadContractConnections,
 } from '@accesslayer/consentflowcontract/relationships/recipients';
 
 const publicContractRecipient = (domain: string, recipient: ProfileType) => {
@@ -140,6 +173,27 @@ const resolveRecipientProfileId = async (identifier: string, domain: string): Pr
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid recipient identifier' });
     return profileId;
 };
+
+/** An email-addressed request shows only its email to other parties until it is accepted. */
+const contractRequestTarget = (
+    domain: string,
+    request: {
+        addressedByEmail?: boolean;
+        status?: string | null;
+        email?: string;
+        profile?: ProfileType;
+    }
+): ContractRequestTarget =>
+    request.profile && !(request.addressedByEmail && request.status !== 'accepted')
+        ? {
+              profile: stripSensitiveProfileListFields(
+                  sanitizeProfileForTier(
+                      updateDidForProfile(domain, request.profile),
+                      'authenticated'
+                  )
+              ),
+          }
+        : { email: request.email ?? '' };
 
 const LATEST_CONTRACT_APPROVAL_REQUIRED =
     'User has not yet approved the latest version of this contract';
@@ -165,6 +219,13 @@ const assertLatestContractApproval = (
 };
 
 export const contractsRouter = t.router({
+    // No category, value, URI or device clock is needed to reserve a revision.
+    reserveProfileFieldRevision: profileRoute
+        .meta({ requiredScope: 'contracts-data:write' })
+        .input(z.void())
+        .output(z.number().int().positive().max(Number.MAX_SAFE_INTEGER))
+        .mutation(({ ctx }) => reserveProfileFieldRevision(ctx.user.profile.profileId)),
+
     createConsentFlowContract: profileRoute
         .meta({
             openapi: {
@@ -179,6 +240,7 @@ export const contractsRouter = t.router({
         })
         .input(
             z.object({
+                referralProgram: z.string().trim().min(1).max(100).optional(),
                 contract: ConsentFlowContractValidator,
                 name: z.string(),
                 subtitle: z.string().optional(),
@@ -309,6 +371,7 @@ export const contractsRouter = t.router({
                 contract,
                 ownerProfileId: ctx.user.profile.profileId,
                 recipientIds,
+                referralProgram: input.referralProgram,
                 writerIds: writers,
                 autoboosts: preparedAutoBoosts,
                 name,
@@ -324,6 +387,20 @@ export const contractsRouter = t.router({
 
             return constructUri('contract', createdContract.id, ctx.domain);
         }),
+
+    reconcileReferralAudience: profileRoute
+        .meta({ requiredScope: 'contracts:write' })
+        .input(ReferralAudienceInputValidator)
+        .output(ReferralAudienceResultValidator)
+        .mutation(({ ctx, input }) =>
+            reconcileReferralAudience(
+                getIdFromUri(input.contractUri),
+                ctx.user.profile.profileId,
+                input.recipients,
+                input.dryRun,
+                input.expectedRecipients
+            )
+        ),
 
     addContractRecipient: profileRoute
         .meta({
@@ -408,10 +485,19 @@ export const contractsRouter = t.router({
 
             const autoboosts = await getAutoBoostsForContract(result.contract.id, ctx.domain);
             const recipients = await getRecipientsForContract(result.contract.id);
+            const readableDeliveryRecipients = await getDeliveryDisclosures(
+                [
+                    result.contractOwner.profileId,
+                    ...recipients.map(recipient => recipient.profileId),
+                ],
+                ctx.domain
+            );
 
             return {
                 owner: updateDidForProfile(ctx.domain, result.contractOwner),
+                readableDeliveryRecipients,
                 contract: result.contract.contract,
+                referralProgram: result.contract.referralProgram,
                 name: result.contract.name,
                 subtitle: result.contract.subtitle,
                 description: result.contract.description,
@@ -455,6 +541,7 @@ export const contractsRouter = t.router({
                 reconsentDeadline: z.string().datetime().optional(),
                 dryRun: z.boolean().optional(),
                 expectedVersion: z.number().int().positive().optional(),
+                referralAudience: ReferralAudienceContractUpdateValidator.optional(),
             })
         )
         .output(ConsentFlowContractUpdateResultValidator)
@@ -607,6 +694,7 @@ export const contractsRouter = t.router({
                 cursor: nextCursor,
                 records: contracts.map(({ contract, autoBoosts }) => ({
                     contract: contract.contract,
+                    referralProgram: contract.referralProgram,
                     name: contract.name,
                     subtitle: contract.subtitle,
                     description: contract.description,
@@ -777,6 +865,57 @@ export const contractsRouter = t.router({
             };
         }),
 
+    getContractConnections: profileRoute
+        .meta({
+            openapi: {
+                protect: true,
+                method: 'GET',
+                path: '/consent-flow-contracts/connections',
+                tags: ['Contracts'],
+                summary: 'Get the current connections of a contract',
+                description:
+                    'Snapshot of who is currently connected to a contract: one record per consenter whose terms are live, awaiting re-consent or suspended, and not expired. Identifiers only. To stay in sync, read `latestCursor` from the Integration event feed, page through this snapshot, then follow the feed from that cursor; take a new snapshot when the feed answers CURSOR_EXPIRED. The caller must be the contract owner, a contract writer or a data recipient. A profile that only sent a referral and is no longer a data recipient cannot read it, and receives no consent events for the contract either. Each request reads a bounded number of rows, so a page can hold fewer than `limit` records, or none, while `hasMore` is true: keep following `cursor` until `hasMore` is false.',
+            },
+            requiredScope: 'contracts-data:read',
+        })
+        .input(
+            z.object({
+                contractUri: z.string(),
+                limit: z.number().int().min(1).max(200).default(100),
+                cursor: z.string().optional(),
+            })
+        )
+        .output(PaginatedContractConnectionsValidator)
+        .query(async ({ ctx, input }) => {
+            const { profile } = ctx.user;
+            const contract = await getContractByUri(decodeURIComponent(input.contractUri));
+
+            if (!contract) {
+                throw new TRPCError({ code: 'NOT_FOUND', message: 'Could not find contract' });
+            }
+
+            if (!(await canReadContractConnections(contract.id, profile.profileId))) {
+                throw new TRPCError({
+                    code: 'UNAUTHORIZED',
+                    message: 'Profile is not in the contract data audience',
+                });
+            }
+
+            try {
+                return await getContractConnections(contract.id, profile.profileId, {
+                    limit: input.limit,
+                    cursor: input.cursor,
+                    domain: ctx.domain,
+                });
+            } catch (error) {
+                if (error instanceof InvalidContractConnectionsCursorError) {
+                    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid cursor' });
+                }
+
+                throw error;
+            }
+        }),
+
     getConsentedData: profileRoute
         .meta({
             openapi: {
@@ -833,13 +972,16 @@ export const contractsRouter = t.router({
                 contractUri: z.string(),
                 boostUri: z.string(),
                 credential: VCValidator.or(JWEValidator),
+                /** 'suggest' lands it for the holder to accept even where the app may write. */
+                mode: z.enum(['suggest']).optional(),
+                expectedExternalGrant: ConsentFlowExternalGrantExpectationValidator.optional(),
             })
         )
         .output(z.string())
         .mutation(async ({ ctx, input }) => {
             const { profile } = ctx.user;
             const { domain } = ctx;
-            const { did, contractUri, boostUri, credential } = input;
+            const { did, contractUri, boostUri, credential, mode } = input;
 
             const decodedDid = decodeURIComponent(did);
             // Get the other profile by DID
@@ -956,6 +1098,8 @@ export const contractsRouter = t.router({
                 skipNotification: true,
                 autoAcceptCredential: false,
                 contractTerms: terms,
+                forceSuggest: mode === 'suggest',
+                expectedExternalGrant: input.expectedExternalGrant,
             });
         }),
 
@@ -982,12 +1126,15 @@ export const contractsRouter = t.router({
                     name: z.string(),
                     endpoint: z.string(),
                 }),
+                /** 'suggest' lands it for the holder to accept even where the app may write. */
+                mode: z.enum(['suggest']).optional(),
+                expectedExternalGrant: ConsentFlowExternalGrantExpectationValidator.optional(),
             })
         )
         .output(z.string())
         .mutation(async ({ ctx, input }) => {
             const { profile } = ctx.user;
-            const { did, contractUri, boostUri, signingAuthority } = input;
+            const { did, contractUri, boostUri, signingAuthority, mode } = input;
             const normalizedSigningAuthority = {
                 ...signingAuthority,
                 name: signingAuthority.name.toLowerCase(),
@@ -1148,6 +1295,8 @@ export const contractsRouter = t.router({
                 skipNotification: true,
                 autoAcceptCredential: false,
                 contractTerms: terms,
+                forceSuggest: mode === 'suggest',
+                expectedExternalGrant: input.expectedExternalGrant,
             });
         }),
 
@@ -1229,20 +1378,67 @@ export const contractsRouter = t.router({
                 profile,
                 contractDetails.contract
             );
-            assertLatestContractApproval(
-                previousTerms,
-                Number(contractDetails.contract.currentVersion ?? 1)
-            );
+            const now = Date.now();
+            const expiredTerms = !isConsentExpiryActive(previousTerms?.expiresAt, now);
+            // An older accepted version can have its own expiry. A missing legacy version
+            // record follows the request write's fallback to the Terms' own expiry.
+            const acceptedVersion =
+                !isSmartResume && previousTerms?.status === 'live' && !expiredTerms
+                    ? await getConsentFlowContractVersion(
+                          contractDetails.contract.id,
+                          Number(previousTerms.consentedVersion ?? 1)
+                      )
+                    : undefined;
+            const expiredLiveConsent =
+                previousTerms?.status === 'live' &&
+                (expiredTerms || !isConsentExpiryActive(acceptedVersion?.expiresAt, now));
+
+            if (isSmartResume || !expiredLiveConsent || !expectedRequestId)
+                assertLatestContractApproval(
+                    previousTerms,
+                    Number(contractDetails.contract.currentVersion ?? 1)
+                );
+            if (expectedRequestId) {
+                const request = await getStoredContractRequest(
+                    contractDetails.contract.id,
+                    profile.profileId,
+                    { mode: 'internal', requestId: expectedRequestId }
+                );
+                if (request?.requestId === expectedRequestId && request.liveReferral) {
+                    if (
+                        !guardianIdentity &&
+                        previousTerms &&
+                        (await hasGuardianApprovalHistory(previousTerms))
+                    ) {
+                        throw new TRPCError({
+                            code: 'FORBIDDEN',
+                            message: 'This consent requires approval from a current guardian',
+                        });
+                    }
+                    const termsId = await acceptContractRequestOnLiveConsent({
+                        contractId: contractDetails.contract.id,
+                        targetProfileId: profile.profileId,
+                        requestId: expectedRequestId,
+                        audienceVersion,
+                        domain: ctx.domain,
+                    });
+                    if (!termsId)
+                        throw new TRPCError({
+                            code: 'CONFLICT',
+                            message:
+                                'The referral or active consent changed. Review the invitation again.',
+                        });
+                    return { termsUri: constructUri('terms', termsId, ctx.domain) };
+                }
+            }
+
             const retrySmartResume =
                 isSmartResume &&
                 Boolean(previousTerms?.smartResumeFingerprint) &&
                 (previousTerms?.status === 'live' ||
                     (previousTerms?.status === 'consumed' && previousTerms.oneTime));
 
-            if (
-                !retrySmartResume &&
-                (await hasProfileConsentedToContract(profile, contractDetails.contract))
-            ) {
+            if (!retrySmartResume && previousTerms?.status === 'live' && !expiredLiveConsent) {
                 try {
                     await upsertRequestedForRelationship(
                         contractDetails.contract.id,
@@ -1265,6 +1461,8 @@ export const contractsRouter = t.router({
                 }
             }
 
+            // Outcome selections can only be attached through updateReferralOutcome.
+            delete terms.outcomes;
             if (!areTermsValid(terms, contractDetails.contract.contract)) {
                 throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid Terms for Contract' });
             }
@@ -1301,7 +1499,7 @@ export const contractsRouter = t.router({
                     contractDetails,
                     {
                         terms,
-                        expiresAt,
+                        expiresAt: expiresAt ?? (expiredTerms ? '' : undefined),
                         oneTime,
                         audienceVersion,
                         expectedRequestId,
@@ -1822,14 +2020,17 @@ export const contractsRouter = t.router({
         .input(
             z.object({
                 termsUri: z.string(),
+                // Omitted for backwards-compatible, explicitly selected credential sharing.
+                automatic: z.boolean().optional(),
                 audienceVersion: z.number().int().nonnegative().optional(),
                 categories: z.record(z.string(), z.string().array()),
+                fieldGenerations: z.record(z.string(), ProfileFieldGenerationValidator).optional(),
             })
         )
         .output(z.boolean())
         .mutation(async ({ ctx, input }) => {
             const { profile } = ctx.user;
-            const { termsUri, categories, audienceVersion } = input;
+            const { termsUri, categories, audienceVersion, automatic, fieldGenerations } = input;
 
             // Verify the terms exist and belong to this profile
             const relationship = await getContractTermsByUri(termsUri);
@@ -1913,10 +2114,81 @@ export const contractsRouter = t.router({
                 relationship,
                 categories,
                 audienceVersion,
-                ctx.domain
+                ctx.domain,
+                automatic,
+                fieldGenerations
             );
 
             return result;
+        }),
+
+    updateReferralOutcome: guardianGatedRoute
+        .meta({
+            openapi: {
+                protect: true,
+                method: 'POST',
+                path: '/consent-flow-contract/outcome',
+                tags: ['Contracts'],
+                summary: 'Attach or remove a referral outcome',
+                description: 'Adds or removes one encrypted outcome URI from consent terms',
+            },
+            requiredScope: 'contracts-data:write',
+        })
+        .input(
+            z
+                .object({
+                    termsUri: z.string(),
+                    uri: z.string(),
+                    audienceVersion: z.number().int().nonnegative().optional(),
+                    remove: z.boolean().default(false),
+                })
+                .refine(input => input.remove || isReferralOutcomeUri(input.uri), {
+                    message: 'Invalid credential URI',
+                    path: ['uri'],
+                })
+        )
+        .output(z.boolean())
+        .mutation(async ({ ctx, input }) => {
+            const { profile } = ctx.user;
+            const relationship = await getContractTermsByUri(input.termsUri);
+            if (!relationship)
+                throw new TRPCError({
+                    code: 'NOT_FOUND',
+                    message: 'Could not find contract terms',
+                });
+            if (relationship.consenter.profileId !== profile.profileId)
+                throw new TRPCError({
+                    code: 'UNAUTHORIZED',
+                    message: 'Profile does not own these terms',
+                });
+            const { isChildAccount, hasGuardianApproval, guardianIdentity } = ctx;
+            assertLatestContractApproval(
+                relationship.terms,
+                Number(relationship.contract.currentVersion ?? 1)
+            );
+            if (relationship.terms.status !== 'live')
+                throw new TRPCError({
+                    code: 'FORBIDDEN',
+                    message: 'Only live contract terms can attach an outcome',
+                });
+            if (isChildAccount && !hasGuardianApproval)
+                throw new TRPCError({
+                    code: 'FORBIDDEN',
+                    message:
+                        'Child accounts require guardian approval to update consented contract terms',
+                });
+            if (!guardianIdentity && (await hasGuardianApprovalHistory(relationship.terms)))
+                throw new TRPCError({
+                    code: 'FORBIDDEN',
+                    message: 'This consent requires approval from a current guardian',
+                });
+            return attachReferralOutcomeToContract(
+                relationship,
+                input.uri,
+                input.audienceVersion ?? Number(relationship.contract.audienceVersion ?? 0),
+                ctx.domain,
+                input.remove
+            );
         }),
 
     getCredentialsForContract: profileRoute
@@ -1983,6 +2255,10 @@ export const contractsRouter = t.router({
                     contractUri: constructUri('contract', terms.contract.id, domain),
                     credentialUri: constructUri('credential', cred.credentialUri, domain),
                     boostUri: constructUri('boost', cred.boostUri, domain),
+                    action:
+                        (cred.transaction as { action?: string } | undefined)?.action === 'suggest'
+                            ? ('suggest' as const)
+                            : ('write' as const),
                 })),
             };
         }),
@@ -2004,18 +2280,27 @@ export const contractsRouter = t.router({
             PaginationOptionsValidator.extend({
                 includeReceived: z.boolean().default(false),
                 limit: PaginationOptionsValidator.shape.limit.default(25),
+                /**
+                 * LC-2423: which deliveries to list. Defaults to direct writes, which
+                 * clients may store; 'suggest' records wait for the holder to accept.
+                 */
+                actions: z
+                    .array(z.enum(['write', 'suggest']))
+                    .min(1)
+                    .optional(),
             }).default({ includeReceived: false, limit: 25 })
         )
         .output(PaginatedContractCredentialsValidator)
         .query(async ({ ctx, input }) => {
             const { profile } = ctx.user;
             const { domain } = ctx;
-            const { includeReceived, limit, cursor } = input;
+            const { includeReceived, limit, cursor, actions } = input;
 
             const results = await getAllCredentialsForProfileTerms(profile.profileId, {
                 limit: limit + 1,
                 cursor,
                 includeReceived,
+                actions,
             });
 
             const credentials = results.slice(0, limit);
@@ -2032,8 +2317,38 @@ export const contractsRouter = t.router({
                     credentialUri: constructUri('credential', cred.credential.id, domain),
                     boostUri: constructUri('boost', cred.boost.id, domain),
                     termsUri: constructUri('terms', cred.terms.id, domain),
+                    action: cred.transaction.action === 'suggest' ? 'suggest' : 'write',
                 })),
             };
+        }),
+
+    dismissContractSuggestion: profileRoute
+        .meta({
+            openapi: {
+                protect: true,
+                method: 'POST',
+                path: '/consent-flow-contracts/credentials/dismiss',
+                tags: ['Contracts'],
+                summary: 'Dismiss a suggested credential',
+                description:
+                    'Dismisses a credential a contract app suggested (LC-2423). It leaves your incoming list and is recorded on your terms. Idempotent.',
+            },
+            requiredScope: 'credentials:write',
+        })
+        .input(z.object({ credentialUri: z.string() }))
+        .output(z.boolean())
+        .mutation(async ({ ctx, input }) => {
+            const dismissed = await dismissContractSuggestion(
+                ctx.user.profile.profileId,
+                getIdFromUri(input.credentialUri)
+            );
+            if (!dismissed) {
+                throw new TRPCError({
+                    code: 'NOT_FOUND',
+                    message: 'No pending suggestion found for this credential',
+                });
+            }
+            return true;
         }),
 
     addAutoBoostsToContract: profileRoute
@@ -2196,7 +2511,9 @@ export const contractsRouter = t.router({
             return true;
         }),
 
-    sendContractRequest: profileRoute
+    // Same auth chain as profileRoute, but the input (which can carry targetEmail) is never
+    // attached to Sentry.
+    sendContractRequest: credentialProfileRoute
         .meta({
             requiredScope: 'contracts:write',
             openapi: {
@@ -2205,13 +2522,65 @@ export const contractsRouter = t.router({
                 path: '/consent-flow-contracts/request',
                 tags: ['Contracts'],
                 summary: 'Send an attributed contract request',
+                description:
+                    'Send to a profile (targetProfileId) or to an email address (targetEmail), never both. Returns the request ID. An email-addressed send always answers pending.',
             },
         })
         .input(SendContractRequestValidator)
-        .output(z.boolean())
+        .output(SendContractRequestResultValidator)
         .mutation(async ({ ctx, input }) =>
-            sendGenericContractRequest(input, ctx.user.profile, ctx.domain)
+            input.targetEmail
+                ? sendContractRequestToEmail(input, ctx.user.profile, ctx.domain, ctx.tenant)
+                : sendGenericContractRequest(input, ctx.user.profile, ctx.domain)
         ),
+
+    getContractRequest: profileRoute
+        .meta({
+            openapi: {
+                protect: true,
+                method: 'GET',
+                path: '/consent-flow-contracts/request',
+                tags: ['Contracts'],
+                summary: 'Get one contract request by its request ID',
+                description:
+                    'Returns the status of a request sent with sendContractRequest. A request addressed to an email shows only that email until it is accepted.',
+            },
+        })
+        .input(z.object({ contractUri: z.string(), requestId: z.string() }))
+        .output(ContractRequestValidator)
+        .query(async ({ ctx, input }) => {
+            const contract = await getContractByUri(input.contractUri);
+            if (!contract)
+                throw new TRPCError({ code: 'NOT_FOUND', message: 'Contract not found' });
+            const request = await getContractRequestById(
+                contract.id,
+                input.requestId,
+                ctx.user.profile.profileId
+            );
+            if (!request) {
+                const invite = await getContractRequestInvite(
+                    contract.id,
+                    input.requestId,
+                    ctx.user.profile.profileId
+                );
+                if (!invite || (invite.attachedProfileId && invite.status !== 'attached'))
+                    throw new TRPCError({
+                        code: 'NOT_FOUND',
+                        message: 'Contract request not found',
+                    });
+                return contractRequestFromInvite(invite);
+            }
+            return {
+                requestId: request.requestId,
+                status: request.status,
+                ...(request.externalReferenceId
+                    ? { externalReferenceId: request.externalReferenceId }
+                    : {}),
+                ...(request.requestedAt ? { requestedAt: request.requestedAt } : {}),
+                ...(request.expiresAt ? { expiresAt: request.expiresAt } : {}),
+                target: contractRequestTarget(ctx.domain, request),
+            };
+        }),
 
     denyContractRequest: profileRoute
         .meta({
@@ -2224,7 +2593,7 @@ export const contractsRouter = t.router({
                 summary: 'Deny a pending contract request as its target',
             },
         })
-        .input(z.object({ contractUri: z.string() }))
+        .input(z.object({ contractUri: z.string(), requestId: z.string().min(1).optional() }))
         .output(z.boolean())
         .mutation(async ({ ctx, input }) => {
             const contract = await getContractByUri(input.contractUri);
@@ -2235,6 +2604,7 @@ export const contractsRouter = t.router({
                 targetProfileId: ctx.user.profile.profileId,
                 actorProfileId: ctx.user.profile.profileId,
                 status: 'denied',
+                requestId: input.requestId,
                 domain: ctx.domain,
             });
         }),
@@ -2277,7 +2647,8 @@ export const contractsRouter = t.router({
                     contractByUri.id,
                     resolvedTargetProfileId,
                     'pending',
-                    null
+                    null,
+                    true
                 );
             } catch (error) {
                 if (error instanceof TRPCError && error.code === 'CONFLICT') throw error;
@@ -2403,7 +2774,7 @@ export const contractsRouter = t.router({
                 tags: ['Contracts'],
                 summary: 'Get requests sent for a given contract',
                 description:
-                    'Gets a list of users and their request statuses for a given contract.',
+                    'Gets a list of requests and their statuses for a given contract. A request addressed to an email has no profile and shows target.email until it is accepted.',
             },
         })
         .input(
@@ -2411,15 +2782,7 @@ export const contractsRouter = t.router({
                 contractUri: z.string(),
             })
         )
-        .output(
-            z.array(
-                ContractRequestFieldsValidator.extend({
-                    profile: LCNProfileValidator,
-                    status: z.enum(['pending', 'accepted', 'denied', 'cancelled']).nullable(),
-                    readStatus: z.enum(['unseen', 'seen']).nullable().optional(),
-                })
-            )
-        )
+        .output(z.array(ContractSentRequestValidator))
         .query(async ({ ctx, input }) => {
             const { profile } = ctx.user;
             const { contractUri } = input;
@@ -2442,17 +2805,26 @@ export const contractsRouter = t.router({
 
             const requests = await getRequestedForList(contractByUri.id, profile.profileId);
 
-            return Promise.all(
-                requests.map(async request => {
-                    const updatedProfile = updateDidForProfile(ctx.domain, request.profile);
-                    return {
-                        ...request,
-                        profile: stripSensitiveProfileListFields(
-                            sanitizeProfileForTier(updatedProfile, 'authenticated')
-                        ),
-                    };
-                })
-            );
+            const rows = requests.map(request => {
+                const { addressedByEmail, email, profile: targetProfile, ...row } = request;
+                const target = contractRequestTarget(ctx.domain, {
+                    addressedByEmail,
+                    status: row.status,
+                    email,
+                    profile: targetProfile,
+                });
+                return 'profile' in target
+                    ? { ...row, target, profile: target.profile }
+                    : // The read state would reveal that the email belongs to an account.
+                      { ...row, readStatus: null, target };
+            });
+            // Sort by send order independently of attachment.
+            return rows.sort((a, b) => {
+                const [left, right] = [a.requestedAt ?? '', b.requestedAt ?? ''];
+                if (left !== right) return left < right ? -1 : 1;
+                const [leftId, rightId] = [a.requestId ?? '', b.requestId ?? ''];
+                return leftId < rightId ? -1 : leftId > rightId ? 1 : 0;
+            });
         }),
 
     getRequestStatusForProfile: profileRoute
@@ -2464,7 +2836,7 @@ export const contractsRouter = t.router({
                 tags: ['Contracts'],
                 summary: 'Get request status for a specific profile under a contract',
                 description:
-                    'Returns the request status and read status for a given profile in a specific contract.',
+                    'Returns the request status and read status for a given profile in a specific contract. A request addressed to an email is returned only to its target until it is accepted; use getContractRequest with the request ID instead.',
             },
         })
         .input(
@@ -2472,10 +2844,12 @@ export const contractsRouter = t.router({
                 contractId: z.string().nullable().optional(),
                 contractUri: z.string().nullable().optional(),
                 targetProfileId: z.string(),
+                requestId: z.string().min(1).optional(),
             })
         )
         .output(
             ContractRequestFieldsValidator.extend({
+                referralOnly: z.boolean().optional(),
                 profile: LCNProfileValidator,
                 status: z.enum(['pending', 'accepted', 'denied', 'cancelled']).nullable(),
                 readStatus: z.enum(['unseen', 'seen']).nullable().optional(),
@@ -2484,7 +2858,7 @@ export const contractsRouter = t.router({
         .query(async ({ ctx, input }) => {
             const { profile } = ctx.user;
 
-            const { contractId, contractUri, targetProfileId } = input;
+            const { contractId, contractUri, targetProfileId, requestId } = input;
 
             const resolvedTargetProfileId = await getProfileIdFromString(
                 targetProfileId,
@@ -2520,15 +2894,27 @@ export const contractsRouter = t.router({
             const requests = await getRequestedForForUser(
                 contract.id,
                 resolvedTargetProfileId,
-                profile.profileId
+                profile.profileId,
+                requestId
             );
 
             if (!requests?.[0]) return null;
+            // An expired email-addressed request is gone for everyone, its target included.
+            if (requests[0].status === 'expired') return null;
+            // This route is keyed by profile ID. Answering for an email-addressed request
+            // would confirm which profile owns the invited email, so answer as if none exists.
+            if (
+                requests[0].addressedByEmail &&
+                requests[0].status !== 'accepted' &&
+                !isCheckingOwnStatus
+            )
+                return null;
 
             const updatedProfile = updateDidForProfile(ctx.domain, requests[0].profile);
 
             return {
                 ...requests[0],
+                referralOnly: isCheckingOwnStatus && requests[0].referralOnly ? true : undefined,
                 profile: stripSensitiveProfileListFields(
                     sanitizeProfileForTier(updatedProfile, 'authenticated')
                 ),
@@ -2551,12 +2937,13 @@ export const contractsRouter = t.router({
             z.object({
                 contractUri: z.string(),
                 targetProfileId: z.string(),
+                requestId: z.string().min(1).optional(),
             })
         )
         .output(z.boolean())
         .mutation(async ({ ctx, input }) => {
             const { profile } = ctx.user;
-            const { contractUri, targetProfileId } = input;
+            const { contractUri, targetProfileId, requestId } = input;
 
             const resolvedTargetProfileId = await getProfileIdFromString(
                 targetProfileId,
@@ -2571,18 +2958,31 @@ export const contractsRouter = t.router({
             if (!contractByUri)
                 throw new TRPCError({ code: 'NOT_FOUND', message: 'Contract not found' });
 
+            const isTarget = profile.profileId === resolvedTargetProfileId;
+            if (requestId && !isTarget)
+                throw new TRPCError({
+                    code: 'UNAUTHORIZED',
+                    message: 'Only the target can mark this request seen by ID',
+                });
             const request = await getStoredContractRequest(
                 contractByUri.id,
-                resolvedTargetProfileId
+                resolvedTargetProfileId,
+                { mode: 'public', viewerProfileId: profile.profileId, requestId }
             );
+            if (requestId && request?.requestId !== requestId)
+                throw new TRPCError({ code: 'NOT_FOUND', message: 'Request not found' });
             if (request?.requestId) {
                 assertGenericRequestWriteScope(ctx.user.scope);
-                if (profile.profileId !== resolvedTargetProfileId)
+                if (!isTarget)
                     throw new TRPCError({
                         code: 'UNAUTHORIZED',
                         message: 'Only the target can mark this request seen',
                     });
-                return markGenericContractRequestSeen(contractByUri.id, resolvedTargetProfileId);
+                return markGenericContractRequestSeen(
+                    contractByUri.id,
+                    resolvedTargetProfileId,
+                    request.requestId
+                );
             }
             if (profile.profileId === resolvedTargetProfileId) {
                 if (!request)
@@ -2606,13 +3006,10 @@ export const contractsRouter = t.router({
                 });
             }
 
+            // A writer only updates a legacy request that already exists. Creating one here would
+            // let a writer tell an unrequested profile apart from one holding a hidden email request.
             try {
-                await upsertRequestedForRelationship(
-                    contractByUri.id,
-                    resolvedTargetProfileId,
-                    undefined,
-                    'seen'
-                );
+                await markLegacyContractRequestSeen(contractByUri.id, resolvedTargetProfileId);
             } catch (error) {
                 throw new TRPCError({
                     code: 'BAD_REQUEST',
@@ -2632,19 +3029,42 @@ export const contractsRouter = t.router({
                 tags: ['Contracts'],
                 summary: 'Cancels/removes a contract request',
                 description:
-                    'Cancels a pending generic request while retaining its history. Owner/writers, the requesting recipient, or the target may cancel. Legacy requests retain deletion behavior.',
+                    'Cancels a pending generic request while retaining its history. Owner/writers, the requesting recipient, or the target may cancel. Pass requestId, or targetProfileId for a request addressed to a profile. Legacy requests retain deletion behavior.',
             },
         })
         .input(
-            z.object({
-                contractUri: z.string(),
-                targetProfileId: z.string(),
-            })
+            z
+                .object({
+                    contractUri: z.string(),
+                    targetProfileId: z.string().optional(),
+                    requestId: z.string().optional(),
+                })
+                .refine(value => Boolean(value.targetProfileId) !== Boolean(value.requestId), {
+                    message: 'Provide exactly one of targetProfileId or requestId',
+                })
         )
         .output(z.boolean())
         .mutation(async ({ ctx, input }) => {
             const { profile } = ctx.user;
-            const { contractUri, targetProfileId } = input;
+            const { contractUri, targetProfileId, requestId } = input;
+
+            if (requestId) {
+                assertGenericRequestWriteScope(ctx.user.scope);
+                const contract = await getContractByUri(contractUri);
+                if (!contract)
+                    throw new TRPCError({ code: 'NOT_FOUND', message: 'Contract not found' });
+                return cancelContractRequestById({
+                    contract,
+                    requestId,
+                    actorProfileId: profile.profileId,
+                    domain: ctx.domain,
+                });
+            }
+            if (!targetProfileId)
+                throw new TRPCError({
+                    code: 'BAD_REQUEST',
+                    message: 'targetProfileId is required',
+                });
 
             const resolvedTargetProfileId = await getProfileIdFromString(
                 targetProfileId,
@@ -2661,7 +3081,8 @@ export const contractsRouter = t.router({
 
             const request = await getStoredContractRequest(
                 contractByUri.id,
-                resolvedTargetProfileId
+                resolvedTargetProfileId,
+                { mode: 'public', viewerProfileId: profile.profileId }
             );
             if (request?.requestId) {
                 assertGenericRequestWriteScope(ctx.user.scope);
@@ -2671,6 +3092,7 @@ export const contractsRouter = t.router({
                     actorProfileId: profile.profileId,
                     status: 'cancelled',
                     domain: ctx.domain,
+                    requestId: request.requestId,
                 });
             }
 
@@ -2722,7 +3144,7 @@ export const contractsRouter = t.router({
                 tags: ['Contracts'],
                 summary: 'Get all contract requests for a target profile',
                 description:
-                    'Gets all contract requests from all contracts for a specified target profile. Users can query their own requests.',
+                    'Gets all contract requests from all contracts for a specified target profile. Users can query their own requests. Requests that were sent to a verified email of the profile are attached first (at most 20 per call).',
             },
         })
         .input(
@@ -2766,6 +3188,10 @@ export const contractsRouter = t.router({
                     message: 'You can only query your own contract requests.',
                 });
             }
+
+            // Safety net: convert pending invites addressed to this profile's verified emails
+            // (at most 20 per call). Never throws; a failure leaves the invite pending.
+            await attachContractRequestInvitesForProfile(profile, ctx.domain);
 
             const requests = await getAllRequestsForTargetProfile(resolvedTargetProfileId);
 

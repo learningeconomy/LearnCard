@@ -32,7 +32,7 @@ import { clearClassLinkDisplayName } from '../auth/classlink/classlinkDisplayNam
 import type { LCNProfile } from '@learncard/types';
 import { getLocale } from '../paraglide/runtime.js';
 
-import { resolveMigrationKey } from './resolveMigrationKey';
+import { MigrationKeyDerivationError, resolveMigrationKey } from './resolveMigrationKey';
 import {
     AuthCoordinatorProvider as BaseAuthCoordinatorProvider,
     useAuthCoordinator as useBaseAuthCoordinator,
@@ -104,6 +104,7 @@ import useSQLiteStorage from 'learn-card-base/hooks/useSQLiteStorage';
 import { createDeviceShareStorage } from 'learn-card-base/security/deviceShareStorage';
 import { networkStore } from 'learn-card-base/stores/NetworkStore';
 
+import { deriveDidKeyFromPrivateKey } from './didFromPrivateKey';
 import { getBespokeLearnCard, getSigningLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import {
     withDeadline,
@@ -916,13 +917,9 @@ const AuthSessionManager: React.FC<{
     }, [showRecoverySetup, authProvider, refreshAuthSession]);
 
     // --- DID derivation (shared between auto-setup and recovery) ---
-    // Uses getSigningLearnCard (no network) so lc.id.did() returns did:key,
-    // which is deterministic and directly tied to the private key.
-    // Must match the server's stored primaryDid (also did:key, from VP auth).
-    const didFromPrivateKey = useCallback(async (privateKey: string): Promise<string> => {
-        const lc = await getSigningLearnCard(privateKey);
-        return lc?.id.did() || '';
-    }, []);
+    // did:key is deterministic and tied to the private key; it must match the
+    // server's stored primaryDid (also did:key, from VP auth).
+    const didFromPrivateKey = useCallback(deriveDidKeyFromPrivateKey, []);
 
     // --- DID-Auth VP signing (for recovery setup write ops) ---
     // Uses getSigningLearnCard (no network) so lc.id.did() returns did:key,
@@ -1001,7 +998,9 @@ const AuthSessionManager: React.FC<{
                 emitAuthDebugEvent('web3auth:migration_key', 'Extracting account upgrade key');
                 const resolved = await resolveMigrationKey({
                     fetchArchivedKey: async () => {
-                        if (!coordinator.keyDerivation.fetchArchivedKey) return null;
+                        if (!coordinator.keyDerivation.fetchArchivedKey) {
+                            return { status: 'failed' };
+                        }
                         const token = await authProvider.getIdToken(true);
                         return coordinator.keyDerivation.fetchArchivedKey(
                             token,
@@ -1043,11 +1042,20 @@ const AuthSessionManager: React.FC<{
                     web3AuthKey: resolved.privateKey,
                     source: 'derived',
                 });
-            } catch {
+            } catch (error) {
                 // Provider and Torus errors can embed credentials. Shared strategy
                 // diagnostics retain safe outcome metadata; never forward raw errors.
                 emitAuthError('web3auth:migration_key', 'Could not prepare account upgrade');
-                fallBack();
+                if (isCurrentAttempt()) {
+                    if (error instanceof MigrationKeyDerivationError) {
+                        migrationCoordinatorRef.current.handleMigrationKeyError(
+                            error.derivationError,
+                            error.archivedKey
+                        );
+                    } else {
+                        migrationCoordinatorRef.current.handleMigrationKeyError(error, 'failed');
+                    }
+                }
             }
         };
 
@@ -2371,11 +2379,8 @@ const AuthCoordinatorSessionProvider: React.FC<AppAuthCoordinatorProviderProps> 
     const clearDBRef = useRef(clearDB);
     clearDBRef.current = clearDB;
 
-    // DID derivation helper — uses getSigningLearnCard (no network) for deterministic did:key
-    const didFromPrivateKey = useCallback(async (privateKey: string): Promise<string> => {
-        const lc = await getSigningLearnCard(privateKey);
-        return lc?.id.did() || '';
-    }, []);
+    // DID derivation helper: deterministic did:key, no wallet or WASM (cold-start path)
+    const didFromPrivateKey = useCallback(deriveDidKeyFromPrivateKey, []);
 
     // Confirms a legacy key belongs to this account before migration writes it.
     const verifyMigrationIdentity = useMemo(

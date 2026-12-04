@@ -16,15 +16,13 @@
  */
 
 import { Capacitor } from '@capacitor/core';
-import { SDK_MODE, Web3Auth } from '@web3auth/single-factor-auth';
-import { CHAIN_NAMESPACES } from '@web3auth/base';
-import { EthereumPrivateKeyProvider } from '@web3auth/ethereum-provider';
 
 import type { KeyDerivationStrategy, ServerKeyStatus } from '@learncard/types';
 import { AuthSessionError } from '@learncard/types';
 import { getLogger } from '../logging/logger';
 import { isNetworkError } from '../helpers/networkError';
 import { ACCOUNT_USES_NEWER_SIGN_IN_MESSAGE } from './accountSignInErrors';
+import { LegacyKeyUnassignedError } from '../auth-coordinator/errors';
 
 const log = getLogger('web3auth-key-derivation');
 const DERIVATION_LOCK = 'learncard:web3auth:key-derivation';
@@ -356,6 +354,15 @@ export const createWeb3AuthStrategy = (
         uid: string,
         progress: { stage: Web3AuthSetupStage }
     ): Promise<string> => {
+        // The Web3Auth SDK (torus, bn.js, elliptic, stream polyfills: ~1 MB) loads only when a key is
+        // actually derived through Web3Auth, not on every app start.
+        const [{ SDK_MODE, Web3Auth }, { CHAIN_NAMESPACES }, { EthereumPrivateKeyProvider }] =
+            await Promise.all([
+                import('@web3auth/single-factor-auth'),
+                import('@web3auth/base'),
+                import('@web3auth/ethereum-provider'),
+            ]);
+
         const privateKeyProvider = new EthereumPrivateKeyProvider({
             config: {
                 chainConfig: {
@@ -371,7 +378,7 @@ export const createWeb3AuthStrategy = (
 
         const web3auth = new Web3Auth({
             clientId: config.clientId,
-            web3AuthNetwork: config.web3AuthNetwork as Parameters<
+            web3AuthNetwork: config.web3AuthNetwork as ConstructorParameters<
                 typeof Web3Auth
             >[0]['web3AuthNetwork'],
             privateKeyProvider,
@@ -512,6 +519,13 @@ export const createWeb3AuthStrategy = (
                     throw error;
                 }
                 const message = rawFailureText(error);
+                if (
+                    progress.stage === 'connect' &&
+                    error instanceof Error &&
+                    error.message === 'new key assignment is temporarily disabled'
+                ) {
+                    throw new LegacyKeyUnassignedError();
+                }
                 const tokenAlreadyUsed = /token is used|duplicate token/i.test(message);
                 const networkFailure =
                     !lockWaitTimedOut && (isNetworkError(error) || isNetworkError(message));

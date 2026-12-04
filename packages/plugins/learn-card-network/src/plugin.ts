@@ -25,6 +25,7 @@ import {
     StoredCredentialEnvelope,
     StoredCredentialEnvelopeValidator,
     isStoredCredentialEnvelope,
+    MISSING_BOOST_ID_WARNING,
     ACT_AS_HEADER,
     HolderEncryptedHandoffValidator,
     type HolderEncryptedHandoff,
@@ -53,6 +54,7 @@ import Mustache from 'mustache';
 import { loadTrustedBoostRegistry } from './trustedBoostRegistry';
 
 import {
+    type BoostAuthenticity,
     LearnCardNetworkPluginDependentMethods,
     LearnCardNetworkPlugin,
     VerifyBoostPlugin,
@@ -2913,6 +2915,10 @@ export async function getLearnCardNetworkPlugin(
                 });
             },
 
+            reconcileReferralAudience: async (_learnCard, input) => {
+                await ensureUser();
+                return client.contracts.reconcileReferralAudience.mutate(input);
+            },
             addContractRecipient: async (_learnCard, contractUri, recipient) => {
                 await ensureUser();
                 return client.contracts.addContractRecipient.mutate({ contractUri, recipient });
@@ -2952,6 +2958,15 @@ export async function getLearnCardNetworkPlugin(
                 return client.contracts.getConsentedDataForContract.query({ uri, ...options });
             },
 
+            createReadableDeliveryRecipient: async (_learnCard, input) => {
+                return client.readableDelivery.createRecipient.mutate(input);
+            },
+            disableReadableDelivery: async (_learnCard, profileId) => {
+                return client.readableDelivery.disable.mutate({ profileId });
+            },
+            getReadableDeliveryData: async (_learnCard, input) => {
+                return client.readableDelivery.read.mutate(input);
+            },
             getConsentFlowDataForDid: async (_learnCard, did, options = {}) => {
                 await ensureUser();
 
@@ -2969,7 +2984,8 @@ export async function getLearnCardNetworkPlugin(
                 did,
                 contractUri,
                 credential,
-                boostUri
+                boostUri,
+                options
             ) => {
                 await ensureUser();
 
@@ -2978,6 +2994,10 @@ export async function getLearnCardNetworkPlugin(
                     contractUri,
                     credential,
                     boostUri,
+                    ...(options?.mode ? { mode: options.mode } : {}),
+                    ...(options?.expectedExternalGrant !== undefined
+                        ? { expectedExternalGrant: options.expectedExternalGrant }
+                        : {}),
                 });
             },
 
@@ -3061,17 +3081,30 @@ export async function getLearnCardNetworkPlugin(
                 return client.contracts.getAllCredentialsForTerms.query(options);
             },
 
+            dismissContractSuggestion: async (_learnCard, credentialUri) => {
+                await ensureUser();
+
+                return client.contracts.dismissContractSuggestion.mutate({ credentialUri });
+            },
+
             verifyConsent: async (_learnCard, uri, profileId) => {
                 await ensureUser();
 
                 return client.contracts.verifyConsent.query({ uri, profileId });
             },
 
+            reserveProfileFieldRevision: async () => {
+                await ensureUser();
+                return client.contracts.reserveProfileFieldRevision.mutate();
+            },
+
             syncCredentialsToContract: async (
                 _learnCard,
                 termsUri,
                 categories,
-                audienceVersion
+                audienceVersion,
+                automatic,
+                fieldGenerations?: Record<string, string>
             ) => {
                 await ensureUser();
 
@@ -3079,6 +3112,26 @@ export async function getLearnCardNetworkPlugin(
                     termsUri,
                     categories,
                     audienceVersion,
+                    automatic,
+                    fieldGenerations,
+                });
+            },
+            attachReferralOutcome: async (_learnCard, termsUri, uri, audienceVersion) => {
+                await ensureUser();
+                return client.contracts.updateReferralOutcome.mutate({
+                    termsUri,
+                    uri,
+                    audienceVersion,
+                    remove: false,
+                });
+            },
+            detachReferralOutcome: async (_learnCard, termsUri, uri, audienceVersion) => {
+                await ensureUser();
+                return client.contracts.updateReferralOutcome.mutate({
+                    termsUri,
+                    uri,
+                    audienceVersion,
+                    remove: true,
                 });
             },
 
@@ -3094,9 +3147,13 @@ export async function getLearnCardNetworkPlugin(
                 await ensureUser();
                 return client.contracts.sendContractRequest.mutate(request);
             },
-            denyContractRequest: async (_learnCard, contractUri) => {
+            getContractRequest: async (_learnCard, contractUri, requestId) => {
                 await ensureUser();
-                return client.contracts.denyContractRequest.mutate({ contractUri });
+                return client.contracts.getContractRequest.query({ contractUri, requestId });
+            },
+            denyContractRequest: async (_learnCard, contractUri, requestId) => {
+                await ensureUser();
+                return client.contracts.denyContractRequest.mutate({ contractUri, requestId });
             },
             sendAiInsightsContractRequest: async (
                 _learnCard,
@@ -3140,7 +3197,8 @@ export async function getLearnCardNetworkPlugin(
                 _learnCard,
                 targetProfileId,
                 contractId,
-                contractUri
+                contractUri,
+                requestId
             ) => {
                 await ensureUser();
 
@@ -3148,6 +3206,7 @@ export async function getLearnCardNetworkPlugin(
                     targetProfileId,
                     contractId: contractId ?? null,
                     contractUri: contractUri ?? null,
+                    requestId,
                 });
             },
 
@@ -3182,22 +3241,35 @@ export async function getLearnCardNetworkPlugin(
                 });
             },
 
-            markContractRequestAsSeen: async (_learnCard, contractUri, targetProfileId) => {
+            markContractRequestAsSeen: async (
+                _learnCard,
+                contractUri,
+                targetProfileId,
+                requestId
+            ) => {
                 await ensureUser();
 
                 return client.contracts.markContractRequestAsSeen.mutate({
                     contractUri,
                     targetProfileId,
+                    requestId,
                 });
             },
 
-            cancelContractRequest: async (_learnCard, contractUri, targetProfileId) => {
+            cancelContractRequest: async (_learnCard, contractUri, target) => {
                 await ensureUser();
 
-                return client.contracts.cancelContractRequest.mutate({
-                    contractUri,
-                    targetProfileId,
-                });
+                return client.contracts.cancelContractRequest.mutate(
+                    typeof target === 'string'
+                        ? { contractUri, targetProfileId: target }
+                        : { contractUri, requestId: target.requestId }
+                );
+            },
+
+            getContractConnections: async (_learnCard, contractUri, options = {}) => {
+                await ensureUser();
+
+                return client.contracts.getContractConnections.query({ contractUri, ...options });
             },
 
             addDidMetadata: async (_learnCard, metadata) => {
@@ -3664,6 +3736,31 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.integrations.deleteIntegration.mutate({ id });
             },
+            setIntegrationWebhook: async (_learnCard, id, webhookUrl) => {
+                await ensureUser();
+
+                return client.integrations.setIntegrationWebhook.mutate({ id, webhookUrl });
+            },
+            getIntegrationWebhook: async (_learnCard, id) => {
+                await ensureUser();
+
+                return client.integrations.getIntegrationWebhook.query({ id });
+            },
+            rotateIntegrationWebhookSecret: async (_learnCard, id) => {
+                await ensureUser();
+
+                return client.integrations.rotateIntegrationWebhookSecret.mutate({ id });
+            },
+            sendIntegrationTestEvent: async (_learnCard, id) => {
+                await ensureUser();
+
+                return client.integrations.sendIntegrationTestEvent.mutate({ id });
+            },
+            getIntegrationEvents: async (_learnCard, id, options = {}) => {
+                await ensureUser();
+
+                return client.integrations.getIntegrationEvents.query({ id, ...options });
+            },
 
             // App Store
             createAppStoreListing: async (_learnCard, integrationId, listing) => {
@@ -4022,6 +4119,10 @@ export async function getLearnCardNetworkPlugin(
                     .parseAsync(result);
             },
 
+            getHcpClient: async () => {
+                await ensureUser();
+                return client.hcp.v1;
+            },
             getLCNClient: () => client,
 
             // Activity
@@ -4076,10 +4177,6 @@ export const getVerifyBoostPlugin = async (
     learnCard: LearnCard<any, any, VerifyExtension>,
     trustedBoostRegistryUrl?: string
 ): Promise<VerifyBoostPlugin> => {
-    // The registry is only needed to name a trusted network, so fetch it on first use
-    // instead of holding up LearnCard initialization.
-    const getBoostRegistry = () => loadTrustedBoostRegistry(trustedBoostRegistryUrl);
-
     const getIssuerDID = (issuer: string | Profile | undefined): string | undefined => {
         if (!issuer) return;
         if (typeof issuer === 'string') {
@@ -4108,11 +4205,33 @@ export const getVerifyBoostPlugin = async (
         const networkDid = `did:web:${match[1]!.replace(/\//g, ':')}`;
         return boostRegistry.find(entry => entry.did === networkDid);
     };
+    const checkBoostAuthenticity = async (
+        credential: VC
+    ): Promise<BoostAuthenticity | undefined> => {
+        const inner = credential?.boostCredential;
+        if (!inner && !credential?.boostId && !credential?.type?.includes('BoostCredential'))
+            return undefined;
+        const boostId = inner?.boostId ?? credential.boostId;
+        if (!boostId) return { state: 'missing-id' };
+        if (inner && inner.boostId !== credential.boostId) return { state: 'mismatched-id' };
+
+        // A legacy wrapper identifies the certifier by its issuer. A direct Boost
+        // identifies its network by the signed URI, not by the signing authority.
+        const { entries, incomplete } = await loadTrustedBoostRegistry(trustedBoostRegistryUrl);
+        const trusted = inner
+            ? getTrustedBoostVerifier(entries, credential.issuer)
+            : getTrustedBoostNetwork(entries, boostId);
+        return trusted
+            ? { state: 'trusted', registry: trusted }
+            : { state: incomplete ? 'unavailable' : 'unlisted' };
+    };
+
     return {
         name: 'VerifyBoost',
         displayName: 'Verify Boost Extension',
         description: 'Adds a check for validating Boost Credentials.',
         methods: {
+            checkBoostAuthenticity: (_learnCard, credential) => checkBoostAuthenticity(credential),
             verifyCredential: async (_learnCard, credential, options) => {
                 const verificationCheck = await learnCard.invoke.verifyCredential(
                     credential,
@@ -4143,9 +4262,7 @@ export const getVerifyBoostPlugin = async (
                         }
 
                         if (!boostId) {
-                            verificationCheck.warnings.push(
-                                'Boost Authenticity could not be verified: Boost ID metadata is missing.'
-                            );
+                            verificationCheck.warnings.push(MISSING_BOOST_ID_WARNING);
                         }
 
                         if (boostCredentialErrors.length > 0) {
@@ -4168,32 +4285,24 @@ export const getVerifyBoostPlugin = async (
                             verificationCheck.warnings.push(
                                 'Boost Authenticity could not be verified: Credential verification failed.'
                             );
-                        } else if (!boostId) {
-                            // The missing metadata warning above explains why trust is unknown.
-                        } else if (
-                            boostCredential &&
-                            boostCredential.boostId !== credential.boostId
-                        ) {
-                            verificationCheck.errors.push(
-                                'Boost Authenticity could not be verified: Boost ID metadata is mismatched.'
-                            );
-                        } else {
-                            // A direct VC is signed by the issuing authority, not by the
-                            // network. Its signed boostId identifies the associated network.
-                            // Legacy wrappers still establish trust through the outer issuer.
-                            const boostRegistry = await getBoostRegistry();
-                            const trustedBoostIssuer = boostCredential
-                                ? getTrustedBoostVerifier(boostRegistry, credential?.issuer)
-                                : getTrustedBoostNetwork(boostRegistry, boostId);
-                            if (trustedBoostIssuer) {
-                                verificationCheck.checks.push(
-                                    `Boost is Authentic. Verified by ${trustedBoostIssuer.id}.`
+                        } else if (boostId) {
+                            const authenticity = await checkBoostAuthenticity(credential);
+                            if (authenticity?.state === 'mismatched-id') {
+                                verificationCheck.errors.push(
+                                    'Boost Authenticity could not be verified: Boost ID metadata is mismatched.'
                                 );
-                            } else {
+                            } else if (authenticity?.state === 'trusted') {
+                                verificationCheck.checks.push(
+                                    `Boost is Authentic. Verified by ${authenticity.registry.id}.`
+                                );
+                            } else if (
+                                authenticity?.state === 'unlisted' ||
+                                authenticity?.state === 'unavailable'
+                            ) {
                                 verificationCheck.warnings.push(
                                     boostCredential
                                         ? `Boost Authenticity could not be verified. Issuer is outside of trust network: ${getIssuerDID(
-                                              credential?.issuer
+                                              credential.issuer
                                           )}`
                                         : `Boost Authenticity could not be verified. Boost ID does not identify a trusted network: ${boostId}`
                                 );

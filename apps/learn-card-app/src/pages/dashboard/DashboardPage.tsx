@@ -13,6 +13,7 @@ import {
     useGetConnections,
     useGetConnectionsRequests,
     useGetCurrentLCNUser,
+    useIsProfileRestoring,
     useGetUnreadUserNotifications,
     useVerifiableData,
     useExistingAiInsightCredential,
@@ -31,10 +32,12 @@ import { summarizeConsent } from '../../components/data-sharing/consentSummary';
 import { BrandingEnum } from 'learn-card-base/components/headerBranding/headerBrandingHelpers';
 import { useModal, ModalTypes, useBrandingConfig } from 'learn-card-base';
 import useOpenMyLearnCard from '../../components/learncard/useOpenMyLearnCard';
+import { prefetchMyLearnCard } from '../../components/learncard/MyLearnCardModal';
 import { ErrorBoundaryFallback } from '../../components/boost/boostErrors/BoostErrorsDisplay';
 import { ErrorBoundary } from 'react-error-boundary';
 
 import pathwayStore from '../../stores/pathways/pathwayStore';
+import { isHeroLoading } from './helpers/heroLoading';
 import { usePathwaysEnabled } from '../pathways/hooks/usePathwaysEnabled';
 import useTheme from '../../theme/hooks/useTheme';
 import useHeaderScrollSync from '../../hooks/useHeaderScrollSync';
@@ -81,11 +84,16 @@ import LinkOutlinedIcon from 'learn-card-base/svgs/LinkOutlinedIcon';
 import AddCredentialIcon from 'learn-card-base/svgs/AddCredentialIcon';
 import ProfileAlertsIsland from '../../components/main-header/ProfileAlertsIsland';
 import { useAppAuth } from '../../providers/AuthCoordinatorProvider';
+import { markDashboardPath, useDashboardPathMark } from '../../helpers/dashboardPathMarks';
+import { markFirstScreenPainted } from 'learn-card-base/helpers/firstScreen';
 
 /** The activity card lists at most three passive records. */
 const RECENT_ACTIVITY_RECORDS = 3;
 
 const DashboardPage: React.FC = () => {
+    markDashboardPath('page_body_render', true);
+    useDashboardPathMark('dashboard_commit');
+    useEffect(() => markFirstScreenPainted(), []);
     const history = useHistory();
     const { track } = useAnalytics();
     const {
@@ -127,6 +135,7 @@ const DashboardPage: React.FC = () => {
 
     const currentUser = useCurrentUser();
     const { currentLCNUser } = useGetCurrentLCNUser();
+    const profileLoading = useIsProfileRestoring();
 
     // Totals come from index counts; only the newest records are listed (LC-2412, LC-2413).
     const collection = useVisibleCredentialCount();
@@ -145,7 +154,7 @@ const DashboardPage: React.FC = () => {
 
     const { data: skillProfileData } =
         useVerifiableData<SkillProfileProfileData>(SKILL_PROFILE_PROFILE_KEY);
-    const { data: skillProfileGoalsData } =
+    const { data: skillProfileGoalsData, isLoading: skillProfileGoalsLoading } =
         useVerifiableData<SkillProfileGoalsData>(SKILL_PROFILE_GOALS_KEY);
 
     const { data: unreadNotificationsData } = useGetUnreadUserNotifications();
@@ -343,6 +352,14 @@ const DashboardPage: React.FC = () => {
         (!hasCredentials || !secondStepDone);
     const heroSlot: 'getStarted' | 'goal' = showGetStarted ? 'getStarted' : 'goal';
 
+    const heroLoading = isHeroLoading({
+        profileLoading,
+        credentialCountLoading: collection.loading,
+        credentialCountFetching: collection.isFetching,
+        pathwaysEnabled,
+        savedGoalsLoading: skillProfileGoalsLoading,
+    });
+
     const withChecklistTracking = (item: {
         key: string;
         label: string;
@@ -523,12 +540,15 @@ const DashboardPage: React.FC = () => {
             shortBio: currentLCNUser?.shortBio,
             professionalTitle: skillProfileData?.professionalTitle,
             onAvatarClick: openMyLearnCard,
+            onAvatarIntent: prefetchMyLearnCard,
             onScanQrTopRight: openQrScanner,
             onNotificationsClick: openNotifications,
             unreadCount: unreadNotifications.length,
             roleSwitcher: <DashboardRoleSwitcher />,
+            profileLoading,
         },
         heroSlot,
+        heroLoading,
         checklistItems: checklistItems.map(withChecklistTracking),
         onDismissGetStarted: dismissGetStarted,
         goalSummary,

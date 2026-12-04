@@ -1,8 +1,9 @@
 import type {} from 'zod-openapi';
 import { z } from 'zod/v4';
 
+import { ReadableDeliveryDisclosureVersionValidator } from './readable-delivery';
 import { PaginationResponseValidator } from './mongo';
-import { StringQuery } from './queries';
+import { BaseStringQuery, StringQuery } from './queries';
 import { UnsignedVCValidator, VCValidator, VPValidator } from './vc';
 import {
     BitstringStatusListEntryValidator,
@@ -400,6 +401,13 @@ export const BoostQueryValidator = z.union([
 ]);
 export type BoostQuery = z.infer<typeof BoostQueryValidator>;
 
+/** A paginated boost is omitted if its name or category matches an exclusion. */
+export const BoostExclusionValidator = z.object({
+    name: BaseStringQuery.optional(),
+    category: BaseStringQuery.optional(),
+});
+export type BoostExclusion = z.infer<typeof BoostExclusionValidator>;
+
 export const PaginatedBoostsValidator = PaginationResponseValidator.extend({
     records: BoostValidator.array(),
 });
@@ -753,6 +761,8 @@ export const ConsentFlowContractScopeValidator = z.object({
     key: z.string(),
     required: z.boolean(),
     reason: z.string().optional(),
+    /** Write credential categories only: false means the app may only suggest (LC-2423). */
+    canWrite: z.boolean().optional(),
 });
 export type ConsentFlowContractScope = z.infer<typeof ConsentFlowContractScopeValidator>;
 
@@ -854,7 +864,59 @@ export type ConsentFlowContractNotificationData = z.infer<
     typeof ConsentFlowContractNotificationDataValidator
 >;
 
+/**
+ * Optional HCP (Human Context Protocol) section of a ConsentFlow contract (LC-2421).
+ * The contract owner names the agent DIDs that may act under it and the HCP access a
+ * person can grant when they allow it. The person's own choice among `categories` lives
+ * in their ConsentFlow terms (`terms.hcp`), which the HCP grant follows. Changing this
+ * section never moves terms holders to another version on its own.
+ */
+export const ConsentFlowContractHcpValidator = z.object({
+    /** DIDs of the agents (Context Clients) allowed to act under this contract. */
+    agents: z.array(z.string().min(1).max(2048)).min(1).max(50),
+    /** HCP categories: registered ids or custom absolute URIs. */
+    categories: z.array(z.string().min(1).max(2048)).min(1).max(20),
+    /** Read only for now. */
+    actions: z.array(z.enum(['read'])).min(1),
+    purposes: z
+        .array(
+            z.object({
+                code: z.string().min(1).max(2048),
+                description: z.string().min(1).max(1000),
+            })
+        )
+        .min(1)
+        .max(50),
+    /** How long a grant lasts: 1h/4h/24h temporary, or ongoing (persistent). */
+    duration: z.enum(['1h', '4h', '24h', 'ongoing']),
+});
+export type ConsentFlowContractHcp = z.infer<typeof ConsentFlowContractHcpValidator>;
+
+/**
+ * A write credential category. `canWrite: false` lets the app only suggest credentials
+ * in this category; missing means true so existing contracts keep direct write (LC-2423).
+ */
+export const ConsentFlowContractWriteCategoryValidator = z.object({
+    required: z.boolean(),
+    defaultEnabled: z.boolean().optional(),
+    reason: z.string().optional(),
+    canWrite: z.boolean().optional(),
+});
+export type ConsentFlowContractWriteCategory = z.infer<
+    typeof ConsentFlowContractWriteCategoryValidator
+>;
+
 export const ConsentFlowContractValidator = z.object({
+    /** Additional outcome issuers accepted by the contract owner. */
+    expectedIssuers: z
+        .array(
+            z
+                .string()
+                .regex(/^did:[a-z0-9]+:[^\s]+$/)
+                .max(2048)
+        )
+        .max(50)
+        .optional(),
     read: z
         .object({
             anonymize: z.boolean().optional(),
@@ -889,14 +951,7 @@ export const ConsentFlowContractValidator = z.object({
             credentials: z
                 .object({
                     categories: z
-                        .record(
-                            z.string(),
-                            z.object({
-                                required: z.boolean(),
-                                defaultEnabled: z.boolean().optional(),
-                                reason: z.string().optional(),
-                            })
-                        )
+                        .record(z.string(), ConsentFlowContractWriteCategoryValidator)
                         .default({}),
                 })
                 .prefault({ categories: {} }),
@@ -912,6 +967,7 @@ export const ConsentFlowContractValidator = z.object({
                 .default({}),
         })
         .prefault({ credentials: { categories: {} }, personal: {} }),
+    hcp: ConsentFlowContractHcpValidator.optional(),
 });
 export type ConsentFlowContract = z.infer<typeof ConsentFlowContractValidator>;
 export type ConsentFlowContractInput = z.input<typeof ConsentFlowContractValidator>;
@@ -922,10 +978,21 @@ const ConsentFlowContractScopePatchValidator = z
         reason: z.string().optional(),
     })
     .nullable();
+const ConsentFlowContractWriteCategoryPatchValidator =
+    ConsentFlowContractWriteCategoryValidator.nullable();
 
 export const ConsentFlowContractChangesValidator = z.object({
     contract: z
         .object({
+            expectedIssuers: z
+                .array(
+                    z
+                        .string()
+                        .regex(/^did:[a-z0-9]+:[^\s]+$/)
+                        .max(2048)
+                )
+                .max(50)
+                .optional(),
             read: z
                 .object({
                     anonymize: z.boolean().optional(),
@@ -946,7 +1013,7 @@ export const ConsentFlowContractChangesValidator = z.object({
                     credentials: z
                         .object({
                             categories: z
-                                .record(z.string(), ConsentFlowContractScopePatchValidator)
+                                .record(z.string(), ConsentFlowContractWriteCategoryPatchValidator)
                                 .optional(),
                         })
                         .optional(),
@@ -955,6 +1022,8 @@ export const ConsentFlowContractChangesValidator = z.object({
                         .optional(),
                 })
                 .optional(),
+            /** Replaces the whole HCP section; null removes it. */
+            hcp: ConsentFlowContractHcpValidator.nullable().optional(),
         })
         .optional(),
     name: z.string().optional(),
@@ -972,7 +1041,45 @@ export const ConsentFlowContractChangesValidator = z.object({
 });
 export type ConsentFlowContractChanges = z.input<typeof ConsentFlowContractChangesValidator>;
 
+/** Owner-only inspection or atomic replacement of a referral's pre-consent audience. */
+export const ReferralAudienceInputValidator = z.object({
+    contractUri: z.string(),
+    recipients: z.array(z.string().min(1)).max(50),
+    dryRun: z.boolean().default(true),
+    // Guard membership rather than disclosure-version changes to the same recipients.
+    expectedRecipients: z.array(z.string().min(1)).optional(),
+});
+export type ReferralAudienceInput = z.input<typeof ReferralAudienceInputValidator>;
+// The versioned update may also replace an unchanged, pre-consent referral audience.
+export const ReferralAudienceContractUpdateValidator = ReferralAudienceInputValidator.pick({
+    recipients: true,
+}).extend({
+    expectedRecipients: z.array(z.string().min(1)),
+    allowReconsent: z.boolean().default(false),
+});
+export type ReferralAudienceContractUpdate = z.input<
+    typeof ReferralAudienceContractUpdateValidator
+>;
+export const ReferralAudienceResultValidator = z.object({
+    changed: z.boolean(),
+    frozen: z.boolean(),
+    writers: z.array(z.string()),
+});
+export type ReferralAudienceResult = z.infer<typeof ReferralAudienceResultValidator>;
+
 export const ConsentFlowContractDetailsValidator = z.object({
+    readableDeliveryRecipients: z
+        .array(
+            z.object({
+                profileId: z.string(),
+                displayName: z.string(),
+                agentDid: z.string(),
+                enabled: z.boolean(),
+                disclosureVersion: ReadableDeliveryDisclosureVersionValidator,
+            })
+        )
+        .optional(),
+    referralProgram: z.string().optional(),
     contract: ConsentFlowContractValidator,
     owner: LCNProfileValidator,
     name: z.string(),
@@ -1009,9 +1116,17 @@ export const ConsentFlowContractDetailsValidator = z.object({
 export type ConsentFlowContractDetails = z.infer<typeof ConsentFlowContractDetailsValidator>;
 export type ConsentFlowContractDetailsInput = z.input<typeof ConsentFlowContractDetailsValidator>;
 
-export const ConsentFlowContractRequestStatusValidator = z
-    .enum(['pending', 'accepted', 'denied', 'cancelled'])
-    .nullable();
+export const ContractRequestStatusValueValidator = z.enum([
+    'pending',
+    'accepted',
+    'denied',
+    'cancelled',
+    'expired',
+]);
+export type ContractRequestStatusValue = z.infer<typeof ContractRequestStatusValueValidator>;
+
+export const ConsentFlowContractRequestStatusValidator =
+    ContractRequestStatusValueValidator.nullable();
 export type ConsentFlowContractRequestStatus = z.infer<
     typeof ConsentFlowContractRequestStatusValidator
 >;
@@ -1035,12 +1150,18 @@ export const ContractRequestFieldsValidator = ConsentFlowReferralValidator.parti
 });
 export type ContractRequestFields = z.infer<typeof ContractRequestFieldsValidator>;
 
-export const SendContractRequestValidator = z.object({
-    contractUri: z.string(),
-    targetProfileId: z.string(),
-    externalReferenceId: z.string().trim().min(1).max(256).optional(),
-    message: z.string().trim().max(500).optional(),
-});
+/** Send to a profile (`targetProfileId`, a profile ID or DID) or to an email (`targetEmail`). */
+export const SendContractRequestValidator = z
+    .object({
+        contractUri: z.string(),
+        targetProfileId: z.string().optional(),
+        targetEmail: z.string().trim().email().max(320).optional(),
+        externalReferenceId: z.string().trim().min(1).max(256).optional(),
+        message: z.string().trim().max(500).optional(),
+    })
+    .refine(value => Boolean(value.targetProfileId) !== Boolean(value.targetEmail), {
+        message: 'Provide exactly one of targetProfileId or targetEmail',
+    });
 export type SendContractRequest = z.infer<typeof SendContractRequestValidator>;
 
 export const ConsentFlowWebhookMetadataValidator = z.object({
@@ -1066,6 +1187,7 @@ export const ConsentFlowWebhookMetadataValidator = z.object({
 export type ConsentFlowWebhookMetadata = z.infer<typeof ConsentFlowWebhookMetadataValidator>;
 
 export const ConsentFlowContractRequestForProfileValidator = ContractRequestFieldsValidator.extend({
+    referralOnly: z.boolean().optional(),
     profile: LCNProfileValidator,
     status: ConsentFlowContractRequestStatusValidator,
     readStatus: ConsentFlowContractRequestReadStatusValidator.optional(),
@@ -1081,13 +1203,55 @@ export type ConsentFlowContractRequestForProfileList = z.infer<
     typeof ConsentFlowContractRequestForProfileListValidator
 >;
 
+/** Result of `sendContractRequest`. Email-addressed sends always answer `pending`. */
+export const SendContractRequestResultValidator = z.object({
+    requestId: z.string(),
+    status: ContractRequestStatusValueValidator,
+});
+export type SendContractRequestResult = z.infer<typeof SendContractRequestResultValidator>;
+
+/** Who a request is addressed to. An email-addressed request shows only the email until accepted. */
+export const ContractRequestTargetValidator = z.union([
+    z.object({ email: z.string() }),
+    z.object({ profile: LCNProfileValidator }),
+]);
+export type ContractRequestTarget = z.infer<typeof ContractRequestTargetValidator>;
+
+/** One request read by its request ID. */
+export const ContractRequestValidator = z.object({
+    requestId: z.string(),
+    status: ContractRequestStatusValueValidator,
+    externalReferenceId: z.string().optional(),
+    requestedAt: z.string().optional(),
+    expiresAt: z.string().optional(),
+    target: ContractRequestTargetValidator,
+});
+export type ContractRequest = z.infer<typeof ContractRequestValidator>;
+
+/** A row of `getContractSentRequests`. `profile` is absent for email-addressed requests until accepted. */
+export const ContractSentRequestValidator = ContractRequestFieldsValidator.extend({
+    profile: LCNProfileValidator.optional(),
+    target: ContractRequestTargetValidator.optional(),
+    expiresAt: z.string().optional(),
+    status: ConsentFlowContractRequestStatusValidator,
+    readStatus: ConsentFlowContractRequestReadStatusValidator.optional(),
+});
+export type ContractSentRequest = z.infer<typeof ContractSentRequestValidator>;
+
 export const PaginatedConsentFlowContractsValidator = PaginationResponseValidator.extend({
     records: ConsentFlowContractDetailsValidator.omit({ owner: true }).array(),
 });
 export type PaginatedConsentFlowContracts = z.infer<typeof PaginatedConsentFlowContractsValidator>;
 
 export const ConsentFlowContractDataValidator = z.object({
-    credentials: z.object({ categories: z.record(z.string(), z.string().array()).default({}) }),
+    credentials: z.object({
+        categories: z.record(z.string(), z.string().array()).default({}),
+        /** Individually attached referral outcomes, independent of category grants. */
+        selected: z
+            .object({ category: z.literal('Outcome'), uri: z.string() })
+            .array()
+            .optional(),
+    }),
     personal: z.record(z.string(), z.string()).default({}),
     date: z.string(),
 });
@@ -1098,15 +1262,59 @@ export const PaginatedConsentFlowDataValidator = PaginationResponseValidator.ext
 });
 export type PaginatedConsentFlowData = z.infer<typeof PaginatedConsentFlowDataValidator>;
 
+/**
+ * Clock-independent, fixed-width server revision and opaque source digest.
+ * Legacy ISO generations sort below every reserved revision and remain readable.
+ */
+export const ProfileFieldGenerationValidator = z.string().refine(value => {
+    if (/^r:\d{16}:[0-9a-f]{64}$/.test(value)) {
+        const revision = Number(value.slice(2, 18));
+        return Number.isSafeInteger(revision) && revision > 0;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z:[0-9a-f]{64}$/.test(value)) return false;
+    const timestamp = value.slice(0, 24);
+    const date = new Date(timestamp);
+    return Number.isFinite(date.getTime()) && date.toISOString() === timestamp;
+}, 'Invalid profile field generation');
+
 export const ConsentFlowTermValidator = z.object({
     sharing: z.boolean().optional(),
     shared: z.string().array().optional(),
     shareAll: z.boolean().optional(),
     shareUntil: z.string().optional(),
+    fieldGeneration: ProfileFieldGenerationValidator.optional(),
 });
 export type ConsentFlowTerm = z.infer<typeof ConsentFlowTermValidator>;
 
+/** Opaque external consent reference; it never grants additional network permissions. */
+export const ConsentFlowExternalGrantValidator = z.strictObject({
+    issuer: z.string().min(1).max(2048).regex(/^\S+$/),
+    ref: z.string().min(1).max(2048).regex(/^\S+$/),
+    revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    hash: z.string().min(1).max(512).regex(/^\S+$/),
+});
+export type ConsentFlowExternalGrant = z.infer<typeof ConsentFlowExternalGrantValidator>;
+
+export const ConsentFlowExternalGrantExpectationValidator = ConsentFlowExternalGrantValidator.pick({
+    revision: true,
+    hash: true,
+});
+export type ConsentFlowExternalGrantExpectation = z.infer<
+    typeof ConsentFlowExternalGrantExpectationValidator
+>;
+
+/**
+ * The person's choice among a contract's `hcp.categories` (LC-2421). Missing means the
+ * terms say nothing about HCP; an empty list means the person chose none.
+ */
+export const ConsentFlowTermsHcpValidator = z.object({
+    categories: z.array(z.string().min(1).max(2048)).max(20),
+});
+export type ConsentFlowTermsHcp = z.infer<typeof ConsentFlowTermsHcpValidator>;
+
 export const ConsentFlowTermsValidator = z.object({
+    externalGrant: ConsentFlowExternalGrantValidator.optional(),
+    outcomes: z.string().array().optional(),
     read: z
         .object({
             anonymize: z.boolean().optional(),
@@ -1123,12 +1331,22 @@ export const ConsentFlowTermsValidator = z.object({
     write: z
         .object({
             credentials: z
-                .object({ categories: z.record(z.string(), z.boolean()).default({}) })
+                .object({
+                    /** On means the app may at least suggest credentials in this category. */
+                    categories: z.record(z.string(), z.boolean()).default({}),
+                    /**
+                     * Per category: false keeps the app to suggestions; missing means true.
+                     * Direct write also needs the contract category's canWrite (LC-2423).
+                     */
+                    canWrite: z.record(z.string(), z.boolean()).optional(),
+                })
                 .prefault({ categories: {} }),
             personal: z.record(z.string(), z.boolean()).default({}),
         })
         .prefault({ credentials: { categories: {} }, personal: {} }),
     deniedWriters: z.array(z.string()).optional(),
+    /** The HCP categories the person allows under the contract's `hcp` section. */
+    hcp: ConsentFlowTermsHcpValidator.optional(),
 });
 export type ConsentFlowTerms = z.infer<typeof ConsentFlowTermsValidator>;
 export type ConsentFlowTermsInput = z.input<typeof ConsentFlowTermsValidator>;
@@ -1274,6 +1492,9 @@ export const ConsentFlowTransactionActionValidator = z.enum([
     'withdraw',
     'write',
     'reconsent',
+    'suggest',
+    'dismiss',
+    'referral',
 ]);
 export type ConsentFlowTransactionAction = z.infer<typeof ConsentFlowTransactionActionValidator>;
 
@@ -1299,10 +1520,13 @@ export type ConsentFlowTransactionsQueryInput = z.input<
     typeof ConsentFlowTransactionsQueryValidator
 >;
 
+export const MAX_REFERRAL_OUTCOMES = 100;
+
 export const ConsentFlowTransactionValidator = z.object({
     expiresAt: z.string().optional(),
     oneTime: z.boolean().optional(),
     terms: ConsentFlowTermsValidator.optional(),
+    outcomeChange: z.object({ uri: z.string(), remove: z.boolean() }).optional(),
     guardianApproval: ConsentFlowGuardianApprovalValidator.optional(),
     referral: ConsentFlowReferralValidator.optional(),
     id: z.string(),
@@ -1375,6 +1599,8 @@ export const ContractCredentialValidator = z.object({
     boostUri: z.string(),
     category: z.string().optional(),
     date: z.string(),
+    /** 'suggest' records wait for the holder to accept; missing means 'write'. */
+    action: z.enum(['write', 'suggest']).optional(),
 });
 export type ContractCredential = z.infer<typeof ContractCredentialValidator>;
 
@@ -1413,6 +1639,7 @@ export const LCNNotificationTypeEnumValidator = z.enum([
     'CREDENTIAL_UNSUSPENDED',
     'CREDENTIAL_REFRESHED',
     'CONSENT_FLOW_CONTRACT_UPDATED',
+    'CREDENTIAL_SUGGESTED',
 ]);
 
 export type LCNNotificationTypeEnum = z.infer<typeof LCNNotificationTypeEnumValidator>;
@@ -1451,6 +1678,8 @@ export const LCNNotificationInboxValidator = z.object({
 });
 
 export type LCNNotificationInbox = z.infer<typeof LCNNotificationInboxValidator>;
+
+export const CONTRACT_REFERRAL_UPDATED_NOTIFICATION = 'contract-referral-updated';
 
 export const LCNNotificationMetadataValidator = z
     .object({
@@ -1498,6 +1727,10 @@ export const LCNNotificationValidator = z.object({
 });
 
 export type LCNNotification = z.infer<typeof LCNNotificationValidator>;
+
+export const isReferralUpdateNotification = (notification: LCNNotification): boolean =>
+    notification.type === 'CONSENT_FLOW_TRANSACTION' &&
+    notification.data?.metadata?.type === CONTRACT_REFERRAL_UPDATED_NOTIFICATION;
 
 export const AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX = 'auth-grant:';
 export const ACT_AS_HEADER = 'X-LearnCard-Act-As';
@@ -2099,6 +2332,11 @@ export const LCNIntegrationValidator = z.object({
     publishableKey: z.string(),
     whitelistedDomains: z.array(LCNDomainOrOriginValidator).default([]),
 
+    // Contract event webhook and change feed (LC-2370). Encrypted secrets are never exposed.
+    webhookUrl: z.string().optional(),
+    hasWebhookSecret: z.boolean().optional(),
+    contractEventsEnabledAt: z.string().optional(),
+
     // Setup/onboarding status
     status: LCNIntegrationStatusEnum.default('setup'),
     guideType: z.string().optional(),
@@ -2120,11 +2358,38 @@ export const LCNIntegrationCreateValidator = z.object({
 
 export type LCNIntegrationCreateType = z.infer<typeof LCNIntegrationCreateValidator>;
 
+/**
+ * URL of an Integration's contract-event webhook: an absolute URL whose scheme is exactly
+ * `http` or `https`, at most 2048 characters, without a username or password (the delivery
+ * transport refuses those, so they would be stored and then never delivered).
+ */
+export const IntegrationWebhookUrlValidator = z
+    .url({ protocol: /^https?$/ })
+    .max(2048)
+    .refine(
+        value => {
+            try {
+                const url = new URL(value);
+
+                return url.username === '' && url.password === '';
+            } catch {
+                return false;
+            }
+        },
+        { message: 'Webhook URL must not contain a username or password' }
+    );
+
 export const LCNIntegrationUpdateValidator = z.object({
     name: z.string().optional(),
     description: z.string().optional(),
     whitelistedDomains: z.array(LCNDomainOrOriginValidator).optional(),
     rotatePublishableKey: z.boolean().optional(),
+
+    // Contract event change feed (LC-2370). The webhook URL is set with setIntegrationWebhook.
+    contractEventsEnabled: z
+        .boolean()
+        .optional()
+        .describe('true enables the contract event feed without a webhook; false disables it.'),
 
     // Setup/onboarding updates
     status: LCNIntegrationStatusEnum.optional(),
@@ -2151,6 +2416,165 @@ export const PaginatedLCNIntegrationsValidator = PaginationResponseValidator.ext
 });
 
 export type PaginatedLCNIntegrationsType = z.infer<typeof PaginatedLCNIntegrationsValidator>;
+
+// Integration change feed and signed webhooks (LC-2370)
+export const IntegrationEventTypeValidator = z.enum([
+    'request_sent',
+    'request_accepted',
+    'request_denied',
+    'request_cancelled',
+    'request_expired',
+    'referral_attached',
+    'consent_created',
+    'consent_updated',
+    'consent_withdrawn',
+    'credentials_synced',
+    'contract_retired',
+    'consent_paused',
+    'consent_suspended',
+    'consent_expired',
+    'integration.test',
+]);
+export type IntegrationEventType = z.infer<typeof IntegrationEventTypeValidator>;
+
+export const IntegrationEventRoleValidator = z.enum(['owner', 'writer', 'recipient', 'requester']);
+export type IntegrationEventRole = z.infer<typeof IntegrationEventRoleValidator>;
+
+export const IntegrationEventSubjectValidator = z.object({
+    profileId: z.string(),
+    did: z.string(),
+    didKey: z.string(),
+});
+export type IntegrationEventSubject = z.infer<typeof IntegrationEventSubjectValidator>;
+
+/**
+ * One record in an integration's change feed. The same object is the exact body of the signed
+ * webhook. It carries identifiers only: no shared credentials and no personal fields.
+ */
+export const IntegrationEventValidator = z.object({
+    eventId: z.string(),
+    deliveryKey: z.string(),
+    sequence: z.number().int().nonnegative(),
+    type: IntegrationEventTypeValidator,
+    contractUri: z.string(),
+    termsUri: z.string().optional(),
+    subject: IntegrationEventSubjectValidator.optional(),
+    requestId: z.string().optional(),
+    externalReferenceId: z.string().optional(),
+    reason: z.string().optional(),
+    /** Credential category the event is about. Set for `reason: "share_until_passed"`. */
+    category: z.string().optional(),
+    role: IntegrationEventRoleValidator,
+    occurredAt: z.string(),
+});
+export type IntegrationEvent = z.infer<typeof IntegrationEventValidator>;
+
+export const IntegrationEventsResponseValidator = z.object({
+    records: IntegrationEventValidator.array(),
+    cursor: z.string().optional(),
+    latestCursor: z.string(),
+    hasMore: z.boolean(),
+});
+export type IntegrationEventsResponse = z.infer<typeof IntegrationEventsResponseValidator>;
+
+/**
+ * Result of setting, replacing or removing an Integration's webhook URL. `secret` is the
+ * plaintext signing secret and is only present when this call created the Integration's first
+ * secret; it is never returned again.
+ */
+export const IntegrationWebhookRegistrationValidator = z.object({
+    webhookUrl: z.string().nullable(),
+    secret: z.string().optional(),
+    contractEventsEnabledAt: z.string().optional(),
+});
+export type IntegrationWebhookRegistration = z.infer<
+    typeof IntegrationWebhookRegistrationValidator
+>;
+
+export const IntegrationWebhookStateValidator = z.enum(['active', 'failing', 'disabled']);
+export type IntegrationWebhookState = z.infer<typeof IntegrationWebhookStateValidator>;
+
+/**
+ * Configuration and delivery health of an Integration's webhook. Never contains a secret.
+ *
+ * `state` is `disabled` when there is no webhook URL or contract events are disabled,
+ * `failing` when the most recent delivery attempt failed, and `active` otherwise.
+ * `lastFailureReason` is a short fixed code such as `http_500`, `timeout`, `network_error` or
+ * `redirect` (the endpoint answered with a redirect, which is not followed) or
+ * `invalid_webhook` (the address was refused before any request); it never contains a URL or a
+ * response body.
+ */
+export const IntegrationWebhookStatusValidator = z.object({
+    webhookUrl: z.string().nullable(),
+    state: IntegrationWebhookStateValidator,
+    contractEventsEnabledAt: z.string().optional(),
+    hasSecret: z.boolean(),
+    secretVersion: z
+        .number()
+        .int()
+        .describe('0 without a secret, 1 for the first secret, plus 1 for every rotation.'),
+    previousSecretExpiresAt: z.string().optional(),
+    lastSuccessAt: z.string().optional(),
+    lastFailureAt: z.string().optional(),
+    lastFailureReason: z.string().optional(),
+    pendingDeliveries: z
+        .number()
+        .int()
+        .describe('Feed records waiting for their first delivery attempt.'),
+    retryingDeliveries: z
+        .number()
+        .int()
+        .describe('Feed records that were attempted at least once and will be tried again.'),
+});
+export type IntegrationWebhookStatus = z.infer<typeof IntegrationWebhookStatusValidator>;
+
+export const IntegrationWebhookSecretRotationValidator = z.object({
+    secret: z.string(),
+    previousSecretExpiresAt: z.string().optional(),
+});
+export type IntegrationWebhookSecretRotation = z.infer<
+    typeof IntegrationWebhookSecretRotationValidator
+>;
+
+/**
+ * Result of one synchronous test ping. `httpStatus` is present when the receiver answered,
+ * `latencyMs` when a request was made (not for `invalid_webhook` or `no_webhook`), and `error` is a
+ * short fixed code (`http_<status>`, `timeout`, `network_error`, `redirect`, `invalid_webhook`,
+ * `no_webhook`) when it was not delivered. `redirect` means the endpoint answered with a
+ * redirect, which is never followed: `httpStatus` is its 3xx code. `invalid_webhook` means the
+ * address was refused before any request was sent.
+ */
+export const IntegrationTestEventResultValidator = z.object({
+    delivered: z.boolean(),
+    httpStatus: z.number().optional(),
+    latencyMs: z.number().optional(),
+    error: z.string().optional(),
+});
+export type IntegrationTestEventResult = z.infer<typeof IntegrationTestEventResultValidator>;
+
+export const ContractConnectionStatusValidator = z.enum(['live', 'needs_reconsent', 'suspended']);
+export type ContractConnectionStatus = z.infer<typeof ContractConnectionStatusValidator>;
+
+/**
+ * One current connection (consenter) of a contract, as returned by the connections snapshot.
+ * Identifiers only, the same as an integration event: no shared credentials or personal fields.
+ */
+export const ContractConnectionValidator = z.object({
+    profileId: z.string(),
+    did: z.string(),
+    didKey: z.string(),
+    termsUri: z.string(),
+    status: ContractConnectionStatusValidator,
+    requestId: z.string().optional(),
+    externalReferenceId: z.string().optional(),
+    updatedAt: z.string(),
+});
+export type ContractConnection = z.infer<typeof ContractConnectionValidator>;
+
+export const PaginatedContractConnectionsValidator = PaginationResponseValidator.extend({
+    records: ContractConnectionValidator.array(),
+});
+export type PaginatedContractConnections = z.infer<typeof PaginatedContractConnectionsValidator>;
 
 export const ClaimTokenValidator = z.object({
     token: z.string(),

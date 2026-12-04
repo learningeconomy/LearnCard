@@ -2,7 +2,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { getIdFromUri } from '@helpers/uri.helpers';
 import { flattenObject } from '@helpers/objects.helpers';
 import {
+    ACCEPTED_VERSION_PREDICATE,
+    isConsentExpiryActive,
+    isConsentUnexpired,
+} from '@helpers/consent-expiry.helpers';
+import {
     classifyContractChange,
+    classifyHcpChange,
     diffContractChange,
     buildContractUpdatePreview,
 } from '@learncard/helpers';
@@ -18,6 +24,7 @@ import type {
     ConsentFlowContractDetails,
     ConsentFlowTermsStatus,
     ConsentFlowContractDiff,
+    ReferralAudienceContractUpdate,
 } from '@learncard/types';
 import { z } from 'zod';
 import { migrateLegacyConsentFlowContracts } from '@helpers/consentflow-legacy-migration.helpers';
@@ -28,7 +35,10 @@ import { getProfileByProfileId } from '@accesslayer/profile/read';
 import { getSigningAuthorityForUserByName } from '@accesslayer/signing-authority/relationships/read';
 import { getBoostById } from '@accesslayer/boost/read';
 import { canProfileIssueBoost } from '@accesslayer/boost/relationships/read';
-import { tryDispatchContractEvent } from '@helpers/contract-events.helpers';
+import {
+    tryDispatchContractEvent,
+    tryFanOutContractIntegrationEvents,
+} from '@helpers/contract-events.helpers';
 
 export type StoredContractVersion = {
     id: string;
@@ -139,18 +149,30 @@ const mergeConsentFlowContractPatch = (
               personal: mergeScopePatch(current.write.personal, patch.write.personal),
           }
         : current.write;
-    return ConsentFlowContractValidator.parse({ ...current, read, write });
+    // The HCP section is replaced whole (LC-2421); null removes it.
+    // Leave the key out when absent: an undefined key would fail the deep-equal no-op check.
+    const hcp = patch?.hcp === undefined ? current.hcp : (patch.hcp ?? undefined);
+    const merged: ConsentFlowContractType = {
+        ...current,
+        ...(patch?.expectedIssuers !== undefined ? { expectedIssuers: patch.expectedIssuers } : {}),
+        read,
+        write,
+    };
+    delete merged.hcp;
+    if (hcp) merged.hcp = hcp;
+    return ConsentFlowContractValidator.parse(merged);
 };
 export const getConsentFlowContractVersionRecord = async (
     contractId: string,
-    versionNumber: number
+    versionNumber: number,
+    migrateLegacy = true
 ): Promise<StoredContractVersion | null> => {
     let result = await neogma.queryRunner.run(
         `MATCH (:ConsentFlowContract {id:$contractId})-[:HAS_VERSION]->(v:ConsentFlowContractVersion {version:$version})
          RETURN properties(v) AS version LIMIT 1`,
         { contractId, version: versionNumber }
     );
-    if (!result.records.length && versionNumber === 1) {
+    if (!result.records.length && versionNumber === 1 && migrateLegacy) {
         await migrateLegacyConsentFlowContracts(contractId);
         result = await neogma.queryRunner.run(
             `MATCH (:ConsentFlowContract {id:$contractId})-[:HAS_VERSION]->(v:ConsentFlowContractVersion {version:$version})
@@ -355,6 +377,7 @@ export const updateConsentFlowContractVersion = async (
         reconsentDeadline,
         dryRun,
         expectedVersion,
+        referralAudience,
     }: {
         uri: string;
         changes: ContractChanges;
@@ -362,6 +385,7 @@ export const updateConsentFlowContractVersion = async (
         reconsentDeadline?: string;
         dryRun?: boolean;
         expectedVersion?: number;
+        referralAudience?: ReferralAudienceContractUpdate;
     },
     actorProfileId: string,
     domain: string,
@@ -371,6 +395,7 @@ export const updateConsentFlowContractVersion = async (
     const storedResult = await neogma.queryRunner.run(
         `MATCH (c:ConsentFlowContract {id:$id})
          RETURN properties(c) AS contract, c.status AS contractStatus, c.currentVersion AS currentVersion,
+         c.referralProgram AS referralProgram,
          [(c)-[r:AUTO_RECEIVE]->(b:Boost) | {id:b.id,signingAuthorityEndpoint:r.signingAuthorityEndpoint,signingAuthorityName:r.signingAuthorityName,issuer:r.issuer}] AS autoBoosts,
          [(c)-[:CREATED_BY]->(owner:Profile) | owner.profileId][0] AS ownerProfileId,
          EXISTS { MATCH (c)-[:CREATED_BY]->(:Profile {profileId:$actor}) } AS owner,
@@ -394,6 +419,14 @@ export const updateConsentFlowContractVersion = async (
             message: 'Use addContractRecipient or removeContractRecipient to update recipients',
         });
     }
+    const isReferral = typeof stored.get('referralProgram') === 'string';
+    if (referralAudience && !isReferral)
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Owned referral contract not found' });
+    if (referralAudience && expectedVersion === undefined)
+        throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'A combined referral update requires the previewed contract version.',
+        });
     const currentVersion = Number(stored.get('currentVersion') ?? 1);
     if (expectedVersion !== undefined && expectedVersion !== currentVersion) {
         throw new TRPCError({
@@ -401,7 +434,12 @@ export const updateConsentFlowContractVersion = async (
             message: 'Contract changed since this draft was opened; reload before publishing',
         });
     }
-    const current = await getConsentFlowContractVersionRecord(contractId, currentVersion);
+    // A referral already has a version snapshot; its preflight must not run a migration.
+    const current = await getConsentFlowContractVersionRecord(
+        contractId,
+        currentVersion,
+        !(referralAudience || (dryRun && isReferral))
+    );
     if (!current)
         throw new TRPCError({
             code: 'PRECONDITION_FAILED',
@@ -522,7 +560,20 @@ export const updateConsentFlowContractVersion = async (
             message: 'Reason must be at most 140 characters',
         });
     }
-    if (kind === 'requires_consent' && !reason) {
+    // HCP grants are not terms: an HCP change never moves terms holders, so it stays out
+    // of `kind`. Asking agents' grantees for more still needs a reason (LC-2421).
+    const hcpKind = classifyHcpChange(current.contract.hcp, next.contract.hcp);
+    if (
+        referralAudience &&
+        !dryRun &&
+        kind === 'requires_consent' &&
+        !referralAudience.allowReconsent
+    )
+        throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'This referral update requires explicit permission to request re-consent.',
+        });
+    if ((kind === 'requires_consent' || hcpKind === 'requires_consent') && !reason) {
         throw new TRPCError({
             code: 'BAD_REQUEST',
             message: 'A reason is required when asking users for more access',
@@ -567,6 +618,12 @@ export const updateConsentFlowContractVersion = async (
         !diff.details?.length &&
         autoBoostsUnchanged
     ) {
+        if (referralAudience)
+            throw new TRPCError({
+                code: 'BAD_REQUEST',
+                message:
+                    'Use referral audience reconciliation when no contract terms are changing.',
+            });
         return { version: currentVersion, kind, affectedUsers: 0, preview };
     }
     const affectedUsers = await neogma.queryRunner
@@ -593,10 +650,21 @@ export const updateConsentFlowContractVersion = async (
     if (dryRun) return result;
     const createdAt = new Date().toISOString();
     const versionId = uuid();
-    const removedTermPrefixes = diff.removed.map(
-        scope =>
-            `terms.${scope.area}.${scope.type === 'credential' ? 'credentials.categories' : 'personal'}.${scope.key}`
-    );
+    const removedTermPrefixes = diff.removed.flatMap(scope => [
+        `terms.${scope.area}.${scope.type === 'credential' ? 'credentials.categories' : 'personal'}.${scope.key}`,
+        ...(scope.area === 'write' && scope.type === 'credential'
+            ? [`terms.write.credentials.canWrite.${scope.key}`]
+            : []),
+    ]);
+    // LC-2423: when a category starts letting the app add directly, holders who never
+    // chose keep suggestions until they opt in. Missing terms canWrite means true, so
+    // pin it to false wherever the holder has not set it.
+    const previousWrite = current.contract.write.credentials.categories;
+    const canWriteOffKeys = Object.entries(next.contract.write.credentials.categories)
+        .filter(
+            ([key, config]) => config.canWrite !== false && previousWrite[key]?.canWrite === false
+        )
+        .map(([key]) => `terms.write.credentials.canWrite.${key}`);
     const optionalOffValues: { key: string; value: boolean | string | string[] }[] = diff.added
         .filter(scope => !scope.required)
         .flatMap<{ key: string; value: boolean | string | string[] }>(scope => {
@@ -650,6 +718,100 @@ export const updateConsentFlowContractVersion = async (
         status: 'active',
         updatedAt: createdAt,
     });
+    // Live consents that were expired by the shared rule and are live again under this version.
+    // Integrations were told `consent_expired`; they need to hear that the consent is back.
+    //
+    // This read runs before the locked statement below, so a consent that re-consents in that gap
+    // can get one extra or one missing `expiry_extended` event. A concurrent version change is
+    // rejected by the version check of the locked statement.
+    //
+    // A consent can only go from expired to unexpired through the version it accepted, so the
+    // read is skipped unless some version of this contract has already expired, and it only
+    // fetches terms whose accepted version has expired (or has no version node at all).
+    const nowMs = Date.now();
+    const unexpiredTermsIds: string[] = [];
+    if (kind !== 'requires_consent' && isConsentExpiryActive(next.expiresAt, nowMs)) {
+        // The string bound is one second wide of now; the exact comparison is made in JS below.
+        const nowBound = new Date(nowMs + 1_000).toISOString();
+        const expiredVersion = await neogma.queryRunner.run(
+            `MATCH (:ConsentFlowContract {id:$id})-[:HAS_VERSION]->(version:ConsentFlowContractVersion)
+             WHERE version.expiresAt IS NOT NULL AND version.expiresAt <= $nowBound
+             RETURN version.id AS id LIMIT 1`,
+            { id: contractId, nowBound }
+        );
+        const candidates = expiredVersion.records.length
+            ? await neogma.queryRunner.run(
+                  `MATCH (c:ConsentFlowContract {id:$id})<-[:CONSENTS_TO]-(terms:ConsentFlowTerms)
+                   WHERE terms.status = 'live'
+                   OPTIONAL MATCH (c)-[:HAS_VERSION]->(accepted:ConsentFlowContractVersion)
+                   WHERE ${ACCEPTED_VERSION_PREDICATE}
+                   WITH terms, head(collect(accepted)) AS accepted
+                   WHERE accepted IS NULL
+                       OR (accepted.expiresAt IS NOT NULL AND accepted.expiresAt <= $nowBound)
+                   RETURN terms.id AS termsId, terms.expiresAt AS termsExpiresAt,
+                       accepted IS NOT NULL AS hasAcceptedVersion,
+                       accepted.expiresAt AS acceptedVersionExpiresAt`,
+                  { id: contractId, nowBound }
+              )
+            : { records: [] };
+        for (const row of candidates.records) {
+            const termsId: unknown = row.get('termsId');
+            const termsExpiresAt: unknown = row.get('termsExpiresAt');
+            const wasExpired = !isConsentUnexpired(
+                {
+                    termsExpiresAt,
+                    hasAcceptedVersion: row.get('hasAcceptedVersion') === true,
+                    acceptedVersionExpiresAt: row.get('acceptedVersionExpiresAt'),
+                },
+                nowMs
+            );
+            const isLive = isConsentUnexpired(
+                {
+                    termsExpiresAt,
+                    hasAcceptedVersion: true,
+                    acceptedVersionExpiresAt: next.expiresAt,
+                },
+                nowMs
+            );
+            if (typeof termsId === 'string' && wasExpired && isLive)
+                unexpiredTermsIds.push(termsId);
+        }
+    }
+    // Only the combined path adds graph work. The existing version lock is an
+    // exclusive write lock on the same contract node as consent and audience edits.
+    const audienceValidation = referralAudience
+        ? `
+         OPTIONAL MATCH (c)-[audienceEdge:SHARES_DATA_WITH]->(previousRecipient:Profile)
+         WITH c, terms, owner, holderIds, oldAuto, oldWriters, boosts, writers,
+             collect(previousRecipient.profileId) AS currentRecipientIds,
+             collect(CASE WHEN NOT (previousRecipient.profileId IN $recipientIds) THEN audienceEdge END) AS removedAudienceEdges
+         OPTIONAL MATCH (recipient:Profile) WHERE recipient.profileId IN $recipientIds
+         WITH c, terms, owner, holderIds, oldAuto, oldWriters, boosts, writers, currentRecipientIds,
+             removedAudienceEdges, collect(DISTINCT recipient) AS recipientTargets
+         WITH *, c.referralProgram IS NOT NULL
+             AND NOT EXISTS { MATCH (:AppStoreListing)-[:HAS_CONSENT_CONTRACT]->(c) }
+             AND NOT coalesce(c.hasConsented, false)
+             AND size(terms) = 0
+             AND size(recipientTargets) = size($recipientIds)
+             AND NOT (owner.profileId IN $recipientIds)
+             AND size(currentRecipientIds) = size($expectedRecipientIds)
+             AND all(id IN currentRecipientIds WHERE id IN $expectedRecipientIds) AS audienceAllowed,
+             (size(currentRecipientIds) <> size($recipientIds)
+                 OR any(id IN currentRecipientIds WHERE NOT (id IN $recipientIds))) AS audienceChanged
+         FOREACH (_ IN CASE WHEN audienceAllowed AND audienceChanged THEN [] ELSE [1] END |
+             REMOVE c._contractVersionLock)
+         WITH * WHERE audienceAllowed AND audienceChanged
+        `
+        : '';
+    const audienceMutation = referralAudience
+        ? `
+         FOREACH (edge IN removedAudienceEdges | DELETE edge)
+         FOREACH (target IN [r IN recipientTargets WHERE NOT (r.profileId IN currentRecipientIds)] |
+             MERGE (c)-[added:SHARES_DATA_WITH]->(target)
+             ON CREATE SET added.addedAt = toString(datetime()))
+         SET c.audienceVersion = coalesce(c.audienceVersion, 0) + 1
+        `
+        : '';
     const committed = await neogma.queryRunner.run(
         `MATCH (c:ConsentFlowContract {id:$id})
          SET c._contractVersionLock=coalesce(c._contractVersionLock,0)+1
@@ -680,6 +842,7 @@ export const updateConsentFlowContractVersion = async (
          FOREACH (_ IN CASE WHEN size(writers) = size($writerIds) THEN [] ELSE [1] END | REMOVE c._contractVersionLock)
          WITH c, terms, owner, holderIds, oldAuto, oldWriters, boosts, writers
          WHERE size(writers) = size($writerIds)
+         ${audienceValidation}
          CREATE (v:ConsentFlowContractVersion {id:$versionId, version:$nextVersion, createdAt:$createdAt,
              contract:$contract, autoboosts:$autoboostSnapshot, writers:$writerSnapshot, reason:$reason, kind:$kind,
              name:$name, subtitle:$subtitle, description:$description, reasonForAccessing:$reasonForAccessing,
@@ -698,11 +861,13 @@ export const updateConsentFlowContractVersion = async (
                  CREATE (c)-[:AUTO_RECEIVE {signingAuthorityEndpoint:config.signingAuthorityEndpoint,
                      signingAuthorityName:config.signingAuthorityName, issuer:config.issuer}]->(boost)))
          FOREACH (writer IN writers | CREATE (c)-[:CAN_WRITE]->(writer))
+         ${audienceMutation}
          REMOVE c._contractVersionLock
          FOREACH (term IN terms |
              FOREACH (_ IN CASE WHEN term.status IN ['live','needs_reconsent','suspended'] THEN [1] ELSE [] END |
                  SET term.lastReviewedVersion=coalesce(term.lastReviewedVersion,term.consentedVersion,1)
                  SET term.mutationVersion=coalesce(term.mutationVersion,0)+1
+                 FOREACH (key IN $canWriteOffKeys | SET term[key] = coalesce(term[key], false))
                  CREATE (transaction:ConsentFlowTransaction {
                      id:randomUUID(), action:'update', date:$createdAt, version:$nextVersion, kind:$kind
                  })-[:IS_FOR]->(term))
@@ -716,9 +881,24 @@ export const updateConsentFlowContractVersion = async (
                      SET term['guardianApproval.contractUpdatedAt']=$createdAt)
                  SET term.consentedVersion=$nextVersion,
                      term.newOptionsUntil=CASE WHEN $kind = 'expanded_optional' THEN $optionsUntil ELSE term.newOptionsUntil END,
-                     term.updatedAt=$createdAt)
+                     term.updatedAt=$createdAt
+                 FOREACH (_ IN CASE WHEN term.id IN $unexpiredTermsIds THEN [1] ELSE [] END |
+                     CREATE (:ConsentFlowEvent {
+                         id:term.id + $unexpiredEventSuffix, contractId:c.id, termsId:term.id,
+                         domain:$eventDomain, kind:'consent_updated', reason:'expiry_extended',
+                         requestId:term.\`referral.requestId\`, requestedBy:term.\`referral.requestedBy\`,
+                         externalReferenceId:term.\`referral.externalReferenceId\`,
+                         integrationFanoutPending:true, createdAt:$createdAt
+                     })))
              FOREACH (_ IN CASE WHEN $kind = 'requires_consent' AND term.status = 'live' THEN [1] ELSE [] END |
-                 SET term.status='needs_reconsent', term.reconsentDeadline=coalesce(term.reconsentDeadline,$deadline), term.updatedAt=$createdAt))
+                 SET term.status='needs_reconsent', term.reconsentDeadline=coalesce(term.reconsentDeadline,$deadline), term.updatedAt=$createdAt
+                 CREATE (:ConsentFlowEvent {
+                     id:term.id + $pausedEventSuffix, contractId:c.id, termsId:term.id,
+                     domain:$eventDomain, kind:'consent_paused', reason:'needs_reconsent',
+                     requestId:term.\`referral.requestId\`, requestedBy:term.\`referral.requestedBy\`,
+                     externalReferenceId:term.\`referral.externalReferenceId\`,
+                     integrationFanoutPending:true, createdAt:$createdAt
+                 })))
          CREATE (event:ConsentFlowEvent {
              id:$eventId, contractId:c.id, fromId:owner.profileId, ownerId:owner.profileId,
              domain:$eventDomain, kind:'contract_updated', payload:$eventPayload,
@@ -743,6 +923,10 @@ export const updateConsentFlowContractVersion = async (
             autoBoostConfigs: next.autoboosts,
             boostIds: next.autoboosts.map(config => config.id),
             writerIds,
+            ...(referralAudience && {
+                recipientIds: [...new Set(referralAudience.recipients)],
+                expectedRecipientIds: [...new Set(referralAudience.expectedRecipients)],
+            }),
             reason: reason ?? null,
             kind,
             contractProperties,
@@ -771,6 +955,7 @@ export const updateConsentFlowContractVersion = async (
                     ? new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString()
                     : null,
             removedTermPrefixes,
+            canWriteOffKeys,
             optionalOffValues,
             disableReadShareAll,
             preservedReadGrantKeys,
@@ -778,13 +963,21 @@ export const updateConsentFlowContractVersion = async (
             eventId,
             eventDomain: domain,
             eventPayload: JSON.stringify(notificationData),
+            // Integration-only event per terms paused by this version.
+            pausedEventSuffix: `:paused:${currentVersion + 1}`,
+            // Integration-only event per terms whose expired consent this version revives.
+            unexpiredTermsIds,
+            unexpiredEventSuffix: `:unexpired:${currentVersion + 1}`,
         }
     );
     if (!committed.records.length)
         throw new TRPCError({
             code: 'CONFLICT',
-            message: 'Contract changed concurrently; retry the update',
+            message: referralAudience
+                ? 'Could not publish the referral update. Review the current contract and audience and try again.'
+                : 'Contract changed concurrently; retry the update',
         });
     await tryDispatchContractEvent(eventId);
+    await tryFanOutContractIntegrationEvents(contractId);
     return result;
 };

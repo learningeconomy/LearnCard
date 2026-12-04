@@ -6,7 +6,7 @@ description: Wallet SDK methods, signatures, return values, and executable examp
 
 Use `learnCard.invoke.<method>` for plugin methods and `learnCard.id`, `read`, `store`, or `index` for control planes. Each section names the required stack: `initLearnCard()` for verification only, `{ seed }` for local signing and LearnCloud, `{ seed, network: true }` for network operations, or `initLCALearnCard` for hosted signing-authority creation. Import initialization functions from `@learncard/init`; return types below describe resolved values (await promises), except synchronous methods explicitly noted.
 
-The examples require Node.js 20+, `@learncard/init`, and a securely generated 32-byte seed encoded as 64 hexadecimal characters in `SECURE_SEED`. Save a snippet as its named `.mjs` file and run it with `node --env-file=.env <filename>`. Never log or commit the seed. Each runnable block is embedded from a snippet covered by `docs-methods.spec.ts`; the claim-hook shape is illustrative, not executable.
+The examples require Node.js 24 or later, `@learncard/init`, and a securely generated 32-byte seed encoded as 64 hexadecimal characters in `SECURE_SEED`. Save a snippet as its named `.mjs` file and run it with `node --env-file=.env <filename>`. Never log or commit the seed. Each runnable block is embedded from a snippet covered by `docs-methods.spec.ts`; the claim-hook shape is illustrative, not executable.
 
 For network examples, use a dedicated test identity. `PROFILE_ID` is your unique public handle; `OTHER_PROFILE_ID` is a second existing profile you control. Run the Profiles example first for connections, sending, templates, metadata, and grants. Identity and verification do not require a network profile; the default DIDKit loader may still fetch its WASM binary. Network examples use the public endpoints unless you configure a different network and cloud.
 
@@ -318,7 +318,7 @@ Expected output: `sent: true`. The E2E recipient reads `getIncomingCredentials(s
 | `getBoost`                                  | `(uri)`                                                    | Boost metadata plus unsigned `boost` |
 | `updateBoost`                               | `(uri, updates, credential?)`                              | Boolean                              |
 | `deleteBoost`                               | `(uri)`                                                    | Boolean                              |
-| `getPaginatedBoosts`                        | `({ limit?, cursor?, query? }?)`                           | Paginated boosts                     |
+| `getPaginatedBoosts`                        | `({ limit?, cursor?, query?, exclude? }?)`                 | Paginated boosts                     |
 | `countBoosts`                               | `(query?)`                                                 | Number                               |
 | `send`                                      | `({ type: 'boost', recipient, templateUri })`              | `SendResponse`                       |
 | `getPaginatedBoostRecipients`               | `(uri, limit?, cursor?, includeUnacceptedBoosts?, query?)` | Paginated recipients                 |
@@ -336,6 +336,8 @@ Expected output: `sent: true`. The E2E recipient reads `getIncomingCredentials(s
 | `revokeBoostRecipient`                      | `(boostUri, recipientProfileId, credentialUri?)`           | Boolean                              |
 
 Recipient lists exclude unaccepted credentials by default. The example passes `true` explicitly so that a just-sent credential is visible before the second profile accepts. Hierarchy and permissions are separate concerns: linking templates does not substitute for checking the caller's permissions.
+
+Pass `exclude` to omit boosts whose name or category matches before pagination. Each field accepts an exact string, a list via `$in`, or a pattern via `$regex`. For example, `exclude: { category: { $in: ['Resume', 'AI Topic'] }, name: { $regex: /^AI Passport credential$/i } }` omits both categories and the generic AI Passport name. A missing name or category does not match an exclusion.
 
 <!-- snippet: methods/templates.mjs -->
 

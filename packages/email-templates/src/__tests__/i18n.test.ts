@@ -99,6 +99,11 @@ const FIXTURES: { [K in TemplateId]: TemplateDataMap[K] } = {
         recipient: { email: 'student@example.com' },
     },
     'account-sign-in-changed': {},
+    'contract-request-invite': {
+        inviteUrl: 'https://learncard.app',
+        referrer: { name: 'Hire Heroes USA' },
+        contractOwner: { name: 'Hiring Our Heroes' },
+    },
 
     'escrow-hold-started': {
         requestedAt: 'September 25, 2026, 3:00 PM',
@@ -251,6 +256,10 @@ describe('i18n — non-EN locales localize content', () => {
         expect(en.html).toContain('Your code:');
         expect(es.html).toContain('Tu código:');
         expect(es.html).not.toContain('Your code:');
+
+        // ...but stays out of the plain-text part.
+        expect(en.text).not.toContain('Your code:');
+        expect(es.text).not.toContain('Tu código:');
     });
 });
 

@@ -56,6 +56,26 @@ export const issueSelfBadge = async (page: Page, title: string): Promise<void> =
     await expect(page.getByText(title, { exact: true }).first()).toBeVisible();
 };
 
+/** Open the badge whose visible title is an exact match, then verify its detail dialog. */
+export const openEarnedBadge = async (
+    page: Page,
+    title: string
+): Promise<{ dialog: Locator; card: Locator }> => {
+    await page
+        .locator('.boost-generic-card-wrapper')
+        .filter({ has: page.getByText(title, { exact: true }) })
+        .getByRole('button', { name: title })
+        .click();
+    const detailGroup = page.getByRole('group', { name: title, exact: true });
+    const dialog = page.getByRole('dialog').filter({ has: detailGroup });
+    const card = dialog.getByRole('group', { name: title, exact: true });
+    await expect(card).toBeVisible({ timeout: UI_TIMEOUT });
+    // The card heading reads "<category> <title>", e.g. "Social Badge Verify self 1a2b".
+    await expect(card.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    await expect(card.locator('.issued-by')).toBeVisible();
+    return { dialog, card };
+};
+
 /** Use the app's Passport link, then reload before checking the persisted credential. */
 export const openStoredBadge = async (page: Page, title: string): Promise<Locator> => {
     await page.getByRole('link', { name: 'Passport', exact: true }).click();
@@ -64,12 +84,7 @@ export const openStoredBadge = async (page: Page, title: string): Promise<Locato
     await expect(page).toHaveURL(/\/(?:wallet|passport)(?:[?#]|$)/, { timeout: UI_TIMEOUT });
     await page.getByRole('button', { name: /Badges/i }).click();
     await page.waitForURL(BADGES);
-    await page.getByText(title, { exact: true }).first().click();
-    const card = page.getByRole('dialog').getByRole('group', { name: title, exact: true });
-    await expect(card).toBeVisible({ timeout: UI_TIMEOUT });
-    // The card heading reads "<category> <title>", e.g. "Social Badge Verify self 1a2b".
-    await expect(card.getByRole('heading', { level: 1, name: title })).toBeVisible();
-    await expect(card.locator('.issued-by')).toBeVisible();
+    const { card } = await openEarnedBadge(page, title);
     return card;
 };
 

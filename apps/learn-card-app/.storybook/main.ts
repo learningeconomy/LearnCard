@@ -1,4 +1,5 @@
 import path from 'path';
+import { fileURLToPath } from 'url';
 
 import type { StorybookConfig } from '@storybook/react-vite';
 import svgr from 'vite-plugin-svgr';
@@ -6,10 +7,13 @@ import tsconfigPaths from 'vite-tsconfig-paths';
 import { mergeConfig, type PluginOption } from 'vite';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import { paraglideMissingKeyOnWarn } from '../paraglideOnWarn';
-import GlobalPolyfill from '@esbuild-plugins/node-globals-polyfill';
+import { LOCALE_LOADER_MODULE } from '../src/i18n/paraglideLazyLocales';
 import stdlibbrowser from 'node-stdlib-browser';
 import fs from 'fs';
 import type { LearnCardAppEnvironment } from '../src/config/buildEnvironment';
+
+// Storybook 10 loads main.ts as ESM, so there is no CommonJS __dirname.
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const STORYBOOK_BUILD_ENVIRONMENT = {
     MODE: 'development',
@@ -45,13 +49,24 @@ const stripPrebuiltSvgDuplicateExports = (): PluginOption => ({
     },
 });
 
+/**
+ * Storybook bundles Paraglide's default output with every locale, so serve the app's lazy-locale
+ * loader module (`virtual:paraglide-lazy-locales`, see src/i18n/paraglideLazyLocales.ts) as the
+ * no-op it is in dev and tests.
+ */
+const paraglideLazyLocalesNoop = (): PluginOption => ({
+    name: 'paraglide-lazy-locales-noop',
+    resolveId: id => (id === LOCALE_LOADER_MODULE ? `\0${LOCALE_LOADER_MODULE}` : undefined),
+    load: id =>
+        id === `\0${LOCALE_LOADER_MODULE}`
+            ? 'export const loadLocaleMessages = () => Promise.resolve();\nexport const isLocaleMessagesLoaded = () => true;\n'
+            : undefined,
+});
+
 const config: StorybookConfig = {
     stories: ['../src/**/*.stories.@(ts|tsx)'],
-    addons: [
-        '@storybook/addon-essentials',
-        '@storybook/addon-themes',
-        '@storybook/addon-interactions',
-    ],
+    // Storybook 9 folded essentials and interactions into core; docs stays an addon.
+    addons: ['@storybook/addon-docs', '@storybook/addon-themes'],
     framework: {
         name: '@storybook/react-vite',
         options: {
@@ -74,6 +89,7 @@ const config: StorybookConfig = {
                     project: path.resolve(__dirname, '../project.inlang'),
                     outdir: path.resolve(__dirname, '../src/paraglide'),
                 }),
+                paraglideLazyLocalesNoop(),
                 tsconfigPaths({
                     projects: [path.resolve(__dirname, '../tsconfig.json')],
                     ignoreConfigErrors: true,
@@ -132,12 +148,13 @@ const config: StorybookConfig = {
                     'filter-obj',
                     'split-on-first',
                 ],
-                esbuildOptions: {
-                    target: 'esnext',
-                    define: { global: 'globalThis' },
-                    // Injects the Buffer/process globals into pre-bundled deps, matching
-                    // the main app's vite.config.ts optimizeDeps setup.
-                    plugins: [GlobalPolyfill({ process: true, buffer: true })],
+                // Vite 8 pre-bundles with Rolldown, which can't run esbuild plugins. Oxc's inject and
+                // define provide the Buffer/process globals, matching the app's vite.config.mts.
+                rolldownOptions: {
+                    transform: {
+                        define: { global: 'globalThis' },
+                        inject: { process: 'process', Buffer: ['buffer', 'Buffer'] },
+                    },
                 },
             },
         }),

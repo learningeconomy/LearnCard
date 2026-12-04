@@ -38,10 +38,13 @@ export type NotificationMessageKey =
     | 'appListingWithdrawn'
     | 'appListingApproved'
     | 'appListingRejected'
+    | 'contractReferralAttached'
     | 'contractRequestReceived'
     | 'contractRequestAccepted'
     | 'contractRequestDenied'
     | 'contractRequestCancelled'
+    | 'contractRequestDeniedByInvitee'
+    | 'contractRequestCancelledByInvitee'
     | 'consentFlowViewRequest'
     | 'consentFlowInvite'
     | 'consentFlowShare'
@@ -53,6 +56,8 @@ export type NotificationMessageKey =
     | 'consentFlowTransactionWithdrawn'
     | 'consentFlowTransactionSyncedSingle'
     | 'consentFlowTransactionSyncedPlural'
+    | 'consentFlowOutcomeAttached'
+    | 'consentFlowOutcomeRemoved'
     | 'credentialRevokedNamed'
     | 'credentialRevokedUnnamed'
     | 'credentialSuspendedNamed'
@@ -62,6 +67,8 @@ export type NotificationMessageKey =
     // --- Managed credential refresh (LC-2136) — generic copy only: never name the
     // credential, the holder's claims, or implementation terms (refresh/sync/etc.) ---
     | 'credentialRefreshed'
+    // --- LC-2423: a contract app suggested a credential the holder may accept ---
+    | 'credentialSuggested'
     | 'shareViewed';
 
 type MessageTemplate = { title: string; body: string };
@@ -153,6 +160,10 @@ const en: LocaleCatalog = {
         title: 'App Listing Needs Changes',
         body: '"{displayName}" was not approved. Please review and resubmit.',
     },
+    contractReferralAttached: {
+        title: 'Referral updated',
+        body: 'Your referral for {contractName} was updated.',
+    },
     contractRequestReceived: {
         title: 'Connection request',
         body: '{referrer} would like to connect you with {contractOwner}.',
@@ -168,6 +179,14 @@ const en: LocaleCatalog = {
     contractRequestCancelled: {
         title: 'Connection request cancelled',
         body: '{name} cancelled the request.',
+    },
+    contractRequestDeniedByInvitee: {
+        title: 'Connection request declined',
+        body: 'The invited person declined the request.',
+    },
+    contractRequestCancelledByInvitee: {
+        title: 'Connection request cancelled',
+        body: 'The invited person cancelled the request.',
     },
     consentFlowViewRequest: {
         title: 'AI Insights',
@@ -209,6 +228,14 @@ const en: LocaleCatalog = {
         title: 'New Consent Transaction',
         body: '{consenter} has synced {totalCredentials} credential(s) across {categoryCount} categories to {contractName}!',
     },
+    consentFlowOutcomeAttached: {
+        title: 'Referral outcome added',
+        body: '{consenter} added an outcome to {contractName}.',
+    },
+    consentFlowOutcomeRemoved: {
+        title: 'Referral outcome removed',
+        body: '{consenter} removed an outcome from {contractName}.',
+    },
     credentialRevokedNamed: {
         title: 'Credential revoked',
         body: 'Your credential "{credentialName}" was revoked by {issuer}.',
@@ -236,6 +263,10 @@ const en: LocaleCatalog = {
     credentialRefreshed: {
         title: 'Credential updated',
         body: '{from} updated one of your credentials.',
+    },
+    credentialSuggested: {
+        title: 'Suggested for you',
+        body: '{issuer} suggested a credential for your wallet. Review it to add it.',
     },
     shareViewed: {
         title: 'Share viewed',
@@ -324,6 +355,10 @@ const es: LocaleCatalog = {
         title: 'La aplicación necesita cambios',
         body: '"{displayName}" no fue aprobada. Revísala y vuelve a enviarla.',
     },
+    contractReferralAttached: {
+        title: 'Derivación actualizada',
+        body: 'Se actualizó tu derivación para {contractName}.',
+    },
     contractRequestReceived: {
         title: 'Solicitud de conexión',
         body: '{referrer} quiere conectarte con {contractOwner}.',
@@ -339,6 +374,14 @@ const es: LocaleCatalog = {
     contractRequestCancelled: {
         title: 'Solicitud de conexión cancelada',
         body: '{name} canceló la solicitud.',
+    },
+    contractRequestDeniedByInvitee: {
+        title: 'Solicitud de conexión rechazada',
+        body: 'La persona invitada rechazó la solicitud.',
+    },
+    contractRequestCancelledByInvitee: {
+        title: 'Solicitud de conexión cancelada',
+        body: 'La persona invitada canceló la solicitud.',
     },
     consentFlowViewRequest: {
         title: 'AI Insights',
@@ -380,6 +423,14 @@ const es: LocaleCatalog = {
         title: 'Nueva transacción de consentimiento',
         body: '¡{consenter} ha sincronizado {totalCredentials} credenciales en {categoryCount} categorías con {contractName}!',
     },
+    consentFlowOutcomeAttached: {
+        title: 'Resultado de derivación añadido',
+        body: '{consenter} añadió un resultado a {contractName}.',
+    },
+    consentFlowOutcomeRemoved: {
+        title: 'Resultado de derivación eliminado',
+        body: '{consenter} eliminó un resultado de {contractName}.',
+    },
     credentialRevokedNamed: {
         title: 'Credencial revocada',
         body: 'Tu credencial "{credentialName}" fue revocada por {issuer}.',
@@ -407,6 +458,10 @@ const es: LocaleCatalog = {
     credentialRefreshed: {
         title: 'Credencial actualizada',
         body: '{from} actualizó una de tus credenciales.',
+    },
+    credentialSuggested: {
+        title: 'Sugerencia para ti',
+        body: '{issuer} te sugirió una credencial para tu billetera. Revísala para agregarla.',
     },
     shareViewed: {
         title: 'Enlace visto',
@@ -495,6 +550,10 @@ const fr: LocaleCatalog = {
         title: "L'application nécessite des modifications",
         body: "« {displayName} » n'a pas été approuvée. Veuillez la réviser et la soumettre à nouveau.",
     },
+    contractReferralAttached: {
+        title: 'Orientation mise à jour',
+        body: 'Votre orientation pour {contractName} a été mise à jour.',
+    },
     contractRequestReceived: {
         title: 'Demande de connexion',
         body: '{referrer} souhaite vous mettre en relation avec {contractOwner}.',
@@ -510,6 +569,14 @@ const fr: LocaleCatalog = {
     contractRequestCancelled: {
         title: 'Demande de connexion annulée',
         body: '{name} a annulé la demande.',
+    },
+    contractRequestDeniedByInvitee: {
+        title: 'Demande de connexion refusée',
+        body: 'La personne invitée a refusé la demande.',
+    },
+    contractRequestCancelledByInvitee: {
+        title: 'Demande de connexion annulée',
+        body: 'La personne invitée a annulé la demande.',
     },
     consentFlowViewRequest: {
         title: 'AI Insights',
@@ -551,6 +618,14 @@ const fr: LocaleCatalog = {
         title: 'Nouvelle transaction de consentement',
         body: '{consenter} a synchronisé {totalCredentials} titres dans {categoryCount} catégories avec {contractName} !',
     },
+    consentFlowOutcomeAttached: {
+        title: 'Résultat de recommandation ajouté',
+        body: '{consenter} a ajouté un résultat à {contractName}.',
+    },
+    consentFlowOutcomeRemoved: {
+        title: 'Résultat de recommandation retiré',
+        body: '{consenter} a retiré un résultat de {contractName}.',
+    },
     credentialRevokedNamed: {
         title: 'Titre révoqué',
         body: 'Votre titre « {credentialName} » a été révoqué par {issuer}.',
@@ -578,6 +653,10 @@ const fr: LocaleCatalog = {
     credentialRefreshed: {
         title: 'Titre mis à jour',
         body: "{from} a mis à jour l'un de vos titres.",
+    },
+    credentialSuggested: {
+        title: 'Suggestion pour vous',
+        body: '{issuer} vous a suggéré un justificatif pour votre portefeuille. Consultez-le pour l’ajouter.',
     },
     shareViewed: {
         title: 'Partage consulté',
@@ -666,6 +745,10 @@ const ar: LocaleCatalog = {
         title: 'التطبيق يحتاج إلى تعديلات',
         body: 'لم تتم الموافقة على "{displayName}". يرجى مراجعته وإعادة إرساله.',
     },
+    contractReferralAttached: {
+        title: 'تم تحديث الإحالة',
+        body: 'تم تحديث إحالتك إلى {contractName}.',
+    },
     contractRequestReceived: {
         title: 'طلب اتصال',
         body: 'يريد {referrer} توصيلك بـ {contractOwner}.',
@@ -673,6 +756,14 @@ const ar: LocaleCatalog = {
     contractRequestAccepted: { title: 'تم قبول طلب الاتصال', body: 'قبل {name} الطلب.' },
     contractRequestDenied: { title: 'تم رفض طلب الاتصال', body: 'رفض {name} الطلب.' },
     contractRequestCancelled: { title: 'تم إلغاء طلب الاتصال', body: 'ألغى {name} الطلب.' },
+    contractRequestDeniedByInvitee: {
+        title: 'تم رفض طلب الاتصال',
+        body: 'رفض الشخص المدعو الطلب.',
+    },
+    contractRequestCancelledByInvitee: {
+        title: 'تم إلغاء طلب الاتصال',
+        body: 'ألغى الشخص المدعو الطلب.',
+    },
     consentFlowViewRequest: {
         title: 'رؤى الذكاء الاصطناعي',
         body: 'طلب {name} الاطلاع على رؤاك.',
@@ -713,6 +804,14 @@ const ar: LocaleCatalog = {
         title: 'معاملة موافقة جديدة',
         body: 'قام {consenter} بمزامنة {totalCredentials} شهادة عبر {categoryCount} فئات مع {contractName}!',
     },
+    consentFlowOutcomeAttached: {
+        title: 'تمت إضافة نتيجة الإحالة',
+        body: 'أضاف {consenter} نتيجة إلى {contractName}.',
+    },
+    consentFlowOutcomeRemoved: {
+        title: 'تمت إزالة نتيجة الإحالة',
+        body: 'أزال {consenter} نتيجة من {contractName}.',
+    },
     credentialRevokedNamed: {
         title: 'تم إلغاء الشهادة',
         body: 'تم إلغاء شهادتك "{credentialName}" بواسطة {issuer}.',
@@ -740,6 +839,10 @@ const ar: LocaleCatalog = {
     credentialRefreshed: {
         title: 'تم تحديث الشهادة',
         body: 'قام {from} بتحديث إحدى شهاداتك.',
+    },
+    credentialSuggested: {
+        title: 'اقتراح لك',
+        body: 'اقترح {issuer} شهادة لمحفظتك. راجعها لإضافتها.',
     },
     shareViewed: {
         title: 'تمت مشاهدة المشاركة',

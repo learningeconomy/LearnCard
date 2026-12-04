@@ -52,6 +52,20 @@ export class UnsafeNotificationWebhookError extends Error {
     }
 }
 
+/**
+ * The destination answered with a redirect, which is never followed. Unlike the refusals of
+ * its parent class a request was sent and an answer arrived; `status` is the 3xx code.
+ */
+export class NotificationWebhookRedirectError extends UnsafeNotificationWebhookError {
+    readonly status: number;
+
+    constructor(status: number) {
+        super();
+        this.name = 'NotificationWebhookRedirectError';
+        this.status = status;
+    }
+}
+
 /** Resolve once; the HTTP transport receives only a validated literal IP. */
 const resolvePublicAddress = (hostname: string, signal: AbortSignal): Promise<string> => {
     signal.throwIfAborted();
@@ -83,10 +97,11 @@ type WebhookRequest = {
     signal: AbortSignal;
 };
 
-export const fetchNotificationWebhook = async (
+const fetchPinnedResource = async (
     destination: string,
-    request: WebhookRequest,
-    isOffline: boolean
+    request: Omit<WebhookRequest, 'method' | 'body'> & { method: 'GET' | 'POST'; body?: string },
+    isOffline: boolean,
+    maxBytes = 64 * 1024
 ): Promise<Pick<Response, 'ok' | 'status' | 'text'>> => {
     let url: URL;
     try {
@@ -104,7 +119,18 @@ export const fetchNotificationWebhook = async (
     }
     // Only the trusted runtime's explicit local-development mode permits private hosts.
     // Neither NODE_ENV=test nor notification/profile fields can disable the guard.
-    if (isOffline) return fetch(destination, { ...request, redirect: 'error' });
+    if (isOffline) {
+        // 'manual' hands back the redirect response itself instead of following it, so it can be
+        // told apart from a refused address. It is still never followed.
+        const response = await fetch(destination, { ...request, redirect: 'manual' });
+
+        if (response.status >= 300 && response.status < 400) {
+            await response.body?.cancel().catch(() => undefined);
+            throw new NotificationWebhookRedirectError(response.status);
+        }
+
+        return response;
+    }
     const address = await resolvePublicAddress(hostname, request.signal);
     request.signal.throwIfAborted();
     // Pin the connection target instead of relying on a fetch dispatcher/lookup hook:
@@ -121,7 +147,9 @@ export const fetchNotificationWebhook = async (
                 headers: {
                     ...request.headers,
                     Host: url.host,
-                    'Content-Length': String(Buffer.byteLength(request.body)),
+                    ...(request.body === undefined
+                        ? {}
+                        : { 'Content-Length': String(Buffer.byteLength(request.body)) }),
                 },
                 servername: isIP(hostname) ? undefined : hostname,
                 rejectUnauthorized: true,
@@ -135,7 +163,7 @@ export const fetchNotificationWebhook = async (
                 // node:http never follows redirects. Reject them explicitly as failed delivery.
                 if (status >= 300 && status < 400) {
                     response.destroy();
-                    reject(new UnsafeNotificationWebhookError());
+                    reject(new NotificationWebhookRedirectError(status));
                     return;
                 }
                 const chunks: Buffer[] = [];
@@ -143,9 +171,13 @@ export const fetchNotificationWebhook = async (
                 response.on('error', reject);
                 response.on('data', (chunk: Buffer) => {
                     bytes += chunk.length;
-                    if (bytes > 64 * 1024) {
+                    if (bytes > maxBytes) {
                         response.destroy(
-                            new Error('Notification webhook acknowledgement exceeds 64 KiB')
+                            new Error(
+                                maxBytes === 64 * 1024
+                                    ? 'Notification webhook acknowledgement exceeds 64 KiB'
+                                    : 'Response exceeds size limit'
+                            )
                         );
                         return;
                     }
@@ -163,4 +195,50 @@ export const fetchNotificationWebhook = async (
         outgoing.on('error', reject);
         outgoing.end(request.body);
     });
+};
+
+/** Existing notification contract, using the shared DNS-pinned transport. */
+export const fetchNotificationWebhook = (
+    destination: string,
+    request: WebhookRequest,
+    isOffline: boolean
+): Promise<Pick<Response, 'ok' | 'status' | 'text'>> =>
+    fetchPinnedResource(destination, request, isOffline);
+
+/** Public verification documents only; the owned local origin is the sole development exception. */
+export const fetchVerificationResource = async (
+    destination: string,
+    signal: AbortSignal,
+    localOrigin?: string
+): Promise<string> => {
+    const url = new URL(destination);
+    const local = localOrigin !== undefined && url.origin === localOrigin;
+    if ((!local && url.protocol !== 'https:') || url.username || url.password || url.hash)
+        throw new UnsafeNotificationWebhookError();
+    const response = await fetchPinnedResource(
+        destination,
+        { method: 'GET', headers: { Accept: 'application/json, application/ld+json' }, signal },
+        local,
+        2 * 1024 * 1024
+    );
+    if (!response.ok) throw new Error('Verification document unavailable');
+    // The offline transport uses fetch, so bound its body as well.
+    if ('body' in response && response.body instanceof ReadableStream) {
+        const reader = response.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let bytes = 0;
+        try {
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                bytes += value.byteLength;
+                if (bytes > 2 * 1024 * 1024) throw new Error('Response exceeds size limit');
+                chunks.push(value);
+            }
+            return Buffer.concat(chunks).toString('utf8');
+        } finally {
+            await reader.cancel();
+        }
+    }
+    return response.text();
 };

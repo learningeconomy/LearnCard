@@ -425,6 +425,234 @@ describe('contract data recipients', () => {
         }
     );
 
+    it.each(['selective', 'disabled', 'expired', 'missing'] as const)(
+        'refuses automatic delivery after current category consent becomes %s',
+        async state => {
+            const uri = await create();
+            const { termsUri } = await accept(uri);
+            const terms = structuredClone(normalFullTerms);
+            const category = terms.read.credentials.categories.Achievement!;
+            if (state === 'selective') category.shareAll = false;
+            if (state === 'disabled') category.sharing = false;
+            if (state === 'expired') category.shareUntil = '2000-01-01T00:00:00Z';
+            if (state === 'missing') delete terms.read.credentials.categories.Achievement;
+            await learner.clients.fullAuth.contracts.updateConsentedContractTerms({
+                uri: termsUri,
+                terms,
+            });
+            const before = (await getContractTermsByUri(termsUri))!;
+            await expect(
+                learner.clients.fullAuth.contracts.syncCredentialsToContract({
+                    termsUri,
+                    categories: { Achievement: ['urn:synthetic:automatic-delivery'] },
+                    automatic: true,
+                })
+            ).rejects.toMatchObject({ code: 'CONFLICT' });
+            const after = (await getContractTermsByUri(termsUri))!;
+            expect(after.terms).toEqual(before.terms);
+        }
+    );
+
+    it.each([
+        ['empty', ''],
+        ['whitespace-only', '   '],
+        ['null', null],
+        ['future', '2999-01-01T00:00:00Z'],
+    ] as const)(
+        'accepts automatic delivery with %s category expiry',
+        async (_label, shareUntil) => {
+            const uri = await create();
+            const { termsUri } = await accept(uri);
+            const categoryKey = 'terms.read.credentials.categories.Achievement.shareUntil';
+            await neogma.queryRunner.run(
+                'MATCH (terms:ConsentFlowTerms {id: $id}) SET terms[$key] = $shareUntil',
+                { id: getIdFromUri(termsUri), key: categoryKey, shareUntil }
+            );
+            await expect(
+                learner.clients.fullAuth.contracts.syncCredentialsToContract({
+                    termsUri,
+                    categories: { Achievement: [`urn:synthetic:automatic-${_label}`] },
+                    automatic: true,
+                })
+            ).resolves.toBe(true);
+            const data = await owner.clients.fullAuth.contracts.getConsentedDataForContract({
+                uri,
+            });
+            expect(JSON.stringify(data)).toContain(`urn:synthetic:automatic-${_label}`);
+        }
+    );
+
+    it('accepts automatic delivery with current consent and explicit selective delivery', async () => {
+        const uri = await create();
+        const { termsUri } = await accept(uri);
+        await expect(
+            learner.clients.fullAuth.contracts.syncCredentialsToContract({
+                termsUri,
+                categories: { Achievement: ['urn:synthetic:automatic'] },
+                automatic: true,
+            })
+        ).resolves.toBe(true);
+        const terms = structuredClone(normalFullTerms);
+        terms.read.credentials.categories.Achievement!.shareAll = false;
+        await learner.clients.fullAuth.contracts.updateConsentedContractTerms({
+            uri: termsUri,
+            terms,
+        });
+        await expect(
+            learner.clients.fullAuth.contracts.syncCredentialsToContract({
+                termsUri,
+                categories: { Achievement: ['urn:synthetic:explicit-selection'] },
+            })
+        ).resolves.toBe(true);
+        const data = await owner.clients.fullAuth.contracts.getConsentedDataForContract({ uri });
+        expect(JSON.stringify(data)).toContain('urn:synthetic:explicit-selection');
+    });
+
+    it('reserves unique ordered profile field revisions for concurrent devices', async () => {
+        const reserve = () => learner.clients.fullAuth.contracts.reserveProfileFieldRevision();
+        const [a, b] = await Promise.all([reserve(), reserve()]);
+        expect([a, b].sort((left, right) => left - right)).toEqual([1, 2]);
+        expect(await reserve()).toBe(3);
+        expect(await outsider.clients.fullAuth.contracts.reserveProfileFieldRevision()).toBe(1);
+        const profile = await learner.clients.fullAuth.profile.getProfile();
+        expect(profile).not.toHaveProperty('_profileFieldRevision');
+    });
+
+    it('fences stale profile field deliveries and preserves the fence through legacy edits', async () => {
+        const category = 'VerifiableData:vetpass:military-profile:branch';
+        const first = `2026-01-01T00:00:00.000Z:${'1'.repeat(64)}`;
+        const revision = await learner.clients.fullAuth.contracts.reserveProfileFieldRevision();
+        const latest = `r:${String(revision).padStart(16, '0')}:${'2'.repeat(64)}`;
+        const contract = structuredClone(normalContract);
+        contract.read.credentials.categories[category] = { required: false };
+        const uri = await owner.clients.fullAuth.contracts.createConsentFlowContract({
+            name: 'Profile field generation',
+            contract,
+        });
+        const terms = structuredClone(normalFullTerms);
+        terms.read.credentials.categories[category] = {
+            sharing: true,
+            shareAll: true,
+            shared: ['urn:field:first'],
+            fieldGeneration: first,
+        };
+        const { termsUri } = await learner.clients.fullAuth.contracts.consentToContract({
+            contractUri: uri,
+            terms,
+        });
+        const staleSnapshot = (await getContractTermsByUri(termsUri))!;
+        await expect(
+            learner.clients.fullAuth.contracts.syncCredentialsToContract({
+                termsUri,
+                categories: { [category]: ['urn:field:latest'] },
+                automatic: true,
+                fieldGenerations: { [category]: latest },
+            })
+        ).resolves.toBe(true);
+        // The same source can be encrypted again for a changed audience.
+        await expect(
+            learner.clients.fullAuth.contracts.syncCredentialsToContract({
+                termsUri,
+                categories: { [category]: ['urn:field:latest-reencrypted'] },
+                automatic: true,
+                fieldGenerations: { [category]: latest },
+            })
+        ).resolves.toBe(true);
+        for (const generation of [first, undefined]) {
+            await expect(
+                learner.clients.fullAuth.contracts.syncCredentialsToContract({
+                    termsUri,
+                    categories: { [category]: ['urn:field:stale'] },
+                    automatic: true,
+                    ...(generation && { fieldGenerations: { [category]: generation } }),
+                })
+            ).rejects.toMatchObject({ code: 'CONFLICT' });
+        }
+        await expect(
+            syncCredentialsToContract(
+                staleSnapshot,
+                { [category]: ['urn:field:stale'] },
+                undefined,
+                undefined,
+                true,
+                { [category]: first }
+            )
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        const current = (await getContractTermsByUri(termsUri))!;
+        expect(current.terms.terms.read.credentials.categories[category]).toMatchObject({
+            shared: ['urn:field:latest-reencrypted'],
+            fieldGeneration: latest,
+        });
+        await expect(
+            learner.clients.fullAuth.contracts.syncCredentialsToContract({
+                termsUri,
+                categories: { [category]: ['urn:field:latest-reencrypted'] },
+            })
+        ).resolves.toBe(true);
+        await expect(
+            learner.clients.fullAuth.contracts.syncCredentialsToContract({
+                termsUri,
+                categories: { [category]: ['urn:field:stale'] },
+            })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        const legacyOnce = structuredClone(current.terms.terms);
+        delete legacyOnce.read.credentials.categories[category]!.fieldGeneration;
+        legacyOnce.read.credentials.categories[category]!.shareAll = false;
+        await learner.clients.fullAuth.contracts.updateConsentedContractTerms({
+            uri: termsUri,
+            terms: legacyOnce,
+        });
+        expect(
+            (await getContractTermsByUri(termsUri))!.terms.terms.read.credentials.categories[
+                category
+            ]
+        ).toMatchObject({
+            shareAll: false,
+            shared: ['urn:field:latest-reencrypted'],
+            fieldGeneration: latest,
+        });
+        const staleLegacy = structuredClone(current.terms.terms);
+        delete staleLegacy.read.credentials.categories[category]!.fieldGeneration;
+        staleLegacy.read.credentials.categories[category]!.shared = ['urn:field:stale'];
+        await expect(
+            learner.clients.fullAuth.contracts.updateConsentedContractTerms({
+                uri: termsUri,
+                terms: staleLegacy,
+            })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        // Disabling first cannot hide a different answer behind the current marker.
+        staleLegacy.read.credentials.categories[category]!.sharing = false;
+        await expect(
+            learner.clients.fullAuth.contracts.updateConsentedContractTerms({
+                uri: termsUri,
+                terms: staleLegacy,
+            })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        // Older clients omit unknown category fields, or the category entirely.
+        const legacy = structuredClone(current.terms.terms);
+        delete legacy.read.credentials.categories[category];
+        await learner.clients.fullAuth.contracts.updateConsentedContractTerms({
+            uri: termsUri,
+            terms: legacy,
+        });
+        const disabled = (await getContractTermsByUri(termsUri))!.terms.terms;
+        expect(disabled.read.credentials.categories[category]?.fieldGeneration).toBe(latest);
+        disabled.read.credentials.categories[category]!.sharing = true;
+        disabled.read.credentials.categories[category]!.shareAll = true;
+        delete disabled.read.credentials.categories[category]!.fieldGeneration;
+        await learner.clients.fullAuth.contracts.updateConsentedContractTerms({
+            uri: termsUri,
+            terms: disabled,
+        });
+        await expect(
+            learner.clients.fullAuth.contracts.syncCredentialsToContract({
+                termsUri,
+                categories: { [category]: ['urn:field:unversioned'] },
+                automatic: true,
+            })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+    });
+
     it('rejects a sync snapshot prepared before a consent edit, without restoring disabled sharing', async () => {
         const uri = await create([recipient.profileId]);
         const { termsUri } = await accept(uri, 1);
@@ -437,7 +665,13 @@ describe('contract data recipients', () => {
             audienceVersion: 1,
         });
         await expect(
-            syncCredentialsToContract(snapshot, { Achievement: ['urn:stale:snapshot'] }, 1)
+            syncCredentialsToContract(
+                snapshot,
+                { Achievement: ['urn:stale:snapshot'] },
+                1,
+                undefined,
+                true
+            )
         ).rejects.toMatchObject({ code: 'CONFLICT' });
         const current = (await getContractTermsByUri(termsUri))!;
         expect(current.terms.terms.read.credentials.categories.Achievement!.sharing).toBe(false);

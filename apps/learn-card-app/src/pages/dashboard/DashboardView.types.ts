@@ -62,10 +62,14 @@ export type DashboardHeaderViewModel = {
     shortBio?: string;
     professionalTitle?: string;
     onAvatarClick: () => void;
+    /** Hover, focus, or press start on the avatar, before the click: a chance to prefetch. */
+    onAvatarIntent?: () => void;
     onScanQrTopRight: () => void;
     onNotificationsClick: () => void;
     unreadCount: number;
     roleSwitcher?: React.ReactNode;
+    /** The signed-in user's profile hasn't loaded yet; name and avatar render as placeholders. */
+    profileLoading?: boolean;
 };
 
 export type DashboardActivityViewModel = {
@@ -153,6 +157,11 @@ export type DashboardViewModel = {
     };
     header: DashboardHeaderViewModel;
     heroSlot: DashboardHeroSlot;
+    /**
+     * What the hero shows depends on data that hasn't loaded yet (the profile, the credential
+     * count, or the saved goals), so neither card is right yet. It renders a skeleton instead.
+     */
+    heroLoading?: boolean;
     checklistItems: DashboardChecklistItem[];
     onDismissGetStarted: () => void;
     goalSummary: DashboardGoalSummary;

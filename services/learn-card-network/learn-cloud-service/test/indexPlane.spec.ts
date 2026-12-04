@@ -4,9 +4,13 @@ import { isEncrypted } from '@learncard/helpers';
 import { getClient, getUser } from './helpers/getClient';
 import { CredentialRecords } from '@accesslayer/credential-record';
 import { Users } from '@accesslayer/user';
+import { encryptObject } from '@helpers/encryption.helpers';
 import { testRecordA, testRecordB, testRecordC } from './helpers/records';
 import { client } from '@mongo';
 import cache from '@cache';
+import { getIndexFieldKey, getIndexHashKey, setCachedIndexPageForDid } from '@cache/indexPlane';
+import { getUserCacheKey } from '@cache/user';
+import { MAX_INDEX_PAGE_LIMIT } from 'src/constants/limits';
 
 const noAuthClient = getClient();
 let userA: Awaited<ReturnType<typeof getUser>>;
@@ -86,6 +90,48 @@ describe('Index', () => {
             );
 
             expect(unencryptedRecords.records).toHaveLength(0);
+        });
+
+        describe('when the database read fails (LC-2434)', () => {
+            afterEach(() => {
+                vi.restoreAllMocks();
+            });
+
+            it('returns an error instead of an empty page, and caches nothing', async () => {
+                const did = userA.learnCard.id.did();
+                vi.spyOn(CredentialRecords, 'find').mockImplementationOnce(() => {
+                    throw new Error('connection pool cleared');
+                });
+
+                await expect(
+                    userA.clients.fullAuth.index.get({ encrypt: false })
+                ).rejects.toMatchObject({
+                    code: 'INTERNAL_SERVER_ERROR',
+                    message: 'Could not read index',
+                });
+                expect(await cache.node.exists(getIndexHashKey(did))).toBe(0);
+
+                // The next read goes to the database and gets the real records.
+                const page = (await userA.clients.fullAuth.index.get({
+                    encrypt: false,
+                })) as PaginatedEncryptedCredentialRecordsType;
+                expect(page.records).toHaveLength(2);
+            });
+
+            it('does not serve an empty page cached under the pre-LC-2434 key', async () => {
+                const did = userA.learnCard.id.did();
+                // What the old code left in Redis after a failed read: the unversioned hash.
+                await cache.hset(
+                    `index:${did}`,
+                    getIndexFieldKey({}, { limit: 25, sort: 'newestFirst' }),
+                    JSON.stringify({ records: [], hasMore: false })
+                );
+
+                const page = (await userA.clients.fullAuth.index.get({
+                    encrypt: false,
+                })) as PaginatedEncryptedCredentialRecordsType;
+                expect(page.records).toHaveLength(2);
+            });
         });
 
         it('should allow querying encrypted fields', async () => {
@@ -204,6 +250,78 @@ describe('Index', () => {
             expect(truncatedResults.hasMore).toBeFalsy();
             expect(truncatedResults.cursor).toEqual(ids[3]);
         });
+
+        describe('page size above the max', () => {
+            const total = MAX_INDEX_PAGE_LIMIT + 50;
+
+            beforeEach(async () => {
+                const { id: _id, ...testRecord } = testRecordA;
+                await userA.clients.fullAuth.index.removeAll();
+                await userA.clients.fullAuth.index.addMany({
+                    records: Array.from({ length: total }, () => testRecord),
+                });
+                await cache.node.flushall();
+            });
+
+            it('clamps limit 1000 to the max page, and hasMore/cursor page through every record', async () => {
+                const first = (await userA.clients.fullAuth.index.get({
+                    limit: 1000,
+                    encrypt: false,
+                })) as PaginatedEncryptedCredentialRecordsType;
+
+                expect(first.records).toHaveLength(MAX_INDEX_PAGE_LIMIT);
+                expect(first.hasMore).toBe(true);
+                expect(first.cursor).toBeDefined();
+
+                const second = (await userA.clients.fullAuth.index.get({
+                    limit: 1000,
+                    cursor: first.cursor,
+                    encrypt: false,
+                })) as PaginatedEncryptedCredentialRecordsType;
+
+                expect(second.records).toHaveLength(total - MAX_INDEX_PAGE_LIMIT);
+                expect(second.hasMore).toBe(false);
+
+                const ids = [...first.records, ...second.records].map(record => record.id);
+                expect(new Set(ids).size).toBe(total);
+            });
+
+            it('limits at or under the max are unchanged', async () => {
+                const page = (await userA.clients.fullAuth.index.get({
+                    limit: 30,
+                    encrypt: false,
+                })) as PaginatedEncryptedCredentialRecordsType;
+
+                expect(page.records).toHaveLength(30);
+                expect(page.hasMore).toBe(true);
+            });
+
+            it('a page cached for limit 1000 before the clamp is not served, and the clamped page is cached under the max', async () => {
+                const did = userA.learnCard.id.did();
+                const sort = 'newestFirst' as const;
+                // What an earlier, unclamped response left in Redis for this request.
+                await setCachedIndexPageForDid(
+                    did,
+                    {},
+                    { limit: 1000, sort },
+                    { records: [], hasMore: false }
+                );
+
+                const page = (await userA.clients.fullAuth.index.get({
+                    limit: 1000,
+                    encrypt: false,
+                })) as PaginatedEncryptedCredentialRecordsType;
+
+                expect(page.records).toHaveLength(MAX_INDEX_PAGE_LIMIT);
+                expect(page.hasMore).toBe(true);
+
+                const hashKey = getIndexHashKey(did);
+                const clampedKey = getIndexFieldKey({}, { limit: MAX_INDEX_PAGE_LIMIT, sort });
+                const cached = JSON.parse((await cache.hget(hashKey, clampedKey)) ?? 'null');
+                expect(cached?.records).toHaveLength(MAX_INDEX_PAGE_LIMIT);
+                expect(getIndexFieldKey({}, { limit: 1000, sort })).not.toBe(clampedKey);
+            });
+        });
     });
 
     describe('count', () => {
@@ -312,6 +430,42 @@ describe('Index', () => {
             const count = Number(await userA.learnCard.invoke.decryptDagJwe(encryptedCount as JWE));
 
             expect(count).toEqual(1);
+        });
+
+        describe('when the database read fails (LC-2434)', () => {
+            afterEach(() => {
+                vi.restoreAllMocks();
+            });
+
+            it('returns an error instead of 0', async () => {
+                vi.spyOn(CredentialRecords, 'countDocuments').mockRejectedValueOnce(
+                    new Error('connection pool cleared')
+                );
+
+                // Encrypted, as the app asks: before LC-2434 this came back as an encrypted 0.
+                await expect(userA.clients.fullAuth.index.count()).rejects.toMatchObject({
+                    code: 'INTERNAL_SERVER_ERROR',
+                    message: 'Could not read index',
+                });
+
+                const encryptedCount = await userA.clients.fullAuth.index.count();
+                const count = Number(
+                    await userA.learnCard.invoke.decryptDagJwe(encryptedCount as JWE)
+                );
+                expect(count).toEqual(2);
+            });
+
+            it('returns an error, not a count of only the signed-in DID, when the user lookup fails', async () => {
+                // Drop the cached user so the lookup reaches the database.
+                await cache.delete([getUserCacheKey(userA.learnCard.id.did())]);
+                vi.spyOn(Users, 'findOne').mockRejectedValueOnce(
+                    new Error('connection pool cleared')
+                );
+
+                await expect(userA.clients.fullAuth.index.count()).rejects.toMatchObject({
+                    code: 'INTERNAL_SERVER_ERROR',
+                });
+            });
         });
     });
 
@@ -541,6 +695,91 @@ describe('Index', () => {
             })) as PaginatedEncryptedCredentialRecordsType;
 
             expect(newRecords.records).toHaveLength(1);
+        });
+    });
+
+    describe('replaceIfCurrent', () => {
+        it('reads the current record even when an older index page is cached', async () => {
+            const index = userA.clients.fullAuth.index;
+            const id = 'fresh-compare-and-swap';
+            const did = userA.learnCard.id.did();
+            await CredentialRecords.deleteMany({ did, id });
+            await index.add({ record: { ...testRecordA, id } });
+            const stalePage = await index.get({ query: { id }, encrypt: false, limit: 2 });
+            if (isEncrypted(stalePage)) throw new Error('Expected a plaintext index page');
+            expect(stalePage.records).toHaveLength(1);
+            // Simulate a stale cache fill that landed after a newer database write.
+            await CredentialRecords.updateOne(
+                { did, id },
+                { $set: { 'encryptedRecord.ciphertext': 'new-answer' } }
+            );
+            const stillCached = await index.get({ query: { id }, encrypt: false, limit: 2 });
+            if (isEncrypted(stillCached)) throw new Error('Expected a plaintext index page');
+            expect(stillCached.records[0]?.encryptedRecord.ciphertext).not.toBe('new-answer');
+            const envelope = await index.getForUpdate({ id });
+            expect(isEncrypted(envelope)).toBe(true);
+            const fresh = (
+                await userA.learnCard.invoke.decryptDagJwe<{ records: (typeof testRecordA)[] }>(
+                    envelope
+                )
+            ).records;
+            expect(fresh).toHaveLength(1);
+            expect(fresh[0]?.encryptedRecord.ciphertext).toBe('new-answer');
+            expect(fresh[0]).not.toHaveProperty('did');
+            await expect(noAuthClient.index.getForUpdate({ id })).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            const otherEnvelope = await userB.clients.fullAuth.index.getForUpdate({ id });
+            const other = await userB.learnCard.invoke.decryptDagJwe<{
+                records: (typeof testRecordA)[];
+            }>(otherEnvelope);
+            expect(other.records).toEqual([]);
+
+            const linked = await getUser('c'.repeat(64));
+            const linkedDid = linked.learnCard.id.did();
+            await Users.updateOne(
+                { dids: did },
+                { $addToSet: { dids: linkedDid, associatedDids: linkedDid } }
+            );
+            try {
+                const linkedEnvelope = await linked.clients.fullAuth.index.getForUpdate({ id });
+                const linkedPage = await linked.learnCard.invoke.decryptDagJwe<{
+                    records: (typeof testRecordA)[];
+                }>(linkedEnvelope);
+                expect(linkedPage.records[0]?.encryptedRecord.ciphertext).toBe('new-answer');
+            } finally {
+                await Users.updateOne(
+                    { dids: did },
+                    { $pull: { dids: linkedDid, associatedDids: linkedDid } }
+                );
+            }
+        });
+
+        it('allows one insert and one replacement for each encrypted version', async () => {
+            const index = userA.clients.fullAuth.index;
+            const id = 'compare-and-swap';
+            const write = async (expectedCiphertext: string | null, ciphertext: string) => {
+                const record = await encryptObject(
+                    {
+                        ...testRecordA,
+                        id,
+                        encryptedRecord: { ...testRecordA.encryptedRecord, ciphertext },
+                    },
+                    'localhost%3A3000'
+                );
+                return index.replaceIfCurrent({ id, expectedCiphertext, record });
+            };
+            const created = await Promise.all([write(null, 'a'), write(null, 'b')]);
+            expect(created.filter(Boolean)).toHaveLength(1);
+            const original = created[0] ? 'a' : 'b';
+            const updated = await Promise.all([write(original, 'c'), write(original, 'd')]);
+            expect(updated.filter(Boolean)).toHaveLength(1);
+            expect(await write(original, 'stale')).toBe(false);
+            const page = await index.get({ encrypt: false });
+            if (isEncrypted(page)) throw new Error('Expected a plaintext index page');
+            expect(page.records.find(record => record.id === id)?.encryptedRecord.ciphertext).toBe(
+                updated[0] ? 'c' : 'd'
+            );
         });
     });
 

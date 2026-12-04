@@ -342,6 +342,8 @@ export type BoostGenericCardProps = {
     onCheckClick?: () => void;
     customThumbComponent?: React.ReactNode;
     innerOnClick?: () => void;
+    openDisabled?: boolean;
+    openButtonAttributes?: Pick<React.ComponentPropsWithoutRef<'button'>, 'id' | 'aria-label'>;
     bgImgSrc?: string;
     issuerName?: string;
     customIssuerName?: React.ReactNode | string | null;

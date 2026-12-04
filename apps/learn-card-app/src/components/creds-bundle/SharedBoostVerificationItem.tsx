@@ -2,6 +2,7 @@ import React from 'react';
 
 import X from '../svgs/X';
 import Checkmark from 'learn-card-base/svgs/Checkmark';
+import InfoIcon from 'learn-card-base/svgs/InfoIcon';
 import ExclamationPoint from '../svgs/ExclamationPoint';
 import { VerificationItem, VerificationStatusEnum } from '@learncard/types';
 import * as m from '../../paraglide/messages.js';
@@ -9,7 +10,27 @@ import * as m from '../../paraglide/messages.js';
 export const SharedBoostVerificationItem: React.FC<{
     verification: VerificationItem;
     hideBorder?: boolean;
-}> = ({ verification, hideBorder = false }) => {
+    missingBoostAssociation?: boolean;
+}> = ({ verification, hideBorder = false, missingBoostAssociation }) => {
+    const borderClass = hideBorder ? 'border-none' : 'border-b';
+
+    if (missingBoostAssociation) {
+        return (
+            <div className={`w-full border-grayscale-200 mb-2 pb-2 ${borderClass}`}>
+                <p className="mb-1 flex items-center gap-1 text-sm font-bold text-grayscale-700">
+                    <span aria-hidden="true">
+                        <InfoIcon className="h-5 w-5" version="thinner" />
+                    </span>
+                    {m['verification.boostAssociation.notVerified']()}
+                </p>
+                <p className="mb-1 text-start text-sm text-grayscale-900">
+                    <strong>{m['verification.boostAssociation.check']()}</strong>{' '}
+                    {m['verification.boostAssociation.absent']()}
+                </p>
+            </div>
+        );
+    }
+
     const check = verification.check;
     // eslint-disable-next-line no-useless-assignment -- existing dead initial value; removing it touches control flow, out of scope here
     let message: string | undefined = '';
@@ -97,9 +118,7 @@ export const SharedBoostVerificationItem: React.FC<{
 
         return (
             <div
-                className={`w-full flex flex-col items-start justify-center border-grayscale-200 mb-2 pb-2 ${
-                    hideBorder ? 'border-none' : 'border-b'
-                }`}
+                className={`w-full flex flex-col items-start justify-center border-grayscale-200 mb-2 pb-2 ${borderClass}`}
             >
                 <p
                     className={`flex items-center justify-between text-sm font-bold mb-1 normal ${getTextColor}`}
@@ -118,9 +137,7 @@ export const SharedBoostVerificationItem: React.FC<{
 
     return (
         <div
-            className={`w-full flex flex-col items-start justify-center border-grayscale-200 mb-2 pb-2 ${
-                hideBorder ? 'border-none' : 'border-b'
-            }`}
+            className={`w-full flex flex-col items-start justify-center border-grayscale-200 mb-2 pb-2 ${borderClass}`}
         >
             <p
                 className={`flex items-center justify-between text-sm font-bold mb-1 normal ${getTextColor}`}
