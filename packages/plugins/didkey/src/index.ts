@@ -2,12 +2,20 @@ import { JWKWithPrivateKey } from '@learncard/types';
 import { LearnCard } from '@learncard/core';
 
 import { getAlgorithmForDidMethod } from './helpers';
+import { deriveSecp256k1KeyBytesFromSeed } from './kdf';
 import { didKeySeedToBytes } from './seed';
 
 import { DidKeyPlugin, DependentMethods, Algorithm } from './types';
 
 export * from './types';
 export { getEd25519DidKeyFromSeed } from './didKeyFromSeed';
+export {
+    SEED_KDF_SALT,
+    SECP256K1_KDF_LABEL,
+    deriveKeyBytesFromSeed,
+    deriveSecp256k1KeyBytesFromSeed,
+    isValidSecp256k1Scalar,
+} from './kdf';
 
 /**
  *
@@ -21,14 +29,17 @@ export const getDidKeyPlugin = async <DidMethod extends string>(
     const { seed, seedBytes } = didKeySeedToBytes(key);
 
     const memoizedDids: Partial<Record<DidMethod, string>> = {};
-    // secp256k1 is derived on first use: did:key and most wallets only need ed25519.
+    // secp256k1 is derived on first use via labelled HKDF so a broken secp256k1 key cannot
+    // reveal the raw seed; did:key and most wallets only need ed25519.
     const keyPairs: Partial<Record<Algorithm, JWKWithPrivateKey>> = {
         ed25519: learnCard.invoke.generateEd25519KeyFromBytes(seedBytes),
     };
 
     const keypair = (algorithm: Algorithm = 'ed25519'): JWKWithPrivateKey => {
         if (algorithm === 'secp256k1') {
-            keyPairs.secp256k1 ??= learnCard.invoke.generateSecp256k1KeyFromBytes(seedBytes);
+            keyPairs.secp256k1 ??= learnCard.invoke.generateSecp256k1KeyFromBytes(
+                deriveSecp256k1KeyBytesFromSeed(seedBytes)
+            );
         }
 
         const pair = keyPairs[algorithm];

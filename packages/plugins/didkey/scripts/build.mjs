@@ -12,6 +12,7 @@ const buildOptions = {
         '@learncard/core',
         '@learncard/helpers',
         '@noble/ed25519',
+        '@noble/hashes',
         '@scure/base',
     ],
 };
