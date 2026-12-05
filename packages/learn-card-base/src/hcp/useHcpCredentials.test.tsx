@@ -7,7 +7,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const host = vi.hoisted(() => ({ init: vi.fn() }));
 vi.mock('../hooks/useWallet', () => ({ useWallet: () => ({ initWallet: host.init }) }));
 vi.mock('../stores/walletStore', () => ({
-    switchedProfileStore: { use: { switchedDid: () => undefined } },
+    switchedProfileStore: {
+        use: { switchedDid: () => undefined },
+        get: { switchedDid: () => undefined },
+    },
 }));
 
 import { forgetHcpCredentials } from './forgetHcpCredentials';
@@ -17,19 +20,50 @@ import {
     useHcpCredentialSuggestions,
 } from './useHcpCredentials';
 
-const signed = (id: string) => ({ id, type: ['VerifiableCredential'], proof: { jws: 'x' } });
+const ME = 'did:key:zMe';
+const PROFILE_DID = 'did:web:network.example:users:me';
+
+/** A signed credential the wallet holds; `description` stands in for private claims. */
+const signed = (
+    uri: string,
+    {
+        achievementType = 'Course',
+        subject = ME,
+    }: { achievementType?: string; subject?: string } = {}
+) => ({
+    '@context': ['https://www.w3.org/ns/credentials/v2'],
+    id: `urn:uuid:${uri}`,
+    type: ['VerifiableCredential', 'OpenBadgeCredential'],
+    issuer: { id: 'did:web:school.example', name: 'Example School' },
+    validFrom: '2025-03-01T00:00:00Z',
+    credentialSubject: {
+        id: subject,
+        achievement: {
+            achievementType,
+            name: `Credential ${uri}`,
+            description: `private-claim-${uri}`,
+        },
+    },
+    proof: { type: 'Ed25519Signature2020', jws: `proof-${uri}` },
+});
+
+const CREDENTIALS: Record<string, ReturnType<typeof signed> | Record<string, unknown>> = {
+    'lc:new': signed('lc:new'),
+    'lc:added': signed('lc:added'),
+    'lc:social': signed('lc:social', { achievementType: 'Badge' }),
+    'lc:theirs': signed('lc:theirs', { subject: 'did:key:zSomeoneElse' }),
+    'lc:unsigned': { id: 'urn:uuid:lc:unsigned', type: ['VerifiableCredential'] },
+};
 
 const setup = () => {
     const hcp = {
         credentials: {
-            preview: {
-                mutate: vi.fn(async ({ credentials }: { credentials: { uri: string }[] }) => ({
-                    items: credentials.map(({ uri }) =>
-                        uri === 'lc:added'
-                            ? { uri, state: 'added', entryId: 'urn:uuid:e1', name: 'Added' }
-                            : uri === 'lc:social'
-                              ? { uri, state: 'new', autoSuggest: false }
-                              : { uri, state: 'new', autoSuggest: true, sourceKey: uri }
+            lookup: {
+                mutate: vi.fn(async ({ sourceKeys }: { sourceKeys: string[] }) => ({
+                    items: sourceKeys.map(sourceKey =>
+                        sourceKey === 'urn:uuid:lc:added'
+                            ? { sourceKey, state: 'added', entryId: 'urn:uuid:e1' }
+                            : { sourceKey, state: 'new' }
                     ),
                 })),
             },
@@ -43,10 +77,14 @@ const setup = () => {
     };
     const records: Record<string, { uri: string }[]> = {
         Achievement: [{ uri: 'lc:new' }, { uri: 'lc:added' }, { uri: 'lc:unsigned' }],
-        'Work History': [{ uri: 'lc:social' }, { uri: 'lc:new' }],
+        'Work History': [{ uri: 'lc:social' }, { uri: 'lc:theirs' }, { uri: 'lc:new' }],
     };
     const wallet = {
-        invoke: { getHcpClient: vi.fn().mockResolvedValue(hcp) },
+        id: { did: () => ME },
+        invoke: {
+            getHcpClient: vi.fn().mockResolvedValue(hcp),
+            getProfile: vi.fn().mockResolvedValue({ did: PROFILE_DID }),
+        },
         index: {
             LearnCloud: {
                 getPage: vi.fn(async ({ category }: { category: string }) => ({
@@ -55,11 +93,7 @@ const setup = () => {
                 get: vi.fn(),
             },
         },
-        read: {
-            get: vi.fn(async (uri: string) =>
-                uri === 'lc:unsigned' ? { id: uri, type: ['VerifiableCredential'] } : signed(uri)
-            ),
-        },
+        read: { get: vi.fn(async (uri: string) => CREDENTIALS[uri]) },
     };
     host.init.mockResolvedValue(wallet);
     const client = new QueryClient({
@@ -68,7 +102,7 @@ const setup = () => {
     const wrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
-    return { hcp, wallet, wrapper };
+    return { hcp, wallet, wrapper, client };
 };
 
 afterEach(() => {
@@ -77,25 +111,50 @@ afterEach(() => {
 });
 
 describe('HCP credential hooks (LC-2419)', () => {
-    it('stages only new, auto-suggested, signed credentials, once each', async () => {
+    it('builds suggestions on the device and sends the brain only source keys', async () => {
         const { hcp, wrapper } = setup();
         const { result } = renderHook(() => useHcpCredentialSuggestions(), { wrapper });
         await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-        expect(hcp.credentials.preview.mutate).toHaveBeenCalledWith({
-            credentials: [
-                { uri: 'lc:new', credential: signed('lc:new') },
-                { uri: 'lc:added', credential: signed('lc:added') },
-                { uri: 'lc:social', credential: signed('lc:social') },
-            ],
+        // Signed, mine, mapped: new, added and the badge. Not unsigned, not someone else's.
+        expect(hcp.credentials.lookup.mutate).toHaveBeenCalledTimes(1);
+        expect(hcp.credentials.lookup.mutate).toHaveBeenCalledWith({
+            sourceKeys: ['urn:uuid:lc:new', 'urn:uuid:lc:added', 'urn:uuid:lc:social'],
         });
-        expect(result.current.data?.suggestions.map(s => s.item.uri)).toEqual(['lc:new']);
-        expect(result.current.data?.suggestions[0]?.held).toEqual({
-            uri: 'lc:new',
-            credential: signed('lc:new'),
+        const sent = JSON.stringify(hcp.credentials.lookup.mutate.mock.calls);
+        expect(sent).not.toContain('proof');
+        expect(sent).not.toContain('private-claim');
+
+        expect(result.current.data?.suggestions).toEqual([
+            {
+                uri: 'lc:new',
+                sourceKey: 'urn:uuid:lc:new',
+                name: 'Credential lc:new',
+                issuer: 'Example School',
+                category: 'education_learner_profile',
+                statement: expect.stringContaining('Earned "Credential lc:new" (Course)'),
+                sensitive: false,
+            },
+        ]);
+        expect(result.current.data?.addedFrom.get('urn:uuid:e1')).toEqual({
+            entryId: 'urn:uuid:e1',
+            uri: 'lc:added',
+            sourceKey: 'urn:uuid:lc:added',
+            name: 'Credential lc:added',
         });
-        expect(result.current.data?.addedFrom.get('urn:uuid:e1')).toMatchObject({ name: 'Added' });
         expect(hcp.credentials.add.mutate).not.toHaveBeenCalled();
+    });
+
+    it("accepts credentials naming the profile's did:web", async () => {
+        const { hcp, wallet, wrapper } = setup();
+        wallet.read.get.mockImplementation(async (uri: string) =>
+            uri === 'lc:theirs' ? signed('lc:theirs', { subject: PROFILE_DID }) : CREDENTIALS[uri]
+        );
+        const { result } = renderHook(() => useHcpCredentialSuggestions(), { wrapper });
+        await waitFor(() => expect(result.current.isSuccess).toBe(true));
+        expect(hcp.credentials.lookup.mutate.mock.calls[0]?.[0].sourceKeys).toContain(
+            'urn:uuid:lc:theirs'
+        );
     });
 
     it('reports suspended entries from status', async () => {
@@ -105,24 +164,78 @@ describe('HCP credential hooks (LC-2419)', () => {
         expect([...(result.current.data?.suspended ?? [])]).toEqual(['urn:uuid:e1']);
     });
 
+    it('resolves a suggestion from the wallet on Add and sends just that credential', async () => {
+        const { hcp, wallet, wrapper } = setup();
+        const { result } = renderHook(() => useHcpCredentialChange(), { wrapper });
+        await act(() => result.current.mutateAsync({ kind: 'add', uri: 'lc:new' }));
+        expect(wallet.read.get).toHaveBeenCalledWith('lc:new');
+        expect(hcp.credentials.add.mutate).toHaveBeenCalledWith({
+            uri: 'lc:new',
+            credential: signed('lc:new'),
+        });
+
+        await expect(
+            result.current.mutateAsync({ kind: 'add', uri: 'lc:unsigned' })
+        ).rejects.toThrow();
+        expect(hcp.credentials.add.mutate).toHaveBeenCalledTimes(1);
+    });
+
     it('adds with health confirmation only when asked, and dismisses', async () => {
         const { hcp, wrapper } = setup();
         const { result } = renderHook(() => useHcpCredentialChange(), { wrapper });
-        const held = { uri: 'lc:new', credential: signed('lc:new') };
-        await act(() => result.current.mutateAsync({ kind: 'add', held }));
-        await act(() => result.current.mutateAsync({ kind: 'add', held, confirmSensitive: true }));
+        const credential = signed('lc:new');
+        await act(() => result.current.mutateAsync({ kind: 'add', uri: 'lc:new', credential }));
+        await act(() =>
+            result.current.mutateAsync({
+                kind: 'add',
+                uri: 'lc:new',
+                credential,
+                confirmSensitive: true,
+            })
+        );
         await act(() =>
             result.current.mutateAsync({ kind: 'dismiss', sourceKey: 'k', uri: 'lc:new' })
         );
-        expect(hcp.credentials.add.mutate).toHaveBeenNthCalledWith(1, held);
+        expect(hcp.credentials.add.mutate).toHaveBeenNthCalledWith(1, {
+            uri: 'lc:new',
+            credential,
+        });
         expect(hcp.credentials.add.mutate).toHaveBeenNthCalledWith(2, {
-            ...held,
+            uri: 'lc:new',
+            credential,
             confirmSensitive: true,
         });
         expect(hcp.credentials.dismiss.mutate).toHaveBeenCalledWith({
             sourceKey: 'k',
             uri: 'lc:new',
         });
+    });
+
+    it('checks one credential on the device, sending only its source key', async () => {
+        const { hcp, wrapper } = setup();
+        const { result } = renderHook(() => useHcpCredentialChange(), { wrapper });
+        const check = async (credential: Record<string, unknown>) =>
+            (
+                (await result.current.mutateAsync({ kind: 'check', credential })) as {
+                    result: unknown;
+                }
+            ).result;
+
+        await expect(check(signed('lc:new'))).resolves.toEqual({
+            kind: 'new',
+            sensitive: false,
+            sourceKey: 'urn:uuid:lc:new',
+        });
+        await expect(check(signed('lc:added'))).resolves.toMatchObject({ kind: 'added' });
+        await expect(
+            check(signed('lc:acc', { achievementType: 'ext:ExamAdjustments' }))
+        ).resolves.toMatchObject({ kind: 'new', sensitive: true });
+        await expect(check(signed('lc:theirs', { subject: 'did:key:zOther' }))).resolves.toEqual({
+            kind: 'cant-add',
+        });
+        const sent = JSON.stringify(hcp.credentials.lookup.mutate.mock.calls);
+        expect(sent).not.toContain('proof');
+        expect(hcp.credentials.add.mutate).not.toHaveBeenCalled();
     });
 });
 

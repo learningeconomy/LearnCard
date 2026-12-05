@@ -9,8 +9,10 @@ export const canAddToMyInfo = (credential: VC | UnsignedVC | undefined, uri?: st
     Boolean(uri && credential && 'proof' in credential && credential.proof);
 
 /**
- * LC-2419 "Add to My info" from a credential's detail. The brain says what the
- * credential becomes and verifies it; health information asks the person first.
+ * LC-2419 "Add to My info" from a credential's detail. The device decides what the
+ * credential becomes (only its source key goes to the brain to check whether it is
+ * already added); the credential itself is sent once the person adds it, and the brain
+ * verifies it. Health information asks the person first.
  */
 export const useAddCredentialToMyInfo = () => {
     const change = useHcpCredentialChange();
@@ -21,19 +23,24 @@ export const useAddCredentialToMyInfo = () => {
         presentToast(text, { type: ToastTypeEnum.Error, hasDismissButton: true });
 
     return async (credential: VC, uri: string): Promise<void> => {
-        const held = { uri, credential: credential as unknown as Record<string, unknown> };
+        const held = credential as unknown as Record<string, unknown>;
         try {
-            const preview = await change.mutateAsync({ kind: 'preview', held });
-            const item = preview.kind === 'preview' ? preview.item : undefined;
-            if (!item || item.state === 'skipped') return fail(m['hcp.credentials.cantAdd']());
-            if (item.state === 'added')
+            const checked = await change.mutateAsync({ kind: 'check', credential: held });
+            const result = checked.kind === 'check' ? checked.result : undefined;
+            if (!result || result.kind === 'cant-add') return fail(m['hcp.credentials.cantAdd']());
+            if (result.kind === 'added')
                 return presentToast(m['hcp.credentials.alreadyAdded'](), {
                     type: ToastTypeEnum.Success,
                 });
 
             const add = async (confirmSensitive: boolean) => {
                 try {
-                    const done = await change.mutateAsync({ kind: 'add', held, confirmSensitive });
+                    const done = await change.mutateAsync({
+                        kind: 'add',
+                        uri,
+                        credential: held,
+                        confirmSensitive,
+                    });
                     const already = done.kind === 'add' && done.result.status === 'already-added';
                     presentToast(
                         already
@@ -46,7 +53,7 @@ export const useAddCredentialToMyInfo = () => {
                 }
             };
 
-            if (item.sensitive)
+            if (result.sensitive)
                 return void (await confirm({
                     text: m['hcp.credentials.confirmHealth'](),
                     onConfirm: () => void add(true),

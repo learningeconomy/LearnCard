@@ -1,9 +1,11 @@
 /**
- * LC-2419: entries drawn from credentials the person holds. The brain computes what
- * each credential becomes and verifies it on add; nothing is written until the
- * person adds a credential. The link to the credential stays on the brain.
+ * LC-2419: entries drawn from credentials the person holds. Suggestions are built on
+ * the device with the shared mapping (`@learncard/helpers`); the brain only hears source
+ * keys until the person picks Add, and then gets that one credential, which it maps again
+ * and verifies. Nothing is written until Add. The link to the credential stays on the brain.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { mapHcpCredential, type HcpCredentialMapping } from '@learncard/helpers';
 import type { LCNClient } from '@learncard/network-brain-client';
 
 import { useWallet } from '../hooks/useWallet';
@@ -13,9 +15,12 @@ import { chunk } from './forgetHcpCredentials';
 export { forgetHcpCredentials } from './forgetHcpCredentials';
 
 type HcpClient = LCNClient['hcp']['v1'];
-export type HeldCredential = Parameters<HcpClient['credentials']['add']['mutate']>[0];
-export type CredentialPreviewItem = Awaited<
-    ReturnType<HcpClient['credentials']['preview']['mutate']>
+export type HeldCredential = Pick<
+    Parameters<HcpClient['credentials']['add']['mutate']>[0],
+    'uri' | 'credential'
+>;
+export type CredentialLookupItem = Awaited<
+    ReturnType<HcpClient['credentials']['lookup']['mutate']>
 >['items'][number];
 export type CredentialAddResult = Awaited<ReturnType<HcpClient['credentials']['add']['mutate']>>;
 
@@ -29,7 +34,7 @@ export const BACKFILL_WALLET_CATEGORIES = [
 ] as const;
 
 const BACKFILL_LIMIT = 100;
-const PREVIEW_BATCH = 50;
+const LOOKUP_BATCH = 200;
 
 const useHcpKey = (): readonly [string, string] => {
     const switchedDid = switchedProfileStore.use.switchedDid();
@@ -73,13 +78,28 @@ const loadBackfillCredentials = async (wallet: Wallet): Promise<HeldCredential[]
     return resolved.flat();
 };
 
-type CredentialSuggestion = { item: CredentialPreviewItem; held: HeldCredential };
+/**
+ * A suggestion as cached (and persisted with the query cache): what My info shows and the
+ * wallet URI to resolve the credential from on Add. Never the credential's claims or proof.
+ */
+export type CredentialSuggestion = {
+    uri: string;
+    sourceKey: string;
+    name: string;
+    issuer: string;
+    category: string;
+    statement: string;
+    sensitive: boolean;
+};
+
+/** An entry already drawn from a wallet credential: enough to say where it came from. */
+export type AddedCredential = { entryId: string; uri: string; sourceKey: string; name: string };
 
 /**
  * What the suggestions query caches. The app persists the query cache as JSON, which turns
  * a Map or Set into `{}`, so the cache holds arrays and the lookups are built in `select`.
  */
-type CachedSuggestions = { suggestions: CredentialSuggestion[]; added: CredentialPreviewItem[] };
+type CachedSuggestions = { suggestions: CredentialSuggestion[]; added: AddedCredential[] };
 type CachedStatus = { suspended: string[] };
 
 const asArray = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
@@ -87,9 +107,11 @@ const asArray = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[
 // Module-level so React Query keeps the built lookups until the cached data changes.
 // Tolerates snapshots saved before this shape existed: they read as empty until refetched.
 const selectSuggestions = (data: CachedSuggestions) => ({
-    suggestions: asArray<CredentialSuggestion>(data?.suggestions),
+    suggestions: asArray<CredentialSuggestion>(data?.suggestions).filter(
+        s => typeof s?.uri === 'string' && typeof s?.sourceKey === 'string'
+    ),
     addedFrom: new Map(
-        asArray<CredentialPreviewItem>(data?.added).flatMap(item =>
+        asArray<AddedCredential>(data?.added).flatMap(item =>
             item?.entryId ? [[item.entryId, item] as const] : []
         )
     ),
@@ -99,10 +121,44 @@ const selectStatus = (data: CachedStatus) => ({
     suspended: new Set(asArray<string>(data?.suspended)),
 });
 
+/** The DIDs a credential may name as its subject for this profile: its did:key and did:web. */
+const holderDids = async (wallet: Wallet): Promise<Set<string>> => {
+    const dids = new Set<string>([wallet.id.did()]);
+    const switched = switchedProfileStore.get.switchedDid();
+    if (switched) dids.add(switched);
+    try {
+        const profile = (await wallet.invoke.getProfile?.()) as { did?: string } | undefined;
+        if (profile?.did) dids.add(profile.did);
+    } catch {
+        // Offline: the did:key still matches; add checks again on the brain.
+    }
+    return dids;
+};
+
+/** Mirrors the brain's check on add: every subject is this profile. */
+const isHolders = (mapping: HcpCredentialMapping, dids: Set<string>) =>
+    mapping.subjectIds.length > 0 && mapping.subjectIds.every(id => dids.has(id));
+
+const lookupSourceKeys = async (
+    hcp: HcpClient,
+    sourceKeys: string[]
+): Promise<Map<string, CredentialLookupItem>> => {
+    const states = new Map<string, CredentialLookupItem>();
+    for (const batch of chunk([...new Set(sourceKeys)], LOOKUP_BATCH))
+        for (const item of (await hcp.credentials.lookup.mutate({ sourceKeys: batch })).items)
+            states.set(item.sourceKey, item);
+    return states;
+};
+
+/** What "Add to My info" can do with one credential, decided on the device. */
+export type MyInfoCheck =
+    | { kind: 'cant-add' }
+    | { kind: 'added' | 'dismissed' | 'new'; sensitive: boolean; sourceKey: string };
+
 /**
- * The staging list: credentials the brain would suggest that are not added or
- * dismissed yet. Writes nothing. Also maps added entries to their credential, so My
- * info can show where an entry came from.
+ * The staging list: credentials the wallet would suggest that are not added or dismissed
+ * yet. Mapped on the device; the brain gets only their source keys. Writes nothing. Also
+ * maps added entries to their credential, so My info can show where an entry came from.
  */
 export const useHcpCredentialSuggestions = (enabled = true) => {
     const key = useHcpKey();
@@ -114,17 +170,37 @@ export const useHcpCredentialSuggestions = (enabled = true) => {
         queryFn: async (): Promise<CachedSuggestions> => {
             const wallet = await initWallet();
             const hcp = await wallet.invoke.getHcpClient();
-            const held = await loadBackfillCredentials(wallet);
-            const items: CredentialPreviewItem[] = [];
-            for (const batch of chunk(held, PREVIEW_BATCH))
-                items.push(...(await hcp.credentials.preview.mutate({ credentials: batch })).items);
-            const byUri = new Map(held.map(item => [item.uri, item]));
-            return {
-                suggestions: items
-                    .filter(item => item.state === 'new' && item.autoSuggest)
-                    .map(item => ({ item, held: byUri.get(item.uri)! })),
-                added: items.filter(item => item.state === 'added' && item.entryId),
-            };
+            const [held, dids] = await Promise.all([
+                loadBackfillCredentials(wallet),
+                holderDids(wallet),
+            ]);
+            const mapped = new Map<string, { uri: string; mapping: HcpCredentialMapping }>();
+            for (const { uri, credential } of held) {
+                const mapping = mapHcpCredential(credential);
+                if (mapping.kind !== 'mapped' || !isHolders(mapping, dids)) continue;
+                if (!mapped.has(mapping.sourceKey)) mapped.set(mapping.sourceKey, { uri, mapping });
+            }
+            const states = mapped.size
+                ? await lookupSourceKeys(hcp, [...mapped.keys()])
+                : new Map<string, CredentialLookupItem>();
+            const suggestions: CredentialSuggestion[] = [];
+            const added: AddedCredential[] = [];
+            for (const [sourceKey, { uri, mapping }] of mapped) {
+                const state = states.get(sourceKey);
+                if (state?.state === 'added' && state.entryId)
+                    added.push({ entryId: state.entryId, uri, sourceKey, name: mapping.name });
+                else if (state?.state === 'new' && mapping.autoSuggest)
+                    suggestions.push({
+                        uri,
+                        sourceKey,
+                        name: mapping.name,
+                        issuer: mapping.issuer,
+                        category: mapping.category,
+                        statement: mapping.statement,
+                        sensitive: mapping.sensitive,
+                    });
+            }
+            return { suggestions, added };
         },
         select: selectSuggestions,
     });
@@ -153,33 +229,72 @@ export const useHcpCredentialStatus = (enabled = true) => {
 };
 
 export type HcpCredentialChange =
-    | { kind: 'preview'; held: HeldCredential }
-    | { kind: 'add'; held: HeldCredential; confirmSensitive?: boolean }
+    /** Decides on the device whether one credential can be added; sends only its source key. */
+    | { kind: 'check'; credential: HeldCredential['credential'] }
+    /**
+     * Sends one credential to the brain. Without `credential`, it is resolved from the wallet
+     * by `uri` now, so suggestions never need to hold it.
+     */
+    | {
+          kind: 'add';
+          uri: string;
+          credential?: HeldCredential['credential'];
+          confirmSensitive?: boolean;
+      }
     | { kind: 'dismiss'; sourceKey: string; uri: string };
 
-/** Previews, adds or dismisses one credential. Refreshes the profile's HCP queries after a write. */
+/** The signed credential at `uri` in the wallet, or a throw: only signed ones can be added. */
+const resolveHeldCredential = async (
+    wallet: Wallet,
+    uri: string
+): Promise<HeldCredential['credential']> => {
+    const credential = await wallet.read.get(uri);
+    if (!credential || typeof credential !== 'object' || !('proof' in credential))
+        throw new Error('This credential is no longer in the wallet.');
+    return credential as unknown as HeldCredential['credential'];
+};
+
+/** Checks, adds or dismisses one credential. Refreshes the profile's HCP queries after a write. */
 export const useHcpCredentialChange = () => {
     const { initWallet } = useWallet();
     const queryClient = useQueryClient();
     const key = useHcpKey();
     return useMutation({
         mutationFn: async (change: HcpCredentialChange) => {
-            const hcp = await (await initWallet()).invoke.getHcpClient();
+            const wallet = await initWallet();
+            const hcp = await wallet.invoke.getHcpClient();
             switch (change.kind) {
-                case 'preview': {
-                    const { items } = await hcp.credentials.preview.mutate({
-                        credentials: [change.held],
-                    });
-                    return { kind: 'preview' as const, item: items[0]! };
+                case 'check': {
+                    const mapping = mapHcpCredential(change.credential);
+                    if (mapping.kind !== 'mapped' || !isHolders(mapping, await holderDids(wallet)))
+                        return {
+                            kind: 'check' as const,
+                            result: { kind: 'cant-add' } as MyInfoCheck,
+                        };
+                    const state = (await lookupSourceKeys(hcp, [mapping.sourceKey])).get(
+                        mapping.sourceKey
+                    );
+                    return {
+                        kind: 'check' as const,
+                        result: {
+                            kind: state?.state ?? 'new',
+                            sensitive: mapping.sensitive,
+                            sourceKey: mapping.sourceKey,
+                        } as MyInfoCheck,
+                    };
                 }
-                case 'add':
+                case 'add': {
+                    const credential =
+                        change.credential ?? (await resolveHeldCredential(wallet, change.uri));
                     return {
                         kind: 'add' as const,
                         result: await hcp.credentials.add.mutate({
-                            ...change.held,
+                            uri: change.uri,
+                            credential,
                             ...(change.confirmSensitive ? { confirmSensitive: true } : {}),
                         }),
                     };
+                }
                 case 'dismiss':
                     await hcp.credentials.dismiss.mutate({
                         sourceKey: change.sourceKey,
@@ -194,7 +309,7 @@ export const useHcpCredentialChange = () => {
         },
         onMutate: () => ({ key }),
         onSuccess: (_result, change, pinned) =>
-            change.kind === 'preview'
+            change.kind === 'check'
                 ? undefined
                 : queryClient.invalidateQueries({ queryKey: pinned?.key ?? key }),
     });

@@ -5,7 +5,7 @@ import {
     useHcpCredentialChange,
     useHcpCredentialStatus,
     useHcpCredentialSuggestions,
-    type CredentialPreviewItem,
+    type AddedCredential,
 } from 'learn-card-base/hcp/useHcpCredentials';
 import { useHcpForgetNotice } from 'learn-card-base/hcp/usePendingHcpForget';
 import * as m from '../../paraglide/messages.js';
@@ -194,7 +194,7 @@ const EntryRow: React.FC<{
     entry: HcpEntry;
     onEdit: () => void;
     /** LC-2419: the credential it came from, when My info found it in the wallet. */
-    credential?: CredentialPreviewItem;
+    credential?: AddedCredential;
     suspended?: boolean;
 }> = ({ entry, onEdit, credential, suspended = false }) => {
     const change = useHcpChange();
@@ -303,24 +303,26 @@ type Suggestion = NonNullable<
     ReturnType<typeof useHcpCredentialSuggestions>['data']
 >['suggestions'][number];
 
-/** LC-2419: one credential the brain would suggest. Nothing is written until Add. */
+/**
+ * LC-2419: one credential suggested from the wallet. The row holds only what it shows and
+ * the wallet URI; Add resolves the credential from the wallet and sends just that one.
+ */
 const CredentialSuggestionRow: React.FC<{ suggestion: Suggestion }> = ({ suggestion }) => {
     const change = useHcpCredentialChange();
     const pending = change.isPending ? change.variables?.kind : undefined;
-    const { item, held } = suggestion;
 
     return (
         <li className="py-3 border-b border-grayscale-200 last:border-b-0">
             <p className="text-xs font-medium text-emerald-700 mb-1">
-                {categoryName(item.category ?? '')}
+                {categoryName(suggestion.category)}
             </p>
             <p className="text-sm text-grayscale-900 whitespace-pre-wrap break-words">
-                {item.statement}
+                {suggestion.statement}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button
                     type="button"
-                    onClick={() => change.mutate({ kind: 'add', held })}
+                    onClick={() => change.mutate({ kind: 'add', uri: suggestion.uri })}
                     disabled={change.isPending}
                     className="py-1.5 px-3 rounded-[20px] bg-grayscale-900 text-white text-sm disabled:opacity-50"
                 >
@@ -331,8 +333,8 @@ const CredentialSuggestionRow: React.FC<{ suggestion: Suggestion }> = ({ suggest
                     onClick={() =>
                         change.mutate({
                             kind: 'dismiss',
-                            sourceKey: item.sourceKey!,
-                            uri: item.uri,
+                            sourceKey: suggestion.sourceKey,
+                            uri: suggestion.uri,
                         })
                     }
                     disabled={change.isPending}
@@ -393,7 +395,7 @@ const CredentialSuggestions: React.FC<{ suggestions: Suggestion[] }> = ({ sugges
             </p>
             <ul className="bg-white rounded-2xl px-4 border border-emerald-200">
                 {suggestions.map(suggestion => (
-                    <CredentialSuggestionRow key={suggestion.item.uri} suggestion={suggestion} />
+                    <CredentialSuggestionRow key={suggestion.uri} suggestion={suggestion} />
                 ))}
             </ul>
         </section>

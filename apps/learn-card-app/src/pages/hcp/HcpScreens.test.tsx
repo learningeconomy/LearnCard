@@ -501,41 +501,40 @@ describe('HCP my info', () => {
     });
 
     describe('from credentials (LC-2419)', () => {
-        const held = { uri: 'lc:network:x:credential:1', credential: { id: 'urn:uuid:vc' } };
+        // What a suggestion holds: display metadata and the wallet URI, no credential.
         const suggestion = {
-            item: {
-                uri: held.uri,
-                state: 'new',
-                sourceKey: 'urn:uuid:vc',
-                name: 'Intro to Python',
-                category: 'education_learner_profile',
-                statement: 'Earned "Intro to Python" (Course) from Example School, Mar 2025.',
-                autoSuggest: true,
-                sensitive: false,
-            },
-            held,
+            uri: 'lc:network:x:credential:1',
+            sourceKey: 'urn:uuid:vc',
+            name: 'Intro to Python',
+            issuer: 'Example School',
+            category: 'education_learner_profile',
+            statement: 'Earned "Intro to Python" (Course) from Example School, Mar 2025.',
+            sensitive: false,
         };
 
         it('shows a backfill banner, then the staging list; nothing is added until Add', () => {
             state.suggestions = [suggestion];
             render(<MyInfoSection />);
             expect(screen.getByText(/Some of your credentials could go in My info/)).toBeTruthy();
-            expect(screen.queryByText(suggestion.item.statement)).toBeNull();
+            expect(screen.queryByText(suggestion.statement)).toBeNull();
             expect(state.credentialMutate).not.toHaveBeenCalled();
 
             fireEvent.click(screen.getByRole('button', { name: 'Review' }));
             expect(
                 screen.getByRole('region', { name: 'Suggested from your credentials' })
             ).toBeTruthy();
-            expect(screen.getByText(suggestion.item.statement)).toBeTruthy();
+            expect(screen.getByText(suggestion.statement)).toBeTruthy();
 
             fireEvent.click(screen.getByRole('button', { name: 'Add' }));
             fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-            expect(state.credentialMutate).toHaveBeenNthCalledWith(1, { kind: 'add', held });
+            expect(state.credentialMutate).toHaveBeenNthCalledWith(1, {
+                kind: 'add',
+                uri: suggestion.uri,
+            });
             expect(state.credentialMutate).toHaveBeenNthCalledWith(2, {
                 kind: 'dismiss',
                 sourceKey: 'urn:uuid:vc',
-                uri: held.uri,
+                uri: suggestion.uri,
             });
         });
 
@@ -549,7 +548,7 @@ describe('HCP my info', () => {
         it('tags an entry from a credential and offers Remove when the credential is suspended', () => {
             state.entries = [
                 {
-                    ...entry('e1', 'education_learner_profile', suggestion.item.statement),
+                    ...entry('e1', 'education_learner_profile', suggestion.statement),
                     record: {
                         version: 1,
                         status: 'active',
@@ -557,7 +556,17 @@ describe('HCP my info', () => {
                     },
                 },
             ];
-            state.addedFrom = new Map([['e1', suggestion.item]]);
+            state.addedFrom = new Map([
+                [
+                    'e1',
+                    {
+                        entryId: 'e1',
+                        uri: suggestion.uri,
+                        sourceKey: 'urn:uuid:vc',
+                        name: 'Intro to Python',
+                    },
+                ],
+            ]);
             state.suspended = new Set(['e1']);
             render(<MyInfoSection />);
             expect(screen.getByText('From your credential: Intro to Python')).toBeTruthy();
