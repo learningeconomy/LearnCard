@@ -1,7 +1,12 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 import type { LCNClient } from '@learncard/network-brain-client';
-import { RecognitionBatchIdValidator } from '@learncard/types';
+import {
+    RECOGNITION_BATCH_LIMIT,
+    RecognitionBatchIdValidator,
+    RecognitionDraftReceiptValidator,
+    type LCNNotification,
+} from '@learncard/types';
 import express, { type Request, type Response } from 'express';
 
 type Review = Awaited<ReturnType<LCNClient['recognition']['reviewBatch']['query']>>;
@@ -29,6 +34,37 @@ const document = (title: string, body: string) => `<!doctype html><html lang="en
     .label { font-size: 0.8rem; font-weight: 700; color: #52597a; }
 </style><main><p class="label">LearnCard Recognition · Test organization</p><h1>${title}</h1>${body}</main></html>`;
 
+// The production app reads the fragment directly. This server-rendered test
+// account view copies the public challenge to the query before sign-in.
+const readCardFragment = (nonce: string) => `<script nonce="${nonce}">
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    if (/^[a-f0-9]{64}$/.test(fragment.get('cardChallenge') || '')) {
+        const url = new URL(location.href);
+        url.searchParams.set('cardChallenge', fragment.get('cardChallenge'));
+        url.searchParams.set('selected', fragment.get('selected') || '');
+        url.hash = '';
+        location.replace(url.href);
+    }
+</script>`;
+
+const cardRequest = (request: Request) => {
+    const { cardChallenge: challenge, selected } = request.query;
+    if (
+        typeof challenge !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(challenge) ||
+        typeof selected !== 'string'
+    )
+        return;
+    const ids = selected.split(',');
+    if (
+        ids.length > RECOGNITION_BATCH_LIMIT ||
+        new Set(ids).size !== ids.length ||
+        ids.some(id => !RecognitionDraftReceiptValidator.shape.draftId.safeParse(id).success)
+    )
+        return;
+    return { challenge, ids };
+};
+
 /** Browser views for this disposable pilot, backed by real signed-in test LearnCard profiles. */
 export const createChatGptPilotBrowser = (options: {
     origin: URL;
@@ -36,6 +72,7 @@ export const createChatGptPilotBrowser = (options: {
     recipient: LCNClient;
     recipientName: string;
     displayCredential: (uri: string) => Promise<{ name: string; verified: boolean }>;
+    readNotifications: (actor: Actor) => Promise<LCNNotification[]>;
 }) => {
     const access = { reviewer: secret(), recipient: secret() };
     const session = { reviewer: secret(), recipient: secret() };
@@ -45,9 +82,16 @@ export const createChatGptPilotBrowser = (options: {
             .get('cookie')
             ?.split(';')
             .some(value => value.trim() === `${cookie(actor)}=${session[actor]}`);
-    const getActor = (request: Request): Actor | undefined => {
-        if (request.path.startsWith('/recognition/review/')) return 'reviewer';
-        if (request.path === '/claim/boost') return 'recipient';
+    const actorForPath = (path: string): Actor | undefined => {
+        if (path.startsWith('/recognition/review/') || path === '/pilot/notifications/reviewer')
+            return 'reviewer';
+        if (
+            path === '/claim/boost' ||
+            path.startsWith('/claim/boost?') ||
+            path.startsWith('/recognition/claim/') ||
+            path === '/pilot/notifications/recipient'
+        )
+            return 'recipient';
         return undefined;
     };
     const router = express.Router();
@@ -64,13 +108,14 @@ export const createChatGptPilotBrowser = (options: {
             .join('');
 
     router.use((req, res, next) => {
-        const actor = getActor(req);
+        const actor = actorForPath(req.path);
         if (!actor) return next();
+        const nonce = secret();
+        res.locals.reviewNonce = nonce;
         res.set({
             'Cache-Control': 'no-store',
             'Referrer-Policy': 'same-origin',
-            'Content-Security-Policy':
-                "default-src 'none'; form-action 'self'; frame-ancestors 'none'; style-src 'unsafe-inline'",
+            'Content-Security-Policy': `default-src 'none'; form-action 'self'; frame-ancestors 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'`,
         });
         if (req.method === 'POST' && req.get('origin') !== options.origin.origin) {
             return res
@@ -84,6 +129,7 @@ export const createChatGptPilotBrowser = (options: {
             document(
                 'Sign in to the test account',
                 `
+            ${actor === 'reviewer' ? readCardFragment(nonce) : ''}
             <p>${actor === 'reviewer' ? 'The organization reviewer approves the exact nomination.' : 'Only the intended recipient can claim this badge.'}</p>
             <form method="post" action="/pilot/sign-in/${actor}">
                 <input type="hidden" name="returnTo" value="${escape(req.originalUrl)}">
@@ -104,7 +150,7 @@ export const createChatGptPilotBrowser = (options: {
             !/^[A-Za-z0-9_-]{43}$/.test(key) ||
             !timingSafeEqual(Buffer.from(key), Buffer.from(access[actor])) ||
             typeof returnTo !== 'string' ||
-            !returnTo.startsWith(actor === 'reviewer' ? '/recognition/review/' : '/claim/boost?')
+            actorForPath(returnTo) !== actor
         ) {
             return res.status(403).type('text').send('The test account could not sign in.');
         }
@@ -127,6 +173,44 @@ export const createChatGptPilotBrowser = (options: {
                 )
             );
 
+    router.get('/pilot/notifications/:actor', async (req, res) => {
+        const { actor } = req.params;
+        if (actor !== 'reviewer' && actor !== 'recipient') return sendError(res);
+        const notifications = await options.readNotifications(actor);
+        const entries = notifications.flatMap(notification => {
+            const metadata = notification.data?.metadata;
+            if (actor === 'reviewer' && notification.type === 'RECOGNITION_REVIEW_PENDING') {
+                const batch = RecognitionBatchIdValidator.safeParse({
+                    batchId: metadata?.recognitionBatchId,
+                });
+                if (batch.success)
+                    return [
+                        `<article><h2>Badge nominations are ready</h2>
+                    <a href="/recognition/review/${batch.data.batchId}">Review nominations</a></article>`,
+                    ];
+            }
+            if (actor === 'recipient' && notification.type === 'RECOGNITION_CLAIM_READY') {
+                const draft = RecognitionDraftReceiptValidator.shape.draftId.safeParse(
+                    metadata?.recognitionDraftId
+                );
+                if (draft.success)
+                    return [
+                        `<article><h2>Your badge is ready to claim</h2>
+                    <a href="/recognition/claim/${draft.data}">Claim badge</a></article>`,
+                    ];
+            }
+            return [];
+        });
+        return res
+            .type('html')
+            .send(
+                document(
+                    'Notifications',
+                    `<p>Test inbox for the ${actor}.</p>${entries.join('') || '<p>No notifications yet.</p>'}`
+                )
+            );
+    });
+
     router.get('/recognition/review/:batchId', async (req, res) => {
         if (!RecognitionBatchIdValidator.safeParse({ batchId: req.params.batchId }).success)
             return sendError(res);
@@ -134,11 +218,16 @@ export const createChatGptPilotBrowser = (options: {
             const review = await options.reviewer.recognition.reviewBatch.query({
                 batchId: req.params.batchId,
             });
-            const candidates = review.nominations.filter(item => item.status === 'pending');
+            const card = cardRequest(req);
+            if (req.query.cardChallenge !== undefined && !card) return sendError(res);
+            const candidates = review.nominations.filter(
+                item => item.status === 'pending' && (!card || card.ids.includes(item.draftId))
+            );
+            if (card && candidates.length !== card.ids.length) return sendError(res);
             const evidence = candidates
                 .map(
                     item => `<article>
-                <label><input type="checkbox" name="nominee" value="${item.draftId}:${item.reviewDigest}">
+                <label><input type="${card ? 'hidden' : 'checkbox'}" name="nominee" value="${item.draftId}:${item.reviewDigest}">
                 <b>${escape(item.badgeName)}</b> for ${escape(options.recipientName)}</label>
                 <p>Evidence from the Friday scan</p>
                 <ul>${item.evidenceRefs.map(ref => `<li>${escape(ref)}</li>`).join('')}</ul>
@@ -149,9 +238,10 @@ export const createChatGptPilotBrowser = (options: {
                 document(
                     'Review Friday nominations',
                     `
-                <p>Review the badge and evidence before creating the claim link.</p>
-                ${reviewLinks(review.nominations)}
-                ${candidates.length ? `<form method="post">${evidence}<button>Approve selected nominations</button></form>` : ''}`
+                ${readCardFragment(res.locals.reviewNonce)}
+                <p>${card ? 'Connect the selected nominations to your ChatGPT review card.' : 'Review the badge and evidence before creating the claim link.'}</p>
+                ${card ? '' : reviewLinks(review.nominations)}
+                ${candidates.length ? `<form method="post">${evidence}<button>${card ? 'Connect to ChatGPT' : 'Approve selected nominations'}</button></form>` : ''}`
                 )
             );
         } catch {
@@ -173,6 +263,29 @@ export const createChatGptPilotBrowser = (options: {
         )
             return sendError(res);
         try {
+            const card = cardRequest(req);
+            if (req.query.cardChallenge !== undefined) {
+                if (
+                    !card ||
+                    selected.length !== card.ids.length ||
+                    selected.some(item => !card.ids.includes(item.draftId))
+                ) {
+                    return sendError(res);
+                }
+                await options.reviewer.recognition.authorizeCardApproval.mutate({
+                    batchId: req.params.batchId,
+                    challenge: card.challenge,
+                    selected,
+                });
+                return res
+                    .type('html')
+                    .send(
+                        document(
+                            'Connected to ChatGPT',
+                            '<p>Return to the ChatGPT card and choose Approve selected.</p>'
+                        )
+                    );
+            }
             await options.reviewer.recognition.approveBatch.mutate({
                 batchId: req.params.batchId,
                 selected,
@@ -191,6 +304,26 @@ export const createChatGptPilotBrowser = (options: {
             ? { boostUri, challenge }
             : undefined;
     };
+
+    router.get('/recognition/claim/:draftId', async (req, res) => {
+        const draftId = RecognitionDraftReceiptValidator.shape.draftId.safeParse(
+            req.params.draftId
+        );
+        if (!draftId.success) return sendError(res);
+        try {
+            const claim = await options.recipient.recognition.getMyRecognitionClaim.query({
+                draftId: draftId.data,
+            });
+            if (!claim) return sendError(res);
+            const target = new URLSearchParams({
+                boostUri: claim.boostUri,
+                challenge: claim.challenge,
+            });
+            return res.redirect(303, `/claim/boost?${target}`);
+        } catch {
+            return sendError(res);
+        }
+    });
 
     router.get('/claim/boost', async (req, res) => {
         const claim = claimParameters(req);

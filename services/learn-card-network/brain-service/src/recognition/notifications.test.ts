@@ -6,6 +6,7 @@ const { enqueue, environment } = vi.hoisted(() => ({
     environment: {
         RECOGNITION_NOTIFICATION_GRANT_ID: undefined as string | undefined,
         RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID: undefined as string | undefined,
+        RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID: undefined as string | undefined,
         RECOGNITION_APPROVAL_DELEGATES: undefined as string | undefined,
     },
 }));
@@ -68,10 +69,11 @@ beforeEach(async () => {
     enqueue.mockReset().mockResolvedValue(true);
     environment.RECOGNITION_NOTIFICATION_GRANT_ID = grantId;
     environment.RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID = recipientProfileId;
+    environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = undefined;
     environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({ [issuerProfileId]: 'reviewer' });
 });
 
-describe('Recognition pilot notifications', () => {
+describe('Tutor Recognition pilot notifications', () => {
     it('keeps other grants and multi-draft batches out of Notifications', async () => {
         environment.RECOGNITION_NOTIFICATION_GRANT_ID = undefined;
         await queueRecognitionReviewPending(batch, domain);
@@ -148,7 +150,7 @@ describe('Recognition pilot notifications', () => {
         });
 
         try {
-            await queueRecognitionReviewPending(batch, domain);
+            await expect(queueRecognitionReviewPending(batch, domain)).resolves.toBe(true);
             await queueRecognitionReviewPending(batch, domain);
             await queueRecognitionReviewPending(batch, domain);
             expect(enqueue).toHaveBeenCalledTimes(3);
@@ -158,5 +160,150 @@ describe('Recognition pilot notifications', () => {
         } finally {
             log.mockRestore();
         }
+    });
+});
+
+const fridayGrantId = 'd35cbdd9-5dc4-46a0-b217-8d5cf389a6e4';
+const secondDraftId = '2174cb2a-ddeb-4f90-b64c-c780a0f98495';
+const fridayBatch: RecognitionBatch = {
+    ...batch,
+    batchId: 'b'.repeat(64),
+    grantId: fridayGrantId,
+    drafts: [
+        { ...draft, grantId: fridayGrantId },
+        {
+            ...draft,
+            grantId: fridayGrantId,
+            draftId: secondDraftId,
+            recipientProfileId: 'colleague',
+        },
+    ],
+};
+
+describe('Friday Recognition notifications', () => {
+    it('requires the exact configured Friday grant', async () => {
+        const fridayApproval = { ...approval, grantId: fridayGrantId };
+        await queueRecognitionReviewPending(fridayBatch, domain);
+        await queueRecognitionClaimReady(fridayBatch, fridayApproval, domain);
+
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = 'another-grant';
+        await queueRecognitionReviewPending(fridayBatch, domain);
+        await queueRecognitionClaimReady(fridayBatch, fridayApproval, domain);
+
+        expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it('keeps tutor enrollment required if the configurations use the same grant', async () => {
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = grantId;
+        const nonEnrolled = { ...draft, recipientProfileId: 'colleague' };
+        await queueRecognitionReviewPending({ ...batch, drafts: [nonEnrolled] }, domain);
+        await queueRecognitionClaimReady(
+            { ...batch, drafts: [nonEnrolled] },
+            { ...approval, recipientProfileId: 'colleague' },
+            domain
+        );
+        await queueRecognitionReviewPending(
+            { ...batch, drafts: [draft, { ...nonEnrolled, draftId: secondDraftId }] },
+            domain
+        );
+
+        expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it('notifies the authorized reviewers once for a multi-recipient batch', async () => {
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = fridayGrantId;
+        await Promise.all([
+            queueRecognitionReviewPending(fridayBatch, domain),
+            queueRecognitionReviewPending(fridayBatch, domain),
+        ]);
+        await queueRecognitionReviewPending(fridayBatch, domain);
+
+        const notifications = enqueue.mock.calls.map(([item]) => item);
+        expect(notifications.map(item => item.to.profileId).sort()).toEqual([
+            'provider',
+            'reviewer',
+        ]);
+        for (const item of notifications) {
+            expect(item.type).toBe('RECOGNITION_REVIEW_PENDING');
+            expect(item.data).toEqual({ metadata: { recognitionBatchId: fridayBatch.batchId } });
+        }
+    });
+
+    it('reports a failed reviewer enqueue so the saved Friday batch can be retried', async () => {
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = fridayGrantId;
+        const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        enqueue.mockResolvedValueOnce(false);
+
+        try {
+            await expect(queueRecognitionReviewPending(fridayBatch, domain)).resolves.toBe(false);
+            await expect(queueRecognitionReviewPending(fridayBatch, domain)).resolves.toBe(true);
+            await expect(queueRecognitionReviewPending(fridayBatch, domain)).resolves.toBe(true);
+            expect(enqueue).toHaveBeenCalledTimes(3);
+        } finally {
+            log.mockRestore();
+        }
+    });
+
+    it('distinguishes an in-progress Friday enqueue from an acknowledged one', async () => {
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = fridayGrantId;
+        let finish: (() => void) | undefined;
+        const pending = new Promise<void>(resolve => {
+            finish = resolve;
+        });
+        // The local E2E notification sentinel does not return a value on success.
+        enqueue.mockResolvedValue(undefined).mockImplementationOnce(() => pending);
+
+        const first = queueRecognitionReviewPending(fridayBatch, domain);
+        try {
+            await vi.waitFor(() => expect(enqueue).toHaveBeenCalledTimes(2));
+            await expect(queueRecognitionReviewPending(fridayBatch, domain)).resolves.toBe(false);
+        } finally {
+            finish?.();
+        }
+        await expect(first).resolves.toBe(true);
+        await expect(queueRecognitionReviewPending(fridayBatch, domain)).resolves.toBe(true);
+        expect(enqueue).toHaveBeenCalledTimes(2);
+    });
+
+    it('notifies only the approved batch members without including private evidence', async () => {
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = fridayGrantId;
+        const fridayApproval = { ...approval, grantId: fridayGrantId };
+        const secondApproval = {
+            ...fridayApproval,
+            draftId: secondDraftId,
+            recipientProfileId: 'colleague',
+        };
+        await queueRecognitionClaimReady(fridayBatch, approval, domain);
+        await queueRecognitionClaimReady(
+            fridayBatch,
+            { ...secondApproval, issuerProfileId: 'another-provider' },
+            domain
+        );
+        await queueRecognitionClaimReady(
+            fridayBatch,
+            { ...fridayApproval, recipientProfileId: 'colleague' },
+            domain
+        );
+        await queueRecognitionClaimReady(fridayBatch, secondApproval, domain);
+        await queueRecognitionClaimReady(fridayBatch, secondApproval, domain);
+
+        expect(enqueue).toHaveBeenCalledOnce();
+        expect(enqueue.mock.calls[0]?.[0]).toMatchObject({
+            type: 'RECOGNITION_CLAIM_READY',
+            to: { profileId: 'colleague' },
+            data: { metadata: { recognitionDraftId: secondDraftId } },
+        });
+
+        await queueRecognitionClaimReady(fridayBatch, fridayApproval, domain);
+        await queueRecognitionClaimReady(fridayBatch, fridayApproval, domain);
+        expect(enqueue).toHaveBeenCalledTimes(2);
+        const firstNotice = enqueue.mock.calls[1]?.[0];
+        expect(firstNotice).toMatchObject({
+            type: 'RECOGNITION_CLAIM_READY',
+            to: { profileId: 'learner' },
+        });
+        expect(firstNotice.data).toEqual({ metadata: { recognitionDraftId: draftId } });
+        expect(JSON.stringify(enqueue.mock.calls)).not.toContain(approval.challenge);
+        expect(JSON.stringify(enqueue.mock.calls)).not.toContain(draft.evidenceRefs[0]);
     });
 });
