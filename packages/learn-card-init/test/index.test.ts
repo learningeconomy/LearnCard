@@ -633,7 +633,9 @@ describe('LearnCard SDK', () => {
                 ]);
 
                 for (const wallet of wallets) {
-                    expect(wallet.plugins.some(plugin => plugin.name === 'Ethereum')).toBe(false);
+                    expect(wallet.plugins.map(plugin => plugin.name as string)).not.toContain(
+                        'Ethereum'
+                    );
 
                     for (const method of ETHEREUM_METHODS) {
                         expect(method in wallet.invoke).toBe(false);

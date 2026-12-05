@@ -1,7 +1,7 @@
 import { generateLearnCard } from '@learncard/core';
 import { DynamicLoaderPlugin } from '@learncard/dynamic-loader-plugin';
 import { CryptoPlugin } from '@learncard/crypto-plugin';
-import { DidMethod, getDidKitPlugin } from '@learncard/didkit-plugin';
+import { type DidMethod, getDidKitPlugin } from '@learncard/didkit-plugin';
 import { getDidKeyPlugin } from '@learncard/didkey-plugin';
 import { getEncryptionPlugin } from '@learncard/encryption-plugin';
 import { getVCPlugin } from '@learncard/vc-plugin';
@@ -16,7 +16,7 @@ import { getDidWebPlugin } from '@learncard/did-web-plugin';
 import { getOpenID4VCPlugin } from '@learncard/openid4vc-plugin';
 import { getSdJwtVcPlugin } from '@learncard/sd-jwt-vc-plugin';
 
-import {
+import type {
     DidWebLearnCardFromSeed,
     DidWebLearnCardFromSeedArgs,
     DidWebLearnCardFromSeedWithEthereum,

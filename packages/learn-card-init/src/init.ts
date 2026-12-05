@@ -7,7 +7,7 @@ import { didWebNetworkLearnCardFromSeed } from './initializers/didWebNetworkLear
 import { networkLearnCardFromApiKey } from './initializers/networkLearnCardFromApiKey';
 import { learnCardFromApiUrl } from './initializers/apiLearnCard';
 
-import {
+import type {
     InitLearnCard,
     EmptyLearnCard,
     LearnCardFromSeed,
@@ -176,6 +176,15 @@ export function initLearnCard(
 ): Promise<LearnCardFromVcApi['returnValue']>;
 
 /**
+ * Generates an Empty Wallet
+ *
+ * @group Init Functions
+ */
+export function initLearnCard(
+    config?: EmptyLearnCard['args'] & { custom?: never }
+): Promise<EmptyLearnCard['returnValue']>;
+
+/**
  * Generates a custom wallet with no plugins added
  *
  * @group Init Functions
@@ -183,15 +192,6 @@ export function initLearnCard(
 export function initLearnCard(
     config: CustomLearnCard['args']
 ): Promise<CustomLearnCard['returnValue']>;
-
-/**
- * Generates an Empty Wallet
- *
- * @group Init Functions
- */
-export function initLearnCard(
-    config?: EmptyLearnCard['args']
-): Promise<EmptyLearnCard['returnValue']>;
 
 // Implementation
 

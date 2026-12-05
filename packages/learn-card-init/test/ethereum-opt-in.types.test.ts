@@ -9,10 +9,12 @@ import {
     networkLearnCardFromSeed,
 } from '../src';
 import type {
+    CustomLearnCard,
     DidWebLearnCardFromSeed,
     DidWebLearnCardFromSeedWithEthereum,
     DidWebNetworkLearnCardFromSeed,
     DidWebNetworkLearnCardFromSeedWithEthereum,
+    EmptyLearnCard,
     LearnCardFromSeed,
     LearnCardFromSeedWithEthereum,
     NetworkLearnCardFromSeed,
@@ -123,6 +125,21 @@ describe('Ethereum plugin opt-in types', () => {
         const maybeEth = (cfg?: EthereumConfig) => initLearnCard({ seed, ethereumConfig: cfg });
         expectTypeOf(maybeEth).returns.resolves.toEqualTypeOf<
             LearnCardFromSeed['returnValue'] | LearnCardFromSeedWithEthereum['returnValue']
+        >();
+
+        // EmptyLearnCard and CustomLearnCard keep their original overload resolution and order.
+        const emptyDefault = () => initLearnCard();
+        const emptyWithDebug = () => initLearnCard({ debug: console.log });
+        const customCfg: { custom: true; debug?: typeof console.log } = { custom: true };
+        const customWallet = () => initLearnCard(customCfg);
+
+        expectTypeOf(emptyDefault).returns.resolves.toEqualTypeOf<EmptyLearnCard['returnValue']>();
+        expectTypeOf(emptyWithDebug).returns.resolves.toEqualTypeOf<
+            EmptyLearnCard['returnValue']
+        >();
+        expectTypeOf(customWallet).returns.resolves.toEqualTypeOf<CustomLearnCard['returnValue']>();
+        expectTypeOf<ReturnType<typeof initLearnCard>>().toEqualTypeOf<
+            Promise<CustomLearnCard['returnValue']>
         >();
     });
 });

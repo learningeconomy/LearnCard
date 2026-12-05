@@ -1,26 +1,26 @@
-import { AddPlugin, LearnCard } from '@learncard/core';
-import { InitInput } from '@learncard/types';
+import type { AddPlugin, LearnCard } from '@learncard/core';
+import type { InitInput } from '@learncard/types';
 
-import { CryptoPluginType } from '@learncard/crypto-plugin';
-import { DIDKitPlugin, DidMethod } from '@learncard/didkit-plugin';
-import { DidKeyPlugin } from '@learncard/didkey-plugin';
-import { DynamicLoaderPluginType } from '@learncard/dynamic-loader-plugin';
-import { VCPlugin } from '@learncard/vc-plugin';
-import { VCTemplatePlugin } from '@learncard/vc-templates-plugin';
-import { LearnCloudPlugin } from '@learncard/learn-cloud-plugin';
-import { ExpirationPlugin } from '@learncard/expiration-plugin';
-import { EthereumPlugin, EthereumConfig } from '@learncard/ethereum-plugin';
-import { VpqrPlugin } from '@learncard/vpqr-plugin';
-import { CHAPIPlugin } from '@learncard/chapi-plugin';
-import { VCAPIPlugin } from '@learncard/vc-api-plugin';
-import { LearnCardPlugin } from '@learncard/learn-card-plugin';
-import { VerifyBoostPlugin, LearnCardNetworkPlugin } from '@learncard/network-plugin';
-import { DidWebPlugin } from '@learncard/did-web-plugin';
-import { EncryptionPluginType } from '@learncard/encryption-plugin';
-import { OpenID4VCPlugin, OpenID4VCPluginConfig } from '@learncard/openid4vc-plugin';
-import { SdJwtVcPlugin } from '@learncard/sd-jwt-vc-plugin';
+import type { CryptoPluginType } from '@learncard/crypto-plugin';
+import type { DIDKitPlugin, DidMethod } from '@learncard/didkit-plugin';
+import type { DidKeyPlugin } from '@learncard/didkey-plugin';
+import type { DynamicLoaderPluginType } from '@learncard/dynamic-loader-plugin';
+import type { VCPlugin } from '@learncard/vc-plugin';
+import type { VCTemplatePlugin } from '@learncard/vc-templates-plugin';
+import type { LearnCloudPlugin } from '@learncard/learn-cloud-plugin';
+import type { ExpirationPlugin } from '@learncard/expiration-plugin';
+import type { EthereumPlugin, EthereumConfig } from '@learncard/ethereum-plugin';
+import type { VpqrPlugin } from '@learncard/vpqr-plugin';
+import type { CHAPIPlugin } from '@learncard/chapi-plugin';
+import type { VCAPIPlugin } from '@learncard/vc-api-plugin';
+import type { LearnCardPlugin } from '@learncard/learn-card-plugin';
+import type { VerifyBoostPlugin, LearnCardNetworkPlugin } from '@learncard/network-plugin';
+import type { DidWebPlugin } from '@learncard/did-web-plugin';
+import type { EncryptionPluginType } from '@learncard/encryption-plugin';
+import type { OpenID4VCPlugin, OpenID4VCPluginConfig } from '@learncard/openid4vc-plugin';
+import type { SdJwtVcPlugin } from '@learncard/sd-jwt-vc-plugin';
 
-import { InitFunction, GenericInitFunction } from './helpers';
+import type { InitFunction, GenericInitFunction } from './helpers';
 
 export type GuardianApprovalGetter = () => string | undefined | Promise<string | undefined>;
 
@@ -41,7 +41,7 @@ export type LearnCardConfig = {
      * secp256k1 keys unless requested. Pass an `EthereumConfig` object (e.g. `{}` for
      * mainnet defaults or `{ network: 'sepolia' }`) to opt in.
      */
-    ethereumConfig?: EthereumConfig;
+    ethereumConfig?: EthereumConfig | undefined;
     /**
      * Optional configuration for the OpenID4VC holder plugin
      * (OID4VCI + OID4VP + SIOPv2). The plugin is wired automatically
