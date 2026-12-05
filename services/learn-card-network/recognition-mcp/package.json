@@ -15,6 +15,7 @@
         "build": "bun build src/index.ts --target=node --packages=external --outfile=dist/index.js",
         "test": "vitest run",
         "test:integration": "vitest run --config vitest.integration.config.ts",
+        "demo:codex": "LEARNCARD_RECOGNITION_CODEX_DEMO=1 vitest run --config vitest.integration.config.ts",
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
