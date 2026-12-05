@@ -21,6 +21,8 @@ import {
     generateLocalSigner,
     KMS_KEY_FORCED_REFRESH_MIN_MS,
     KMS_KEY_REFRESH_INTERVAL_MS,
+    JWKS_CACHE_MAX_AGE_SECONDS,
+    KMS_NEXT_KEY_SWITCH_DELAY_MS,
     KMS_RETIRED_KEY_GRACE_MS,
     KMS_STALE_SIGNING_ALLOWANCE_MS,
     localSignerFromSecret,
@@ -160,18 +162,19 @@ describe('KMS signer: alias repointed under a warm instance', () => {
             now: () => clock.now,
         });
 
-    it('keeps every token verifiable across the repoint and labels each with the key that signed it', async () => {
+    it('publishes the new key first, switches after the delay, and keeps the old key through retirement', async () => {
         const kms = createFakeKms();
         const clock = { now: START };
         const signer = warmSigner(kms, clock);
         const oldKey = kms.privateKey;
         const oldArn = kms.keyArn;
         const oldKid = await kidOf(oldKey);
+        const kidsOf = async () => (await signer.jwks()).keys.map(key => key.kid);
 
         const before = await signer.signJwt({ n: 'before' }, 'at+jwt');
 
-        // Repoint the alias. Until the next refresh this instance still signs with the key
-        // it resolved, so the token's kid and public key agree with the signature.
+        // Repoint the alias. Until its next lookup the instance signs with the key it
+        // resolved, so the token's kid and public key agree with the signature.
         const newArn = kms.repointAlias();
         const newKey = kms.privateKey;
         const newKid = await kidOf(newKey);
@@ -180,22 +183,33 @@ describe('KMS signer: alias repointed under a warm instance', () => {
         expect(decodeProtectedHeader(during).kid).toBe(oldKid);
         await expect(compactVerify(during, createPublicKey(oldKey))).resolves.toBeTruthy();
         await expect(verifyWithSigner(signer, during, {})).resolves.toMatchObject({ n: 'during' });
-        expect(kms.signKeyIds).toEqual([oldArn, oldArn]); // the key ARN, never the alias
 
-        // After the refresh interval the instance moves to the new key.
-        clock.now = START + KMS_KEY_REFRESH_INTERVAL_MS;
+        // The next lookup sees the move: the new key is published but does not sign yet.
+        const discoveredAt = START + KMS_KEY_REFRESH_INTERVAL_MS;
+        clock.now = discoveredAt;
+        const advertised = await signer.signJwt({ n: 'advertised' }, 'at+jwt');
+        expect(decodeProtectedHeader(advertised).kid).toBe(oldKid);
+        expect(await kidsOf()).toEqual([oldKid, newKid]);
+        clock.now = discoveredAt + KMS_NEXT_KEY_SWITCH_DELAY_MS - 1;
+        const lastOld = await signer.signJwt({ n: 'lastOld' }, 'at+jwt');
+        expect(decodeProtectedHeader(lastOld).kid).toBe(oldKid);
+        expect(kms.signKeyIds.every(id => id === oldArn)).toBe(true); // key ARN, never the alias
+
+        // After the switch delay it signs with the new key.
+        const switchedAt = discoveredAt + KMS_NEXT_KEY_SWITCH_DELAY_MS;
+        clock.now = switchedAt;
         const after = await signer.signJwt({ n: 'after' }, 'at+jwt');
         expect(decodeProtectedHeader(after).kid).toBe(newKid);
         expect(kms.signKeyIds.at(-1)).toBe(newArn);
         await expect(compactVerify(after, createPublicKey(newKey))).resolves.toBeTruthy();
 
-        // Old and new keys are both published and accepted during the grace window.
-        const retiredAt = clock.now;
+        // Old and new keys are both published and accepted through the retirement window.
         const published = await signer.jwks();
         expect(published.keys.map(key => key.kid)).toEqual([newKid, oldKid]);
         for (const [token, n] of [
-            [before, 'before'],
             [during, 'during'],
+            [advertised, 'advertised'],
+            [lastOld, 'lastOld'],
             [after, 'after'],
         ] as const) {
             await expect(verifyWithSigner(signer, token, {})).resolves.toMatchObject({ n });
@@ -203,17 +217,17 @@ describe('KMS signer: alias repointed under a warm instance', () => {
             expect(payload.n).toBe(n);
         }
 
-        clock.now = retiredAt + KMS_RETIRED_KEY_GRACE_MS;
-        expect((await signer.jwks()).keys.map(key => key.kid)).toEqual([newKid, oldKid]);
+        clock.now = switchedAt + KMS_RETIRED_KEY_GRACE_MS;
+        expect(await kidsOf()).toEqual([newKid, oldKid]);
 
         // Past the window the old key is dropped.
         clock.now += 1;
-        expect((await signer.jwks()).keys.map(key => key.kid)).toEqual([newKid]);
+        expect(await kidsOf()).toEqual([newKid]);
         await expect(verifyWithSigner(signer, before, {})).rejects.toThrow();
         await expect(verifyWithSigner(signer, after, {})).resolves.toMatchObject({ n: 'after' });
     });
 
-    it('bounds the grace window by the refresh interval, the stale allowance and the longest token', () => {
+    it('bounds the switch delay and the grace window by the constants they depend on', () => {
         const longestTokenMs =
             Math.max(
                 DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
@@ -222,6 +236,9 @@ describe('KMS signer: alias repointed under a warm instance', () => {
             ) * 1000;
         expect(KMS_RETIRED_KEY_GRACE_MS).toBeGreaterThanOrEqual(
             KMS_KEY_REFRESH_INTERVAL_MS + KMS_STALE_SIGNING_ALLOWANCE_MS + longestTokenMs
+        );
+        expect(KMS_NEXT_KEY_SWITCH_DELAY_MS).toBeGreaterThanOrEqual(
+            KMS_KEY_REFRESH_INTERVAL_MS + JWKS_CACHE_MAX_AGE_SECONDS * 1000
         );
     });
 
@@ -243,7 +260,7 @@ describe('KMS signer: alias repointed under a warm instance', () => {
         selfClock.now = START + KMS_KEY_FORCED_REFRESH_MIN_MS;
         expect(KMS_KEY_FORCED_REFRESH_MIN_MS).toBeLessThan(KMS_KEY_REFRESH_INTERVAL_MS);
         await expect(verifyWithSigner(self, fromPeer, {})).resolves.toMatchObject({ n: 'peer' });
-        expect((await self.jwks()).keys.map(key => key.kid)).toEqual([newKid, oldKid]);
+        expect((await self.jwks()).keys.map(key => key.kid)).toEqual([oldKid, newKid]);
     });
 
     it('limits forced refreshes from unknown kids and keeps the current key when a refresh fails', async () => {
@@ -304,11 +321,11 @@ describe('KMS signer: failed and forced lookups (fake timers)', () => {
         await stale.signJwt({}, 'JWT');
         const oldKid = await kidOf(kms.privateKey);
 
-        // The alias moves right after stale's lookup; the peer retires the old key at 0.
+        // The alias moves right after stale's lookup; the peer sees the move at 0.
         kms.repointAlias();
         const newKid = await kidOf(kms.privateKey);
         await peer.signJwt({}, 'JWT');
-        expect((await peer.jwks()).keys.map(key => key.kid)).toEqual([newKid, oldKid]);
+        expect((await peer.jwks()).keys.map(key => key.kid)).toEqual([oldKid, newKid]);
 
         // One failed lookup at minute 5, then an old-key token at minute 9 expiring at 24.
         failing = true;
@@ -324,15 +341,83 @@ describe('KMS signer: failed and forced lookups (fake timers)', () => {
             /stale/
         );
 
-        // It retries on its own timer and recovers onto the new key.
+        // It retries on its own timer, recovers, and publishes the new key before using it.
         failing = false;
         at(11.5);
         const recovered = await stale.signJwt({ exp: (START + 26 * MIN) / 1000 }, 'JWT');
-        expect(decodeProtectedHeader(recovered).kid).toBe(newKid);
+        expect(decodeProtectedHeader(recovered).kid).toBe(oldKid);
+        expect((await stale.jwks()).keys.map(key => key.kid)).toEqual([oldKid, newKid]);
 
         // The peer still accepts the minute-9 token until it expires.
         at(23.9);
         await expect(verifyWithSigner(peer, token, {})).resolves.toMatchObject({ n: 'stale' });
+    });
+
+    it('two signers rotate without either one ever rejecting the other', async () => {
+        vi.useFakeTimers();
+        const kms = createFakeKms();
+        const base = { keyId: 'alias/hcp-oauth-test', client: kms.client, commands: kms.commands };
+        const kidsOf = async (signer: ReturnType<typeof createKmsSigner>) =>
+            (await signer.jwks()).keys.map(key => key.kid);
+
+        // Out of phase: B looks up at -4, 1, 6, ...; A at -2, 3, 8, ...
+        at(-4);
+        const b = createKmsSigner(base);
+        await b.signJwt({}, 'JWT');
+        at(-2);
+        const a = createKmsSigner(base);
+        await a.signJwt({}, 'JWT');
+        const oldKid = await kidOf(kms.privateKey);
+
+        at(0);
+        kms.repointAlias();
+        const newKid = await kidOf(kms.privateKey);
+
+        const signers = { a, b };
+        const tokens: { from: 'a' | 'b'; token: string; exp: number }[] = [];
+        const firstNew: Partial<Record<'a' | 'b', number>> = {};
+        const switchDelayMin = KMS_NEXT_KEY_SWITCH_DELAY_MS / MIN;
+
+        for (let minute = 0; minute <= 45; minute += 0.5) {
+            at(minute);
+            for (const name of ['a', 'b'] as const) {
+                const signer = signers[name];
+                const exp = Math.floor((START + minute * MIN) / 1000) + 15 * 60;
+                const token = await signer.signJwt({ from: name, minute, exp }, 'at+jwt');
+                const kid = decodeProtectedHeader(token).kid;
+                if (kid === newKid && firstNew[name] === undefined) {
+                    firstNew[name] = minute;
+                    // Before either signer uses the new key, the other already publishes it,
+                    // without a forced lookup (what an external JWKS fetch would see).
+                    const other = signers[name === 'a' ? 'b' : 'a'];
+                    expect(await kidsOf(other)).toContain(newKid);
+                }
+                if (minute < 1) expect(kid).toBe(oldKid);
+                if (minute === 4) {
+                    // Both have seen the move: both publish next while still signing old.
+                    expect(kid).toBe(oldKid);
+                    expect(await kidsOf(signer)).toEqual([oldKid, newKid]);
+                }
+                tokens.push({ from: name, token, exp });
+            }
+            // Every live token verifies on both signers against the published JWKS only.
+            for (const { token, exp } of tokens) {
+                if (exp * 1000 <= Date.now()) continue;
+                for (const verifier of [a, b]) {
+                    const { payload } = await jwtVerify(
+                        token,
+                        createLocalJWKSet(await verifier.jwks())
+                    );
+                    expect(payload.exp).toBe(exp);
+                }
+            }
+        }
+
+        // B saw the move at 1 and A at 3; each switched one delay later.
+        expect(firstNew).toEqual({ b: 1 + switchDelayMin, a: 3 + switchDelayMin });
+        // Every old-key token verified on both until it expired (the loop); now it is gone.
+        expect(await kidsOf(a)).toEqual([newKid]);
+        expect(await kidsOf(b)).toEqual([newKid]);
     });
 
     it('the first unknown kid right after a normal load refreshes at once; repeats stay rate-limited', async () => {

@@ -34,7 +34,7 @@ import {
 } from './metadata';
 import { hcpOAuthEnvironment } from './environment';
 import { createMemoryKv, type HcpOAuthKv } from './kv';
-import type { HcpTokenSigner } from './signer';
+import { JWKS_CACHE_MAX_AGE_SECONDS, type HcpTokenSigner } from './signer';
 import { DEFAULT_CONSENT_PATH } from './tenants';
 import { createHcpHttpRateLimiter, type HcpHttpRateLimitOptions } from './rate-limit';
 import { extractBearer, resolveBearerToGrant } from './rs';
@@ -194,7 +194,7 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
 
     app.get(JWKS_PATH, async (_req, res, next) => {
         try {
-            res.set('Cache-Control', 'public, max-age=300');
+            res.set('Cache-Control', `public, max-age=${JWKS_CACHE_MAX_AGE_SECONDS}`);
             res.json(await options.signer.jwks());
         } catch (error) {
             next(error);
