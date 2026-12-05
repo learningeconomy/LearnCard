@@ -20,6 +20,7 @@ import {
 } from '@learncard/sss-key-manager';
 
 import type {
+    EphemeralKeypair,
     QrLoginSession,
     QrPayload,
     QrLoginSessionInfo,
@@ -29,13 +30,7 @@ import type {
 // Requester Hook (Device B — the new device)
 // ---------------------------------------------------------------------------
 
-export type QrRequesterStatus =
-    | 'idle'
-    | 'creating'
-    | 'waiting'
-    | 'approved'
-    | 'expired'
-    | 'error';
+export type QrRequesterStatus = 'idle' | 'creating' | 'waiting' | 'approved' | 'expired' | 'error';
 
 export interface QrRequesterState {
     status: QrRequesterStatus;
@@ -71,10 +66,17 @@ export interface QrRequesterNotifyAuth {
     providerType?: string;
 }
 
+export interface UseQrLoginRequesterOptions {
+    /** Phase B write gate (default `false`): advertise an ephemeral X-Wing key + QR commitment */
+    enableXWing?: boolean;
+}
+
 export const useQrLoginRequester = (
     serverUrl: string,
-    notifyAuth?: QrRequesterNotifyAuth
+    notifyAuth?: QrRequesterNotifyAuth,
+    options?: UseQrLoginRequesterOptions
 ): UseQrLoginRequesterReturn => {
+    const enableXWing = options?.enableXWing === true;
     const [state, setState] = useState<QrRequesterState>({
         status: 'idle',
         session: null,
@@ -90,9 +92,12 @@ export const useQrLoginRequester = (
 
     const abortRef = useRef<AbortController | null>(null);
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-    const ephemeralKeyRef = useRef<CryptoKey | null>(null);
+    const ephemeralKeyRef = useRef<EphemeralKeypair | null>(null);
     const notifyAuthRef = useRef(notifyAuth);
-    notifyAuthRef.current = notifyAuth;
+
+    useEffect(() => {
+        notifyAuthRef.current = notifyAuth;
+    }, [notifyAuth]);
 
     const cleanup = useCallback(() => {
         if (abortRef.current) {
@@ -105,6 +110,7 @@ export const useQrLoginRequester = (
             timerRef.current = null;
         }
 
+        ephemeralKeyRef.current?.xwingPrivateKey?.fill(0);
         ephemeralKeyRef.current = null;
     }, []);
 
@@ -136,9 +142,10 @@ export const useQrLoginRequester = (
         try {
             const { session, ephemeralKeypair, qrPayload } = await createQrLoginSession({
                 serverUrl,
+                ...(enableXWing ? { enableXWing: true } : {}),
             });
 
-            ephemeralKeyRef.current = ephemeralKeypair.privateKey;
+            ephemeralKeyRef.current = ephemeralKeypair;
 
             const abortController = new AbortController();
             abortRef.current = abortController;
@@ -169,7 +176,9 @@ export const useQrLoginRequester = (
                     session.shortCode,
                     currentNotifyAuth.authToken,
                     currentNotifyAuth.providerType ?? 'firebase'
-                ).catch(() => { /* non-fatal */ });
+                ).catch(() => {
+                    /* non-fatal */
+                });
             }
 
             timerRef.current = setInterval(() => {
@@ -190,11 +199,11 @@ export const useQrLoginRequester = (
                 setState(prev => ({ ...prev, secondsRemaining: remaining }));
             }, 1000);
 
-            // Start polling
+            // Start polling (pass full keypair so both v2 X-Wing and legacy v1 payloads decrypt)
             const result = await pollUntilApproved(
                 { serverUrl },
                 session.sessionId,
-                ephemeralKeypair.privateKey,
+                ephemeralKeypair,
                 {
                     intervalMs: 2000,
                     timeoutMs: session.expiresInSeconds * 1000,
@@ -202,7 +211,10 @@ export const useQrLoginRequester = (
                 }
             );
 
-            // Polling succeeded — device share received
+            // Polling succeeded — device share received; zeroize ephemeral X-Wing secret seed.
+            ephemeralKeypair.xwingPrivateKey?.fill(0);
+            ephemeralKeyRef.current = null;
+
             if (timerRef.current) clearInterval(timerRef.current);
 
             setState(prev => ({
@@ -222,8 +234,13 @@ export const useQrLoginRequester = (
             if (message.includes('aborted')) return;
 
             // Map technical crypto errors to user-friendly messages
-            if (message.includes('Web Crypto') || message.includes('crypto.subtle') || message.includes('secure context')) {
-                message = 'Secure connection required. Cross-device sign-in is not available over HTTP. Please use a production build or HTTPS.';
+            if (
+                message.includes('Web Crypto') ||
+                message.includes('crypto.subtle') ||
+                message.includes('secure context')
+            ) {
+                message =
+                    'Secure connection required. Cross-device sign-in is not available over HTTP. Please use a production build or HTTPS.';
             }
 
             setState(prev => ({
@@ -232,7 +249,7 @@ export const useQrLoginRequester = (
                 error: message,
             }));
         }
-    }, [serverUrl, cleanup]);
+    }, [serverUrl, enableXWing, cleanup]);
 
     const restart = useCallback(async () => {
         cancel();
@@ -251,13 +268,7 @@ export const useQrLoginRequester = (
 // Approver Hook (Device A — the logged-in device)
 // ---------------------------------------------------------------------------
 
-export type QrApproverStatus =
-    | 'idle'
-    | 'loading'
-    | 'confirming'
-    | 'approving'
-    | 'done'
-    | 'error';
+export type QrApproverStatus = 'idle' | 'loading' | 'confirming' | 'approving' | 'done' | 'error';
 
 export interface QrApproverState {
     status: QrApproverStatus;
@@ -267,10 +278,15 @@ export interface QrApproverState {
 
 export interface UseQrLoginApproverReturn extends QrApproverState {
     /** Look up a session by ID or short code (from QR scan or manual entry) */
-    lookupSession: (lookup: string) => Promise<void>;
+    lookupSession: (lookup: string, expectedXWingPublicKeySha256?: string) => Promise<void>;
 
     /** Approve the current session — encrypts and pushes the device share */
-    approve: (deviceShare: string, approverDid: string, accountHint?: string, shareVersion?: number) => Promise<void>;
+    approve: (
+        deviceShare: string,
+        approverDid: string,
+        accountHint?: string,
+        shareVersion?: number
+    ) => Promise<void>;
 
     /** Reset the approver state */
     reset: () => void;
@@ -283,56 +299,86 @@ export const useQrLoginApprover = (serverUrl: string): UseQrLoginApproverReturn 
         error: null,
     });
 
-    const lookupSession = useCallback(async (lookup: string) => {
-        setState({ status: 'loading', sessionInfo: null, error: null });
+    const expectedXWingHashRef = useRef<string | undefined>(undefined);
 
-        try {
-            const info = await getQrLoginSessionInfo({ serverUrl }, lookup);
+    const lookupSession = useCallback(
+        async (lookup: string, expectedXWingPublicKeySha256?: string) => {
+            expectedXWingHashRef.current = expectedXWingPublicKeySha256;
 
-            setState({
-                status: 'confirming',
-                sessionInfo: info,
-                error: null,
-            });
-        } catch (e) {
-            setState({
-                status: 'error',
-                sessionInfo: null,
-                error: e instanceof Error ? e.message : 'Session not found or expired',
-            });
-        }
-    }, [serverUrl]);
+            setState({ status: 'loading', sessionInfo: null, error: null });
 
-    const approve = useCallback(async (deviceShare: string, approverDid: string, accountHint?: string, shareVersion?: number) => {
-        if (!state.sessionInfo) {
-            setState(prev => ({ ...prev, status: 'error', error: 'No session loaded' }));
-            return;
-        }
+            try {
+                const info = await getQrLoginSessionInfo(
+                    { serverUrl },
+                    lookup,
+                    expectedXWingPublicKeySha256 ? { expectedXWingPublicKeySha256 } : undefined
+                );
 
-        setState(prev => ({ ...prev, status: 'approving' }));
+                setState({
+                    status: 'confirming',
+                    sessionInfo: info,
+                    error: null,
+                });
+            } catch (e) {
+                setState({
+                    status: 'error',
+                    sessionInfo: null,
+                    error: e instanceof Error ? e.message : 'Session not found or expired',
+                });
+            }
+        },
+        [serverUrl]
+    );
 
-        try {
-            await approveQrLoginSession(
-                { serverUrl },
-                state.sessionInfo.sessionId,
-                deviceShare,
-                approverDid,
-                state.sessionInfo.publicKey,
-                accountHint,
-                shareVersion
-            );
+    const approve = useCallback(
+        async (
+            deviceShare: string,
+            approverDid: string,
+            accountHint?: string,
+            shareVersion?: number
+        ) => {
+            if (!state.sessionInfo) {
+                setState(prev => ({ ...prev, status: 'error', error: 'No session loaded' }));
+                return;
+            }
 
-            setState(prev => ({ ...prev, status: 'done' }));
-        } catch (e) {
-            setState(prev => ({
-                ...prev,
-                status: 'error',
-                error: e instanceof Error ? e.message : 'Failed to approve session',
-            }));
-        }
-    }, [serverUrl, state.sessionInfo]);
+            setState(prev => ({ ...prev, status: 'approving' }));
+
+            try {
+                const encryptionOptions =
+                    state.sessionInfo.xwingPublicKey || expectedXWingHashRef.current
+                        ? {
+                              recipientXWingPublicKey: state.sessionInfo.xwingPublicKey,
+                              expectedXWingPublicKeySha256: expectedXWingHashRef.current,
+                          }
+                        : undefined;
+
+                await approveQrLoginSession(
+                    { serverUrl },
+                    state.sessionInfo.sessionId,
+                    deviceShare,
+                    approverDid,
+                    state.sessionInfo.publicKey,
+                    accountHint,
+                    shareVersion,
+                    encryptionOptions
+                );
+
+                setState(prev => ({ ...prev, status: 'done' }));
+            } catch (e) {
+                setState(prev => ({
+                    ...prev,
+                    status: 'error',
+                    error: e instanceof Error ? e.message : 'Failed to approve session',
+                }));
+            }
+        },
+        [serverUrl, state.sessionInfo]
+    );
 
     const reset = useCallback(() => {
+        expectedXWingHashRef.current = undefined;
+
         setState({ status: 'idle', sessionInfo: null, error: null });
     }, []);
 
