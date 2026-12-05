@@ -1,5 +1,5 @@
 import { withSQLiteDatabase } from 'learn-card-base/SQL/connection';
-import { GenerateLearnCard } from '@learncard/core';
+import { LearnCard, Plugin } from '@learncard/core';
 import {
     CredentialRecord,
     JWE,
@@ -19,12 +19,7 @@ import {
 import sqliteStore from 'learn-card-base/stores/sqliteStore';
 import { SQLitePlugin, SQLitePluginDependentMethods, SQLitePluginOptions } from './types';
 
-type SQLiteDependentLearnCard = GenerateLearnCard<
-    never,
-    Record<never, never>,
-    'id',
-    SQLitePluginDependentMethods
->;
+type SQLiteDependentLearnCard = LearnCard<Plugin[], 'id', SQLitePluginDependentMethods>;
 
 export const tryBuildXWingReplacement = async <T>(
     learnCard: SQLiteDependentLearnCard,

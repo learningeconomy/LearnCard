@@ -1,5 +1,5 @@
 import { getClient, Client } from '@learncard/lca-api-client';
-import { GenerateLearnCard, LearnCard } from '@learncard/core';
+import { LearnCard, Plugin } from '@learncard/core';
 import pbkdf2Hmac from 'pbkdf2-hmac';
 
 import { ThemeEnum } from './types';
@@ -37,7 +37,7 @@ const getEncryptionJwk = async (
 
 const ensureKeyAgreement = async (
     jwk: JWKWithPrivateKey,
-    learnCard: GenerateLearnCard<never, Record<never, never>, 'id', LCAPluginDependentMethods>,
+    learnCard: LearnCard<Plugin[], 'id', LCAPluginDependentMethods>,
     publishXWingKeyAgreement = false
 ) => {
     const userDid = learnCard.id.did();
