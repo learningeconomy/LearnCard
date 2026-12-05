@@ -1,6 +1,5 @@
 export type {
     DIDKitPlugin,
-    DidkitPluginMethods,
     DidMethod,
     ProofOptions,
     InputMetadata,
