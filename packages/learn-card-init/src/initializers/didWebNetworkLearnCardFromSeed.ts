@@ -8,7 +8,6 @@ import { getVCPlugin } from '@learncard/vc-plugin';
 import { getVCTemplatesPlugin } from '@learncard/vc-templates-plugin';
 import { getLearnCloudPlugin } from '@learncard/learn-cloud-plugin';
 import { expirationPlugin } from '@learncard/expiration-plugin';
-import { getEthereumPlugin } from '@learncard/ethereum-plugin';
 
 import { getVpqrPlugin } from '@learncard/vpqr-plugin';
 import { getCHAPIPlugin } from '@learncard/chapi-plugin';
@@ -18,15 +17,45 @@ import { getDidWebPlugin } from '@learncard/did-web-plugin';
 import { getOpenID4VCPlugin } from '@learncard/openid4vc-plugin';
 import { getSdJwtVcPlugin } from '@learncard/sd-jwt-vc-plugin';
 
-import { DidWebNetworkLearnCardFromSeed } from '../types/LearnCard';
+import {
+    DidWebNetworkLearnCardFromSeed,
+    DidWebNetworkLearnCardFromSeedArgs,
+    DidWebNetworkLearnCardFromSeedWithEthereum,
+} from '../types/LearnCard';
 import { defaultEthereumArgs } from '../defaults';
+
+/**
+ * Generates a Network LearnCard Wallet with a custom did:web did from a 64 character seed string
+ * (with Ethereum plugin enabled)
+ *
+ * @group Init Functions
+ */
+export function didWebNetworkLearnCardFromSeed(
+    config: DidWebNetworkLearnCardFromSeedWithEthereum['args']
+): Promise<DidWebNetworkLearnCardFromSeedWithEthereum['returnValue']>;
 
 /**
  * Generates a Network LearnCard Wallet with a custom did:web did from a 64 character seed string
  *
  * @group Init Functions
  */
-export const didWebNetworkLearnCardFromSeed = async ({
+export function didWebNetworkLearnCardFromSeed(
+    config: DidWebNetworkLearnCardFromSeed['args']
+): Promise<DidWebNetworkLearnCardFromSeed['returnValue']>;
+
+/**
+ * Generates a Network LearnCard Wallet with a custom did:web did from a 64 character seed string
+ *
+ * @group Init Functions
+ */
+export function didWebNetworkLearnCardFromSeed(
+    config: DidWebNetworkLearnCardFromSeedArgs
+): Promise<
+    | DidWebNetworkLearnCardFromSeed['returnValue']
+    | DidWebNetworkLearnCardFromSeedWithEthereum['returnValue']
+>;
+
+export async function didWebNetworkLearnCardFromSeed({
     seed,
     didWeb,
     network: _network,
@@ -43,12 +72,13 @@ export const didWebNetworkLearnCardFromSeed = async ({
     } = {},
     didkit,
     allowRemoteContexts = false,
-    ethereumConfig = defaultEthereumArgs,
+    ethereumConfig,
     openid4vc,
     debug,
-}: DidWebNetworkLearnCardFromSeed['args']): Promise<
-    DidWebNetworkLearnCardFromSeed['returnValue']
-> => {
+}: DidWebNetworkLearnCardFromSeedArgs): Promise<
+    | DidWebNetworkLearnCardFromSeed['returnValue']
+    | DidWebNetworkLearnCardFromSeedWithEthereum['returnValue']
+> {
     const network = typeof _network === 'boolean' ? 'https://network.learncard.com/trpc' : _network;
 
     const dynamicLc = await (await generateLearnCard({ debug })).addPlugin(DynamicLoaderPlugin);
@@ -58,8 +88,10 @@ export const didWebNetworkLearnCardFromSeed = async ({
     const getDidkit = async (): Promise<typeof getDidKitPlugin> => {
         if (didkit === 'node') {
             const mod = await import('@learncard/didkit-plugin-node');
+
             return mod.getDidKitPlugin as typeof getDidKitPlugin;
         }
+
         return getDidKitPlugin;
     };
 
@@ -91,9 +123,7 @@ export const didWebNetworkLearnCardFromSeed = async ({
 
     const expirationLc = await cloudLc.addPlugin(expirationPlugin(cloudLc));
 
-    const ethLc = await expirationLc.addPlugin(getEthereumPlugin(expirationLc, ethereumConfig));
-
-    const vpqrLc = await ethLc.addPlugin(getVpqrPlugin(ethLc));
+    const vpqrLc = await expirationLc.addPlugin(getVpqrPlugin(expirationLc));
 
     const chapiLc = await vpqrLc.addPlugin(await getCHAPIPlugin());
 
@@ -115,5 +145,13 @@ export const didWebNetworkLearnCardFromSeed = async ({
         })
     );
 
-    return networkLc.addPlugin(getOpenID4VCPlugin(networkLc, openid4vc));
-};
+    const openidLc = await networkLc.addPlugin(getOpenID4VCPlugin(networkLc, openid4vc));
+
+    if (!ethereumConfig) return openidLc;
+
+    const { getEthereumPlugin } = await import('@learncard/ethereum-plugin');
+
+    return openidLc.addPlugin(
+        getEthereumPlugin(openidLc, { ...defaultEthereumArgs, ...ethereumConfig })
+    );
+}
