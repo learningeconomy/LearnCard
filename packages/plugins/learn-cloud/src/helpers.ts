@@ -16,7 +16,10 @@ export const hash = async (
 
     const uint8Message = new TextEncoder().encode(message);
 
-    const pk = learnCard.id.keypair('secp256k1').d;
+    // Use ed25519.d (base64url raw seed), which matches the historical secp256k1.d value
+    // before secp256k1 moved to HKDF derivation, preserving existing LearnCloud index hashes
+    // without triggering secp256k1 key derivation.
+    const pk = learnCard.id.keypair('ed25519').d;
     const hmacKey = await pbkdf2Hmac(pk, 'salt', 1000, 32);
     const cryptoKey = await crypto.subtle.importKey(
         'raw',
