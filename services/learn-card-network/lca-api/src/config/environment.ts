@@ -136,6 +136,8 @@ export const lcaApiEnvironmentShape = {
     IS_E2E_TEST: optionalEnvironmentBoolean.default(false),
     SKIP_DIDKIT_NAPI: optionalEnvironmentBoolean.default(false),
     CI: optionalEnvironmentBoolean.default(false),
+    /** Phase B PQC X-Wing DID key publication flag (default false). */
+    PQC_PUBLISH_XWING_KEYS: optionalEnvironmentBoolean.default(false),
 } satisfies z.ZodRawShape;
 
 export const lcaApiEnvironmentSchema = z
@@ -350,5 +352,9 @@ export const parseEscrowPrivateKeys = (serialized: string): Record<string, strin
         throw new Error('Invalid escrow private key configuration');
     }
 };
+
+/** Live reader for PQC X-Wing DID key publication flag (so flips and tests take effect without restart). */
+export const isPqcPublishXWingKeysEnabled = (): boolean =>
+    optionalEnvironmentBoolean.parse(process.env.PQC_PUBLISH_XWING_KEYS) ?? false;
 
 export const environment = parseLcaApiEnvironment(process.env);

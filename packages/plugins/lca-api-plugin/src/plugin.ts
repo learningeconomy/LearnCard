@@ -1,11 +1,11 @@
 import { getClient, Client } from '@learncard/lca-api-client';
-import { LearnCard } from '@learncard/core';
+import { GenerateLearnCard, LearnCard } from '@learncard/core';
 import pbkdf2Hmac from 'pbkdf2-hmac';
 
 import { ThemeEnum } from './types';
 
 import { LCAPluginDependentMethods, LCAPlugin } from './types';
-import { JWKWithPrivateKey } from '@learncard/types';
+import { DidDocument, JWKWithPrivateKey, XWING_JWK_CRV, XWING_VM_TYPE } from '@learncard/types';
 import { toUint8Array } from 'hex-lite';
 export * from './types';
 
@@ -37,32 +37,78 @@ const getEncryptionJwk = async (
 
 const ensureKeyAgreement = async (
     jwk: JWKWithPrivateKey,
-    learnCard: LearnCard<any, 'id', LCAPluginDependentMethods>
+    learnCard: GenerateLearnCard<never, Record<never, never>, 'id', LCAPluginDependentMethods>,
+    publishXWingKeyAgreement = false
 ) => {
-    if (!learnCard.id.did().includes('did:web')) return; // did is not LCN Profile
+    const userDid = learnCard.id.did();
+
+    if (!userDid.includes('did:web')) return; // did is not LCN Profile
 
     const encryptionDid = learnCard.invoke.keyToDid('key', jwk);
     const encryptionDidDoc = await learnCard.invoke.resolveDid(encryptionDid);
+    const userDidDoc = await learnCard.invoke.resolveDid(userDid);
+    const existingKA = userDidDoc.keyAgreement ?? [];
 
-    const userDidDoc = await learnCard.invoke.resolveDid(learnCard.id.did());
+    const hasEncryptionX25519 = existingKA.some(keyAgreement =>
+        encryptionDidDoc.keyAgreement?.some(eKeyAgreement => {
+            if (typeof eKeyAgreement === 'string' || typeof keyAgreement === 'string') return false;
 
-    if (
-        userDidDoc.keyAgreement?.some(keyAgreement => {
-            return encryptionDidDoc.keyAgreement?.some(eKeyAgreement => {
-                if (typeof eKeyAgreement === 'string' || typeof keyAgreement === 'string')
-                    return false;
-
-                return eKeyAgreement.publicKeyBase58 === keyAgreement.publicKeyBase58;
-            });
+            return eKeyAgreement.publicKeyBase58 === keyAgreement.publicKeyBase58;
         })
-    ) {
-        return; // Profile has already added this encryption key
+    );
+
+    const missingVerificationMethod: NonNullable<DidDocument['verificationMethod']> = [];
+    const missingKeyAgreement: NonNullable<DidDocument['keyAgreement']> = [];
+
+    if (!hasEncryptionX25519) {
+        missingVerificationMethod.push(...(encryptionDidDoc.verificationMethod ?? []));
+        missingKeyAgreement.push(...(encryptionDidDoc.keyAgreement ?? []));
     }
 
+    if (publishXWingKeyAgreement && typeof learnCard.invoke.deriveXWingKeyFromJwk === 'function') {
+        const maybeAddXWing = (sourceJwk: JWKWithPrivateKey | undefined, fragment: string) => {
+            if (!sourceJwk?.d) return;
+
+            const xwingJwk = learnCard.invoke.deriveXWingKeyFromJwk!(sourceJwk);
+            const alreadyPublished = existingKA.some(
+                ka =>
+                    typeof ka !== 'string' &&
+                    ka.publicKeyJwk?.kty === 'OKP' &&
+                    ka.publicKeyJwk?.crv === XWING_JWK_CRV &&
+                    ka.publicKeyJwk?.x === xwingJwk.x
+            );
+
+            if (alreadyPublished) return;
+
+            missingKeyAgreement.push({
+                id: `${userDid}#${fragment}`,
+                type: XWING_VM_TYPE,
+                controller: userDid,
+                publicKeyJwk: {
+                    kty: 'OKP',
+                    crv: XWING_JWK_CRV,
+                    x: xwingJwk.x,
+                },
+            });
+        };
+
+        if (typeof learnCard.id.keypair === 'function') {
+            maybeAddXWing(learnCard.id.keypair(), 'xwing-owner');
+        }
+
+        maybeAddXWing(jwk, 'xwing-lca');
+    }
+
+    if (missingVerificationMethod.length === 0 && missingKeyAgreement.length === 0) return;
+
     await learnCard.invoke.addDidMetadata({
-        verificationMethod: encryptionDidDoc.verificationMethod,
-        keyAgreement: encryptionDidDoc.keyAgreement,
+        ...(missingVerificationMethod.length > 0
+            ? { verificationMethod: missingVerificationMethod }
+            : {}),
+        ...(missingKeyAgreement.length > 0 ? { keyAgreement: missingKeyAgreement } : {}),
     });
+
+    await learnCard.invoke.clearDidWebCache?.();
 };
 
 /**
@@ -72,8 +118,10 @@ export const getLCAPlugin = async (
     initialLearnCard: LearnCard<any, 'id', LCAPluginDependentMethods>,
     url: string,
     useCustomHash = false,
-    extraHeaders?: Record<string, string>
+    extraHeaders?: Record<string, string>,
+    options: { publishXWingKeyAgreement?: boolean } = {}
 ): Promise<LCAPlugin> => {
+    const publishXWingKeyAgreement = options.publishXWingKeyAgreement ?? false;
     let learnCard = initialLearnCard;
     let oldDid = learnCard.id.did();
     let encryptionJwk: JWKWithPrivateKey;
@@ -91,7 +139,7 @@ export const getLCAPlugin = async (
                 client = await getNewClient(url, _learnCard, extraHeaders);
                 oldDid = newDid;
                 encryptionJwk = await getEncryptionJwk(client, _learnCard);
-                await ensureKeyAgreement(encryptionJwk, _learnCard);
+                await ensureKeyAgreement(encryptionJwk, _learnCard, publishXWingKeyAgreement);
             }
 
             learnCard = _learnCard;

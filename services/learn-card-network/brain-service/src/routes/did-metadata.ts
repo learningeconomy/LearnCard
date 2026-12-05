@@ -41,7 +41,8 @@ export const didMetadataRouter = t.router({
                 try {
                     const learnCard = await getEmptyLearnCard();
                     await learnCard.invoke.resolveDid(
-                        getDidWeb(ctx.domain, ctx.user.profile.profileId)
+                        getDidWeb(ctx.domain, ctx.user.profile.profileId),
+                        { noCache: true }
                     );
 
                     return true;

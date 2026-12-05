@@ -13,9 +13,10 @@ import { t, didAndChallengeRoute, openRoute } from '@routes';
 import { createCredential } from '@accesslayer/credential/create';
 import { deleteCredentialById } from '@accesslayer/credential/delete';
 import { getCredentialById, getCredentialsById } from '@accesslayer/credential/read';
+import { compareAndSwapCredentialJwe } from '@accesslayer/credential/update';
 import { getAllDidsForDid } from '@accesslayer/user/read';
 import { getUriParts, constructUri } from '@helpers/uri.helpers';
-import { encryptObject } from '@helpers/encryption.helpers';
+import { encryptObject, tryReencryptServerJwe } from '@helpers/encryption.helpers';
 import { isEncrypted } from '@learncard/helpers';
 import {
     setCredentialForId,
@@ -122,7 +123,7 @@ export const storageRouter = t.router({
         })
         .input(z.object({ uri: z.string() }))
         .output(JWEValidator)
-        .query(async ({ input }) => {
+        .query(async ({ ctx, input }) => {
             const { uri } = input;
 
             const { id, type } = getUriParts(uri);
@@ -138,9 +139,36 @@ export const storageRouter = t.router({
                     throw new TRPCError({ code: 'NOT_FOUND', message: 'Credential not found' });
                 }
 
-                await setCredentialForId(id, credential.jwe);
+                let jweToServe = credential.jwe;
 
-                return credential.jwe;
+                try {
+                    const reencrypted = await tryReencryptServerJwe(credential.jwe, ctx.domain);
+
+                    if (reencrypted) {
+                        const swapped = await compareAndSwapCredentialJwe(
+                            id,
+                            credential.jwe.ciphertext,
+                            reencrypted
+                        );
+
+                        if (swapped) {
+                            jweToServe = reencrypted;
+                        } else {
+                            // Another reader/writer already updated the record; re-read so we
+                            // cache and serve the current DB state rather than the stale JWE.
+                            const latest = await getCredentialById(id);
+
+                            if (latest) jweToServe = latest.jwe;
+                        }
+                    }
+                } catch (error) {
+                    // Best-effort lazy re-encryption must never break a valid read.
+                    console.warn('[pqc] LearnCloud storage lazy re-encryption skipped', error);
+                }
+
+                await setCredentialForId(id, jweToServe);
+
+                return jweToServe;
             }
 
             throw new TRPCError({
@@ -197,7 +225,7 @@ export const storageRouter = t.router({
 
             // Per-URI slot: cached JWE, or `{ missId }` for Redis misses. Never keep the full URI
             // here — getCredentialsById expects Mongo ObjectIds (LC-2382 / goblincore).
-            type Slot = JWE | { missId: string } | null;
+            type Slot = { kind: 'hit'; jwe: JWE } | { kind: 'miss'; missId: string } | null;
             const slots: Slot[] = uris.map((_uri, index) => {
                 const id = parsed[index];
                 if (!id) return null;
@@ -206,17 +234,17 @@ export const storageRouter = t.router({
                 if (filteredIndex < 0) return null;
 
                 const cached = cachedValues[filteredIndex];
-                if (cached) return cached;
+                if (cached) return { kind: 'hit', jwe: cached };
 
-                return { missId: id };
+                return { kind: 'miss', missId: id };
             });
 
             const missIds = [
                 ...new Set(
                     slots
                         .filter(
-                            (slot): slot is { missId: string } =>
-                                typeof slot === 'object' && slot !== null && 'missId' in slot
+                            (slot): slot is { kind: 'miss'; missId: string } =>
+                                slot !== null && slot.kind === 'miss'
                         )
                         .map(slot => slot.missId)
                 ),
@@ -232,10 +260,8 @@ export const storageRouter = t.router({
 
             return slots.map(slot => {
                 if (slot === null) return null;
-                if (typeof slot === 'object' && 'missId' in slot) {
-                    return byId.get(slot.missId) ?? null;
-                }
-                return slot;
+                if (slot.kind === 'miss') return byId.get(slot.missId) ?? null;
+                return slot.jwe;
             });
         }),
 });

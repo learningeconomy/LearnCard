@@ -12,6 +12,8 @@ import {
     StoredCredentialEnvelopeValidator,
     VCValidator,
     VPValidator,
+    countLegacyX25519Recipients,
+    hasLegacyX25519Recipient,
     isStoredCredentialEnvelope,
 } from '@learncard/types';
 
@@ -71,8 +73,10 @@ export const getLearnCloudPlugin = async (
     url: string,
     unencryptedFields: string[] = [],
     unencryptedCustomFields: string[] = [],
-    automaticallyAssociateDids = true
+    automaticallyAssociateDids = true,
+    options: { enableXWingLazyReencryption?: boolean } = {}
 ): Promise<LearnCloudPlugin> => {
+    const enableXWingLazyReencryption = options.enableXWingLazyReencryption ?? false;
     let learnCard = initialLearnCard;
 
     learnCard.debug?.('Adding LearnCloud Plugin');
@@ -213,10 +217,60 @@ export const getLearnCloudPlugin = async (
                     _learnCard,
                     await currentClient.index.getForUpdate.query({ id: await hash(_learnCard, id) })
                 );
+
                 return Promise.all(
-                    records.map(record =>
-                        decryptJWE<CredentialRecord>(_learnCard, record.encryptedRecord)
-                    )
+                    records.map(async record => {
+                        const decrypted = await decryptJWE<CredentialRecord>(
+                            _learnCard,
+                            record.encryptedRecord
+                        );
+
+                        if (
+                            enableXWingLazyReencryption &&
+                            records.length === 1 &&
+                            hasLegacyX25519Recipient(record.encryptedRecord)
+                        ) {
+                            try {
+                                const candidate = await generateEncryptedRecord(
+                                    _learnCard,
+                                    decrypted,
+                                    unencryptedFields
+                                );
+
+                                if (
+                                    countLegacyX25519Recipients(candidate.encryptedRecord) <
+                                    countLegacyX25519Recipients(record.encryptedRecord)
+                                ) {
+                                    const verified = await decryptJWE<CredentialRecord>(
+                                        _learnCard,
+                                        candidate.encryptedRecord
+                                    );
+
+                                    if (isEqual(verified, decrypted)) {
+                                        const cloudDid = await getLearnCloudDid(currentClient);
+
+                                        await currentClient.index.replaceIfCurrent.mutate({
+                                            id: await hash(_learnCard, decrypted.id),
+                                            expectedCiphertext: record.encryptedRecord.ciphertext,
+                                            record: await generateJWE(
+                                                _learnCard,
+                                                cloudDid,
+                                                candidate
+                                            ),
+                                        });
+                                    }
+                                }
+                            } catch (error) {
+                                // Best-effort lazy re-encryption must never break a valid read.
+                                _learnCard.debug?.(
+                                    '[pqc] LearnCloud index lazy re-encryption skipped',
+                                    error
+                                );
+                            }
+                        }
+
+                        return decrypted;
+                    })
                 );
             },
             learnCloudCompareAndSwapIndexRecord: async (_learnCard, expected, next) => {

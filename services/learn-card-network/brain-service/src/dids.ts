@@ -1,4 +1,4 @@
-import { environment } from '@environment';
+import { environment, isPqcPublishXWingKeysEnabled } from '@environment';
 import { getDeliveryDisclosures } from '@accesslayer/readable-delivery';
 import Fastify, { FastifyPluginAsync } from 'fastify';
 import fastifyCors from '@fastify/cors';
@@ -23,7 +23,7 @@ import {
     setDidDocForProfileManager,
     setDidDocForApp,
 } from '@cache/did-docs';
-import { DidDocument, JWK } from '@learncard/types';
+import { DidDocument, JWK, XWING_JWK_CRV, XWING_VM_TYPE } from '@learncard/types';
 import { getProfilesThatManageAProfile } from '@accesslayer/profile/relationships/read';
 import { getProfilesThatAdministrateAProfileManager } from '@accesslayer/profile-manager/relationships/read';
 import { getDidMetadataForProfile } from '@accesslayer/did-metadata/relationships/read';
@@ -103,6 +103,80 @@ export const normalizeDidDocument = (doc: DidDocument): DidDocument => {
               }
             : {}),
     };
+};
+
+const shouldPublishXWingKeys = (): boolean => isPqcPublishXWingKeysEnabled();
+
+const isXWingKeyAgreement = (
+    entry: unknown
+): entry is { publicKeyJwk: { kty: 'OKP'; crv: typeof XWING_JWK_CRV; x: string } } => {
+    if (!entry || typeof entry !== 'object') return false;
+
+    const jwk = (entry as { publicKeyJwk?: Record<string, unknown> }).publicKeyJwk;
+
+    return jwk?.kty === 'OKP' && jwk?.crv === XWING_JWK_CRV && typeof jwk?.x === 'string';
+};
+
+const extractXWingKeyAgreementsFromMetadata = (
+    metadataList: Partial<DidDocument>[],
+    targetDid: string,
+    idPrefix: string
+) => {
+    const keys: NonNullable<DidDocument['keyAgreement']> = [];
+
+    for (const metadata of metadataList) {
+        for (const entry of metadata.keyAgreement ?? []) {
+            if (!isXWingKeyAgreement(entry)) continue;
+
+            keys.push({
+                id: `${targetDid}#${idPrefix}-${keys.length + 1}`,
+                type: XWING_VM_TYPE,
+                controller: targetDid,
+                publicKeyJwk: {
+                    kty: 'OKP',
+                    crv: XWING_JWK_CRV,
+                    x: entry.publicKeyJwk.x,
+                },
+            });
+        }
+    }
+
+    return keys;
+};
+
+/**
+ * Applies LearnCard's all-or-nothing X-Wing key-agreement publication policy to a profile DID
+ * document. Because X-Wing-capable encryptors wrap exclusively to X-Wing VMs when any are
+ * advertised on a DID document, X-Wing entries may only be published when:
+ *   1. `PQC_PUBLISH_XWING_KEYS` is enabled;
+ *   2. the profile owner has published an X-Wing keyAgreement VM;
+ *   3. no did:key signing authorities are attached (they cannot advertise X-Wing); and
+ *   4. every managing profile has published an X-Wing keyAgreement VM.
+ *
+ * Otherwise every X-Wing entry is stripped so no party loses decrypt access.
+ */
+export const applyProfileXWingKeyAgreements = ({
+    keyAgreement,
+    ownerHasXWing,
+    hasSigningAuthorities,
+    allManagersHaveXWing,
+    managerXWingKeys,
+    publishXWingKeys = shouldPublishXWingKeys(),
+}: {
+    keyAgreement: DidDocument['keyAgreement'];
+    ownerHasXWing: boolean;
+    hasSigningAuthorities: boolean;
+    allManagersHaveXWing: boolean;
+    managerXWingKeys: NonNullable<DidDocument['keyAgreement']>;
+    publishXWingKeys?: boolean;
+}): DidDocument['keyAgreement'] => {
+    const entries = Array.isArray(keyAgreement) ? keyAgreement : [];
+    const canPublishXWing =
+        publishXWingKeys && ownerHasXWing && !hasSigningAuthorities && allManagersHaveXWing;
+
+    if (canPublishXWing) return [...entries, ...managerXWingKeys];
+
+    return entries.filter((ka: unknown) => !isXWingKeyAgreement(ka));
 };
 
 // Validate manager ID to prevent injection attacks
@@ -189,11 +263,13 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
         );
 
         let saDocs: Record<string, any>[] = [];
+        let hasSigningAuthorities = false;
         try {
             const signingAuthorities = (await getSigningAuthoritiesForUser(profile)).filter(
                 sa => !sa.relationship.did.includes('did:web')
             );
-            if (signingAuthorities) {
+            if (signingAuthorities && signingAuthorities.length > 0) {
+                hasSigningAuthorities = true;
                 saDocs = await Promise.all(
                     signingAuthorities.map(async (sa): Promise<Record<string, any>> => {
                         const _didDoc = await learnCard.invoke.resolveDid(sa.relationship.did);
@@ -212,6 +288,8 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
                 );
             }
         } catch (e) {
+            // Fail closed: if signing authorities cannot be inspected, withhold X-Wing.
+            hasSigningAuthorities = true;
             console.error(e);
         }
 
@@ -275,6 +353,9 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
             });
         }
 
+        let allManagersHaveXWing = true;
+        const managerXWingKeys: NonNullable<DidDocument['keyAgreement']> = [];
+
         try {
             const managers = await getProfilesThatManageAProfile(profileId);
 
@@ -308,10 +389,24 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
                             controller: did,
                             publicKeyBase58: base58btc.encode(_x25519PublicKeyBytes).slice(1),
                         });
+
+                        const managerMetadata = await getDidMetadataForProfile(manager.profileId);
+                        const xwingKeys = extractXWingKeyAgreementsFromMetadata(
+                            managerMetadata,
+                            did,
+                            `xwing-manager-${manager.profileId}`
+                        );
+
+                        if (xwingKeys.length === 0) {
+                            allManagersHaveXWing = false;
+                        } else {
+                            managerXWingKeys.push(...xwingKeys);
+                        }
                     })
                 );
             }
         } catch (error) {
+            allManagersHaveXWing = false;
             console.error(error);
         }
 
@@ -323,6 +418,18 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
 
                 return undefined;
             });
+        });
+
+        const ownerHasXWing = extraMetadata.some(metadata =>
+            (metadata.keyAgreement ?? []).some((ka: unknown) => isXWingKeyAgreement(ka))
+        );
+
+        finalDoc.keyAgreement = applyProfileXWingKeyAgreements({
+            keyAgreement: finalDoc.keyAgreement,
+            ownerHasXWing,
+            hasSigningAuthorities,
+            allManagersHaveXWing,
+            managerXWingKeys,
         });
 
         finalDoc = normalizeDidDocument(finalDoc);
@@ -504,6 +611,41 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
     fastify.get('/manager/:id/did.json', async (request, reply) => {
         const { id } = request.params as { id: string };
 
+        /**
+         * Applies LearnCard's all-or-nothing X-Wing key-agreement publication policy to a profile DID
+         * document. Because X-Wing-capable encryptors wrap exclusively to X-Wing VMs when any are
+         * advertised on a DID document, X-Wing entries may only be published when:
+         *   1. `PQC_PUBLISH_XWING_KEYS` is enabled;
+         *   2. the profile owner has published an X-Wing keyAgreement VM;
+         *   3. no did:key signing authorities are attached (they cannot advertise X-Wing); and
+         *   4. every managing profile has published an X-Wing keyAgreement VM.
+         *
+         * Otherwise every X-Wing entry is stripped so no party loses decrypt access.
+         */
+        export const applyProfileXWingKeyAgreements = ({
+            keyAgreement,
+            ownerHasXWing,
+            hasSigningAuthorities,
+            allManagersHaveXWing,
+            managerXWingKeys,
+            publishXWingKeys = shouldPublishXWingKeys(),
+        }: {
+            keyAgreement: DidDocument['keyAgreement'];
+            ownerHasXWing: boolean;
+            hasSigningAuthorities: boolean;
+            allManagersHaveXWing: boolean;
+            managerXWingKeys: NonNullable<DidDocument['keyAgreement']>;
+            publishXWingKeys?: boolean;
+        }): DidDocument['keyAgreement'] => {
+            const entries = Array.isArray(keyAgreement) ? keyAgreement : [];
+            const canPublishXWing =
+                publishXWingKeys && ownerHasXWing && !hasSigningAuthorities && allManagersHaveXWing;
+
+            if (canPublishXWing) return [...entries, ...managerXWingKeys];
+
+            return entries.filter((ka: unknown) => !isXWingKeyAgreement(ka));
+        };
+
         // Validate manager ID to prevent injection attacks
         if (!isValidManagerId(id)) {
             return reply.status(400).send({ error: 'Invalid manager ID format' });
@@ -549,6 +691,8 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
         };
 
         const administrators = await getProfilesThatAdministrateAProfileManager(id);
+        let allAdminsHaveXWing = administrators.length > 0;
+        const adminXWingKeys: NonNullable<DidDocument['keyAgreement']> = [];
 
         if (administrators.length > 0) {
             await Promise.all(
@@ -580,8 +724,25 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
                         controller: did,
                         publicKeyBase58: base58btc.encode(_x25519PublicKeyBytes).slice(1),
                     });
+
+                    const adminMetadata = await getDidMetadataForProfile(administrator.profileId);
+                    const xwingKeys = extractXWingKeyAgreementsFromMetadata(
+                        adminMetadata,
+                        did,
+                        `xwing-admin-${administrator.profileId}`
+                    );
+
+                    if (xwingKeys.length === 0) {
+                        allAdminsHaveXWing = false;
+                    } else {
+                        adminXWingKeys.push(...xwingKeys);
+                    }
                 })
             );
+        }
+
+        if (shouldPublishXWingKeys() && allAdminsHaveXWing && adminXWingKeys.length > 0) {
+            finalDoc.keyAgreement = [...(finalDoc.keyAgreement || []), ...adminXWingKeys];
         }
 
         finalDoc = normalizeDidDocument(finalDoc);
@@ -600,7 +761,8 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
     });
 
     fastify.get('/.well-known/did.json', async (request, reply) => {
-        const cachedResult = await getDidDocForProfile('::root::');
+        const rootCacheKey = shouldPublishXWingKeys() ? '::root:::xwing' : '::root::';
+        const cachedResult = await getDidDocForProfile(rootCacheKey);
 
         if (cachedResult) return reply.send(cachedResult);
 
@@ -629,6 +791,21 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
         const vm = replacedDoc.verificationMethod[0] as any;
         const { bytes: ed25519Bytes } = extractEd25519FromVerificationMethod(vm);
         const x25519PublicKeyBytes = sodium.crypto_sign_ed25519_pk_to_curve25519(ed25519Bytes);
+        const xwingKeyAgreement =
+            shouldPublishXWingKeys() && typeof learnCard.invoke.deriveXWingKeyFromJwk === 'function'
+                ? [
+                      {
+                          id: `${didWeb}#xwing-1`,
+                          type: XWING_VM_TYPE,
+                          controller: didWeb,
+                          publicKeyJwk: {
+                              kty: 'OKP',
+                              crv: XWING_JWK_CRV,
+                              x: learnCard.invoke.deriveXWingKeyFromJwk(learnCard.id.keypair()).x,
+                          },
+                      },
+                  ]
+                : [];
 
         const finalDoc = normalizeDidDocument({
             ...(replacedDoc as any),
@@ -639,13 +816,22 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
                     controller: didWeb,
                     publicKeyBase58: base58btc.encode(x25519PublicKeyBytes).slice(1),
                 },
-                ...(((replacedDoc as any).keyAgreement as any[]) || []).filter(
-                    (ka: any) => ka?.id !== `${didWeb}#${encodeKey(x25519PublicKeyBytes)}`
-                ),
+                ...xwingKeyAgreement,
+                ...(
+                    (replacedDoc as { keyAgreement?: ({ id?: string } | string)[] }).keyAgreement ||
+                    []
+                ).filter(ka => {
+                    const kaId = typeof ka === 'string' ? ka : ka?.id;
+
+                    return (
+                        kaId !== `${didWeb}#${encodeKey(x25519PublicKeyBytes)}` &&
+                        kaId !== `${didWeb}#xwing-1`
+                    );
+                }),
             ],
         } as any);
 
-        setDidDocForProfile('::root::', finalDoc);
+        setDidDocForProfile(rootCacheKey, finalDoc);
 
         return reply.send(finalDoc);
     });
