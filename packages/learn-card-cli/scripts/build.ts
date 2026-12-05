@@ -89,7 +89,7 @@ const run = async (): Promise<void> => {
         bundle: true,
         platform: 'node',
         format: 'cjs',
-        target: 'node20',
+        target: 'node24',
         conditions: ['development'],
         minify: true,
         // The published file has no source map; keep function and class names so a stack
@@ -101,7 +101,7 @@ const run = async (): Promise<void> => {
             // Dependencies written as ESM read import.meta.url; the banner below supplies it.
             'empty-import-meta': 'silent',
             // @learncard/core's polyfills (Promise, AbortController) are marked side-effect
-            // free and dropped; Node >= 20 provides both natively.
+            // free and dropped; Node 24 provides both natively.
             'ignored-bare-import': 'silent',
         },
         plugins: [singleFilePlugin],

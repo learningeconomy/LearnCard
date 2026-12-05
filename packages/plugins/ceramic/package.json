@@ -1,6 +1,9 @@
 {
     "name": "@learncard/ceramic-plugin",
-    "version": "1.1.48",
+    "version": "2.0.0",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "Legacy plugin that publishes and reads credentials on Ceramic streams.",
     "type": "module",
     "main": "./dist/index.cjs",
@@ -41,7 +44,7 @@
     "devDependencies": {
         "@learncard/didkit-plugin": "workspace:*",
         "@types/lodash": "^4.14.191",
-        "@types/node": "^17.0.31",
+        "@types/node": "^24.0.0",
         "aqu": "0.4.3",
         "esbuild": "^0.27.1",
         "esbuild-plugin-copy": "^1.3.0",

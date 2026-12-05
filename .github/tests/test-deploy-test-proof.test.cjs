@@ -14,7 +14,7 @@ const {
 
 const base = 'a'.repeat(40);
 const head = 'b'.repeat(40);
-const runtime = { os: 'linux', arch: 'x64', node: 'v24.12.0', bun: '1.4.4' };
+const runtime = { os: 'linux', arch: 'x64', node: 'v24.12.0', bun: '1.4.5' };
 const roots = {
     'escrow-enclave-app': 'services/escrow-enclave-app',
     types: 'packages/learn-card-types',
@@ -421,7 +421,8 @@ test('mixed deployment reuses only audited tests and keeps native-capable tests 
 test('each audited project must independently pass dependency and task prerequisite checks', async t => {
     for (const mutate of [
         g => g.graph.dependencies.core.push({ target: 'npm:@learncard/didkit-plugin-node' }),
-        g => g.tasks.dependencies['core:test'].push('missing:build'),
+        g => g.tasks.dependencies['core:test'].push({ id: 'missing:build' }),
+        g => g.tasks.dependencies['core:test'].push({ id: null }),
         g => {
             g.tasks.tasks['core:test'].cache = true;
         },
@@ -455,7 +456,7 @@ test('mixed proof includes audited build prerequisites and binds the whole test 
         target: { project: 'types', target: 'build' },
     };
     f.graph.tasks.dependencies['types:build'] = [];
-    f.graph.tasks.dependencies['core:test'] = ['types:build'];
+    f.graph.tasks.dependencies['core:test'] = [{ id: 'types:build' }];
     record(f);
     assert.deepEqual(f.proof.tasks, ['core:test', 'escrow-enclave-app:test', 'types:build']);
     assert.deepEqual((await f.resolve()).projects, ['core', 'escrow-enclave-app']);

@@ -65,10 +65,12 @@ const DashboardRoleSwitcher: React.FC = () => {
 
     // Read the profile's role directly. Waiting for the effect above to copy it into `role` would
     // render the Learner fallback for one commit right after the skeleton goes away.
+    const profileRole =
+        lcNetworkProfile && 'role' in lcNetworkProfile ? lcNetworkProfile.role : undefined;
     const activeRole = (
         isChildProfile
             ? LearnCardRolesEnum.learner
-            : (optimisticRole ?? lcNetworkProfile?.role ?? role ?? LearnCardRolesEnum.learner)
+            : (optimisticRole ?? profileRole ?? role ?? LearnCardRolesEnum.learner)
     ) as LearnCardRolesEnum;
 
     const roleLabel = getRoleTitle(activeRole);
