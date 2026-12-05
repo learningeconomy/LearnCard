@@ -100,8 +100,11 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'createContract',
     'createDagJwe',
     'createDagJweExact',
+    'createDagJweForKeys',
     'createDcApiResponse',
     'createJwe',
+    'createJweExact',
+    'createJweForKeys',
     'createManagedProfile',
     'createManagedServiceProfile',
     'createManagedSkillFramework',
@@ -134,6 +137,8 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'deleteSkill',
     'deleteSkillFramework',
     'denyContractRequest',
+    'deriveXWingKeyFromBytes',
+    'deriveXWingKeyFromJwk',
     'detachFrameworkFromBoost',
     'detachReferralOutcome',
     'didResolver',
@@ -490,7 +495,9 @@ export const SECRET_METHODS: ReadonlySet<string> = new Set([
     // OpenID4VCI access tokens.
     'exchangeAuthCodeForToken',
     'exchangePreAuthCodeForToken',
-    // Private-key JWKs derived from caller-supplied bytes.
+    // Private-key JWKs derived from caller-supplied bytes or JWKs.
+    'deriveXWingKeyFromBytes',
+    'deriveXWingKeyFromJwk',
     'generateEd25519KeyFromBytes',
     'generateSecp256k1KeyFromBytes',
     'getAPITokenForAuthGrant',
