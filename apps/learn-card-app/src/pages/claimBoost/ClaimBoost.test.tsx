@@ -8,6 +8,7 @@ import { createHash, randomBytes } from 'crypto';
 import ClaimBoost from './ClaimBoost';
 
 const mocks = vi.hoisted(() => ({
+    authSettled: true,
     did: 'did:key:learner',
     networkUrl: 'http://network.example.test/trpc',
     cloudUrl: 'http://cloud.example.test/trpc',
@@ -35,6 +36,7 @@ vi.mock('react-router', async () => {
         useNavigate: () => navigateFromHistory({ push: mocks.push, replace: mocks.replace }),
     };
 });
+vi.mock('../../providers/useAuthSettled', () => ({ useAuthSettled: () => mocks.authSettled }));
 vi.mock('@capacitor/core', () => ({
     Capacitor: { isNativePlatform: () => false },
 }));
@@ -217,8 +219,27 @@ vi.mock('../../components/accessibility/AccessibleCredentialCard', () => ({
     default: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock('learn-card-base/components/vcmodal/VCDisplayCardWrapper2', () => ({
-    default: () => <div>Credential preview</div>,
+    default: (props: {
+        handleClaim?: () => void;
+        claimDisabled?: boolean;
+        deferWalletQueries?: boolean;
+    }) => {
+        cardProps.current = props;
+        return (
+            <div>
+                Credential preview
+                <button type="button" onClick={props.handleClaim} disabled={props.claimDisabled}>
+                    Join on card
+                </button>
+            </div>
+        );
+    },
 }));
+const cardProps: {
+    current: { handleClaim?: () => void; claimDisabled?: boolean; deferWalletQueries?: boolean };
+} = {
+    current: {},
+};
 vi.mock('../../components/render-method/RenderMethodDisplay', () => ({ default: () => null }));
 vi.mock(
     'learn-card-base/components/boost/claimBoostLoggedOutPrompt/ClaimBoostLoggedOutPrompt',
@@ -272,6 +293,7 @@ describe('ClaimBoost recovery', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.authSettled = true;
         mocks.did = 'did:key:learner';
         mocks.networkUrl = 'http://network.example.test/trpc';
         mocks.cloudUrl = 'http://cloud.example.test/trpc';
@@ -308,6 +330,32 @@ describe('ClaimBoost recovery', () => {
             },
         });
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 200, json: async () => boost }));
+    });
+
+    it('shows the boost before sign-in settles but holds claiming and verifying until it does', async () => {
+        mocks.authSettled = false;
+        await renderClaim();
+
+        expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
+        expect(mocks.initWallet).not.toHaveBeenCalled();
+        expect(mocks.verifyCredential).not.toHaveBeenCalled();
+        // The card's own wallet lookups (VCDisplayCardWrapper2.deferWallet.test) wait too.
+        expect(cardProps.current.deferWalletQueries).toBe(true);
+    });
+
+    it("disables the card's Join like the footer and ignores its handler while restoring", async () => {
+        mocks.authSettled = false;
+        await renderClaim();
+
+        expect(screen.getByRole('button', { name: 'Join on card' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
+
+        // A click that reaches the shared handler anyway (stale render, keyboard) does nothing.
+        await act(async () => {
+            await cardProps.current.handleClaim?.();
+        });
+        expect(mocks.requestDuplicateResolution).not.toHaveBeenCalled();
+        expect(mocks.initWallet).not.toHaveBeenCalled();
     });
 
     it('uses the fetched signed credential, not the display credential with an added boostId', async () => {

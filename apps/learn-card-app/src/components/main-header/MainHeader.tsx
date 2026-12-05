@@ -22,6 +22,7 @@ import { getStatusBarColor } from 'learn-card-base/helpers/statusBarHelpers';
 
 import { CredentialCategoryEnum, useIsLoggedIn } from 'learn-card-base';
 import loadingStore from '../../stores/loadingStore';
+import { useAuthSettled } from '../../providers/useAuthSettled';
 
 import useTheme from '../../theme/hooks/useTheme';
 import { AppHeader, AppToolbar } from 'learn-card-base/ui/chrome';
@@ -69,7 +70,11 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
 
     const { backgroundPrimaryColor, statusBarColor: themedStatusBarColor } = colors;
 
-    const isLoggedIn = useIsLoggedIn();
+    // Pages that render before auth settles (routing/authGate) see the persisted login flag first.
+    // The account controls (alerts, profile, side menu) read the wallet, so they wait until the
+    // restored session is known instead of starting wallet init alongside it.
+    const authSettled = useAuthSettled();
+    const showAccountControls = useIsLoggedIn() && authSettled;
     const location = useLocation();
     const navigate = useNavigate();
 
@@ -146,7 +151,7 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
                                     <LeftArrow className={`w-7 h-auto ${headerColors}`} />
                                 </button>
                             )}
-                            {showSideMenuButton && isLoggedIn && (
+                            {showSideMenuButton && showAccountControls && (
                                 <AppMenuToggle menu="appSideMenu">
                                     <Burger className="text-grayscale-900 h-[35px] w-[35px] mr-2 ml-[-10px]" />
                                 </AppMenuToggle>
@@ -155,7 +160,7 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
                         </AppCol>
 
                         <AppCol size="10" className="flex justify-end items-center gap-2">
-                            {isLoggedIn ? (
+                            {showAccountControls ? (
                                 <ProfileAlertsIsland
                                     branding={branding}
                                     // Match the alerts icon to the header's icon color; an

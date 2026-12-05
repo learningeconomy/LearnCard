@@ -1,0 +1,31 @@
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { loginRedirectFor } from './_private';
+
+const redirectTarget = (url: string) => new URLSearchParams(url.split('?')[1]).get('redirectTo');
+
+describe('loginRedirectFor', () => {
+    afterEach(() => window.history.replaceState(null, '', '/'));
+
+    it('keeps mixed-case in-app message links, their ID, and their query string', () => {
+        window.history.replaceState(null, '', '/M/Abc%2FDef?from=email');
+        expect(redirectTarget(loginRedirectFor('/M/Abc%2FDef', '?from=email'))).toBe(
+            '/M/Abc%2FDef?from=email'
+        );
+    });
+
+    it('keeps mixed-case resumable paths and their query string', () => {
+        expect(redirectTarget(loginRedirectFor('/Notifications', '?tab=all'))).toBe(
+            '/Notifications?tab=all'
+        );
+        expect(redirectTarget(loginRedirectFor('/Account/Secure/'))).toBe('/Account/Secure/');
+        expect(redirectTarget(loginRedirectFor('/HCP/Connect', '?client=x'))).toBe(
+            '/HCP/Connect?client=x'
+        );
+    });
+
+    it('sends other private paths to plain /login', () => {
+        expect(loginRedirectFor('/Wallet', '?x=1')).toBe('/login');
+        expect(loginRedirectFor('/m/a/b')).toBe('/login');
+    });
+});

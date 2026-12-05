@@ -80,7 +80,10 @@ const webServer = () => {
             ].join(' && '),
             cwd: __dirname,
             env: { ...(process.env as Record<string, string>) },
-            url: APP_URL,
+            // Stay 503 until Vite has finished the cold-start warmup (same as mock e2e).
+            // Waiting on APP_URL alone lets the first Firefox sign-in start mid-optimize
+            // and hang until the 180s test timeout.
+            url: `${APP_URL}/__lc-dev-ready`,
             timeout: 5 * 60 * 1000,
             reuseExistingServer: false,
         },
