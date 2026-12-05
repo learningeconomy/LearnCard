@@ -15,6 +15,8 @@ vi.mock('../stores/walletStore', () => ({
 
 import { forgetHcpCredentials } from './forgetHcpCredentials';
 import {
+    holdCredentialForMyInfo,
+    releaseCredentialForMyInfo,
     useHcpCredentialChange,
     useHcpCredentialStatus,
     useHcpCredentialSuggestions,
@@ -184,14 +186,9 @@ describe('HCP credential hooks (LC-2419)', () => {
         const { hcp, wrapper } = setup();
         const { result } = renderHook(() => useHcpCredentialChange(), { wrapper });
         const credential = signed('lc:new');
-        await act(() => result.current.mutateAsync({ kind: 'add', uri: 'lc:new', credential }));
+        await act(() => result.current.mutateAsync({ kind: 'add', uri: 'lc:new' }));
         await act(() =>
-            result.current.mutateAsync({
-                kind: 'add',
-                uri: 'lc:new',
-                credential,
-                confirmSensitive: true,
-            })
+            result.current.mutateAsync({ kind: 'add', uri: 'lc:new', confirmSensitive: true })
         );
         await act(() =>
             result.current.mutateAsync({ kind: 'dismiss', sourceKey: 'k', uri: 'lc:new' })
@@ -214,25 +211,40 @@ describe('HCP credential hooks (LC-2419)', () => {
     it('checks one credential on the device, sending only its source key', async () => {
         const { hcp, wrapper } = setup();
         const { result } = renderHook(() => useHcpCredentialChange(), { wrapper });
-        const check = async (credential: Record<string, unknown>) =>
-            (
-                (await result.current.mutateAsync({ kind: 'check', credential })) as {
-                    result: unknown;
-                }
-            ).result;
+        const check = async (uri: string, credential: Record<string, unknown>) => {
+            holdCredentialForMyInfo(uri, credential);
+            try {
+                return (
+                    (await result.current.mutateAsync({ kind: 'check', uri })) as {
+                        result: unknown;
+                    }
+                ).result;
+            } finally {
+                releaseCredentialForMyInfo(uri);
+            }
+        };
 
-        await expect(check(signed('lc:new'))).resolves.toEqual({
+        await expect(check('lc:new', signed('lc:new'))).resolves.toEqual({
             kind: 'new',
             sensitive: false,
             sourceKey: 'urn:uuid:lc:new',
         });
-        await expect(check(signed('lc:added'))).resolves.toMatchObject({ kind: 'added' });
-        await expect(
-            check(signed('lc:acc', { achievementType: 'ext:ExamAdjustments' }))
-        ).resolves.toMatchObject({ kind: 'new', sensitive: true });
-        await expect(check(signed('lc:theirs', { subject: 'did:key:zOther' }))).resolves.toEqual({
-            kind: 'cant-add',
+        await expect(check('lc:added', signed('lc:added'))).resolves.toMatchObject({
+            kind: 'added',
         });
+        await expect(
+            check('lc:acc', signed('lc:acc', { achievementType: 'ext:ExamAdjustments' }))
+        ).resolves.toMatchObject({ kind: 'new', sensitive: true });
+        await expect(
+            check('lc:other', signed('lc:other', { subject: 'did:key:zOther' }))
+        ).resolves.toEqual({ kind: 'cant-add' });
+        // Not held in memory: read from the wallet; an unsigned one can't be added.
+        await expect(
+            result.current.mutateAsync({ kind: 'check', uri: 'lc:new' })
+        ).resolves.toMatchObject({ result: { kind: 'new' } });
+        await expect(
+            result.current.mutateAsync({ kind: 'check', uri: 'lc:unsigned' })
+        ).resolves.toMatchObject({ result: { kind: 'cant-add' } });
         const sent = JSON.stringify(hcp.credentials.lookup.mutate.mock.calls);
         expect(sent).not.toContain('proof');
         expect(hcp.credentials.add.mutate).not.toHaveBeenCalled();

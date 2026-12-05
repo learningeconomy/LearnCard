@@ -228,27 +228,40 @@ export const useHcpCredentialStatus = (enabled = true) => {
     });
 };
 
+/**
+ * Variables carry only the wallet reference. The app persists paused mutations with their
+ * variables (offline), so a credential here would be written to storage; the mutation
+ * resolves it in memory instead.
+ */
 export type HcpCredentialChange =
     /** Decides on the device whether one credential can be added; sends only its source key. */
-    | { kind: 'check'; credential: HeldCredential['credential'] }
-    /**
-     * Sends one credential to the brain. Without `credential`, it is resolved from the wallet
-     * by `uri` now, so suggestions never need to hold it.
-     */
-    | {
-          kind: 'add';
-          uri: string;
-          credential?: HeldCredential['credential'];
-          confirmSensitive?: boolean;
-      }
+    | { kind: 'check'; uri: string }
+    /** Sends the one credential at `uri` to the brain. */
+    | { kind: 'add'; uri: string; confirmSensitive?: boolean }
     | { kind: 'dismiss'; sourceKey: string; uri: string };
 
-/** The signed credential at `uri` in the wallet, or a throw: only signed ones can be added. */
+/**
+ * Credentials a screen already has decrypted, by wallet URI, so the mutation can use the
+ * copy the person is looking at. Memory only, never in mutation variables or any cache.
+ */
+const heldInMemory = new Map<string, HeldCredential['credential']>();
+
+/** Keeps `credential` in memory for a coming check or add of `uri`. */
+export const holdCredentialForMyInfo = (uri: string, credential: HeldCredential['credential']) =>
+    void heldInMemory.set(uri, credential);
+
+/** Forgets a credential held for My info (the flow ended). */
+export const releaseCredentialForMyInfo = (uri: string) => void heldInMemory.delete(uri);
+
+/**
+ * The signed credential at `uri`: the copy held in memory, else read from the wallet now.
+ * Throws when it isn't signed: only signed ones can be added.
+ */
 const resolveHeldCredential = async (
     wallet: Wallet,
     uri: string
 ): Promise<HeldCredential['credential']> => {
-    const credential = await wallet.read.get(uri);
+    const credential = heldInMemory.get(uri) ?? (await wallet.read.get(uri));
     if (!credential || typeof credential !== 'object' || !('proof' in credential))
         throw new Error('This credential is no longer in the wallet.');
     return credential as unknown as HeldCredential['credential'];
@@ -265,7 +278,10 @@ export const useHcpCredentialChange = () => {
             const hcp = await wallet.invoke.getHcpClient();
             switch (change.kind) {
                 case 'check': {
-                    const mapping = mapHcpCredential(change.credential);
+                    const credential = await resolveHeldCredential(wallet, change.uri).catch(
+                        () => undefined
+                    );
+                    const mapping = mapHcpCredential(credential);
                     if (mapping.kind !== 'mapped' || !isHolders(mapping, await holderDids(wallet)))
                         return {
                             kind: 'check' as const,
@@ -284,8 +300,7 @@ export const useHcpCredentialChange = () => {
                     };
                 }
                 case 'add': {
-                    const credential =
-                        change.credential ?? (await resolveHeldCredential(wallet, change.uri));
+                    const credential = await resolveHeldCredential(wallet, change.uri);
                     return {
                         kind: 'add' as const,
                         result: await hcp.credentials.add.mutate({

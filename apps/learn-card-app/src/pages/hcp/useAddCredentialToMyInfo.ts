@@ -1,6 +1,10 @@
 import type { UnsignedVC, VC } from '@learncard/types';
 import { ToastTypeEnum, useConfirmation, useToast } from 'learn-card-base';
-import { useHcpCredentialChange } from 'learn-card-base/hcp/useHcpCredentials';
+import {
+    holdCredentialForMyInfo,
+    releaseCredentialForMyInfo,
+    useHcpCredentialChange,
+} from 'learn-card-base/hcp/useHcpCredentials';
 
 import * as m from '../../paraglide/messages.js';
 
@@ -12,7 +16,8 @@ export const canAddToMyInfo = (credential: VC | UnsignedVC | undefined, uri?: st
  * LC-2419 "Add to My info" from a credential's detail. The device decides what the
  * credential becomes (only its source key goes to the brain to check whether it is
  * already added); the credential itself is sent once the person adds it, and the brain
- * verifies it. Health information asks the person first.
+ * verifies it. Health information asks the person first. The mutations carry only the
+ * URI (paused ones are persisted); the credential on screen is held in memory for them.
  */
 export const useAddCredentialToMyInfo = () => {
     const change = useHcpCredentialChange();
@@ -23,25 +28,26 @@ export const useAddCredentialToMyInfo = () => {
         presentToast(text, { type: ToastTypeEnum.Error, hasDismissButton: true });
 
     return async (credential: VC, uri: string): Promise<void> => {
-        const held = credential as unknown as Record<string, unknown>;
+        holdCredentialForMyInfo(uri, credential as unknown as Record<string, unknown>);
+        const done = () => releaseCredentialForMyInfo(uri);
         try {
-            const checked = await change.mutateAsync({ kind: 'check', credential: held });
+            const checked = await change.mutateAsync({ kind: 'check', uri });
             const result = checked.kind === 'check' ? checked.result : undefined;
-            if (!result || result.kind === 'cant-add') return fail(m['hcp.credentials.cantAdd']());
-            if (result.kind === 'added')
+            if (!result || result.kind === 'cant-add') {
+                done();
+                return fail(m['hcp.credentials.cantAdd']());
+            }
+            if (result.kind === 'added') {
+                done();
                 return presentToast(m['hcp.credentials.alreadyAdded'](), {
                     type: ToastTypeEnum.Success,
                 });
+            }
 
             const add = async (confirmSensitive: boolean) => {
                 try {
-                    const done = await change.mutateAsync({
-                        kind: 'add',
-                        uri,
-                        credential: held,
-                        confirmSensitive,
-                    });
-                    const already = done.kind === 'add' && done.result.status === 'already-added';
+                    const added = await change.mutateAsync({ kind: 'add', uri, confirmSensitive });
+                    const already = added.kind === 'add' && added.result.status === 'already-added';
                     presentToast(
                         already
                             ? m['hcp.credentials.alreadyAdded']()
@@ -50,6 +56,8 @@ export const useAddCredentialToMyInfo = () => {
                     );
                 } catch {
                     fail(m['hcp.credentials.addFailed']());
+                } finally {
+                    done();
                 }
             };
 
@@ -60,6 +68,7 @@ export const useAddCredentialToMyInfo = () => {
                 }));
             await add(false);
         } catch {
+            done();
             fail(m['hcp.credentials.addFailed']());
         }
     };
