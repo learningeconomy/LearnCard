@@ -1,4 +1,5 @@
 import { readFile } from 'fs/promises';
+import { vi } from 'vitest';
 
 import QrCode from 'qrcode-reader';
 import Jimp from 'jimp';
@@ -11,14 +12,20 @@ import {
     VPValidator,
 } from '@learncard/types';
 
-import { initLearnCard } from '../src';
-import { LearnCardFromSeed } from '../src/types/LearnCard';
+import {
+    didWebLearnCardFromSeed,
+    didWebNetworkLearnCardFromSeed,
+    initLearnCard,
+    learnCardFromSeed,
+    networkLearnCardFromSeed,
+} from '../src';
+import { LearnCardFromSeed, LearnCardFromSeedWithEthereum } from '../src/types/LearnCard';
 
 const didkit = readFile(
     require.resolve('@learncard/didkit-plugin/dist/didkit/didkit_wasm_bg.wasm')
 );
 
-let learnCards: Record<string, LearnCardFromSeed['returnValue']> = {};
+const learnCards: Record<string, LearnCardFromSeed['returnValue']> = {};
 
 const getLearnCard = async (seed = 'a'.repeat(64)) => {
     if (!learnCards[seed]) {
@@ -91,6 +98,15 @@ describe('LearnCard SDK', () => {
             await expect(initLearnCard({ seed: '' })).rejects.toThrow();
         });
 
+        it('should not allow an all-zero seed', async () => {
+            await expect(initLearnCard({ seed: '0'.repeat(64) })).rejects.toThrow(
+                'Key must not be all zeroes!'
+            );
+            await expect(initLearnCard({ seed: '0' })).rejects.toThrow(
+                'Key must not be all zeroes!'
+            );
+        });
+
         it('should only allow hex strings for a seed', async () => {
             await expect(initLearnCard({ seed: 'z'.repeat(64) })).rejects.toThrow();
         });
@@ -126,6 +142,22 @@ describe('LearnCard SDK', () => {
             });
         });
 
+        it('should derive secp256k1 via HKDF rather than using the raw seed', async () => {
+            const learnCard = await getLearnCard();
+            const ed25519 = learnCard.id.keypair('ed25519');
+            const secp256k1 = learnCard.id.keypair('secp256k1');
+
+            expect(secp256k1.crv).toEqual('secp256k1');
+            expect(secp256k1.d).not.toEqual(ed25519.d);
+            expect(secp256k1.d).not.toEqual('qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo');
+            expect(secp256k1.d).toEqual(
+                Buffer.from(
+                    '0f8b1a907e920b7bafee943ac769ef730a0e4565868b0ef22013062bf9c8eb09',
+                    'hex'
+                ).toString('base64url')
+            );
+        });
+
         it('should be able to resolve dids', async () => {
             const learnCard = await getLearnCard();
             const otherLearnCard = await getLearnCard('b'.repeat(64));
@@ -140,41 +172,43 @@ describe('LearnCard SDK', () => {
         });
 
         describe('Did Methods Supported', () => {
-            [
-                'key',
-                'tz',
-                'ethr',
-                'pkh:tz',
-                'pkh:tezos',
-                'pkh:sol',
-                'pkh:solana',
-                'pkh:eth',
-                'pkh:celo',
-                'pkh:poly',
-                'pkh:btc',
-                'pkh:doge',
-                'pkh:eip155',
-                'pkh:eip155:1',
-                'pkh:eip155:42220',
-                'pkh:eip155:137',
-                'pkh:bip122',
-                'pkh:bip122:000000000019d6689c085ae165831e93',
-                'pkh:bip122:1a91e3dace36e2be3bf030a65679fe82',
-            ].forEach(method =>
+            (
+                [
+                    'key',
+                    'tz',
+                    'ethr',
+                    'pkh:tz',
+                    'pkh:tezos',
+                    'pkh:sol',
+                    'pkh:solana',
+                    'pkh:eth',
+                    'pkh:celo',
+                    'pkh:poly',
+                    'pkh:btc',
+                    'pkh:doge',
+                    'pkh:eip155',
+                    'pkh:eip155:1',
+                    'pkh:eip155:42220',
+                    'pkh:eip155:137',
+                    'pkh:bip122',
+                    'pkh:bip122:000000000019d6689c085ae165831e93',
+                    'pkh:bip122:1a91e3dace36e2be3bf030a65679fe82',
+                ] as const
+            ).forEach(method =>
                 it(method, async () => {
                     const learnCard = await getLearnCard();
 
-                    expect(() => learnCard.id.did(method as any)).not.toThrow();
+                    expect(() => learnCard.id.did(method)).not.toThrow();
                 })
             );
         });
 
         describe('Keypair Algorithms Supported', () => {
-            ['ed25519', 'secp256k1'].forEach(algorithm =>
+            (['ed25519', 'secp256k1'] as const).forEach(algorithm =>
                 it(algorithm, async () => {
                     const learnCard = await getLearnCard();
 
-                    expect(() => learnCard.id.keypair(algorithm as any)).not.toThrow();
+                    expect(() => learnCard.id.keypair(algorithm)).not.toThrow();
                 })
             );
         });
@@ -519,10 +553,139 @@ describe('LearnCard SDK', () => {
     });
 
     describe('Ethereum Plugin', () => {
-        it('should generate a valid Ethereum address', async () => {
-            const learnCard = await getLearnCard();
+        const ETHEREUM_METHODS = [
+            'getEthereumAddress',
+            'getBalance',
+            'getBalanceForAddress',
+            'transferTokens',
+            'getGasPrice',
+            'getCurrentNetwork',
+            'changeNetwork',
+            'addInfuraProjectId',
+        ] as const;
 
-            // eipDid is something like: "did:pkh:eip155:1:0x8fd379246834eac74B8419FfdA202CF8051F7A03"
+        const getEthereumLearnCard = async (
+            seed = 'a'.repeat(64),
+            ethereumConfig: { network?: string; infuraProjectId?: string } = {}
+        ): Promise<LearnCardFromSeedWithEthereum['returnValue']> =>
+            initLearnCard({ seed, didkit, ethereumConfig });
+
+        const mockDidWebFetch = (
+            didWeb: string,
+            baseLearnCard: LearnCardFromSeed['returnValue']
+        ) => {
+            const { d: _private, ...publicKeyJwk } = baseLearnCard.id.keypair('ed25519');
+            const didDoc = {
+                '@context': ['https://www.w3.org/ns/did/v1'],
+                id: didWeb,
+                verificationMethod: [
+                    {
+                        id: `${didWeb}#key-1`,
+                        type: 'Ed25519VerificationKey2020',
+                        controller: didWeb,
+                        publicKeyJwk,
+                    },
+                ],
+                authentication: [`${didWeb}#key-1`],
+                assertionMethod: [`${didWeb}#key-1`],
+            };
+
+            return vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+                const url =
+                    typeof input === 'string'
+                        ? input
+                        : input instanceof URL
+                          ? input.toString()
+                          : input.url;
+
+                if (url === 'https://example.com/.well-known/did.json') {
+                    const response = new Response(JSON.stringify(didDoc), {
+                        status: 200,
+                        headers: { 'content-type': 'application/did+ld+json' },
+                    });
+
+                    // Rust reqwest-wasm parses response.url; synthetic Responses default to ''.
+                    Object.defineProperty(response, 'url', { value: url });
+
+                    return response;
+                }
+
+                throw new Error(`Unexpected fetch in offline test: ${url}`);
+            });
+        };
+
+        it('is absent by default across all seed initializers', async () => {
+            const seed = 'a'.repeat(64);
+            const didWeb = 'did:web:example.com';
+            const network = 'http://localhost:4000/trpc';
+            const fetchSpy = mockDidWebFetch(didWeb, await getLearnCard(seed));
+
+            try {
+                const wallets = await Promise.all([
+                    initLearnCard({ seed, didkit }),
+                    learnCardFromSeed({ seed, didkit }),
+                    initLearnCard({ seed, didkit, didWeb }),
+                    didWebLearnCardFromSeed({ seed, didkit, didWeb }),
+                    initLearnCard({ seed, didkit, network }),
+                    networkLearnCardFromSeed({ seed, didkit, network }),
+                    initLearnCard({ seed, didkit, didWeb, network }),
+                    didWebNetworkLearnCardFromSeed({ seed, didkit, didWeb, network }),
+                ]);
+
+                for (const wallet of wallets) {
+                    expect(wallet.plugins.some(plugin => plugin.name === 'Ethereum')).toBe(false);
+
+                    for (const method of ETHEREUM_METHODS) {
+                        expect(method in wallet.invoke).toBe(false);
+                    }
+                }
+            } finally {
+                fetchSpy.mockRestore();
+            }
+        });
+
+        it('is present when opted in via ethereumConfig across all seed initializers', async () => {
+            const seed = 'a'.repeat(64);
+            const didWeb = 'did:web:example.com';
+            const network = 'http://localhost:4000/trpc';
+            const ethereumConfig = { network: 'sepolia' };
+            const fetchSpy = mockDidWebFetch(didWeb, await getLearnCard(seed));
+
+            try {
+                const wallets = await Promise.all([
+                    initLearnCard({ seed, didkit, ethereumConfig }),
+                    learnCardFromSeed({ seed, didkit, ethereumConfig }),
+                    initLearnCard({ seed, didkit, didWeb, ethereumConfig }),
+                    didWebLearnCardFromSeed({ seed, didkit, didWeb, ethereumConfig }),
+                    initLearnCard({ seed, didkit, network, ethereumConfig }),
+                    networkLearnCardFromSeed({ seed, didkit, network, ethereumConfig }),
+                    initLearnCard({ seed, didkit, didWeb, network, ethereumConfig }),
+                    didWebNetworkLearnCardFromSeed({
+                        seed,
+                        didkit,
+                        didWeb,
+                        network,
+                        ethereumConfig,
+                    }),
+                ]);
+
+                for (const wallet of wallets) {
+                    expect(wallet.plugins.some(plugin => plugin.name === 'Ethereum')).toBe(true);
+                    expect(wallet.invoke.getCurrentNetwork()).toEqual('sepolia');
+
+                    for (const method of ETHEREUM_METHODS) {
+                        expect(typeof wallet.invoke[method]).toBe('function');
+                    }
+                }
+            } finally {
+                fetchSpy.mockRestore();
+            }
+        });
+
+        it('should generate a valid Ethereum address when opted in', async () => {
+            const learnCard = await getEthereumLearnCard();
+
+            // eipDid is something like: "did:pkh:eip155:1:0x..."
             const eipDid = learnCard.id.did('pkh:eip155');
             const expectedPublicAddress = eipDid.substring(eipDid.lastIndexOf(':') + 1);
 
@@ -530,14 +693,16 @@ describe('LearnCard SDK', () => {
 
             expect(actualPublicAddress).toEqual(expectedPublicAddress);
         });
-        it("should know what network it's on", async () => {
-            const learnCard = await getLearnCard();
+
+        it("should know what network it's on when opted in", async () => {
+            const learnCard = await getEthereumLearnCard();
 
             const defaultNetwork = 'mainnet';
             expect(learnCard.invoke.getCurrentNetwork()).toEqual(defaultNetwork);
         });
-        it('should be able to change networks', async () => {
-            const learnCard = await getLearnCard();
+
+        it('should be able to change networks when opted in', async () => {
+            const learnCard = await getEthereumLearnCard();
 
             const defaultNetwork = 'mainnet';
             expect(learnCard.invoke.getCurrentNetwork()).toEqual(defaultNetwork);
@@ -546,24 +711,13 @@ describe('LearnCard SDK', () => {
             learnCard.invoke.changeNetwork(newNetwork);
             expect(learnCard.invoke.getCurrentNetwork()).toEqual(newNetwork);
         });
-        it('should support adding an infura project ID', async () => {
-            const learnCard = await getLearnCard();
+
+        it('should support adding an infura project ID when opted in', async () => {
+            const learnCard = await getEthereumLearnCard();
 
             // Don't think this can be tested more thoroughly without exposing the provider
             expect(() => learnCard.invoke.addInfuraProjectId('1234')).not.toThrowError();
         });
-        //it('test mocks', async () => {
-        // at top of file...
-        // // Mocks
-        // import { ethers } from 'ethers';
-        // vi.mock('ethers'); // won't compile even if this is commented out
-
-        //    const learnCard = await getLearnCard();
-
-        //   ethers.getDefaultProvider.mockResolvedValue({ getBalance: x => console.log(x) });
-
-        //  learnCard.getBalance();
-        //  });
     });
 
     describe('VPQR Plugin', () => {
@@ -584,26 +738,29 @@ describe('LearnCard SDK', () => {
             expect(verifiablePresentation).toHaveProperty('@context');
         });
         it('should generate a base-64 QR code image and be able to decode it back into a Verifiable Presentation', async () => {
-            return new Promise<void>(async (resolve, reject) => {
-                const learnCard = await getLearnCard();
+            const learnCard = await getLearnCard();
 
-                const verifiablePresentation = await learnCard.invoke.issuePresentation(
-                    await learnCard.invoke.getTestVp()
-                );
-                const imageString = await learnCard.invoke.vpToQrCode(verifiablePresentation);
+            const verifiablePresentation = await learnCard.invoke.issuePresentation(
+                await learnCard.invoke.getTestVp()
+            );
+            const imageString = await learnCard.invoke.vpToQrCode(verifiablePresentation);
 
-                const base64Image = imageString.split(';base64,').pop();
-                const buffer = Buffer.from(base64Image ?? '', 'base64');
+            const base64Image = imageString.split(';base64,').pop();
+            const buffer = Buffer.from(base64Image ?? '', 'base64');
 
-                const image = await Jimp.read(buffer);
+            const image = await Jimp.read(buffer);
 
-                const qrcode = new (QrCode as any)() as any;
-                qrcode.callback = async (err: any, value: any) => {
+            await new Promise<void>(resolve => {
+                const QrCodeCtor = QrCode as unknown as new () => {
+                    callback?: (err: unknown, value?: { result: string }) => void;
+                    decode: (bitmap: typeof image.bitmap) => void;
+                };
+                const qrcode = new QrCodeCtor();
+                qrcode.callback = async (_err, value) => {
                     try {
-                        const qrImageText = value.result;
-                        const decodedVerifiablePresentation = await learnCard.invoke.vpFromQrCode(
-                            qrImageText
-                        );
+                        const qrImageText = value?.result ?? '';
+                        const decodedVerifiablePresentation =
+                            await learnCard.invoke.vpFromQrCode(qrImageText);
                         expect(decodedVerifiablePresentation).toEqual(verifiablePresentation);
                         resolve();
                     } catch (e) {

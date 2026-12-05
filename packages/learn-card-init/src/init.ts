@@ -11,11 +11,19 @@ import {
     InitLearnCard,
     EmptyLearnCard,
     LearnCardFromSeed,
+    LearnCardFromSeedArgs,
+    LearnCardFromSeedWithEthereum,
     LearnCardFromVcApi,
     CustomLearnCard,
     NetworkLearnCardFromSeed,
+    NetworkLearnCardFromSeedArgs,
+    NetworkLearnCardFromSeedWithEthereum,
     DidWebLearnCardFromSeed,
+    DidWebLearnCardFromSeedArgs,
+    DidWebLearnCardFromSeedWithEthereum,
     DidWebNetworkLearnCardFromSeed,
+    DidWebNetworkLearnCardFromSeedArgs,
+    DidWebNetworkLearnCardFromSeedWithEthereum,
     NetworkLearnCardFromApiKey,
 } from './types/LearnCard';
 
@@ -29,15 +37,107 @@ export * from './initializers/apiLearnCard';
 export * from './initializers/networkLearnCardFromApiKey';
 
 // Overloads (Unfortunately necessary boilerplate 😢)
+// Ordered from most-specific to least-specific so variable configs resolve to the tightest shape.
 
 /**
- * Generates an Empty Wallet
+ * Generates a full wallet with access to LearnCard Network from a 32 byte seed using a different
+ * did:web, with the optional Ethereum plugin enabled
  *
  * @group Init Functions
  */
 export function initLearnCard(
-    config?: EmptyLearnCard['args']
-): Promise<EmptyLearnCard['returnValue']>;
+    config: DidWebNetworkLearnCardFromSeedWithEthereum['args']
+): Promise<DidWebNetworkLearnCardFromSeedWithEthereum['returnValue']>;
+
+/**
+ * Generates a full wallet with access to LearnCard Network from a 32 byte seed using a different did:web
+ *
+ * @group Init Functions
+ */
+export function initLearnCard(
+    config: DidWebNetworkLearnCardFromSeed['args']
+): Promise<DidWebNetworkLearnCardFromSeed['returnValue']>;
+
+/**
+ * Generates a full wallet with access to LearnCard Network from a 32 byte seed using a different did:web
+ *
+ * @group Init Functions
+ */
+export function initLearnCard(
+    config: DidWebNetworkLearnCardFromSeedArgs
+): Promise<
+    | DidWebNetworkLearnCardFromSeed['returnValue']
+    | DidWebNetworkLearnCardFromSeedWithEthereum['returnValue']
+>;
+
+/**
+ * Generates a full wallet with access to LearnCard Network from a 32 byte seed, with the optional
+ * Ethereum plugin enabled
+ *
+ * @group Init Functions
+ */
+export function initLearnCard(
+    config: NetworkLearnCardFromSeedWithEthereum['args']
+): Promise<NetworkLearnCardFromSeedWithEthereum['returnValue']>;
+
+/**
+ * Generates a full wallet with access to LearnCard Network from a 32 byte seed
+ *
+ * @group Init Functions
+ */
+export function initLearnCard(
+    config: NetworkLearnCardFromSeed['args']
+): Promise<NetworkLearnCardFromSeed['returnValue']>;
+
+/**
+ * Generates a full wallet with access to LearnCard Network from a 32 byte seed
+ *
+ * @group Init Functions
+ */
+export function initLearnCard(
+    config: NetworkLearnCardFromSeedArgs
+): Promise<
+    NetworkLearnCardFromSeed['returnValue'] | NetworkLearnCardFromSeedWithEthereum['returnValue']
+>;
+
+/**
+ * Generates a full wallet from a 32 byte seed using a different did:web, with the optional
+ * Ethereum plugin enabled
+ *
+ * @group Init Functions
+ */
+export function initLearnCard(
+    config: DidWebLearnCardFromSeedWithEthereum['args']
+): Promise<DidWebLearnCardFromSeedWithEthereum['returnValue']>;
+
+/**
+ * Generates a full wallet from a 32 byte seed
+ *
+ * @group Init Functions
+ */
+export function initLearnCard(
+    config: DidWebLearnCardFromSeed['args']
+): Promise<DidWebLearnCardFromSeed['returnValue']>;
+
+/**
+ * Generates a full wallet from a 32 byte seed
+ *
+ * @group Init Functions
+ */
+export function initLearnCard(
+    config: DidWebLearnCardFromSeedArgs
+): Promise<
+    DidWebLearnCardFromSeed['returnValue'] | DidWebLearnCardFromSeedWithEthereum['returnValue']
+>;
+
+/**
+ * Generates a full wallet from a 32 byte seed, with the optional Ethereum plugin enabled
+ *
+ * @group Init Functions
+ */
+export function initLearnCard(
+    config: LearnCardFromSeedWithEthereum['args']
+): Promise<LearnCardFromSeedWithEthereum['returnValue']>;
 
 /**
  * Generates a full wallet from a 32 byte seed
@@ -54,26 +154,8 @@ export function initLearnCard(
  * @group Init Functions
  */
 export function initLearnCard(
-    config: DidWebLearnCardFromSeed['args']
-): Promise<DidWebLearnCardFromSeed['returnValue']>;
-
-/**
- * Generates a full wallet with access to LearnCard Network from a 32 byte seed
- *
- * @group Init Functions
- */
-export function initLearnCard(
-    config: NetworkLearnCardFromSeed['args']
-): Promise<NetworkLearnCardFromSeed['returnValue']>;
-
-/**
- * Generates a full wallet with access to LearnCard Network from a 32 byte seed using a different did:web
- *
- * @group Init Functions
- */
-export function initLearnCard(
-    config: DidWebNetworkLearnCardFromSeed['args']
-): Promise<DidWebNetworkLearnCardFromSeed['returnValue']>;
+    config: LearnCardFromSeedArgs
+): Promise<LearnCardFromSeed['returnValue'] | LearnCardFromSeedWithEthereum['returnValue']>;
 
 /**
  * Generates a wallet with access to LearnCard Network using an API key (no local seed)
@@ -102,6 +184,15 @@ export function initLearnCard(
     config: CustomLearnCard['args']
 ): Promise<CustomLearnCard['returnValue']>;
 
+/**
+ * Generates an Empty Wallet
+ *
+ * @group Init Functions
+ */
+export function initLearnCard(
+    config?: EmptyLearnCard['args']
+): Promise<EmptyLearnCard['returnValue']>;
+
 // Implementation
 
 /**
@@ -110,7 +201,12 @@ export function initLearnCard(
  * @group Init Functions
  */
 export async function initLearnCard(
-    config: InitLearnCard['args'] = {}
+    config:
+        | InitLearnCard['args']
+        | LearnCardFromSeedArgs
+        | NetworkLearnCardFromSeedArgs
+        | DidWebLearnCardFromSeedArgs
+        | DidWebNetworkLearnCardFromSeedArgs = {}
 ): InitLearnCard['returnValue'] {
     if ('custom' in config) return customLearnCard({ debug: config.debug });
 
@@ -130,14 +226,18 @@ export async function initLearnCard(
 
     if ('seed' in config) {
         if ('network' in config) {
-            if ('didWeb' in config) return didWebNetworkLearnCardFromSeed(config);
+            if ('didWeb' in config) {
+                return didWebNetworkLearnCardFromSeed(config as DidWebNetworkLearnCardFromSeedArgs);
+            }
 
-            return networkLearnCardFromSeed(config);
+            return networkLearnCardFromSeed(config as NetworkLearnCardFromSeedArgs);
         }
 
-        if ('didWeb' in config) return didWebLearnCardFromSeed(config);
+        if ('didWeb' in config) {
+            return didWebLearnCardFromSeed(config as DidWebLearnCardFromSeedArgs);
+        }
 
-        return learnCardFromSeed(config);
+        return learnCardFromSeed(config as LearnCardFromSeedArgs);
     }
 
     return emptyLearnCard(config);

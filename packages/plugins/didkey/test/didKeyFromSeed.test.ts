@@ -29,7 +29,6 @@ const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
 const cachedKey = () => hex(randomBytes(32));
 
 const SEEDS: string[] = [
-    '0'.repeat(64),
     'f'.repeat(64),
     'F'.repeat(64),
     `${'0'.repeat(63)}1`,
@@ -67,6 +66,8 @@ describe('getEd25519DidKeyFromSeed', () => {
 
     it.each([
         ['', "Please don't use an empty string for a key!"],
+        ['0', 'Key must not be all zeroes!'],
+        ['0'.repeat(64), 'Key must not be all zeroes!'],
         ['not-hex', 'Key must be a hexadecimal string!'],
         ['0x' + '1'.repeat(62), 'Key must be a hexadecimal string!'],
         ['1'.repeat(65), 'Key must be less than 64 characters'],

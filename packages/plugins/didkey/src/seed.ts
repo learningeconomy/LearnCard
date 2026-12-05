@@ -12,6 +12,10 @@ export const didKeySeedToBytes = (key: string): { seed: string; seedBytes: Uint8
     if (!isHex(key)) throw new Error('Key must be a hexadecimal string!');
     if (key.length > 64) throw new Error('Key must be less than 64 characters');
 
+    const seed = key.padStart(64, '0');
+
+    if (/^0+$/.test(seed)) throw new Error('Key must not be all zeroes!');
+
     if (key.length < 64 && !_shortSeedWarned) {
         _shortSeedWarned = true;
 
@@ -25,8 +29,6 @@ export const didKeySeedToBytes = (key: string): { seed: string; seedBytes: Uint8
             'See https://app.gitbook.com/o/6uDv1QDlxaaZC7i8EaGb/s/FXvEJ9j3Vf3FW5Nc557n/learn-card-packages/learncard-core/instantiation#key-generation for details'
         );
     }
-
-    const seed = key.padStart(64, '0');
 
     return { seed, seedBytes: toUint8Array(seed) };
 };
