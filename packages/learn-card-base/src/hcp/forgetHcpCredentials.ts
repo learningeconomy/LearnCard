@@ -1,6 +1,6 @@
 /** LC-2419 helpers with no React, for the credential delete flow. */
 
-import { switchedProfileStore } from '../stores/walletStore';
+import { switchedProfileStore, walletStore } from '../stores/walletStore';
 import {
     addHcpForgetIntent,
     confirmHcpForgetIntent,
@@ -52,6 +52,18 @@ export const chunk = <T>(items: readonly T[], size: number): T[][] =>
 export const hcpProfileDidOf = (wallet: HcpForgetWallet): string | undefined => {
     try {
         return switchedProfileStore.get.switchedDid() ?? wallet?.id?.did?.();
+    } catch {
+        return undefined;
+    }
+};
+
+/**
+ * The profile acting now, read without a wallet: what `hcpProfileDidOf` returns for the active
+ * wallet. Actions that outlive a screen capture it when they start and compare it before sending.
+ */
+export const activeHcpProfileDid = (): string | undefined => {
+    try {
+        return switchedProfileStore.get.switchedDid() ?? walletStore.get.wallet()?.id?.did?.();
     } catch {
         return undefined;
     }

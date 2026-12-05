@@ -13,7 +13,7 @@ import {
 /** How often to look for a queued withdrawal whose backoff has passed. */
 const TICK_MS = 15_000;
 
-const useActiveProfileDid = (): string | undefined => {
+export const useActiveProfileDid = (): string | undefined => {
     const switchedDid = switchedProfileStore.use.switchedDid();
     const wallet = walletStore.use.wallet();
     return switchedDid ?? wallet?.id.did();

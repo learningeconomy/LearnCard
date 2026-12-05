@@ -1,22 +1,32 @@
 // @vitest-environment happy-dom
 import React from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({ init: vi.fn() }));
+const host = vi.hoisted(() => ({
+    init: vi.fn(),
+    switched: undefined as string | undefined,
+    walletDid: 'did:key:zMe',
+}));
 vi.mock('../hooks/useWallet', () => ({ useWallet: () => ({ initWallet: host.init }) }));
 vi.mock('../stores/walletStore', () => ({
     switchedProfileStore: {
-        use: { switchedDid: () => undefined },
-        get: { switchedDid: () => undefined },
+        use: { switchedDid: () => host.switched },
+        get: { switchedDid: () => host.switched },
+    },
+    walletStore: {
+        use: { wallet: () => ({ id: { did: () => host.walletDid } }) },
+        get: { wallet: () => ({ id: { did: () => host.walletDid } }) },
     },
 }));
 
 import { forgetHcpCredentials } from './forgetHcpCredentials';
 import {
+    heldCredentialCountForMyInfo,
     holdCredentialForMyInfo,
     releaseCredentialForMyInfo,
+    releaseCredentialsForMyInfo,
     useHcpCredentialChange,
     useHcpCredentialStatus,
     useHcpCredentialSuggestions,
@@ -110,6 +120,8 @@ const setup = () => {
 afterEach(() => {
     cleanup();
     host.init.mockReset();
+    host.switched = undefined;
+    onlineManager.setOnline(true);
 });
 
 describe('HCP credential hooks (LC-2419)', () => {
@@ -212,7 +224,7 @@ describe('HCP credential hooks (LC-2419)', () => {
         const { hcp, wrapper } = setup();
         const { result } = renderHook(() => useHcpCredentialChange(), { wrapper });
         const check = async (uri: string, credential: Record<string, unknown>) => {
-            holdCredentialForMyInfo(uri, credential);
+            holdCredentialForMyInfo(ME, uri, credential);
             try {
                 return (
                     (await result.current.mutateAsync({ kind: 'check', uri })) as {
@@ -220,7 +232,7 @@ describe('HCP credential hooks (LC-2419)', () => {
                     }
                 ).result;
             } finally {
-                releaseCredentialForMyInfo(uri);
+                releaseCredentialForMyInfo(ME, uri);
             }
         };
 
@@ -248,6 +260,77 @@ describe('HCP credential hooks (LC-2419)', () => {
         const sent = JSON.stringify(hcp.credentials.lookup.mutate.mock.calls);
         expect(sent).not.toContain('proof');
         expect(hcp.credentials.add.mutate).not.toHaveBeenCalled();
+    });
+});
+
+describe('a pending Add is bound to the profile that confirmed it (LC-2419)', () => {
+    const A = 'did:web:network.example:users:a';
+    const B = 'did:web:network.example:users:b';
+    const holdFor = (profile: string) =>
+        holdCredentialForMyInfo(profile, 'lc:new', signed('lc:new'));
+
+    it('sends exactly one credential for a normal Add on the confirming profile', async () => {
+        const { hcp, wrapper } = setup();
+        host.switched = A;
+        holdFor(A);
+        const { result } = renderHook(() => useHcpCredentialChange(), { wrapper });
+        await act(() => result.current.mutateAsync({ kind: 'add', uri: 'lc:new' }));
+        expect(hcp.credentials.add.mutate).toHaveBeenCalledTimes(1);
+        expect(hcp.credentials.add.mutate).toHaveBeenCalledWith({
+            uri: 'lc:new',
+            credential: signed('lc:new'),
+        });
+        expect(heldCredentialCountForMyInfo()).toBe(0);
+    });
+
+    it('sends nothing, and keeps no reference, when an Add paused across a profile switch resumes', async () => {
+        const { hcp, wallet, wrapper, client } = setup();
+        host.switched = A;
+        holdFor(A);
+        const { result } = renderHook(() => useHcpCredentialChange(), { wrapper });
+
+        // A confirms offline: the mutation pauses.
+        onlineManager.setOnline(false);
+        const outcome = result.current.mutateAsync({ kind: 'add', uri: 'lc:new' }).then(
+            () => 'sent' as const,
+            () => 'aborted' as const
+        );
+        await waitFor(() =>
+            expect(
+                client
+                    .getMutationCache()
+                    .getAll()
+                    .some(m => m.state.isPaused)
+            ).toBe(true)
+        );
+        expect(heldCredentialCountForMyInfo()).toBe(1);
+
+        // The person switches to B; the wallet is now B's. Back online, the mutation resumes.
+        host.switched = B;
+        onlineManager.setOnline(true);
+        await act(async () => {
+            await client.resumePausedMutations();
+        });
+
+        expect(await outcome).toBe('aborted');
+        expect(hcp.credentials.add.mutate).not.toHaveBeenCalled();
+        expect(wallet.read.get).not.toHaveBeenCalledWith('lc:new');
+        expect(heldCredentialCountForMyInfo()).toBe(0);
+    });
+
+    it("never reads another profile's held copy", async () => {
+        const { hcp, wrapper } = setup();
+        host.switched = B;
+        holdFor(A);
+        const { result } = renderHook(() => useHcpCredentialChange(), { wrapper });
+        // B's Add finds nothing held for B and reads B's wallet, not A's decrypted copy.
+        await act(() => result.current.mutateAsync({ kind: 'add', uri: 'lc:new' }));
+        expect(hcp.credentials.add.mutate).toHaveBeenCalledTimes(1);
+        const sent = hcp.credentials.add.mutate.mock.calls[0]![0] as { credential: unknown };
+        expect(sent.credential).toEqual(signed('lc:new'));
+        expect(heldCredentialCountForMyInfo()).toBe(1);
+        releaseCredentialsForMyInfo(A);
+        expect(heldCredentialCountForMyInfo()).toBe(0);
     });
 });
 

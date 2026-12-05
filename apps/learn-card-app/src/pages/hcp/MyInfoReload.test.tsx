@@ -14,6 +14,10 @@ vi.mock('learn-card-base/stores/walletStore', () => ({
         use: { switchedDid: () => undefined },
         get: { switchedDid: () => undefined },
     },
+    walletStore: {
+        use: { wallet: () => ({ id: { did: () => 'did:key:zMe' } }) },
+        get: { wallet: () => ({ id: { did: () => 'did:key:zMe' } }) },
+    },
 }));
 
 import {

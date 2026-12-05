@@ -1,8 +1,12 @@
 import type { UnsignedVC, VC } from '@learncard/types';
 import { ToastTypeEnum, useConfirmation, useToast } from 'learn-card-base';
+import { useEffect } from 'react';
+import { activeHcpProfileDid } from 'learn-card-base/hcp/forgetHcpCredentials';
+import { useActiveProfileDid } from 'learn-card-base/hcp/usePendingHcpForget';
 import {
     holdCredentialForMyInfo,
     releaseCredentialForMyInfo,
+    releaseCredentialsForMyInfo,
     useHcpCredentialChange,
 } from 'learn-card-base/hcp/useHcpCredentials';
 
@@ -17,19 +21,25 @@ export const canAddToMyInfo = (credential: VC | UnsignedVC | undefined, uri?: st
  * credential becomes (only its source key goes to the brain to check whether it is
  * already added); the credential itself is sent once the person adds it, and the brain
  * verifies it. Health information asks the person first. The mutations carry only the
- * URI (paused ones are persisted); the credential on screen is held in memory for them.
+ * URI and the profile that confirmed them (paused ones are persisted, and may resume after a
+ * profile switch); the credential on screen is held in memory for that profile, and released
+ * when the flow ends, the screen goes away, or the profile switches.
  */
 export const useAddCredentialToMyInfo = () => {
     const change = useHcpCredentialChange();
     const confirm = useConfirmation();
     const { presentToast } = useToast();
+    const profileDid = useActiveProfileDid();
+
+    useEffect(() => () => releaseCredentialsForMyInfo(profileDid), [profileDid]);
 
     const fail = (text: string) =>
         presentToast(text, { type: ToastTypeEnum.Error, hasDismissButton: true });
 
     return async (credential: VC, uri: string): Promise<void> => {
-        holdCredentialForMyInfo(uri, credential as unknown as Record<string, unknown>);
-        const done = () => releaseCredentialForMyInfo(uri);
+        const owner = activeHcpProfileDid();
+        holdCredentialForMyInfo(owner, uri, credential as unknown as Record<string, unknown>);
+        const done = () => releaseCredentialForMyInfo(owner, uri);
         try {
             const checked = await change.mutateAsync({ kind: 'check', uri });
             const result = checked.kind === 'check' ? checked.result : undefined;

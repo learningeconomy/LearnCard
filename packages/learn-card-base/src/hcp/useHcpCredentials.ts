@@ -4,13 +4,14 @@
  * keys until the person picks Add, and then gets that one credential, which it maps again
  * and verifies. Nothing is written until Add. The link to the credential stays on the brain.
  */
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { mapHcpCredential, type HcpCredentialMapping } from '@learncard/helpers';
 import type { LCNClient } from '@learncard/network-brain-client';
 
 import { useWallet } from '../hooks/useWallet';
 import { switchedProfileStore } from '../stores/walletStore';
-import { chunk } from './forgetHcpCredentials';
+import { activeHcpProfileDid, chunk, hcpProfileDidOf } from './forgetHcpCredentials';
 
 export { forgetHcpCredentials } from './forgetHcpCredentials';
 
@@ -229,9 +230,8 @@ export const useHcpCredentialStatus = (enabled = true) => {
 };
 
 /**
- * Variables carry only the wallet reference. The app persists paused mutations with their
- * variables (offline), so a credential here would be written to storage; the mutation
- * resolves it in memory instead.
+ * What a screen passes. Variables carry only the wallet reference: the app persists paused
+ * mutations with their variables (offline), so a credential here would be written to storage.
  */
 export type HcpCredentialChange =
     /** Decides on the device whether one credential can be added; sends only its source key. */
@@ -241,44 +241,79 @@ export type HcpCredentialChange =
     | { kind: 'dismiss'; sourceKey: string; uri: string };
 
 /**
- * Credentials a screen already has decrypted, by wallet URI, so the mutation can use the
- * copy the person is looking at. Memory only, never in mutation variables or any cache.
+ * The same, bound to the profile that started it (item 4's owner capture, `activeHcpProfileDid`).
+ * A paused or delayed action can resume after a profile switch; it must not run with another
+ * profile's wallet, so it checks this before anything is sent.
  */
-const heldInMemory = new Map<string, HeldCredential['credential']>();
-
-/** Keeps `credential` in memory for a coming check or add of `uri`. */
-export const holdCredentialForMyInfo = (uri: string, credential: HeldCredential['credential']) =>
-    void heldInMemory.set(uri, credential);
-
-/** Forgets a credential held for My info (the flow ended). */
-export const releaseCredentialForMyInfo = (uri: string) => void heldInMemory.delete(uri);
+type BoundChange = HcpCredentialChange & { profileDid: string | undefined };
 
 /**
- * The signed credential at `uri`: the copy held in memory, else read from the wallet now.
- * Throws when it isn't signed: only signed ones can be added.
+ * Credentials a screen already has decrypted, keyed by (profile, wallet URI), so the mutation
+ * can use the copy the person is looking at. Memory only, never in mutation variables or any
+ * cache; a copy held for one profile is never visible to another.
+ */
+const heldInMemory = new Map<string, HeldCredential['credential']>();
+const heldKey = (profileDid: string | undefined, uri: string) =>
+    JSON.stringify([profileDid ?? null, uri]);
+
+/** Keeps `credential` in memory for a coming check or add of `uri` by `profileDid`. */
+export const holdCredentialForMyInfo = (
+    profileDid: string | undefined,
+    uri: string,
+    credential: HeldCredential['credential']
+) => void heldInMemory.set(heldKey(profileDid, uri), credential);
+
+/** Forgets one credential held for My info (the flow ended). */
+export const releaseCredentialForMyInfo = (profileDid: string | undefined, uri: string) =>
+    void heldInMemory.delete(heldKey(profileDid, uri));
+
+/** Forgets everything held for a profile: it was switched away from, or the screen went away. */
+export const releaseCredentialsForMyInfo = (profileDid: string | undefined) => {
+    const prefix = `[${JSON.stringify(profileDid ?? null)},`;
+    for (const key of [...heldInMemory.keys()])
+        if (key.startsWith(prefix)) heldInMemory.delete(key);
+};
+
+/** Number of credentials held in memory (tests assert nothing is left behind). */
+export const heldCredentialCountForMyInfo = () => heldInMemory.size;
+
+/**
+ * The signed credential at `uri`: the copy held for this profile, else read from the wallet
+ * now. Throws when it isn't signed: only signed ones can be added.
  */
 const resolveHeldCredential = async (
     wallet: Wallet,
+    profileDid: string | undefined,
     uri: string
 ): Promise<HeldCredential['credential']> => {
-    const credential = heldInMemory.get(uri) ?? (await wallet.read.get(uri));
+    const credential = heldInMemory.get(heldKey(profileDid, uri)) ?? (await wallet.read.get(uri));
     if (!credential || typeof credential !== 'object' || !('proof' in credential))
         throw new Error('This credential is no longer in the wallet.');
     return credential as unknown as HeldCredential['credential'];
 };
+
+/** Thrown, with nothing sent, when the profile changed since the action started. */
+const profileChanged = () => new Error('The profile changed before this was sent.');
 
 /** Checks, adds or dismisses one credential. Refreshes the profile's HCP queries after a write. */
 export const useHcpCredentialChange = () => {
     const { initWallet } = useWallet();
     const queryClient = useQueryClient();
     const key = useHcpKey();
-    return useMutation({
-        mutationFn: async (change: HcpCredentialChange) => {
+    const mutation = useMutation({
+        mutationFn: async (change: BoundChange) => {
+            // The wallet is whichever profile is active when this runs, so it must still be the
+            // one that started the action, before and after the wallet is ready, and right
+            // before anything is sent (the last check has no await between it and the send).
+            const owner = change.profileDid;
             const wallet = await initWallet();
             const hcp = await wallet.invoke.getHcpClient();
+            const sameProfile = () =>
+                hcpProfileDidOf(wallet) === owner && activeHcpProfileDid() === owner;
+            if (!sameProfile()) throw profileChanged();
             switch (change.kind) {
                 case 'check': {
-                    const credential = await resolveHeldCredential(wallet, change.uri).catch(
+                    const credential = await resolveHeldCredential(wallet, owner, change.uri).catch(
                         () => undefined
                     );
                     const mapping = mapHcpCredential(credential);
@@ -287,6 +322,7 @@ export const useHcpCredentialChange = () => {
                             kind: 'check' as const,
                             result: { kind: 'cant-add' } as MyInfoCheck,
                         };
+                    if (!sameProfile()) throw profileChanged();
                     const state = (await lookupSourceKeys(hcp, [mapping.sourceKey])).get(
                         mapping.sourceKey
                     );
@@ -300,7 +336,8 @@ export const useHcpCredentialChange = () => {
                     };
                 }
                 case 'add': {
-                    const credential = await resolveHeldCredential(wallet, change.uri);
+                    const credential = await resolveHeldCredential(wallet, owner, change.uri);
+                    if (!sameProfile()) throw profileChanged();
                     return {
                         kind: 'add' as const,
                         result: await hcp.credentials.add.mutate({
@@ -311,6 +348,7 @@ export const useHcpCredentialChange = () => {
                     };
                 }
                 case 'dismiss':
+                    if (!sameProfile()) throw profileChanged();
                     await hcp.credentials.dismiss.mutate({
                         sourceKey: change.sourceKey,
                         uri: change.uri,
@@ -327,5 +365,32 @@ export const useHcpCredentialChange = () => {
             change.kind === 'check'
                 ? undefined
                 : queryClient.invalidateQueries({ queryKey: pinned?.key ?? key }),
+        // An add ends here whatever happened (sent, failed, or aborted): drop the copy.
+        onSettled: (_result, _error, change) => {
+            if (change.kind === 'add') releaseCredentialForMyInfo(change.profileDid, change.uri);
+        },
     });
+
+    // The profile is read when the action starts, so it is the one that confirmed it.
+    const { mutate, mutateAsync } = mutation;
+    const start = useCallback(
+        (change: HcpCredentialChange): BoundChange => ({
+            ...change,
+            profileDid: activeHcpProfileDid(),
+        }),
+        []
+    );
+    return {
+        ...mutation,
+        mutate: useCallback(
+            (change: HcpCredentialChange, options?: Parameters<typeof mutate>[1]) =>
+                mutate(start(change), options),
+            [mutate, start]
+        ),
+        mutateAsync: useCallback(
+            (change: HcpCredentialChange, options?: Parameters<typeof mutateAsync>[1]) =>
+                mutateAsync(start(change), options),
+            [mutateAsync, start]
+        ),
+    };
 };
