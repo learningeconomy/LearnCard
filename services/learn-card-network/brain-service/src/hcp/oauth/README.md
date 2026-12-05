@@ -129,6 +129,24 @@ refuses to start rather than sign locally.
 
 - Access tokens: ES256, header `typ: at+jwt` (RFC 9068), 15 minutes, `kid` = the RFC
   7638 thumbprint of the KMS public key, published at `/.well-known/jwks.json`.
+- Signing key rotation: the signer resolves the alias with GetPublicKey, caches
+  `{key ARN, kid, public key}`, and calls Sign with that key ARN, so a token's `kid`
+  always names the key that signed it. Each instance re-resolves the alias every 5
+  minutes, and the first unknown `kid` forces a lookup (then at most one per 30 seconds).
+  Rotation is staged. When a lookup sees the alias moved, the new key is published in the
+  JWKS as `next` but does not sign yet. It starts signing 10 minutes later (refresh
+  interval + the JWKS `max-age`), by which time every healthy instance publishes it and
+  any JWKS response cached without it has expired. The old key then stays published and
+  accepted for 25 minutes (refresh interval + 5 minute stale allowance + 15 minute access
+  token). If lookups fail, the instance retries every 30 seconds and keeps signing only
+  while each token still expires within 25 minutes of its last successful lookup; past
+  that it refuses to sign. To rotate, create the new key, grant the Lambda role
+  `kms:Sign` and `kms:GetPublicKey` on it, then repoint the alias. Keep the old key
+  enabled for at least 35 minutes (switch delay + retirement window). An instance that
+  cold-starts after the repoint only knows the new key and signs with it at once, so
+  during the first 10 minutes its tokens rely on peers' unknown-`kid` lookup, and it
+  rejects old tokens until they expire (at most 15 minutes); clients recover with a
+  refresh.
 - CIMD (draft-03): `https` URL with a path, no fragment, credentials or dot segments;
   fetched with no redirects, JSON only, 5 KB, 3 s, to a public address only (special-use
   ranges refused, the vetted IP pinned); cached by `Cache-Control` between 5 minutes and

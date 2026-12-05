@@ -4,7 +4,10 @@
  * One seam, two implementations:
  *  - `createKmsSigner`: production. An AWS KMS asymmetric key (ECC_NIST_P256, SIGN_VERIFY)
  *    signs every JWT; the private key never leaves KMS. The JWKS is built from the key's
- *    public half (GetPublicKey) and the `kid` is its RFC 7638 thumbprint.
+ *    public half (GetPublicKey) and the `kid` is its RFC 7638 thumbprint. The configured
+ *    alias is resolved to a key ARN and Sign uses that ARN, so a repointed alias cannot
+ *    sign under a stale `kid`. A new alias target is published first and signs only after
+ *    every JWKS responder can serve it; retired keys stay published for a bounded window.
  *  - `createLocalSigner`: local dev and tests only. A P-256 key in this process (a PEM,
  *    a freshly generated key, or one derived from a dev secret). `assertSignerAllowed`
  *    refuses it in production, so a production config can never fall back to it.
@@ -37,8 +40,12 @@ export type HcpTokenSigner = {
     readonly kind: 'kms' | 'local';
     /** Compact ES256 JWS over `payload`, header `{alg: 'ES256', typ, kid}`. */
     signJwt(payload: Record<string, unknown>, typ: string): Promise<string>;
-    /** Public keys a verifier needs (RFC 7517 §5). */
-    jwks(): Promise<HcpJwks>;
+    /**
+     * Public keys a verifier needs (RFC 7517 §5): the signing key first, then an incoming
+     * key that is not signing yet, then any key retired inside its grace window. `refresh` asks a KMS signer to re-resolve its alias
+     * now (rate-limited); a local signer ignores it.
+     */
+    jwks(options?: { refresh?: boolean }): Promise<HcpJwks>;
 };
 
 const b64url = (value: Uint8Array | string) => Buffer.from(value).toString('base64url');
@@ -183,6 +190,10 @@ export type KmsSignerOptions = {
     /** Key id, key ARN, alias name (`alias/...`) or alias ARN. */
     keyId: string;
     client: KmsSignClient;
+    /** Clock in ms; tests inject one. */
+    now?: () => number;
+    /** Overrides KMS_RETIRED_KEY_GRACE_MS. */
+    retiredKeyGraceMs?: number;
     /** Command classes, injected so this module does not import the AWS SDK eagerly. */
     commands: {
         GetPublicKeyCommand: new (input: { KeyId: string }) => unknown;
@@ -196,48 +207,173 @@ export type KmsSignerOptions = {
 };
 
 type KmsPublicKeyOutput = {
+    KeyId?: string;
     PublicKey?: Uint8Array;
     KeySpec?: string;
     KeyUsage?: string;
     SigningAlgorithms?: string[];
 };
 
+/** A KMS key the alias resolved to: the key ARN Sign must use, and its public JWK. */
+type ResolvedKmsKey = { keyArn: string; jwk: JWK & { kid: string } };
+
+/**
+ * What one instance knows about the alias. `current` signs. `next` is the key the alias
+ * now points at: published in the JWKS but not signing until every responder publishes it
+ * and old cached JWKS responses expire. `retired` keys stay published until `retireAt`.
+ */
+type KmsKeyRing = {
+    current: ResolvedKmsKey;
+    next: { key: ResolvedKmsKey; advertisedAt: number } | null;
+    retired: { key: ResolvedKmsKey; retireAt: number }[];
+};
+
+/** `Cache-Control: max-age` on the JWKS route (oauth/app.ts). */
+export const JWKS_CACHE_MAX_AGE_SECONDS = 300;
+
+/** How often a warm instance re-resolves the alias (GetPublicKey). */
+export const KMS_KEY_REFRESH_INTERVAL_MS = 5 * 60_000;
+/** Floor between refreshes forced by an unknown `kid`, so junk tokens cannot spam KMS. */
+export const KMS_KEY_FORCED_REFRESH_MIN_MS = 30_000;
+/** Retry delay after a failed lookup, independent of the refresh interval. */
+export const KMS_KEY_RETRY_MS = 30_000;
+/**
+ * How long past a due refresh a failing instance may keep signing with the key it last
+ * resolved, so a short GetPublicKey outage does not stop sign-in.
+ */
+export const KMS_STALE_SIGNING_ALLOWANCE_MS = 5 * 60_000;
+/**
+ * Longest-lived JWT this signer issues: the 15 min access token (request tickets are
+ * 10 min, consent assertions 2 min). signer.test.ts fails if a token TTL outgrows it.
+ */
+const LONGEST_SIGNED_TOKEN_MS = 15 * 60_000;
+/**
+ * How long a retired key stays published after an instance sees the alias move. The
+ * alias can move right after an instance's last successful lookup (L), and a healthy
+ * peer may retire the key at that moment. So every token signed with the cached key must
+ * expire by L + this window: signJwt enforces exp <= L + window and fails closed past it.
+ * With a refresh interval, the stale allowance and a 15 min token, that holds whenever
+ * the instance signs within L + interval + allowance.
+ */
+export const KMS_RETIRED_KEY_GRACE_MS =
+    KMS_KEY_REFRESH_INTERVAL_MS + KMS_STALE_SIGNING_ALLOWANCE_MS + LONGEST_SIGNED_TOKEN_MS;
+/**
+ * How long a `next` key is published before this instance signs with it. Every healthy
+ * peer looks up the alias within one refresh interval of this instance, so by then every
+ * responder publishes the key; a JWKS response cached before that expires one max-age
+ * later. So no verifier sees a new `kid` it cannot resolve.
+ */
+export const KMS_NEXT_KEY_SWITCH_DELAY_MS =
+    KMS_KEY_REFRESH_INTERVAL_MS + JWKS_CACHE_MAX_AGE_SECONDS * 1000;
+
 export const createKmsSigner = (options: KmsSignerOptions): HcpTokenSigner => {
-    let keyPromise: Promise<JWK & { kid: string }> | null = null;
-    const loadKey = () => {
-        keyPromise ??= (async () => {
-            const output = (await options.client.send(
-                new options.commands.GetPublicKeyCommand({ KeyId: options.keyId })
-            )) as KmsPublicKeyOutput;
-            if (output.KeySpec !== 'ECC_NIST_P256')
-                throw new Error('HCP OAuth KMS key must have KeySpec ECC_NIST_P256');
-            if (output.KeyUsage !== 'SIGN_VERIFY')
-                throw new Error('HCP OAuth KMS key must have KeyUsage SIGN_VERIFY');
-            if (!output.SigningAlgorithms?.includes('ECDSA_SHA_256'))
-                throw new Error('HCP OAuth KMS key must support ECDSA_SHA_256');
-            if (!output.PublicKey) throw new Error('KMS returned no public key');
-            return publicJwk(
-                createPublicKey({
-                    key: Buffer.from(output.PublicKey),
-                    format: 'der',
-                    type: 'spki',
-                })
-            );
-        })().catch(error => {
-            keyPromise = null; // retry on the next call
-            throw error;
-        });
-        return keyPromise;
+    const now = options.now ?? (() => Date.now());
+    const graceMs = options.retiredKeyGraceMs ?? KMS_RETIRED_KEY_GRACE_MS;
+    let ring: KmsKeyRing | null = null;
+    /** Last lookup that returned a key: bounds how long that key may still sign. */
+    let lastSuccessAt = 0;
+    /** No scheduled or forced lookup before this (set after a failure). */
+    let retryAt = 0;
+    /** Last lookup forced by an unknown kid: rate-limits those alone. */
+    let lastForcedAt = Number.NEGATIVE_INFINITY;
+    let inFlight: Promise<void> | null = null;
+
+    const fetchKey = async (): Promise<ResolvedKmsKey> => {
+        const output = (await options.client.send(
+            new options.commands.GetPublicKeyCommand({ KeyId: options.keyId })
+        )) as KmsPublicKeyOutput;
+        if (output.KeySpec !== 'ECC_NIST_P256')
+            throw new Error('HCP OAuth KMS key must have KeySpec ECC_NIST_P256');
+        if (output.KeyUsage !== 'SIGN_VERIFY')
+            throw new Error('HCP OAuth KMS key must have KeyUsage SIGN_VERIFY');
+        if (!output.SigningAlgorithms?.includes('ECDSA_SHA_256'))
+            throw new Error('HCP OAuth KMS key must support ECDSA_SHA_256');
+        if (!output.PublicKey) throw new Error('KMS returned no public key');
+        if (!output.KeyId) throw new Error('KMS returned no key ARN');
+        const jwk = await publicJwk(
+            createPublicKey({ key: Buffer.from(output.PublicKey), format: 'der', type: 'spki' })
+        );
+        return { keyArn: output.KeyId, jwk };
+    };
+
+    const refresh = () =>
+        (inFlight ??= (async () => {
+            try {
+                const key = await fetchKey();
+                const at = now();
+                ring = observe(ring, key, at);
+                lastSuccessAt = at;
+            } catch (error) {
+                // No key yet: the caller fails and the next call retries. A warm instance
+                // keeps its key (signJwt bounds how long) and retries on its own timer.
+                retryAt = now() + KMS_KEY_RETRY_MS;
+                if (!ring) throw error;
+                console.error('hcp-oauth kms key refresh', error);
+            }
+        })().finally(() => {
+            inFlight = null;
+        }));
+
+    /** Fold one lookup into the ring. A first lookup (cold start) signs at once. */
+    const observe = (prev: KmsKeyRing | null, key: ResolvedKmsKey, at: number): KmsKeyRing => {
+        if (!prev) return { current: key, next: null, retired: [] };
+        const kid = key.jwk.kid;
+        // A `next` the alias left again may already sign on a peer: keep it published.
+        const dropped =
+            prev.next && prev.next.key.jwk.kid !== kid
+                ? [{ key: prev.next.key, retireAt: at + graceMs }]
+                : [];
+        const retired = [...dropped, ...prev.retired.filter(entry => entry.key.jwk.kid !== kid)];
+        if (kid === prev.current.jwk.kid) return { current: key, next: null, retired };
+        if (prev.next?.key.jwk.kid === kid) return { ...prev, retired };
+        return { current: prev.current, next: { key, advertisedAt: at }, retired };
+    };
+
+    /** Promote `next` once its switch delay has passed, and drop expired retired keys. */
+    const advance = (prev: KmsKeyRing, at: number): KmsKeyRing => {
+        const promote = prev.next && at >= prev.next.advertisedAt + KMS_NEXT_KEY_SWITCH_DELAY_MS;
+        const state = promote
+            ? {
+                  current: prev.next!.key,
+                  next: null,
+                  retired: [{ key: prev.current, retireAt: at + graceMs }, ...prev.retired],
+              }
+            : prev;
+        return { ...state, retired: state.retired.filter(entry => at <= entry.retireAt) };
+    };
+
+    const resolved = async (force = false): Promise<KmsKeyRing> => {
+        const at = now();
+        if (!ring) await refresh();
+        else if (force && at - lastForcedAt >= KMS_KEY_FORCED_REFRESH_MIN_MS) {
+            lastForcedAt = at;
+            await refresh();
+        } else if (at - lastSuccessAt >= KMS_KEY_REFRESH_INTERVAL_MS && at >= retryAt)
+            await refresh();
+        ring = advance(ring!, now());
+        return ring;
     };
 
     return {
         kind: 'kms',
         async signJwt(payload, typ) {
-            const jwk = await loadKey();
-            return compactJws(jwk.kid, typ, payload, async input => {
+            // kid, public key and Sign KeyId all come from this one snapshot.
+            const key = (await resolved()).current;
+            // The alias may have moved right after the last successful lookup; a peer that
+            // saw it then drops this key at lastSuccessAt + grace. Fail closed rather than
+            // issue a token that outlives that.
+            const expMs =
+                typeof payload.exp === 'number'
+                    ? payload.exp * 1000
+                    : now() + LONGEST_SIGNED_TOKEN_MS;
+            if (expMs > lastSuccessAt + graceMs)
+                throw new Error(
+                    'HCP OAuth KMS key lookup is stale; refusing to sign until GetPublicKey succeeds'
+                );
+            return compactJws(key.jwk.kid, typ, payload, async input => {
                 const output = (await options.client.send(
                     new options.commands.SignCommand({
-                        KeyId: options.keyId,
+                        KeyId: key.keyArn,
                         Message: createHash('sha256').update(input).digest(),
                         MessageType: 'DIGEST',
                         SigningAlgorithm: 'ECDSA_SHA_256',
@@ -247,8 +383,15 @@ export const createKmsSigner = (options: KmsSignerOptions): HcpTokenSigner => {
                 return derToJoseSignature(output.Signature);
             });
         },
-        async jwks() {
-            return { keys: [await loadKey()] };
+        async jwks(jwksOptions) {
+            const { current, next, retired } = await resolved(jwksOptions?.refresh);
+            return {
+                keys: [
+                    current.jwk,
+                    ...(next ? [next.key.jwk] : []),
+                    ...retired.map(entry => entry.key.jwk),
+                ],
+            };
         },
     };
 };
@@ -263,9 +406,17 @@ export const verifyWithSigner = async (
     token: string,
     options: Omit<JWTVerifyOptions, 'algorithms'>
 ): Promise<JWTPayload> => {
-    const keySet = createLocalJWKSet(await signer.jwks());
-    const { payload } = await jwtVerify(token, keySet, { ...options, algorithms: ['ES256'] });
-    return payload;
+    const verify = async (jwks: HcpJwks) =>
+        (await jwtVerify(token, createLocalJWKSet(jwks), { ...options, algorithms: ['ES256'] }))
+            .payload;
+    try {
+        return await verify(await signer.jwks());
+    } catch (error) {
+        // A peer may already sign with a key this instance has not resolved yet. Match the
+        // code, not the class: dev servers can load jose's browser build.
+        if ((error as { code?: string } | null)?.code !== 'ERR_JWKS_NO_MATCHING_KEY') throw error;
+        return verify(await signer.jwks({ refresh: true }));
+    }
 };
 
 /**
