@@ -104,6 +104,7 @@ export default createVitestConfig(brainServicePreset, {
             'src/hcp/**/*.test.ts',
             'src/recognition/drafts.test.ts',
             'src/recognition/approvals.test.ts',
+            'src/recognition/batches.test.ts',
             'src/routes/recognition.test.ts',
         ],
     },
