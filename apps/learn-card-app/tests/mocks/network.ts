@@ -65,6 +65,12 @@ export const installNetwork = async (page: Page): Promise<TrpcMock> => {
             bugReportsEnabled: true,
             isMinor: false,
         }));
+        // LC-2419: deleting a credential also withdraws the My info entries drawn from it
+        // (hcp.v1.credentials.forget). That call can join a batch with the sample-removal
+        // cleanup (contracts.deleteCredentialFromAllContracts), and a batch falls through to
+        // the HAR, which never recorded HCP, and is aborted unless every procedure has a
+        // handler. Answer it like a brain with nothing to withdraw.
+        trpc.on('hcp.v1.credentials.forget', () => ({ withdrawn: [] }));
         await trpc.install();
     }
 

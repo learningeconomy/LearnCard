@@ -5,6 +5,7 @@ import ShareLinkCreate from '../../share-links/ShareLinkCreate';
 import * as m from '../../../paraglide/messages.js';
 import TrashBin from '../../svgs/TrashBin';
 import Settings from '../../svgs/Settings';
+import CirclePlus from '../../svgs/CirclePlus';
 import ShareBoostLink from './ShareBoostLink';
 import JsonPreviewModal from './JsonPreviewModal';
 import BracketsIcon from '../../svgs/BracketsIcon';
@@ -16,6 +17,11 @@ import { ModalTypes, useModal, useConfirmation, useGetRecordForUri } from 'learn
 import { VC, UnsignedVC } from '@learncard/types';
 import { BoostMenuType } from '../hooks/useBoostMenu';
 import { LCR } from 'learn-card-base/types/credential-records';
+import { useHcpEnabled } from '../../../pages/hcp/useHcpEnabled';
+import {
+    canAddToMyInfo,
+    useAddCredentialToMyInfo,
+} from '../../../pages/hcp/useAddCredentialToMyInfo';
 
 type BoostOptionsMenuProps = {
     handleCloseModal: () => void;
@@ -53,6 +59,8 @@ const BoostOptionsMenu: React.FC<BoostOptionsMenuProps> = ({
 }) => {
     const confirm = useConfirmation();
     const flags = useFlags();
+    const hcpEnabled = useHcpEnabled();
+    const addToMyInfo = useAddCredentialToMyInfo();
 
     const { newModal, closeModal, closeAllModals } = useModal({
         desktop: ModalTypes.Center,
@@ -159,6 +167,20 @@ const BoostOptionsMenu: React.FC<BoostOptionsMenuProps> = ({
             icon: <ReplyIcon version="2" className="text-grayscale-900" />,
             onClick: () => handleShare(),
         });
+
+        // LC-2419: a person can add a credential they hold to My info (HCP).
+        const heldUri = record?.uri || boostUri;
+        if (hcpEnabled && heldUri && canAddToMyInfo(boost, heldUri)) {
+            boostMenuOptions.push({
+                id: 5,
+                title: m['hcp.credentials.addToMyInfo'](),
+                icon: <CirclePlus className="text-grayscale-900 w-5 h-5" />,
+                onClick: () => {
+                    handleCloseModal();
+                    void addToMyInfo(boost as VC, heldUri);
+                },
+            });
+        }
 
         if (onViewHistory) {
             boostMenuOptions.push({

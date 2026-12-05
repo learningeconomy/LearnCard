@@ -18,6 +18,7 @@ import type {
     EntryRecord,
     EntryVersion,
     HcpV1Store,
+    StoredCredentialLink,
     StoredEvent,
     StoredGrant,
     StoredOAuthClient,
@@ -30,6 +31,7 @@ export const HCP_V1_LABELS = [
     'HcpV1EntryRef',
     'HcpV1Grant',
     'HcpV1Event',
+    'HcpV1CredentialLink',
     'HcpV1OAuthClient',
     'HcpV1RefreshToken',
 ] as const;
@@ -41,6 +43,7 @@ const SCHEMA_QUERIES = [
     'CREATE CONSTRAINT hcp_v1_ref IF NOT EXISTS FOR (n:HcpV1EntryRef) REQUIRE (n.grantId, n.ref) IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_grant_id IF NOT EXISTS FOR (n:HcpV1Grant) REQUIRE n.grantId IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_event_id IF NOT EXISTS FOR (n:HcpV1Event) REQUIRE n.eventId IS UNIQUE',
+    'CREATE CONSTRAINT hcp_v1_credential_link IF NOT EXISTS FOR (n:HcpV1CredentialLink) REQUIRE (n.subjectDid, n.sourceKey) IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_oauth_client_id IF NOT EXISTS FOR (n:HcpV1OAuthClient) REQUIRE n.clientId IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_refresh_token_hash IF NOT EXISTS FOR (n:HcpV1RefreshToken) REQUIRE n.tokenHash IS UNIQUE',
     'CREATE INDEX hcp_v1_refresh_family IF NOT EXISTS FOR (n:HcpV1RefreshToken) ON (n.familyId)',
@@ -111,6 +114,24 @@ const str = (value: unknown): string => value as string;
 const strOrNull = (value: unknown): string | null => (value as string | undefined) ?? null;
 const num = (value: unknown): number =>
     typeof value === 'number' ? value : (value as { toNumber(): number }).toNumber();
+
+const linkProps = (l: StoredCredentialLink): Props => ({ ...l });
+
+const toLink = (p: Props): StoredCredentialLink => ({
+    subjectDid: str(p.subjectDid),
+    sourceKey: str(p.sourceKey),
+    state: str(p.state) as StoredCredentialLink['state'],
+    entryId: strOrNull(p.entryId),
+    sourceUris: Array.isArray(p.sourceUris)
+        ? p.sourceUris.map(String)
+        : p.sourceUri
+          ? [str(p.sourceUri)]
+          : [],
+    forgetUri: strOrNull(p.forgetUri),
+    profileId: str(p.profileId),
+    createdAt: str(p.createdAt),
+    updatedAt: str(p.updatedAt),
+});
 
 const headerProps = (h: EntryHeader): Props => ({
     id: h.id,
@@ -472,11 +493,51 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
                 'HcpV1ContextEntry',
                 'HcpV1Grant',
                 'HcpV1Event',
+                'HcpV1CredentialLink',
                 'HcpV1RefreshToken',
             ])
                 await tx.run(`MATCH (n:${label} {subjectDid: $subjectDid}) DETACH DELETE n`, {
                     subjectDid,
                 });
+        });
+    },
+
+    async getCredentialLink(subjectDid, sourceKey): Promise<StoredCredentialLink | null> {
+        const result = await read(tx =>
+            tx.run(
+                `MATCH (l:HcpV1CredentialLink {subjectDid: $subjectDid, sourceKey: $sourceKey}) RETURN l`,
+                { subjectDid, sourceKey }
+            )
+        );
+        const node = result.records[0]?.get('l');
+        return node ? toLink(props(node)) : null;
+    },
+
+    async listCredentialLinks(subjectDid): Promise<StoredCredentialLink[]> {
+        const result = await read(tx =>
+            tx.run(`MATCH (l:HcpV1CredentialLink {subjectDid: $subjectDid}) RETURN l`, {
+                subjectDid,
+            })
+        );
+        return result.records.map(r => toLink(props(r.get('l'))));
+    },
+
+    async putCredentialLink(link, expected): Promise<boolean> {
+        return write(tx => putLinkIn(tx, link, expected));
+    },
+
+    async insertEntryWithCredentialLink({ header, current }, event, link, expected) {
+        return write(async tx => {
+            // Link first: a lost compare-and-set stores nothing. A failure in any
+            // later statement rolls the whole transaction back, link included.
+            if (!(await putLinkIn(tx, link, expected))) return false;
+            await tx.run(
+                `CREATE (e:HcpV1ContextEntry) SET e = $header
+                CREATE (v:HcpV1EntryVersion) SET v = $version`,
+                { header: headerProps(header), version: versionProps(current) }
+            );
+            await recordIn(tx, event);
+            return true;
         });
     },
 
@@ -586,3 +647,43 @@ const toRefreshToken = (p: Props): StoredRefreshToken => ({
     replacedByHash: strOrNull(p.replacedByHash),
     revokedReason: strOrNull(p.revokedReason),
 });
+
+/**
+ * Compare-and-set of a credential link inside `tx`. `expected` null means create only
+ * if absent; otherwise update only when the stored entryId is `expected.entryId`.
+ */
+async function putLinkIn(
+    tx: ManagedTransaction,
+    link: StoredCredentialLink,
+    expected: { entryId: string | null } | null
+): Promise<boolean> {
+    if (expected === null) {
+        // MERGE under the unique constraint: of two racing creates, one writes.
+        const result = await tx.run(
+            `MERGE (l:HcpV1CredentialLink {subjectDid: $link.subjectDid, sourceKey: $link.sourceKey})
+            ON CREATE SET l = $link, l.created = true
+            WITH l, coalesce(l.created, false) AS created
+            REMOVE l.created
+            RETURN created`,
+            { link: linkProps(link) }
+        );
+        return Boolean(result.records[0]?.get('created'));
+    }
+    // Lock the link first, then check its entryId (as rotateRefreshToken does): a
+    // concurrent re-add waits on the lock and then sees the winner's entryId. Without
+    // the lock both could pass the check before either wrote.
+    const locked = await tx.run(
+        `MATCH (l:HcpV1CredentialLink {subjectDid: $subjectDid, sourceKey: $sourceKey})
+        SET l._lock = coalesce(l._lock, 0) + 1
+        RETURN l.entryId AS entryId`,
+        { subjectDid: link.subjectDid, sourceKey: link.sourceKey }
+    );
+    const row = locked.records[0];
+    if (!row || (row.get('entryId') ?? null) !== expected.entryId) return false;
+    await tx.run(
+        `MATCH (l:HcpV1CredentialLink {subjectDid: $link.subjectDid, sourceKey: $link.sourceKey})
+        SET l = $link`,
+        { link: linkProps(link) }
+    );
+    return true;
+}

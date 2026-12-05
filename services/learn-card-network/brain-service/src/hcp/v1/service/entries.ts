@@ -125,6 +125,14 @@ const resolveEntry = async (
     return settleEntryExpiry(deps, record);
 };
 
+/** Runs the source settler when one is wired (credential-sourced entries). */
+const settleSources = (
+    deps: HcpV1Deps,
+    subjectDid: string,
+    records: EntryRecord[]
+): Promise<EntryRecord[]> =>
+    deps.settleSources ? deps.settleSources(deps, subjectDid, records) : Promise.resolve(records);
+
 /** Categories of the entry that any detail of the client's grant covers (Draft 3 §7.4). */
 const coveredCategories = (
     actor: Actor & { kind: 'client' },
@@ -214,11 +222,21 @@ const assertionAndProvenance = (
     };
 };
 
-export const createEntry = async (
+/** A new entry and its `context.created` event, built but not yet stored. */
+export type PreparedEntry = { record: EntryRecord; event: StoredEvent; actor: Actor };
+
+/**
+ * Checks the caller may create `input` and builds the entry and its created event
+ * without storing them, so a caller can store them together with other writes
+ * (LC-2419 stores the entry with its credential link in one transaction).
+ */
+export const prepareEntry = async (
     deps: HcpV1Deps,
     caller: HcpV1Caller,
-    input: CreateEntryInput
-): Promise<EntryView> => {
+    input: CreateEntryInput,
+    /** Extra `context.created` event data, e.g. that the entry came from a credential. */
+    options: { eventData?: Record<string, unknown> } = {}
+): Promise<PreparedEntry> => {
     const actor = await resolveActor(deps, caller, input.grantId);
     if (input.subject.id !== actor.subjectDid) throw scopeDenied();
     const categories = input.classification.categories;
@@ -266,13 +284,25 @@ export const createEntry = async (
         },
     };
 
-    await deps.store.insertEntry(
+    return {
         record,
-        entryEvent(deps, actor, 'context.created', at, record, {
+        event: entryEvent(deps, actor, 'context.created', at, record, {
+            ...options.eventData,
             version: 1,
             ...(suggested ? { suggested: true } : {}),
-        })
-    );
+        }),
+        actor,
+    };
+};
+
+export const createEntry = async (
+    deps: HcpV1Deps,
+    caller: HcpV1Caller,
+    input: CreateEntryInput,
+    options: { eventData?: Record<string, unknown> } = {}
+): Promise<EntryView> => {
+    const { record, event, actor } = await prepareEntry(deps, caller, input, options);
+    await deps.store.insertEntry(record, event);
 
     const visible =
         actor.kind === 'client' ? coveredCategories(actor, record.header.categories) : [];
@@ -419,7 +449,11 @@ const runQuery = async (
             ...REGISTERED_CATEGORY_IDS,
             ...candidates.flatMap(record => record.header.categories),
         ]);
-    const settled = await Promise.all(candidates.map(record => settleEntryExpiry(deps, record)));
+    const settled = await settleSources(
+        deps,
+        actor.subjectDid,
+        await Promise.all(candidates.map(record => settleEntryExpiry(deps, record)))
+    );
 
     const reachable: { record: EntryRecord; visible: Category[] }[] = [];
     for (const record of settled) {
@@ -498,7 +532,10 @@ const runGet = async (
     input: GetEntryInput
 ): Promise<GetEntryResult> => {
     const actor = await resolveActor(deps, caller, input.grantId);
-    const record = await resolveEntry(deps, actor, input);
+    const [record] = await settleSources(deps, actor.subjectDid, [
+        await resolveEntry(deps, actor, input),
+    ]);
+    if (!record) throw scopeDenied();
 
     const version =
         input.version === undefined || input.version === record.header.version

@@ -186,6 +186,15 @@ export type Content = z.infer<typeof ContentSchema>;
 export const EvidenceItemSchema = z.record(z.string(), z.unknown());
 export type EvidenceItem = z.infer<typeof EvidenceItemSchema>;
 
+/**
+ * An evidence item as a writer submits it. v1 is not a §14 attestation verifier, so
+ * Draft 3 §4.2.2 has it reject `role: content` and record no `verification`: a
+ * client-supplied `verification` is dropped, never stored or returned.
+ */
+export const EvidenceInputItemSchema = EvidenceItemSchema.refine(item => item.role !== 'content', {
+    message: 'evidence with role "content" needs a §14 attestation verifier, which v1 is not',
+}).transform(({ verification: _dropped, ...item }) => item);
+
 export const BasisSchema = z.object({
     drawnFrom: z
         .array(z.enum(['conversation', 'document', 'observation', 'assessment', 'entries']))
@@ -229,7 +238,7 @@ export const CreateEntryInputSchema = z.object({
     schema: z.literal(HCP_ENTRY_SCHEMA),
     subject: z.object({ id: Id }),
     content: ContentSchema,
-    evidence: z.array(EvidenceItemSchema).max(20).optional(),
+    evidence: z.array(EvidenceInputItemSchema).max(20).optional(),
     classification: z.object({
         categories: uniqueCategories(),
         dimension: z.string().min(1).max(512).nullish(),
@@ -266,7 +275,7 @@ export const ReviseEntryInputSchema = z
         ...EntryName,
         expectedVersion: z.number().int().min(1),
         content: ContentSchema,
-        evidence: z.array(EvidenceItemSchema).max(20).optional(),
+        evidence: z.array(EvidenceInputItemSchema).max(20).optional(),
         reason: z.string().min(1).max(2000),
         assertion: z
             .object({ declarationType: DeclarationTypeSchema.optional(), ...AssertionFields })
@@ -721,13 +730,15 @@ export const MetaSchema = z.object({
     api_version: z.literal('v1'),
     spec: z.object({ repository: z.string(), path: z.string(), commit: z.string() }),
     operations: z.array(z.string()),
+    /** Draft 3 §19: `registry` for a registered category, `definer` for a custom one. */
     supported_categories: z.array(
         z.object({
             id: z.string(),
             name: z.string(),
             description: z.string(),
             sensitivity: z.enum(['low', 'medium', 'high']),
-            registry: z.string(),
+            registry: z.string().optional(),
+            definer: z.string().optional(),
         })
     ),
     category_registry: z.string(),

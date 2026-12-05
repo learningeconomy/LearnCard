@@ -4,7 +4,8 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { contracts, providerId } from './ports';
+import { credentialSourceSettler } from './credentials/service';
+import { contracts, credentialSources, providerId } from './ports';
 import type { HcpV1Deps } from './service/deps';
 import { createStoreActivitySink, grantWritePolicy } from './service/seams';
 import { createNeo4jHcpV1Store } from './store/neo4j';
@@ -21,5 +22,6 @@ export const createNeo4jHcpV1DepsFactory = (): (() => HcpV1Deps) => {
         providerId: providerId(),
         now: () => new Date(),
         newId: randomUUID,
+        settleSources: credentialSourceSettler(credentialSources),
     });
 };
