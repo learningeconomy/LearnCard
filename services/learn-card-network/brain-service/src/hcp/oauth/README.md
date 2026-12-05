@@ -141,7 +141,8 @@ refuses to start rather than sign locally.
   token). If lookups fail, the instance retries every 30 seconds and keeps signing only
   while each token still expires within 25 minutes of its last successful lookup; past
   that it refuses to sign. To rotate, create the new key, grant the Lambda role
-  `kms:Sign` and `kms:GetPublicKey` on it, then repoint the alias. An instance that
+  `kms:Sign` and `kms:GetPublicKey` on it, then repoint the alias. Keep the old key
+  enabled for at least 35 minutes (switch delay + retirement window). An instance that
   cold-starts after the repoint only knows the new key and signs with it at once, so
   during the first 10 minutes its tokens rely on peers' unknown-`kid` lookup, and it
   rejects old tokens until they expire (at most 15 minutes); clients recover with a
