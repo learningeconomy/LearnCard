@@ -235,10 +235,19 @@ export const useHcpCredentialStatus = (enabled = true) => {
  */
 export type HcpCredentialChange =
     /** Decides on the device whether one credential can be added; sends only its source key. */
-    | { kind: 'check'; uri: string }
-    /** Sends the one credential at `uri` to the brain. */
-    | { kind: 'add'; uri: string; confirmSensitive?: boolean }
-    | { kind: 'dismiss'; sourceKey: string; uri: string };
+    (
+        | { kind: 'check'; uri: string }
+        /** Sends the one credential at `uri` to the brain. */
+        | { kind: 'add'; uri: string; confirmSensitive?: boolean }
+        | { kind: 'dismiss'; sourceKey: string; uri: string }
+    ) & {
+        /**
+         * The profile that owns this action. Defaults to the active profile when it starts; a flow
+         * that continues later (a confirmation dialog) passes the one it captured, so the action
+         * is rejected, with nothing sent, if the active profile changed in between.
+         */
+        profileDid?: string;
+    };
 
 /**
  * The same, bound to the profile that started it (item 4's owner capture, `activeHcpProfileDid`).
@@ -376,7 +385,7 @@ export const useHcpCredentialChange = () => {
     const start = useCallback(
         (change: HcpCredentialChange): BoundChange => ({
             ...change,
-            profileDid: activeHcpProfileDid(),
+            profileDid: 'profileDid' in change ? change.profileDid : activeHcpProfileDid(),
         }),
         []
     );

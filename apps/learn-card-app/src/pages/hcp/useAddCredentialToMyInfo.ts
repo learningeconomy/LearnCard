@@ -41,7 +41,7 @@ export const useAddCredentialToMyInfo = () => {
         holdCredentialForMyInfo(owner, uri, credential as unknown as Record<string, unknown>);
         const done = () => releaseCredentialForMyInfo(owner, uri);
         try {
-            const checked = await change.mutateAsync({ kind: 'check', uri });
+            const checked = await change.mutateAsync({ kind: 'check', uri, profileDid: owner });
             const result = checked.kind === 'check' ? checked.result : undefined;
             if (!result || result.kind === 'cant-add') {
                 done();
@@ -56,7 +56,12 @@ export const useAddCredentialToMyInfo = () => {
 
             const add = async (confirmSensitive: boolean) => {
                 try {
-                    const added = await change.mutateAsync({ kind: 'add', uri, confirmSensitive });
+                    const added = await change.mutateAsync({
+                        kind: 'add',
+                        uri,
+                        confirmSensitive,
+                        profileDid: owner,
+                    });
                     const already = added.kind === 'add' && added.result.status === 'already-added';
                     presentToast(
                         already
@@ -74,7 +79,10 @@ export const useAddCredentialToMyInfo = () => {
             if (result.sensitive)
                 return void (await confirm({
                     text: m['hcp.credentials.confirmHealth'](),
+                    // The Add keeps this credential's owner: if the profile changed while the
+                    // dialog was open it is rejected, and nothing is sent.
                     onConfirm: () => void add(true),
+                    onCancel: done,
                 }));
             await add(false);
         } catch {
