@@ -5,14 +5,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { getDidKitPlugin } from '@learncard/didkit-plugin';
 
 import {
+    SEED_KDF_REGISTRY,
     SEED_KDF_SALT,
     SECP256K1_KDF_LABEL,
+    type SeedKdfPurpose,
     deriveKeyBytesFromSeed,
     deriveSecp256k1KeyBytesFromSeed,
     getDidKeyPlugin,
     isValidSecp256k1Scalar,
 } from '../src';
 import { deriveSecp256k1Scalar } from '../src/kdf';
+import kdfSpec from './kdf-vectors.v1.json';
 
 const wasm = readFile(new URL('../../didkit/src/didkit/pkg/didkit_wasm_bg.wasm', import.meta.url));
 
@@ -28,81 +31,62 @@ const SECP256K1_ORDER_MINUS_ONE_HEX =
 const SECP256K1_ORDER_PLUS_ONE_HEX =
     'fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364142';
 
-const TEST_SEED_HEX = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
+describe('deriveKeyBytesFromSeed (normative HKDF-SHA256 registry)', () => {
+    it('matches the shared normative JSON spec metadata and every known-answer vector', () => {
+        expect(SEED_KDF_SALT).toBe(kdfSpec.salt);
+        expect(SEED_KDF_REGISTRY).toEqual(kdfSpec.purposes);
 
-describe('deriveKeyBytesFromSeed (HKDF-SHA256)', () => {
-    it('matches pinned known-answer vectors and independent Node crypto HKDF-SHA256', () => {
-        const seedBytes = fromHex(TEST_SEED_HEX);
-        const saltBytes = Buffer.from(SEED_KDF_SALT, 'utf8');
+        // Every registered purpose must have a distinct info label.
+        const infos = Object.values(SEED_KDF_REGISTRY).map(entry => entry.info);
+        expect(new Set(infos).size).toBe(infos.length);
 
-        const vectors: ReadonlyArray<[string, number, string]> = [
-            [
-                SECP256K1_KDF_LABEL,
-                32,
-                '0e9e77fdd1e8e27579d82bb290bf293ba73f0b03eb8ccfc1710cc9a00744a8e4',
-            ],
-            [
-                'learncard/v1/ml-dsa-65',
-                32,
-                'ef55c8a794e8a621c5947693ab5a9001b62e7f74ba2ffd4fd779d95f1e60b0b4',
-            ],
-            [
-                'learncard/v1/x-wing',
-                32,
-                'b562626b5cac9698177ba032b46f3b93c41c1da650be45a730d0f3e7a60e7e55',
-            ],
-            [
-                'learncard/v1/x-wing',
-                64,
-                'b562626b5cac9698177ba032b46f3b93c41c1da650be45a730d0f3e7a60e7e55263688bcad8e37f6774c708ca275f1bd0c2d1dc9dbc98f9294c375f465364a15',
-            ],
-        ];
-
-        for (const [label, length, expectedHex] of vectors) {
-            const derived = deriveKeyBytesFromSeed(seedBytes, label, length);
+        for (const vector of kdfSpec.vectors) {
+            const purpose = vector.purpose as SeedKdfPurpose;
+            const seedBytes = fromHex(vector.seedHex);
+            const derived = deriveKeyBytesFromSeed(seedBytes, purpose);
             const nodeCrypto = Buffer.from(
-                hkdfSync('sha256', seedBytes, saltBytes, Buffer.from(label, 'utf8'), length)
+                hkdfSync(
+                    'sha256',
+                    seedBytes,
+                    Buffer.from(vector.salt, 'utf8'),
+                    Buffer.from(vector.info, 'utf8'),
+                    vector.length
+                )
             );
 
-            expect(toHex(derived)).toBe(expectedHex);
+            expect(derived.length).toBe(vector.length);
+            expect(toHex(derived)).toBe(vector.expectedHex);
             expect(toHex(derived)).toBe(nodeCrypto.toString('hex'));
         }
     });
 
-    it('derives distinct keys for distinct labels and distinct seeds', () => {
+    it('derives distinct keys for distinct purposes and distinct seeds', () => {
         const seedA = new Uint8Array(32).fill(0xaa);
         const seedB = new Uint8Array(32).fill(0xbb);
 
-        const secpA = deriveKeyBytesFromSeed(seedA, SECP256K1_KDF_LABEL);
-        const mldsaA = deriveKeyBytesFromSeed(seedA, 'learncard/v1/ml-dsa-65');
-        const secpB = deriveKeyBytesFromSeed(seedB, SECP256K1_KDF_LABEL);
+        const secpA = deriveKeyBytesFromSeed(seedA, 'secp256k1');
+        const mldsaA = deriveKeyBytesFromSeed(seedA, 'ml-dsa-65');
+        const xwingA = deriveKeyBytesFromSeed(seedA, 'x-wing');
+        const secpB = deriveKeyBytesFromSeed(seedB, 'secp256k1');
 
-        expect(toHex(secpA)).toBe(
-            '0f8b1a907e920b7bafee943ac769ef730a0e4565868b0ef22013062bf9c8eb09'
-        );
         expect(toHex(secpA)).not.toBe(toHex(seedA));
         expect(toHex(secpA)).not.toBe(toHex(mldsaA));
+        expect(toHex(secpA)).not.toBe(toHex(xwingA));
+        expect(toHex(mldsaA)).not.toBe(toHex(xwingA));
         expect(toHex(secpA)).not.toBe(toHex(secpB));
     });
 
-    it('rejects empty seed, empty label, and invalid lengths', () => {
+    it('rejects empty seeds and unregistered purposes', () => {
         const seed = new Uint8Array(32).fill(1);
 
-        expect(() => deriveKeyBytesFromSeed(new Uint8Array(0), SECP256K1_KDF_LABEL)).toThrow(
+        expect(() => deriveKeyBytesFromSeed(new Uint8Array(0), 'secp256k1')).toThrow(
             'Seed bytes must not be empty'
         );
-        expect(() => deriveKeyBytesFromSeed(seed, '')).toThrow('KDF label must not be empty');
-        expect(() => deriveKeyBytesFromSeed(seed, SECP256K1_KDF_LABEL, 0)).toThrow(
-            'Derived key length'
+        expect(() => deriveKeyBytesFromSeed(seed, 'unknown' as SeedKdfPurpose)).toThrow(
+            'Unknown seed KDF purpose'
         );
-        expect(() => deriveKeyBytesFromSeed(seed, SECP256K1_KDF_LABEL, -1)).toThrow(
-            'Derived key length'
-        );
-        expect(() => deriveKeyBytesFromSeed(seed, SECP256K1_KDF_LABEL, 1.5)).toThrow(
-            'Derived key length'
-        );
-        expect(() => deriveKeyBytesFromSeed(seed, SECP256K1_KDF_LABEL, 255 * 32 + 1)).toThrow(
-            'Derived key length'
+        expect(() => deriveKeyBytesFromSeed(seed, 'toString' as SeedKdfPurpose)).toThrow(
+            'Unknown seed KDF purpose'
         );
     });
 });
@@ -119,7 +103,7 @@ describe('isValidSecp256k1Scalar & invalid-scalar handling', () => {
         expect(isValidSecp256k1Scalar(new Uint8Array(33).fill(1))).toBe(false);
     });
 
-    it('deterministically retries with counter-suffixed labels when candidates are invalid', () => {
+    it('deterministically retries with reserved counter-suffixed labels when candidates are invalid', () => {
         const seed = new Uint8Array(32).fill(0x42);
         const validScalar = fromHex('0'.repeat(63) + '7');
         const outputs = [
@@ -194,8 +178,8 @@ describe('getDidKeyPlugin with real DIDKit WASM', () => {
         expect(secp256k1.d).toBe(toBase64Url(expectedSecpBytes));
     });
 
-    it.each(['0'.repeat(64), 'f'.repeat(64), SECP256K1_ORDER_HEX])(
-        'derives a valid secp256k1 keypair even when raw seed %s is not a valid scalar',
+    it.each(['f'.repeat(64), SECP256K1_ORDER_HEX])(
+        'derives a valid secp256k1 keypair even when raw seed %s is >= n',
         async seed => {
             const { plugin, learnCard } = await buildPlugin(seed);
             const secp256k1 = plugin.id.keypair(learnCard, 'secp256k1');
@@ -204,4 +188,8 @@ describe('getDidKeyPlugin with real DIDKit WASM', () => {
             expect(secp256k1.d).toBe(toBase64Url(deriveSecp256k1KeyBytesFromSeed(fromHex(seed))));
         }
     );
+
+    it.each(['0'.repeat(64), '0', '00'])('rejects all-zero seed %j', async seed => {
+        await expect(buildPlugin(seed)).rejects.toThrow('Key must not be all zeroes!');
+    });
 });

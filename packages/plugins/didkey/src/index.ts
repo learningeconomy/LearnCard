@@ -11,7 +11,9 @@ export * from './types';
 export { getEd25519DidKeyFromSeed } from './didKeyFromSeed';
 export {
     SEED_KDF_SALT,
+    SEED_KDF_REGISTRY,
     SECP256K1_KDF_LABEL,
+    type SeedKdfPurpose,
     deriveKeyBytesFromSeed,
     deriveSecp256k1KeyBytesFromSeed,
     isValidSecp256k1Scalar,
