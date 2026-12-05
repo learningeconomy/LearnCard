@@ -102,6 +102,9 @@ const ClaimBoost = lazyWithRetry(() => import('./pages/claimBoost/ClaimBoost'));
 const RecognitionBatchReviewPage = lazyWithRetry(
     () => import('./pages/recognition/RecognitionBatchReviewPage')
 );
+const RecognitionClaimPage = lazyWithRetry(
+    () => import('./pages/recognition/RecognitionClaimPage')
+);
 const ApproveAccount = lazyWithRetry(() => import('./pages/approveAccount/ApproveAccount'));
 
 const SocialBadgesPage = lazyWithRetry(() => import('./pages/socialBadgesPage/SocialBadgesPage'));
@@ -213,7 +216,8 @@ const PrivateRoute = ({
                     ? `/login?redirectTo=${encodeURIComponent(getInAppMessageEntryPath(location.pathname))}`
                     : rest.path === '/notifications'
                       ? '/login?redirectTo=%2Fnotifications'
-                      : rest.path === '/recognition/review/:batchId'
+                      : rest.path === '/recognition/review/:batchId' ||
+                          rest.path === '/recognition/claim/:draftId'
                         ? '/login?redirectTo=' +
                           encodeURIComponent(location.pathname + location.hash)
                         : rest.path === '/account/secure'
@@ -432,6 +436,11 @@ export const Routes: React.FC = () => {
                             exact
                             path="/recognition/review/:batchId"
                             component={RecognitionBatchReviewPage}
+                        />
+                        <PrivateRoute
+                            exact
+                            path="/recognition/claim/:draftId"
+                            component={RecognitionClaimPage}
                         />
                         <SentryRoute exact path="/approve-account" component={ApproveAccount} />
                         <SentryRoute
