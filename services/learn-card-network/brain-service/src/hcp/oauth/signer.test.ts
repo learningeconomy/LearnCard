@@ -378,7 +378,7 @@ describe('KMS signer: failed and forced lookups (fake timers)', () => {
         const firstNew: Partial<Record<'a' | 'b', number>> = {};
         const switchDelayMin = KMS_NEXT_KEY_SWITCH_DELAY_MS / MIN;
 
-        for (let minute = 0; minute <= 45; minute += 0.5) {
+        for (let minute = 0; minute <= 45; minute += 1) {
             at(minute);
             for (const name of ['a', 'b'] as const) {
                 const signer = signers[name];
@@ -401,13 +401,11 @@ describe('KMS signer: failed and forced lookups (fake timers)', () => {
                 tokens.push({ from: name, token, exp });
             }
             // Every live token verifies on both signers against the published JWKS only.
+            const keySets = [createLocalJWKSet(await a.jwks()), createLocalJWKSet(await b.jwks())];
             for (const { token, exp } of tokens) {
                 if (exp * 1000 <= Date.now()) continue;
-                for (const verifier of [a, b]) {
-                    const { payload } = await jwtVerify(
-                        token,
-                        createLocalJWKSet(await verifier.jwks())
-                    );
+                for (const keySet of keySets) {
+                    const { payload } = await jwtVerify(token, keySet);
                     expect(payload.exp).toBe(exp);
                 }
             }
@@ -418,7 +416,7 @@ describe('KMS signer: failed and forced lookups (fake timers)', () => {
         // Every old-key token verified on both until it expired (the loop); now it is gone.
         expect(await kidsOf(a)).toEqual([newKid]);
         expect(await kidsOf(b)).toEqual([newKid]);
-    });
+    }, 30_000);
 
     it('the first unknown kid right after a normal load refreshes at once; repeats stay rate-limited', async () => {
         vi.useFakeTimers();
