@@ -103,6 +103,7 @@ export default createVitestConfig(brainServicePreset, {
             'src/helpers/bedrock-embedding.smoke.test.ts',
             'src/hcp/**/*.test.ts',
             'src/recognition/drafts.test.ts',
+            'src/recognition/approvals.test.ts',
             'src/routes/recognition.test.ts',
         ],
     },

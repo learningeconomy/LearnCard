@@ -16,6 +16,7 @@
         "test": "vitest run",
         "test:integration": "vitest run --config vitest.integration.config.ts",
         "demo:codex": "LEARNCARD_RECOGNITION_CODEX_DEMO=1 vitest run --config vitest.integration.config.ts",
+        "demo:claim": "LEARNCARD_RECOGNITION_CODEX_DEMO=1 LEARNCARD_RECOGNITION_CLAIM_DEMO=1 vitest run --config vitest.integration.config.ts",
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
