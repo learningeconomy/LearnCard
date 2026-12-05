@@ -1046,12 +1046,6 @@ export type LearnCardNetworkPluginMethods = {
     deleteClaimHook: (id: string) => Promise<boolean>;
 
     addAuthGrant: (authGrant: Partial<AuthGrantType>) => Promise<string>;
-    /** Use a Recognition draft API token scoped to the requested template. */
-    draftRecognition: (input: RecognitionDraftInput) => Promise<RecognitionDraftReceipt>;
-    /** Lists eligible templates scoped to the Recognition draft API token. */
-    listRecognitionTemplates: (
-        input?: RecognitionTemplateListInput
-    ) => Promise<RecognitionTemplateList>;
     getAuthGrant: (id: string) => Promise<Partial<AuthGrantType> | undefined>;
     getAuthGrants: (
         options?: Partial<PaginationOptionsType> & { query?: AuthGrantQuery }
@@ -1060,6 +1054,13 @@ export type LearnCardNetworkPluginMethods = {
     updateAuthGrant: (id: string, updates: Partial<AuthGrantType>) => Promise<boolean>;
     revokeAuthGrant: (id: string) => Promise<boolean>;
     getAPITokenForAuthGrant: (id: string) => Promise<string>;
+
+    /** Use a Recognition draft API token scoped to the requested template. */
+    draftRecognition: (input: RecognitionDraftInput) => Promise<RecognitionDraftReceipt>;
+    /** Lists eligible templates scoped to the Recognition draft API token. */
+    listRecognitionTemplates: (
+        input?: RecognitionTemplateListInput
+    ) => Promise<RecognitionTemplateList>;
 
     /** Queue 1–100 credentials; workers may start up to a minute later. Use sendCredentialViaInbox for immediate single issuance. */
     sendCredentialsViaInbox: (batch: IssueInboxCredentialBatch) => Promise<InboxBatchReceipt>;

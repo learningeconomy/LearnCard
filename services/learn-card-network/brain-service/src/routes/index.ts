@@ -209,6 +209,7 @@ export const createContext = async (
 
                 if (typeof challenge !== 'string') return { domain, tenant, sourceIp };
 
+                // A Recognition nonce stays on this path even if its grant was revoked or expired.
                 if (challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)) {
                     const context = { domain, tenant, sourceIp };
                     if (!isHolderVerified || actAs) return context;
@@ -226,8 +227,7 @@ export const createContext = async (
                         return context;
                     }
 
-                    // The signed nonce preserves the boundary even after the grant is revoked.
-                    // Legacy procedures only know about ctx.user.
+                    // Bind drafts to the validated grant ID and issuer. Legacy procedures require ctx.user.
                     return {
                         ...context,
                         recognitionDraftGrant: {

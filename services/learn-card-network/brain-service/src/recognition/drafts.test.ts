@@ -7,7 +7,7 @@ import { createRecognitionDraft, getRecognitionDraft } from './drafts';
 
 const scope = { issuerProfileId: 'demo-org', grantId: 'scheduled-agent-grant' };
 const input = {
-    boostId: 'engineering-l4',
+    boostId: '5e916240-95e0-418b-a429-a87924caf28a',
     recipientProfileId: 'engineer',
     evidenceRefs: ['pull-request-demo'],
 };
@@ -80,6 +80,32 @@ describe('recognition drafts', () => {
         await expect(getRecognitionDraft(scope, 'any-id')).rejects.toMatchObject({
             code: 'INTERNAL_SERVER_ERROR',
             message: 'INTERNAL_SERVER_ERROR',
+        });
+    });
+
+    it.each([
+        {
+            case: 'too many references',
+            evidenceRefs: Array.from({ length: 21 }, () => 'reference'),
+        },
+        { case: 'an oversized reference', evidenceRefs: ['x'.repeat(2049)] },
+    ])('rejects $case when storing or returning a draft', async ({ evidenceRefs }) => {
+        const draft = { ...input, evidenceRefs };
+        const setDraft = vi.spyOn(cache.node, 'setex');
+        await expect(createRecognitionDraft(scope, draft)).rejects.toMatchObject({
+            name: 'ZodError',
+        });
+        expect(setDraft).not.toHaveBeenCalled();
+
+        vi.spyOn(cache, 'get').mockResolvedValueOnce(
+            JSON.stringify({
+                ...scope,
+                ...draft,
+                expiresAt: new Date(Date.now() + 60000).toISOString(),
+            })
+        );
+        await expect(getRecognitionDraft(scope, 'any-id')).rejects.toMatchObject({
+            code: 'INTERNAL_SERVER_ERROR',
         });
     });
 });

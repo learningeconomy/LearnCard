@@ -69,6 +69,8 @@ export const authGrantsRouter = t.router({
                 ? RECOGNITION_DRAFT_GRANT_PREFIX
                 : AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX;
 
+            // Recognition's backing Brain grant ends at its configured expiry or on revocation.
+            // MCP OAuth access tokens expire independently.
             try {
                 const authGrant = await createAuthGrant({
                     ...input,

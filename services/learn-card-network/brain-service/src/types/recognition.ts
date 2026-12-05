@@ -1,17 +1,17 @@
 import { z } from 'zod';
+import { RecognitionDraftInputValidator } from '@learncard/types';
 
-export const RecognitionDraftValidator = z.object({
-    issuerProfileId: z.string().min(1),
-    grantId: z.string().min(1),
-    boostId: z.string().min(1),
-    recipientProfileId: z.string().min(1),
-    evidenceRefs: z.array(z.string().min(1)),
-    expiresAt: z.iso.datetime(),
-});
+export const RecognitionDraftValidator = RecognitionDraftInputValidator.pick({
+    boostId: true,
+    recipientProfileId: true,
+    evidenceRefs: true,
+})
+    .extend({
+        issuerProfileId: z.string().min(1),
+        grantId: z.string().min(1),
+        expiresAt: z.iso.datetime(),
+    })
+    .strip();
 
 export type RecognitionDraft = z.infer<typeof RecognitionDraftValidator>;
 export type RecognitionDraftScope = Pick<RecognitionDraft, 'issuerProfileId' | 'grantId'>;
-export type RecognitionDraftInput = Pick<
-    RecognitionDraft,
-    'boostId' | 'recipientProfileId' | 'evidenceRefs'
->;

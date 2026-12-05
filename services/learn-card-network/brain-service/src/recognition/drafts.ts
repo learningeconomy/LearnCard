@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { TRPCError } from '@trpc/server';
+import type { RecognitionDraftInput } from '@learncard/types';
 
 import cache from '@cache';
 import {
     RecognitionDraftValidator,
     type RecognitionDraft,
-    type RecognitionDraftInput,
     type RecognitionDraftScope,
 } from 'types/recognition';
 

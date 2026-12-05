@@ -50,8 +50,8 @@ export const recognitionRouter = t.router({
         .output(RecognitionTemplateListValidator)
         .query(async ({ ctx, input: { cursor = 0, limit } }) => {
             const { profileId, templateIds } = ctx.recognitionDraftGrant;
-            // Page the grant's immutable template IDs first. Eligibility is checked live,
-            // so a page can be empty even when it has a next cursor.
+            // Bound the live owner and issuance permission reads to one page of the
+            // grant's immutable IDs. A filtered page can still have a next cursor.
             const ids = [...templateIds].sort().slice(cursor, cursor + limit);
             if (!ids.length) return { records: [] };
 
@@ -83,6 +83,7 @@ export const recognitionRouter = t.router({
             const boost = await getBoostById(input.boostId);
             if (!boost || !(await getRecognitionTemplate(boost, grant.profileId))) throw denied;
 
+            // Each authorized draft workflow has its own grant budget.
             await enforceRateLimits([
                 {
                     key: `recognitionDraftLimit|${grant.id}`,
@@ -92,6 +93,8 @@ export const recognitionRouter = t.router({
                 },
             ]);
 
+            // Store the proposed recipient. The claim flow verifies the signed-in
+            // recipient profile before issuing a badge.
             return createRecognitionDraft(
                 { issuerProfileId: grant.profileId, grantId: grant.id },
                 input

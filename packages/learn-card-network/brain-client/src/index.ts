@@ -11,7 +11,8 @@ export type GuardianApprovalGetter = () => string | undefined | Promise<string |
 const networkBatchLink = (options: Parameters<typeof httpBatchLink<AppRouter>>[0]) =>
     splitLink<AppRouter>({
         condition: operation => operation.path === 'recognition.draftRecognition',
-        // Brain accepts plain JSON objects without applying the legacy RegExp decoder.
+        // Evidence refs like '/a/b/' must stay strings. Send a JSON object so Brain's
+        // legacy transformer skips the RegExp decoding used for string-encoded inputs.
         true: httpBatchLink({
             ...options,
             transformer: { serialize: value => value, deserialize: value => value },
