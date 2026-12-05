@@ -1,4 +1,9 @@
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { TRPCError } from '@trpc/server';
+import { generateLearnCard } from '@learncard/core';
+import { getDidKitPlugin, type DIDKitPlugin } from '@learncard/didkit-plugin';
 import {
     JWEValidator,
     XWING_JWE_ALG,
@@ -13,7 +18,60 @@ import { base58btc } from 'multiformats/bases/base58';
 import { createJWE, x25519Encrypter, type Encrypter } from 'did-jwt';
 import { prepareCleartext } from 'dag-jose-utils';
 
-import { getEmptyLearnCard } from '@helpers/learnCard.helpers';
+type DidKitDagJweCard = {
+    invoke: {
+        createDagJweForKeys?: (
+            cleartext: unknown,
+            recipientKeys: JweRecipientKey[],
+            recipientDids?: string[],
+            exact?: boolean
+        ) => Promise<JWE>;
+    };
+};
+
+let cachedDidKitCardPromise: Promise<DidKitDagJweCard> | null = null;
+
+const resolveDidKitWasmPath = (): string => {
+    const colocated = join(__dirname, 'didkit_wasm_bg.wasm');
+
+    if (existsSync(colocated)) return colocated;
+
+    try {
+        return require.resolve('@learncard/didkit-plugin/dist/didkit/didkit_wasm_bg.wasm');
+    } catch {
+        return require.resolve('@learncard/didkit-plugin/dist/didkit_wasm_bg.wasm');
+    }
+};
+
+const getDidKitCard = async (): Promise<DidKitDagJweCard> => {
+    if (cachedDidKitCardPromise) return cachedDidKitCardPromise;
+
+    cachedDidKitCardPromise = (async () => {
+        try {
+            const nativeModule = await import('@learncard/didkit-plugin-node');
+            const factory = (nativeModule as { getDidKitPlugin?: () => Promise<DIDKitPlugin> })
+                .getDidKitPlugin;
+
+            if (typeof factory === 'function') {
+                const plugin = await factory();
+
+                return (await generateLearnCard<[DIDKitPlugin]>({
+                    plugins: [plugin],
+                })) as unknown as DidKitDagJweCard;
+            }
+        } catch {
+            // Fall through to DIDKit WASM when native addon is unavailable.
+        }
+
+        const plugin = await getDidKitPlugin(await readFile(resolveDidKitWasmPath()));
+
+        return (await generateLearnCard<[DIDKitPlugin]>({
+            plugins: [plugin],
+        })) as unknown as DidKitDagJweCard;
+    })();
+
+    return cachedDidKitCardPromise;
+};
 
 type KeyMethod = Exclude<VerificationMethod, string>;
 
@@ -204,7 +262,7 @@ export const encryptCredentialForRecipients = async (
     const hasXWingRecipient = encrypters.some(encrypter => encrypter.alg === XWING_JWE_ALG);
 
     if (recipientKeys.length === encrypters.length) {
-        const learnCard = await getEmptyLearnCard();
+        const learnCard = await getDidKitCard();
 
         if (typeof learnCard.invoke.createDagJweForKeys === 'function') {
             const jwe = await learnCard.invoke.createDagJweForKeys(

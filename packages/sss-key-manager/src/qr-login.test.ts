@@ -18,6 +18,7 @@ import {
 import {
     generateEphemeralKeypair,
     encryptShareForTransfer,
+    isXWingEncryptedSharePayload,
 } from './qr-crypto';
 
 // ---------------------------------------------------------------------------
@@ -36,14 +37,18 @@ const supportsX25519 = async (): Promise<boolean> => {
 };
 
 // In-memory "server" state for mock fetch
-let sessions: Map<string, {
-    sessionId: string;
-    shortCode: string;
-    publicKey: string;
-    status: 'pending' | 'approved';
-    encryptedPayload?: string;
-    approverDid?: string;
-}>;
+let sessions: Map<
+    string,
+    {
+        sessionId: string;
+        shortCode: string;
+        publicKey: string;
+        xwingPublicKey?: string;
+        status: 'pending' | 'approved';
+        encryptedPayload?: string;
+        approverDid?: string;
+    }
+>;
 
 let shortCodeMap: Map<string, string>;
 
@@ -55,22 +60,28 @@ const mockFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) 
     // POST /qr-login/session — create session
     if (urlStr.endsWith('/qr-login/session') && method === 'POST') {
         const sessionId = `session-${Math.random().toString(36).slice(2, 8)}`;
-        const shortCode = Math.floor(Math.random() * 100_000_000).toString().padStart(8, '0');
+        const shortCode = Math.floor(Math.random() * 100_000_000)
+            .toString()
+            .padStart(8, '0');
 
         sessions.set(sessionId, {
             sessionId,
             shortCode,
             publicKey: body.publicKey,
+            ...(body.xwingPublicKey ? { xwingPublicKey: body.xwingPublicKey } : {}),
             status: 'pending',
         });
 
         shortCodeMap.set(shortCode, sessionId);
 
-        return new Response(JSON.stringify({
-            sessionId,
-            shortCode,
-            expiresInSeconds: 120,
-        }), { status: 200 });
+        return new Response(
+            JSON.stringify({
+                sessionId,
+                shortCode,
+                expiresInSeconds: 120,
+            }),
+            { status: 200 }
+        );
     }
 
     // GET /qr-login/session/:lookup — get session
@@ -95,13 +106,17 @@ const mockFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) 
             return new Response('Not found', { status: 404 });
         }
 
-        return new Response(JSON.stringify({
-            sessionId: session.sessionId,
-            publicKey: session.publicKey,
-            status: session.status,
-            encryptedPayload: session.encryptedPayload,
-            approverDid: session.approverDid,
-        }), { status: 200 });
+        return new Response(
+            JSON.stringify({
+                sessionId: session.sessionId,
+                publicKey: session.publicKey,
+                ...(session.xwingPublicKey ? { xwingPublicKey: session.xwingPublicKey } : {}),
+                status: session.status,
+                encryptedPayload: session.encryptedPayload,
+                approverDid: session.approverDid,
+            }),
+            { status: 200 }
+        );
     }
 
     // POST /qr-login/session/:id/approve
@@ -143,22 +158,25 @@ describe('QR Login Client', async () => {
     // Session creation
     // -----------------------------------------------------------------------
 
-    it.skipIf(!supported)('createQrLoginSession returns session info and ephemeral keypair', async () => {
-        const { session, ephemeralKeypair, qrPayload } = await createQrLoginSession({
-            serverUrl: SERVER_URL,
-        });
+    it.skipIf(!supported)(
+        'createQrLoginSession returns session info and ephemeral keypair',
+        async () => {
+            const { session, ephemeralKeypair, qrPayload } = await createQrLoginSession({
+                serverUrl: SERVER_URL,
+            });
 
-        expect(session.sessionId).toBeTruthy();
-        expect(session.shortCode).toMatch(/^\d{8}$/);
-        expect(session.expiresInSeconds).toBe(120);
+            expect(session.sessionId).toBeTruthy();
+            expect(session.shortCode).toMatch(/^\d{8}$/);
+            expect(session.expiresInSeconds).toBe(120);
 
-        expect(ephemeralKeypair.publicKey).toBeTruthy();
-        expect(ephemeralKeypair.privateKey.type).toBe('private');
+            expect(ephemeralKeypair.publicKey).toBeTruthy();
+            expect(ephemeralKeypair.privateKey.type).toBe('private');
 
-        expect(qrPayload.sessionId).toBe(session.sessionId);
-        expect(qrPayload.publicKey).toBe(ephemeralKeypair.publicKey);
-        expect(qrPayload.serverUrl).toBe(SERVER_URL);
-    });
+            expect(qrPayload.sessionId).toBe(session.sessionId);
+            expect(qrPayload.publicKey).toBe(ephemeralKeypair.publicKey);
+            expect(qrPayload.serverUrl).toBe(SERVER_URL);
+        }
+    );
 
     // -----------------------------------------------------------------------
     // Session info retrieval
@@ -186,46 +204,50 @@ describe('QR Login Client', async () => {
     // Full flow: create → approve → poll → decrypt
     // -----------------------------------------------------------------------
 
-    it.skipIf(!supported)('full cross-device flow: Device B creates, Device A approves, Device B decrypts', async () => {
-        const deviceShare = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab';
-        const approverDid = 'did:key:zApprover123';
+    it.skipIf(!supported)(
+        'full cross-device flow: Device B creates, Device A approves, Device B decrypts',
+        async () => {
+            const deviceShare =
+                'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab';
+            const approverDid = 'did:key:zApprover123';
 
-        // --- Device B: create session ---
-        const { session, ephemeralKeypair, qrPayload } = await createQrLoginSession({
-            serverUrl: SERVER_URL,
-        });
+            // --- Device B: create session ---
+            const { session, ephemeralKeypair, qrPayload } = await createQrLoginSession({
+                serverUrl: SERVER_URL,
+            });
 
-        // --- Device A: scan QR, get session info ---
-        const sessionInfo = await getQrLoginSessionInfo(
-            { serverUrl: SERVER_URL },
-            qrPayload.sessionId
-        );
+            // --- Device A: scan QR, get session info ---
+            const sessionInfo = await getQrLoginSessionInfo(
+                { serverUrl: SERVER_URL },
+                qrPayload.sessionId
+            );
 
-        expect(sessionInfo.status).toBe('pending');
+            expect(sessionInfo.status).toBe('pending');
 
-        // --- Device A: approve (encrypt + push) ---
-        await approveQrLoginSession(
-            { serverUrl: SERVER_URL },
-            session.sessionId,
-            deviceShare,
-            approverDid,
-            sessionInfo.publicKey
-        );
+            // --- Device A: approve (encrypt + push) ---
+            await approveQrLoginSession(
+                { serverUrl: SERVER_URL },
+                session.sessionId,
+                deviceShare,
+                approverDid,
+                sessionInfo.publicKey
+            );
 
-        // --- Device B: poll and decrypt ---
-        const result = await pollQrLoginSession(
-            { serverUrl: SERVER_URL },
-            session.sessionId,
-            ephemeralKeypair.privateKey
-        );
+            // --- Device B: poll and decrypt ---
+            const result = await pollQrLoginSession(
+                { serverUrl: SERVER_URL },
+                session.sessionId,
+                ephemeralKeypair.privateKey
+            );
 
-        expect(result.status).toBe('approved');
+            expect(result.status).toBe('approved');
 
-        if (result.status === 'approved') {
-            expect(result.deviceShare).toBe(deviceShare);
-            expect(result.approverDid).toBe(approverDid);
+            if (result.status === 'approved') {
+                expect(result.deviceShare).toBe(deviceShare);
+                expect(result.approverDid).toBe(approverDid);
+            }
         }
-    });
+    );
 
     // -----------------------------------------------------------------------
     // Polling
@@ -304,88 +326,96 @@ describe('QR Login Client', async () => {
     // Account hint in encrypted payload
     // -----------------------------------------------------------------------
 
-    it.skipIf(!supported)('full flow with accountHint: hint is encrypted and returned to Device B', async () => {
-        const deviceShare = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab';
-        const approverDid = 'did:key:zHintTest';
-        const accountHint = 'user@example.com';
+    it.skipIf(!supported)(
+        'full flow with accountHint: hint is encrypted and returned to Device B',
+        async () => {
+            const deviceShare =
+                'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab';
+            const approverDid = 'did:key:zHintTest';
+            const accountHint = 'user@example.com';
 
-        const { session, ephemeralKeypair, qrPayload } = await createQrLoginSession({
-            serverUrl: SERVER_URL,
-        });
+            const { session, ephemeralKeypair, qrPayload } = await createQrLoginSession({
+                serverUrl: SERVER_URL,
+            });
 
-        const sessionInfo = await getQrLoginSessionInfo(
-            { serverUrl: SERVER_URL },
-            qrPayload.sessionId
-        );
+            const sessionInfo = await getQrLoginSessionInfo(
+                { serverUrl: SERVER_URL },
+                qrPayload.sessionId
+            );
 
-        // Device A approves WITH accountHint
-        await approveQrLoginSession(
-            { serverUrl: SERVER_URL },
-            session.sessionId,
-            deviceShare,
-            approverDid,
-            sessionInfo.publicKey,
-            accountHint
-        );
+            // Device A approves WITH accountHint
+            await approveQrLoginSession(
+                { serverUrl: SERVER_URL },
+                session.sessionId,
+                deviceShare,
+                approverDid,
+                sessionInfo.publicKey,
+                accountHint
+            );
 
-        const result = await pollQrLoginSession(
-            { serverUrl: SERVER_URL },
-            session.sessionId,
-            ephemeralKeypair.privateKey
-        );
+            const result = await pollQrLoginSession(
+                { serverUrl: SERVER_URL },
+                session.sessionId,
+                ephemeralKeypair.privateKey
+            );
 
-        expect(result.status).toBe('approved');
+            expect(result.status).toBe('approved');
 
-        if (result.status === 'approved') {
-            expect(result.deviceShare).toBe(deviceShare);
-            expect(result.approverDid).toBe(approverDid);
-            expect(result.accountHint).toBe(accountHint);
+            if (result.status === 'approved') {
+                expect(result.deviceShare).toBe(deviceShare);
+                expect(result.approverDid).toBe(approverDid);
+                expect(result.accountHint).toBe(accountHint);
+            }
         }
-    });
+    );
 
     // -----------------------------------------------------------------------
     // shareVersion in encrypted envelope
     // -----------------------------------------------------------------------
 
-    it.skipIf(!supported)('full flow with shareVersion: version is encrypted and returned to Device B', async () => {
-        const deviceShare = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab';
-        const approverDid = 'did:key:zVersionTest';
-        const shareVersion = 5;
+    it.skipIf(!supported)(
+        'full flow with shareVersion: version is encrypted and returned to Device B',
+        async () => {
+            const deviceShare =
+                'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab';
+            const approverDid = 'did:key:zVersionTest';
+            const shareVersion = 5;
 
-        const { session, ephemeralKeypair, qrPayload } = await createQrLoginSession({
-            serverUrl: SERVER_URL,
-        });
+            const { session, ephemeralKeypair, qrPayload } = await createQrLoginSession({
+                serverUrl: SERVER_URL,
+            });
 
-        const sessionInfo = await getQrLoginSessionInfo(
-            { serverUrl: SERVER_URL },
-            qrPayload.sessionId
-        );
+            const sessionInfo = await getQrLoginSessionInfo(
+                { serverUrl: SERVER_URL },
+                qrPayload.sessionId
+            );
 
-        // Device A approves WITH shareVersion
-        await approveQrLoginSession(
-            { serverUrl: SERVER_URL },
-            session.sessionId,
-            deviceShare,
-            approverDid,
-            sessionInfo.publicKey,
-            undefined, // no accountHint
-            shareVersion
-        );
+            // Device A approves WITH shareVersion
+            await approveQrLoginSession(
+                { serverUrl: SERVER_URL },
+                session.sessionId,
+                deviceShare,
+                approverDid,
+                sessionInfo.publicKey,
+                undefined, // no accountHint
+                shareVersion
+            );
 
-        const result = await pollQrLoginSession(
-            { serverUrl: SERVER_URL },
-            session.sessionId,
-            ephemeralKeypair.privateKey
-        );
+            const result = await pollQrLoginSession(
+                { serverUrl: SERVER_URL },
+                session.sessionId,
+                ephemeralKeypair.privateKey
+            );
 
-        expect(result.status).toBe('approved');
+            expect(result.status).toBe('approved');
 
-        if (result.status === 'approved') {
-            expect(result.deviceShare).toBe(deviceShare);
-            expect(result.approverDid).toBe(approverDid);
-            expect(result.shareVersion).toBe(shareVersion);
+            if (result.status === 'approved') {
+                expect(result.deviceShare).toBe(deviceShare);
+                expect(result.approverDid).toBe(approverDid);
+                expect(result.shareVersion).toBe(shareVersion);
+            }
         }
-    });
+    );
 
     it.skipIf(!supported)('shareVersion is undefined when not provided by Device A', async () => {
         const deviceShare = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab';
@@ -518,10 +548,7 @@ describe('QR Login Client', async () => {
         });
 
         // Device A (desktop) types in the 6-digit code
-        const info = await getQrLoginSessionInfo(
-            { serverUrl: SERVER_URL },
-            session.shortCode
-        );
+        const info = await getQrLoginSessionInfo({ serverUrl: SERVER_URL }, session.shortCode);
 
         // Device A approves
         await approveQrLoginSession(
@@ -545,4 +572,122 @@ describe('QR Login Client', async () => {
             expect(result.deviceShare).toBe(deviceShare);
         }
     });
+
+    // -----------------------------------------------------------------------
+    // X-Wing v2 QR Login flow (B3, B9, N12)
+    // -----------------------------------------------------------------------
+
+    it.skipIf(!supported)(
+        'Phase B X-Wing QR flow keeps QR compact, verifies commitment, and round-trips v2',
+        async () => {
+            const deviceShare = 'xwing-device-share-0123456789abcdef';
+            const approverDid = 'did:key:zXWingApprover';
+
+            const { session, ephemeralKeypair, qrPayload } = await createQrLoginSession({
+                serverUrl: SERVER_URL,
+                enableXWing: true,
+            });
+
+            // B9: QR JSON carries only the 43-char SHA-256 commitment, never the 1,216-byte raw key
+            const qrJson = JSON.stringify(qrPayload);
+
+            expect(qrPayload.xwingPublicKeySha256).toMatch(/^[A-Za-z0-9_-]{43}$/);
+            expect(qrJson.length).toBeLessThan(300);
+            expect(qrJson).not.toContain(ephemeralKeypair.xwingPublicKey!);
+
+            // Approver fetches full key from relay and verifies commitment
+            const sessionInfo = await getQrLoginSessionInfo(
+                { serverUrl: SERVER_URL },
+                qrPayload.sessionId,
+                { expectedXWingPublicKeySha256: qrPayload.xwingPublicKeySha256 }
+            );
+
+            expect(sessionInfo.xwingPublicKey).toBe(ephemeralKeypair.xwingPublicKey);
+
+            await approveQrLoginSession(
+                { serverUrl: SERVER_URL },
+                session.sessionId,
+                deviceShare,
+                approverDid,
+                sessionInfo.publicKey,
+                'user@example.com',
+                2,
+                {
+                    recipientXWingPublicKey: sessionInfo.xwingPublicKey,
+                    expectedXWingPublicKeySha256: qrPayload.xwingPublicKeySha256,
+                }
+            );
+
+            // Verify the relay received a v2 X-Wing payload (not legacy X25519)
+            const storedPayload = JSON.parse(sessions.get(session.sessionId)!.encryptedPayload!);
+
+            expect(isXWingEncryptedSharePayload(storedPayload)).toBe(true);
+
+            const result = await pollQrLoginSession(
+                { serverUrl: SERVER_URL },
+                session.sessionId,
+                ephemeralKeypair
+            );
+
+            expect(result).toEqual({
+                status: 'approved',
+                deviceShare,
+                approverDid,
+                accountHint: 'user@example.com',
+                shareVersion: 2,
+            });
+        }
+    );
+
+    it.skipIf(!supported)('rejects tampered relay xwingPublicKey on lookup (B9)', async () => {
+        const { session, qrPayload } = await createQrLoginSession({
+            serverUrl: SERVER_URL,
+            enableXWing: true,
+        });
+        const attacker = await generateEphemeralKeypair({ enableXWing: true });
+
+        // Relay substitutes attacker's X-Wing key
+        sessions.get(session.sessionId)!.xwingPublicKey = attacker.xwingPublicKey;
+
+        await expect(
+            getQrLoginSessionInfo({ serverUrl: SERVER_URL }, qrPayload.sessionId, {
+                expectedXWingPublicKeySha256: qrPayload.xwingPublicKeySha256,
+            })
+        ).rejects.toThrow(/commitment mismatch/i);
+    });
+
+    it.skipIf(!supported)(
+        'Phase B requester still decrypts legacy v1 approval from older approver (B3)',
+        async () => {
+            const deviceShare = 'legacy-approver-share';
+            const approverDid = 'did:key:zOldApp';
+
+            const { session, ephemeralKeypair, qrPayload } = await createQrLoginSession({
+                serverUrl: SERVER_URL,
+                enableXWing: true,
+            });
+
+            // Old approver ignores xwingPublicKey and approves with legacy X25519 only
+            await approveQrLoginSession(
+                { serverUrl: SERVER_URL },
+                qrPayload.sessionId,
+                deviceShare,
+                approverDid,
+                qrPayload.publicKey
+            );
+
+            const result = await pollQrLoginSession(
+                { serverUrl: SERVER_URL },
+                session.sessionId,
+                ephemeralKeypair
+            );
+
+            expect(result.status).toBe('approved');
+
+            if (result.status === 'approved') {
+                expect(result.deviceShare).toBe(deviceShare);
+                expect(result.approverDid).toBe(approverDid);
+            }
+        }
+    );
 });

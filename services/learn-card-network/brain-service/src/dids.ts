@@ -611,41 +611,6 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
     fastify.get('/manager/:id/did.json', async (request, reply) => {
         const { id } = request.params as { id: string };
 
-        /**
-         * Applies LearnCard's all-or-nothing X-Wing key-agreement publication policy to a profile DID
-         * document. Because X-Wing-capable encryptors wrap exclusively to X-Wing VMs when any are
-         * advertised on a DID document, X-Wing entries may only be published when:
-         *   1. `PQC_PUBLISH_XWING_KEYS` is enabled;
-         *   2. the profile owner has published an X-Wing keyAgreement VM;
-         *   3. no did:key signing authorities are attached (they cannot advertise X-Wing); and
-         *   4. every managing profile has published an X-Wing keyAgreement VM.
-         *
-         * Otherwise every X-Wing entry is stripped so no party loses decrypt access.
-         */
-        export const applyProfileXWingKeyAgreements = ({
-            keyAgreement,
-            ownerHasXWing,
-            hasSigningAuthorities,
-            allManagersHaveXWing,
-            managerXWingKeys,
-            publishXWingKeys = shouldPublishXWingKeys(),
-        }: {
-            keyAgreement: DidDocument['keyAgreement'];
-            ownerHasXWing: boolean;
-            hasSigningAuthorities: boolean;
-            allManagersHaveXWing: boolean;
-            managerXWingKeys: NonNullable<DidDocument['keyAgreement']>;
-            publishXWingKeys?: boolean;
-        }): DidDocument['keyAgreement'] => {
-            const entries = Array.isArray(keyAgreement) ? keyAgreement : [];
-            const canPublishXWing =
-                publishXWingKeys && ownerHasXWing && !hasSigningAuthorities && allManagersHaveXWing;
-
-            if (canPublishXWing) return [...entries, ...managerXWingKeys];
-
-            return entries.filter((ka: unknown) => !isXWingKeyAgreement(ka));
-        };
-
         // Validate manager ID to prevent injection attacks
         if (!isValidManagerId(id)) {
             return reply.status(400).send({ error: 'Invalid manager ID format' });

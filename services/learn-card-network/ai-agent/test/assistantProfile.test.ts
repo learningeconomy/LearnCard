@@ -1,11 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from 'mongodb';
-import { createLearnCardDagJweEncryptionService } from '../src/security/encryption';
+import { LEGACY_X25519_JWE_ALG, XWING_JWE_ALG } from '@learncard/types';
+import {
+    createLearnCardDagJweEncryptionService,
+    type EncryptedJsonEnvelopeV1,
+    type EncryptionService,
+} from '../src/security/encryption';
 
 import {
     createInMemoryLearnCardAssistantProfileRepository,
     createLearnCardAssistantProfileRuntime,
     createLearnCardAssistantProfileService,
+    createMongoLearnCardAssistantProfileRepository,
 } from '../src/assistantProfile';
 import type { MongoRuntime } from '../src/mongo';
 
@@ -138,5 +144,115 @@ describe('LearnCard Assistant profile', () => {
         await expect(
             runtime.updateProfile({ ownerDid: 'did:key:user', name: 'Coach' })
         ).rejects.toThrow('LearnCard Assistant profile storage is not available.');
+    });
+
+    describe('Mongo assistant profile CAS lazy re-encryption (N-B2)', () => {
+        afterEach(() => {
+            delete process.env.PQC_LAZY_REENCRYPT_XWING;
+        });
+
+        const makeEnv = (alg: string, ciphertext: string): EncryptedJsonEnvelopeV1 => ({
+            __learnCardAiAgentEncrypted: true,
+            version: 1,
+            format: 'dag-jwe',
+            kid: 'agent-key-v1',
+            recipientDid: 'did:key:agent',
+            jwe: {
+                protected: 'p',
+                iv: 'iv',
+                ciphertext,
+                tag: 't',
+                recipients: [
+                    {
+                        header: { alg, iv: 'r', tag: 'rt', kid: 'did:key:agent#k' },
+                        encrypted_key: 'e',
+                    },
+                ],
+            },
+        });
+
+        it('updates via conditional CAS filter when flag is on, skips when off, and survives concurrent writes', async () => {
+            const storedDoc = {
+                ownerDid: 'did:key:user',
+                name: makeEnv(LEGACY_X25519_JWE_ALG, 'old-name-ct'),
+                personality: makeEnv(LEGACY_X25519_JWE_ALG, 'old-pers-ct'),
+                avatarVariant: 'robot' as const,
+                createdAt: new Date('2026-01-01T00:00:00Z'),
+                updatedAt: new Date('2026-01-01T00:00:00Z'),
+            };
+            const updateOne = vi.fn().mockResolvedValue({ modifiedCount: 1 });
+            const db = {
+                collection: () => ({
+                    createIndex: async () => 'owner-index',
+                    find: () => ({ toArray: async () => [] }),
+                    findOne: async () => storedDoc,
+                    updateOne,
+                }),
+            } as unknown as Db;
+
+            const encryption: EncryptionService = {
+                encryptJson: vi.fn(),
+                decryptJson: vi.fn(),
+                decryptLegacyOrEnvelope: vi.fn(async (_val, fieldAad) => ({
+                    value: (fieldAad.includes(':field:name:') ? 'Coach' : 'Kind') as never,
+                    legacyPlaintext: false,
+                })),
+                reencryptEnvelopeToXWing: vi.fn(async (_env, fieldAad) => ({
+                    value: (fieldAad.includes(':field:name:') ? 'Coach' : 'Kind') as never,
+                    reencrypted: makeEnv(
+                        XWING_JWE_ALG,
+                        fieldAad.includes(':field:name:') ? 'xwing-name-ct' : 'xwing-pers-ct'
+                    ),
+                })),
+            };
+
+            const repo = createMongoLearnCardAssistantProfileRepository(db, encryption);
+
+            // (a) Flag off -> no updateOne
+            await expect(repo.findByOwnerDid('did:key:user')).resolves.toMatchObject({
+                name: 'Coach',
+                personality: 'Kind',
+            });
+            expect(updateOne).not.toHaveBeenCalled();
+
+            // (b) Flag on -> CAS updateOne filters on BOTH old ciphertexts
+            process.env.PQC_LAZY_REENCRYPT_XWING = 'true';
+            await expect(repo.findByOwnerDid('did:key:user')).resolves.toMatchObject({
+                name: 'Coach',
+                personality: 'Kind',
+            });
+            expect(updateOne).toHaveBeenCalledWith(
+                {
+                    ownerDid: 'did:key:user',
+                    'name.jwe.ciphertext': 'old-name-ct',
+                    'personality.jwe.ciphertext': 'old-pers-ct',
+                },
+                {
+                    $set: {
+                        name: expect.objectContaining({
+                            jwe: expect.objectContaining({ ciphertext: 'xwing-name-ct' }),
+                        }),
+                        personality: expect.objectContaining({
+                            jwe: expect.objectContaining({ ciphertext: 'xwing-pers-ct' }),
+                        }),
+                    },
+                }
+            );
+
+            // (c) Concurrent writer wins (modifiedCount: 0) or re-encrypt fails -> read still succeeds
+            updateOne.mockResolvedValueOnce({ modifiedCount: 0 });
+            await expect(repo.findByOwnerDid('did:key:user')).resolves.toMatchObject({
+                name: 'Coach',
+                personality: 'Kind',
+            });
+
+            vi.mocked(encryption.reencryptEnvelopeToXWing!).mockRejectedValueOnce(
+                new Error('verify failed')
+            );
+            await expect(repo.findByOwnerDid('did:key:user')).resolves.toMatchObject({
+                name: 'Coach',
+                personality: 'Kind',
+            });
+        });
     });
 });
