@@ -16,15 +16,15 @@ import {
     DismissCredentialResultSchema,
     ForgetCredentialsInputSchema,
     ForgetCredentialsResultSchema,
-    PreviewCredentialsInputSchema,
-    PreviewCredentialsResultSchema,
+    LookupCredentialsInputSchema,
+    LookupCredentialsResultSchema,
 } from './schemas';
 import {
     addCredential,
     credentialSourceStatus,
     dismissCredential,
     forgetCredentials,
-    previewCredentials,
+    lookupCredentials,
     type CredentialHolder,
     type CredentialSources,
 } from './service';
@@ -75,25 +75,23 @@ export const credentialsProcedures = (
     };
 
     return {
-        preview: route
+        lookup: route
             .meta(
                 meta(
-                    'preview',
-                    'Preview credentials as entries',
-                    'Context Subject only. What each held credential would add to My info, and whether it is already added or was dismissed. Writes nothing.',
+                    'lookup',
+                    'Look up credentials by source key',
+                    'Context Subject only. Whether each credential, named only by its source key, is already in My info or was dismissed. The wallet builds suggestions on the device, so no claims are sent. Writes nothing.',
                     READ
                 )
             )
-            .input(PreviewCredentialsInputSchema)
-            .output(PreviewCredentialsResultSchema)
-            .mutation(async ({ ctx, input }) => ({
-                items: await previewCredentials(
-                    deps(),
-                    callerOf(ctx.user),
-                    holderOf(ctx),
-                    input.credentials
-                ),
-            })),
+            .input(LookupCredentialsInputSchema)
+            .output(LookupCredentialsResultSchema)
+            .mutation(async ({ ctx, input }) => {
+                holderOf(ctx);
+                return {
+                    items: await lookupCredentials(deps(), callerOf(ctx.user), input.sourceKeys),
+                };
+            }),
 
         add: route
             .meta(

@@ -30,7 +30,7 @@ export const HCP_V1_OPERATIONS = [
     'grants.revoke',
     'audit.list',
     'export',
-    'credentials.preview',
+    'credentials.lookup',
     'credentials.add',
     'credentials.dismiss',
     'credentials.status',

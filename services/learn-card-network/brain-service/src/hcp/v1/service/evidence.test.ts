@@ -111,7 +111,7 @@ describe('meta', () => {
             meta.supported_categories.find(c => c.id === CREDENTIAL_CATEGORY)
         ).not.toHaveProperty('registry');
         expect(meta.operations).toEqual(
-            expect.arrayContaining(['credentials.preview', 'credentials.add', 'credentials.forget'])
+            expect.arrayContaining(['credentials.lookup', 'credentials.add', 'credentials.forget'])
         );
     });
 });

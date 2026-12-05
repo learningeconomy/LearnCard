@@ -1,8 +1,6 @@
 /** Wire shapes for `hcp.v1.credentials.*` (LC-2419). Context Subject only. */
 import { z } from 'zod';
 
-import { CategorySchema } from '../schemas';
-
 const Uri = z.string().min(1).max(2048);
 
 export const HeldCredentialSchema = z.object({
@@ -11,22 +9,18 @@ export const HeldCredentialSchema = z.object({
     credential: z.record(z.string(), z.unknown()),
 });
 
-export const PreviewCredentialsInputSchema = z.object({
-    credentials: z.array(HeldCredentialSchema).min(1).max(50),
+const SourceKey = z.string().min(1).max(600);
+
+/** Source keys only: the wallet maps credentials on the device and sends no claims here. */
+export const LookupCredentialsInputSchema = z.object({
+    sourceKeys: z.array(SourceKey).min(1).max(200),
 });
 
-export const PreviewCredentialsResultSchema = z.object({
+export const LookupCredentialsResultSchema = z.object({
     items: z.array(
         z.object({
-            uri: z.string(),
-            state: z.enum(['new', 'added', 'dismissed', 'skipped']),
-            sourceKey: z.string().optional(),
-            reason: z.enum(['endorsement', 'self-declared', 'malformed', 'not-yours']).optional(),
-            name: z.string().optional(),
-            category: CategorySchema.optional(),
-            statement: z.string().optional(),
-            autoSuggest: z.boolean().optional(),
-            sensitive: z.boolean().optional(),
+            sourceKey: z.string(),
+            state: z.enum(['new', 'added', 'dismissed']),
             entryId: z.string().optional(),
         })
     ),
@@ -43,7 +37,7 @@ export const AddCredentialResultSchema = z.object({
 });
 
 export const DismissCredentialInputSchema = z.object({
-    sourceKey: z.string().min(1).max(600),
+    sourceKey: SourceKey,
     uri: Uri,
 });
 

@@ -40,7 +40,7 @@ Mounted once in `src/app.ts` as `hcp`; every procedure is `hcp.v1.<area>.<op>`.
 | `hcp.v1.entries.list`        | `POST /hcp/v1/entries/list`        | none (LearnCard addition)          | subject only                                                    |
 | `hcp.v1.audit.list`          | `POST /hcp/v1/audit`               | §8.3 Read audit log                | subject only                                                    |
 | `hcp.v1.export`              | `POST /hcp/v1/export`              | §5.4.1 Export                      | subject only                                                    |
-| `hcp.v1.credentials.preview` | `POST /hcp/v1/credentials/preview` | none (LearnCard addition, LC-2419) | subject only                                                    |
+| `hcp.v1.credentials.lookup`  | `POST /hcp/v1/credentials/lookup`  | none (LearnCard addition, LC-2419) | subject only                                                    |
 | `hcp.v1.credentials.add`     | `POST /hcp/v1/credentials/add`     | none (LearnCard addition, LC-2419) | subject only                                                    |
 | `hcp.v1.credentials.dismiss` | `POST /hcp/v1/credentials/dismiss` | none (LearnCard addition, LC-2419) | subject only                                                    |
 | `hcp.v1.credentials.status`  | `POST /hcp/v1/credentials/status`  | none (LearnCard addition, LC-2419) | subject only                                                    |
@@ -313,14 +313,16 @@ person writes themself are untouched. Code: `credentials/`.
   never for status, and never shown to clients. The sourceKey lookup includes
   credentials sent to the profile but not yet accepted, so a revoked pending
   credential can't be relabeled as `lc:cloud:`.
-- `credentials.preview` stages credentials (what each becomes, and whether it is
-  already added or was dismissed) and writes nothing. `credentials.add` verifies the
+- The wallet builds My info suggestions on the device with the shared mapping in
+  `@learncard/helpers`, and `credentials.lookup` takes only source keys: it says
+  whether each is already added or was dismissed, and writes nothing. No claim
+  reaches the brain until the person picks Add. `credentials.add` verifies the
   proof, checks the credential names the caller (the profile's did:key or its
   LearnCard did:web, nothing else) and that LearnCard has not recorded it revoked or
   suspended, then creates one active entry. A second add of the same credential
   returns the first entry. Health information (accommodations) needs
   `confirmSensitive: true`. `credentials.dismiss` remembers a dismissal.
-- The category comes from the credential's own type (`credentials/mapping.ts`),
+- The category comes from the credential's own type (`hcp-credential-mapping.ts` in `@learncard/helpers`, re-exported by `credentials/mapping.ts`),
   never from the client or `lc:category`: achievements, learning and accomplishments
   go to `education_learner_profile`; work history and qualifications to
   `work_context`; accommodations to `health_context`; IDs, memberships, family and

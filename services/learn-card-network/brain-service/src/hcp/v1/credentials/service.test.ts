@@ -19,7 +19,7 @@ import {
     dismissCredential,
     forgetCredentials,
     HeldSearchIncomplete,
-    previewCredentials,
+    lookupCredentials,
     REVOKED_REASON,
     type CredentialSources,
     type LifecycleStatus,
@@ -120,36 +120,13 @@ const entry = async (entryId: string) =>
         })
     ).entries.find(e => e.id === entryId);
 
-describe('previewCredentials', () => {
-    it('stages what each credential would add, and writes nothing', async () => {
+describe('lookupCredentials', () => {
+    it('reports each source key as new until added, and writes nothing', async () => {
         const before = await h.snapshot();
-        const items = await previewCredentials(h.deps, subject, HOLDER, [
-            { uri: URI, credential: held() },
-            { uri: 'lc:x:2', credential: held('did:key:z6MkSomeoneElse') },
-            {
-                uri: 'lc:x:3',
-                credential: held(
-                    SUBJECT_DID,
-                    {},
-                    { type: ['VerifiableCredential', 'EndorsementCredential'] }
-                ),
-            },
-        ]);
-
-        expect(items).toEqual([
-            {
-                uri: URI,
-                state: 'new',
-                sourceKey: 'urn:uuid:11111111-1111-4111-8111-111111111111',
-                name: 'Intro to Python',
-                category: 'education_learner_profile',
-                statement:
-                    'Earned "Intro to Python" (Course) from Example School, Mar 2025. Completed a 10-week Python course.',
-                autoSuggest: true,
-                sensitive: false,
-            },
-            { uri: 'lc:x:2', state: 'skipped', reason: 'not-yours' },
-            { uri: 'lc:x:3', state: 'skipped', reason: 'endorsement' },
+        const key = credentialSourceKey(held());
+        expect(await lookupCredentials(h.deps, subject, [key, 'sha256:other', key])).toEqual([
+            { sourceKey: key, state: 'new' },
+            { sourceKey: 'sha256:other', state: 'new' },
         ]);
         expect(await h.snapshot()).toEqual(before);
         expect(await h.store.listCredentialLinks(SUBJECT_DID)).toEqual([]);
@@ -212,10 +189,12 @@ describe('addCredential', () => {
         expect(again).toEqual({ status: 'already-added', entryId: first.entryId });
         expect((await listOwnEntries(h.deps, subject, {})).entries).toHaveLength(1);
 
-        const [item] = await previewCredentials(h.deps, subject, HOLDER, [
-            { uri: URI, credential: held() },
-        ]);
-        expect(item).toMatchObject({ state: 'added', entryId: first.entryId });
+        const [item] = await lookupCredentials(h.deps, subject, [credentialSourceKey(held())]);
+        expect(item).toEqual({
+            sourceKey: credentialSourceKey(held()),
+            state: 'added',
+            entryId: first.entryId,
+        });
     });
 
     it('dedupes a credential without an id on its hash', async () => {
@@ -270,9 +249,7 @@ describe('dismissCredential', () => {
         const sourceKey = credentialSourceKey(held());
         sources.held[URI] = held();
         await dismissCredential(h.deps, sources, subject, HOLDER, { sourceKey, uri: URI });
-        const [item] = await previewCredentials(h.deps, subject, HOLDER, [
-            { uri: URI, credential: held() },
-        ]);
+        const [item] = await lookupCredentials(h.deps, subject, [sourceKey]);
         expect(item?.state).toBe('dismissed');
 
         await expect(add()).resolves.toMatchObject({ status: 'added' });
@@ -350,7 +327,7 @@ describe('credential lifecycle', () => {
 describe('subject only', () => {
     it('refuses callers without a profile', async () => {
         await expect(
-            previewCredentials(h.deps, client, HOLDER, [{ uri: URI, credential: held() }])
+            lookupCredentials(h.deps, client, [credentialSourceKey(held())])
         ).rejects.toMatchObject({ type: 'scope-denied' });
         await expect(
             addCredential(h.deps, sources, client, HOLDER, { uri: URI, credential: held() })

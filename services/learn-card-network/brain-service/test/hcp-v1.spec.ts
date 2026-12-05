@@ -26,6 +26,7 @@ import { createNeo4jHcpV1DepsFactory } from '../src/hcp/v1/neo4j-deps';
 import { resolveBearerToGrant } from '../src/hcp/oauth/rs';
 import { mintAccessToken } from '../src/hcp/oauth/tokens';
 import { generateLocalSigner, localSignerFromSecret } from '../src/hcp/oauth/signer';
+import { credentialSourceKey } from '../src/hcp/v1/credentials/mapping';
 import { minimalContract, minimalTerms } from './helpers/contract';
 import { getClient, getUser } from './helpers/getClient';
 
@@ -954,7 +955,7 @@ describe('HCP v1 router (hcp.v1.*)', () => {
             '/hcp/v1/credentials/add',
             '/hcp/v1/credentials/dismiss',
             '/hcp/v1/credentials/forget',
-            '/hcp/v1/credentials/preview',
+            '/hcp/v1/credentials/lookup',
             '/hcp/v1/credentials/status',
             '/hcp/v1/entries',
             '/hcp/v1/entries/accept',
@@ -1253,20 +1254,14 @@ describe('HCP v1 credentials (LC-2419)', () => {
             })
         ).grantId;
 
-    it('round-trips a held credential: preview, add, agent read, revoke', async () => {
+    it('round-trips a held credential: lookup, add, agent read, revoke', async () => {
         const own = subject.clients.fullAuth.hcp.v1;
         const held = await receive();
+        const sourceKey = credentialSourceKey(held.credential);
 
         const before = await own.entries.list();
-        const { items } = await own.credentials.preview({ credentials: [held] });
-        expect(items).toEqual([
-            expect.objectContaining({
-                uri: held.uri,
-                state: 'new',
-                category: 'education_learner_profile',
-                autoSuggest: true,
-            }),
-        ]);
+        const { items } = await own.credentials.lookup({ sourceKeys: [sourceKey] });
+        expect(items).toEqual([{ sourceKey, state: 'new' }]);
         expect(await own.entries.list()).toEqual(before);
 
         const added = await own.credentials.add(held);
@@ -1274,6 +1269,9 @@ describe('HCP v1 credentials (LC-2419)', () => {
         await expect(own.credentials.add(held)).resolves.toEqual({
             status: 'already-added',
             entryId: added.entryId,
+        });
+        await expect(own.credentials.lookup({ sourceKeys: [sourceKey] })).resolves.toEqual({
+            items: [{ sourceKey, state: 'added', entryId: added.entryId }],
         });
 
         const [listed] = (await own.entries.list()).entries;
@@ -1350,9 +1348,9 @@ describe('HCP v1 credentials (LC-2419)', () => {
         expect((await own.entries.list()).entries).toEqual([]);
 
         const other = await receive(undefined, 'Data Science');
-        const [item] = (await own.credentials.preview({ credentials: [other] })).items;
-        await own.credentials.dismiss({ sourceKey: item!.sourceKey!, uri: other.uri });
-        const [again] = (await own.credentials.preview({ credentials: [other] })).items;
+        const sourceKey = credentialSourceKey(other.credential);
+        await own.credentials.dismiss({ sourceKey, uri: other.uri });
+        const [again] = (await own.credentials.lookup({ sourceKeys: [sourceKey] })).items;
         expect(again?.state).toBe('dismissed');
     });
 

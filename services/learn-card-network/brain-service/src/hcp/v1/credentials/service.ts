@@ -1,29 +1,20 @@
 /**
  * LC-2419: entries drawn from credentials the person holds. One direction only,
- * credential to entry, and only at the person's request: preview stages candidates
- * and writes nothing; add makes one entry. The entry is person-declared and carries
+ * credential to entry, and only at the person's request. The wallet maps credentials on
+ * the device and asks `lookup` only about source keys, so no credential leaves the
+ * device until the person picks Add; add makes one entry. The entry is person-declared and carries
  * no credential in `evidence` (Draft 3 §3.7/§14.10 leave content VCs to the issuer or
  * a client it authorizes). Its link to the credential stays internal: `sourceKey`
  * and the wallet URI live on a credential link that no response discloses (§7.4).
  */
 import { requireSubject } from '../auth';
-import {
-    CreateEntryInputSchema,
-    GENERAL_CONTEXT_PROFILE,
-    HCP_ENTRY_SCHEMA,
-    type Category,
-} from '../schemas';
+import { CreateEntryInputSchema, GENERAL_CONTEXT_PROFILE, HCP_ENTRY_SCHEMA } from '../schemas';
 import type { EntryRecord, StoredCredentialLink, StoredEvent } from '../store/port';
 import { NOT_DELETED } from '../store/port';
 import { urn, type HcpV1Caller, type HcpV1Deps, type SourceSettler } from '../service/deps';
 import { prepareEntry, withdrawEntry } from '../service/entries';
 import { malformed } from '../service/errors';
-import {
-    credentialSourceKey,
-    mapCredential,
-    type CredentialMapping,
-    type SkipReason,
-} from './mapping';
+import { credentialSourceKey, mapCredential, type CredentialMapping } from './mapping';
 
 export type LifecycleStatus = 'active' | 'revoked' | 'suspended';
 
@@ -67,20 +58,9 @@ export const CREDENTIAL_PROVENANCE_SOURCE = 'learncard-credential';
 export const REVOKED_REASON = 'source credential revoked';
 export const DELETED_REASON = 'source credential deleted';
 
-export type PreviewState = 'new' | 'added' | 'dismissed' | 'skipped';
+export type LookupState = 'new' | 'added' | 'dismissed';
 
-export type PreviewItem = {
-    uri: string;
-    state: PreviewState;
-    sourceKey?: string;
-    reason?: SkipReason | 'not-yours';
-    name?: string;
-    category?: Category;
-    statement?: string;
-    autoSuggest?: boolean;
-    sensitive?: boolean;
-    entryId?: string;
-};
+export type LookupItem = { sourceKey: string; state: LookupState; entryId?: string };
 
 const belongsTo = (mapping: CredentialMapping, subjectDid: string, holder: CredentialHolder) =>
     mapping.subjectIds.length > 0 &&
@@ -169,37 +149,26 @@ const liveEntryId = async (
 };
 
 /**
- * Stages credentials for My info: what each would become and whether it is already
- * added or was dismissed. Writes nothing, verifies nothing: add does both.
+ * Whether each credential, by source key only, is already in My info or was dismissed.
+ * The wallet computes the keys on the device (`@learncard/helpers` mapping), so no claim
+ * reaches the brain before the person picks Add. Writes nothing.
  */
-export const previewCredentials = async (
+export const lookupCredentials = async (
     deps: HcpV1Deps,
     caller: HcpV1Caller,
-    holder: CredentialHolder,
-    credentials: HeldCredential[]
-): Promise<PreviewItem[]> => {
+    sourceKeys: string[]
+): Promise<LookupItem[]> => {
     const subjectDid = requireSubject(caller);
     const links = new Map(
         (await deps.store.listCredentialLinks(subjectDid)).map(link => [link.sourceKey, link])
     );
     return Promise.all(
-        credentials.map(async ({ uri, credential }): Promise<PreviewItem> => {
-            const mapping = mapCredential(credential);
-            if (mapping.kind === 'skipped')
-                return { uri, state: 'skipped', reason: mapping.reason };
-            if (!belongsTo(mapping, subjectDid, holder))
-                return { uri, state: 'skipped', reason: 'not-yours' };
-            const link = links.get(mapping.sourceKey) ?? null;
+        [...new Set(sourceKeys)].map(async (sourceKey): Promise<LookupItem> => {
+            const link = links.get(sourceKey) ?? null;
             const entryId = await liveEntryId(deps, subjectDid, link);
             return {
-                uri,
+                sourceKey,
                 state: entryId ? 'added' : link?.state === 'dismissed' ? 'dismissed' : 'new',
-                sourceKey: mapping.sourceKey,
-                name: mapping.name,
-                category: mapping.category,
-                statement: mapping.statement,
-                autoSuggest: mapping.autoSuggest,
-                sensitive: mapping.sensitive,
                 ...(entryId ? { entryId } : {}),
             };
         })
