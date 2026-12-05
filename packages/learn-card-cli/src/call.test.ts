@@ -1037,6 +1037,9 @@ describe('call --describe', () => {
         expect(out.result.needs).toEqual(['--write', '--chain <name>']);
         await runCall('getEthereumAddress', { describe: true }, noIo);
         expect(out.result.needs).toEqual(['--chain <name>']);
+        await runCall('generateSecp256k1KeyFromBytes', { describe: true }, noIo);
+        expect(String(out.result.doc)).toMatch(/hazmat/i);
+        expect(String(out.result.doc)).toMatch(/do not pass a LearnCard seed/i);
     });
 
     it('keeps stderr quiet in --json mode', async () => {

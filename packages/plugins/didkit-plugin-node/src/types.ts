@@ -1,1 +1,7 @@
-export type { DIDKitPlugin, DidMethod, ProofOptions, InputMetadata } from '@learncard/didkit-plugin';
+export type {
+    DIDKitPlugin,
+    DidkitPluginMethods,
+    DidMethod,
+    ProofOptions,
+    InputMetadata,
+} from '@learncard/didkit-plugin';
