@@ -13,6 +13,7 @@ import {
 import { metadataHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/metadata.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import type { ProxyOAuthServerProvider } from '@modelcontextprotocol/sdk/server/auth/providers/proxyProvider.js';
+import { isJSONRPCRequest } from '@modelcontextprotocol/sdk/types.js';
 
 import { httpErrorBody } from './errors';
 import { createSkillsRouter, type McpSkill } from './skills';
@@ -57,6 +58,20 @@ export type CreateMcpAppOptions = {
 
 const resolveTools = (tools: CreateMcpAppOptions['tools']) =>
     typeof tools === 'function' ? tools() : tools;
+
+const withToolArguments = (message: unknown): unknown => {
+    if (
+        !isJSONRPCRequest(message) ||
+        message.method !== 'tools/call' ||
+        !message.params ||
+        message.params.arguments !== undefined
+    ) {
+        return message;
+    }
+
+    // The request permits omitted arguments, while tool schemas validate an object.
+    return { ...message, params: { ...message.params, arguments: {} } };
+};
 
 /**
  * A fresh server and tool registry. McpServer.connect() owns exactly one transport,
@@ -165,7 +180,11 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
                 });
 
                 await server.connect(transport);
-                await transport.handleRequest(req, res, req.body);
+                const body: unknown = req.body;
+                const messages = Array.isArray(body)
+                    ? body.map(withToolArguments)
+                    : withToolArguments(body);
+                await transport.handleRequest(req, res, messages);
             } catch {
                 emit('error', 'request_failed');
                 if (!res.headersSent) {
