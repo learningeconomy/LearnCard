@@ -79,6 +79,7 @@ export const createRecognitionMcpAuth = ({
 }: RecognitionMcpAuthOptions): McpAuthOptions => {
     const audience = getRootResourceUrl(resourceUrl);
     const issuer = parseRecognitionEndpoint(issuerUrl, 'Recognition OAuth issuer');
+    // A bare origin is canonical when the issuer publishes it without a trailing slash.
     if (issuer.href !== issuerUrl && issuer.origin !== issuerUrl) {
         throw new TypeError('Set the Recognition OAuth issuer to its canonical URL');
     }

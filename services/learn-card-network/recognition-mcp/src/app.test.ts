@@ -379,3 +379,42 @@ describe('Recognition MCP HTTP authentication', () => {
         );
     });
 });
+
+describe('Recognition MCP tool responses', () => {
+    it.each([
+        {
+            name: 'list_recognition_templates',
+            input: {},
+            mockResponse: () =>
+                listRecognitionTemplates.mockResolvedValueOnce({
+                    records: [{ boostId: 'invalid-template-id', status: 'LIVE' }],
+                }),
+        },
+        {
+            name: 'draft_recognition',
+            input: draftInput,
+            mockResponse: () =>
+                draftRecognition.mockResolvedValueOnce({ ...receipt, expiresAt: 'invalid-expiry' }),
+        },
+    ])('reports an invalid Brain response from $name as an upstream failure', async testCase => {
+        testCase.mockResponse();
+
+        const response = await rpc(mintFixture(), 'tools/call', {
+            name: testCase.name,
+            arguments: testCase.input,
+        });
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+            result: {
+                isError: true,
+                structuredContent: {
+                    error: {
+                        code: 'upstream_unavailable',
+                        message: 'The Recognition service returned an invalid response.',
+                    },
+                },
+            },
+        });
+    });
+});

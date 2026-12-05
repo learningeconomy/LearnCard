@@ -289,6 +289,64 @@ describe('createMcpApp', () => {
         expect(server.issuer).toBe('https://auth.example.test/');
     });
 
+    it.each([
+        { protectedResourceMetadataPath: undefined, preserveIssuerIdentifier: false },
+        {
+            protectedResourceMetadataPath: '/discovery/recognition',
+            preserveIssuerIdentifier: false,
+        },
+        { protectedResourceMetadataPath: '/discovery/recognition', preserveIssuerIdentifier: true },
+    ])(
+        'serves the metadata named in the challenge for path $protectedResourceMetadataPath with issuer preservation $preserveIssuerIdentifier',
+        async ({ protectedResourceMetadataPath, preserveIssuerIdentifier }) => {
+            const publicUrl = 'https://mcp.example.test/mcp';
+            const issuerUrl = 'https://auth.example.test';
+            const expectedIssuer = preserveIssuerIdentifier ? issuerUrl : `${issuerUrl}/`;
+            const scopesSupported = ['example:read'];
+            const canonicalPath = '/.well-known/oauth-protected-resource/mcp';
+            const discoveryPath = protectedResourceMetadataPath ?? canonicalPath;
+            const app = createMcpApp({
+                serverInfo: { name: 'test-mcp', version: '0.0.0' },
+                tools: [],
+                mcpPath: '/mcp',
+                auth: {
+                    provider,
+                    issuerUrl,
+                    baseUrl: publicUrl,
+                    scopesSupported,
+                    protectedResourceMetadataPath,
+                    preserveIssuerIdentifier,
+                },
+            });
+            const listener = await new Promise<Server>(resolve => {
+                const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+            });
+            try {
+                const origin = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
+                const challenge = await fetch(`${origin}/mcp`, { method: 'POST' });
+                expect(challenge.status).toBe(401);
+                expect(challenge.headers.get('www-authenticate')).toContain(
+                    `resource_metadata="${new URL(discoveryPath, publicUrl).href}"`
+                );
+                for (const path of new Set([discoveryPath, canonicalPath])) {
+                    const resource = await fetch(`${origin}${path}`, { redirect: 'error' });
+                    expect(resource.status).toBe(200);
+                    expect(await resource.json()).toEqual({
+                        resource: publicUrl,
+                        authorization_servers: [expectedIssuer],
+                        scopes_supported: scopesSupported,
+                    });
+                }
+                const authorizationServer = await fetch(
+                    `${origin}/.well-known/oauth-authorization-server`
+                );
+                expect(await authorizationServer.json()).toMatchObject({ issuer: expectedIssuer });
+            } finally {
+                await new Promise<void>(resolve => listener.close(() => resolve()));
+            }
+        }
+    );
+
     it('lists tools with their required annotations', async () => {
         const response = await rpc(VALID_TOKEN, 1, 'tools/list');
         const body = await readJson(response);
