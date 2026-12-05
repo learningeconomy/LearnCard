@@ -225,15 +225,15 @@ export async function initLearnCard(
     }
 
     if ('seed' in config) {
-        if ('network' in config && config.network !== undefined) {
-            if ('didWeb' in config && config.didWeb !== undefined) {
+        if ('network' in config) {
+            if ('didWeb' in config) {
                 return didWebNetworkLearnCardFromSeed(config as DidWebNetworkLearnCardFromSeedArgs);
             }
 
             return networkLearnCardFromSeed(config as NetworkLearnCardFromSeedArgs);
         }
 
-        if ('didWeb' in config && config.didWeb !== undefined) {
+        if ('didWeb' in config) {
             return didWebLearnCardFromSeed(config as DidWebLearnCardFromSeedArgs);
         }
 

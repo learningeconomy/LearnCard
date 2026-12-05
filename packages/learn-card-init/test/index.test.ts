@@ -98,6 +98,15 @@ describe('LearnCard SDK', () => {
             await expect(initLearnCard({ seed: '' })).rejects.toThrow();
         });
 
+        it('should not allow an all-zero seed', async () => {
+            await expect(initLearnCard({ seed: '0'.repeat(64) })).rejects.toThrow(
+                'Key must not be all zeroes!'
+            );
+            await expect(initLearnCard({ seed: '0' })).rejects.toThrow(
+                'Key must not be all zeroes!'
+            );
+        });
+
         it('should only allow hex strings for a seed', async () => {
             await expect(initLearnCard({ seed: 'z'.repeat(64) })).rejects.toThrow();
         });
