@@ -14,6 +14,12 @@ import {
 import { getRecognitionBinding } from './auth';
 import type { RecognitionBrain } from './brain';
 
+const invalidBrainResponse = () =>
+    new McpToolError(
+        'upstream_unavailable',
+        'The Recognition service returned an invalid response.'
+    );
+
 export const createRecognitionMcpTools = (brain: RecognitionBrain): McpToolDefinition[] => [
     defineMcpTool({
         name: 'list_recognition_templates',
@@ -41,7 +47,10 @@ export const createRecognitionMcpTools = (brain: RecognitionBrain): McpToolDefin
                 context.signal
             );
 
-            return jsonToolResponse(RecognitionTemplateListValidator.parse(templates));
+            const output = RecognitionTemplateListValidator.safeParse(templates);
+            if (!output.success) throw invalidBrainResponse();
+
+            return jsonToolResponse(output.data);
         },
     }),
     defineMcpTool({
@@ -68,8 +77,10 @@ export const createRecognitionMcpTools = (brain: RecognitionBrain): McpToolDefin
             }
 
             const receipt = await brain.draftRecognition(binding, input.data, context.signal);
+            const output = RecognitionDraftReceiptValidator.safeParse(receipt);
+            if (!output.success) throw invalidBrainResponse();
 
-            return jsonToolResponse(RecognitionDraftReceiptValidator.parse(receipt));
+            return jsonToolResponse(output.data);
         },
     }),
 ];
