@@ -31,7 +31,7 @@ mod dag;
 mod jwe;
 
 use dag::{decode_cleartext, prepare_cleartext};
-use jwe::JWE;
+use jwe::{RecipientKey, JWE};
 
 // Key generation
 
@@ -51,6 +51,26 @@ pub fn generate_secp256k1_key_from_bytes(bytes: Buffer) -> Result<String> {
     let jwk_json =
         serde_json::to_string(&jwk).map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
     Ok(jwk_json)
+}
+
+#[napi(js_name = "deriveXWingKeyFromBytes")]
+pub fn derive_xwing_key_from_bytes(bytes: Buffer) -> Result<String> {
+    let jwk = jwe::derive_xwing_jwk_from_seed(&bytes)
+        .map_err(|e| Error::from_reason(format!("didkit: {}", e)))?;
+    let jwk_json =
+        serde_json::to_string(&jwk).map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+    Ok(jwk_json)
+}
+
+#[napi(js_name = "deriveXWingKeyFromJwk")]
+pub fn derive_xwing_key_from_jwk(jwk_json: String) -> Result<String> {
+    let jwk: JWK =
+        serde_json::from_str(&jwk_json).map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+    let derived = jwe::derive_xwing_jwk_from_jwk(&jwk)
+        .map_err(|e| Error::from_reason(format!("didkit: {}", e)))?;
+    let derived_json =
+        serde_json::to_string(&derived).map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+    Ok(derived_json)
 }
 
 // DID operations
@@ -365,6 +385,41 @@ pub fn create_jwe(cleartext: String, recipients: Vec<String>) -> Result<String> 
     Ok(jwe_json)
 }
 
+#[napi(js_name = "createJweExact")]
+pub fn create_jwe_exact(cleartext: String, recipients: Vec<String>) -> Result<String> {
+    let jwe = block_on(JWE::encrypt_exact(cleartext.as_bytes(), &recipients))
+        .map_err(|e| Error::from_reason(format!("jwe: {}", e)))?;
+
+    let jwe_json =
+        serde_json::to_string(&jwe).map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+
+    Ok(jwe_json)
+}
+
+#[napi(js_name = "createJweForKeys")]
+pub fn create_jwe_for_keys(
+    cleartext: String,
+    recipient_keys_json: String,
+    recipient_dids: Vec<String>,
+    exact: bool,
+) -> Result<String> {
+    let recipient_keys: Vec<RecipientKey> = serde_json::from_str(&recipient_keys_json)
+        .map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+
+    let jwe = block_on(JWE::encrypt_to_keys_and_dids(
+        cleartext.as_bytes(),
+        &recipient_keys,
+        &recipient_dids,
+        exact,
+    ))
+    .map_err(|e| Error::from_reason(format!("jwe: {}", e)))?;
+
+    let jwe_json =
+        serde_json::to_string(&jwe).map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+
+    Ok(jwe_json)
+}
+
 #[napi]
 pub fn decrypt_jwe(jwe: String, jwks_json: Vec<String>) -> Result<String> {
     let jwe: JWE =
@@ -378,7 +433,7 @@ pub fn decrypt_jwe(jwe: String, jwks_json: Vec<String>) -> Result<String> {
 
     let cleartext = jwe
         .decrypt(&jwks)
-        .ok_or_else(|| Error::from_reason("Unable to decrypt JWE".to_string()))?;
+        .map_err(|e| Error::from_reason(e.to_string()))?;
 
     String::from_utf8(cleartext).map_err(|e| Error::from_reason(format!("utf8: {}", e)))
 }
@@ -402,6 +457,53 @@ pub fn create_dag_jwe(cleartext: String, recipients: Vec<String>) -> Result<Stri
     Ok(jwe_json)
 }
 
+#[napi(js_name = "createDagJweExact")]
+pub fn create_dag_jwe_exact(cleartext: String, recipients: Vec<String>) -> Result<String> {
+    let value: serde_json::Value = serde_json::from_str(&cleartext)
+        .map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+
+    let prepared =
+        prepare_cleartext(&value, None).map_err(|e| Error::from_reason(format!("dag: {}", e)))?;
+
+    let jwe = block_on(JWE::encrypt_exact(&prepared, &recipients))
+        .map_err(|e| Error::from_reason(format!("jwe: {}", e)))?;
+
+    let jwe_json =
+        serde_json::to_string(&jwe).map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+
+    Ok(jwe_json)
+}
+
+#[napi(js_name = "createDagJweForKeys")]
+pub fn create_dag_jwe_for_keys(
+    cleartext: String,
+    recipient_keys_json: String,
+    recipient_dids: Vec<String>,
+    exact: bool,
+) -> Result<String> {
+    let value: serde_json::Value = serde_json::from_str(&cleartext)
+        .map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+
+    let recipient_keys: Vec<RecipientKey> = serde_json::from_str(&recipient_keys_json)
+        .map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+
+    let prepared =
+        prepare_cleartext(&value, None).map_err(|e| Error::from_reason(format!("dag: {}", e)))?;
+
+    let jwe = block_on(JWE::encrypt_to_keys_and_dids(
+        &prepared,
+        &recipient_keys,
+        &recipient_dids,
+        exact,
+    ))
+    .map_err(|e| Error::from_reason(format!("jwe: {}", e)))?;
+
+    let jwe_json =
+        serde_json::to_string(&jwe).map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+
+    Ok(jwe_json)
+}
+
 #[napi]
 pub fn decrypt_dag_jwe(jwe: String, jwks_json: Vec<String>) -> Result<String> {
     let jwe: JWE =
@@ -415,7 +517,7 @@ pub fn decrypt_dag_jwe(jwe: String, jwks_json: Vec<String>) -> Result<String> {
 
     let encrypted_data = jwe
         .decrypt(&jwks)
-        .ok_or_else(|| Error::from_reason("Unable to decrypt DAG-JWE".to_string()))?;
+        .map_err(|e| Error::from_reason(e.to_string()))?;
 
     // Decode the cleartext (unpad and decode CID)
     let value =
@@ -771,5 +873,50 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&json!("proof")));
+    }
+
+    #[test]
+    fn xwing_dag_jwe_for_keys_round_trip_and_typed_errors() {
+        let xwing_jwk_json = derive_xwing_key_from_jwk(KEY.to_string()).unwrap();
+        let xwing_jwk: Value = serde_json::from_str(&xwing_jwk_json).unwrap();
+        assert_eq!(xwing_jwk["crv"], json!("LC-X-Wing"));
+
+        let pub_jwk = json!({
+            "kty": xwing_jwk["kty"],
+            "crv": xwing_jwk["crv"],
+            "x": xwing_jwk["x"],
+        });
+        let keys_json = serde_json::to_string(&json!([{ "jwk": pub_jwk }])).unwrap();
+        let payload = json!({ "secret": "pqc-node-native-test", "count": 42 });
+
+        let jwe_json =
+            create_dag_jwe_for_keys(payload.to_string(), keys_json, vec![], true).unwrap();
+        let jwe_val: Value = serde_json::from_str(&jwe_json).unwrap();
+        assert_eq!(jwe_val["recipients"][0]["header"]["alg"], json!("LC-XWING-XC20PKW"));
+        assert!(jwe_val["recipients"][0]["header"]["ek"].is_string());
+        assert!(jwe_val["recipients"][0]["header"]["epk"].is_object());
+
+        // Decrypt with wallet's Ed25519 key (HKDF-derived X-Wing)
+        let decrypted = decrypt_dag_jwe(jwe_json.clone(), vec![KEY.to_string()]).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&decrypted).unwrap(), payload);
+
+        // Wrong key returns JWE_NO_MATCHING_RECIPIENT
+        let wrong_key =
+            serde_json::to_string(&JWK::generate_ed25519_from_bytes(&[9u8; 32]).unwrap()).unwrap();
+        let err = decrypt_dag_jwe(jwe_json.clone(), vec![wrong_key]).unwrap_err();
+        assert!(err.reason.contains("JWE_NO_MATCHING_RECIPIENT"));
+
+        // Tampered ciphertext returns JWE_CONTENT_AUTH_FAILED
+        let mut tampered = jwe_val;
+        tampered["tag"] = json!("AAAAAAAAAAAAAAAAAAAAAA");
+        let err = decrypt_dag_jwe(tampered.to_string(), vec![KEY.to_string()]).unwrap_err();
+        assert!(err.reason.contains("JWE_CONTENT_AUTH_FAILED"));
+
+        // Exact mode rejects unresolved recipient
+        assert!(create_dag_jwe_exact(
+            payload.to_string(),
+            vec![DID.to_string(), "did:unknown:missing".to_string()]
+        )
+        .is_err());
     }
 }

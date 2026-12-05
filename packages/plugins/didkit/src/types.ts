@@ -1,5 +1,6 @@
 import {
     JWE,
+    JweRecipientKey,
     JWKWithPrivateKey,
     UnsignedVC,
     UnsignedVP,
@@ -14,6 +15,7 @@ import { Plugin } from '@learncard/core';
 /** @group DIDKit Plugin */
 export type DidMethod =
     | 'key'
+    | 'jwk'
     | 'tz'
     | 'ethr'
     | `pkh:${
@@ -65,6 +67,8 @@ export type InputMetadata = {
 export type DidkitPluginMethods = {
     generateEd25519KeyFromBytes: (bytes: Uint8Array) => JWKWithPrivateKey;
     generateSecp256k1KeyFromBytes: (bytes: Uint8Array) => JWKWithPrivateKey;
+    deriveXWingKeyFromBytes: (bytes: Uint8Array) => JWKWithPrivateKey;
+    deriveXWingKeyFromJwk: (keypair: JWKWithPrivateKey) => JWKWithPrivateKey;
     keyToDid: (type: DidMethod, keypair: JWKWithPrivateKey) => string;
     keyToVerificationMethod: (type: string, keypair: JWKWithPrivateKey) => Promise<string>;
     didToVerificationMethod: (did: string) => Promise<string>;
@@ -87,8 +91,22 @@ export type DidkitPluginMethods = {
     resolveDid: (did: string, inputMetadata?: InputMetadata) => Promise<DidDocument>;
     didResolver: (did: string, inputMetadata?: InputMetadata) => Promise<DIDResolutionResult>;
     createJwe: (cleartext: string, recipients: string[]) => Promise<JWE>;
+    createJweExact: (cleartext: string, recipients: string[]) => Promise<JWE>;
+    createJweForKeys: (
+        cleartext: string,
+        recipientKeys: JweRecipientKey[],
+        recipientDids?: string[],
+        exact?: boolean
+    ) => Promise<JWE>;
     decryptJwe: (jwe: JWE, jwks: JWKWithPrivateKey[]) => Promise<string>;
     createDagJwe: <T>(cleartext: T, recipients: string[]) => Promise<JWE>;
+    createDagJweExact: <T>(cleartext: T, recipients: string[]) => Promise<JWE>;
+    createDagJweForKeys: <T>(
+        cleartext: T,
+        recipientKeys: JweRecipientKey[],
+        recipientDids?: string[],
+        exact?: boolean
+    ) => Promise<JWE>;
     decryptDagJwe: <T>(jwe: JWE, jwks: JWKWithPrivateKey[]) => Promise<T>;
     clearDidWebCache: () => Promise<void>;
 };

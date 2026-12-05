@@ -5,7 +5,7 @@ import { neogma } from '@instance';
 import { deriveIntegrationWebhookState } from '@helpers/integrations.helpers';
 import { WEBHOOK_SECRET_PREVIOUS_TTL_MS } from 'src/constants/integration-events';
 import {
-    decryptWebhookSecret,
+    decryptAndMaybeReencryptWebhookSecret,
     encryptWebhookSecret,
     generateWebhookSecret,
 } from '@helpers/integration-webhook-secret.helpers';
@@ -215,7 +215,35 @@ const fingerprintOf = (state: StoredDeliveryState): string =>
         )
         .digest('hex');
 
+const compareAndSwapWebhookSecret = async (
+    integrationId: string,
+    property: 'webhookSecretEnc' | 'webhookSecretPrevEnc',
+    expectedOldEnc: string,
+    nextEnc: string
+): Promise<boolean> => {
+    try {
+        const result = await neogma.queryRunner.run(
+            `MATCH (integration:Integration {id: $id})
+             WHERE integration.${property} = $expectedOldEnc
+             SET integration.${property} = $nextEnc
+             RETURN count(integration) AS updated`,
+            { id: integrationId, expectedOldEnc, nextEnc }
+        );
+
+        const updated = result.records[0]?.get('updated');
+        const count =
+            typeof updated === 'object' && updated !== null && 'toNumber' in updated
+                ? (updated as { toNumber: () => number }).toNumber()
+                : Number(updated ?? 0);
+
+        return count > 0;
+    } catch {
+        return false;
+    }
+};
+
 const buildDeliveryConfig = async (
+    integrationId: string,
     state: StoredDeliveryState
 ): Promise<IntegrationWebhookDeliveryConfig | null> => {
     const { webhookUrl, secretEnc, previousEnc, contractEventsEnabledAt } = state;
@@ -223,11 +251,38 @@ const buildDeliveryConfig = async (
     if (typeof webhookUrl !== 'string' || webhookUrl.length === 0) return null;
     if (typeof secretEnc !== 'string' || secretEnc.length === 0) return null;
 
-    const secrets = [await decryptWebhookSecret(secretEnc)];
+    const primary = await decryptAndMaybeReencryptWebhookSecret(secretEnc);
+
+    if (primary.reencrypted) {
+        const swapped = await compareAndSwapWebhookSecret(
+            integrationId,
+            'webhookSecretEnc',
+            secretEnc,
+            primary.reencrypted
+        );
+
+        if (swapped) state.secretEnc = primary.reencrypted;
+    }
+
+    const secrets = [primary.secret];
 
     if (isUsablePrevious(state)) {
         try {
-            secrets.push(await decryptWebhookSecret(String(previousEnc)));
+            const prevEncStr = String(previousEnc);
+            const prev = await decryptAndMaybeReencryptWebhookSecret(prevEncStr);
+
+            if (prev.reencrypted) {
+                const swapped = await compareAndSwapWebhookSecret(
+                    integrationId,
+                    'webhookSecretPrevEnc',
+                    prevEncStr,
+                    prev.reencrypted
+                );
+
+                if (swapped) state.previousEnc = prev.reencrypted;
+            }
+
+            secrets.push(prev.secret);
         } catch {
             // The current secret alone still produces a valid signature.
             console.warn('integration_events: previous_secret_unreadable');
@@ -253,7 +308,7 @@ export const getIntegrationWebhookDeliveryConfig = async (
 ): Promise<IntegrationWebhookDeliveryConfig | null> => {
     const state = await readStoredDeliveryState(integrationId);
 
-    return state ? buildDeliveryConfig(state) : null;
+    return state ? buildDeliveryConfig(integrationId, state) : null;
 };
 
 export type IntegrationWebhookDeliverySnapshot = {
@@ -270,7 +325,9 @@ export const getIntegrationWebhookDeliverySnapshot = async (
 
     if (!state) return { fingerprint: null, config: null };
 
-    return { fingerprint: fingerprintOf(state), config: await buildDeliveryConfig(state) };
+    const config = await buildDeliveryConfig(integrationId, state);
+
+    return { fingerprint: fingerprintOf(state), config };
 };
 
 /**

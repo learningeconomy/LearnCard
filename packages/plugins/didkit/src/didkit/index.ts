@@ -11,7 +11,7 @@ export * from './pkg/didkit_wasm';
  * how Prettier wraps the `init` signature. Do not inline it back into the parameter list.
  */
 export const DEFAULT_DIDKIT_WASM_URL =
-    'https://assets.learncard.ai/didkit/sha256-fd488346fea57a121df8671ca8a592c0e5837e187438bf34b2d4cea449956bbd/didkit_wasm_bg.wasm';
+    'https://assets.learncard.ai/didkit/sha256-c30797c3d4548ad1814a1136e716096bec9b851ef68f3272706a570ee0a13e62/didkit_wasm_bg.wasm';
 
 // One shared WASM init. Concurrent and repeated callers await the same promise; a failed
 // init clears it so the next caller can retry instead of inheriting a poisoned rejection.

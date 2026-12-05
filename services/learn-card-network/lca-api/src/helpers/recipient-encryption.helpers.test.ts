@@ -2,9 +2,18 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { initLearnCard } from '@learncard/init';
 import { base58btc } from 'multiformats/bases/base58';
-import type { DidDocument, VC, VerificationMethod } from '@learncard/types';
+import {
+    LEGACY_X25519_JWE_ALG,
+    XWING_JWE_ALG,
+    XWING_VM_TYPE,
+    type DidDocument,
+    type VC,
+    type VerificationMethod,
+} from '@learncard/types';
 import {
     encryptCredentialForRecipients,
+    getRecipientEncryptionX25519FallbackCount,
+    resetRecipientEncryptionX25519FallbackCount,
     resolveRecipientEncrypters,
 } from './recipient-encryption.helpers';
 
@@ -125,5 +134,47 @@ describe('recipient key snapshots', () => {
         await expect(encryptCredentialForRecipients(payload, encrypters)).rejects.toThrow(
             'Encryption did not cover every recipient key'
         );
+    });
+
+    it('selects X-Wing exclusively when a DID advertises both X-Wing and X25519, and supports mixed recipients (N8, N12)', async () => {
+        resetRecipientEncryptionX25519FallbackCount();
+
+        const { d: _d, ...holderXWingPub } = holder.invoke.deriveXWingKeyFromJwk(
+            holder.id.keypair()
+        );
+        const holderXWingMethod: KeyMethod = {
+            id: `${did}#xwing-1`,
+            controller: did,
+            type: XWING_VM_TYPE,
+            publicKeyJwk: holderXWingPub,
+        };
+        const dualDoc: DidDocument = {
+            '@context': ['https://www.w3.org/ns/did/v1'],
+            id: did,
+            keyAgreement: [{ ...holderKey, id: `${did}#x25519-1` }, holderXWingMethod],
+        };
+
+        // Holder has X-Wing + X25519; rotated has legacy X25519 only
+        const encrypters = await resolveRecipientEncrypters(
+            [did, rotated.id.did()],
+            async target => (target === did ? dualDoc : documentFor(rotatedKey))
+        );
+
+        // Exactly 2 recipients: X-Wing ONLY for holder (never X25519 alongside) + X25519 for rotated
+        expect(encrypters).toHaveLength(2);
+        expect(encrypters[0]?.alg).toBe(XWING_JWE_ALG);
+        expect(encrypters[1]?.alg).toBe(LEGACY_X25519_JWE_ALG);
+        expect(getRecipientEncryptionX25519FallbackCount()).toBe(1);
+
+        const jwe = await encryptCredentialForRecipients(payload, encrypters);
+
+        expect(jwe.recipients).toHaveLength(2);
+        expect(jwe.recipients?.[0]?.header.alg).toBe(XWING_JWE_ALG);
+        expect(jwe.recipients?.[0]?.header.ek).toBeTruthy();
+        expect(jwe.recipients?.[1]?.header.alg).toBe(LEGACY_X25519_JWE_ALG);
+
+        // Both holders decrypt via DIDKit
+        expect(await holder.invoke.decryptDagJwe(jwe)).toEqual(payload);
+        expect(await rotated.invoke.decryptDagJwe(jwe)).toEqual(payload);
     });
 });

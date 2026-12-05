@@ -38,6 +38,9 @@ export interface QrLoginRequesterProps {
 
     /** Hide the built-in title + description (useful when a parent wrapper already provides them) */
     hideHeader?: boolean;
+
+    /** Phase B write gate (default `false`): advertise an ephemeral X-Wing key + QR commitment */
+    enableXWing?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -101,6 +104,7 @@ export const QrLoginRequester: React.FC<QrLoginRequesterProps> = ({
     onCancel,
     renderQrCode,
     hideHeader,
+    enableXWing,
 }) => {
     const {
         status,
@@ -115,7 +119,7 @@ export const QrLoginRequester: React.FC<QrLoginRequesterProps> = ({
         start,
         cancel,
         restart,
-    } = useQrLoginRequester(serverUrl);
+    } = useQrLoginRequester(serverUrl, undefined, enableXWing ? { enableXWing: true } : undefined);
 
     // Auto-start on mount
     useEffect(() => {

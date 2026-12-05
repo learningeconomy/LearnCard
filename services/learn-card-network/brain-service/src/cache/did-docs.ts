@@ -1,7 +1,11 @@
 import cache from '@cache';
+import { isPqcPublishXWingKeysEnabled } from '@environment';
 import { DidDocument } from '@learncard/types';
 
-export const getDidDocCacheKey = (profileId: string): string => `did-doc:${profileId}`;
+const getXWingCacheSuffix = (): string => (isPqcPublishXWingKeysEnabled() ? ':xwing' : '');
+
+export const getDidDocCacheKey = (profileId: string): string =>
+    `did-doc:${profileId}${getXWingCacheSuffix()}`;
 
 export const getDidDocForProfile = async (profileId: string): Promise<DidDocument> => {
     const result = await cache.get(getDidDocCacheKey(profileId), true);
@@ -14,7 +18,7 @@ export const setDidDocForProfile = async (profileId: string, doc: DidDocument) =
 };
 
 export const deleteDidDocForProfile = async (profileId: string) => {
-    return cache.delete([getDidDocCacheKey(profileId)]);
+    return cache.delete([`did-doc:${profileId}`, `did-doc:${profileId}:xwing`]);
 };
 
 export const getDidDocCacheKeyForApp = (slug: string): string => `app-did-doc:${slug}`;
@@ -29,7 +33,8 @@ export const setDidDocForApp = async (slug: string, doc: DidDocument) => {
     return cache.set(getDidDocCacheKeyForApp(slug), JSON.stringify(doc));
 };
 
-export const getManagerDidDocCacheKey = (id: string): string => `manager-did-doc:${id}`;
+export const getManagerDidDocCacheKey = (id: string): string =>
+    `manager-did-doc:${id}${getXWingCacheSuffix()}`;
 
 export const getDidDocForProfileManager = async (id: string): Promise<DidDocument> => {
     const result = await cache.get(getManagerDidDocCacheKey(id), true);
@@ -42,5 +47,5 @@ export const setDidDocForProfileManager = async (id: string, doc: DidDocument) =
 };
 
 export const deleteDidDocForProfileManager = async (id: string) => {
-    return cache.delete([getManagerDidDocCacheKey(id)]);
+    return cache.delete([`manager-did-doc:${id}`, `manager-did-doc:${id}:xwing`]);
 };

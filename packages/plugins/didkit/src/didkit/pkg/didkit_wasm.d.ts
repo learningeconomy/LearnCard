@@ -1,31 +1,37 @@
 /* tslint:disable */
 /* eslint-disable */
+export function prepareIssuePresentation(presentation: string, linked_data_proof_options: string, public_key: string): Promise<any>;
+export function createJwe(cleartext: string, recipients: string[]): Promise<any>;
+export function deriveXWingKeyFromBytes(bytes: Uint8Array): string;
+export function didToVerificationMethod(did: string): Promise<any>;
+export function issuePresentation(presentation: string, proof_options: string, key: string, context_map: string): Promise<any>;
+export function contextLoader(url: string): Promise<any>;
+export function keyToDID(method_pattern: string, jwk: string): string;
+export function completeIssueCredential(credential: string, preparation: string, signature: string): Promise<any>;
+export function generateSecp256k1Key(): string;
+export function keyToVerificationMethod(method_pattern: string, jwk: string): Promise<any>;
+export function deriveXWingKeyFromJwk(jwk_json: string): string;
+export function createJweForKeys(cleartext: string, recipient_keys_json: string, recipient_dids: string[], exact: boolean): Promise<any>;
 export function getVersion(): string;
-export function completeIssuePresentation(presentation: string, preparation: string, signature: string): Promise<any>;
-export function verifyPresentation(vp: string, proof_options: string, context_map: string): Promise<any>;
+export function generateEd25519KeyFromBytes(bytes: Uint8Array): string;
 export function DIDAuth(holder: string, linked_data_proof_options: string, key: string, context_map: string): Promise<any>;
 export function JWKFromTezos(tz: string): Promise<any>;
-export function contextLoader(url: string): Promise<any>;
-export function clearCache(): Promise<any>;
-export function didResolver(did: string, input_metadata: string): Promise<any>;
-export function resolveDID(did: string, input_metadata: string): Promise<any>;
-export function keyToDID(method_pattern: string, jwk: string): string;
-export function keyToVerificationMethod(method_pattern: string, jwk: string): Promise<any>;
-export function didToVerificationMethod(did: string): Promise<any>;
-export function issueCredential(credential: string, proof_options: string, key: string, context_map: string): Promise<any>;
-export function prepareIssueCredential(credential: string, linked_data_proof_options: string, public_key: string): Promise<any>;
-export function completeIssueCredential(credential: string, preparation: string, signature: string): Promise<any>;
-export function verifyCredential(vc: string, proof_options: string, context_map: string): Promise<any>;
-export function issuePresentation(presentation: string, proof_options: string, key: string, context_map: string): Promise<any>;
-export function prepareIssuePresentation(presentation: string, linked_data_proof_options: string, public_key: string): Promise<any>;
-export function generateEd25519Key(): string;
-export function generateEd25519KeyFromBytes(bytes: Uint8Array): string;
-export function generateSecp256k1Key(): string;
-export function generateSecp256k1KeyFromBytes(bytes: Uint8Array): string;
-export function createJwe(cleartext: string, recipients: string[]): Promise<any>;
+export function completeIssuePresentation(presentation: string, preparation: string, signature: string): Promise<any>;
 export function decryptJwe(jwe: string, jwks: string[]): Promise<any>;
+export function createDagJweForKeys(cleartext: any, recipient_keys_json: string, recipient_dids: string[], exact: boolean): Promise<any>;
+export function createJweExact(cleartext: string, recipients: string[]): Promise<any>;
+export function generateEd25519Key(): string;
+export function resolveDID(did: string, input_metadata: string): Promise<any>;
+export function issueCredential(credential: string, proof_options: string, key: string, context_map: string): Promise<any>;
+export function verifyPresentation(vp: string, proof_options: string, context_map: string): Promise<any>;
+export function generateSecp256k1KeyFromBytes(bytes: Uint8Array): string;
+export function createDagJweExact(cleartext: any, recipients: string[]): Promise<any>;
 export function createDagJwe(cleartext: any, recipients: string[]): Promise<any>;
+export function verifyCredential(vc: string, proof_options: string, context_map: string): Promise<any>;
+export function didResolver(did: string, input_metadata: string): Promise<any>;
 export function decryptDagJwe(jwe: string, jwks: string[]): Promise<any>;
+export function clearCache(): Promise<any>;
+export function prepareIssueCredential(credential: string, linked_data_proof_options: string, public_key: string): Promise<any>;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -38,9 +44,15 @@ export interface InitOutput {
   readonly completeIssuePresentation: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
   readonly contextLoader: (a: number, b: number) => number;
   readonly createDagJwe: (a: number, b: number, c: number) => number;
+  readonly createDagJweExact: (a: number, b: number, c: number) => number;
+  readonly createDagJweForKeys: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
   readonly createJwe: (a: number, b: number, c: number, d: number) => number;
+  readonly createJweExact: (a: number, b: number, c: number, d: number) => number;
+  readonly createJweForKeys: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
   readonly decryptDagJwe: (a: number, b: number, c: number, d: number) => number;
   readonly decryptJwe: (a: number, b: number, c: number, d: number) => number;
+  readonly deriveXWingKeyFromBytes: (a: number, b: number, c: number) => void;
+  readonly deriveXWingKeyFromJwk: (a: number, b: number, c: number) => void;
   readonly didResolver: (a: number, b: number, c: number, d: number) => number;
   readonly didToVerificationMethod: (a: number, b: number) => number;
   readonly generateEd25519Key: (a: number) => void;
@@ -65,8 +77,8 @@ export interface InitOutput {
   readonly __wbindgen_export_3: WebAssembly.Table;
   readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
   readonly __wbindgen_export_4: (a: number, b: number, c: number) => void;
-  readonly __wbindgen_export_5: (a: number, b: number) => void;
-  readonly __wbindgen_export_6: (a: number, b: number, c: number) => void;
+  readonly __wbindgen_export_5: (a: number, b: number, c: number) => void;
+  readonly __wbindgen_export_6: (a: number, b: number) => void;
   readonly __wbindgen_export_7: (a: number, b: number, c: number, d: number) => void;
 }
 

@@ -5,6 +5,7 @@ import type { MongoRuntime } from './mongo';
 import {
     createFieldAad,
     isEncryptedEnvelope,
+    needsXWingEnvelopeReencryption,
     type EncryptedJsonEnvelopeV1,
     type EncryptionService,
 } from './security/encryption';
@@ -207,7 +208,57 @@ export const createMongoLearnCardAssistantProfileRepository = (
                     ownerDid,
                 } as Filter<StoredLearnCardAssistantProfile>)) ?? undefined;
 
-            return stored ? (await decryptProfile(stored)).profile : undefined;
+            if (!stored) return undefined;
+
+            const decrypted = await decryptProfile(stored);
+
+            if (
+                encryption.reencryptEnvelopeToXWing &&
+                (needsXWingEnvelopeReencryption(stored.name) ||
+                    needsXWingEnvelopeReencryption(stored.personality))
+            ) {
+                try {
+                    const nextFields: Partial<StoredLearnCardAssistantProfile> = {};
+                    const casFilter: Record<string, unknown> = { ownerDid };
+
+                    if (needsXWingEnvelopeReencryption(stored.name)) {
+                        const result = await encryption.reencryptEnvelopeToXWing<string>(
+                            stored.name,
+                            aad(stored, 'name')
+                        );
+
+                        if (result.reencrypted) {
+                            nextFields.name = result.reencrypted;
+                            casFilter['name.jwe.ciphertext'] = stored.name.jwe.ciphertext;
+                        }
+                    }
+
+                    if (needsXWingEnvelopeReencryption(stored.personality)) {
+                        const result = await encryption.reencryptEnvelopeToXWing<string>(
+                            stored.personality,
+                            aad(stored, 'personality')
+                        );
+
+                        if (result.reencrypted) {
+                            nextFields.personality = result.reencrypted;
+                            casFilter['personality.jwe.ciphertext'] =
+                                stored.personality.jwe.ciphertext;
+                        }
+                    }
+
+                    if (Object.keys(nextFields).length > 0) {
+                        await collection.updateOne(
+                            casFilter as Filter<StoredLearnCardAssistantProfile>,
+                            { $set: nextFields }
+                        );
+                    }
+                } catch (error) {
+                    // Best-effort lazy re-encryption must never break a valid read.
+                    console.warn('[pqc] AI Agent profile lazy re-encryption skipped', error);
+                }
+            }
+
+            return decrypted.profile;
         },
         upsert: async profile => {
             await ensureIndexes();

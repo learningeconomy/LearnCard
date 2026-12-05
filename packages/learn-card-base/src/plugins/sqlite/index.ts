@@ -1,6 +1,12 @@
 import { withSQLiteDatabase } from 'learn-card-base/SQL/connection';
-import { LearnCard } from '@learncard/core';
-import { CredentialRecord } from '@learncard/types';
+import { LearnCard, Plugin } from '@learncard/core';
+import {
+    CredentialRecord,
+    JWE,
+    VC,
+    countLegacyX25519Recipients,
+    hasLegacyX25519Recipient,
+} from '@learncard/types';
 import { stringify } from 'learn-card-base/helpers/jsonHelpers';
 import {
     ensureCredentialCacheTableExists,
@@ -11,14 +17,60 @@ import {
     ensureIndexTableExists,
 } from 'learn-card-base/hooks/useSQLiteStorage';
 import sqliteStore from 'learn-card-base/stores/sqliteStore';
-import { SQLitePlugin, SQLitePluginDependentMethods } from './types';
+import { SQLitePlugin, SQLitePluginDependentMethods, SQLitePluginOptions } from './types';
+
+type SQLiteDependentLearnCard = LearnCard<Plugin[], 'id', SQLitePluginDependentMethods>;
+
+export const tryBuildXWingReplacement = async <T>(
+    learnCard: SQLiteDependentLearnCard,
+    oldJwe: JWE,
+    decrypted: T
+): Promise<JWE | undefined> => {
+    if ((oldJwe.recipients?.length ?? 0) !== 1 || !hasLegacyX25519Recipient(oldJwe)) {
+        return undefined;
+    }
+
+    let candidate: JWE;
+
+    if (
+        typeof learnCard.invoke.deriveXWingKeyFromJwk === 'function' &&
+        typeof learnCard.invoke.createDagJweForKeys === 'function' &&
+        typeof learnCard.id.keypair === 'function'
+    ) {
+        const { d: _private, ...publicJwk } = learnCard.invoke.deriveXWingKeyFromJwk(
+            learnCard.id.keypair()
+        );
+
+        candidate = await learnCard.invoke.createDagJweForKeys(
+            decrypted,
+            [{ jwk: publicJwk }],
+            [],
+            true
+        );
+    } else {
+        candidate = await learnCard.invoke.createDagJwe(decrypted, [learnCard.id.did()]);
+    }
+
+    if (countLegacyX25519Recipients(candidate) >= countLegacyX25519Recipients(oldJwe)) {
+        return undefined;
+    }
+
+    const verified = await learnCard.invoke.decryptDagJwe<T>(candidate);
+
+    if (stringify(verified) !== stringify(decrypted)) {
+        throw new Error('SQLite X-Wing re-encryption verification failed');
+    }
+
+    return candidate;
+};
 
 export const getSQLitePlugin = async (
-    learnCard: LearnCard<any, 'id', SQLitePluginDependentMethods>
+    learnCard: SQLiteDependentLearnCard,
+    options: SQLitePluginOptions = {}
 ): Promise<SQLitePlugin> => {
-    const getIndex = async (
-        _learnCard: LearnCard<any, 'id', SQLitePluginDependentMethods>
-    ): Promise<CredentialRecord[]> => {
+    const enableXWingLazyReencryption = options.enableXWingLazyReencryption ?? false;
+
+    const getIndex = async (_learnCard: SQLiteDependentLearnCard): Promise<CredentialRecord[]> => {
         // TODO: Add query support
         const db = sqliteStore.get.db();
 
@@ -32,14 +84,42 @@ export const getSQLitePlugin = async (
 
             if (result.values?.length === 0) return [];
 
-            const encryptedRecords = JSON.parse(result.values![0].records);
+            const rawRecords = result.values![0].records as string;
+            const encryptedRecords = JSON.parse(rawRecords) as JWE;
+            const decrypted = (await _learnCard.invoke.decryptDagJwe(
+                encryptedRecords
+            )) as CredentialRecord[];
 
-            return _learnCard.invoke.decryptDagJwe(encryptedRecords) as any;
+            if (
+                enableXWingLazyReencryption &&
+                (encryptedRecords.recipients?.length ?? 0) === 1 &&
+                hasLegacyX25519Recipient(encryptedRecords)
+            ) {
+                try {
+                    const replacement = await tryBuildXWingReplacement(
+                        _learnCard,
+                        encryptedRecords,
+                        decrypted
+                    );
+
+                    if (replacement) {
+                        await db.run(
+                            'UPDATE indexRecords SET records = ? WHERE did = ? AND records = ?;',
+                            [JSON.stringify(replacement), learnCard.id.did(), rawRecords]
+                        );
+                    }
+                } catch (error) {
+                    // Best-effort lazy re-encryption must never break a valid read.
+                    _learnCard.debug?.('[pqc] SQLite index lazy re-encryption skipped', error);
+                }
+            }
+
+            return decrypted;
         });
     };
 
     const upsertIndex = async (
-        _learnCard: LearnCard<any, 'id', SQLitePluginDependentMethods>,
+        _learnCard: SQLiteDependentLearnCard,
         records: CredentialRecord[]
     ) => {
         const db = sqliteStore.get.db();
@@ -88,9 +168,38 @@ export const getSQLitePlugin = async (
 
                     if (result.values?.length === 0) return undefined;
 
-                    const encryptedVc = JSON.parse(result.values![0].credential);
+                    const rawCredential = result.values![0].credential as string;
+                    const encryptedVc = JSON.parse(rawCredential) as JWE;
+                    const decrypted = await _learnCard.invoke.decryptDagJwe(encryptedVc);
 
-                    return _learnCard.invoke.decryptDagJwe(encryptedVc) as any;
+                    if (
+                        enableXWingLazyReencryption &&
+                        (encryptedVc.recipients?.length ?? 0) === 1 &&
+                        hasLegacyX25519Recipient(encryptedVc)
+                    ) {
+                        try {
+                            const replacement = await tryBuildXWingReplacement(
+                                _learnCard,
+                                encryptedVc,
+                                decrypted
+                            );
+
+                            if (replacement) {
+                                await db.run(
+                                    'UPDATE credentials SET credential = ? WHERE id = ? AND credential = ?;',
+                                    [JSON.stringify(replacement), id, rawCredential]
+                                );
+                            }
+                        } catch (error) {
+                            // Best-effort lazy re-encryption must never break a valid read.
+                            _learnCard.debug?.(
+                                '[pqc] SQLite credential lazy re-encryption skipped',
+                                error
+                            );
+                        }
+                    }
+
+                    return decrypted as VC;
                 });
             },
         },

@@ -88,6 +88,7 @@ const RECOVERY_EMAIL_CODE_TTL_SECS = 15 * 60; // 15 minutes
 const RECOVERY_METHOD_CONFIRMATION_TTL_MS = 15 * 60 * 1000;
 const MAX_RECOVERY_METHOD_CONFIRMATION_ATTEMPTS = 5;
 const EMAIL_RELAY_ALGORITHM = 'P-256-HKDF-SHA256-AES-256-GCM' as const;
+const EMAIL_RELAY_V2_ALGORITHM = 'X-Wing-HKDF-SHA256-AES-256-GCM' as const;
 const ESCROW_RELAY_TIMEOUT_MS = 15_000;
 
 // Rate limiting for recovery email verification (brute-force protection)
@@ -132,7 +133,7 @@ const RecoveryMethodResponseValidator = z.object({
     shareVersion: z.number().optional(),
 });
 
-const EmailRelayEnvelopeValidator = z
+const EmailRelayEnvelopeV1Validator = z
     .object({
         version: z.literal(1),
         algorithm: z.literal(EMAIL_RELAY_ALGORITHM),
@@ -143,6 +144,23 @@ const EmailRelayEnvelopeValidator = z
         ciphertext: z.string().min(1).max(16_384),
     })
     .strict();
+
+const EmailRelayEnvelopeV2Validator = z
+    .object({
+        version: z.literal(2),
+        algorithm: z.literal(EMAIL_RELAY_V2_ALGORITHM),
+        keyId: z.string().regex(/^[A-Za-z0-9._-]{1,128}$/),
+        kemCiphertext: z.string().min(1).max(2_048),
+        salt: z.string().min(1).max(128),
+        iv: z.string().min(1).max(64),
+        ciphertext: z.string().min(1).max(16_384),
+    })
+    .strict();
+
+const EmailRelayEnvelopeValidator = z.discriminatedUnion('version', [
+    EmailRelayEnvelopeV1Validator,
+    EmailRelayEnvelopeV2Validator,
+]);
 
 type EmailRelayEnvelope = z.infer<typeof EmailRelayEnvelopeValidator>;
 

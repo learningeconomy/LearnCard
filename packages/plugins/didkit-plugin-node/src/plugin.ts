@@ -7,11 +7,27 @@ interface NativeAddon {
     // Sync functions (pure CPU-bound operations - no network)
     generateEd25519KeyFromBytes(bytes: Buffer): string;
     generateSecp256K1KeyFromBytes(bytes: Buffer): string;
+    deriveXWingKeyFromBytes(bytes: Buffer): string;
+    deriveXWingKeyFromJwk(jwkJson: string): string;
     keyToDid(methodPattern: string, jwkJson: string): string;
     contextLoader(url: string): string;
     createJwe(cleartext: string, recipients: string[]): string;
+    createJweExact(cleartext: string, recipients: string[]): string;
+    createJweForKeys(
+        cleartext: string,
+        recipientKeysJson: string,
+        recipientDids: string[],
+        exact: boolean
+    ): string;
     decryptJwe(jwe: string, jwks: string[]): string;
     createDagJwe(cleartext: string, recipients: string[]): string;
+    createDagJweExact(cleartext: string, recipients: string[]): string;
+    createDagJweForKeys(
+        cleartext: string,
+        recipientKeysJson: string,
+        recipientDids: string[],
+        exact: boolean
+    ): string;
     decryptDagJwe(jwe: string, jwks: string[]): string;
 
     // Async functions (may involve DID resolution which can make HTTP requests)
@@ -155,6 +171,16 @@ export const getDidKitPlugin = async (
                 return JSON.parse(jwkJson) as JWKWithPrivateKey;
             },
 
+            deriveXWingKeyFromBytes: (_learnCard, bytes) => {
+                const jwkJson = native.deriveXWingKeyFromBytes(Buffer.from(bytes));
+                return JSON.parse(jwkJson) as JWKWithPrivateKey;
+            },
+
+            deriveXWingKeyFromJwk: (_learnCard, keypair) => {
+                const jwkJson = native.deriveXWingKeyFromJwk(JSON.stringify(keypair));
+                return JSON.parse(jwkJson) as JWKWithPrivateKey;
+            },
+
             keyToDid: (_learnCard, type: DidMethod, keypair) => {
                 return native.keyToDid(type, JSON.stringify(keypair));
             },
@@ -256,6 +282,27 @@ export const getDidKitPlugin = async (
                 return JSON.parse(result);
             },
 
+            createJweExact: async (_learnCard, cleartext, recipients) => {
+                const result = native.createJweExact(cleartext, recipients);
+                return JSON.parse(result);
+            },
+
+            createJweForKeys: async (
+                _learnCard,
+                cleartext,
+                recipientKeys,
+                recipientDids = [],
+                exact = true
+            ) => {
+                const result = native.createJweForKeys(
+                    cleartext,
+                    JSON.stringify(recipientKeys),
+                    recipientDids,
+                    exact
+                );
+                return JSON.parse(result);
+            },
+
             decryptJwe: async (_learnCard, jwe, jwks) => {
                 return native.decryptJwe(
                     JSON.stringify(jwe),
@@ -265,6 +312,27 @@ export const getDidKitPlugin = async (
 
             createDagJwe: async (_learnCard, cleartext, recipients) => {
                 const result = native.createDagJwe(JSON.stringify(cleartext), recipients);
+                return JSON.parse(result);
+            },
+
+            createDagJweExact: async (_learnCard, cleartext, recipients) => {
+                const result = native.createDagJweExact(JSON.stringify(cleartext), recipients);
+                return JSON.parse(result);
+            },
+
+            createDagJweForKeys: async (
+                _learnCard,
+                cleartext,
+                recipientKeys,
+                recipientDids = [],
+                exact = true
+            ) => {
+                const result = native.createDagJweForKeys(
+                    JSON.stringify(cleartext),
+                    JSON.stringify(recipientKeys),
+                    recipientDids,
+                    exact
+                );
                 return JSON.parse(result);
             },
 

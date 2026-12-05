@@ -2,6 +2,8 @@ import init, {
     InitInput,
     generateEd25519KeyFromBytes,
     generateSecp256k1KeyFromBytes,
+    deriveXWingKeyFromBytes,
+    deriveXWingKeyFromJwk,
     keyToDID,
     keyToVerificationMethod,
     didToVerificationMethod,
@@ -13,8 +15,12 @@ import init, {
     resolveDID,
     didResolver,
     createJwe,
+    createJweExact,
+    createJweForKeys,
     decryptJwe,
     createDagJwe,
+    createDagJweExact,
+    createDagJweForKeys,
     decryptDagJwe,
     clearCache,
 } from './didkit/index';
@@ -75,6 +81,12 @@ export const getDidKitPlugin = async (
 
             generateSecp256k1KeyFromBytes: (_learnCard, bytes) =>
                 JSON.parse(generateSecp256k1KeyFromBytes(bytes)),
+
+            deriveXWingKeyFromBytes: (_learnCard, bytes) =>
+                JSON.parse(deriveXWingKeyFromBytes(bytes)),
+
+            deriveXWingKeyFromJwk: (_learnCard, keypair) =>
+                JSON.parse(deriveXWingKeyFromJwk(JSON.stringify(keypair))),
 
             keyToDid: (_learnCard, type, keypair) => {
                 return keyToDID(type, JSON.stringify(keypair));
@@ -170,6 +182,25 @@ export const getDidKitPlugin = async (
             createJwe: async (_learnCard, cleartext, recipients) =>
                 JSON.parse(await createJwe(cleartext, recipients)),
 
+            createJweExact: async (_learnCard, cleartext, recipients) =>
+                JSON.parse(await createJweExact(cleartext, recipients)),
+
+            createJweForKeys: async (
+                _learnCard,
+                cleartext,
+                recipientKeys,
+                recipientDids = [],
+                exact = true
+            ) =>
+                JSON.parse(
+                    await createJweForKeys(
+                        cleartext,
+                        JSON.stringify(recipientKeys),
+                        recipientDids,
+                        exact
+                    )
+                ),
+
             decryptJwe: async (_learnCard, jwe, jwks) =>
                 decryptJwe(
                     JSON.stringify(jwe),
@@ -178,6 +209,25 @@ export const getDidKitPlugin = async (
 
             createDagJwe: async (_learnCard, cleartext, recipients) =>
                 JSON.parse(await createDagJwe(cleartext as any, recipients)),
+
+            createDagJweExact: async (_learnCard, cleartext, recipients) =>
+                JSON.parse(await createDagJweExact(cleartext, recipients)),
+
+            createDagJweForKeys: async (
+                _learnCard,
+                cleartext,
+                recipientKeys,
+                recipientDids = [],
+                exact = true
+            ) =>
+                JSON.parse(
+                    await createDagJweForKeys(
+                        cleartext,
+                        JSON.stringify(recipientKeys),
+                        recipientDids,
+                        exact
+                    )
+                ),
 
             decryptDagJwe: async (_learnCard, jwe, jwks) => {
                 // Didkit is serializing numbers as BigInts when crossing the WASM boundary, so we
