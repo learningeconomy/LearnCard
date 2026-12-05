@@ -36,9 +36,13 @@ describe('deriveKeyBytesFromSeed (normative HKDF-SHA256 registry)', () => {
         expect(SEED_KDF_SALT).toBe(kdfSpec.salt);
         expect(SEED_KDF_REGISTRY).toEqual(kdfSpec.purposes);
 
-        // Every registered purpose must have a distinct info label.
+        // Every registered purpose must have a distinct info label and avoid reserved retry labels.
         const infos = Object.values(SEED_KDF_REGISTRY).map(entry => entry.info);
         expect(new Set(infos).size).toBe(infos.length);
+
+        for (const info of infos) {
+            expect(info).not.toMatch(/^learncard\/v1\/secp256k1\/\d+$/);
+        }
 
         for (const vector of kdfSpec.vectors) {
             const purpose = vector.purpose as SeedKdfPurpose;
