@@ -8,6 +8,7 @@ import {
     chevronForwardOutline,
     flashOutline,
     handLeftOutline,
+    peopleOutline,
     ribbonOutline,
     rocketOutline,
     shieldCheckmarkOutline,
@@ -18,7 +19,7 @@ import { mDynamic } from '../../../i18n/mDynamic';
 import { AppStoreHeader } from '../components/AppStoreHeader';
 import { useDeveloperPortalContext } from '../DeveloperPortalContext';
 import { useDeveloperPortal } from '../useDeveloperPortal';
-import { USE_CASES } from '../guides/types';
+import { getGuidePath, USE_CASES } from '../guides/types';
 import type { UseCaseId } from '../guides/types';
 import { FEATURED_GUIDE, GUIDE_ORDER, summarizeProjects } from './buildHome';
 import type { ProjectState, ProjectSummary } from './buildHome';
@@ -28,6 +29,7 @@ const GUIDE_ICONS: Record<string, string> = {
     'mouse-pointer-click': handLeftOutline,
     'layout': appsOutline,
     'shield-check': shieldCheckmarkOutline,
+    'people': peopleOutline,
     'check-circle': checkmarkCircleOutline,
     'webhook': flashOutline,
     'rocket': rocketOutline,
@@ -46,8 +48,6 @@ const STATE_PILL: Record<ProjectState, string> = {
     'in-progress': 'bg-amber-50 text-amber-700',
     'not-started': 'bg-grayscale-100 text-grayscale-600',
 };
-
-const guidePath = (id: UseCaseId) => `/app-store/developer/guides/${id}`;
 
 const GuideCard: React.FC<{ id: UseCaseId; onOpen: () => void }> = ({ id, onOpen }) => {
     const guide = USE_CASES[id];
@@ -154,7 +154,7 @@ const BuildHomePage: React.FC = () => {
 
                     <button
                         type="button"
-                        onClick={() => history.push(guidePath(FEATURED_GUIDE))}
+                        onClick={() => history.push(getGuidePath(FEATURED_GUIDE))}
                         className="group mt-8 w-full text-left rounded-[20px] bg-grayscale-900 p-6 sm:p-8 hover:opacity-95 transition-opacity"
                     >
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-white text-xs font-medium">
@@ -182,7 +182,7 @@ const BuildHomePage: React.FC = () => {
                             <GuideCard
                                 key={id}
                                 id={id}
-                                onOpen={() => history.push(guidePath(id))}
+                                onOpen={() => history.push(getGuidePath(id))}
                             />
                         ))}
                     </div>

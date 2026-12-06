@@ -9,6 +9,7 @@ export const GUIDE_ORDER: UseCaseId[] = [
     'issue-credentials',
     'embed-claim',
     'consent-flow',
+    'referrals',
     'course-catalog',
     'server-webhooks',
     'verify-credentials',

@@ -1,0 +1,194 @@
+import {
+    ReferralOrgSpecValidator,
+    ReferralVerifiableDataReferenceValidator,
+    type ReferralOrgSpec,
+} from '@learncard/types';
+import { parseDocument, stringify } from 'yaml';
+
+export const REFERRAL_SIGNING_AUTHORITY = 'outcomes';
+
+export interface ReferralProfileDraft {
+    profileId: string;
+    displayName: string;
+}
+
+interface ReferralFieldDraft {
+    key: string;
+    required: boolean;
+}
+
+export interface ReferralProgramDraft {
+    name: string;
+    partner: ReferralProfileDraft;
+    referrers: ReferralProfileDraft[];
+    outcomeIssuer: ReferralProfileDraft;
+    outcomeCategory: string;
+    outcomeRequired: boolean;
+    personalFields: ReferralFieldDraft[];
+    verifiableDataFields: ReferralFieldDraft[];
+    readable: boolean;
+    webhookEnv: string;
+}
+
+interface ReferralSchemaOption {
+    label: string;
+    fields: Record<string, { label: string }>;
+}
+
+export interface ReferralFieldOption {
+    key: string;
+    label: string;
+    schemaLabel: string;
+}
+
+export const createReferralProgramDraft = (): ReferralProgramDraft => ({
+    name: '',
+    partner: { profileId: '', displayName: '' },
+    referrers: [{ profileId: '', displayName: '' }],
+    outcomeIssuer: { profileId: '', displayName: '' },
+    outcomeCategory: 'Achievement',
+    outcomeRequired: false,
+    personalFields: [],
+    verifiableDataFields: [],
+    readable: false,
+    webhookEnv: '',
+});
+
+/** Offer individual profile fields defined by the tenant that will render consent. */
+export const listReferralProgramFields = (
+    tenantId: string,
+    schemas: Record<string, ReferralSchemaOption> | undefined
+): ReferralFieldOption[] =>
+    Object.entries(schemas ?? {}).flatMap(([schemaKey, schema]) =>
+        Object.entries(schema.fields).flatMap(([fieldKey, field]) => {
+            const key = `${tenantId}:${schemaKey}:${fieldKey}`;
+            return ReferralVerifiableDataReferenceValidator.safeParse(key).success
+                ? [{ key, label: field.label, schemaLabel: schema.label }]
+                : [];
+        })
+    );
+
+const normalizeProfile = ({
+    profileId,
+    displayName,
+}: ReferralProfileDraft): ReferralProfileDraft => ({
+    profileId: profileId.trim(),
+    displayName: displayName.trim() || profileId.trim(),
+});
+
+const serializeFields = (fields: ReferralFieldDraft[]) =>
+    fields.map(({ key, required }) => (required ? { key, required } : key));
+
+/** Build and validate the same org spec consumed by `learncard org apply`. */
+export const validateReferralProgramDraft = (draft: ReferralProgramDraft) => {
+    const partner = normalizeProfile(draft.partner);
+    const referrers = draft.referrers.map(normalizeProfile);
+    const issuer = normalizeProfile(draft.outcomeIssuer);
+    const usesManagedIssuer =
+        (issuer.profileId || issuer.displayName) && issuer.profileId !== partner.profileId;
+    const personal = serializeFields(draft.personalFields);
+    const verifiableData = serializeFields(draft.verifiableDataFields);
+    const webhookEnv = draft.webhookEnv.trim();
+
+    return ReferralOrgSpecValidator.safeParse({
+        issuer: {
+            ...partner,
+            signingAuthority: { type: 'learncard-hosted', name: REFERRAL_SIGNING_AUTHORITY },
+        },
+        ...(usesManagedIssuer && {
+            profileManager: { displayName: `${partner.displayName} issuers`, managed: [issuer] },
+        }),
+        referralRecipients: referrers,
+        referralPrograms: [
+            {
+                name: draft.name,
+                partner: partner.profileId,
+                referrers: referrers.map(referrer => referrer.profileId),
+                outcomes: {
+                    issuer: usesManagedIssuer ? issuer.profileId : partner.profileId,
+                    category: draft.outcomeCategory,
+                    ...(draft.outcomeRequired && { required: true }),
+                },
+                ...((personal.length > 0 || verifiableData.length > 0) && {
+                    asks: {
+                        ...(personal.length > 0 && { personal }),
+                        ...(verifiableData.length > 0 && { verifiableData }),
+                    },
+                }),
+                ...((draft.readable || webhookEnv) && {
+                    delivery: {
+                        ...(draft.readable && { readable: true }),
+                        ...(webhookEnv && { webhookEnv }),
+                    },
+                }),
+            },
+        ],
+    });
+};
+
+export const exportReferralProgramYaml = (spec: ReferralOrgSpec): string =>
+    stringify(spec, { lineWidth: 0, aliasDuplicateObjects: false });
+
+export class ReferralProgramImportError extends Error {
+    constructor(readonly code: 'invalid_yaml' | 'invalid_spec' | 'unsupported_spec') {
+        super(code);
+    }
+}
+
+const parseField = (field: string | ReferralFieldDraft): ReferralFieldDraft =>
+    typeof field === 'string' ? { key: field, required: false } : field;
+
+/** Restore one program exported by this guide without dropping settings it cannot edit. */
+export const importReferralProgramYaml = (text: string): ReferralProgramDraft => {
+    let input: unknown;
+    try {
+        const document = parseDocument(text);
+        if (document.errors.length || document.warnings.length)
+            throw new ReferralProgramImportError('invalid_yaml');
+        input = document.toJS({ maxAliasCount: 0 });
+    } catch {
+        throw new ReferralProgramImportError('invalid_yaml');
+    }
+    const result = ReferralOrgSpecValidator.safeParse(input);
+    if (!result.success)
+        throw new ReferralProgramImportError(
+            result.error.issues.every(issue => issue.code === 'unrecognized_keys')
+                ? 'unsupported_spec'
+                : 'invalid_spec'
+        );
+    const spec = result.data;
+    const program = spec.referralPrograms?.[0];
+    if (!program || spec.referralPrograms?.length !== 1)
+        throw new ReferralProgramImportError('unsupported_spec');
+
+    const draft = createReferralProgramDraft();
+    draft.name = program.name;
+    draft.partner = { profileId: spec.issuer.profileId, displayName: spec.issuer.displayName };
+    draft.referrers = program.referrers.map(profileId => {
+        const declared = spec.referralRecipients?.find(
+            recipient => recipient.profileId === profileId
+        );
+        if (!declared) throw new ReferralProgramImportError('unsupported_spec');
+        return declared;
+    });
+    if (program.outcomes.issuer !== spec.issuer.profileId) {
+        const declared = spec.profileManager?.managed.find(
+            profile => profile.profileId === program.outcomes.issuer
+        );
+        if (!declared) throw new ReferralProgramImportError('unsupported_spec');
+        draft.outcomeIssuer = { profileId: declared.profileId, displayName: declared.displayName };
+    }
+    draft.outcomeCategory = program.outcomes.category;
+    draft.outcomeRequired = program.outcomes.required ?? false;
+    draft.personalFields = (program.asks?.personal ?? []).map(parseField);
+    draft.verifiableDataFields = (program.asks?.verifiableData ?? []).map(parseField);
+    if (draft.verifiableDataFields.some(({ key }) => key.split(':').length !== 3))
+        throw new ReferralProgramImportError('unsupported_spec');
+    draft.readable = program.delivery?.readable ?? false;
+    draft.webhookEnv = program.delivery?.webhookEnv ?? '';
+
+    const canonical = validateReferralProgramDraft(draft);
+    if (!canonical.success || JSON.stringify(canonical.data) !== JSON.stringify(spec))
+        throw new ReferralProgramImportError('unsupported_spec');
+    return draft;
+};
