@@ -8983,6 +8983,7 @@
                     "partnerPlaceholder": "Partner organization",
                     "referrerPlaceholder": "Referring organization",
                     "outcomePlaceholder": "Outcome credential",
+                    "outcomeDescription": "This example shows the type of credential a learner may receive after a referral and who would issue it.",
                     "issuerPlaceholder": "Outcome issuer"
                 },
                 "form": {

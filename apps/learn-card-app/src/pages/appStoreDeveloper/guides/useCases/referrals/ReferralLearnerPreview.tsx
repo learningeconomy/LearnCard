@@ -109,6 +109,9 @@ export const ReferralLearnerPreview = ({
             label: m['developerPortal.guides.referrals.preview.outcome'](),
             content: (
                 <section className={`${surface} p-4`}>
+                    <p className="mb-4 text-sm leading-relaxed text-grayscale-600">
+                        {m['developerPortal.guides.referrals.preview.outcomeDescription']()}
+                    </p>
                     <BoostGenericCard
                         title={
                             category ||

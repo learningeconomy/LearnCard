@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { IonIcon } from '@ionic/react';
-import { checkmarkCircleOutline, ellipseOutline } from 'ionicons/icons';
+import { checkmarkCircleOutline, downloadOutline, ellipseOutline } from 'ionicons/icons';
 
 import * as m from '../../../../../paraglide/messages.js';
 import { DEVELOPER_DOCS } from '../../../../../helpers/externalLinkHelpers';
@@ -168,7 +168,7 @@ export const ReferralLaunch = ({
                         {m['developerPortal.guides.referrals.form.incomplete']()}
                     </p>
                 )}
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-3 pt-4">
                     <button
                         type="button"
                         className={REFERRAL_PRIMARY}
@@ -181,10 +181,11 @@ export const ReferralLaunch = ({
                     </button>
                     <button
                         type="button"
-                        className={REFERRAL_SECONDARY}
+                        className={`inline-flex items-center justify-center gap-2 border-solid bg-white ${REFERRAL_SECONDARY}`}
                         disabled={!valid}
                         onClick={download}
                     >
+                        <IonIcon icon={downloadOutline} aria-hidden="true" className="size-4" />
                         {m['developerPortal.guides.referrals.live.download']()}
                     </button>
                 </div>

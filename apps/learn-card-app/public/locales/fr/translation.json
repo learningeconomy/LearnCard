@@ -8931,6 +8931,7 @@
                     "partnerPlaceholder": "Organisme partenaire",
                     "referrerPlaceholder": "Organisme orienteur",
                     "outcomePlaceholder": "Justificatif de résultat",
+                    "outcomeDescription": "Cet exemple montre le type de justificatif qu’une personne peut recevoir après une orientation et qui pourrait le lui délivrer.",
                     "issuerPlaceholder": "Émetteur du résultat"
                 },
                 "form": {

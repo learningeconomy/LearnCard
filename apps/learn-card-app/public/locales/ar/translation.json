@@ -8957,6 +8957,7 @@
                     "partnerPlaceholder": "الجهة الشريكة",
                     "referrerPlaceholder": "الجهة المُحيلة",
                     "outcomePlaceholder": "بيان اعتماد للنتيجة",
+                    "outcomeDescription": "يوضّح هذا المثال نوع بيانات الاعتماد التي قد يتلقّاها المتعلّم بعد الإحالة والجهة التي ستصدرها.",
                     "issuerPlaceholder": "الجهة المُصدرة للنتيجة"
                 },
                 "form": {

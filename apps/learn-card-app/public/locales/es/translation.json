@@ -8931,6 +8931,7 @@
                     "partnerPlaceholder": "Entidad colaboradora",
                     "referrerPlaceholder": "Organización remitente",
                     "outcomePlaceholder": "Credencial de resultado",
+                    "outcomeDescription": "Este ejemplo muestra qué tipo de credencial podría recibir la persona tras una derivación y quién la emitiría.",
                     "issuerPlaceholder": "Emisor del resultado"
                 },
                 "form": {
