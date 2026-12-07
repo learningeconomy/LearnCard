@@ -9,6 +9,7 @@ import { getClassLinkConfig, getClassLinkTenant } from '@helpers/classlink.confi
 import { ClassLinkProviderUnavailable, ClassLinkTokenInvalid } from '@helpers/classlink.errors';
 import {
     classLinkExchangeInput,
+    getSchoolEmailClaim,
     hasRecognizedClassLinkRole,
     isClassLinkStudent,
     verifyClassLinkExchange,
@@ -18,6 +19,8 @@ import { classLinkFirebaseUid, sealStateStudentId } from '@helpers/classlinkPii.
 import { releaseClassLinkFirebaseEmail } from '@helpers/classlinkFirebaseUser.helpers';
 import {
     demotePersonalEmail,
+    getFirebaseUserByEmailOrUndefined,
+    linkTrustedEmailSubject,
     markDemotePending,
     withEmailChangeLock,
 } from '@helpers/classlinkPrimaryEmail.helpers';
@@ -28,7 +31,6 @@ import {
     isOrphanedClassLinkIdentity,
 } from '@helpers/classlinkContext.helpers';
 import { clearNotStudentCache } from '@accesslayer/preferences/privacyLock';
-import { isSyntheticEmail } from '@helpers/syntheticEmail.helpers';
 import { isRateLimited, recordFailure } from '@helpers/rate-limit.helpers';
 import {
     findAuthSubjectByIdentityKey,
@@ -202,16 +204,7 @@ export const connectProcedures = {
                         "School Connect isn't available for your account yet."
                     );
                 }
-                const claimed = (claims.email?.trim() || claims.or_email?.trim())?.toLowerCase();
-                const email = claimed && !isSyntheticEmail(claimed) ? claimed : undefined;
-                // Same trust rule as sign-in: a district-asserted email is only treated as
-                // verified for an allowlisted domain without email_verified: false.
-                const emailTrusted =
-                    email !== undefined &&
-                    tenant.allowedEmailDomains.some(
-                        domain => domain.toLowerCase() === email.split('@')[1]
-                    ) &&
-                    claims.email_verified !== false;
+                const { email, emailTrusted, exactVerified } = getSchoolEmailClaim(claims, tenant);
                 const attrs = {
                     ...(emailTrusted ? { email } : {}),
                     emailVerified: emailTrusted,
@@ -243,12 +236,26 @@ export const connectProcedures = {
 
                 const isStudent = existing?.isMinorHint === true || isClassLinkStudent(claims);
                 const lastAuthTime = new Date(claims.iat * 1000);
+                let verifiedSchoolEmail: MongoClassLinkIdentityType['verifiedSchoolEmail'];
+                const auth = getAdminAuth();
+                if (email && exactVerified && auth && firebaseUid === uid) {
+                    const holder = await getFirebaseUserByEmailOrUndefined(auth, email);
+                    if (
+                        (!holder ||
+                            holder.uid === uid ||
+                            holder.uid === classLinkFirebaseUid(identityKey)) &&
+                        (await linkTrustedEmailSubject(email, subject, tenantId))
+                    ) {
+                        verifiedSchoolEmail = { address: email, at: lastAuthTime };
+                    }
+                }
                 await upsertClassLinkIdentity({
                     identityKey,
                     tenantId,
                     sub: claims.sub,
                     role: claims.classLink_role ?? '',
                     ...(email ? { email } : {}),
+                    verifiedSchoolEmail,
                     sealedStateStudentId: sealStateStudentId(
                         await resolveStateStudentId(claims, tenant),
                         identityKey,

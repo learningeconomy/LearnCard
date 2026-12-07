@@ -29,6 +29,7 @@ import { getClassLinkDiscovery } from '@helpers/classlink.helpers';
 import {
     classLinkExchangeInput,
     classLinkNonce,
+    getSchoolEmailClaim,
     classLinkRedirectUri,
     hasRecognizedClassLinkRole,
     isClassLinkStudent,
@@ -47,7 +48,10 @@ import {
 } from '@helpers/classlinkContext.helpers';
 import { clearNotStudentCache } from '@accesslayer/preferences/privacyLock';
 import { deleteClassLinkDataForAccount } from '@helpers/classlinkDeletion.helpers';
-import { isSyntheticEmail } from '@helpers/syntheticEmail.helpers';
+import {
+    getFirebaseUserByEmailOrUndefined,
+    linkTrustedEmailSubject,
+} from '@helpers/classlinkPrimaryEmail.helpers';
 import {
     ensureClassLinkFirebaseUser,
     firebaseErrorCode,
@@ -125,14 +129,6 @@ const safeErrorDetail = (error: unknown): Record<string, unknown> => {
     return detail;
 };
 
-/** The school email from verified claims, or undefined when absent, malformed or reserved. */
-const getSchoolEmail = (claims: { email?: string; or_email?: string }): string | undefined => {
-    const email = (claims.email?.trim() || claims.or_email?.trim())?.toLowerCase();
-    if (!email || !z.string().email().safeParse(email).success || isSyntheticEmail(email))
-        return undefined;
-    return email;
-};
-
 /**
  * Refuse to give an existing account a second ClassLink identity. Same rule as School
  * Connect's `other_school`: one ClassLink identity per account, checked both by Firebase uid
@@ -192,27 +188,6 @@ const assertIdentityAccountNotMoved = async (
     });
 };
 
-/**
- * For a trusted, verified school email, make sure `email:<address>` resolves to this
- * person's subject, so a later email-code (Keycloak) sign-in lands on the same account.
- * An existing record is never changed; a different subject is only logged.
- */
-const linkTrustedEmailSubject = async (
-    email: string,
-    subject: string,
-    tenantId: string
-): Promise<void> => {
-    const identityKey = `email:${email}`;
-    const existing = await findAuthSubjectByIdentityKey(identityKey);
-    const record =
-        existing ??
-        (await getOrCreateAuthSubjectLinkedTo(identityKey, subject, {
-            email,
-            emailVerified: true,
-        }));
-    if (record.subject !== subject) console.warn('classlink.email_subject.mismatch', { tenantId });
-};
-
 export const classlinkRouter = t.router({
     ...personalEmailProcedures,
     ...connectProcedures,
@@ -259,13 +234,7 @@ export const classlinkRouter = t.router({
                 const { config, claims, tenantId, tenant, identityKey } =
                     await verifyClassLinkExchange(input);
                 // A missing email no longer blocks sign-in: the account gets a synthetic one.
-                const email = getSchoolEmail(claims);
-                const emailTrusted =
-                    email !== undefined &&
-                    tenant.allowedEmailDomains.some(
-                        domain => domain.toLowerCase() === email.split('@')[1]
-                    ) &&
-                    claims.email_verified !== false;
+                const { email, emailTrusted, exactVerified } = getSchoolEmailClaim(claims, tenant);
                 const existing = await findClassLinkIdentityByIdentityKey(identityKey);
                 const auth = environment.IS_E2E_TEST ? undefined : app?.auth();
                 if (!environment.IS_E2E_TEST && !auth)
@@ -273,11 +242,7 @@ export const classlinkRouter = t.router({
                 // Lookup before the verification guard so an unsafe existing-email join is CONFLICT.
                 const emailUser =
                     auth && email
-                        ? await auth.getUserByEmail(email).catch((error: unknown) => {
-                              if (firebaseErrorCode(error) === 'auth/user-not-found')
-                                  return undefined;
-                              throw error;
-                          })
+                        ? await getFirebaseUserByEmailOrUndefined(auth, email)
                         : undefined;
                 // The identity's own deterministic Firebase user is never "someone else": it
                 // can still hold the school email after School Connect moved the identity to the
@@ -359,8 +324,11 @@ export const classlinkRouter = t.router({
                             : await getOrCreateAuthSubject(identityKey, attrs)
                     ).subject;
                 }
-                if (emailTrusted && email && !emailHeldElsewhere)
-                    await linkTrustedEmailSubject(email, subject, tenantId);
+                const schoolSubjectLinked =
+                    emailTrusted &&
+                    email &&
+                    !emailHeldElsewhere &&
+                    (await linkTrustedEmailSubject(email, subject, tenantId));
                 // Time of this verified sign-in. ClassLink's auth_time is the start of the
                 // ClassLink session and does not move on later sign-ins, so it cannot prove
                 // freshness; iat is checked to be within five minutes of now.
@@ -373,11 +341,7 @@ export const classlinkRouter = t.router({
                     role: claims.classLink_role ?? '',
                     // The real school email (trusted or not), never the synthetic address.
                     ...(email ? { email } : {}),
-                    ...(email &&
-                    emailTrusted &&
-                    claims.email_verified === true &&
-                    claims.email?.trim().toLowerCase() === email &&
-                    !emailHeldElsewhere
+                    ...(email && exactVerified && schoolSubjectLinked
                         ? { verifiedSchoolEmail: { address: email, at: lastAuthTime } }
                         : {}),
                     // Kept only for the transcript sign-in window, encrypted.
