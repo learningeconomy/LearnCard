@@ -58,6 +58,9 @@ export const finalizeAndWipeInboxCredential = async (
         // A delegate's credential is finalized only while its grant, read in this transaction,
         // still holds: a revocation committed while the claim was signing stops the delivery.
         // A credential no delegate asked for has no grant and is unaffected.
+        // `evaluateDelegateAuthGrant` decided the full policy before signing. This re-checks
+        // only what can change after that: status (only revoke writes it), the validity
+        // window and the delegate key. Keep the two in step.
         .where(
             `inboxCredential.currentStatus = "PENDING" AND datetime(inboxCredential.expiresAt) > datetime()
             AND (inboxCredential.delegateGrantId IS NULL OR EXISTS {

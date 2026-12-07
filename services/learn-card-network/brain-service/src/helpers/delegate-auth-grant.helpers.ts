@@ -29,6 +29,12 @@ export type DelegateGrantDecision =
  * Policy primitive, not an authentication middleware. The caller must verify the
  * presentation and load the authoritative grant on EVERY request before calling.
  * No grant lookup, cache, profile switch, or audit persistence occurs here.
+ *
+ * Coupled with `finalizeAndWipeInboxCredential` (accesslayer/inbox-credential/update.ts): a
+ * delegate's pending credential is decided here before it is signed, and that statement
+ * re-checks in Cypher only what can change between this decision and finalization: status
+ * (changed only by revoke), the validity window, and the delegate key. If a rule added here
+ * reads a grant field that can change after creation, add it to that statement too.
  */
 export const evaluateDelegateAuthGrant = (
     storedGrant: unknown,
