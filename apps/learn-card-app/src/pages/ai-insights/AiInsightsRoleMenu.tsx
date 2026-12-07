@@ -10,7 +10,9 @@ import {
 import type { OccupationDetailsResponse } from 'learn-card-base';
 import { useQueries } from '@tanstack/react-query';
 
-import { formatEstimatedSalary } from '../ai-pathways/ai-pathway-careers/ai-pathway-careers.helpers';
+import { useLocale } from '../../i18n';
+import { formatWageAmount } from '../ai-pathways/ai-pathway-careers/wage-presentation.formatting';
+import { getSuppliedWagePresentation } from '../ai-pathways/ai-pathway-careers/wage-presentation.selection';
 
 type AiInsightsRoleMenuProps = {
     selectedOccupation: OccupationDetailsResponse | null;
@@ -114,6 +116,56 @@ type RoleSectionProps = {
     isLoading?: boolean;
 };
 
+const RoleWage: React.FC<{
+    occupation: OccupationDetailsResponse;
+    salaryType: 'per_year' | 'per_hour';
+}> = ({ occupation, salaryType }) => {
+    const locale = useLocale();
+    const presentation = getSuppliedWagePresentation(
+        occupation.Wages?.NationalWagesList,
+        salaryType
+    );
+    if (presentation.status !== 'available' || presentation.values.median.status !== 'available') {
+        return (
+            <span className="max-w-[48%] text-end text-xs text-grayscale-700">
+                {m['wagePresentation.medianUnavailable']()}
+            </span>
+        );
+    }
+    return (
+        <span className="min-w-0 max-w-[52%] shrink-0 text-end text-grayscale-700">
+            <span className="block text-xs">
+                {presentation.rateType === 'Annual'
+                    ? m['wagePresentation.medianAnnual']()
+                    : m['wagePresentation.medianHourly']()}
+            </span>
+            <span className="text-[15px] font-medium break-words" aria-hidden="true">
+                <bdi>
+                    {formatWageAmount(
+                        presentation.values.median.value,
+                        presentation.rateType,
+                        locale
+                    )}
+                </bdi>
+            </span>
+            <span className="sr-only">
+                {m['wagePresentation.amountWithUnit']({
+                    value: formatWageAmount(
+                        presentation.values.median.value,
+                        presentation.rateType,
+                        locale,
+                        'full'
+                    ),
+                    unit:
+                        presentation.rateType === 'Annual'
+                            ? m['wagePresentation.perYear']()
+                            : m['wagePresentation.perHour'](),
+                })}
+            </span>
+        </span>
+    );
+};
+
 const RoleSection: React.FC<RoleSectionProps> = ({
     title,
     occupations,
@@ -126,7 +178,7 @@ const RoleSection: React.FC<RoleSectionProps> = ({
 }) => {
     return (
         <section className="flex flex-col gap-[8px]">
-            <p className="text-[12px] font-medium text-grayscale-500 leading-[16px] tracking-[0.72px] uppercase text-left">
+            <p className="text-[12px] font-medium text-grayscale-700 leading-[16px] tracking-[0.72px] uppercase text-start">
                 {title}
             </p>
 
@@ -144,7 +196,7 @@ const RoleSection: React.FC<RoleSectionProps> = ({
                             type="button"
                             key={occupation.OnetCode}
                             onClick={() => onSelectOccupation(occupation)}
-                            className={`flex items-center justify-between gap-[10px] w-full p-[10px] rounded-[12px] text-left hover:bg-grayscale-50 transition-colors cursor-pointer ${
+                            className={`flex items-center justify-between gap-[10px] w-full p-[10px] rounded-[12px] text-start hover:bg-grayscale-50 transition-colors cursor-pointer ${
                                 selectedOccupation?.OnetCode === occupation.OnetCode
                                     ? 'bg-grayscale-100'
                                     : ''
@@ -153,12 +205,7 @@ const RoleSection: React.FC<RoleSectionProps> = ({
                             <p className="min-w-0 text-[15px] font-medium text-grayscale-900 leading-[22px] tracking-[0.25px] truncate">
                                 {occupation.OnetTitle}
                             </p>
-                            <p className="shrink-0 text-[15px] font-medium text-grayscale-600 leading-[22px] tracking-[0.25px]">
-                                {formatEstimatedSalary(
-                                    occupation.Wages?.NationalWagesList,
-                                    salaryType
-                                ) || m['aiInsights.salaryNotAvailable']()}
-                            </p>
+                            <RoleWage occupation={occupation} salaryType={salaryType} />
                         </button>
                     ))}
                 </div>
@@ -209,7 +256,7 @@ const AiInsightsRoleMenu: React.FC<AiInsightsRoleMenuProps> = ({
                         placeholder={m['aiInsights.searchRoles']()}
                         value={search}
                         onChange={setSearch}
-                        className="w-full text-left"
+                        className="w-full text-start"
                         autoFocus
                     />
                 </div>

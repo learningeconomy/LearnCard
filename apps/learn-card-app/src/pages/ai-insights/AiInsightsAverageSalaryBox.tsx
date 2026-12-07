@@ -6,12 +6,9 @@ import type { OccupationDetailsResponse } from 'learn-card-base';
 import { ModalTypes, useDeviceTypeByWidth, useModal } from 'learn-card-base';
 
 import CaretDown from '../../components/svgs/CaretDown';
-import AiPathwayCareerPipeChart from '../ai-pathways/ai-pathway-careers/AiPathwayCareerPipeChart';
-import {
-    formatAboutCount,
-    formatSalaryAmount,
-    getSelectedWagesBySalaryType,
-} from '../ai-pathways/ai-pathway-careers/ai-pathway-careers.helpers';
+import AiPathwayAvgSalaryDisplay from '../ai-pathways/ai-pathway-careers/AiPathwayAvgSalaryDisplay';
+import AiPathwayWagePercentileChart from '../ai-pathways/ai-pathway-careers/AiPathwayWagePercentileChart';
+import { getSuppliedWagePresentation } from '../ai-pathways/ai-pathway-careers/wage-presentation.selection';
 import AiInsightsRoleMenu from './AiInsightsRoleMenu';
 
 type AiInsightsAverageSalaryBoxProps = {
@@ -46,7 +43,9 @@ const AiInsightsAverageSalaryBox: React.FC<AiInsightsAverageSalaryBoxProps> = ({
 
     useEffect(() => {
         const handlePointerDown = (event: PointerEvent) => {
+            // The mobile sheet owns dismissal through useModal's onClose callback.
             if (
+                !isMobile &&
                 isRoleMenuOpen &&
                 roleMenuRef.current &&
                 !roleMenuRef.current.contains(event.target as Node)
@@ -60,52 +59,24 @@ const AiInsightsAverageSalaryBox: React.FC<AiInsightsAverageSalaryBoxProps> = ({
         return () => {
             document.removeEventListener('pointerdown', handlePointerDown);
         };
-    }, [isRoleMenuOpen]);
+    }, [isRoleMenuOpen, isMobile]);
 
     const activeOccupation = useMemo(() => {
         return selectedOccupation ?? occupation;
     }, [occupation, selectedOccupation]);
 
-    const selectedWages = useMemo(() => {
-        if (!activeOccupation) {
-            return undefined;
-        }
-
-        return getSelectedWagesBySalaryType(
-            activeOccupation?.Wages?.NationalWagesList || [],
-            salaryType
-        );
-    }, [activeOccupation, salaryType]);
-
-    const projection = useMemo(() => {
-        return activeOccupation?.Projections?.Projections?.[0];
-    }, [activeOccupation]);
-
-    const totalEmploymentCount = useMemo(() => {
-        return formatAboutCount(projection?.EstimatedEmployment);
-    }, [projection?.EstimatedEmployment]);
-
-    const minSalary = selectedWages?.Pct10;
-    const medianSalary = selectedWages?.Median;
-    const maxSalary = selectedWages?.Pct90;
-    const formattedMedianSalary = useMemo(() => {
-        return formatSalaryAmount(medianSalary, false, salaryType);
-    }, [medianSalary, salaryType]);
-    const formattedMinSalary = useMemo(() => {
-        return formatSalaryAmount(minSalary, true, salaryType);
-    }, [minSalary, salaryType]);
-    const formattedMaxSalary = useMemo(() => {
-        return formatSalaryAmount(maxSalary, true, salaryType);
-    }, [maxSalary, salaryType]);
+    const presentation = useMemo(
+        () =>
+            getSuppliedWagePresentation(
+                activeOccupation?.Wages?.NationalWagesList,
+                salaryType,
+                activeOccupation?.Wages?.WageYear
+            ),
+        [activeOccupation, salaryType]
+    );
     const title = useMemo(() => {
-        return activeOccupation?.OnetTitle?.trim() || professionalTitle.trim() || 'Career';
+        return activeOccupation?.OnetTitle?.trim() || professionalTitle.trim();
     }, [activeOccupation?.OnetTitle, professionalTitle]);
-    const pluralizedTitle = useMemo(() => {
-        const normalizedTitle = title.toLowerCase();
-
-        return normalizedTitle.endsWith('s') ? normalizedTitle : `${normalizedTitle}s`;
-    }, [title]);
-    const salaryTypeLabel = salaryType === 'per_hour' ? '/hr' : '/yr';
     const handleSelectOccupation = (nextOccupation: OccupationDetailsResponse) => {
         setSelectedOccupation(nextOccupation);
         setIsRoleMenuOpen(false);
@@ -141,8 +112,8 @@ const AiInsightsAverageSalaryBox: React.FC<AiInsightsAverageSalaryBoxProps> = ({
 
     return (
         <div className="relative flex flex-col gap-[30px] w-full max-w-[600px] mx-auto rounded-[15px] bg-white py-[25px] px-[15px] shadow-bottom-4-4 overflow-visible">
-            <h2 className="text-[18px] font-bold text-grayscale-900 font-poppins text-left leading-[24px] tracking-[0.32px]">
-                {m['aiInsights.averageSalaries']()}
+            <h2 className="text-[18px] font-bold text-grayscale-900 font-poppins text-start leading-[24px] tracking-[0.32px]">
+                {m['wagePresentation.occupationWages']()}
             </h2>
 
             <div className="rounded-[10px] border border-solid border-grayscale-200 bg-grayscale-50 p-[10px] flex flex-col gap-[10px] items-start">
@@ -155,7 +126,7 @@ const AiInsightsAverageSalaryBox: React.FC<AiInsightsAverageSalaryBoxProps> = ({
                         aria-label={m['aiInsights.chooseRole']()}
                         aria-expanded={isRoleMenuOpen}
                         onClick={handleChooseRole}
-                        className={`ml-auto flex h-[30px] w-[30px] items-center justify-center rounded-full transition-colors p-[5px] ${
+                        className={`ms-auto flex h-[30px] w-[30px] items-center justify-center rounded-full transition-colors p-[5px] ${
                             isRoleMenuOpen ? 'bg-grayscale-200' : 'bg-transparent'
                         }`}
                     >
@@ -163,7 +134,7 @@ const AiInsightsAverageSalaryBox: React.FC<AiInsightsAverageSalaryBoxProps> = ({
                     </button>
 
                     {isRoleMenuOpen && suggestedOccupations.length > 0 && !isMobile && (
-                        <div className="absolute right-0 top-full z-20 mt-[8px] w-[min(460px,calc(100vw-32px))]">
+                        <div className="absolute end-0 top-full z-20 mt-[8px] w-[min(460px,calc(100vw-32px))]">
                             <AiInsightsRoleMenu
                                 selectedOccupation={selectedOccupation ?? null}
                                 handleSelectOccupation={handleSelectOccupation}
@@ -175,54 +146,31 @@ const AiInsightsAverageSalaryBox: React.FC<AiInsightsAverageSalaryBoxProps> = ({
                 </div>
 
                 {isLoading ? (
-                    <p className="text-sm text-grayscale-600">
+                    <p className="text-sm text-grayscale-700">
                         {m['aiInsights.findingSalaryData']()}
                     </p>
-                ) : activeOccupation && selectedWages ? (
-                    <>
-                        <p className="flex flex-wrap items-end gap-1 leading-none">
-                            <span className="text-[21px] font-bold bg-[linear-gradient(90deg,#6366F1_0%,#818CF8_98.7%)] bg-clip-text text-transparent [-webkit-background-clip:text] [-webkit-text-fill-color:transparent]">
-                                {formattedMedianSalary}
-                            </span>
-                            <span className="text-[12px] text-grayscale-700 leading-[16px]">
-                                {salaryTypeLabel} {m['aiInsights.average']()}
-                            </span>
-                        </p>
-
-                        <div className="flex flex-col items-start text-[12px] text-grayscale-600 font-bold">
-                            <p>
-                                {m['aiInsights.range']({
-                                    min: formattedMinSalary,
-                                    max: formattedMaxSalary,
-                                })}
-                            </p>
-
-                            {totalEmploymentCount && (
-                                <p className="text-left">
-                                    {m['aiInsights.aboutCount']({
-                                        count: totalEmploymentCount,
-                                        title: pluralizedTitle,
-                                    })}
-                                </p>
-                            )}
-                        </div>
-                    </>
+                ) : activeOccupation && presentation.status === 'available' ? (
+                    <AiPathwayAvgSalaryDisplay
+                        presentation={presentation}
+                        chart={
+                            // Keep the chart's decorative marker tiers below the role menu.
+                            <div className="isolate">
+                                <AiPathwayWagePercentileChart
+                                    presentation={presentation}
+                                    occupation={title}
+                                    interactive={!isRoleMenuOpen}
+                                />
+                            </div>
+                        }
+                    />
                 ) : (
-                    <p className="text-sm text-grayscale-600">
-                        {m['aiInsights.salaryDataNotFound']()}
+                    <p className="text-sm text-grayscale-700">
+                        {salaryType === 'per_hour'
+                            ? m['wagePresentation.hourlyUnavailable']()
+                            : m['wagePresentation.annualUnavailable']()}
                     </p>
                 )}
             </div>
-
-            {activeOccupation && selectedWages && (
-                <div className="flex flex-col">
-                    <AiPathwayCareerPipeChart
-                        wages={activeOccupation.Wages}
-                        estimatedEmployment={projection?.EstimatedEmployment}
-                        salaryType={salaryType}
-                    />
-                </div>
-            )}
         </div>
     );
 };
