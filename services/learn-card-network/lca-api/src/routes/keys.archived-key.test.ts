@@ -47,6 +47,10 @@ vi.mock('@helpers/shareEncryption.helpers', () => ({
     decryptAuthShare: vi.fn(),
 }));
 vi.mock('@cache', () => ({ default: {} }));
+vi.mock('@helpers/accountDeletion.helpers', () => ({
+    finishServerDeletion: vi.fn(),
+    markFirebaseDeletionGeneration: vi.fn(),
+}));
 vi.mock('@helpers/classlinkDeletion.helpers', () => ({ deleteClassLinkDataForAccount: vi.fn() }));
 vi.mock('@helpers/classlinkContext.helpers', () => ({ pinClassLinkIdentitiesToAccount: vi.fn() }));
 vi.mock('@helpers/classlinkPrimaryEmail.helpers', () => ({ demoteUnlinkedPrimaryEmails: vi.fn() }));

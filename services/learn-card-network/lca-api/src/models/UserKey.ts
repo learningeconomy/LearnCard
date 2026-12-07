@@ -1932,9 +1932,16 @@ export const deleteUserKey = async (contactMethod: ContactMethod): Promise<void>
 };
 
 export const deleteUserKeyByAuthProvider = async (
-    authProvider: AuthProviderMapping
-): Promise<void> => {
-    await getUserKeysCollection().deleteOne(getAuthProviderFilter(authProvider));
+    authProvider: AuthProviderMapping,
+    keyId: string,
+    primaryDid: string
+): Promise<boolean> => {
+    const result = await getUserKeysCollection().deleteOne({
+        ...getAuthProviderFilter(authProvider),
+        _id: keyId,
+        primaryDid,
+    });
+    return result.deletedCount === 1;
 };
 
 export interface CompleteIdentityRebindInput {
