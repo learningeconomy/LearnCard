@@ -213,7 +213,7 @@ The `getChallenges` function fetches a list of challenges from the API. The `get
 
 #### 4. Using Delegate Grants
 
-An organisation profile can create a delegate grant to let a separate service issue credentials on its behalf. Unlike an auth grant, which authenticates as its owner, a delegate grant binds a separate key, an audience, two specific issuance routes, and an expiry of at most 90 days.
+An organisation profile can create a delegate grant to let a separate service issue credentials on its behalf. Unlike an auth grant, which authenticates as its owner, a delegate grant binds a separate key, an audience, two specific issuance routes, and an expiry of at most 365 days.
 
 **Steps to use a delegate grant:**
 

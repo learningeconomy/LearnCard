@@ -2,7 +2,7 @@ import { AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX, AuthGrantValidator } from '@learncar
 import { z } from 'zod';
 
 export const DELEGATE_GRANT_CHALLENGE_PREFIX = 'delegate-grant:';
-export const DELEGATE_GRANT_MAX_LIFETIME_MS = 90 * 24 * 60 * 60 * 1000;
+export const DELEGATE_GRANT_MAX_LIFETIME_MS = 365 * 24 * 60 * 60 * 1000;
 
 /**
  * Opt-in issuance delegation. A key DID is deliberately immutable: key rotation
@@ -57,7 +57,7 @@ export const DelegateAuthGrantValidator = AuthGrantValidator.extend({
             Date.parse(grant.expiresAt) - Date.parse(grant.createdAt) <=
             DELEGATE_GRANT_MAX_LIFETIME_MS,
         {
-            message: 'Delegation lifetime must not exceed 90 days',
+            message: 'Delegation lifetime must not exceed 365 days',
             path: ['expiresAt'],
         }
     );
