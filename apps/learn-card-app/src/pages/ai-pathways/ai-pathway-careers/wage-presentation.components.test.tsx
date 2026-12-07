@@ -9,9 +9,6 @@ import AiPathwayCareerSalaries from './AiPathwayCareerSalaries';
 
 vi.mock('../../../i18n', () => ({ useLocale: () => 'en' }));
 vi.mock('./AiPathwaysCareerDetails', () => ({ default: () => null }));
-vi.mock('./AiPathwayCareerPipeChart', () => ({
-    default: () => <div data-testid="legacy-chart" />,
-}));
 vi.mock('learn-card-base', () => ({
     CredentialCategoryEnum: { skill: 'skill' },
     ModalTypes: { Right: 'right' },
@@ -125,7 +122,11 @@ describe('career wage summaries with synthetic fixtures', () => {
         expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
         fireEvent.click(trigger);
         expect(trigger).toHaveAttribute('aria-expanded', 'true');
-        await waitFor(() => expect(document.querySelector('ion-popover')).toBeInTheDocument());
+        await waitFor(() =>
+            expect(document.querySelector('ion-popover')).toHaveTextContent(
+                'At least half of workers earn at or below the median'
+            )
+        );
         const popover = document.querySelector('ion-popover');
         expect(popover).toHaveAttribute('id', trigger.getAttribute('aria-controls'));
         expect(popover).toHaveTextContent('At least half of workers earn at or below the median');
