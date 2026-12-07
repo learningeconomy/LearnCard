@@ -1717,6 +1717,116 @@ describe('single inbox durable idempotency', () => {
         expect(await issuedCount(substituted)).toBe(0);
         await expectCounts(1);
     });
+    // Time passes past every persisted schedule: what is QUEUED is due for the dispatcher.
+    const everythingDue = async (): Promise<void> => {
+        await neogma.queryRunner.run(
+            `MATCH (i:InboxBatchItem) WHERE i.state = 'QUEUED' SET i.dispatchAt = 0`
+        );
+    };
+
+    it('a single call admitted while a batch item holds its key, left queued past the batch receipt expiry, does not issue when dispatched', async () => {
+        const key = randomUUID();
+        const input = await inputFor(issuer, key);
+        const delivered = gate();
+        const receipt = gate();
+        const original = inboxHelpers.issueToInbox;
+        vi.spyOn(inboxHelpers, 'issueToInbox').mockImplementationOnce(async (...args) => {
+            const result = await original(...args);
+            delivered.open();
+            await receipt.opened; // The batch has delivered; its receipt is not stored yet.
+            return result;
+        });
+        const owner = await issuer.clients.fullAuth.inbox.issueBatch({ items: [input] });
+        let processing: Promise<void> | undefined;
+        // The single call reads no record for its key; only then does the batch item reserve
+        // the key and deliver, before the call admits its job.
+        const read = batchStore.readBatchReplay;
+        vi.spyOn(batchStore, 'readBatchReplay')
+            .mockImplementationOnce(async replayKey => {
+                const before = await read(replayKey);
+                processing = processInboxQueueMessage(
+                    JSON.stringify({ itemId: `${owner.batchId}:0` })
+                );
+                await delivered.opened;
+                return before;
+            })
+            .mockImplementation(read);
+        try {
+            await expect(issuer.clients.fullAuth.inbox.issue(input)).rejects.toMatchObject({
+                code: 'CONFLICT',
+            });
+            expect(await admissionJobs(key)).toMatchObject([{ state: 'QUEUED' }]);
+        } finally {
+            receipt.open();
+            await processing;
+        }
+        expect((await getInboxBatch(issuerId, owner.batchId)).items[0]?.result?.success).toBe(true);
+        await expectCounts(1);
+
+        await expireReceipt(key);
+        await everythingDue();
+        await runLateWorker();
+
+        await expectCounts(1);
+        expect(await admissionJobs(key)).toMatchObject([{ state: 'COMPLETED' }]);
+    }, 30000);
+
+    it('an aged queued attempt of one payload does not issue after a later call under the same key with another payload succeeded and that receipt expired', async () => {
+        const key = randomUUID();
+        const first = await inputFor(issuer, key, 'First payload');
+        const second = await inputFor(issuer, key, 'Second payload');
+        const now = freezeClock();
+        try {
+            const aged = await admit(first, true); // Admitted, told to retry; never processed.
+            await setJobCreatedAt(aged, now - DAY); // Outside the admission lookup.
+            const later = await issuer.clients.fullAuth.inbox.issue(second);
+            expect(later.status).toBe('ISSUED');
+            await expectCounts(1);
+
+            await expireReceipt(key);
+            await everythingDue();
+            await runLateWorker();
+
+            await expectCounts(1);
+            expect(await issuedCount(first)).toBe(0);
+            expect(await issuedCount(second)).toBe(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('a batch stored before keyed single calls existed, whose requestId starts with inbox.issue:, issues every one of its items', async () => {
+        const profile = await getProfileByProfileId(issuerId);
+        if (!profile) throw new Error('Missing issuer');
+        const items = [
+            await inputFor(issuer, randomUUID(), 'Legacy item one'),
+            await inputFor(issuer, randomUUID(), 'Legacy item two'),
+        ];
+        // What the batch route accepted before it reserved the prefix: no keyed-call fields.
+        const legacy = await submitInboxBatch(
+            profile,
+            { requestId: 'inbox.issue:legacy-client-batch', items },
+            {
+                domain: 'localhost%3A3000',
+                user: {
+                    did: issuer.learnCard.id.did(),
+                    isChallengeValid: true,
+                    scope: AUTH_GRANT_FULL_ACCESS_SCOPE,
+                },
+            }
+        );
+
+        for (const index of [0, 1]) {
+            await processInboxQueueMessage(
+                JSON.stringify({ itemId: `${legacy.batchId}:${index}` })
+            );
+        }
+
+        const status = await getInboxBatch(issuerId, legacy.batchId);
+        expect(status.items.map(item => item.result?.success)).toEqual([true, true]);
+        await expectCounts(2);
+    });
+
     const batchCount = async (): Promise<number> => {
         const result = await neogma.queryRunner.run(
             'MATCH (b:InboxBatch) RETURN count(b) AS total'
