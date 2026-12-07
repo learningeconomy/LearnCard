@@ -83,7 +83,7 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.4.5
 
             - name: Setup Bun cache
               uses: actions/cache@v6
@@ -103,7 +103,7 @@ jobs:
 
             #- name: Restore nx cache
             # id: restore-nx-cache
-            #uses: actions/cache/restore@v3
+            #uses: actions/cache/restore@v6
             #with:
             #   path: .nx-cache
             #  key: ${{ runner.os }}-nx-cache-${{ github.workflow }}
@@ -201,7 +201,7 @@ jobs:
                   VERSION_BUMP_TYPE: ${{ inputs.versionBumpType || 'patch' }}
 
             #- name: Save nx cache
-            #uses: actions/cache/save@v3
+            #uses: actions/cache/save@v6
             #with:
             #   path: .nx-cache
             #    key: ${{ steps.restore-nx-cache.outputs.cache-primary-key }}
@@ -219,7 +219,7 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.4.5
 
             - name: Setup Bun cache
               uses: actions/cache@v6
@@ -231,7 +231,7 @@ jobs:
 
             #- name: Restore nx cache
             #  id: restore-nx-cache
-            # uses: actions/cache/restore@v3
+            # uses: actions/cache/restore@v6
             # with:
             #   path: .nx-cache
             #   key: ${{ runner.os }}-nx-cache-${{ github.workflow }}
@@ -327,7 +327,7 @@ jobs:
                   VERSION_BUMP_TYPE: ${{ inputs.versionBumpType || 'patch' }}
 
             #- name: Save nx cache
-            #uses: actions/cache/save@v3
+            #uses: actions/cache/save@v6
             #with:
             #    path: .nx-cache
             #   key: ${{ steps.restore-nx-cache.outputs.cache-primary-key }}

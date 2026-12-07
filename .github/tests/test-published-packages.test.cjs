@@ -34,6 +34,36 @@ const main = async () => {
 
     const smokeWorkflow = workflow('.github/workflows/smoketest-npm-packages.yml');
     const smoke = smokeWorkflow.jobs;
+    const validate = workflow('.github/workflows/validate-packages.yml').jobs;
+    const minimumNode = '24.0.0';
+    const latestLtsNode = '26';
+    const npmSmokeNodes = smoke.smoketest.strategy.matrix.include
+        .filter(entry => entry['package-manager'] === 'npm')
+        .map(entry => entry.node);
+    assert(npmSmokeNodes.includes(minimumNode), 'SDK smoke must exercise the exact Node floor');
+    assert(npmSmokeNodes.includes(latestLtsNode), 'SDK smoke must also cover the latest LTS major');
+    const smokeNode = smoke.smoketest.steps.find(step =>
+        step.uses?.startsWith('actions/setup-node@')
+    );
+    assert.equal(smokeNode.with['node-version'], '${{ matrix.node }}');
+    assert.equal(smokeNode.with['node-version-file'], "${{ !matrix.node && '.nvmrc' || '' }}");
+    for (const cliJob of [smoke['cli-install-budget'], validate['cli-install-budget']]) {
+        assert.deepEqual(cliJob.strategy.matrix.node, [minimumNode, '24', latestLtsNode]);
+        const cliNode = cliJob.steps.find(step => step.uses?.startsWith('actions/setup-node@'));
+        assert.equal(cliNode.with['node-version'], '${{ matrix.node }}');
+    }
+    const validationSteps = validate['validate-packages'].steps;
+    const isolatedClients = validationSteps.findIndex(step =>
+        step.run?.includes('scripts/check-client-packages.mjs')
+    );
+    assert(
+        isolatedClients > 0,
+        'package validation must install the minimum runtime before checking isolated clients'
+    );
+    const clientNode = validationSteps
+        .slice(0, isolatedClients)
+        .findLast(step => step.uses?.startsWith('actions/setup-node@'));
+    assert.equal(clientNode?.with['node-version'], minimumNode);
     for (const name of ['smoketest', 'bundler-smoketest']) {
         const job = smoke[name];
         assert.equal(job.needs, 'resolve-versions');

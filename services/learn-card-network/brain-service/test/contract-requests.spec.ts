@@ -1191,7 +1191,12 @@ describe('generic contract requests and correlated events', () => {
             'MATCH (:ConsentFlowContract {id:$id})-[r:REQUESTED_FOR]->() DELETE r',
             { id: id(uri) }
         );
-        await expect(send(uri)).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(
+            writer.clients.fullAuth.contracts.sendContractRequest({
+                contractUri: uri,
+                targetProfileId: learner.profileId,
+            })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
         await neogma.queryRunner.run('MATCH (t:ConsentFlowTerms {id:$id}) SET t.expiresAt=$past', {
             id: id(termsUri),
             past: '2000-01-01T00:00:00Z',
@@ -1219,10 +1224,80 @@ describe('generic contract requests and correlated events', () => {
         ).toEqual([]);
     });
 
-    it('refuses a new request for active consent and preserves legacy AI request payload/cancellation', async () => {
+    it('attaches a new reference to live consent once and preserves its terms and history', async () => {
+        vi.spyOn(requestCap, 'getContractRequestCap').mockReturnValue(3);
+        const uri = await create();
+        const initial = await send(uri);
+        const { termsUri } = await accept(uri);
+        const originalTerms = (await getContractTermsByUri(termsUri))!.terms;
+        delivered.length = 0;
+
+        await expect(send(uri, otherRecipient, 'unrelated')).rejects.toMatchObject({
+            code: 'CONFLICT',
+        });
+        await expect(send(uri)).rejects.toMatchObject({ code: 'CONFLICT' });
+        const [attached, retry] = await Promise.all([
+            send(uri, writer, 'next-reference'),
+            send(uri, writer, 'next-reference'),
+        ]);
+        expect(attached.status).toBe('accepted');
+        expect(attached.requestId).not.toBe(initial.requestId);
+        expect(retry).toEqual(attached);
+        const terms = (await getContractTermsByUri(termsUri))!.terms;
+        expect(terms.terms).toEqual(originalTerms.terms);
+        expect(terms.expiresAt).toBe(originalTerms.expiresAt);
+        const referral = {
+            requestId: attached.requestId,
+            requestedBy: writer.profileId,
+            externalReferenceId: 'next-reference',
+        };
+        expect(terms.referral).toEqual(referral);
+        const history = (
+            await learner.clients.fullAuth.contracts.getTermsTransactionHistory({ uri: termsUri })
+        ).records;
+        expect(history.filter(transaction => transaction.action === 'referral')).toEqual([
+            expect.objectContaining({ id: `${attached.requestId}:attached`, referral }),
+        ]);
+        expect(
+            history.find(transaction => transaction.action === 'consent')?.referral?.requestId
+        ).toBe(initial.requestId);
+        expect(delivered).toHaveLength(1);
+        expect(delivered[0]).toMatchObject({
+            to: { profileId: learner.profileId },
+            data: { metadata: { type: 'contract-referral-updated' } },
+        });
+        expect(delivered[0]?.data?.metadata).not.toHaveProperty('event');
+        expect(delivered[0]?.data?.metadata).not.toHaveProperty('externalReferenceId');
+
+        const takeover = await send(uri, owner, 'owner-reference');
+        expect(takeover.status).toBe('accepted');
+        await expect(send(uri, writer, 'writer-again')).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(send(uri, owner, 'owner-reference-2')).resolves.toMatchObject({
+            status: 'accepted',
+        });
+        await expect(send(uri, owner, 'owner-reference-3')).resolves.toMatchObject({
+            status: 'accepted',
+        });
+        await expect(send(uri, owner, 'owner-reference-4')).rejects.toMatchObject({
+            code: 'TOO_MANY_REQUESTS',
+        });
+    });
+
+    it('can attach the first referral to consent created without an invitation', async () => {
         const uri = await create();
         await accept(uri);
-        await expect(send(uri)).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(send(uri, recipient)).resolves.toMatchObject({ status: 'accepted' });
+    });
+
+    it('refuses an unreferenced request for active consent and preserves legacy AI request payload/cancellation', async () => {
+        const uri = await create();
+        await accept(uri);
+        await expect(
+            writer.clients.fullAuth.contracts.sendContractRequest({
+                contractUri: uri,
+                targetProfileId: learner.profileId,
+            })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
         const legacy = await create([]);
         delivered.length = 0;
         await writer.clients.fullAuth.contracts.sendAiInsightsContractRequest({
@@ -1765,6 +1840,116 @@ describe('generic contract requests and correlated events', () => {
         await due(consentEvent.id);
         await dispatchContractEvents({ eventId: consentEvent.id });
         expect(delivered.every(n => n.to.profileId !== recipient.profileId)).toBe(true);
+    });
+
+    it('delivers current outcome messages but skips queued attaches after removal', async () => {
+        const uri = await create();
+        const { termsUri } = await accept(uri);
+        await flush(uri);
+        delivered.length = 0;
+        const outcome = 'lc:cloud:cloud.learncard.com:credential:private-outcome';
+
+        queue.mockRejectedValue(new Error('synthetic outage'));
+        await learner.clients.fullAuth.contracts.updateReferralOutcome({ termsUri, uri: outcome });
+        const attachEvent = (await eventRows(uri))
+            .find(row => row.get('e').properties.kind === 'credentials_synced')!
+            .get('e').properties;
+        // Simulate a persisted event from before outcome-specific message keys existed.
+        await neogma.queryRunner.run(
+            `MATCH (e:ConsentFlowEvent {id:$id}) SET e.messageKey = 'consentFlowTransactionSyncedSingle'`,
+            { id: attachEvent.id }
+        );
+        queue.mockImplementation(async notification => {
+            delivered.push(structuredClone(notification));
+            return undefined;
+        });
+        await due(attachEvent.id);
+        await dispatchContractEvents({ eventId: attachEvent.id });
+        const queuedAttach = structuredClone(
+            delivered.find(n => n.to.profileId === recipient.profileId)!
+        );
+        expect(queuedAttach.message?.title).toBe('Referral outcome added');
+        expect(queuedAttach.data?.transaction?.outcomeChange).toEqual({
+            uri: outcome,
+            remove: false,
+        });
+        expect(queuedAttach.data?.transaction?.terms).toBeUndefined();
+        expect(JSON.stringify(queuedAttach.message)).not.toContain(outcome);
+        expect(delivered.find(n => n.to.profileId === owner.profileId)?.message).toMatchObject({
+            title: 'Referral outcome added',
+            body: expect.stringContaining('added an outcome to'),
+        });
+
+        const transport = vi.spyOn(notifications, 'sendNotification').mockResolvedValue(true);
+        queuedAttach.from = { profileId: learner.profileId, did: learner.learnCard.id.did() };
+        await deliverQueuedNotification(JSON.stringify(queuedAttach));
+        expect(transport.mock.calls.at(-1)![0].data?.transaction?.outcomeChange).toEqual({
+            uri: outcome,
+            remove: false,
+        });
+        expect(transport.mock.calls.at(-1)![0].message?.body).toContain(
+            `${learner.profileId} added an outcome to`
+        );
+
+        delivered.length = 0;
+        await learner.clients.fullAuth.contracts.updateReferralOutcome({
+            termsUri,
+            uri: outcome,
+            remove: true,
+        });
+        await flush(uri);
+        const queuedRemoval = structuredClone(
+            delivered.find(n => n.to.profileId === recipient.profileId)!
+        );
+        expect(queuedRemoval.message?.title).toBe('Referral outcome removed');
+        expect(queuedRemoval.data?.transaction?.outcomeChange).toEqual({
+            uri: outcome,
+            remove: true,
+        });
+        expect(JSON.stringify(queuedRemoval.message)).not.toContain(outcome);
+
+        transport.mockClear();
+        await deliverQueuedNotification(JSON.stringify(queuedAttach));
+        expect(transport).not.toHaveBeenCalled();
+        queuedRemoval.message = { title: 'New Consent Transaction', body: 'updated terms' };
+        await deliverQueuedNotification(JSON.stringify(queuedRemoval));
+        expect(transport).toHaveBeenCalledTimes(1);
+        const removalDelivery = transport.mock.calls.at(-1)![0];
+        expect(removalDelivery.data?.transaction?.outcomeChange).toEqual({
+            uri: outcome,
+            remove: true,
+        });
+        expect(removalDelivery.message?.title).toBe('Referral outcome removed');
+    });
+
+    it('skips outbox retries for removed outcome attaches', async () => {
+        const uri = await create();
+        const { termsUri } = await accept(uri);
+        await flush(uri);
+        const outcome = 'lc:cloud:cloud.learncard.com:credential:retry-outcome';
+        queue.mockRejectedValue(new Error('synthetic outage'));
+        await learner.clients.fullAuth.contracts.updateReferralOutcome({ termsUri, uri: outcome });
+        const event = (await eventRows(uri))
+            .find(row => row.get('e').properties.kind === 'credentials_synced')!
+            .get('e').properties;
+        queue.mockImplementation(async notification => {
+            delivered.push(structuredClone(notification));
+            return undefined;
+        });
+        await learner.clients.fullAuth.contracts.updateReferralOutcome({
+            termsUri,
+            uri: outcome,
+            remove: true,
+        });
+        delivered.length = 0;
+        await due(event.id);
+        const summary = await dispatchContractEvents({ eventId: event.id });
+        expect(summary).toMatchObject({ delivered: 0, pending: 0, skipped: 3 });
+        expect(delivered).toEqual([]);
+        const retried = (await eventRows(uri)).find(
+            row => row.get('e').properties.id === event.id
+        )!;
+        expect(retried.get('e').properties.payload).toBeUndefined();
     });
 
     it('filters queued old personal/credential payloads after edits and blocks them after withdrawal', async () => {

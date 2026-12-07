@@ -11,6 +11,8 @@ import {
 import {
     contractRequestReplacementWhere,
     inviteHasNeverAttached,
+    liveReferralSenderWhere,
+    newLiveReferralReferenceWhere,
     requestBlockingTermsWhere,
 } from '@helpers/contract-request-replacement.helpers';
 
@@ -101,14 +103,15 @@ export const getPendingContractRequestInvitesForProfile = async (
              AND EXISTS {
                 MATCH (contract)-[:CREATED_BY|CAN_WRITE|SHARES_DATA_WITH]->(:Profile {profileId: invite.requestedBy})
              }
-             AND NOT EXISTS {
-                MATCH (profile)-[:CREATED_BY]->(terms:ConsentFlowTerms)-[:CONSENTS_TO]->(contract)
-                WHERE ${requestBlockingTermsWhere('datetime($now)')}
-             }
+         OPTIONAL MATCH (profile)-[:CREATED_BY]->(terms:ConsentFlowTerms)-[:CONSENTS_TO]->(contract)
+             WHERE ${requestBlockingTermsWhere('datetime($now)')}
+         WITH contract, invite, profile, terms, coalesce(terms.lastConsentTransactionId, terms.id) AS referralConsentId
+         WHERE terms IS NULL OR (${liveReferralSenderWhere('invite.requestedBy')} AND
+             ${newLiveReferralReferenceWhere('invite.externalReferenceId')})
          OPTIONAL MATCH (contract)-[existing:REQUESTED_FOR]->(profile)
-         WITH contract, invite, profile AS target, existing
+         WITH contract, invite, profile AS target, existing, referralConsentId
          WHERE ${noParkedEmailRequest} AND
-             (existing IS NULL OR ${contractRequestReplacementWhere('invite.requestedBy', 'true')}) AND
+             (existing IS NULL OR ${contractRequestReplacementWhere('invite.requestedBy', 'true', 'referralConsentId')}) AND
              ${contractRequestCountForSender(recentContractRequestTimes('email'), 'invite.requestedBy')} < $requestCap
          RETURN contract.id AS contractId, properties(invite) AS invite
          ORDER BY invite.requestedAt, invite.id LIMIT $limit`,
