@@ -9,7 +9,7 @@ import {
     createDelegateGrantAudit,
     type NewDelegateGrantAudit,
 } from '@accesslayer/delegate-grant-audit/create';
-import { updateInboxCredential } from '@accesslayer/inbox-credential/update';
+import { expireRefusedPendingInboxCredential } from '@accesslayer/inbox-credential/update';
 import type { Context } from '@routes';
 import type { ProfileType } from 'types/profile';
 
@@ -244,24 +244,26 @@ const DELEGATED_INBOX_ROUTE = 'inbox.issue';
 /**
  * A delegate's unsigned inbox credential is signed only when the recipient claims it, which may
  * be long after the request was admitted. So the grant is decided again here, by the policy that
- * admitted the request, before anything is signed. Does nothing for a credential no delegate
- * asked for.
+ * admitted the request, before anything is signed. Returns true, and does nothing else, for a
+ * credential no delegate asked for and for a grant that still allows the issuance.
  *
- * A grant that is revoked, expired, gone or held by another delegate: the credential becomes
- * `EXPIRED`, a denied record is written as for a refused request, and this throws
- * `DelegatedInboxClaimRefused`. A grant that cannot be read throws the read's own error and
- * changes nothing: the credential stays `PENDING` for a later claim.
+ * A grant that is revoked, expired, gone or held by another delegate: if the credential is still
+ * `PENDING` under the finalization lock, it becomes `EXPIRED` with its content wiped, a denied
+ * record is written as for a refused request, and this throws `DelegatedInboxClaimRefused`. If
+ * another claim or the expiry job ended it first, nothing is changed or reported and this returns
+ * false: the caller skips the credential, as it does when it loses finalization. A grant that
+ * cannot be read throws the read's own error and changes nothing: the credential stays `PENDING`.
  */
-export const assertDelegatedInboxClaim = async (
+export const admitDelegatedInboxClaim = async (
     inboxCredential: DelegatedInboxCredential
-): Promise<void> => {
+): Promise<boolean> => {
     const {
         delegateGrantId: grantId,
         delegateDid,
         delegateOwnerProfileId: ownerProfileId,
     } = inboxCredential;
 
-    if (grantId === undefined) return;
+    if (grantId === undefined) return true;
 
     const requiredScope = getPinnedScope(DELEGATED_INBOX_ROUTE);
     let reason = 'its record of the delegate is incomplete';
@@ -286,7 +288,7 @@ export const assertDelegatedInboxClaim = async (
             now,
         });
 
-        if (decision.allowed) return;
+        if (decision.allowed) return true;
 
         // For the owner's reading only: the decision above is the policy's.
         if (!grant) reason = 'the grant no longer exists';
@@ -296,11 +298,9 @@ export const assertDelegatedInboxClaim = async (
         else reason = 'the grant no longer allows this issuance';
     }
 
-    // `EXPIRED` is the only terminal state an unclaimed inbox credential has.
-    await updateInboxCredential(inboxCredential.id, {
-        currentStatus: 'EXPIRED',
-        expiredAt: new Date().toISOString(),
-    });
+    // `EXPIRED` is the only terminal state an unclaimed inbox credential has. A record read
+    // before another claim delivered it must not overwrite that delivery.
+    if (!(await expireRefusedPendingInboxCredential(inboxCredential.id))) return false;
 
     if (delegateDid && ownerProfileId) {
         try {

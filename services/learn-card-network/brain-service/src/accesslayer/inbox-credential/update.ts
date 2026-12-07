@@ -74,6 +74,36 @@ export const finalizeAndWipeInboxCredential = async (
         : null;
 };
 
+/**
+ * Ends a claim refused before signing: under the same lock and re-check as finalization, only a
+ * credential that is still `PENDING` becomes `EXPIRED`, and its stored content is wiped in the
+ * same statement. Returns null when another claim or expiry already ended it; nothing changes.
+ */
+export const expireRefusedPendingInboxCredential = async (
+    id: string
+): Promise<InboxCredentialType | null> => {
+    const result = await new QueryBuilder(
+        new BindParam({ id, expiredAt: new Date().toISOString() })
+    )
+        .match({ model: InboxCredential, identifier: 'inboxCredential' })
+        .where('inboxCredential.id = $id')
+        .set('inboxCredential._escrowLock = true')
+        .remove('inboxCredential._escrowLock')
+        .with('inboxCredential')
+        .where('inboxCredential.currentStatus = "PENDING"')
+        .set(
+            'inboxCredential.currentStatus = "EXPIRED", inboxCredential.expiredAt = $expiredAt, inboxCredential.credential = null, inboxCredential.credentialName = null, inboxCredential.achievementType = null'
+        )
+        .return('inboxCredential')
+        .limit(1)
+        .run();
+
+    const inboxCredential = result.records[0]?.get('inboxCredential')?.properties;
+    return inboxCredential
+        ? inflateObject<InboxCredentialType>(inboxCredential as InboxCredentialType)
+        : null;
+};
+
 export const expireInboxCredentials = async (
     limit = INBOX_MAINTENANCE_BATCH_SIZE
 ): Promise<number> => {

@@ -24,7 +24,7 @@ import { resolveRecipientLocale } from '@helpers/getRecipientLocale.helpers';
 import { getLearnCard, getEmptyLearnCard } from '@helpers/learnCard.helpers';
 import { logCredentialClaimed, logCredentialFailed } from '@helpers/activity.helpers';
 import {
-    assertDelegatedInboxClaim,
+    admitDelegatedInboxClaim,
     DelegatedInboxClaimRefused,
 } from '@helpers/delegate-auth-request.helpers';
 import { handleConnectionPromptsForCredentialClaim } from '@helpers/connectionPrompt.helpers';
@@ -194,7 +194,8 @@ export async function finalizeInboxCredentialsForProfile(
             }
 
             try {
-                await assertDelegatedInboxClaim(inboxCredential);
+                // Another claim or expiry already ended it: not a new issuance failure.
+                if (!(await admitDelegatedInboxClaim(inboxCredential))) continue;
 
                 let finalCredential: VC | JWE;
                 let issued: IssuedCredential | undefined;
@@ -400,8 +401,13 @@ export async function finalizeInboxCredentialsForProfile(
                             to: { did: inboxCredential.issuerDid },
                             message: {
                                 title: issuanceErrorMsg.title,
+                                // A refusal's grant and reason are for the owner's diagnostics
+                                // only; this webhook was supplied with the issuance.
                                 body:
-                                    error instanceof Error ? error.message : issuanceErrorMsg.body,
+                                    error instanceof Error &&
+                                    !(error instanceof DelegatedInboxClaimRefused)
+                                        ? error.message
+                                        : issuanceErrorMsg.body,
                             },
                             data: {
                                 inbox: {

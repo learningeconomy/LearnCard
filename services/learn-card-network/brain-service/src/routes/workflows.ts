@@ -55,7 +55,7 @@ import { getNotificationMessage } from '@helpers/notificationMessages';
 import { resolveRecipientLocale } from '@helpers/getRecipientLocale.helpers';
 import { logCredentialClaimed, logCredentialFailed } from '@helpers/activity.helpers';
 import {
-    assertDelegatedInboxClaim,
+    admitDelegatedInboxClaim,
     DelegatedInboxClaimRefused,
 } from '@helpers/delegate-auth-request.helpers';
 import { handleConnectionPromptsForCredentialClaim } from '@helpers/connectionPrompt.helpers';
@@ -624,7 +624,8 @@ async function handleInboxClaimPresentation(
     // Process each pending credential in parallel
     const credentialProcessingPromises = pendingCredentials.map(async inboxCredential => {
         try {
-            await assertDelegatedInboxClaim(inboxCredential);
+            // Another claim or expiry already ended it: not a failure of this claim.
+            if (!(await admitDelegatedInboxClaim(inboxCredential))) return null;
 
             let finalCredential: VC;
             const credentialPayload = inboxCredential.refreshId
@@ -913,7 +914,13 @@ async function handleInboxClaimPresentation(
                         to: { did: inboxCredential.issuerDid },
                         message: {
                             title: issuanceErrorMsg.title,
-                            body: error instanceof Error ? error.message : issuanceErrorMsg.body,
+                            // A refusal's grant and reason are for the owner's diagnostics only;
+                            // this webhook was supplied with the issuance.
+                            body:
+                                error instanceof Error &&
+                                !(error instanceof DelegatedInboxClaimRefused)
+                                    ? error.message
+                                    : issuanceErrorMsg.body,
                         },
                         data: {
                             inbox: {
