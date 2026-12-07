@@ -1816,6 +1816,12 @@ describe('single inbox durable idempotency', () => {
             }
         );
 
+        // Stored as main stores a job: no persisted operation, whatever its requestId says.
+        await neogma.queryRunner.run(
+            'MATCH (b:InboxBatch {id: $id}) REMOVE b.operation, b.requestSeq, b.keySeq',
+            { id: legacy.batchId }
+        );
+
         for (const index of [0, 1]) {
             await processInboxQueueMessage(
                 JSON.stringify({ itemId: `${legacy.batchId}:${index}` })
