@@ -175,6 +175,16 @@ export const planReferralContract = async (
         expectedRecipients: current.recipients?.map(recipient => recipient.profileId) ?? [],
     };
     const audience = await owner.reconcileReferralAudience({ ...audienceInput, dryRun: true });
+    // The stored contract has no outcome-mode tag. Direct issuance always writes a
+    // category, including when the partner is the issuer and there is no extra writer.
+    if (
+        outcomes.mode === 'learner-uploaded' &&
+        (Object.keys(current.contract.write.credentials.categories).length > 0 ||
+            audience.writers.length > 0)
+    )
+        throw new ReferralConfigurationError(
+            'Changing a direct-issuance referral to learner uploads is unsupported. Use a new program name and a dedicated recipient.'
+        );
     if (audience.changed && audience.frozen) {
         const detail = 'Recipients are frozen after first consent. This needs a new contract.';
         if (!dryRun) throw new ReferralConfigurationError(detail);

@@ -15,7 +15,7 @@ const program: ReferralProgram = {
 };
 const contract = referralContract(program, {});
 const uri = 'lc:network:localhost%3A4000/trpc:contract:example';
-const mockOwner = () => {
+const mockOwner = (storedProgram = program) => {
     const methods = {
         getContracts: vi
             .fn()
@@ -24,7 +24,7 @@ const mockOwner = () => {
             owner: { profileId: 'partner' },
             referralProgram: program.name,
             name: program.name,
-            contract,
+            contract: referralContract(storedProgram, {}),
             version: 2,
             status: 'active',
         }),
@@ -416,8 +416,13 @@ describe('learner-uploaded referral contracts', () => {
         }
     });
 
-    it('previews removal of the old category and writer and honors server re-consent classification', async () => {
-        const { methods, apply } = mockOwner();
+    it('previews a same-mode field change and honors server re-consent classification', async () => {
+        const { methods, apply } = mockOwner(uploaded);
+        methods.reconcileReferralAudience.mockResolvedValue({
+            writers: [],
+            changed: false,
+            frozen: false,
+        });
         const changes: OrgChange[] = [];
         const updated: ReferralProgram = {
             ...uploaded,
@@ -426,10 +431,9 @@ describe('learner-uploaded referral contracts', () => {
         const delta = {
             read: {
                 personal: { email: { required: true } },
-                credentials: { categories: { 'Work History': null } },
+                credentials: { categories: {} },
             },
-            write: { personal: {}, credentials: { categories: { 'Work History': null } } },
-            writers: [],
+            write: { personal: {}, credentials: { categories: {} } },
         };
         await apply(updated, true, false, changes);
         expect(changes).toContainEqual(
@@ -453,9 +457,9 @@ describe('learner-uploaded referral contracts', () => {
     });
 
     it('blocks enabling v2 after first consent even when re-consent is allowed', async () => {
-        const { methods, apply } = mockOwner();
+        const { methods, apply } = mockOwner(uploaded);
         methods.reconcileReferralAudience.mockResolvedValue({
-            writers: ['writer'],
+            writers: [],
             changed: false,
             frozen: true,
         });

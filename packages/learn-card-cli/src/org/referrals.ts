@@ -270,7 +270,7 @@ export const applyReferrals = async (
                     throw new ReferralConfigurationError(
                         'Existing readable-delivery delegation differs. Review the recipient before changing its delegation.'
                     );
-                if (enabled) readable.add(id);
+                if (enabled && recipients.get(id)!.did) readable.add(id);
                 const actor = recipients.get(id)!.actor;
                 if (actor) {
                     const { existing } = await inspectWebhook(
@@ -317,14 +317,15 @@ export const applyReferrals = async (
                 }
             }
         }
-        // Provisioning has no read-only API. Run it before contracts, with a stable request ID.
+        // Before a contract exists, retry provisioning with the same request ID.
+        // An existing contract can already confirm v2 for a directly managed recipient.
         phase = 'readable delivery';
         const provisioned = new Set<string>();
         for (const p of spec.referralPrograms ?? []) {
             for (const id of p.referrers) {
                 if (!usesReadableDelivery(p) || provisioned.has(id)) continue;
                 const profile = recipients.get(id)!;
-                if (!dryRun)
+                if (!dryRun && !(p.outcomes.mode === 'learner-uploaded' && readable.has(id)))
                     await ctx.provisionReadable(
                         id,
                         profile.displayName,
