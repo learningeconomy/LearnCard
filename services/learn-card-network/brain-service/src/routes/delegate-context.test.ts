@@ -307,6 +307,8 @@ describe('createContext for every other request', () => {
             scope: 'inbox:write',
             isAuthGrant: true,
             actAsPolicy: undefined,
+            // Set by main's legacy branch since it was merged in: the JWT issuer is the holder.
+            isHolderVerified: true,
         });
         expect(ctx.actAs).toBe('the-id');
         expect(ctx._guardianApprovalToken).toBe('guardian-token');
