@@ -22,7 +22,7 @@
 # Video capture is on. ListArtifacts --type FILE returns artifact type VIDEO.
 # The summary links uploaded GitHub evidence and the Device Farm job.
 #
-# The separate Slack job posts scheduled failures and all manual results.
+# The separate Slack job posts scheduled and manual results.
 
 name: Native smoke (AWS Device Farm)
 
@@ -551,9 +551,7 @@ jobs:
         needs: [android, ios, report]
         if: >-
             always() && !cancelled() && github.ref == 'refs/heads/main' &&
-            vars.DEVICEFARM_SMOKE_SLACK_CHANNEL_ID != '' &&
-            (github.event_name == 'workflow_dispatch' || needs.android.result != 'success' ||
-             needs.ios.result != 'success' || needs.report.result != 'success')
+            vars.DEVICEFARM_SMOKE_SLACK_CHANNEL_ID != ''
         runs-on: ubuntu-latest
         timeout-minutes: 3
         steps:
