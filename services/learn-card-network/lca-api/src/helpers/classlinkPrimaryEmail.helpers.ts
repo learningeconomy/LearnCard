@@ -13,7 +13,11 @@ import {
     type VerifiedFirebaseSignIn,
 } from '@helpers/firebaseAdminAuth.helpers';
 import { DEFAULT_SCHOOL_EMAIL_ALIAS_MAX_IDLE_DAYS } from 'types/classlink';
-import { findAuthSubjectByIdentityKey, getAuthSubjectsCollection } from '../models/AuthSubject';
+import {
+    findAuthSubjectByIdentityKey,
+    getAuthSubjectsCollection,
+    getOrCreateAuthSubjectLinkedTo,
+} from '../models/AuthSubject';
 import {
     ensureClassLinkIdentityIndexes,
     getClassLinkIdentitiesCollection,
@@ -64,7 +68,7 @@ export const getFirebaseUserOrUndefined = (
         throw error;
     });
 
-const getFirebaseUserByEmailOrUndefined = (
+export const getFirebaseUserByEmailOrUndefined = (
     auth: AdminAuth,
     email: string
 ): Promise<admin.auth.UserRecord | undefined> =>
@@ -183,6 +187,28 @@ export const isTrustedSchoolEmail = (identity: IdentitySchool): boolean => {
             allowed => allowed.toLowerCase() === domain
         )
     );
+};
+
+/**
+ * For a trusted, verified school email, make sure `email:<address>` resolves to this
+ * person's subject, so a later email-code (Keycloak) sign-in lands on the same account.
+ * An existing record is never changed; a different subject is only logged.
+ */
+export const linkTrustedEmailSubject = async (
+    email: string,
+    subject: string,
+    tenantId: string
+): Promise<boolean> => {
+    const identityKey = `email:${email}`;
+    const existing = await findAuthSubjectByIdentityKey(identityKey);
+    const record =
+        existing ??
+        (await getOrCreateAuthSubjectLinkedTo(identityKey, subject, {
+            email,
+            emailVerified: true,
+        }));
+    if (record.subject !== subject) console.warn('classlink.email_subject.mismatch', { tenantId });
+    return record.subject === subject && record.emailVerified;
 };
 
 /** The district's `schoolEmailAliasMaxIdleDays` (default 365; 0 turns the alias off). */

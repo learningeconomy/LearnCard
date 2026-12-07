@@ -376,29 +376,44 @@ describe('account deletion cascade from keys.deleteUserKey', () => {
         }
     });
 
-    it('keeps Firebase available when the ClassLink cascade must be retried', async () => {
+    it('resumes a deletion sent without an operation ID after a failed cascade or lost response', async () => {
         const uid = classLinkFirebaseUid(`classlink:tenant-test:v1:${randomUUID()}`);
         e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
         const { token, caller } = await storeKey(uid, '2', Math.floor(Date.now() / 1000));
         const deletion = await import('../src/helpers/classlinkDeletion.helpers');
-        const unavailable = vi
-            .spyOn(deletion, 'deleteClassLinkDataForAccount')
-            .mockRejectedValueOnce(new Error('offline'));
+        vi.spyOn(deletion, 'deleteClassLinkDataForAccount').mockRejectedValueOnce(
+            new Error('offline')
+        );
+        const request = {
+            authToken: token,
+            providerType: 'firebase' as const,
+            challenge: 'challenge',
+        };
         try {
-            await expect(
-                caller.keys.deleteUserKey({
-                    authToken: token,
-                    providerType: 'firebase',
-                    challenge: 'challenge',
-                })
-            ).resolves.toEqual({
-                success: true,
-                classLinkCleanupPending: true,
-                firebaseUserDeleted: false,
-            });
+            await expect(caller.keys.deleteUserKey(request)).rejects.toThrow('offline');
+            expect(await getUserKeysCollection().countDocuments({ 'authProviders.id': uid })).toBe(
+                0
+            );
             expect(e2eAdminAuth.peek(uid)).toBeDefined();
+            vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
+            const result = await caller.keys.deleteUserKey(request);
+            expect(result).toEqual({ success: true, firebaseUserDeleted: true });
+            expect(e2eAdminAuth.peek(uid)).toBeUndefined();
+            // A retry of the dropped response must leave the replacement account alone.
+            e2eAdminAuth.setUser({ uid, email: 'replacement@example.org' });
+            const replacement = await storeKey(uid, '2', Math.floor(Date.now() / 1000));
+            expect(await caller.keys.deleteUserKey(request)).toEqual(result);
+            expect(e2eAdminAuth.peek(uid)?.email).toBe('replacement@example.org');
+            expect(await getUserKeysCollection().countDocuments({ 'authProviders.id': uid })).toBe(
+                1
+            );
+            // A fresh, authorized deletion can still remove that replacement.
+            await expect(
+                caller.keys.deleteUserKey({ ...request, authToken: replacement.token })
+            ).resolves.toEqual(result);
+            expect(e2eAdminAuth.peek(uid)).toBeUndefined();
         } finally {
-            unavailable.mockRestore();
+            vi.restoreAllMocks();
         }
     });
 

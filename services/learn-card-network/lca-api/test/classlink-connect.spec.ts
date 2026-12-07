@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import mongodb from '@mongo';
 import { getClassLinkStudentStatus } from '../src/helpers/classlinkContext.helpers';
+import {
+    resolveClassLinkAliasUid,
+    getSchoolNoticeRecipients,
+} from '../src/helpers/classlinkPrimaryEmail.helpers';
 import { classlinkRouter } from '../src/routes/classlink';
 import { getClassLinkConfig } from '../src/helpers/classlink.config';
 import { exchangeClassLinkCode, verifyClassLinkIdToken } from '../src/helpers/classlink.helpers';
@@ -249,6 +253,74 @@ describe('School Connect', () => {
         expect(firebase.createCustomToken).not.toHaveBeenCalled();
         // A cached "not a student" answer for the account must not outlive the connection.
         expect(deletedKeys).toContain(getNotStudentCacheKey(did));
+    });
+
+    describe('renewing the school email on reconnect', () => {
+        const school = 'student@example.edu';
+        beforeEach(async () => {
+            await caller().connect(exchange);
+            await getClassLinkIdentitiesCollection().updateOne(
+                { identityKey },
+                {
+                    $set: {
+                        verifiedSchoolEmail: { address: school, at: new Date(0) },
+                        primaryEmail: {
+                            uid,
+                            email: 'me@personal.example',
+                            state: 'active',
+                            at: new Date(),
+                            prevFirebaseEmail: school,
+                            prevContactMethod: { type: 'email', value: school },
+                        },
+                    },
+                }
+            );
+        });
+        it('restores school-email sign-in and notices for an exact verified assertion', async () => {
+            expect(await resolveClassLinkAliasUid(school)).toBeUndefined();
+            expect(await getSchoolNoticeRecipients({ primaryDid: did, linkedDids: [] })).toEqual(
+                []
+            );
+            await caller().connect(exchange);
+            expect(
+                (await findClassLinkIdentityByIdentityKey(identityKey))?.verifiedSchoolEmail
+            ).toEqual({ address: school, at: new Date(claims.iat * 1000) });
+            expect(await resolveClassLinkAliasUid(school)).toBe(uid);
+            expect(await getSchoolNoticeRecipients({ primaryDid: did, linkedDids: [] })).toEqual([
+                school,
+            ]);
+        });
+        it.each([
+            'missing verification',
+            'fallback claim',
+            'untrusted domain',
+            'different Firebase owner',
+            'different sign-in subject',
+        ])('leaves the assertion expired with %s', async condition => {
+            if (condition === 'missing verification') delete claims.email_verified;
+            if (condition === 'fallback claim') {
+                claims.or_email = claims.email;
+                delete claims.email;
+            }
+            if (condition === 'untrusted domain')
+                config.tenants['tenant-test']!.allowedEmailDomains = [];
+            if (condition === 'different Firebase owner')
+                firebase.getUserByEmail.mockResolvedValue({ uid: 'other' });
+            if (condition === 'different sign-in subject') {
+                await getAuthSubjectsCollection().updateOne(
+                    { identityKey: `email:${school}` },
+                    { $set: { subject: 'different' } }
+                );
+            }
+            await caller().connect(exchange);
+            expect(
+                (await findClassLinkIdentityByIdentityKey(identityKey))?.verifiedSchoolEmail?.at
+            ).toEqual(new Date(0));
+            expect(await resolveClassLinkAliasUid(school)).toBeUndefined();
+            expect(await getSchoolNoticeRecipients({ primaryDid: did, linkedDids: [] })).toEqual(
+                []
+            );
+        });
     });
 
     it('stores the student lock on every DID of the account, not only the caller', async () => {
