@@ -8,7 +8,7 @@ export default createVitestConfig(serviceIntegrationPreset, {
     test: {
         include: ['test/**/*.spec.ts'],
         execArgv: ['--conditions=development'],
-        globalSetup: require.resolve('../brain-service/test-setup.ts'),
+        globalSetup: require.resolve('../brain-service/test/helpers/owned-neo4j.setup.ts'),
         alias: { '@instance': require.resolve('../brain-service/test/helpers/mock-instance.ts') },
         env: {
             IS_E2E_TEST: 'true',
