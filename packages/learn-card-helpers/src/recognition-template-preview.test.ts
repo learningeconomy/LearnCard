@@ -19,6 +19,7 @@ const badge = {
             targetCode: 'L4',
         },
     ],
+    ctid: 'CE-01234567-89AB-CDEF-0123-456789ABCDEF',
 };
 
 describe('previewRecognitionTemplate', () => {
@@ -51,6 +52,34 @@ describe('previewRecognitionTemplate', () => {
             { path: 'ctid', code: 'invalid_ctid' },
         ]);
         expect(RecognitionTemplatePreviewResultValidator.parse(result)).toEqual(result);
+    });
+
+    it.each([
+        {
+            path: 'criteria.id',
+            code: 'invalid_url',
+            fields: { criteria: { ...badge.criteria, id: 'ftp://example.org/criteria' } },
+        },
+        {
+            path: 'alignment.0.targetUrl',
+            code: 'invalid_url',
+            fields: {
+                alignment: [{ ...badge.alignment[0], targetUrl: 'mailto:skill@example.org' }],
+            },
+        },
+        { path: 'ctid', code: 'invalid_ctid', fields: { ctid: 'unregistered' } },
+    ])('rejects invalid $path in a successful preview', ({ path, code, fields }) => {
+        const preview = { ...badge, ...fields };
+
+        expect(previewRecognitionTemplate(preview)).toMatchObject({
+            valid: false,
+            errors: [{ path, code }],
+        });
+        expect(
+            RecognitionTemplatePreviewResultValidator.safeParse({ valid: true, preview })
+        ).toMatchObject({
+            success: false,
+        });
     });
 
     it('returns correctable errors for missing rubric criteria and unsupported fields', () => {

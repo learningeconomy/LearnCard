@@ -1,3 +1,8 @@
+import {
+    ACHIEVEMENT_TEMPLATE_CTID_PATTERN,
+    ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN,
+} from '@learncard/types';
+
 interface AchievementTemplateFields {
     name?: string | undefined;
     criteria?: { id?: string | undefined } | undefined;
@@ -10,12 +15,9 @@ type AchievementTemplateError = {
     code: 'name_required' | 'invalid_url' | 'invalid_ctid';
 };
 
-const REFERENCE_PATTERN = /^(https?:\/\/|urn:)/i;
-const CTID_PATTERN = /^ce-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** Validates the URL schemes used by criteria, alignments, and evidence. */
 export const isAchievementTemplateReference = (value: string): boolean =>
-    REFERENCE_PATTERN.test(value);
+    ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN.test(value);
 
 /** Validates static achievement fields. Omit fields supplied dynamically. */
 export const validateAchievementTemplateFields = (
@@ -34,7 +36,7 @@ export const validateAchievementTemplateFields = (
             errors.push({ path: `alignment.${index}.targetUrl`, code: 'invalid_url' });
         }
     });
-    if (achievement.ctid && !CTID_PATTERN.test(achievement.ctid)) {
+    if (achievement.ctid && !ACHIEVEMENT_TEMPLATE_CTID_PATTERN.test(achievement.ctid)) {
         errors.push({ path: 'ctid', code: 'invalid_ctid' });
     }
 
