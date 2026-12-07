@@ -10,6 +10,8 @@ Use `createRecognitionBrain` with the Brain tRPC URL and a server-owned lookup f
 
 Recognition's protected-resource metadata advertises the exact `issuerUrl` in `authorization_servers`. Clients following that discovery fetch authorization-server metadata for the advertised issuer. Serve metadata there with the same issuer identifier and endpoints configured for the Recognition resource and draft scope. Clients use the Recognition proxy routes when the metadata they consume advertises those routes. Recognition also serves authorization-server metadata on its own origin for clients that discover there.
 
+Requests to the MCP endpoint can omit the `Origin` header. If they send one, it must match the configured Recognition origin. The endpoint uses POST for JSON-RPC and returns HTTP 405 on GET because it does not offer a separate event stream.
+
 Use direct upstream URLs for OAuth and Brain. Credential-bearing requests fail on redirects. Cancellation in this draft is tied to the tool's HTTP connection. On disconnect, the shared transport aborts the tool's request to Brain. Brain may already have saved a draft when a tool response is lost, so treat the result as unconfirmed and avoid retrying the same nomination automatically.
 
 The host composition, production OAuth issuer, and grant provisioning are deployment work. This package supplies the app factory and its typed Brain adapter. Badge approval and issuance are follow-on work.

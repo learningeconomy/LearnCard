@@ -10,10 +10,18 @@ type CreateRecognitionMcpAppOptions = {
     onEvent?: (level: McpLogLevel, event: McpEvent) => void;
 };
 
-export const createRecognitionMcpApp = ({ auth, brain, onEvent }: CreateRecognitionMcpAppOptions) =>
-    createMcpApp({
+export const createRecognitionMcpApp = ({
+    auth,
+    brain,
+    onEvent,
+}: CreateRecognitionMcpAppOptions) => {
+    const mcpAuth = createRecognitionMcpAuth(auth);
+
+    return createMcpApp({
         serverInfo: { name: 'learncard-recognition', version: '0.1.0' },
-        auth: createRecognitionMcpAuth(auth),
+        auth: mcpAuth,
+        allowedOrigins: [new URL(mcpAuth.baseUrl).origin],
         tools: createRecognitionMcpTools(brain),
         onEvent,
     });
+};

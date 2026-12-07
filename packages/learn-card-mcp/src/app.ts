@@ -47,6 +47,8 @@ export type CreateMcpAppOptions = {
     auth: McpAuthOptions;
     /** Path the StreamableHTTP endpoint is mounted on. Defaults to `/`. */
     mcpPath?: string;
+    /** Exact browser origins allowed at the MCP endpoint. Omit to let the host enforce its own policy. */
+    allowedOrigins?: readonly string[];
     /** Optional Markdown skills, served publicly under `skillsPath` (default `/skills`). */
     skills?: readonly McpSkill[];
     skillsPath?: string;
@@ -83,6 +85,17 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
     createMcpServer(options.serverInfo, resolveTools(options.tools));
 
     const app = express();
+    if (options.allowedOrigins) {
+        const allowedOrigins = new Set(options.allowedOrigins);
+        app.all(mcpPath, (req, res, next) => {
+            const origin = req.get('Origin');
+            if (origin !== undefined && !allowedOrigins.has(origin)) {
+                res.status(403).json(httpErrorBody('forbidden', 'Origin is not allowed'));
+                return;
+            }
+            next();
+        });
+    }
     app.use(express.json());
 
     const oauth = {
@@ -124,6 +137,10 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
         app.use(options.skillsPath ?? '/skills', createSkillsRouter(options.skills));
     }
 
+    app.get(mcpPath, (_req, res) => {
+        res.set('Allow', 'POST').status(405).end();
+    });
+
     app.post(
         mcpPath,
         requireBearerAuth({
@@ -145,6 +162,9 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
             resourceMetadataUrl: resourceMetadataUrl.href,
         }),
         async (req, res) => {
+            // The client may disconnect while the asynchronous bearer verifier is still running.
+            if (res.destroyed || res.closed) return;
+
             try {
                 // A new transport per request prevents JSON-RPC request ID collisions.
                 const transport = new StreamableHTTPServerTransport({

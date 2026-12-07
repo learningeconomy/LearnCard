@@ -111,12 +111,13 @@ const rpc = (
     token: string | undefined,
     method = 'tools/list',
     params: unknown = {},
-    signal?: AbortSignal
+    { signal, origin }: { signal?: AbortSignal; origin?: string } = {}
 ) =>
     fetch(`${loopback}/`, {
         method: 'POST',
         headers: {
             ...(token ? { authorization: `Bearer ${token}` } : {}),
+            ...(origin ? { origin } : {}),
             'content-type': 'application/json',
             accept: 'application/json, text/event-stream',
         },
@@ -125,6 +126,24 @@ const rpc = (
     });
 
 describe('Recognition MCP HTTP authentication', () => {
+    it('restricts browser requests to the configured Recognition origin', async () => {
+        const token = mintFixture();
+        const forbidden = await rpc(
+            token,
+            'tools/list',
+            {},
+            { origin: 'https://other.example.test' }
+        );
+        expect(forbidden.status).toBe(403);
+        expect(verifyOAuthAccessToken).not.toHaveBeenCalled();
+        expect(resolveGrant).not.toHaveBeenCalled();
+
+        const allowed = await rpc(token, 'tools/list', {}, { origin: new URL(resourceUrl).origin });
+        expect(allowed.status).toBe(200);
+        expect(await allowed.json()).toHaveProperty('result.tools');
+        expect(verifyOAuthAccessToken).toHaveBeenCalledOnce();
+    });
+
     it('advertises Recognition’s exact root resource in discovery and bearer challenges', async () => {
         const discovery = await fetch(`${loopback}/.well-known/oauth-protected-resource`);
         expect(discovery.status).toBe(200);
@@ -338,7 +357,7 @@ describe('Recognition MCP HTTP authentication', () => {
                 name: 'draft_recognition',
                 arguments: draftInput,
             },
-            controller.signal
+            { signal: controller.signal }
         );
         const disconnected = expect(request).rejects.toMatchObject({ name: 'AbortError' });
 
