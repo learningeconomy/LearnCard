@@ -1,4 +1,5 @@
 const ALL_TEST_FILES = [
+    'src/services/careerOneStop/careerOneStop.test.ts',
     'src/diagnostics/assessment.test.ts',
     'src/services/assessmentSummary.test.ts',
     'src/services/assessment.test.ts',
