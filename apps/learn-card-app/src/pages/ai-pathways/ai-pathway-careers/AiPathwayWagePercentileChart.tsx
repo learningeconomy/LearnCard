@@ -20,7 +20,9 @@ const MARKER_HEIGHT: Record<WagePercentileMarker['percentile'], number> = {
 export const AiPathwayWagePercentileChart: React.FC<{
     presentation: WagePresentation;
     occupation: string;
-}> = ({ presentation, occupation }) => {
+    /** Suspend controls and the body-portal tooltip while another surface covers the chart. */
+    interactive?: boolean;
+}> = ({ presentation, occupation, interactive = true }) => {
     const locale = useLocale();
     const captionId = useId();
     const tooltipId = `${captionId}-tooltip`;
@@ -35,7 +37,7 @@ export const AiPathwayWagePercentileChart: React.FC<{
     useEffect(() => () => clearTimeout(closeTimer.current), []);
     useEffect(() => {
         setActive(null);
-    }, [presentation]);
+    }, [presentation, interactive]);
     useEffect(() => {
         if (!active) return;
         const dismiss = (event: KeyboardEvent): void => {
@@ -141,7 +143,7 @@ export const AiPathwayWagePercentileChart: React.FC<{
         entry.wage.status === 'available' ? [{ ...entry, value: entry.wage.value }] : []
     );
     const activeEntry =
-        chart.status === 'available'
+        interactive && chart.status === 'available'
             ? available.find(entry => entry.percentile === active?.percentile)
             : undefined;
     // Enlarged hit areas can overlap for close/tied wages. Select the nearest
@@ -185,7 +187,13 @@ export const AiPathwayWagePercentileChart: React.FC<{
             : m['wagePresentation.yearUnavailable']();
 
     return (
-        <figure aria-labelledby={captionId} className="w-full min-w-0 text-start font-poppins">
+        <figure
+            ref={element => {
+                if (element) element.inert = !interactive;
+            }}
+            aria-labelledby={captionId}
+            className="w-full min-w-0 text-start font-poppins"
+        >
             <figcaption id={captionId} className="sr-only">
                 {m['wagePresentation.chartDescription']({ occupation, unit, area, year })}{' '}
                 {m['wagePresentation.currencyUnavailable']()}{' '}

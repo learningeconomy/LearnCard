@@ -226,6 +226,40 @@ describe('wage percentile chart with synthetic data', () => {
 });
 
 describe('percentile tooltip and disclosure interaction', () => {
+    it('suspends controls and removes the portal tooltip without collapsing expanded values', () => {
+        const presentation = buildWagePresentation({ origin: 'supplied', source: synthetic });
+        const view = render(
+            <AiPathwayWagePercentileChart
+                presentation={presentation}
+                occupation="Synthetic occupation"
+            />
+        );
+        fireEvent.click(screen.getByText('View all percentiles'));
+        act(() => marker(view.container, 50).focus());
+        expect(screen.getByRole('tooltip')).toBeInTheDocument();
+        view.rerender(
+            <AiPathwayWagePercentileChart
+                presentation={presentation}
+                occupation="Synthetic occupation"
+                interactive={false}
+            />
+        );
+        expect(view.container.querySelector('figure')!.inert).toBe(true);
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+        expect(view.container.querySelector('details')).toHaveAttribute('open');
+        view.rerender(
+            <AiPathwayWagePercentileChart
+                presentation={presentation}
+                occupation="Synthetic occupation"
+            />
+        );
+        expect(view.container.querySelector('figure')!.inert).toBe(false);
+        expect(view.container.querySelector('details')).toHaveAttribute('open');
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+        fireEvent.click(marker(view.container, 50));
+        expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    });
+
     it('keeps the tooltip inside the viewport and clear of tied marker heads on scroll/resize', () => {
         vi.stubGlobal('innerWidth', 375);
         vi.stubGlobal('innerHeight', 812);
