@@ -1,10 +1,12 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import cache from '@cache';
 import { getClaimLinkCacheKey, getClaimLinkOutcomeKey } from '@cache/claim-links';
-import type { BoostClaimLinkCacheValueType } from 'types/boost';
+import type { BoostInstance } from '@models';
+import { BoostStatus, type BoostClaimLinkCacheValueType } from 'types/boost';
+import type { ProfileType } from 'types/profile';
 
 const CHALLENGE_PREFIX = 'recognition-v1.';
 const LINK_TTL_SECONDS = 24 * 60 * 60;
@@ -13,25 +15,64 @@ const APPROVAL_TTL_SECONDS = LINK_TTL_SECONDS + 30 * 24 * 60 * 60;
 const MAX_CHALLENGE_ATTEMPTS = 3;
 
 const identifier = z.string().min(1);
-const RecognitionApprovalValidator = z.object({
-    draftId: identifier,
-    boostUri: identifier,
-    issuerProfileId: identifier,
-    approverProfileId: identifier,
-    recipientProfileId: identifier,
-    grantId: identifier,
-    templateDigest: identifier,
-    reviewDigest: identifier,
-    evidenceRefs: z.array(identifier),
-    signingAuthority: z.object({ endpoint: identifier, name: identifier, did: identifier }),
-    challenge: z.string().startsWith(CHALLENGE_PREFIX),
-    requestId: identifier,
-    expiresAt: z.iso.datetime(),
+const IdentityBindingValidator = z.object({
+    issuerDid: z.string().startsWith('did:'),
+    recipientDid: z.string().startsWith('did:'),
 });
+// Handle-only records from earlier pilots remain readable as receipts, but cannot be claimed.
+const RecognitionApprovalValidator = z
+    .object({
+        draftId: identifier,
+        boostUri: identifier,
+        issuerProfileId: identifier,
+        approverProfileId: identifier,
+        recipientProfileId: identifier,
+        grantId: identifier,
+        templateDigest: identifier,
+        reviewDigest: identifier,
+        evidenceRefs: z.array(identifier),
+        signingAuthority: z.object({ endpoint: identifier, name: identifier, did: identifier }),
+        challenge: z.string().startsWith(CHALLENGE_PREFIX),
+        requestId: identifier,
+        expiresAt: z.iso.datetime(),
+    })
+    .extend(IdentityBindingValidator.partial().shape);
 
 export type RecognitionApproval = z.infer<typeof RecognitionApprovalValidator>;
 
-type RecognitionApprovalInput = Omit<RecognitionApproval, 'challenge' | 'requestId' | 'expiresAt'>;
+export type BoundRecognitionApproval = RecognitionApproval &
+    z.infer<typeof IdentityBindingValidator>;
+
+type RecognitionApprovalInput = Omit<
+    BoundRecognitionApproval,
+    'challenge' | 'requestId' | 'expiresAt'
+>;
+
+export const isIdentityBoundRecognitionApproval = (
+    approval: RecognitionApproval
+): approval is BoundRecognitionApproval =>
+    approval.issuerDid !== undefined && approval.recipientDid !== undefined;
+
+export const isApprovedRecognitionRecipient = (
+    approval: BoundRecognitionApproval,
+    profile: Pick<ProfileType, 'profileId' | 'did'> | null
+): boolean =>
+    profile?.profileId === approval.recipientProfileId && profile.did === approval.recipientDid;
+
+export const isPublishedRecognitionTemplate = (
+    status: BoostInstance['status']
+): status is 'LIVE' | 'PROVISIONAL' =>
+    status === BoostStatus.enum.LIVE || status === BoostStatus.enum.PROVISIONAL;
+
+export const getRecognitionTemplateDigest = (template: string): string =>
+    createHash('sha256').update(template).digest('hex');
+
+export const matchesApprovedRecognitionTemplate = (
+    approval: RecognitionApproval,
+    boost: Pick<BoostInstance, 'status' | 'boost'>
+): boolean =>
+    isPublishedRecognitionTemplate(boost.status) &&
+    getRecognitionTemplateDigest(boost.boost) === approval.templateDigest;
 
 const draftKey = (draftId: string): string => `recognitionApproval:v1:draft|${draftId}`;
 const bindingKey = (challenge: string): string => `recognitionApproval:v1:challenge|${challenge}`;
@@ -61,12 +102,13 @@ const readApproval = async (key: string): Promise<RecognitionApproval | null> =>
 export const getApprovedRecognitionClaim = async (
     boostUri: string,
     challenge: string
-): Promise<RecognitionApproval | null> => {
+): Promise<BoundRecognitionApproval | null> => {
     if (!isRecognitionClaimChallenge(challenge)) return null;
 
     const approval = await readApproval(bindingKey(challenge));
     if (
         !approval ||
+        !isIdentityBoundRecognitionApproval(approval) ||
         approval.challenge !== challenge ||
         getClaimLinkCacheKey(approval.boostUri, challenge) !==
             getClaimLinkCacheKey(boostUri, challenge)
@@ -97,7 +139,7 @@ return ARGV[1]
 /** Save a one-use claim link and return the same receipt when the draft is approved again. */
 export const saveRecognitionApproval = async (
     input: RecognitionApprovalInput
-): Promise<RecognitionApproval> => {
+): Promise<BoundRecognitionApproval> => {
     const redis = cache.redis ?? cache.node;
 
     for (let attempt = 0; attempt < MAX_CHALLENGE_ATTEMPTS; attempt++) {
@@ -139,7 +181,16 @@ export const saveRecognitionApproval = async (
             // Redis may include the private approval or challenge in a failed command's arguments.
             throw new TRPCError({ code: 'SERVICE_UNAVAILABLE' });
         }
-        if (typeof result === 'string') return parseApproval(result);
+        if (typeof result === 'string') {
+            const saved = parseApproval(result);
+            if (!isIdentityBoundRecognitionApproval(saved)) {
+                throw new TRPCError({
+                    code: 'CONFLICT',
+                    message: 'This approval requires a new badge nomination.',
+                });
+            }
+            return saved;
+        }
         if (result !== 0) break;
     }
 

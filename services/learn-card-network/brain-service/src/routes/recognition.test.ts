@@ -4,6 +4,11 @@ import { ACT_AS_HEADER, RECOGNITION_DRAFT_GRANT_HEADER } from '@learncard/types'
 const mocks = vi.hoisted(() => ({
     verifyPresentation: vi.fn(),
     findGrant: vi.fn(),
+    findGrantById: vi.fn(),
+    ownsGrant: vi.fn(),
+    findSigningAuthority: vi.fn(),
+    readApproval: vi.fn(),
+    saveApproval: vi.fn(),
     findProfileByDid: vi.fn(),
     findProfileById: vi.fn(),
     findBoost: vi.fn(),
@@ -19,8 +24,11 @@ vi.mock('@helpers/learnCard.helpers', () => ({
 }));
 vi.mock('@accesslayer/auth-grant/read', () => ({
     isAuthGrantChallengeValidForDID: mocks.findGrant,
+    getAuthGrantById: mocks.findGrantById,
+    isAuthGrantAssociatedWithProfile: mocks.ownsGrant,
 }));
-vi.mock('@accesslayer/profile/read', () => ({
+vi.mock('@accesslayer/profile/read', async importOriginal => ({
+    ...(await importOriginal<typeof import('@accesslayer/profile/read')>()),
     getProfileByDid: mocks.findProfileByDid,
     getProfileByProfileId: mocks.findProfileById,
 }));
@@ -33,7 +41,18 @@ vi.mock('@accesslayer/boost/relationships/read', () => ({
     canProfileIssueBoost: mocks.canIssueBoost,
 }));
 
+vi.mock('@accesslayer/signing-authority/relationships/read', async importOriginal => ({
+    ...(await importOriginal<typeof import('@accesslayer/signing-authority/relationships/read')>()),
+    getSigningAuthorityForUserByName: mocks.findSigningAuthority,
+}));
+vi.mock('src/recognition/approvals', async importOriginal => ({
+    ...(await importOriginal<typeof import('src/recognition/approvals')>()),
+    getRecognitionApproval: mocks.readApproval,
+    saveRecognitionApproval: mocks.saveApproval,
+}));
+
 import cache from '@cache';
+import { environment } from '@environment';
 import { createContext, didRoute, t } from './index';
 import { recognitionRouter } from './recognition';
 
@@ -501,4 +520,141 @@ describe('recognition template listing', () => {
             expect(mocks.findBoosts).not.toHaveBeenCalled();
         }
     );
+});
+
+describe('recognition approval identity', () => {
+    const originalDelegates = environment.RECOGNITION_APPROVAL_DELEGATES;
+    const recipient = { profileId: input.recipientProfileId, did: 'did:key:recipient' };
+    const delegate = { profileId: 'delegate', did: 'did:key:delegate' };
+    const reviewInput = {
+        issuerProfileId: issuer.profileId,
+        grantId,
+        draftId: 'b77e5f51-f8c4-487e-b9f0-a89fad93cde4',
+        signingAuthority: { endpoint: 'https://signer.example.test', name: 'school' },
+    };
+    const savedReceipt = {
+        boostUri: `lc:network:network.example.test/trpc:boost:${boostId}`,
+        challenge: 'recognition-v1.approved',
+        expiresAt: '2030-01-01T00:00:00.000Z',
+    };
+
+    const signedIn = async (profile = issuer) => {
+        const context = await createContext({ req: { headers: new Map() } });
+        mocks.findProfileByDid.mockResolvedValue(profile);
+        return recognitionRouter.createCaller({
+            ...context,
+            user: {
+                did: profile.did,
+                isChallengeValid: true,
+                isHolderVerified: true,
+                scope: '*:*',
+            },
+        });
+    };
+
+    beforeEach(() => {
+        environment.RECOGNITION_APPROVAL_DELEGATES = undefined;
+        mocks.findProfileById.mockImplementation(
+            async (profileId: string) =>
+                [issuer, recipient, delegate].find(profile => profile.profileId === profileId) ??
+                null
+        );
+        mocks.findGrantById.mockResolvedValue({ ...grant, challenge, status: 'active' });
+        mocks.ownsGrant.mockResolvedValue(true);
+        mocks.findSigningAuthority.mockResolvedValue({ relationship: { did: 'did:key:signer' } });
+        mocks.readApproval.mockResolvedValue(null);
+        mocks.saveApproval.mockImplementation(async approval => ({ ...approval, ...savedReceipt }));
+        mocks.findBoost.mockResolvedValue({
+            id: boostId,
+            name: 'Teamwork',
+            status: 'PROVISIONAL',
+            boost: badgeTemplateJson,
+            findRelationships: async () => [],
+        });
+        vi.spyOn(cache.node, 'get').mockResolvedValue(
+            JSON.stringify({
+                ...input,
+                issuerProfileId: issuer.profileId,
+                grantId,
+                expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            })
+        );
+    });
+
+    afterEach(() => {
+        environment.RECOGNITION_APPROVAL_DELEGATES = originalDelegates;
+    });
+
+    it('approves a provisional template and keeps controller DIDs internal', async () => {
+        const owner = await signedIn();
+        const review = await owner.reviewDraft(reviewInput);
+        expect(review.recipientProfileId).toBe(recipient.profileId);
+        expect(review).not.toHaveProperty('recipientDid');
+        expect(review).not.toHaveProperty('issuerDid');
+        await expect(
+            owner.approveDraft({ ...reviewInput, reviewDigest: review.reviewDigest })
+        ).resolves.toEqual(savedReceipt);
+        expect(mocks.saveApproval).toHaveBeenCalledWith(
+            expect.objectContaining({
+                issuerDid: issuer.did,
+                recipientDid: recipient.did,
+                signingAuthority: { ...reviewInput.signingAuthority, did: 'did:key:signer' },
+            })
+        );
+    });
+
+    it('requires a current recipient controller at review and approval', async () => {
+        const owner = await signedIn();
+        const review = await owner.reviewDraft(reviewInput);
+        mocks.findProfileById.mockImplementation(async (profileId: string) =>
+            profileId === issuer.profileId ? issuer : { ...recipient, did: 'did:key:other' }
+        );
+        await expect(
+            owner.approveDraft({ ...reviewInput, reviewDigest: review.reviewDigest })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        expect(mocks.saveApproval).not.toHaveBeenCalled();
+        mocks.findProfileById.mockImplementation(async (profileId: string) =>
+            profileId === issuer.profileId ? issuer : null
+        );
+        await expect(owner.reviewDraft(reviewInput)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    });
+
+    it('checks the original issuer controller before returning an earlier approval', async () => {
+        const owner = await signedIn();
+        const review = await owner.reviewDraft(reviewInput);
+        const approvalInput = { ...reviewInput, reviewDigest: review.reviewDigest };
+        await owner.approveDraft(approvalInput);
+        const [approved] = mocks.saveApproval.mock.calls[0]!;
+        mocks.readApproval.mockResolvedValue({ ...approved, ...savedReceipt });
+        await expect(owner.approveDraft(approvalInput)).resolves.toEqual(savedReceipt);
+
+        const revisedIssuer = { ...issuer, did: 'did:key:current-owner' };
+        mocks.findProfileById.mockResolvedValue(revisedIssuer);
+        const caller = await signedIn(revisedIssuer);
+        await expect(caller.approveDraft(approvalInput)).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+        });
+        expect(mocks.saveApproval).toHaveBeenCalledTimes(1);
+    });
+
+    it('authorizes a named delegate by the stored controller instead of the profile handle', async () => {
+        environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({ [issuer.did]: delegate.did });
+        const authorized = await signedIn({ ...delegate, displayName: 'Delegate' });
+        await expect(authorized.reviewDraft(reviewInput)).resolves.toHaveProperty('draftId');
+        const sameHandle = await signedIn({
+            ...delegate,
+            did: 'did:key:other',
+            displayName: 'Other',
+        });
+        await expect(sameHandle.reviewDraft(reviewInput)).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        });
+        environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({
+            [issuer.profileId]: delegate.profileId,
+        });
+        const legacyDelegate = await signedIn({ ...delegate, displayName: 'Delegate' });
+        await expect(legacyDelegate.reviewDraft(reviewInput)).rejects.toMatchObject({
+            code: 'SERVICE_UNAVAILABLE',
+        });
+    });
 });

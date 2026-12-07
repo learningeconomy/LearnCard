@@ -7,7 +7,6 @@ import {
     resumeInboxRefreshDelivery,
 } from '@helpers/inbox-refresh.helpers';
 import { TRPCError } from '@trpc/server';
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { v4 as uuid } from 'uuid';
 import { trace, traceDb, traceInternal } from '@tracing';
@@ -232,8 +231,10 @@ import { getCredentialRefreshRuntimeEnvironment } from '@environment';
 import { getCredentialRefresh } from '@accesslayer/credential-refresh';
 import {
     getApprovedRecognitionClaim,
+    isApprovedRecognitionRecipient,
     isRecognitionClaimChallenge,
-    type RecognitionApproval,
+    matchesApprovedRecognitionTemplate,
+    type BoundRecognitionApproval,
 } from 'src/recognition/approvals';
 import { prepareRefreshStatusEntries } from '@helpers/managed-status.helpers';
 import { getCredentialStatusRootId, getStatusManagement } from '@helpers/status-list.helpers';
@@ -640,17 +641,17 @@ const getClaimLinkFailureDetails = (
 
 const getRecognitionClaimForRecipient = async (
     user: Context['user'],
-    profileId: string,
+    profile: ProfileType,
     boostUri: string,
     challenge: string
-): Promise<RecognitionApproval | null> => {
+): Promise<BoundRecognitionApproval | null> => {
     if (!isRecognitionClaimChallenge(challenge)) return null;
 
     const unavailable = new TRPCError({ code: 'NOT_FOUND', message: 'Claim link is unavailable.' });
     if (!isDirectRecognitionClaimHolder(user)) throw unavailable;
 
     const approval = await getApprovedRecognitionClaim(boostUri, challenge);
-    if (!approval || approval.recipientProfileId !== profileId) throw unavailable;
+    if (!approval || !isApprovedRecognitionRecipient(approval, profile)) throw unavailable;
 
     return approval;
 };
@@ -4365,7 +4366,7 @@ export const boostsRouter = t.router({
             const { challenge } = input;
             const recognition = await getRecognitionClaimForRecipient(
                 ctx.user,
-                profile.profileId,
+                profile,
                 input.boostUri,
                 challenge
             );
@@ -4429,10 +4430,9 @@ export const boostsRouter = t.router({
                 recognition &&
                 (boostOwner.type !== 'profile' ||
                     boostOwner.profile.profileId !== recognition.issuerProfileId ||
+                    boostOwner.profile.did !== recognition.issuerDid ||
                     generatorProfileId !== recognition.issuerProfileId ||
-                    boost.status !== BoostStatus.enum.LIVE ||
-                    createHash('sha256').update(boost.boost).digest('hex') !==
-                        recognition.templateDigest ||
+                    !matchesApprovedRecognitionTemplate(recognition, boost) ||
                     claimLinkSA.endpoint !== recognition.signingAuthority.endpoint ||
                     claimLinkSA.name !== recognition.signingAuthority.name ||
                     !(await canProfileIssueBoost(boostOwner.profile, boost)))
@@ -4629,17 +4629,17 @@ export const boostsRouter = t.router({
         .output(ClaimLinkRequestStatusValidator)
         .mutation(async ({ ctx, input }) => {
             const { challenge } = input;
-            const profileId = ctx.user.profile.profileId;
+            const { profile } = ctx.user;
             const recognition = await getRecognitionClaimForRecipient(
                 ctx.user,
-                profileId,
+                profile,
                 input.boostUri,
                 challenge
             );
             const boostUri = recognition?.boostUri ?? input.boostUri;
             const previous = await recoverClaimLinkRequest(
                 {
-                    profileId,
+                    profileId: profile.profileId,
                     boostUri,
                     challenge,
                     requestId: recognition?.requestId ?? input.requestId,

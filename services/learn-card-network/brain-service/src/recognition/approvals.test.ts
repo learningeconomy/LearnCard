@@ -22,7 +22,9 @@ import {
 import {
     getApprovedRecognitionClaim,
     getRecognitionApproval,
+    getRecognitionTemplateDigest,
     isRecognitionClaimChallenge,
+    matchesApprovedRecognitionTemplate,
     saveRecognitionApproval,
 } from './approvals';
 
@@ -30,8 +32,10 @@ const input = {
     draftId: 'recognition-draft',
     boostUri: 'lc:network:localhost%3A3100/trpc:boost:engineering-l4',
     issuerProfileId: 'issuer',
+    issuerDid: 'did:key:issuer',
     approverProfileId: 'reviewer',
     recipientProfileId: 'recipient',
+    recipientDid: 'did:key:recipient',
     grantId: 'agent-grant',
     templateDigest: 'template-digest',
     reviewDigest: 'review-digest',
@@ -110,6 +114,42 @@ describe('Recognition approval storage', () => {
         expect(await getApprovedRecognitionClaim(boostUri, challenge)).toEqual(approval);
         expect(await saveRecognitionApproval(input)).toEqual(approval);
         expect(await redis.keys('claimLink:v2:live|*')).toEqual([]);
+    });
+
+    it('keeps handle-only receipts from being claimed or creating a second link on retry', async () => {
+        const approval = await saveRecognitionApproval(input);
+        const legacy = { ...approval, issuerDid: undefined, recipientDid: undefined };
+        await redis.mset(
+            `recognitionApproval:v1:draft|${input.draftId}`,
+            JSON.stringify(legacy),
+            `recognitionApproval:v1:challenge|${approval.challenge}`,
+            JSON.stringify(legacy)
+        );
+
+        expect(await getRecognitionApproval(input.draftId)).toEqual(legacy);
+        expect(await getApprovedRecognitionClaim(input.boostUri, approval.challenge)).toBeNull();
+        await expect(saveRecognitionApproval(input)).rejects.toMatchObject({ code: 'CONFLICT' });
+        expect(await redis.keys('claimLink:v2:live|*')).toHaveLength(1);
+    });
+
+    it('checks the approved revision for editable published and locked templates', async () => {
+        const template = '{"name":"Reviewed badge"}';
+        const approval = await saveRecognitionApproval({
+            ...input,
+            templateDigest: getRecognitionTemplateDigest(template),
+        });
+
+        for (const status of ['LIVE', 'PROVISIONAL'] as const) {
+            expect(matchesApprovedRecognitionTemplate(approval, { status, boost: template })).toBe(
+                true
+            );
+            expect(matchesApprovedRecognitionTemplate(approval, { status, boost: '{}' })).toBe(
+                false
+            );
+        }
+        expect(
+            matchesApprovedRecognitionTemplate(approval, { status: 'DRAFT', boost: template })
+        ).toBe(false);
     });
 
     it('keeps recovery available after expiry and does not extend the retention window on retry', async () => {

@@ -16,17 +16,26 @@ import { getAuthGrantById, isAuthGrantAssociatedWithProfile } from '@accesslayer
 import { getProfileByProfileId } from '@accesslayer/profile/read';
 import { getSigningAuthorityForUserByName } from '@accesslayer/signing-authority/relationships/read';
 import { getBoostUri, isBoostViewableByClaimLink } from '@helpers/boost.helpers';
-import { environment } from '@environment';
 import { enforceRateLimits } from '@helpers/rateLimit.helpers';
 import type { BoostInstance } from '@models';
 import { profileRouteWithoutInputCapture, recognitionDraftRoute, t } from '@routes';
-import { getRecognitionApproval, saveRecognitionApproval } from 'src/recognition/approvals';
+import {
+    getRecognitionApprovalDelegate,
+    isRecognitionControllerDid,
+} from 'src/recognition/approvalPolicy';
+import {
+    getRecognitionApproval,
+    getRecognitionTemplateDigest,
+    isIdentityBoundRecognitionApproval,
+    isPublishedRecognitionTemplate,
+    saveRecognitionApproval,
+} from 'src/recognition/approvals';
 import { createRecognitionDraft, getRecognitionDraft } from 'src/recognition/drafts';
 import {
     getRecognitionDraftTemplateIds,
     RECOGNITION_DRAFT_GRANT_PREFIX,
 } from 'src/recognition/grants';
-import { BoostStatus } from 'types/boost';
+import type { ProfileType } from 'types/profile';
 
 const reviewInput = z.strictObject({
     issuerProfileId: z.string().min(1).max(200),
@@ -57,47 +66,44 @@ const approvalOutput = z.object({
     expiresAt: z.iso.datetime(),
 });
 
-const checkApprover = (
+const checkApprover = async (
     issuerProfileId: string,
     user: {
-        profile: { profileId: string };
+        profile: Pick<ProfileType, 'did'>;
         isHolderVerified?: boolean;
         isAuthGrant?: boolean;
         onBehalfOf?: string;
     }
-): void => {
+): Promise<ProfileType> => {
     const denied = new TRPCError({
         code: 'FORBIDDEN',
         message: 'A signed-in Recognition approver is required.',
     });
     if (!user.isHolderVerified || user.isAuthGrant || user.onBehalfOf) throw denied;
 
-    const approver = user.profile.profileId;
-    if (approver === issuerProfileId) return;
-
-    try {
-        const delegates = z
-            .record(z.string(), z.string())
-            .parse(JSON.parse(environment.RECOGNITION_APPROVAL_DELEGATES ?? '{}'));
-        if (Object.hasOwn(delegates, issuerProfileId) && delegates[issuerProfileId] === approver) {
-            return;
-        }
-    } catch {
-        throw new TRPCError({
-            code: 'SERVICE_UNAVAILABLE',
-            message: 'Recognition approval is unavailable.',
-        });
+    const issuer = await getProfileByProfileId(issuerProfileId);
+    const approverDid = user.profile.did;
+    if (
+        !issuer ||
+        !isRecognitionControllerDid(issuer.did) ||
+        !isRecognitionControllerDid(approverDid)
+    ) {
+        throw denied;
+    }
+    if (approverDid === issuer.did || approverDid === getRecognitionApprovalDelegate(issuer.did)) {
+        return issuer;
     }
     throw denied;
 };
 
 const getRecognitionTemplate = async (
     boost: BoostInstance,
-    issuerProfileId: string
+    issuerProfileId: string,
+    issuerDid?: string
 ): Promise<RecognitionTemplate | undefined> => {
     const { id: boostId, name, status } = boost;
     // Recognition requires explicit publication, including for older Boosts without a status.
-    if (status !== BoostStatus.enum.LIVE && status !== BoostStatus.enum.PROVISIONAL) return;
+    if (!isPublishedRecognitionTemplate(status)) return;
 
     let template: unknown;
     try {
@@ -111,6 +117,7 @@ const getRecognitionTemplate = async (
     if (
         owner?.type === 'profile' &&
         owner.profile.profileId === issuerProfileId &&
+        (issuerDid === undefined || owner.profile.did === issuerDid) &&
         (await canProfileIssueBoost(owner.profile, boost))
     ) {
         return { boostId, name, status };
@@ -119,16 +126,20 @@ const getRecognitionTemplate = async (
     return undefined;
 };
 
-const readReview = async (input: z.infer<typeof reviewInput>, domain: string) => {
+const readReview = async (
+    input: z.infer<typeof reviewInput>,
+    domain: string,
+    owner: ProfileType
+) => {
     const { issuerProfileId, grantId, draftId } = input;
     const draft = await getRecognitionDraft({ issuerProfileId, grantId }, draftId);
     if (!draft) throw new TRPCError({ code: 'NOT_FOUND', message: 'Badge draft is unavailable.' });
 
-    const [grant, ownedGrant, boost, owner] = await Promise.all([
+    const [grant, ownedGrant, boost, recipient] = await Promise.all([
         getAuthGrantById(grantId),
         isAuthGrantAssociatedWithProfile(grantId, issuerProfileId),
         getBoostById(draft.boostId),
-        getProfileByProfileId(issuerProfileId),
+        getProfileByProfileId(draft.recipientProfileId),
     ]);
     if (
         !grant ||
@@ -145,13 +156,12 @@ const readReview = async (input: z.infer<typeof reviewInput>, domain: string) =>
         });
     }
 
-    const template = boost && (await getRecognitionTemplate(boost, issuerProfileId));
-    if (
-        !boost ||
-        template?.status !== BoostStatus.enum.LIVE ||
-        !owner ||
-        !(await isBoostViewableByClaimLink(boost))
-    ) {
+    if (!recipient || !isRecognitionControllerDid(recipient.did)) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'The badge recipient is unavailable.' });
+    }
+
+    const template = boost && (await getRecognitionTemplate(boost, issuerProfileId, owner.did));
+    if (!boost || !template || !(await isBoostViewableByClaimLink(boost))) {
         throw new TRPCError({
             code: 'FORBIDDEN',
             message: 'This badge template is unavailable for claiming.',
@@ -177,9 +187,11 @@ const readReview = async (input: z.infer<typeof reviewInput>, domain: string) =>
         grantId,
         boostUri: getBoostUri(template.boostId, domain),
         issuerProfileId,
-        recipientProfileId: draft.recipientProfileId,
+        issuerDid: owner.did,
+        recipientProfileId: recipient.profileId,
+        recipientDid: recipient.did,
         evidenceRefs: draft.evidenceRefs,
-        templateDigest: createHash('sha256').update(boost.boost).digest('hex'),
+        templateDigest: getRecognitionTemplateDigest(boost.boost),
         signingAuthority: { ...selectedAuthority, did: signer.relationship.did },
     };
 
@@ -201,15 +213,15 @@ export const recognitionRouter = t.router({
         .input(reviewInput)
         .output(reviewOutput)
         .query(async ({ ctx, input }) => {
-            checkApprover(input.issuerProfileId, ctx.user);
-            return (await readReview(input, ctx.domain)).review;
+            const issuer = await checkApprover(input.issuerProfileId, ctx.user);
+            return (await readReview(input, ctx.domain, issuer)).review;
         }),
 
     approveDraft: profileRouteWithoutInputCapture
         .input(approvalInput)
         .output(approvalOutput)
         .mutation(async ({ ctx, input }) => {
-            checkApprover(input.issuerProfileId, ctx.user);
+            const issuer = await checkApprover(input.issuerProfileId, ctx.user);
             const existing = await getRecognitionApproval(input.draftId);
             if (existing && existing.issuerProfileId !== input.issuerProfileId) {
                 throw new TRPCError({ code: 'NOT_FOUND', message: 'Badge draft is unavailable.' });
@@ -220,6 +232,20 @@ export const recognitionRouter = t.router({
                 message: 'The badge draft changed. Review it again before approval.',
             });
             if (existing) {
+                if (!isIdentityBoundRecognitionApproval(existing)) {
+                    throw new TRPCError({
+                        code: 'CONFLICT',
+                        message: 'This approval requires a new badge nomination.',
+                    });
+                }
+                if (existing.issuerDid !== issuer.did) {
+                    throw new TRPCError({
+                        code: 'NOT_FOUND',
+                        message: 'Badge draft is unavailable.',
+                    });
+                }
+                const recipient = await getProfileByProfileId(existing.recipientProfileId);
+                if (recipient?.did !== existing.recipientDid) throw conflict;
                 if (
                     existing.reviewDigest !== input.reviewDigest ||
                     existing.grantId !== input.grantId ||
@@ -230,7 +256,7 @@ export const recognitionRouter = t.router({
                 return approvalOutput.parse(existing);
             }
 
-            const { approval, review } = await readReview(input, ctx.domain);
+            const { approval, review } = await readReview(input, ctx.domain, issuer);
             if (review.reviewDigest !== input.reviewDigest) throw conflict;
             const result = await saveRecognitionApproval({
                 ...approval,

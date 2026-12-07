@@ -283,6 +283,7 @@ describe('Recognition claim link recipient and replay binding', () => {
         boostUri: input.boostUri,
         challenge,
         recipientProfileId: profile.profileId,
+        recipientDid: profile.did,
         requestId: 'approved-operation',
     };
     const recipientContext = (): Context => ({
@@ -320,6 +321,24 @@ describe('Recognition claim link recipient and replay binding', () => {
             user: { ...bearerContext.user!, isAuthGrant: true },
         });
         await expect(bearer.claimBoostWithLink({ ...input, challenge })).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+        });
+        expect(mocks.recover).not.toHaveBeenCalled();
+        expect(mocks.issue).not.toHaveBeenCalled();
+    });
+
+    it('requires the approved controller for a recipient handle in claim and status', async () => {
+        mocks.recognitionApproval.mockResolvedValue({
+            ...approval,
+            recipientDid: 'did:key:previous-recipient-controller',
+        });
+        const caller = boostsRouter.createCaller(recipientContext());
+        await expect(caller.claimBoostWithLink({ ...input, challenge })).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+        });
+        await expect(
+            caller.claimBoostWithLinkStatus({ ...input, challenge })
+        ).rejects.toMatchObject({
             code: 'NOT_FOUND',
         });
         expect(mocks.recover).not.toHaveBeenCalled();

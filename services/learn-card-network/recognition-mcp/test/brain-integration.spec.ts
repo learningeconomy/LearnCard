@@ -86,6 +86,7 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
         didkit,
         network: brainUrl,
     });
+    const issuerControllerDid = issuer.id.did();
     const issuerProfileId = `recognition-issuer-${randomUUID().slice(0, 8)}`;
     const recipientProfileId = `recognition-recipient-${randomUUID().slice(0, 8)}`;
     const issuerDid = await issuer.invoke.createServiceProfile({
@@ -98,23 +99,22 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
     const evidenceUrl = 'https://example.com/recognition-demo/pull/42';
     const badgeSubject = testUnsignedBoost.credentialSubject;
     if (Array.isArray(badgeSubject)) throw new Error('The demo requires a single badge subject.');
-    const uri = await issuer.invoke.createBoost(
-        {
-            ...testUnsignedBoost,
-            issuer: issuerDid,
-            name,
-            credentialSubject: {
-                ...badgeSubject,
-                achievement: {
-                    ...badgeSubject.achievement,
-                    name,
-                    description: 'Improved reliability through automated recovery.',
-                    criteria: { narrative: 'Add automated recovery and a regression test.' },
-                },
+    const status = claimDemo ? 'PROVISIONAL' : 'LIVE';
+    const badge = {
+        ...testUnsignedBoost,
+        issuer: issuerDid,
+        name,
+        credentialSubject: {
+            ...badgeSubject,
+            achievement: {
+                ...badgeSubject.achievement,
+                name,
+                description: 'Improved reliability through automated recovery.',
+                criteria: { narrative: 'Add automated recovery and a regression test.' },
             },
         },
-        { name, status: 'LIVE' }
-    );
+    };
+    const uri = await issuer.invoke.createBoost(badge, { name, status });
     const boostId = uri.split(':').at(-1)!;
     const unscopedUri = await issuer.invoke.createBoost(
         { ...testUnsignedBoost, issuer: issuerDid },
@@ -126,7 +126,7 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
     });
     const brainToken = await issuer.invoke.getAPITokenForAuthGrant(grantId);
     const directBrain = await getApiTokenClient(brainUrl, brainToken);
-    const templatesForGrant = { records: [{ boostId, name, status: 'LIVE' }] };
+    const templatesForGrant = { records: [{ boostId, name, status }] };
     expect(await directBrain.recognition.listRecognitionTemplates.query()).toEqual(
         templatesForGrant
     );
@@ -293,9 +293,10 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
                     network: brainUrl,
                 });
                 const delegateProfileId = `recognition-delegate-${randomUUID().slice(0, 8)}`;
+                const delegateControllerDid = delegate.id.did();
                 await delegate.invoke.createProfile({ profileId: delegateProfileId });
                 environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({
-                    [issuerProfileId]: delegateProfileId,
+                    [issuerControllerDid]: delegateControllerDid,
                 });
 
                 const getProfileClient = (wallet: typeof issuer) =>
@@ -314,6 +315,8 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
                     signingAuthority: { endpoint: signer.endpoint, name: signer.name },
                 };
                 const review = await ownerClient.recognition.reviewDraft.query(draftReview);
+                expect(review).not.toHaveProperty('recipientDid');
+                expect(review).not.toHaveProperty('issuerDid');
                 expect(review).toMatchObject({
                     badgeName: name,
                     recipientProfileId,
@@ -341,6 +344,8 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
                     `The authorized reviewer sees ${name}, the nominee, and the PR evidence.\n`
                 );
                 const link = await delegateClient.recognition.approveDraft.mutate(approvedInput);
+                expect(link).not.toHaveProperty('recipientDid');
+                expect(link).not.toHaveProperty('issuerDid');
                 await expect(
                     ownerClient.recognition.approveDraft.mutate(approvedInput)
                 ).resolves.toEqual(link);
@@ -404,6 +409,35 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
                 process.stdout.write(
                     'Only the intended learner could claim. Retrying returned the same badge.\n'
                 );
+
+                const nextDraft = await directBrain.recognition.draftRecognition.mutate(input);
+                const nextReviewInput = { ...draftReview, draftId: nextDraft.draftId };
+                const nextReview = await ownerClient.recognition.reviewDraft.query(nextReviewInput);
+                const nextLink = await delegateClient.recognition.approveDraft.mutate({
+                    ...nextReviewInput,
+                    reviewDigest: nextReview.reviewDigest,
+                });
+                const nextPreview = { uri: nextLink.boostUri, challenge: nextLink.challenge };
+                await expect(
+                    recipientClient.storage.resolve.query(nextPreview)
+                ).resolves.toMatchObject({ name });
+                await issuer.invoke.updateBoost(
+                    uri,
+                    {},
+                    { ...badge, description: 'Edited after approval.' }
+                );
+                await expect(
+                    recipientClient.storage.resolve.query(nextPreview)
+                ).rejects.toMatchObject({
+                    data: { code: 'NOT_FOUND' },
+                });
+                await expect(
+                    recipientClient.boost.claimBoostWithLink.mutate({
+                        boostUri: nextLink.boostUri,
+                        challenge: nextLink.challenge,
+                    })
+                ).rejects.toMatchObject({ data: { code: 'PRECONDITION_FAILED' } });
+                expect(signer.successfulIssues).toBe(1);
             } finally {
                 await signer.close();
             }
