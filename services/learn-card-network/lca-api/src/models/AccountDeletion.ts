@@ -24,11 +24,17 @@ interface DeletionReceipt {
     /** Only present until the server has recorded the result. Never copy key material. */
     pending?: PendingAccountDeletion;
     outcome?: DeletionOutcome;
+    /** One-way identifier for replaying a request from a client without operation IDs. */
+    requestDigest?: string;
 }
 
 const receipts = () => mongodb.collection<DeletionReceipt>('accountDeletionReceipts');
 
-export const deletionReceiptId = (tenant: string | undefined, did: string, requestId: string) =>
+export const deletionReceiptId = (
+    tenant: string | undefined,
+    did: string,
+    requestId = 'legacy-client'
+) =>
     createHash('sha256')
         .update(JSON.stringify([tenant, did, requestId]))
         .digest('hex');
@@ -38,11 +44,22 @@ export const readDeletionReceipt = (id: string) => receipts().findOne({ _id: id 
 /** Only one request can start this operation, even if two copies arrive together. */
 export const claimDeletionReceipt = async (
     id: string,
-    pending: PendingAccountDeletion
+    pending: PendingAccountDeletion,
+    requestDigest?: string,
+    previousDigest?: string
 ): Promise<boolean> => {
+    // A newly enrolled account may use the same signing DID. Replace only the
+    // completed legacy receipt observed before authorizing this new deletion.
+    if (previousDigest && requestDigest) {
+        const claimed = await receipts().replaceOne(
+            { _id: id, requestDigest: previousDigest, outcome: { $exists: true } },
+            { pending, requestDigest }
+        );
+        return claimed.modifiedCount === 1;
+    }
     const result = await receipts().updateOne(
         { _id: id },
-        { $setOnInsert: { pending } },
+        { $setOnInsert: { pending, ...(requestDigest ? { requestDigest } : {}) } },
         { upsert: true }
     );
     return result.upsertedCount === 1;

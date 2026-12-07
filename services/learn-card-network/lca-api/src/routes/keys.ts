@@ -23,9 +23,6 @@ import {
 import { encryptAuthShare, decryptAuthShare } from '@helpers/shareEncryption.helpers';
 import { maskEmail } from '@helpers/maskEmail';
 import { isSyntheticEmail } from '@helpers/syntheticEmail.helpers';
-import { deleteClassLinkDataForAccount } from '@helpers/classlinkDeletion.helpers';
-import { firebaseErrorCode } from '@helpers/classlinkFirebaseUser.helpers';
-import { getAdminAuth } from '@helpers/firebaseAdminAuth.helpers';
 import {
     finishServerDeletion,
     markFirebaseDeletionGeneration,
@@ -73,7 +70,6 @@ import {
     hasActivatableRecoveryMethod,
     isRecoveryMethodConfirmed,
     upgradeContactMethodByAuthProvider,
-    deleteUserKeyByAuthProvider,
     claimDeletionReceipt,
     deletionReceiptId,
     readDeletionReceipt,
@@ -262,20 +258,6 @@ const assertRecentSignInForDeletion = (user: { providerType: string; authTime?: 
         code: 'PRECONDITION_FAILED',
         message: ACCOUNT_DELETION_RECENT_LOGIN_MESSAGE,
     });
-};
-
-/** Delete the account's Firebase user. True when it is gone (already gone counts). */
-const deleteFirebaseUserForAccount = async (uid: string): Promise<boolean> => {
-    const auth = getAdminAuth();
-    if (!auth) return false;
-    try {
-        await auth.deleteUser(uid);
-        return true;
-    } catch (error) {
-        if (firebaseErrorCode(error) === 'auth/user-not-found') return true;
-        console.error('keys.account_deletion.firebase_user_failed');
-        return false;
-    }
 };
 
 export const requireUserKey = async (
@@ -512,6 +494,20 @@ const cancelPendingEscrowHolds = async (
             }
         }
     }
+};
+
+const resumePendingDeletion = async (
+    id: string,
+    pending: PendingAccountDeletion
+): Promise<DeletionOutcome> => {
+    // Allow the active Lambda (29s request timeout) to finish before handing off.
+    if (Date.now() - pending.startedAt.getTime() < 60_000)
+        throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });
+
+    const startedAt = new Date(Date.now());
+    if (!(await renewDeletionReceipt(id, pending.startedAt, startedAt)))
+        throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });
+    return finishServerDeletion(id, { ...pending, startedAt });
 };
 
 export const keysRouter = t.router({
@@ -2200,23 +2196,17 @@ export const keysRouter = t.router({
     // Signed by the original device: a completed deletion can invalidate
     // the provider token before its HTTP response reaches the app.
     resumeAccountDeletion: didAndChallengeRoute
-        .input(z.object({ operationId: z.string().uuid(), challenge: z.string().min(1) }))
+        .input(
+            z.object({ operationId: z.string().uuid().optional(), challenge: z.string().min(1) })
+        )
         .mutation(async ({ ctx, input }): Promise<DeletionOutcome | null> => {
             const id = deletionReceiptId(ctx.tenant?.id, ctx.user.did, input.operationId);
             const receipt = await readDeletionReceipt(id);
             if (!receipt) return null;
             if (receipt.outcome) return receipt.outcome;
 
-            const pending = receipt.pending;
-            if (!pending) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-            // Allow the active Lambda (29s request timeout) to finish before handing off.
-            if (Date.now() - pending.startedAt.getTime() < 60_000)
-                throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });
-
-            const startedAt = new Date(Date.now());
-            if (!(await renewDeletionReceipt(id, pending.startedAt, startedAt)))
-                throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });
-            return finishServerDeletion(id, { ...pending, startedAt });
+            if (!receipt.pending) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+            return resumePendingDeletion(id, receipt.pending);
         }),
 
     deleteUserKey: didAndChallengeRoute
@@ -2247,26 +2237,33 @@ export const keysRouter = t.router({
             })
         )
         .mutation(async ({ ctx, input }) => {
-            // A revoked session (e.g. after "Secure my account") cannot delete the account.
+            const receiptId = deletionReceiptId(ctx.tenant?.id, ctx.user.did, input.operationId);
+            const receipt = await readDeletionReceipt(receiptId);
+            // Older clients retry the original mutation. The signed challenge authorizes
+            // resuming work already approved by this device, even after Firebase is gone.
+            const requestDigest = input.operationId
+                ? undefined
+                : deletionReceiptId(ctx.tenant?.id, ctx.user.did, input.authToken);
+            if (receipt?.pending) return resumePendingDeletion(receiptId, receipt.pending);
+            if (
+                receipt?.outcome &&
+                (input.operationId ||
+                    requestDigest === receipt.requestDigest ||
+                    !(await findUserKeyByDid(ctx.user.did)))
+            )
+                return receipt.outcome;
+
+            // Starting a deletion always requires current provider proof and a fresh login.
             const { authProvider, user } = await verifyAndGetContactMethod(input, {
                 checkRevoked: true,
             });
             assertRecentSignInForDeletion(user);
-            const receiptId = input.operationId
-                ? deletionReceiptId(ctx.tenant?.id, ctx.user.did, input.operationId)
-                : undefined;
-            if (receiptId) {
-                const existing = await readDeletionReceipt(receiptId);
-                if (existing?.outcome) return existing.outcome;
-                if (existing)
-                    throw new TRPCError({ code: 'CONFLICT', message: 'Deletion already started' });
-            }
             const userKey = await findUserKeyByAuthProvider(authProvider.type, authProvider.id);
             if (userKey) {
                 assertDidOwner(userKey, ctx.user.did);
                 await pinClassLinkIdentitiesToAccount(userKey);
             }
-            if (receiptId && (userKey || authProvider.type === 'firebase')) {
+            if (userKey || (input.operationId && authProvider.type === 'firebase')) {
                 if (!userKey && (await findUserKeyByDid(ctx.user.did)))
                     throw new TRPCError({
                         code: 'FORBIDDEN',
@@ -2289,55 +2286,25 @@ export const keysRouter = t.router({
                           }
                         : {}),
                 };
-                if (!(await claimDeletionReceipt(receiptId, pending)))
+                if (
+                    !(await claimDeletionReceipt(
+                        receiptId,
+                        pending,
+                        requestDigest,
+                        receipt?.requestDigest
+                    ))
+                )
                     throw new TRPCError({ code: 'CONFLICT', message: 'Deletion already started' });
                 return finishServerDeletion(receiptId, pending);
             }
-            if (!userKey) {
-                if (receiptId) {
-                    const outcome = await recordLegacyDeletion(receiptId);
-                    if (outcome) return outcome;
-                    throw new TRPCError({ code: 'CONFLICT', message: 'Deletion already started' });
-                }
-                throw new TRPCError({
-                    code: 'NOT_FOUND',
-                    message: 'User key not found. Set up SSS first.',
-                });
+            if (input.operationId) {
+                const outcome = await recordLegacyDeletion(receiptId);
+                if (outcome) return outcome;
+                throw new TRPCError({ code: 'CONFLICT', message: 'Deletion already started' });
             }
-            if (!(await deleteUserKeyByAuthProvider(authProvider, userKey._id!, ctx.user.did)))
-                throw new TRPCError({
-                    code: 'CONFLICT',
-                    message: 'Account changed during deletion',
-                });
-
-            // The key record is gone, but the device can still authorize the DID-keyed
-            // cleanup route. Surface incomplete work so the client can retry before forgetting.
-            let classLinkCleanupPending: boolean;
-            try {
-                const cleanup = await deleteClassLinkDataForAccount(userKey, {
-                    clearPrivacyLock: true,
-                    accountDeleted: true,
-                });
-                classLinkCleanupPending = Boolean(cleanup.deferredIdentities);
-            } catch {
-                classLinkCleanupPending = true;
-                console.error('classlink.account_deletion.cascade_failed');
-            }
-
-            // LC-2409: delete the Firebase user last, with Admin rights. A ClassLink sign-in
-            // always maps to the same uid (`classLinkFirebaseUid`), so the uid comes back on
-            // the next school sign-in; with the key gone it then starts a new account.
-            // Keep the provider session available to retry deferred school cleanup.
-            const firebaseUserDeleted =
-                authProvider.type === 'firebase' && !classLinkCleanupPending
-                    ? await deleteFirebaseUserForAccount(authProvider.id)
-                    : false;
-
-            const outcome = {
-                success: true,
-                firebaseUserDeleted,
-                ...(classLinkCleanupPending ? { classLinkCleanupPending: true } : {}),
-            };
-            return outcome;
+            throw new TRPCError({
+                code: 'NOT_FOUND',
+                message: 'User key not found. Set up SSS first.',
+            });
         }),
 });
