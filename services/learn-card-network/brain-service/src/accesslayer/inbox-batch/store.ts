@@ -801,6 +801,21 @@ export const recoverInboxJobs = async (deadline = Date.now() + 20_000): Promise<
         });
     if (deadline - Date.now() > CLEANUP_MARGIN_MS)
         await transaction(async tx => {
+            // A key's fence is kept while a keyed single job under the key exists: an item that
+            // is still outstanding keeps its job, so the fence outlives it. Decided again under
+            // the KEY lock, which admission holds while it numbers a job.
+            await tx.run(
+                `MATCH (k:InboxBatchKey) WHERE NOT EXISTS {
+                    MATCH (b:InboxBatch {operation: $operation})-[:HAS_ITEM]->(:InboxBatchItem {replayKey: k.id}) }
+                WITH k LIMIT 1000 SET k.lock = coalesce(k.lock, 0) + 1
+                WITH k WHERE NOT EXISTS {
+                    MATCH (b:InboxBatch {operation: $operation})-[:HAS_ITEM]->(:InboxBatchItem {replayKey: k.id}) }
+                DELETE k`,
+                { operation: INBOX_ISSUE_OPERATION }
+            );
+        });
+    if (deadline - Date.now() > CLEANUP_MARGIN_MS)
+        await transaction(async tx => {
             // Internal keys cannot be supplied by clients, and messages cannot claim a deleted
             // item. Client-keyed reservations must continue blocking uncertain reissuance.
             await tx.run(
