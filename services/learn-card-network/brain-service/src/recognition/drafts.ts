@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { TRPCError } from '@trpc/server';
-import type { RecognitionDraftInput } from '@learncard/types';
+import type { RecognitionDraftInput, RecognitionDraftReceipt } from '@learncard/types';
 
 import cache from '@cache';
 import {
@@ -16,7 +16,7 @@ const draftKey = (draftId: string): string => `recognitionDraft|${draftId}`;
 export const createRecognitionDraft = async (
     scope: RecognitionDraftScope,
     input: RecognitionDraftInput
-): Promise<{ draftId: string; expiresAt: string }> => {
+): Promise<RecognitionDraftReceipt> => {
     const draftId = randomUUID();
     const expiresAt = new Date(Date.now() + DRAFT_TTL_SECONDS * 1000).toISOString();
     const draft = RecognitionDraftValidator.parse({ ...input, ...scope, expiresAt });

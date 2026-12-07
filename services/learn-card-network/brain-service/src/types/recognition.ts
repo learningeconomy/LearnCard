@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { RecognitionDraftInputValidator } from '@learncard/types';
 
+// Persist only fields needed to read the draft. Future request-only fields stay out of Redis.
 export const RecognitionDraftValidator = RecognitionDraftInputValidator.pick({
     boostId: true,
     recipientProfileId: true,
