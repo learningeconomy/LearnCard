@@ -114,7 +114,12 @@ export const delegateGrantsRouter = t.router({
                 });
             }
 
-            const grant = await createDelegateAuthGrant(parsed.data);
+            // Stored in the form the database's datetime() parses, as `createdAt` is. Truncation
+            // below a millisecond can only make the stored expiry earlier, never later.
+            const grant = await createDelegateAuthGrant({
+                ...parsed.data,
+                expiresAt: new Date(parsed.data.expiresAt).toISOString(),
+            });
 
             // The owner profile exists (this is a profile route), so nothing stored means the
             // freshly generated id or challenge was already taken.
