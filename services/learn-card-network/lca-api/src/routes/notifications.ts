@@ -10,6 +10,7 @@ import { createPushNotificationRegistration } from '@accesslayer/pushtokens/crea
 import { deletePushNotificationRegistration } from '@accesslayer/pushtokens/delete';
 import {
     ConsentFlowContractNotificationDataValidator,
+    isReferralUpdateNotification,
     LCNNotification,
     LCNNotificationValidator,
 } from '@learncard/types';
@@ -384,7 +385,7 @@ export const notificationsRouter = t.router({
 
             if (!creationResult) return false;
 
-            if (creationResult.created) {
+            if (creationResult.created && !isReferralUpdateNotification(input)) {
                 try {
                     sendNotificationResponse = await sendPushNotification(input);
                 } catch (error) {

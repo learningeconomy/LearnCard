@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeveloperRoleConfirmation from './DeveloperRoleConfirmation';
 import ProfileDeveloperProgram from './ProfileDeveloperProgram';
@@ -21,14 +21,17 @@ const state = vi.hoisted(() => ({
     updateProfile: vi.fn(),
     getProfile: vi.fn(),
     persist: vi.fn(),
+    closeAllModals: vi.fn(),
+    newModalWithToken: vi.fn(),
+    forceCloseModalByToken: vi.fn(),
 }));
 
 vi.mock('learn-card-base', () => ({
     ModalTypes: { Center: 'center' },
     useModal: () => ({
-        closeAllModals: vi.fn(),
-        newModalWithToken: vi.fn(),
-        forceCloseModalByToken: vi.fn(),
+        closeAllModals: state.closeAllModals,
+        newModalWithToken: state.newModalWithToken,
+        forceCloseModalByToken: state.forceCloseModalByToken,
     }),
     useGetProfile: () => {
         return useQuery({
@@ -75,11 +78,16 @@ const setup = () => {
     const key = ['getProfile', state.did ?? '', undefined];
     queryClient.setQueryData(key, { ...state.profile });
     const onClose = vi.fn();
+    const onComplete = vi.fn();
     const saving = { current: false };
     const view = () => (
         <QueryClientProvider client={queryClient}>
             <MemoryRouter>
-                <DeveloperRoleConfirmation onClose={onClose} saving={saving} />
+                <DeveloperRoleConfirmation
+                    onClose={onClose}
+                    onComplete={onComplete}
+                    saving={saving}
+                />
                 <ProfileDeveloperProgram />
             </MemoryRouter>
         </QueryClientProvider>
@@ -87,10 +95,100 @@ const setup = () => {
     const result = render(view());
     const confirm = () =>
         fireEvent.click(screen.getByRole('button', { name: 'Switch to Developer' }));
-    return { ...result, queryClient, key, onClose, saving, confirm, view };
+    return { ...result, queryClient, key, onClose, onComplete, saving, confirm, view };
 };
 
 describe('Developer role confirmation', () => {
+    it.each(['success', 'cancel', 'failure'])(
+        'navigates and dismisses both modals only on a synchronized success: %s',
+        async outcome => {
+            const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+            queryClient.setQueryData(['getProfile', '', undefined], { ...state.profile });
+            const token = { id: 1, instanceId: 1 };
+            const ProfileModal = () => {
+                const [confirmation, setConfirmation] = React.useState<React.ReactElement | null>(
+                    null
+                );
+                state.newModalWithToken.mockImplementation(element => {
+                    setConfirmation(element);
+                    return token;
+                });
+                state.forceCloseModalByToken.mockImplementation(() => setConfirmation(null));
+                state.closeAllModals.mockImplementation(() => setConfirmation(null));
+                return (
+                    <>
+                        <ProfileDeveloperProgram />
+                        {confirmation}
+                    </>
+                );
+            };
+            render(
+                <QueryClientProvider client={queryClient}>
+                    <MemoryRouter initialEntries={['/profile']}>
+                        <Route exact path="/profile" component={ProfileModal} />
+                        <Route
+                            path="/app-store/developer"
+                            render={() => <h1>Developer portal</h1>}
+                        />
+                    </MemoryRouter>
+                </QueryClientProvider>
+            );
+            fireEvent.click(screen.getByRole('button', { name: 'Developer Program' }));
+            expect(screen.getByRole('heading', { name: 'Switch to Developer?' })).toBeTruthy();
+            expect(screen.queryByRole('heading', { name: 'Developer portal' })).toBeNull();
+            if (outcome === 'cancel') {
+                fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+                expect(state.forceCloseModalByToken).toHaveBeenCalledWith(token);
+                expect(state.updateProfile).not.toHaveBeenCalled();
+                expect(state.closeAllModals).not.toHaveBeenCalled();
+                expect(screen.queryByRole('heading', { name: 'Developer portal' })).toBeNull();
+                expect(screen.queryByRole('heading', { name: 'Switch to Developer?' })).toBeNull();
+                expect(screen.getByRole('button', { name: 'Developer Program' })).toBeTruthy();
+                return;
+            }
+            if (outcome === 'failure')
+                state.updateProfile.mockRejectedValueOnce(new Error('update failed'));
+            fireEvent.click(screen.getByRole('button', { name: 'Switch to Developer' }));
+            if (outcome === 'failure') {
+                await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+                expect(screen.queryByRole('heading', { name: 'Developer portal' })).toBeNull();
+                expect(state.closeAllModals).not.toHaveBeenCalled();
+                expect(state.persist).not.toHaveBeenCalled();
+                return;
+            }
+            expect(await screen.findByRole('heading', { name: 'Developer portal' })).toBeTruthy();
+            expect(state.closeAllModals).toHaveBeenCalledOnce();
+            expect(state.updateProfile).toHaveBeenCalledExactlyOnceWith({ role: 'developer' });
+            expect(state.persist.mock.invocationCallOrder[0]).toBeLessThan(
+                state.closeAllModals.mock.invocationCallOrder[0]
+            );
+            expect(screen.queryByRole('heading', { name: 'Switch to Developer?' })).toBeNull();
+            expect(screen.queryByRole('button', { name: 'Developer Program' })).toBeNull();
+        }
+    );
+
+    it.each(['same-account', 'different-account', 'child'])(
+        'waits for persistence and rechecks account eligibility before completion: %s',
+        async destination => {
+            let finishPersistence!: () => void;
+            state.persist.mockImplementationOnce(
+                () =>
+                    new Promise<void>(resolve => {
+                        finishPersistence = resolve;
+                    })
+            );
+            const { confirm, onComplete } = setup();
+            confirm();
+            await waitFor(() => expect(state.persist).toHaveBeenCalledOnce());
+            expect(onComplete).not.toHaveBeenCalled();
+            if (destination === 'different-account') state.did = 'did:example:other';
+            if (destination === 'child') state.profileType = 'child';
+            await act(async () => finishPersistence());
+            if (destination === 'same-account') expect(onComplete).toHaveBeenCalledOnce();
+            else expect(onComplete).not.toHaveBeenCalled();
+        }
+    );
+
     it.each(['learner', 'developer'])(
         'blocks a child account with role %s even when opened directly',
         role => {
@@ -151,21 +249,26 @@ describe('Developer role confirmation', () => {
 
     it('cancels without initializing a wallet or changing a role', () => {
         const { onClose } = setup();
+        expect(
+            screen.getByText(
+                'Interested in building with LearnCard? Switch to the Developer role to access developer tools and start building. This will replace your current role.'
+            )
+        ).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
         expect(onClose).toHaveBeenCalledOnce();
         expect(state.initWallet).not.toHaveBeenCalled();
     });
 
     it.each([undefined, 'did:example:org'])(
-        'saves only the role for active profile %s and persists refreshed observers before closing',
+        'saves only the role for active profile %s and persists refreshed observers before completing',
         async did => {
             state.did = did;
             state.profileType = did ? 'service' : 'parent';
-            const { confirm, onClose, queryClient, key } = setup();
+            const { confirm, onComplete, queryClient, key } = setup();
             const publicKey = ['getProfile', '', 'alice'];
             queryClient.setQueryData(publicKey, { profileId: 'alice', displayName: 'Alice' });
             confirm();
-            await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+            await waitFor(() => expect(onComplete).toHaveBeenCalledOnce());
             expect(state.updateProfile).toHaveBeenCalledExactlyOnceWith({ role: 'developer' });
             expect(queryClient.getQueryData(key)).toEqual({ ...state.profile, role: 'developer' });
             await waitFor(() =>
@@ -173,13 +276,17 @@ describe('Developer role confirmation', () => {
             );
             expect(state.persist).toHaveBeenCalledWith(queryClient);
             expect(state.persist.mock.invocationCallOrder[0]).toBeLessThan(
-                onClose.mock.invocationCallOrder[0]
+                onComplete.mock.invocationCallOrder[0]
             );
             expect(queryClient.getQueryData(publicKey)).toEqual({
                 profileId: 'alice',
                 displayName: 'Alice',
             });
             expect(queryClient.getQueryState(publicKey)?.isInvalidated).toBe(true);
+            // The label stays the same after saving, but the action must switch to direct access.
+            fireEvent.click(screen.getByRole('button', { name: 'Developer Program' }));
+            expect(state.closeAllModals).toHaveBeenCalledOnce();
+            expect(state.newModalWithToken).not.toHaveBeenCalled();
         }
     );
 
@@ -191,7 +298,7 @@ describe('Developer role confirmation', () => {
                     resolveUpdate = resolve;
                 })
         );
-        const { confirm, onClose } = setup();
+        const { confirm, onComplete } = setup();
         confirm();
         await waitFor(() => expect(state.updateProfile).toHaveBeenCalledOnce());
         expect(screen.getByRole('status').textContent).toContain('Switching...');
@@ -206,14 +313,14 @@ describe('Developer role confirmation', () => {
             state.profile.role = 'developer';
             resolveUpdate(true);
         });
-        await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        await waitFor(() => expect(onComplete).toHaveBeenCalledOnce());
     });
 
     it.each(['reject', 'false'])('shows a friendly error on %s and allows retry', async failure => {
         if (failure === 'reject')
             state.updateProfile.mockRejectedValueOnce(new Error('private server detail'));
         else state.updateProfile.mockResolvedValueOnce(false);
-        const { confirm, onClose } = setup();
+        const { confirm, onComplete } = setup();
         confirm();
         await waitFor(() =>
             expect(screen.getByRole('alert').textContent).toContain(
@@ -221,23 +328,23 @@ describe('Developer role confirmation', () => {
             )
         );
         expect(screen.queryByText('private server detail')).toBeNull();
-        expect(onClose).not.toHaveBeenCalled();
+        expect(onComplete).not.toHaveBeenCalled();
         confirm();
-        await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        await waitFor(() => expect(onComplete).toHaveBeenCalledOnce());
     });
 
     it('allows retrying cache persistence without repeating a successful role mutation', async () => {
         state.persist.mockRejectedValueOnce(new Error('storage unavailable'));
-        const { confirm, onClose } = setup();
+        const { confirm, onComplete } = setup();
         confirm();
         await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-        expect(onClose).not.toHaveBeenCalled();
+        expect(onComplete).not.toHaveBeenCalled();
         expect(screen.getByRole('alert').textContent).toContain(
             'Your role is now Developer, but we couldn’t refresh this device. Please try again.'
         );
         expect(screen.queryByText('We couldn’t save your role. Please try again.')).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
-        await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        await waitFor(() => expect(onComplete).toHaveBeenCalledOnce());
         expect(state.updateProfile).toHaveBeenCalledOnce();
         expect(state.persist).toHaveBeenCalledTimes(2);
     });
@@ -245,7 +352,7 @@ describe('Developer role confirmation', () => {
     it.each(['saved-profile', 'cancel-queries'])(
         'distinguishes a %s failure after a successful server update',
         async failure => {
-            const { confirm, onClose, queryClient } = setup();
+            const { confirm, onComplete, queryClient } = setup();
             if (failure === 'saved-profile') {
                 state.getProfile
                     .mockResolvedValueOnce({ ...state.profile })
@@ -261,10 +368,10 @@ describe('Developer role confirmation', () => {
                     'Your role is now Developer'
                 )
             );
-            expect(onClose).not.toHaveBeenCalled();
+            expect(onComplete).not.toHaveBeenCalled();
             expect(state.updateProfile).toHaveBeenCalledOnce();
             fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
-            await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+            await waitFor(() => expect(onComplete).toHaveBeenCalledOnce());
             expect(state.updateProfile).toHaveBeenCalledOnce();
         }
     );

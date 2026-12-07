@@ -48,7 +48,7 @@ const graph = () => {
             tasks,
             dependencies: {
                 ...Object.fromEntries(Object.keys(tasks).map(id => [id, []])),
-                'network-brain-service:test:profile-search': ['builder:build'],
+                'network-brain-service:test:profile-search': [{ id: 'builder:build' }],
             },
         },
     };
@@ -71,6 +71,16 @@ test('selects direct, transitive, implicit and prerequisite dependencies without
             escrow: false,
         });
     assert.deepEqual(runs(decideFromGraph(['apps/unrelated/src/a.ts'], graph())), none);
+});
+
+test('Nx 23 string prerequisites still select the groups that need the changed builder', () => {
+    const g = graph();
+    g.tasks.dependencies['network-brain-service:test:profile-search'] = ['builder:build'];
+    assert.deepEqual(runs(decideFromGraph(['tools/builder/executor.ts'], g)), {
+        brain: true,
+        campaigns: true,
+        escrow: false,
+    });
 });
 
 test('campaign coverage includes LCA notifications and escrow retains its explicit service/package inputs', () => {
@@ -252,6 +262,18 @@ test('graph errors, missing metadata, missing Git objects and empty comparisons 
             })
         ),
         full
+    );
+    assert.deepEqual(
+        f.decide(headSha, {
+            getGraph: () => {
+                const g = graph();
+                g.tasks.dependencies['network-brain-service:test:profile-search'] = [{ id: 7 }];
+                return g;
+            },
+        }),
+        Object.fromEntries(
+            Object.keys(groups).map(key => [key, { run: true, reason: 'graph-unavailable' }])
+        )
     );
     for (const baseSha of [undefined, '--invalid', 'f'.repeat(40), headSha])
         assert.deepEqual(runs(f.decide(headSha, { baseSha })), full);

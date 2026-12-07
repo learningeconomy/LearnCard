@@ -49,14 +49,6 @@
                 "script": "serverless-deploy"
             }
         },
-        "serverless-deploy-scouts": {
-            "executor": "nx:run-script",
-            "inputs": ["source"],
-            "dependsOn": ["^build"],
-            "options": {
-                "script": "serverless-deploy-scouts"
-            }
-        },
         "test": {
             "executor": "nx:run-script",
             "inputs": ["source", "tests", "ciTestConfig"],
