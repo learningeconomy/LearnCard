@@ -274,6 +274,10 @@ export const admitDelegatedInboxClaim = async (
 
     const requiredScope = getPinnedScope(DELEGATED_INBOX_ROUTE);
     let reason = 'its record of the delegate is incomplete';
+    // The owner the refusal is recorded for. The ID recorded at admission is kept only when no
+    // grant is found: after a change of profile ID the grant names the owner's current one, and
+    // the old ID may since belong to another profile.
+    let auditOwnerProfileId = ownerProfileId;
 
     if (delegateDid && ownerProfileId && requiredScope) {
         // Not caught: an outage must not look like a revoked grant, and must not sign either.
@@ -297,6 +301,8 @@ export const admitDelegatedInboxClaim = async (
 
         if (decision.allowed) return true;
 
+        if (grant?.ownerProfileId) auditOwnerProfileId = grant.ownerProfileId;
+
         // For the owner's reading only: the decision above is the policy's.
         if (!grant) reason = 'the grant no longer exists';
         else if (grant.status !== 'active') reason = `the grant is ${grant.status}`;
@@ -309,13 +315,13 @@ export const admitDelegatedInboxClaim = async (
     // before another claim delivered it must not overwrite that delivery.
     if (!(await expireRefusedPendingInboxCredential(inboxCredential.id))) return false;
 
-    if (delegateDid && ownerProfileId) {
+    if (delegateDid && auditOwnerProfileId) {
         try {
             await createDelegateGrantAudit(
                 delegateAuditRecord({
                     actorDid: delegateDid,
                     grantId,
-                    ownerProfileId,
+                    ownerProfileId: auditOwnerProfileId,
                     path: DELEGATED_INBOX_ROUTE,
                     requiredScope,
                     stage: 'policy',
