@@ -47,6 +47,7 @@ export default createVitestConfig(brainServicePreset, {
             'src/helpers/integration-webhook-signature.helpers.test.ts',
             'src/helpers/integration-events.helpers.test.ts',
             'src/helpers/contract-connections-cursor.helpers.test.ts',
+            'src/helpers/contract-terms-hcp.helpers.test.ts',
             'src/helpers/consent-expiry.helpers.test.ts',
             'src/helpers/consent-share-until.helpers.test.ts',
             'src/helpers/notification-webhook-fetch.helpers.test.ts',
@@ -101,6 +102,8 @@ export default createVitestConfig(brainServicePreset, {
             // Opt-in, paid, real-AWS smoke test; skipped unless SKILL_EMBEDDING_BEDROCK_SMOKE=true.
             'src/helpers/bedrock-embedding.smoke.test.ts',
             'src/hcp/**/*.test.ts',
+            'src/recognition/drafts.test.ts',
+            'src/routes/recognition.test.ts',
         ],
     },
 });

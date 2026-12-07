@@ -1,1 +1,4 @@
-{}
+{
+    "HCP_OAUTH_DCR_ENABLED": "true",
+    "HCP_OAUTH_TENANTS": "[]"
+}

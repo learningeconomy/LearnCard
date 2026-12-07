@@ -572,6 +572,15 @@ test('collects green checkpoints, a late failure and its screenshot without expo
     }
 });
 
+test('Slack reports scheduled and manual outcomes on main when delivery is configured', () => {
+    const job = workflow.jobs['notify-slack'];
+    assert.deepEqual(job.needs, ['android', 'ios', 'report']);
+    assert.equal(
+        job.if,
+        "always() && !cancelled() && github.ref == 'refs/heads/main' && vars.DEVICEFARM_SMOKE_SLACK_CHANNEL_ID != ''"
+    );
+});
+
 const renderSlackAlert = ({ android, ios, summary, alerts }) => {
     const step = workflow.jobs['notify-slack'].steps.find(
         item => item.name === 'Post to the configured Slack channel'
@@ -634,8 +643,8 @@ test('Slack links the named evidence and Device Farm run for a classified failur
             },
         ],
     });
-    assert.ok(slack.includes(':dash: *Device Farm smoke* · :x: Failed'));
-    assert.ok(slack.includes(':apple: *iOS* · :x: Failed · iPhone 16 · iOS 18.6.2'));
+    assert.equal(slack.split('\n')[0], '*Device Farm smoke* · :x: Failed');
+    assert.ok(slack.includes('\n*iOS* · Failed · iPhone 16 · iOS 18.6.2'));
     assert.ok(slack.includes(`<${evidenceUrl}|GitHub evidence (screenshot and video)>`));
     assert.ok(slack.includes(`<${videoUrl}|Video>`));
     assert.ok(slack.includes(`<${screenshotUrl}|Failure screenshot>`));
@@ -645,7 +654,7 @@ test('Slack links the named evidence and Device Farm run for a classified failur
     assert.equal(slack.match(/wallet-rendered/g)?.length, 1);
     assert.ok(
         slack.includes(
-            ':robot_face: *Android* · :x: Failed\n  infra — no Device Farm result · Video link unavailable · Failure screenshot link unavailable'
+            '\n*Android* · Failed\n  infra — no Device Farm result · Video link unavailable · Failure screenshot link unavailable'
         )
     );
     assert.doesNotMatch(slack, /X-Amz-Signature|fake-run|fake-screenshot/);
@@ -694,15 +703,15 @@ test('Slack labels passing devices with their reported models, OS versions and c
             summary: 'success',
             alerts,
         });
-        assert.ok(slack.includes(':dash: *Device Farm smoke* · :white_check_mark: Passed'));
+        assert.equal(slack.split('\n')[0], '*Device Farm smoke* · :white_check_mark: Passed');
         assert.ok(
             slack.includes(
-                ':robot_face: *Android* · :white_check_mark: Passed · Galaxy S25+ &amp; Lab · Android 15 · Last checkpoint: credential-details-open'
+                '\n*Android* · Passed · Galaxy S25+ &amp; Lab · Android 15 · Last checkpoint: credential-details-open'
             )
         );
         assert.ok(
             slack.includes(
-                ':apple: *iOS* · :white_check_mark: Passed · iPhone 16 · iOS 18.6.2 · Last checkpoint: credential-details-open'
+                '\n*iOS* · Passed · iPhone 16 · iOS 18.6.2 · Last checkpoint: credential-details-open'
             )
         );
         assert.ok(
@@ -726,10 +735,10 @@ test('Slack handles an unavailable OS and a device that was not scheduled', () =
     });
     assert.ok(
         slack.includes(
-            ':robot_face: *Android* · :white_check_mark: Passed · Galaxy S25+ · Last checkpoint: unavailable\n'
+            '\n*Android* · Passed · Galaxy S25+ · Last checkpoint: unavailable\n'
         )
     );
-    assert.ok(slack.includes(':apple: *iOS* · :fast_forward: Skipped\n'));
+    assert.ok(slack.includes('\n*iOS* · Skipped\n'));
     assert.doesNotMatch(slack, /undefined|null/);
 });
 

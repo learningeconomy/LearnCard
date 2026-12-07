@@ -32,6 +32,7 @@ import {
     ListGrantsInputSchema,
     MetaSchema,
     OAuthApproveInputSchema,
+    OAuthDenyInputSchema,
     OAuthApproveResultSchema,
     OAuthDenyResultSchema,
     QueryInputSchema,
@@ -371,7 +372,7 @@ const requireOAuthConsentConfig = () => {
         throw new TRPCError({
             code: 'PRECONDITION_FAILED',
             message:
-                'HCP OAuth sign-in is not configured on this brain: set HCP_OAUTH_ISSUER_URL and HCP_OAUTH_TOKEN_SECRET.',
+                'HCP OAuth sign-in is not configured on this brain: set HCP_OAUTH_TENANTS and HCP_OAUTH_KMS_KEY_ID (or, locally, HCP_OAUTH_ISSUER_URL and HCP_OAUTH_TOKEN_SECRET).',
         });
     return config;
 };
@@ -386,7 +387,7 @@ const oauthRouter = t.router({
                 tags: TAGS,
                 summary: 'Allow an HCP OAuth client',
                 description:
-                    "LearnCard addition, Context Subject only. Verifies the HCP OAuth AS's signed request ticket, issues a fresh 1-hour grant to the OAuth client's DID with the requested scopes and returns the AS URL that completes the sign-in.",
+                    "LearnCard addition, Context Subject only. Verifies the HCP OAuth AS's signed request ticket, issues a fresh grant to the OAuth client's DID with the requested scopes for the duration the person picked (1h, 4h or 24h, default 4h; ongoing only with confirmOngoing) and returns the AS URL that completes the sign-in.",
             },
             requiredScope: WRITE,
         })
@@ -408,7 +409,7 @@ const oauthRouter = t.router({
             },
             requiredScope: WRITE,
         })
-        .input(OAuthApproveInputSchema)
+        .input(OAuthDenyInputSchema)
         .output(OAuthDenyResultSchema)
         .mutation(({ ctx, input }) =>
             denyOAuthRequest(callerOf(ctx.user), input, requireOAuthConsentConfig())
