@@ -1879,6 +1879,83 @@ describe('single inbox durable idempotency', () => {
         expect(await issuedCount(single)).toBe(0);
     }, 30000);
 
+    it('a single admission whose key a batch receipt write has just read waits for that receipt, then replays it: nothing issues after the receipt expired', async () => {
+        const key = randomUUID();
+        const input = await inputFor(issuer, key);
+        const delivered = gate();
+        const toReceipt = gate();
+        const written = gate();
+        const commit = gate();
+        const original = inboxHelpers.issueToInbox;
+        vi.spyOn(inboxHelpers, 'issueToInbox').mockImplementationOnce(async (...args) => {
+            const result = await original(...args);
+            delivered.open();
+            await toReceipt.opened; // Delivered; the receipt write has not started.
+            return result;
+        });
+        // Holds the next write transaction open after its work: the batch's receipt write.
+        const open = neogma.driver.session.bind(neogma.driver);
+        let armed = false;
+        vi.spyOn(neogma.driver, 'session').mockImplementation((...config) => {
+            const session = open(...config);
+            const write = session.executeWrite.bind(session);
+            vi.spyOn(session, 'executeWrite').mockImplementation((work, options) =>
+                write(async tx => {
+                    const result = await work(tx);
+                    if (armed) {
+                        armed = false;
+                        written.open(); // The receipt is written; nothing is committed.
+                        await commit.opened;
+                    }
+                    return result;
+                }, options)
+            );
+            return session;
+        });
+        const owner = await issuer.clients.fullAuth.inbox.issueBatch({ items: [input] });
+        let processing: Promise<void> | undefined;
+        // The single call reads no record; the batch then delivers and writes its receipt,
+        // which reads the key before the call's admission creates it.
+        const read = batchStore.readBatchReplay;
+        vi.spyOn(batchStore, 'readBatchReplay')
+            .mockImplementationOnce(async replayKey => {
+                const before = await read(replayKey);
+                processing = processInboxQueueMessage(
+                    JSON.stringify({ itemId: `${owner.batchId}:0` })
+                );
+                await delivered.opened;
+                armed = true;
+                toReceipt.open();
+                await written.opened;
+                return before;
+            })
+            .mockImplementation(read);
+        let call: Promise<unknown> | undefined;
+        try {
+            call = issuer.clients.fullAuth.inbox.issue(input);
+            await written.opened;
+            // The admission waits for the open receipt write: the key's uniqueness constraint
+            // orders the receipt's read of the key before the admission's creation of it.
+            await blocked(1);
+        } finally {
+            commit.open();
+            await processing;
+        }
+        const batchResult = (await getInboxBatch(issuerId, owner.batchId)).items[0]?.result;
+        expect(batchResult?.success).toBe(true);
+        await expect(call).resolves.toEqual(
+            IssueInboxCredentialResponseValidator.parse(batchResult)
+        );
+        expect(await admissionJobs(key)).toMatchObject([{ state: 'COMPLETED' }]);
+        await expectCounts(1);
+
+        await expireReceipt(key);
+        await everythingDue();
+        await runLateWorker();
+
+        await expectCounts(1);
+    }, 30000);
+
     it('a batch stored before keyed single calls existed, whose requestId starts with inbox.issue:, issues every one of its items', async () => {
         const profile = await getProfileByProfileId(issuerId);
         if (!profile) throw new Error('Missing issuer');
