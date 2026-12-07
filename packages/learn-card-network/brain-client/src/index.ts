@@ -117,13 +117,15 @@ export const getApiTokenClient = async (
     url: string,
     apiToken: string,
     guardianApprovalGetter?: GuardianApprovalGetter,
-    extraHeaders?: Record<string, string>
+    extraHeaders?: Record<string, string>,
+    fetch?: Parameters<typeof httpBatchLink<AppRouter>>[0]['fetch']
 ): Promise<LCNClient> => {
     const trpc = createTRPCClient<AppRouter>({
         links: [
             networkBatchLink({
                 methodOverride: 'POST',
                 url,
+                ...(fetch === undefined ? {} : { fetch }),
                 maxURLLength: 3072,
                 headers: async () => {
                     const guardianApproval = guardianApprovalGetter
