@@ -127,6 +127,9 @@ export const acceptCredential = async (
     // request whose response was interrupted or whose local follow-up failed.
     const alreadyReceived = Boolean(await getCredentialReceivedByProfile(id, profile));
 
+    // A dismissed suggestion stays dismissed: createReceivedCredentialRelationship refuses it
+    // under the credential lock, in the same statement as the write. A retried acceptance of
+    // an already-received credential skips the write and still succeeds.
     if (!alreadyReceived) {
         await createReceivedCredentialRelationship(
             profile,

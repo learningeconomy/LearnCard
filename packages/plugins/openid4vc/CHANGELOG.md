@@ -1,5 +1,27 @@
 # @learncard/openid4vc-plugin
 
+## 1.0.0
+
+### Major Changes
+
+- [#2201](https://github.com/learningeconomy/LearnCard/pull/2201) [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7) Thanks [@goblincore](https://github.com/goblincore)! - Require Node.js 24 or later for npm installation and use in Node.js. The LearnCard CLI and the CommonJS bundles for the Brain, LearnCloud, and LCA API clients now target Node.js 24. Upgrade Node.js before installing these releases.
+
+### Patch Changes
+
+- Updated dependencies [[`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7)]:
+    - @learncard/core@11.0.0
+    - @learncard/didkit-plugin@2.0.0
+    - @learncard/vc-plugin@2.0.0
+
+## 0.4.3
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@10.0.1
+    - @learncard/didkit-plugin@1.11.1
+    - @learncard/vc-plugin@1.7.4
+
 ## 0.4.2
 
 ### Patch Changes

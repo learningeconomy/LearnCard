@@ -100,6 +100,15 @@ export type RequiredScope = { requiredScope?: string };
 
 export type RouteMetadata = OpenApiMeta & RequiredScope;
 
+/**
+ * HCP routes throw a TRPCError carrying the HCP Core error (`{ type, detail }`,
+ * Draft 3 §5.5) as `hcp`; it is surfaced as `data.hcp`. Other routes are unchanged.
+ */
+const hcpErrorData = (error: TRPCError): { hcp?: { type: string; detail: string } } =>
+    'hcp' in error && typeof error.hcp === 'object' && error.hcp !== null
+        ? { hcp: error.hcp as { type: string; detail: string } }
+        : {};
+
 export const t = initTRPC
     .context<Context>()
     .meta<RouteMetadata>()
@@ -118,6 +127,7 @@ export const t = initTRPC
                     error.cause.code === CONTRACT_APPROVAL_REQUIRED
                         ? CONTRACT_APPROVAL_REQUIRED
                         : undefined,
+                ...hcpErrorData(error),
             },
         }),
     });
@@ -411,7 +421,10 @@ export const publicShareLinkCacheControlHeaders = (
     paths: readonly string[] | undefined
 ): Record<string, string> =>
     (paths ?? []).some(
-        path => path.startsWith(PUBLIC_SHARE_LINK_ROUTE_PREFIX) || path === 'campaigns.unsubscribe'
+        path =>
+            path.startsWith(PUBLIC_SHARE_LINK_ROUTE_PREFIX) ||
+            path.startsWith('readableDelivery.') ||
+            path === 'campaigns.unsubscribe'
     )
         ? { 'Cache-Control': 'private, no-store' }
         : {};
@@ -551,9 +564,9 @@ const withChallenge = (base: typeof didRoute) =>
 
 export const didAndChallengeRoute = withChallenge(didRoute);
 
-export const scopedRoute = didAndChallengeRoute.use(({ ctx, next, meta }) => {
+const requireMetaScope = t.middleware(({ ctx, next, meta }) => {
     if (!meta?.requiredScope) {
-        return next({ ctx });
+        return next();
     }
 
     const userScope = ctx.user?.scope || AUTH_GRANT_NO_ACCESS_SCOPE;
@@ -567,8 +580,10 @@ export const scopedRoute = didAndChallengeRoute.use(({ ctx, next, meta }) => {
         });
     }
 
-    return next({ ctx });
+    return next();
 });
+
+export const scopedRoute = didAndChallengeRoute.use(requireMetaScope);
 
 export const openProfileRoute = didRoute.use(async ({ ctx, next }) => {
     const { profile } = ctx.user;
@@ -619,16 +634,23 @@ export const didRouteWithoutInputCapture = withDid(openRouteWithoutInputCapture)
 export const didAndChallengeRouteWithoutInputCapture = withChallenge(didRouteWithoutInputCapture);
 export const profileRouteWithoutInputCapture = withProfile(didAndChallengeRouteWithoutInputCapture);
 
-/** Credential payloads need the same privacy/auth chain, not the share-link byte limit. */
-export const credentialProfileRoute = withProfile(
-    withChallenge(
-        withDid(
-            baseProcedure
-                .use(t.middleware(sentryNoInputCaptureMiddleware))
-                .use(sentryTransactionNameMiddleware)
-        )
+/**
+ * DID + challenge auth on a base that never attaches RPC input to Sentry, without the
+ * share-link byte bound. For private payloads whose callers may have no profile.
+ */
+const privateDidAndChallengeRoute = withChallenge(
+    withDid(
+        baseProcedure
+            .use(t.middleware(sentryNoInputCaptureMiddleware))
+            .use(sentryTransactionNameMiddleware)
     )
 );
+
+/** `privateDidAndChallengeRoute` that also enforces `meta.requiredScope` for API tokens. */
+export const privateScopedRoute = privateDidAndChallengeRoute.use(requireMetaScope);
+
+/** Credential payloads need the same privacy/auth chain, not the share-link byte limit. */
+export const credentialProfileRoute = withProfile(privateDidAndChallengeRoute);
 
 export const openProfileManagerRoute = openRoute.use(async ({ ctx, next }) => {
     if (!ctx.user?.did) throw new TRPCError({ code: 'UNAUTHORIZED' });

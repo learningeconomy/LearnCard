@@ -1,5 +1,6 @@
 import { environment } from '@environment';
 import { t } from '@routes';
+import { readableDeliveryRouter, type ReadableDeliveryRouter } from '@routes/readable-delivery';
 import { boostsRouter, BoostsRouter } from '@routes/boosts';
 import { claimHooksRouter, ClaimHooksRouter } from '@routes/claim-hooks';
 import { profilesRouter, ProfilesRouter } from '@routes/profiles';
@@ -29,6 +30,7 @@ import {
     credentialSharePreviewsRouter,
     CredentialSharePreviewsRouter,
 } from '@routes/credential-share-previews';
+import { hcpRouter, HcpRouter } from './hcp';
 
 /** For end-to-end testing, only available in test environment */
 import { testRouter, TestRouter } from '@routes/test';
@@ -39,6 +41,7 @@ import { benchRouter, BenchRouter } from '@routes/bench';
 export { createContext } from '@routes';
 
 export const appRouter = t.router<{
+    readableDelivery: ReadableDeliveryRouter;
     boost: BoostsRouter;
     claimHook: ClaimHooksRouter;
     profile: ProfilesRouter;
@@ -65,9 +68,11 @@ export const appRouter = t.router<{
     shareLinks: ShareLinksRouter;
     publicShareLinks: PublicShareLinksRouter;
     credentialSharePreviews: CredentialSharePreviewsRouter;
+    hcp: HcpRouter;
     test?: TestRouter;
     bench?: BenchRouter;
 }>({
+    readableDelivery: readableDeliveryRouter,
     boost: boostsRouter,
     claimHook: claimHooksRouter,
     profile: profilesRouter,
@@ -94,6 +99,7 @@ export const appRouter = t.router<{
     shareLinks: shareLinksRouter,
     publicShareLinks: publicShareLinksRouter,
     credentialSharePreviews: credentialSharePreviewsRouter,
+    hcp: hcpRouter,
     test: environment.IS_E2E_TEST ? testRouter : undefined,
     bench: environment.ENABLE_BENCH_ROUTES ? benchRouter : undefined,
 });

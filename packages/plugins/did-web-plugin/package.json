@@ -1,6 +1,9 @@
 {
     "name": "@learncard/did-web-plugin",
-    "version": "1.1.47",
+    "version": "2.0.0",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "",
     "type": "module",
     "main": "./dist/index.cjs",
@@ -40,7 +43,7 @@
     },
     "devDependencies": {
         "@learncard/types": "workspace:*",
-        "@types/node": "^17.0.31",
+        "@types/node": "^24.0.0",
         "aqu": "0.4.3",
         "dids": "^3.2.0",
         "esbuild": "^0.27.1",

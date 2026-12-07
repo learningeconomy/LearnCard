@@ -359,6 +359,22 @@ describe('external consent grant forwarding', () => {
     });
 });
 
+describe('profile field revision reservation', () => {
+    beforeEach(() => vi.clearAllMocks());
+
+    it('reserves a revision through the authenticated profile without sending field data', async () => {
+        const mutate = vi.fn().mockResolvedValue(7);
+        vi.mocked(getBrainClient).mockResolvedValue({
+            ...getMockClient(),
+            contracts: { reserveProfileFieldRevision: { mutate } },
+        } as never);
+        const learnCard = getMockLearnCard();
+        const plugin = await getLearnCardNetworkPlugin(learnCard, 'https://network.example/trpc');
+        await expect(plugin.methods?.reserveProfileFieldRevision(learnCard)).resolves.toBe(7);
+        expect(mutate).toHaveBeenCalledExactlyOnceWith();
+    });
+});
+
 describe('credential sync authorization', () => {
     beforeEach(() => vi.clearAllMocks());
 
