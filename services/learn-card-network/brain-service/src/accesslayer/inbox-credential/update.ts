@@ -55,8 +55,16 @@ export const finalizeAndWipeInboxCredential = async (
         .set('inboxCredential._escrowLock = true')
         .remove('inboxCredential._escrowLock')
         .with('inboxCredential')
+        // A delegate's credential is finalized only while its grant, read in this transaction,
+        // still holds: a revocation committed while the claim was signing stops the delivery.
+        // A credential no delegate asked for has no grant and is unaffected.
         .where(
-            'inboxCredential.currentStatus = "PENDING" AND datetime(inboxCredential.expiresAt) > datetime()'
+            `inboxCredential.currentStatus = "PENDING" AND datetime(inboxCredential.expiresAt) > datetime()
+            AND (inboxCredential.delegateGrantId IS NULL OR EXISTS {
+                MATCH (:Profile { profileId: inboxCredential.delegateOwnerProfileId })-[:AUTHORIZES_DELEGATE_GRANT]->(grant:DelegateAuthGrant { id: inboxCredential.delegateGrantId })
+                WHERE grant.status = "active" AND grant.delegateDid = inboxCredential.delegateDid
+                    AND datetime(grant.createdAt) <= datetime() AND datetime() < datetime(grant.expiresAt)
+            })`
         )
         .set(
             'inboxCredential.currentStatus = "ISSUED", inboxCredential.isAccepted = $isAccepted, inboxCredential.finalizedAt = $finalizedAt, inboxCredential.credential = null, inboxCredential.credentialName = null, inboxCredential.achievementType = null'

@@ -236,6 +236,13 @@ export type DelegatedInboxCredential = {
     delegateOwnerProfileId?: string;
 };
 
+/** Whether a delegate asked for this inbox credential, so that its claim depends on a grant. */
+export const isDelegatedInboxCredential = (inboxCredential: DelegatedInboxCredential): boolean =>
+    inboxCredential.delegateGrantId !== undefined;
+
+/** What anyone but the owner is told of a refused claim: no grant, no reason. */
+export const DELEGATED_INBOX_CLAIM_REFUSED_PUBLIC_MESSAGE = 'The credential could not be issued.';
+
 /** The claim of a delegated inbox credential was refused: it is then `EXPIRED`, not `PENDING`. */
 export class DelegatedInboxClaimRefused extends Error {}
 

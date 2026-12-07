@@ -26,6 +26,8 @@ import { logCredentialClaimed, logCredentialFailed } from '@helpers/activity.hel
 import {
     admitDelegatedInboxClaim,
     DelegatedInboxClaimRefused,
+    DELEGATED_INBOX_CLAIM_REFUSED_PUBLIC_MESSAGE,
+    isDelegatedInboxCredential,
 } from '@helpers/delegate-auth-request.helpers';
 import { handleConnectionPromptsForCredentialClaim } from '@helpers/connectionPrompt.helpers';
 import { decryptInboxCredential } from '@helpers/inbox-encryption.helpers';
@@ -279,8 +281,14 @@ export async function finalizeInboxCredentialsForProfile(
                             profile,
                             senderProfile
                         ))
-                    )
+                    ) {
+                        // A delegate's credential is decided again: its grant may have changed
+                        // while it was signing. A refusal throws and is reported below.
+                        if (isDelegatedInboxCredential(inboxCredential)) {
+                            await admitDelegatedInboxClaim(inboxCredential);
+                        }
                         continue;
+                    }
                     finalCredential = issued.credential;
                 }
 
@@ -369,6 +377,10 @@ export async function finalizeInboxCredentialsForProfile(
 
                 // Log FAILED activity - chain to original activityId/integrationId if available
                 try {
+                    // A refusal names the grant for the owner; without the owner's profile the
+                    // entry falls to the recipient, who gets no more than the webhook does.
+                    const ownerDetail =
+                        !(error instanceof DelegatedInboxClaimRefused) || senderProfile;
                     await logCredentialFailed({
                         activityId: inboxCredential.activityId || undefined,
                         actorProfileId: senderProfile?.profileId || profile.profileId,
@@ -379,7 +391,10 @@ export async function finalizeInboxCredentialsForProfile(
                         integrationId: inboxCredential.integrationId || undefined,
                         source: 'claimLink',
                         metadata: {
-                            error: error instanceof Error ? error.message : 'Unknown error',
+                            error:
+                                error instanceof Error && ownerDetail
+                                    ? error.message
+                                    : DELEGATED_INBOX_CLAIM_REFUSED_PUBLIC_MESSAGE,
                         },
                     });
                 } catch (logError) {
