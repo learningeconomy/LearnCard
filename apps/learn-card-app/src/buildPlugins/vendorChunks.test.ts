@@ -5,6 +5,7 @@ import {
     APP_INITIAL_CHUNK,
     APP_INTRO_SHARED_CHUNK,
     APP_LOGIN_CHUNK,
+    CAPACITOR_DEVICE_CHUNK,
     createCodeSplitting,
     createManualChunks,
     staticClosure,
@@ -182,11 +183,13 @@ describe('createCodeSplitting', () => {
         typeof group.name === 'string' ? group.name : group.name(id, meta);
     const initialGroup = groups.find(group => group.name === APP_INITIAL_CHUNK)!;
     const introGroup = groups[4];
-    const bootGroup = groups[5];
-    const loginGroup = groups[6];
+    const deviceGroup = groups[5];
+    const bootGroup = groups[6];
+    const loginGroup = groups[7];
 
-    it('lists vendors first, then lazy shared modules, the initial chunk, intro, boot, and login', () => {
-        expect(groups.map(group => group.priority)).toEqual([6, 5, 5, 4, 3, 2, 1]);
+    it('lists vendors first, then lazy shared modules, the initial chunk, intro, device, boot, and login', () => {
+        expect(groups.map(group => group.priority)).toEqual([6, 5, 5, 4, 3, 3, 2, 1]);
+        expect(deviceGroup.name).toBe(CAPACITOR_DEVICE_CHUNK);
         expect(nameOf(groups[0], nm('react/index.js'))).toBe('vendor-react');
         expect(nameOf(groups[0], app('pages/Wallet.tsx'))).toBeNull();
         expect(initialGroup).toMatchObject({ tags: ['$initial'], priority: 4 });
@@ -226,6 +229,16 @@ describe('createCodeSplitting', () => {
         expect(nameOf(loginGroup, login)).toBe(APP_LOGIN_CHUNK);
         expect(nameOf(loginGroup, app('login/EmailForm.tsx'))).toBe(APP_LOGIN_CHUNK);
         expect(nameOf(loginGroup, app('config.ts'))).toBeNull();
+    });
+
+    it('gives the Capacitor Device plugin its own chunk, above the boot group', () => {
+        const test = deviceGroup.test as RegExp;
+        expect(test.test(nm('@capacitor/device/dist/esm/index.js'))).toBe(true);
+        expect(test.test(nm('@capacitor/device/dist/esm/web.js'))).toBe(true);
+        expect(test.test(nm('@capacitor/device-extra/dist/esm/index.js'))).toBe(false);
+        expect(test.test(nm('@capacitor/core/dist/index.js'))).toBe(false);
+        expect(deviceGroup.includeDependenciesRecursively).toBe(false);
+        expect(deviceGroup.priority).toBeGreaterThan(bootGroup.priority);
     });
 
     it('leaves stylesheets out of the initial chunk', () => {

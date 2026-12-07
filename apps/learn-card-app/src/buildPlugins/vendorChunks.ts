@@ -105,6 +105,7 @@ export type CodeSplittingGroup = {
     name: string | ((id: string, meta: ChunkMeta & GraphMeta) => string | null);
     test?: RegExp | ((id: string) => boolean);
     tags?: '$initial'[];
+    includeDependenciesRecursively?: boolean;
     priority: number;
 };
 
@@ -112,6 +113,13 @@ export const APP_INITIAL_CHUNK = 'app-initial';
 export const APP_BOOT_CHUNK = 'app-boot';
 export const APP_INTRO_SHARED_CHUNK = 'app-intro-shared';
 export const APP_LOGIN_CHUNK = 'app-login';
+export const CAPACITOR_DEVICE_CHUNK = 'capacitor-device';
+
+// The Capacitor Device plugin and its web implementation. On a fresh native install with no saved
+// language, the entry's detectInitialLocale loads it with import() while the intro opens. The
+// plugin is also a static import of boot code (versionInfo.helpers), so without its own group it
+// lands in app-boot and that one import() pulls all of app-boot and its CSS before the first slide.
+const CAPACITOR_DEVICE_MODULE = /[\\/]node_modules[\\/]@capacitor[\\/]device[\\/]/;
 
 // Side-effect-free modules the startup graph imports but only lazy code uses. Under the
 // app-initial group, Rolldown would pull them into the entry as dependencies. Their own groups
@@ -154,13 +162,15 @@ export const staticClosure = (
  * 4. `app-intro-shared`: modules the native intro slides (`introRoots`) share with the boot graph,
  *    such as `SlimCaretRight`. The first slide renders before `FullApp` loads, so these must not
  *    sit in `app-boot`. The intro chunk and `app-boot` both import this chunk instead.
- * 5. `app-boot`: the static graph of `bootRoots`, the lazy modules every launch loads right after
+ * 5. `capacitor-device`: the Capacitor Device plugin and its web implementation, kept out of
+ *    `app-boot` so the intro's locale detection can load it without loading boot.
+ * 6. `app-boot`: the static graph of `bootRoots`, the lazy modules every launch loads right after
  *    the entry (FullApp, Routes, and the dashboard and wallet pages AppRouter preloads), minus the
  *    static graph of `entryRoots`. Without this group, Rolldown splits that graph by which lazy
  *    entries share each module, and a logged-out page load fetched ~400 chunks, most under 4 KB.
  *    Subtracting the entry's graph also leaves out modules it imports that tree-shaking moved to
  *    lazy chunks.
- * 6. `app-login`: the static graph of `loginRoots` that the groups above didn't take. Only /login
+ * 7. `app-login`: the static graph of `loginRoots` that the groups above didn't take. Only /login
  *    needs it, so a signed-in cold load of /dashboard never fetches the login forms. It stays one
  *    chunk so /login still loads in a handful of requests.
  *
@@ -213,6 +223,13 @@ export const createCodeSplitting = ({
                     );
                     return introShared.has(id) ? APP_INTRO_SHARED_CHUNK : null;
                 },
+                priority: 3,
+            },
+            {
+                name: CAPACITOR_DEVICE_CHUNK,
+                test: CAPACITOR_DEVICE_MODULE,
+                // Only the plugin's own modules. Its dependency @capacitor/core stays where it is.
+                includeDependenciesRecursively: false,
                 priority: 3,
             },
             {
