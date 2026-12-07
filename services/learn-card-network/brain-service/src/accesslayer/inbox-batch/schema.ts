@@ -8,6 +8,7 @@ const SCHEMA_QUERIES = [
         'InboxBatchIssuer',
         'InboxBatchReplay',
         'InboxBatchRequest',
+        'InboxBatchKey',
     ].map(
         label =>
             `CREATE CONSTRAINT ${label.toLowerCase()}_id IF NOT EXISTS FOR (n:${label}) REQUIRE n.id IS UNIQUE`

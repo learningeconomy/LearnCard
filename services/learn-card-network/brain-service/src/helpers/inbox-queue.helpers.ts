@@ -40,6 +40,10 @@ import {
     takeInboxDispatches,
 } from '@accesslayer/inbox-batch/store';
 import { acknowledgeInboxDispatches, deadLetterBatchItem } from '@accesslayer/inbox-batch/store';
+import {
+    INBOX_ISSUE_OPERATION,
+    INBOX_ISSUE_REQUEST_ID_PREFIX,
+} from '@accesslayer/inbox-batch/operation';
 import { encryptInboxCredential, decryptInboxCredential } from './inbox-encryption.helpers';
 import {
     InboxBatchConflict,
@@ -236,7 +240,7 @@ export const processInboxQueueMessage = async (body: string, inline = false): Pr
     // A keyed single request is its newest job's. An older item that was held when that job
     // was admitted ends here, at its next claim: after a recovery or a requeue, and whether or
     // not the newer job's receipt still exists.
-    if (await hasNewerBatchJob(job.id, INBOX_ISSUE_REQUEST_ID_PREFIX)) {
+    if (await hasNewerBatchJob(job.id)) {
         await finishBatchItem(item.id, owner, fail('CONFLICT', SUPERSEDED_MESSAGE));
         return;
     }
@@ -251,9 +255,11 @@ export const processInboxQueueMessage = async (body: string, inline = false): Pr
         return;
     }
     const input = payload.batch.items[Number(item.index)]!;
-    // A keyed single request is decided once, at the checkpoint, on its own identity.
+    // A keyed single request is decided once, at the checkpoint, on its own identity; it is
+    // known by the operation stored at admission, never by its requestId alone.
+    const keyed = job.operation === INBOX_ISSUE_OPERATION;
     const request =
-        job.requestId?.startsWith(INBOX_ISSUE_REQUEST_ID_PREFIX) && job.requestHash
+        keyed && job.requestId && job.requestHash
             ? {
                   issuer: job.issuer,
                   requestId: job.requestId,
@@ -277,7 +283,10 @@ export const processInboxQueueMessage = async (body: string, inline = false): Pr
             // Batch items keep the plain checkpoint; a keyed request is decided in it.
             beforeIssue: () =>
                 request
-                    ? markBatchIssuanceStarted(item.id, owner, request)
+                    ? markBatchIssuanceStarted(item.id, owner, request, {
+                          replayKey: item.replayKey,
+                          seq: Number(job.keySeq ?? 0),
+                      })
                     : markBatchIssuanceStarted(item.id, owner),
         }
     );
@@ -294,11 +303,7 @@ export const processInboxQueueMessage = async (body: string, inline = false): Pr
     });
 };
 
-/**
- * Admission request ids of keyed inbox.issue calls live in this namespace. It is reserved:
- * the batch route refuses a caller-supplied requestId that starts with it.
- */
-export const INBOX_ISSUE_REQUEST_ID_PREFIX = 'inbox.issue:';
+export { INBOX_ISSUE_REQUEST_ID_PREFIX };
 const SUPERSEDED_MESSAGE = 'Superseded by a later admission of this idempotency key.';
 const IN_PROGRESS_MESSAGE =
     'Issuance is in progress. Retry this same idempotency key; do not issue with a new key.';

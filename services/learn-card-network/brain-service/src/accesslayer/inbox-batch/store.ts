@@ -13,6 +13,7 @@ export const LEASE_MS = 360_000;
 const CLEANUP_MARGIN_MS = 5_000;
 
 export { ensureInboxBatchConstraints } from './schema';
+import { INBOX_ISSUE_OPERATION, INBOX_ISSUE_REQUEST_ID_PREFIX } from './operation';
 
 /**
  * A request id that already holds another payload. Typed so that a caller which derives the
@@ -47,6 +48,30 @@ export class InboxBatchRequestDecided extends TRPCError {
         });
     }
 }
+
+/** A keyed single request's attempt, as its key's fence knows it. */
+export type BatchKeyAttempt = { replayKey: string; seq: number };
+
+/** The KEY lock: one node per client key that a keyed single request was admitted under. It
+ * numbers those admissions, and every confirmed success under the key (from either endpoint,
+ * for any payload) fences all of them admitted so far. Lock order: issuer, request, key, item,
+ * replay, job.
+ */
+const lockKeyFence = async (
+    tx: ManagedTransaction,
+    replayKey: string
+): Promise<{ admitted: number; fencedSeq: number | null } | undefined> => {
+    const rows = await tx.run(
+        `MATCH (k:InboxBatchKey {id: $replayKey}) SET k.lock = coalesce(k.lock, 0) + 1 RETURN k`,
+        { replayKey }
+    );
+    const key = rows.records[0]?.get('k').properties;
+    if (!key) return;
+    return {
+        admitted: Number(key.admitted ?? 0),
+        fencedSeq: key.fencedSeq == null ? null : Number(key.fencedSeq),
+    };
+};
 
 const requestDecisionId = (request: BatchRequestIdentity): string =>
     createHash('sha256')
@@ -108,7 +133,8 @@ export const createBatchJob = async (input: {
         const retireOlder = async (selected: string, createdAt: number): Promise<void> => {
             if (!input.requestId || !input.superseded) return;
             const retired = await tx.run(
-                `MATCH (b:InboxBatch {issuer: $issuer, requestId: $requestId, requestHash: $hash})
+                `MATCH (b:InboxBatch {issuer: $issuer, requestId: $requestId, requestHash: $hash,
+                    operation: '${INBOX_ISSUE_OPERATION}'})
                 WHERE b.createdAt < $createdAt OR (b.createdAt = $createdAt AND b.id < $selected)
                 MATCH (b)-[:HAS_ITEM]->(i:InboxBatchItem) WHERE i.state = 'QUEUED'
                 WITH b, i LIMIT 100 SET i.lock = coalesce(i.lock, 0) + 1
@@ -174,6 +200,21 @@ export const createBatchJob = async (input: {
             );
             requestSeq = Number(counted.records[0]!.get('seq'));
         }
+        // KEY lock, after the request lock: this attempt's ordinal among the keyed single
+        // attempts of its key, whatever their payload. A success under the key fences it.
+        const operation = input.requestId?.startsWith(INBOX_ISSUE_REQUEST_ID_PREFIX)
+            ? INBOX_ISSUE_OPERATION
+            : null;
+        let keySeq: number | null = null;
+        if (operation && input.items.length === 1) {
+            const counted = await tx.run(
+                `MERGE (k:InboxBatchKey {id: $replayKey})
+                SET k.lock = coalesce(k.lock, 0) + 1, k.admitted = coalesce(k.admitted, 0) + 1
+                RETURN k.admitted AS seq`,
+                { replayKey: input.items[0]!.replayKey }
+            );
+            keySeq = Number(counted.records[0]!.get('seq'));
+        }
         const quota = locked.records[0]!.get('q').properties;
         const expired = now - Number(quota.window) >= 3_600_000;
         const used = expired ? 0 : Number(quota.used);
@@ -185,7 +226,8 @@ export const createBatchJob = async (input: {
         await tx.run(
             `MATCH (q:InboxBatchIssuer {id: $issuer}) SET q.used = $used, q.window = $window
             CREATE (b:InboxBatch {id: $id, issuer: $issuer, createdAt: $now, requestHash: $hash, payload: $payload})
-            SET b.requestId = $requestId, b.requestSeq = $requestSeq
+            SET b.requestId = $requestId, b.requestSeq = $requestSeq, b.operation = $operation,
+                b.keySeq = $keySeq
             WITH b UNWIND $items AS item
             CREATE (b)-[:HAS_ITEM]->(:InboxBatchItem {id: item.id, batchId: $id,
                 index: item.index, replayKey: item.replayKey, duplicate: item.duplicate,
@@ -201,6 +243,8 @@ export const createBatchJob = async (input: {
                 payload: input.payload,
                 requestId: input.requestId ?? null,
                 requestSeq,
+                operation,
+                keySeq,
                 items: input.items.map((item, index) => ({ ...item, index, id: `${id}:${index}` })),
             }
         );
@@ -240,8 +284,8 @@ export const readOutstandingBatchItems = async (
     requestHash: string
 ): Promise<{ batchId: string; itemId: string; state: BatchItem['state'] }[]> => {
     const result = await neogma.queryRunner.run(
-        `MATCH (b:InboxBatch {issuer: $issuer, requestId: $requestId, requestHash: $requestHash})
-            -[:HAS_ITEM]->(i:InboxBatchItem)
+        `MATCH (b:InboxBatch {issuer: $issuer, requestId: $requestId, requestHash: $requestHash,
+            operation: '${INBOX_ISSUE_OPERATION}'})-[:HAS_ITEM]->(i:InboxBatchItem)
         WHERE i.state IN ['QUEUED', 'PROCESSING']
         RETURN b.id AS batchId, i.id AS itemId, i.state AS state
         ORDER BY b.createdAt, b.id LIMIT toInteger($limit)`,
@@ -256,15 +300,19 @@ export const readOutstandingBatchItems = async (
 
 /** True once a strictly newer job of the same request exists: (createdAt, id) is the order.
  * Both are immutable and jobs are only added, so the answer never goes back to false while
- * that job is kept. Only request ids in the given namespace are looked at.
+ * that job is kept. Only jobs stored with the given operation are looked at.
  */
-export const hasNewerBatchJob = async (batchId: string, namespace: string): Promise<boolean> => {
+export const hasNewerBatchJob = async (
+    batchId: string,
+    operation: string = INBOX_ISSUE_OPERATION
+): Promise<boolean> => {
     const result = await neogma.queryRunner.run(
-        `MATCH (b:InboxBatch {id: $batchId}) WHERE b.requestId STARTS WITH $namespace
-        MATCH (n:InboxBatch {issuer: b.issuer, requestId: b.requestId, requestHash: b.requestHash})
+        `MATCH (b:InboxBatch {id: $batchId, operation: $operation})
+        MATCH (n:InboxBatch {issuer: b.issuer, requestId: b.requestId, requestHash: b.requestHash,
+            operation: $operation})
         WHERE n.createdAt > b.createdAt OR (n.createdAt = b.createdAt AND n.id > b.id)
         RETURN n.id AS id LIMIT 1`,
-        { batchId, namespace }
+        { batchId, operation }
     );
     return result.records.length > 0;
 };
@@ -324,11 +372,16 @@ const lockOwnedItem = async (
 export const markBatchIssuanceStarted = async (
     id: string,
     owner: string,
-    request?: BatchRequestIdentity & { seq: number }
+    request?: BatchRequestIdentity & { seq: number },
+    /** A keyed single request's attempt: it loses once a success under its key fenced it. */
+    attempt?: BatchKeyAttempt
 ): Promise<void> =>
     transaction(async tx => {
         const decision = request ? await lockRequestDecision(tx, request) : undefined;
+        const key = attempt ? await lockKeyFence(tx, attempt.replayKey) : undefined;
         await lockOwnedItem(tx, id, owner);
+        if (attempt && key?.fencedSeq != null && attempt.seq <= key.fencedSeq)
+            throw new InboxBatchRequestDecided();
         if (request && decision) {
             const covered = decision.decidedSeq !== null && request.seq <= decision.decidedSeq;
             if (covered && decision.winner !== id) throw new InboxBatchRequestDecided();
@@ -353,7 +406,8 @@ export const closeBatchRequest = async (
 ): Promise<boolean> =>
     transaction(async tx => {
         const jobs = await tx.run(
-            `MATCH (b:InboxBatch {issuer: $issuer, requestId: $requestId})
+            `MATCH (b:InboxBatch {issuer: $issuer, requestId: $requestId,
+                operation: '${INBOX_ISSUE_OPERATION}'})
             WHERE b.requestHash = $requestHash RETURN b.id AS id LIMIT 1`,
             request
         );
@@ -427,6 +481,12 @@ export const batchReplayStore = (
             // REQUEST lock first (request, item, replay): a receipt also covers a job admitted
             // between this item's checkpoint and this write; a release gives the decision back.
             const decision = request ? await lockRequestDecision(tx, request) : undefined;
+            // KEY lock (request, key, item, replay): a confirmed success under a client key
+            // fences every keyed single attempt admitted under it so far, from either endpoint
+            // and for any payload; the fence outlives the receipt.
+            const key = replayKey.startsWith('client:')
+                ? await lockKeyFence(tx, replayKey)
+                : undefined;
             await lockOwnedItem(tx, itemId, owner);
             const rows = await tx.run(
                 `MATCH (r:InboxBatchReplay {id: $id}) SET r.lock = coalesce(r.lock, 0) + 1 RETURN r.marker AS marker`,
@@ -463,6 +523,11 @@ export const batchReplayStore = (
                     await tx.run(
                         `MATCH (d:InboxBatchRequest {id: $id}) SET d.decidedSeq = d.admitted`,
                         { id: decision.id }
+                    );
+                if (key)
+                    await tx.run(
+                        `MATCH (k:InboxBatchKey {id: $replayKey}) SET k.fencedSeq = k.admitted`,
+                        { replayKey }
                     );
             }
             return true;

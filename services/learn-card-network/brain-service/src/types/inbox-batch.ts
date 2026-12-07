@@ -27,6 +27,10 @@ export type BatchJob = {
     requestHash?: string;
     /** Ordinal among the jobs of one keyed single request. Absent on older jobs: 0. */
     requestSeq?: number;
+    /** `inbox.issue` on a keyed single request's job; absent on a batch and on older jobs. */
+    operation?: string;
+    /** Ordinal among the keyed single attempts of its key. Absent on older jobs. */
+    keySeq?: number;
     payload?: string;
     completedAt?: number;
 };
