@@ -1,5 +1,18 @@
 {
     "wagePresentation": {
+        "occupationWages": "الأجور حسب المهنة",
+        "annualUnavailable": "بيانات الأجور السنوية غير متاحة.",
+        "hourlyUnavailable": "بيانات الأجور بالساعة غير متاحة.",
+        "topPayLocations": "المواقع الأعلى أجراً",
+        "loadingLocations": "جارٍ البحث عن المواقع الأعلى أجراً…",
+        "locationPercentile90": "الأجور عند المئين التسعين",
+        "comparisonUnavailable": "نسبة المقارنة بسوق العمل غير متاحة.",
+        "annualScale": "الأجور السنوية بالآلاف",
+        "hourlyScale": "الأجور بالساعة",
+        "comparisonBelowP10": "أجرك أقل من الأجر المُبلّغ عنه عند المئين العاشر لمهنة {{occupation}}.",
+        "comparisonAboveP90": "أجرك أعلى من الأجر المُبلّغ عنه عند المئين التسعين لمهنة {{occupation}}.",
+        "comparisonEstimate": "يُقدَّر أن أجرك يتجاوز {{percent}}% من أجور مهنة {{occupation}}.",
+        "comparisonDescription": "مقارنة الأجور لمهنة {{occupation}}. أجرك: {{value}} {{unit}}. المئين العاشر: {{lower}}؛ الوسيط: {{median}}؛ المئين التسعون: {{upper}}، {{unit}}. {{comparison}}",
         "viewPercentiles": "عرض جميع المئينات",
         "percentileValue": "{{percentile}}: {{value}} {{unit}}",
         "chartStemDescription": "ارتفاع الخطوط يفصل العلامات ولا يمثل أي قياس.",

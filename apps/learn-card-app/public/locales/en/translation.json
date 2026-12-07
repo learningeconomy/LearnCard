@@ -1,5 +1,18 @@
 {
     "wagePresentation": {
+        "occupationWages": "Occupation wages",
+        "annualUnavailable": "Annual wage data unavailable.",
+        "hourlyUnavailable": "Hourly wage data unavailable.",
+        "topPayLocations": "Top Pay Locations",
+        "loadingLocations": "Finding top pay locations…",
+        "locationPercentile90": "90th-percentile wages",
+        "comparisonUnavailable": "The market comparison percentage is unavailable.",
+        "annualScale": "Annual wages, in thousands",
+        "hourlyScale": "Hourly wages",
+        "comparisonBelowP10": "Your pay is below the reported 10th-percentile wage for {{occupation}}.",
+        "comparisonAboveP90": "Your pay is above the reported 90th-percentile wage for {{occupation}}.",
+        "comparisonEstimate": "Your pay is estimated to exceed {{percent}}% of wages for {{occupation}}.",
+        "comparisonDescription": "Wage comparison for {{occupation}}. Your pay: {{value}} {{unit}}. 10th percentile: {{lower}}; median: {{median}}; 90th percentile: {{upper}}, {{unit}}. {{comparison}}",
         "viewPercentiles": "View all percentiles",
         "percentileValue": "{{percentile}}: {{value}} {{unit}}",
         "chartStemDescription": "Stem heights separate markers; they do not represent a measurement.",

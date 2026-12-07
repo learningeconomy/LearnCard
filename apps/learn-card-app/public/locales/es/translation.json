@@ -1,5 +1,18 @@
 {
     "wagePresentation": {
+        "occupationWages": "Salarios por ocupación",
+        "annualUnavailable": "Datos de salarios anuales no disponibles.",
+        "hourlyUnavailable": "Datos de salarios por hora no disponibles.",
+        "topPayLocations": "Lugares con mayores salarios",
+        "loadingLocations": "Buscando lugares con mayores salarios…",
+        "locationPercentile90": "Salarios del percentil 90",
+        "comparisonUnavailable": "El porcentaje de comparación con el mercado no está disponible.",
+        "annualScale": "Salarios anuales, en miles",
+        "hourlyScale": "Salarios por hora",
+        "comparisonBelowP10": "Tu salario está por debajo del salario del percentil 10 informado para {{occupation}}.",
+        "comparisonAboveP90": "Tu salario está por encima del salario del percentil 90 informado para {{occupation}}.",
+        "comparisonEstimate": "Se estima que tu salario supera el {{percent}}% de los salarios de {{occupation}}.",
+        "comparisonDescription": "Comparación salarial para {{occupation}}. Tu salario: {{value}} {{unit}}. Percentil 10: {{lower}}; mediana: {{median}}; percentil 90: {{upper}}, {{unit}}. {{comparison}}",
         "viewPercentiles": "Ver todos los percentiles",
         "percentileValue": "{{percentile}}: {{value}} {{unit}}",
         "chartStemDescription": "Las alturas de las líneas separan los marcadores; no representan una medida.",
