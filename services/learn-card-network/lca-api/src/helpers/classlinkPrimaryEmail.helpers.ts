@@ -64,7 +64,7 @@ export const getFirebaseUserOrUndefined = (
         throw error;
     });
 
-const getFirebaseUserByEmailOrUndefined = (
+export const getFirebaseUserByEmailOrUndefined = (
     auth: AdminAuth,
     email: string
 ): Promise<admin.auth.UserRecord | undefined> =>

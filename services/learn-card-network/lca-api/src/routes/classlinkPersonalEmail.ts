@@ -21,6 +21,7 @@ import {
     findSignInEmailDrift,
     getEmailChangeLockKey,
     getFirebaseUserOrUndefined,
+    getFirebaseUserByEmailOrUndefined,
     getSchoolNoticeRecipients,
     hasLiveSchoolEmailAlias,
     hasRecentSignIn,
@@ -58,6 +59,7 @@ import {
     clearRecoveryEmailIfUnchanged,
     EscrowPinStatusValidator,
     findUserKeyByDid,
+    findUniqueUserKeyByVerifiedRecoveryEmail,
     getEscrowPinStatus,
     hasUsableEscrow,
     isRecoveryMethodConfirmed,
@@ -65,22 +67,76 @@ import {
     type MongoUserKeyType,
 } from '../models/UserKey';
 
-/** An independent confirmed recovery method on the current share, or a live school alias. */
+/** Can lost-login recovery still identify this account and return its auth share after removal? */
+const hasRetainedRecovery = async (
+    identity: MongoClassLinkIdentityType,
+    userKey: MongoUserKeyType
+): Promise<boolean> => {
+    const email = normalize(userKey.recoveryEmail);
+    if (
+        !email ||
+        !userKey.recoveryEmailVerifiedAt ||
+        email === normalize(identity.personalEmail) ||
+        isSyntheticEmail(email) ||
+        !userKey.primaryDid ||
+        !userKey.authProviders.length ||
+        !userKey.authShare
+    )
+        return false;
+
+    const hasMethod = (userKey.recoveryMethods ?? []).some(
+        method =>
+            ['passkey', 'phrase', 'backup'].includes(method.type) &&
+            method.shareVersion === userKey.shareVersion &&
+            method.shareVersion !== undefined &&
+            isRecoveryMethodConfirmed(userKey, method)
+    );
+    return (
+        hasMethod &&
+        (await findUniqueUserKeyByVerifiedRecoveryEmail(email))?.primaryDid === userKey.primaryDid
+    );
+};
+
+/** Evaluate the Firebase addresses that will still reach this account after a demotion. */
 const hasAlternateRecovery = async (
     identity: MongoClassLinkIdentityType,
     userKey: MongoUserKeyType
-): Promise<boolean> =>
-    (userKey.recoveryMethods ?? []).some(
-        method =>
-            ['passkey', 'phrase', 'backup'].includes(method.type) &&
-            method.shareVersion === (userKey.shareVersion ?? 1) &&
-            isRecoveryMethodConfirmed(userKey, method)
-    ) ||
-    (userKey.authProviders.some(
-        provider => provider.type === 'firebase' && provider.id === identity.firebaseUid
-    ) &&
-        (!identity.primaryEmail || identity.primaryEmail.uid === identity.firebaseUid) &&
-        (await hasLiveSchoolEmailAlias(identity)));
+): Promise<boolean> => {
+    if (await hasRetainedRecovery(identity, userKey)) return true;
+    const auth = getAdminAuth();
+    if (!auth) return false;
+    const school = normalize(identity.email);
+    for (const provider of userKey.authProviders) {
+        if (provider.type !== 'firebase') continue;
+        const user = await getFirebaseUserOrUndefined(auth, provider.id);
+        if (!user || user.disabled) continue;
+        const email = normalize(user.email);
+        const demoted = identity.demotedPrimaryEmail;
+        if (
+            provider.id !== identity.primaryEmail?.uid &&
+            email &&
+            email !== school &&
+            !isSyntheticEmail(email) &&
+            !(demoted?.uid === provider.id && demoted.emails.includes(email))
+        )
+            return true;
+
+        if (
+            provider.id !== identity.firebaseUid ||
+            !school ||
+            !(await hasLiveSchoolEmailAlias(identity))
+        )
+            continue;
+        // A demotion keeps the checked school alias. An unrelated verified Firebase
+        // holder would win email-code sign-in before that alias can be consulted.
+        if (email === school && !identity.primaryEmail) return true;
+        if (identity.primaryEmail?.uid === provider.id || demoted?.uid === provider.id) {
+            const holder = await getFirebaseUserByEmailOrUndefined(auth, school);
+            if (!holder?.emailVerified || holder.uid === provider.id) return true;
+        }
+    }
+    return false;
+};
 
 const personalEmail = z.string().trim().toLowerCase().email().max(254);
 const conflict = (): never => {
@@ -595,7 +651,7 @@ export const personalEmailProcedures = {
                 canRemove:
                     Boolean(identity.personalEmail) &&
                     !placeholderEscrow &&
-                    (await hasAlternateRecovery(identity, userKey)),
+                    (await hasAlternateRecovery(identity, userKey).catch(() => false)),
                 hasServerConfirmedMethod: confirmed.length > 0,
                 hasUserRecoveryMethod,
                 pinState: pin.state,

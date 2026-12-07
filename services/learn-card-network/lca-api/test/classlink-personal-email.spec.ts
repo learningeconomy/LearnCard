@@ -208,6 +208,11 @@ const reasonOf = async (promise: Promise<unknown>): Promise<unknown> => {
     expect(error).toMatchObject({ code: 'FORBIDDEN' });
     return (error as { cause?: { reason?: unknown } }).cause?.reason;
 };
+const recoveryContact = {
+    recoveryEmail: 'recovery@example.net',
+    recoveryEmailVerifiedAt: new Date(),
+    authShare: { encryptedData: 'auth-share', encryptedDek: 'dek', iv: 'iv' },
+};
 const userKey = () => mongodb.collection('userkeys').findOne({ primaryDid: did });
 
 describe('ClassLink personal email', () => {
@@ -552,6 +557,7 @@ describe('ClassLink personal email', () => {
                 { primaryDid: did },
                 {
                     $set: {
+                        ...recoveryContact,
                         recoveryMethods: [
                             {
                                 type: 'phrase',
@@ -1970,18 +1976,64 @@ describe('ClassLink personal email', () => {
             });
         });
 
-        it('keeps the personal email until an independent recovery method is confirmed', async () => {
+        it('requires a usable recovery email and method after school access expires', async () => {
             await verifyEmail();
-            expect((await caller().getAccountContinuity()).canRemove).toBe(false);
-            await expect(emailCaller().removePersonalEmail()).rejects.toMatchObject({
-                code: 'PRECONDITION_FAILED',
-                cause: { reason: 'no_alternate_recovery' },
+            await getOrCreateAuthSubjectLinkedTo(`email:${school}`, 'same-subject', {
+                email: school,
+                emailVerified: true,
             });
-            await setKey({ recoveryMethods: [confirmed('passkey')] });
+            expect((await caller().getAccountContinuity()).canRemove).toBe(true);
+            await getClassLinkIdentitiesCollection().updateOne(
+                { firebaseUid: 'uid-test' },
+                { $set: { 'verifiedSchoolEmail.at': new Date(0) } }
+            );
+            await setKey({
+                authShare: recoveryContact.authShare,
+                recoveryMethods: [confirmed('phrase')],
+            });
+
+            const expectRemovalBlocked = async () => {
+                expect((await caller().getAccountContinuity()).canRemove).toBe(false);
+                await expect(emailCaller().removePersonalEmail()).rejects.toMatchObject({
+                    code: 'PRECONDITION_FAILED',
+                    cause: { reason: 'no_alternate_recovery' },
+                });
+                expect(e2eAdminAuth.peek('uid-test')?.email).toBe(email);
+            };
+            await expectRemovalBlocked();
+            await setKey({ recoveryEmail: recoveryContact.recoveryEmail });
+            await expectRemovalBlocked();
+            await setKey({ ...recoveryContact, recoveryEmail: email });
+            await expectRemovalBlocked();
+
+            await setKey(recoveryContact);
             expect((await caller().getAccountContinuity()).canRemove).toBe(true);
             await expect(emailCaller().removePersonalEmail()).resolves.toMatchObject({
                 removed: true,
             });
+            expect((await userKey())?.recoveryEmail).toBe(recoveryContact.recoveryEmail);
+        });
+
+        it('keeps the independent Firebase sign-in when an alias-only personal email is removed', async () => {
+            const own = 'original@example.org';
+            e2eAdminAuth.setUser({ uid: 'uid-test', email: own, emailVerified: true });
+            await verifyEmail();
+            expect(await caller().getAccountContinuity()).toMatchObject({
+                canRemove: true,
+                emailPrimary: false,
+                hasSchoolEmail: false,
+                hasUserRecoveryMethod: false,
+            });
+            await expect(emailCaller().removePersonalEmail()).resolves.toEqual({
+                success: true,
+                removed: true,
+            });
+            expect(await caller().getPersonalEmail()).toEqual({ verified: false });
+            expect(
+                await resolveOrCreateFirebaseUserByEmail(e2eAdminAuth.auth, own, {
+                    allowCreate: false,
+                })
+            ).toEqual({ status: 'found', uid: 'uid-test' });
         });
 
         it('needs the email first, even with a usable PIN', async () => {
@@ -2258,7 +2310,7 @@ describe('ClassLink personal email', () => {
 
         describe('drift repair (LC-2409 review)', () => {
             beforeEach(async () => {
-                await setKey({ recoveryMethods: [confirmed('passkey')] });
+                await setKey({ ...recoveryContact, recoveryMethods: [confirmed('passkey')] });
             });
 
             it('T holding an address a completed demote took off it is reported and repaired', async () => {
