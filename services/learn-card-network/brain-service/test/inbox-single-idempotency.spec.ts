@@ -1830,6 +1830,55 @@ describe('single inbox durable idempotency', () => {
         }
     });
 
+    it('a batch success that commits while a keyed single admission under its key is still open fences that attempt: it does not issue after the receipt expired', async () => {
+        const key = randomUUID();
+        const batched = await inputFor(issuer, key, 'Batch payload');
+        const single = await inputFor(issuer, key, 'Single payload');
+        const owner = await issuer.clients.fullAuth.inbox.issueBatch({ items: [batched] });
+        const written = gate();
+        const commit = gate();
+        const open = neogma.driver.session.bind(neogma.driver);
+        let armed = true;
+        vi.spyOn(neogma.driver, 'session').mockImplementation((...config) => {
+            const session = open(...config);
+            const write = session.executeWrite.bind(session);
+            vi.spyOn(session, 'executeWrite').mockImplementation((work, options) =>
+                write(async tx => {
+                    const result = await work(tx);
+                    if (armed) {
+                        armed = false;
+                        written.open(); // The single job is created and numbered; not committed.
+                        await commit.opened;
+                    }
+                    return result;
+                }, options)
+            );
+            return session;
+        });
+        const admission = admit(single, true); // Its call stops before reading the key again.
+        await written.opened;
+        let processed = false;
+        const processing = processInboxQueueMessage(
+            JSON.stringify({ itemId: `${owner.batchId}:0` })
+        ).then(() => {
+            processed = true;
+        });
+        // The batch item either waits for the open admission or has finished.
+        await blocked(1, () => processed);
+        commit.open();
+        await admission;
+        await processing;
+        expect((await getInboxBatch(issuerId, owner.batchId)).items[0]?.result?.success).toBe(true);
+        await expectCounts(1);
+
+        await expireReceipt(key);
+        await everythingDue();
+        await runLateWorker();
+
+        await expectCounts(1);
+        expect(await issuedCount(single)).toBe(0);
+    }, 30000);
+
     it('a batch stored before keyed single calls existed, whose requestId starts with inbox.issue:, issues every one of its items', async () => {
         const profile = await getProfileByProfileId(issuerId);
         if (!profile) throw new Error('Missing issuer');
