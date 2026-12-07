@@ -107,6 +107,8 @@ export default createVitestConfig(brainServicePreset, {
             // Opt-in, paid, real-AWS smoke test; skipped unless SKILL_EMBEDDING_BEDROCK_SMOKE=true.
             'src/helpers/bedrock-embedding.smoke.test.ts',
             'src/hcp/**/*.test.ts',
+            'src/recognition/drafts.test.ts',
+            'src/routes/recognition.test.ts',
         ],
     },
 });

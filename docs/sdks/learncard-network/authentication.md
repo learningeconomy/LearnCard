@@ -275,3 +275,11 @@ Each API endpoint requires specific scopes for authorization:
 | `signingAuthorities:write` | Manage signing authorities | `registerSigningAuthority`       |
 
 The authorization system also supports wildcard scopes like `*:read` (read access to all resources) and `*:*` (full access).
+
+### Recognition draft grants
+
+`learnCard.invoke.listRecognitionTemplates()` and `learnCard.invoke.draftRecognition(input)` require an API token from a Recognition draft grant. The issuer creates the grant from a direct signed-in session with a scope of `recognition:draft:<boost-uuid>` for each eligible template. Separate multiple template scopes with spaces.
+
+Use `getAPITokenForAuthGrant(grantId)` to get the token. Pass it as the third argument to `getLearnCardNetworkPlugin(learnCard, networkUrl, token)` when adding the plugin to the integration's LearnCard instance. An ordinary signed-in client or a general API token receives `UNAUTHORIZED` on both methods. Access ends when the issuer revokes the grant or when the configured `expiresAt` time passes.
+
+`listRecognitionTemplates` lists the eligible templates in the grant. `draftRecognition` saves an unsigned draft for a LearnCard profile ID and returns its ID and expiry. Issuance requires a separate approval flow.

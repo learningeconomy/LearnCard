@@ -51,6 +51,10 @@ import {
     isDelegateUser,
     resolveDelegateRequest,
 } from '@helpers/delegate-auth-request.helpers';
+import {
+    getRecognitionDraftTemplateIds,
+    RECOGNITION_DRAFT_GRANT_PREFIX,
+} from 'src/recognition/grants';
 
 export type DidAuthVP = {
     iss: string;
@@ -67,6 +71,8 @@ export type Context = {
     user?: {
         did: string;
         isChallengeValid: boolean;
+        /** The VP holder equals the signing identity after JWS verification. */
+        isHolderVerified?: boolean;
         scope?: string;
         isAuthGrant?: boolean;
         actAsPolicy?: string;
@@ -76,6 +82,11 @@ export type Context = {
          * `grantId` and runs as that grant's owner profile.
          */
         delegate?: { actorDid: string; grantId: string; ownerProfileId: string };
+    };
+    recognitionDraftGrant?: {
+        id: string;
+        profileId: string;
+        templateIds: ReadonlySet<string>;
     };
     actAs?: string;
     contactMethod?: ContactMethodType;
@@ -213,8 +224,12 @@ export const createContext = async (
             ) {
                 const decodedJwt = jwtDecode<DidAuthVP>(jwt);
 
-                const did = decodedJwt.vp.holder;
+                const did = decodedJwt.vp?.holder;
                 const challenge = decodedJwt.nonce;
+                if (typeof did !== 'string' || !did) return { domain, tenant, sourceIp };
+
+                // DIDKit verifies the JWT issuer and can replace the embedded VP holder with it.
+                const isHolderVerified = decodedJwt.iss === did;
 
                 if (!challenge)
                     return {
@@ -229,6 +244,37 @@ export const createContext = async (
                 let scope = AUTH_GRANT_FULL_ACCESS_SCOPE;
                 let isAuthGrant = false;
                 let actAsPolicy: string | undefined;
+
+                if (typeof challenge !== 'string') return { domain, tenant, sourceIp };
+
+                // A Recognition nonce stays on this path even if its grant was revoked or expired.
+                if (challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)) {
+                    const context = { domain, tenant, sourceIp };
+                    if (!isHolderVerified || actAs) return context;
+
+                    const grant = await isAuthGrantChallengeValidForDID(challenge, did);
+                    const templateIds = getRecognitionDraftTemplateIds(grant.scope);
+                    if (
+                        !grant.isChallengeValid ||
+                        !grant.id ||
+                        !grant.profileId ||
+                        !templateIds ||
+                        grant.actAs ||
+                        did !== getDidWeb(domain, grant.profileId)
+                    ) {
+                        return context;
+                    }
+
+                    // Bind drafts to the validated grant ID and issuer. Legacy procedures require ctx.user.
+                    return {
+                        ...context,
+                        recognitionDraftGrant: {
+                            id: grant.id,
+                            profileId: grant.profileId,
+                            templateIds,
+                        },
+                    };
+                }
 
                 // If the user is using a provisional auth token for a contact method:
                 if (challenge?.includes(CONTACT_METHOD_SESSION_PREFIX)) {
@@ -269,7 +315,14 @@ export const createContext = async (
                 Sentry.setUser({ id: did });
 
                 return {
-                    user: { did, isChallengeValid, scope, isAuthGrant, actAsPolicy },
+                    user: {
+                        did,
+                        isChallengeValid,
+                        isHolderVerified,
+                        scope,
+                        isAuthGrant,
+                        actAsPolicy,
+                    },
                     actAs,
                     domain,
                     tenant,
@@ -409,6 +462,10 @@ export const openRoute = baseProcedure
     .use(t.middleware(sentryInputCaptureMiddleware))
     .use(sentryTransactionNameMiddleware);
 
+const openRouteWithPrivateInput = baseProcedure
+    .use(t.middleware(sentryNoInputCaptureMiddleware))
+    .use(sentryTransactionNameMiddleware);
+
 /**
  * LC-2187 public share-link paths must never be cached by an intermediary or a
  * browser. tRPC has no per-procedure header API, so the actual HTTP adapters
@@ -437,10 +494,9 @@ export const publicShareLinkCacheControlHeaders = (
  * unauthenticated or failing — can capture the payload, and it enforces the
  * complete-request byte bound before input parsing.
  */
-export const openRouteWithoutInputCapture = baseProcedure
-    .use(t.middleware(sentryNoInputCaptureMiddleware))
-    .use(sentryTransactionNameMiddleware)
-    .use(enforceShareLinkRequestByteBound);
+export const openRouteWithoutInputCapture = openRouteWithPrivateInput.use(
+    enforceShareLinkRequestByteBound
+);
 
 export const resolveProfileFromContextDid = async (
     didFromContext: string | undefined,
@@ -638,13 +694,13 @@ export const profileRouteWithoutInputCapture = withProfile(didAndChallengeRouteW
  * DID + challenge auth on a base that never attaches RPC input to Sentry, without the
  * share-link byte bound. For private payloads whose callers may have no profile.
  */
-const privateDidAndChallengeRoute = withChallenge(
-    withDid(
-        baseProcedure
-            .use(t.middleware(sentryNoInputCaptureMiddleware))
-            .use(sentryTransactionNameMiddleware)
-    )
-);
+const privateDidAndChallengeRoute = withChallenge(withDid(openRouteWithPrivateInput));
+
+export const recognitionDraftRoute = openRouteWithPrivateInput.use(async ({ ctx, next }) => {
+    if (!ctx.recognitionDraftGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
+
+    return next({ ctx: { recognitionDraftGrant: ctx.recognitionDraftGrant } });
+});
 
 /** `privateDidAndChallengeRoute` that also enforces `meta.requiredScope` for API tokens. */
 export const privateScopedRoute = privateDidAndChallengeRoute.use(requireMetaScope);
