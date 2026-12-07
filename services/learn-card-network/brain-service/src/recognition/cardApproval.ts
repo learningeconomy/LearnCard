@@ -6,12 +6,15 @@ import { z } from 'zod';
 import cache from '@cache';
 
 const CARD_APPROVAL_TTL_MS = 5 * 60 * 1000;
+const controllerDid = z.string().startsWith('did:');
 const authorizationValidator = RecognitionAuthorizeCardApprovalInputValidator.omit({
     challenge: true,
 }).extend({
     issuerProfileId: z.string().min(1),
+    issuerDid: controllerDid,
     grantId: z.string().min(1),
     reviewerProfileId: z.string().min(1),
+    reviewerDid: controllerDid,
     expiresAt: z.iso.datetime(),
 });
 
@@ -21,8 +24,9 @@ type CardAuthorizationRequest = Omit<RecognitionCardAuthorization, 'expiresAt'>;
 export const hashRecognitionCardVerifier = (verifier: string): string =>
     createHash('sha256').update(verifier).digest('hex');
 
+// v1 confirmations only identify the issuer and reviewer by their mutable profile handles.
 const keyFor = (domain: string, challenge: string): string =>
-    `recognitionCardApproval:v1:${createHash('sha256')
+    `recognitionCardApproval:v2:${createHash('sha256')
         .update(JSON.stringify([domain, challenge]))
         .digest('hex')}`;
 
@@ -53,7 +57,9 @@ export const checkRecognitionCardAuthorization = (
         authorization.batchId !== request.batchId ||
         authorization.grantId !== request.grantId ||
         authorization.issuerProfileId !== request.issuerProfileId ||
+        authorization.issuerDid !== request.issuerDid ||
         authorization.reviewerProfileId !== request.reviewerProfileId ||
+        authorization.reviewerDid !== request.reviewerDid ||
         authorization.selected.length !== request.selected.length ||
         !authorization.selected.every(
             (item, index) =>
