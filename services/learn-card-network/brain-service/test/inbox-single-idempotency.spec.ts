@@ -256,7 +256,8 @@ describe('single inbox durable idempotency', () => {
             await model.delete({ detach: true, where: {} });
         }
         await neogma.queryRunner.run(`MATCH (n) WHERE n:InboxBatch OR n:InboxBatchItem
-            OR n:InboxBatchIssuer OR n:InboxBatchReplay OR n:InboxBatchRequest DETACH DELETE n`);
+            OR n:InboxBatchIssuer OR n:InboxBatchReplay OR n:InboxBatchRequest OR n:InboxBatchKey
+            DETACH DELETE n`);
     };
     beforeAll(async () => {
         issuer = await getUser('a'.repeat(64));
@@ -1420,6 +1421,40 @@ describe('single inbox durable idempotency', () => {
             await expire(second);
             expect(await admissionJobs(key)).toEqual([]);
             expect(await decisionOf(key)).toBeUndefined();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("maintenance keeps a key's fence while a keyed single job under the key exists and deletes it after the last one is gone", async () => {
+        const key = randomUUID();
+        const first = await inputFor(issuer, key, 'First payload');
+        const second = await inputFor(issuer, key, 'Second payload');
+        const fenceOf = async (): Promise<number | undefined> => {
+            const result = await neogma.queryRunner.run(
+                'MATCH (k:InboxBatchKey {id: $id}) RETURN k.admitted AS admitted',
+                { id: inboxItemReplayKey(issuerId, key) }
+            );
+            const row = result.records[0];
+            return row ? Number(row.get('admitted')) : undefined;
+        };
+        const now = freezeClock();
+        const expire = async (batchId: string): Promise<void> => {
+            await neogma.queryRunner.run(
+                'MATCH (b:InboxBatch {id: $batchId}) SET b.completedAt = 0',
+                { batchId }
+            );
+            await recoverInboxJobs();
+        };
+        try {
+            const older = await admit(first, true);
+            await setJobCreatedAt(older, now - DAY);
+            const newer = await admit(second, true);
+            expect(await fenceOf()).toBe(2);
+            await expire(older);
+            expect(await fenceOf()).toBe(2);
+            await expire(newer);
+            expect(await fenceOf()).toBeUndefined();
         } finally {
             vi.useRealTimers();
         }
