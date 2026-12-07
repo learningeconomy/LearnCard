@@ -51,6 +51,7 @@ type IssueOverrides = {
     credential?: Record<string, unknown>;
     recipient?: string;
     headers?: Record<string, string>;
+    configuration?: Record<string, unknown>;
 };
 
 const OWNER_ID = 'acceptance-owner';
@@ -199,6 +200,7 @@ describe('Delegate-bound issuance over HTTP', () => {
                     type: 'email',
                     value: overrides.recipient ?? `${randomUUID()}@test.com`,
                 },
+                ...(overrides.configuration ? { configuration: overrides.configuration } : {}),
             },
             overrides.headers
         );
@@ -638,12 +640,19 @@ describe('Delegate-bound issuance over HTTP', () => {
             await holder.clients.fullAuth.profile.createProfile({ profileId: HOLDER_ID });
         });
 
+        const WEBHOOK_URL = 'https://issuer.example.com/hook';
+
+        /** The webhook is the one the delegated request itself supplied. */
         const pendingIssuance = async (token?: string) => {
             const grant = await createGrant();
-            const reply = await issueAs(token ?? (await delegateToken(grant)));
+            const reply = await issueAs(token ?? (await delegateToken(grant)), {
+                configuration: { webhookUrl: WEBHOOK_URL },
+            });
 
             expect(reply.status, JSON.stringify(reply.body)).toBe(200);
             expect(reply.body).toMatchObject({ status: 'PENDING', claimUrl: expect.any(String) });
+            // Only what the claim sends is under test.
+            addNotificationToQueueSpy.mockClear();
 
             return { grant, issuanceId: reply.body.issuanceId, claimUrl: reply.body.claimUrl! };
         };
@@ -719,13 +728,21 @@ describe('Delegate-bound issuance over HTTP', () => {
         ];
 
         it.each(CHANGES)(
-            'a grant %s between admission and claim: nothing is signed, the credential is EXPIRED, the failure names the grant and a denied record is written',
+            'a grant %s between admission and claim: nothing is signed, the credential is EXPIRED and wiped, the owner diagnostics name the grant, the request webhook does not, and a denied record is written',
             async (_change, reason, change) => {
                 const { grant, issuanceId, claimUrl } = await pendingIssuance();
+                // Only a managed refresh stores a name and type today; set them so the wipe shows.
                 await neogma.queryRunner.run(
-                    'MATCH (i:InboxCredential {id: $issuanceId}) SET i.webhookUrl = $webhookUrl',
-                    { issuanceId, webhookUrl: 'https://owner.example.com/hook' }
+                    'MATCH (i:InboxCredential {id: $issuanceId}) SET i.credentialName = $name, i.achievementType = $type',
+                    { issuanceId, name: 'Stored name', type: 'Stored type' }
                 );
+                const before = await storedNode(issuanceId);
+                expect(before).toMatchObject({
+                    webhookUrl: WEBHOOK_URL,
+                    credential: expect.any(String),
+                    credentialName: 'Stored name',
+                    achievementType: 'Stored type',
+                });
                 const sign = vi.spyOn(signing, 'issueCredentialWithSigningAuthority');
                 const failed = vi.spyOn(activity, 'logCredentialFailed');
 
@@ -734,24 +751,41 @@ describe('Delegate-bound issuance over HTTP', () => {
                 expect(await claim(claimUrl)).toEqual([]);
 
                 expect(sign).not.toHaveBeenCalled();
-                expect(await storedNode(issuanceId)).toMatchObject({
+                const after = await storedNode(issuanceId);
+                expect(after).toMatchObject({
                     currentStatus: 'EXPIRED',
                     expiredAt: expect.any(String),
                 });
+                for (const wiped of ['credential', 'credentialName', 'achievementType']) {
+                    expect(after, wiped).not.toHaveProperty(wiped);
+                }
 
+                // The owner's diagnostics keep the detail.
                 const message = `Delegate grant ${grant.grantId} does not authorise this issuance any more (${reason}); the credential was not signed.`;
                 expect(failed).toHaveBeenCalledTimes(1);
                 expect(failed.mock.calls[0]?.[0]).toMatchObject({
                     actorProfileId: OWNER_ID,
                     metadata: { error: message },
                 });
-                expect(addNotificationToQueueSpy).toHaveBeenCalledWith(
+
+                // The webhook named in the delegated request gets the generic failure only.
+                const webhooks = addNotificationToQueueSpy.mock.calls.map(([sent]) => sent);
+                expect(webhooks).toEqual([
                     expect.objectContaining({
+                        webhookUrl: WEBHOOK_URL,
                         type: 'ISSUANCE_ERROR',
-                        message: expect.objectContaining({ body: message }),
+                        message: {
+                            title: expect.any(String),
+                            body: expect.any(String),
+                        },
                         data: { inbox: expect.objectContaining({ issuanceId, status: 'EXPIRED' }) },
-                    })
-                );
+                    }),
+                ]);
+                const sent = JSON.stringify(webhooks);
+                for (const detail of [grant.grantId, reason, 'Delegate grant', 'delegate']) {
+                    expect(sent).not.toContain(detail);
+                }
+
                 expect(await claimDenials()).toEqual([
                     expect.objectContaining({
                         decision: 'denied',
@@ -765,6 +799,56 @@ describe('Delegate-bound issuance over HTTP', () => {
                 ]);
             }
         );
+
+        it('a refusal decided on a stale pending record loses to a claim that already delivered: the delivery stays recoverable and nothing reports it EXPIRED', async () => {
+            const { grant, issuanceId, claimUrl } = await pendingIssuance();
+            const accepted = await neogma.queryRunner.run(
+                'MATCH (i:InboxCredential {id: $issuanceId})-[:ADDRESSED_TO]->(c:ContactMethod) SET i.isAccepted = true, c.isVerified = true RETURN c.id AS id',
+                { issuanceId }
+            );
+            await createProfileContactMethodRelationship(HOLDER_ID, accepted.records[0]?.get('id'));
+
+            // inbox.finalize reads the credential as PENDING, then waits at its grant read.
+            const readGrant = grantReads.getDelegateAuthGrantForOwner;
+            let reached!: () => void;
+            let release!: () => void;
+            const atGrantRead = new Promise<void>(resolve => (reached = resolve));
+            const released = new Promise<void>(resolve => (release = resolve));
+            vi.spyOn(grantReads, 'getDelegateAuthGrantForOwner')
+                .mockImplementationOnce(async (...args) => {
+                    reached();
+                    await released;
+                    return readGrant(...args);
+                })
+                .mockImplementation(readGrant);
+            const failed = vi.spyOn(activity, 'logCredentialFailed');
+
+            const finalizing = holder.clients.fullAuth.inbox.finalize();
+            await atGrantRead;
+
+            // Meanwhile the claim link delivers under the still active grant, then it is revoked.
+            expect(await claim(claimUrl)).toEqual([
+                expect.objectContaining({ proof: expect.anything() }),
+            ]);
+            await revokeGrant(grant);
+            release();
+
+            expect(await finalizing).toMatchObject({ claimed: 0, errors: 0 });
+
+            expect(await storedNode(issuanceId)).toMatchObject({
+                currentStatus: 'ISSUED',
+                deliveryCredential: expect.any(String),
+            });
+            const recovered = await holder.clients.fullAuth.inbox.getMyInboxDeliveries({});
+            expect(recovered.records.map(record => record.id)).toEqual([issuanceId]);
+
+            const statuses = addNotificationToQueueSpy.mock.calls.map(
+                ([sent]) => (sent as { data?: { inbox?: { status?: string } } }).data?.inbox?.status
+            );
+            expect(statuses).not.toContain('EXPIRED');
+            expect(failed).not.toHaveBeenCalled();
+            expect(await claimDenials()).toEqual([]);
+        });
 
         it('the other signer of a pending credential, inbox.finalize, refuses a revoked grant the same way', async () => {
             const { grant, issuanceId } = await pendingIssuance();
