@@ -1134,6 +1134,22 @@ describe('Delegate-bound issuance over HTTP', () => {
                 },
             });
         });
+
+        it("a claim refused after the owner changed profile ID records the owner's current ID, taken from the grant, not the ID recorded at admission", async () => {
+            const { grant, claimUrl } = await pendingIssuance();
+            await owner.clients.fullAuth.profile.updateProfile({ profileId: RENAMED_OWNER_ID });
+            await revokeGrant(grant);
+
+            expect(await claim(claimUrl)).toEqual([]);
+
+            expect(await claimDenials()).toEqual([
+                expect.objectContaining({
+                    stage: 'policy',
+                    grantId: grant.grantId,
+                    ownerProfileId: RENAMED_OWNER_ID,
+                }),
+            ]);
+        });
     });
 
     describe('contract write through the signing authority', () => {
