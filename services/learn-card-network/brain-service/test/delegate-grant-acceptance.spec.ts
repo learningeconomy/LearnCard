@@ -850,6 +850,121 @@ describe('Delegate-bound issuance over HTTP', () => {
             expect(await claimDenials()).toEqual([]);
         });
 
+        /** Lets the holder's `inbox.finalize` reach the credential, as after the recipient accepts. */
+        const acceptForHolder = async (issuanceId: string): Promise<void> => {
+            const accepted = await neogma.queryRunner.run(
+                'MATCH (i:InboxCredential {id: $issuanceId})-[:ADDRESSED_TO]->(c:ContactMethod) SET i.isAccepted = true, c.isVerified = true RETURN c.id AS id',
+                { issuanceId }
+            );
+            await createProfileContactMethodRelationship(HOLDER_ID, accepted.records[0]?.get('id'));
+        };
+
+        const storedCredentialCount = async (): Promise<number> => {
+            const result = await neogma.queryRunner.run(
+                'MATCH (c:Credential) RETURN count(c) AS n'
+            );
+            return result.records[0]?.get('n').toNumber();
+        };
+
+        const issuanceErrors = () =>
+            addNotificationToQueueSpy.mock.calls
+                .map(([sent]) => sent as { type?: string; data?: { inbox?: { status?: string } } })
+                .filter(sent => sent.type === 'ISSUANCE_ERROR');
+
+        it('a grant revoked while the claim link is signing: nothing is delivered, the credential is EXPIRED and wiped, and the refusal is reported once', async () => {
+            const { grant, issuanceId, claimUrl } = await pendingIssuance();
+            const sign = signing.issueCredentialWithSigningAuthority;
+            vi.spyOn(signing, 'issueCredentialWithSigningAuthority').mockImplementationOnce(
+                async (...args) => {
+                    await revokeGrant(grant);
+                    return sign(...args);
+                }
+            );
+            const failed = vi.spyOn(activity, 'logCredentialFailed');
+
+            expect(await claim(claimUrl)).toEqual([]);
+
+            const stored = await storedNode(issuanceId);
+            expect(stored).toMatchObject({ currentStatus: 'EXPIRED' });
+            expect(stored).not.toHaveProperty('credential');
+            expect(stored).not.toHaveProperty('deliveryCredential');
+            expect(await storedCredentialCount()).toBe(0);
+            expect(failed).toHaveBeenCalledTimes(1);
+            expect(failed.mock.calls[0]?.[0]).toMatchObject({
+                actorProfileId: OWNER_ID,
+                metadata: { error: expect.stringContaining(grant.grantId) },
+            });
+            expect(issuanceErrors().map(sent => sent.data?.inbox?.status)).toEqual(['EXPIRED']);
+            expect(await claimDenials()).toHaveLength(1);
+        });
+
+        it('a grant revoked while inbox.finalize is signing: nothing is delivered and the credential is EXPIRED', async () => {
+            const { grant, issuanceId } = await pendingIssuance();
+            await acceptForHolder(issuanceId);
+            const sign = signing.issueCredentialWithSigningAuthority;
+            vi.spyOn(signing, 'issueCredentialWithSigningAuthority').mockImplementationOnce(
+                async (...args) => {
+                    await revokeGrant(grant);
+                    return sign(...args);
+                }
+            );
+
+            expect(await holder.clients.fullAuth.inbox.finalize()).toMatchObject({
+                claimed: 0,
+                errors: 1,
+            });
+
+            expect(await storedNode(issuanceId)).toMatchObject({ currentStatus: 'EXPIRED' });
+            expect(await storedCredentialCount()).toBe(0);
+            expect(issuanceErrors().map(sent => sent.data?.inbox?.status)).toEqual(['EXPIRED']);
+            expect(await claimDenials()).toHaveLength(1);
+        });
+
+        it('a claim link that loses to a refusal made while it was signing reports nothing of its own: the webhook hears EXPIRED once and never PENDING', async () => {
+            const { grant, issuanceId, claimUrl } = await pendingIssuance();
+            await acceptForHolder(issuanceId);
+            const sign = signing.issueCredentialWithSigningAuthority;
+            // While the claim link signs, the grant is revoked and inbox.finalize refuses the claim.
+            vi.spyOn(signing, 'issueCredentialWithSigningAuthority').mockImplementationOnce(
+                async (...args) => {
+                    await revokeGrant(grant);
+                    expect(await holder.clients.fullAuth.inbox.finalize()).toMatchObject({
+                        errors: 1,
+                    });
+                    return sign(...args);
+                }
+            );
+            const failed = vi.spyOn(activity, 'logCredentialFailed');
+
+            expect(await claim(claimUrl)).toEqual([]);
+
+            expect(await storedNode(issuanceId)).toMatchObject({ currentStatus: 'EXPIRED' });
+            expect(await storedCredentialCount()).toBe(0);
+            expect(failed).toHaveBeenCalledTimes(1);
+            expect(issuanceErrors().map(sent => sent.data?.inbox?.status)).toEqual(['EXPIRED']);
+            expect(await claimDenials()).toHaveLength(1);
+        });
+
+        it("a refusal at inbox.finalize after the owner's profile is gone keeps the grant out of the recipient's activity", async () => {
+            const { grant, issuanceId } = await pendingIssuance();
+            await acceptForHolder(issuanceId);
+            await owner.clients.fullAuth.profile.deleteProfile();
+            const failed = vi.spyOn(activity, 'logCredentialFailed');
+
+            expect(await holder.clients.fullAuth.inbox.finalize()).toMatchObject({
+                claimed: 0,
+                errors: 1,
+            });
+
+            expect(await storedNode(issuanceId)).toMatchObject({ currentStatus: 'EXPIRED' });
+            expect(failed).toHaveBeenCalledTimes(1);
+            expect(failed.mock.calls[0]?.[0]).toMatchObject({ actorProfileId: HOLDER_ID });
+            const logged = JSON.stringify(failed.mock.calls);
+            for (const detail of [grant.grantId, 'Delegate grant', 'no longer exists']) {
+                expect(logged).not.toContain(detail);
+            }
+        });
+
         it('the other signer of a pending credential, inbox.finalize, refuses a revoked grant the same way', async () => {
             const { grant, issuanceId } = await pendingIssuance();
             const accepted = await neogma.queryRunner.run(
