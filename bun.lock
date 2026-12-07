@@ -1232,6 +1232,8 @@
         "pbkdf2-hmac": "^1.2.1",
       },
       "devDependencies": {
+        "@learncard/did-web-plugin": "workspace:*",
+        "@learncard/didkey-plugin": "workspace:*",
         "@learncard/types": "workspace:*",
         "@types/lodash": "^4.14.191",
         "@types/node": "^24.0.0",

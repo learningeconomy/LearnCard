@@ -4,6 +4,42 @@ import pbkdf2Hmac from 'pbkdf2-hmac';
 
 import { LearnCloudDependentLearnCard } from './types';
 
+const HEX_SEED = /^[0-9a-f]{1,64}$/i;
+
+const bytesToBase64Url = (bytes: Uint8Array): string =>
+    btoa(String.fromCharCode(...bytes))
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+
+/**
+ * Frozen PBKDF2 input for LearnCloud index hashes. It must stay byte-identical to what
+ * origin/main used, `id.keypair('secp256k1').d`, or existing index lookups stop matching.
+ *
+ * On main the DIDKey plugin built secp256k1 straight from the seed, so that `d` was
+ * base64url(seed bytes). The DIDKey plugin now derives secp256k1 via labelled HKDF, so for
+ * seed wallets we rebuild the same string from the raw seed (`getKey`, left-padded to 32 bytes
+ * the same way the DIDKey plugin pads short seeds). ID planes without `getKey` (imported keys,
+ * custom or hardware providers) keep reading secp256k1.d exactly as main did.
+ *
+ * Do not copy this pattern for new keys; use the labelled HKDF registry in
+ * @learncard/didkey-plugin instead.
+ */
+const legacyIndexKeyInput = (learnCard: LearnCloudDependentLearnCard): string => {
+    const seed = learnCard.invoke.getKey?.();
+
+    if (typeof seed !== 'string' || !HEX_SEED.test(seed)) {
+        return learnCard.id.keypair('secp256k1').d;
+    }
+
+    const hex = seed.padStart(64, '0');
+    const bytes = new Uint8Array(32);
+
+    for (let i = 0; i < 32; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+
+    return bytesToBase64Url(bytes);
+};
+
 export const hash = async (
     learnCard: LearnCloudDependentLearnCard,
     message: string
@@ -16,11 +52,7 @@ export const hash = async (
 
     const uint8Message = new TextEncoder().encode(message);
 
-    // Legacy derivation — frozen on purpose to keep existing LearnCloud index hashes stable.
-    // The PBKDF2-HMAC input is the raw seed bytes (via ed25519.d, matching what raw-seed
-    // secp256k1.d historically returned on origin/main). Do not copy this pattern for new keys;
-    // derive new keys through the labelled HKDF registry in @learncard/didkey-plugin instead.
-    const pk = learnCard.id.keypair('ed25519').d;
+    const pk = legacyIndexKeyInput(learnCard);
     const hmacKey = await pbkdf2Hmac(pk, 'salt', 1000, 32);
     const cryptoKey = await crypto.subtle.importKey(
         'raw',
