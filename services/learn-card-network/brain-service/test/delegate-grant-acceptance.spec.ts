@@ -57,6 +57,7 @@ type IssueOverrides = {
 const OWNER_ID = 'acceptance-owner';
 const OTHER_ID = 'acceptance-other';
 const HOLDER_ID = 'acceptance-holder';
+const RENAMED_OWNER_ID = 'acceptance-owner-renamed';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SIGNING_AUTHORITY = {
     endpoint: 'http://localhost:4000',
@@ -809,12 +810,12 @@ describe('Delegate-bound issuance over HTTP', () => {
             await createProfileContactMethodRelationship(HOLDER_ID, accepted.records[0]?.get('id'));
 
             // inbox.finalize reads the credential as PENDING, then waits at its grant read.
-            const readGrant = grantReads.getDelegateAuthGrantForOwner;
+            const readGrant = grantReads.getDelegateAuthGrantById;
             let reached!: () => void;
             let release!: () => void;
             const atGrantRead = new Promise<void>(resolve => (reached = resolve));
             const released = new Promise<void>(resolve => (release = resolve));
-            vi.spyOn(grantReads, 'getDelegateAuthGrantForOwner')
+            vi.spyOn(grantReads, 'getDelegateAuthGrantById')
                 .mockImplementationOnce(async (...args) => {
                     reached();
                     await released;
@@ -1010,7 +1011,7 @@ describe('Delegate-bound issuance over HTTP', () => {
             const { issuanceId, claimUrl } = await pendingIssuance();
             const sign = vi.spyOn(signing, 'issueCredentialWithSigningAuthority');
             const failed = vi.spyOn(activity, 'logCredentialFailed');
-            vi.spyOn(grantReads, 'getDelegateAuthGrantForOwner').mockRejectedValue(
+            vi.spyOn(grantReads, 'getDelegateAuthGrantById').mockRejectedValue(
                 new Error('neo4j unavailable')
             );
 
@@ -1051,7 +1052,7 @@ describe('Delegate-bound issuance over HTTP', () => {
 
         it("the organisation's own pending credential carries no grant and is claimed without a grant being read", async () => {
             const { issuanceId, claimUrl } = await pendingIssuance(await sessionToken(owner));
-            const read = vi.spyOn(grantReads, 'getDelegateAuthGrantForOwner');
+            const read = vi.spyOn(grantReads, 'getDelegateAuthGrantById');
 
             const stored = await storedNode(issuanceId);
             expect(stored).toMatchObject({ currentStatus: 'PENDING', isSigned: false });
@@ -1063,6 +1064,75 @@ describe('Delegate-bound issuance over HTTP', () => {
             expect(read).not.toHaveBeenCalled();
             expect(await storedNode(issuanceId)).toMatchObject({ currentStatus: 'ISSUED' });
             expect(await audits()).toEqual([]);
+        });
+
+        const storedGrantOwner = async (grantId: string) => {
+            const result = await neogma.queryRunner.run(
+                'MATCH (g:DelegateAuthGrant {id: $grantId}) RETURN g.ownerProfileId AS owner, g.effectiveProfileId AS effective',
+                { grantId }
+            );
+
+            return {
+                owner: result.records[0]?.get('owner'),
+                effective: result.records[0]?.get('effective'),
+            };
+        };
+
+        it('an owner who changes their profile ID keeps the grant: the same delegate token still issues, as the renamed owner, and an issuance pending from before the change is signed at the claim', async () => {
+            const { grant, issuanceId, claimUrl } = await pendingIssuance();
+            const token = await delegateToken(grant);
+
+            await owner.clients.fullAuth.profile.updateProfile({ profileId: RENAMED_OWNER_ID });
+
+            expect(await storedGrantOwner(grant.grantId)).toEqual({
+                owner: RENAMED_OWNER_ID,
+                effective: RENAMED_OWNER_ID,
+            });
+            // Recorded at admission, for its audit record; the claim finds the grant by id.
+            expect(await storedNode(issuanceId)).toMatchObject({
+                currentStatus: 'PENDING',
+                delegateOwnerProfileId: OWNER_ID,
+            });
+
+            const again = await issueAs(token);
+            expect(again.status, JSON.stringify(again.body)).toBe(200);
+            expect(await issuerProfilesOf(again.body.issuanceId)).toEqual([RENAMED_OWNER_ID]);
+            expect(await storedNode(again.body.issuanceId)).toMatchObject({
+                delegateOwnerProfileId: RENAMED_OWNER_ID,
+            });
+
+            expect(await claim(claimUrl)).toEqual([
+                expect.objectContaining({ proof: expect.anything() }),
+            ]);
+            expect(await storedNode(issuanceId)).toMatchObject({ currentStatus: 'ISSUED' });
+            expect(await claimDenials()).toEqual([]);
+        });
+
+        it('inbox.finalize also signs a delegated credential left pending before its owner changed profile ID, and a refusal after the change still names the grant to the owner', async () => {
+            const { issuanceId } = await pendingIssuance();
+            const refused = await pendingIssuance();
+            await acceptForHolder(issuanceId);
+            await acceptForHolder(refused.issuanceId);
+
+            await owner.clients.fullAuth.profile.updateProfile({ profileId: RENAMED_OWNER_ID });
+            await revokeGrant(refused.grant);
+            const failed = vi.spyOn(activity, 'logCredentialFailed');
+
+            expect(await holder.clients.fullAuth.inbox.finalize()).toMatchObject({
+                claimed: 1,
+                errors: 1,
+            });
+
+            expect(await storedNode(issuanceId)).toMatchObject({ currentStatus: 'ISSUED' });
+            expect(await storedNode(refused.issuanceId)).toMatchObject({
+                currentStatus: 'EXPIRED',
+            });
+            expect(failed).toHaveBeenCalledTimes(1);
+            expect(failed.mock.calls[0]?.[0]).toMatchObject({
+                metadata: {
+                    error: `Delegate grant ${refused.grant.grantId} does not authorise this issuance any more (the grant is revoked); the credential was not signed.`,
+                },
+            });
         });
     });
 
