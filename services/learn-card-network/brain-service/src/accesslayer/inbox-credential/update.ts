@@ -28,6 +28,19 @@ export const updateInboxCredential = async (
     return inflateObject<InboxCredentialType>(inboxCredential as any);
 };
 
+/**
+ * Whether the grant a delegate's pending `inboxCredential` was admitted under still allows it,
+ * read in the statement that uses it: the grant with the recorded id, still linked to an owner
+ * profile, still active, inside its validity window, and held by the same delegate key. Found by
+ * id, as `getDelegateAuthGrantById` finds it, so a change of the owner's profile ID does not
+ * matter here.
+ */
+const DELEGATE_GRANT_STILL_HOLDS = `EXISTS {
+    MATCH (:Profile)-[:AUTHORIZES_DELEGATE_GRANT]->(grant:DelegateAuthGrant { id: inboxCredential.delegateGrantId })
+    WHERE grant.status = "active" AND grant.delegateDid = inboxCredential.delegateDid
+        AND datetime(grant.createdAt) <= datetime() AND datetime() < datetime(grant.expiresAt)
+}`;
+
 /** Atomically completes an eligible claim and removes its sensitive payload. */
 export const finalizeAndWipeInboxCredential = async (
     id: string,
@@ -63,11 +76,7 @@ export const finalizeAndWipeInboxCredential = async (
         // window and the delegate key. Keep the two in step.
         .where(
             `inboxCredential.currentStatus = "PENDING" AND datetime(inboxCredential.expiresAt) > datetime()
-            AND (inboxCredential.delegateGrantId IS NULL OR EXISTS {
-                MATCH (:Profile { profileId: inboxCredential.delegateOwnerProfileId })-[:AUTHORIZES_DELEGATE_GRANT]->(grant:DelegateAuthGrant { id: inboxCredential.delegateGrantId })
-                WHERE grant.status = "active" AND grant.delegateDid = inboxCredential.delegateDid
-                    AND datetime(grant.createdAt) <= datetime() AND datetime() < datetime(grant.expiresAt)
-            })`
+            AND (inboxCredential.delegateGrantId IS NULL OR ${DELEGATE_GRANT_STILL_HOLDS})`
         )
         .set(
             'inboxCredential.currentStatus = "ISSUED", inboxCredential.isAccepted = $isAccepted, inboxCredential.finalizedAt = $finalizedAt, inboxCredential.credential = null, inboxCredential.credentialName = null, inboxCredential.achievementType = null'

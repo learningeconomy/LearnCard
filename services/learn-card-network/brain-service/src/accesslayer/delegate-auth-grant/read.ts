@@ -46,6 +46,26 @@ export const getDelegateAuthGrantForOwner = async (
     return grant ?? null;
 };
 
+/**
+ * The grant a delegate's pending credential was admitted under, read at its claim. Grant ids are
+ * unique and the server records the id from the authenticated request, so the grant is found by
+ * id through whichever profile its owner link points at: a change of the owner's profile ID does
+ * not lose it. Without an owner link nothing is returned.
+ */
+export const getDelegateAuthGrantById = async (id: string): Promise<DelegateAuthGrant | null> => {
+    const result = await neogma.queryRunner.run(
+        `MATCH (:Profile)-[:AUTHORIZES_DELEGATE_GRANT]->(grant:DelegateAuthGrant { id: $id })
+         RETURN grant
+         LIMIT 2`,
+        { id }
+    );
+
+    // More than one row would mean two owner links: authorise nobody.
+    if (result.records.length !== 1) return null;
+
+    return result.records[0]!.get('grant').properties as DelegateAuthGrant;
+};
+
 /** Newest first. */
 export const getDelegateAuthGrantsForOwner = async (
     ownerProfileId: string,

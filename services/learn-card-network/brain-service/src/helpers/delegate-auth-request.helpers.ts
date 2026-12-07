@@ -3,7 +3,7 @@ import type { IssueInboxCredentialType, UnsignedVC, VC, VP } from '@learncard/ty
 
 import {
     getDelegateAuthGrantByChallenge,
-    getDelegateAuthGrantForOwner,
+    getDelegateAuthGrantById,
 } from '@accesslayer/delegate-auth-grant/read';
 import {
     createDelegateGrantAudit,
@@ -277,7 +277,8 @@ export const admitDelegatedInboxClaim = async (
 
     if (delegateDid && ownerProfileId && requiredScope) {
         // Not caught: an outage must not look like a revoked grant, and must not sign either.
-        const grant = await getDelegateAuthGrantForOwner(grantId, ownerProfileId);
+        // By id, not by the owner profile ID recorded at admission: that ID can change since.
+        const grant = await getDelegateAuthGrantById(grantId);
         const now = Date.now();
         const audience = getDelegateGrantAudience();
 
@@ -291,7 +292,6 @@ export const admitDelegatedInboxClaim = async (
             expectedAudience: audience,
             challenge: grant?.challenge ?? '',
             requiredScope,
-            requestedProfileId: ownerProfileId,
             now,
         });
 
