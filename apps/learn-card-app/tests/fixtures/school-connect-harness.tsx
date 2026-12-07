@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setupIonicReact } from '@ionic/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { SignInAdapterProvider } from 'learn-card-base';
 
 import '../../src/tailwind.css';
 import '../../src/index.scss';
@@ -28,7 +29,7 @@ const state = params.get('state') ?? 'intro';
 // keep-account-fake.ts).
 const keepAccount = params.get('keepAccount');
 const EmptySlot: React.FC = () => null;
-const { AppAuthContext, appAuthValue } = installKeepAccountFake(params);
+const { AppAuthContext, appAuthValue, signInAdapter } = installKeepAccountFake(params);
 const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 });
@@ -102,9 +103,11 @@ createRoot(root).render(
     <QueryClientProvider client={queryClient}>
         <AnalyticsContextProvider>
             <LocaleProvider>
-                <AppAuthContext.Provider value={appAuthValue}>
-                    <Harness />
-                </AppAuthContext.Provider>
+                <SignInAdapterProvider adapter={signInAdapter}>
+                    <AppAuthContext.Provider value={appAuthValue}>
+                        <Harness />
+                    </AppAuthContext.Provider>
+                </SignInAdapterProvider>
             </LocaleProvider>
         </AnalyticsContextProvider>
     </QueryClientProvider>

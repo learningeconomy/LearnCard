@@ -1,7 +1,8 @@
 import { createContext } from 'react';
 import type React from 'react';
 
-import { setAuthConfigOverrides, walletStore } from 'learn-card-base';
+import { registerAuthProviderFactory, setAuthConfigOverrides, walletStore } from 'learn-card-base';
+import type { AuthProvider, AuthUser, SignInAdapter } from '@learncard/types';
 import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
 import type { ClassLinkAccountContinuity } from '@learncard/lca-api-plugin';
 import type {
@@ -36,6 +37,12 @@ import type {
  * - `otherUid`: 1 when this session is another login of the account (not `uid-t`)
  * - `method`: 1 when the account also holds a passkey or phrase (with escrow too)
  * Every seal is recorded in `window.keepAccountHarness.sealedContacts`.
+ *
+ * The sign-in email mutations carry this device's session proof, as in the app: a test
+ * Firebase session for the harness login (`sessionUid`) is provided through a test
+ * `SignInAdapter` and auth provider factory. As in lca-api, a mutation without a proof for
+ * T (`uid-t`) is refused with `FORBIDDEN` (`recent_sign_in_required`). Each proof received
+ * is recorded in `window.keepAccountHarness.sessionProofs`.
  */
 declare global {
     interface Window {
@@ -49,6 +56,7 @@ declare global {
             sealedContacts: string[];
             reauths: number;
             confirms: number;
+            sessionProofs: string[];
         };
     }
 }
@@ -61,6 +69,7 @@ const PRIMARY_UID = 'uid-t';
 const SCHOOL_EMAIL = 'student@school.example';
 const PLACEHOLDER_EMAIL = 'cl-123@placeholder.invalid';
 const STARTING_PERSONAL_EMAIL = 'student@example.org';
+const idTokenFor = (uid: string): string => `e2e-id-token-${uid}`;
 
 /** Installs the fake wallet and returns the app-auth context and value to provide. */
 export const installKeepAccountFake = (
@@ -68,9 +77,14 @@ export const installKeepAccountFake = (
 ): {
     AppAuthContext: React.Context<AppAuthContextValue | null>;
     appAuthValue: AppAuthContextValue;
+    /** The device's sign-in session; mount it in `SignInAdapterProvider`. */
+    signInAdapter: SignInAdapter;
 } => {
     // Escrow is on for the app (as in production); `escrowOff` models the rollout gate.
-    setAuthConfigOverrides({ providerConfig: { sss: { escrowEnclaveMode: 'nitro' } } });
+    setAuthConfigOverrides({
+        authProvider: 'firebase',
+        providerConfig: { sss: { escrowEnclaveMode: 'nitro' } },
+    });
     window.keepAccountHarness = {
         setupOptions: [],
         pinSetupOptions: [],
@@ -81,6 +95,7 @@ export const installKeepAccountFake = (
         sealedContacts: [],
         reauths: 0,
         confirms: 0,
+        sessionProofs: [],
     };
 
     const startStep = params.get('step') ?? 'email';
@@ -142,6 +157,12 @@ export const installKeepAccountFake = (
         }
         if (session.confirmed !== session.email) throw unconfirmed();
     };
+    /** lca-api's `assertRecentSignIn`: a fresh Firebase proof for T on every mutation. */
+    const requireSession = (session?: { provider: string; idToken: string }): void => {
+        if (session) window.keepAccountHarness.sessionProofs.push(session.idToken);
+        if (session?.provider !== 'firebase' || session.idToken !== idTokenFor(PRIMARY_UID))
+            throw trpcError('FORBIDDEN', 'recent_sign_in_required');
+    };
     const seal = (contact: string): void => {
         server.sealed = contact;
         window.keepAccountHarness.sealedContacts.push(contact);
@@ -199,7 +220,14 @@ export const installKeepAccountFake = (
                 connected: true,
                 isStudent: params.get('student') !== '0',
             }),
-            classlinkStartPersonalEmail: async ({ email }: { email: string }) => {
+            classlinkStartPersonalEmail: async ({
+                email,
+                session,
+            }: {
+                email: string;
+                session?: { provider: string; idToken: string };
+            }) => {
+                requireSession(session);
                 if (email.endsWith('@school.example')) throw trpcError('BAD_REQUEST');
                 window.keepAccountHarness.sends.push(email);
                 server.pending = email;
@@ -208,10 +236,13 @@ export const installKeepAccountFake = (
             classlinkVerifyPersonalEmail: async ({
                 email,
                 code,
+                session,
             }: {
                 email: string;
                 code: string;
+                session?: { provider: string; idToken: string };
             }) => {
+                requireSession(session);
                 if (code !== '123456' || email !== server.pending) throw trpcError('BAD_REQUEST');
                 if (shared) throw trpcError('CONFLICT');
                 server.email = email;
@@ -223,7 +254,10 @@ export const installKeepAccountFake = (
                     customToken: `e2e-custom-token-${PRIMARY_UID}`,
                 };
             },
-            classlinkRemovePersonalEmail: async () => {
+            classlinkRemovePersonalEmail: async ({
+                session,
+            }: { session?: { provider: string; idToken: string } } = {}) => {
+                requireSession(session);
                 if (server.email && server.escrow)
                     throw trpcError('PRECONDITION_FAILED', 'placeholder_escrow');
                 if (server.email && !(school || server.method))
@@ -313,5 +347,28 @@ export const installKeepAccountFake = (
         },
     } as unknown as AppAuthContextValue;
 
-    return { AppAuthContext: globalScope[APP_AUTH_CONTEXT_KEY], appAuthValue };
+    // This device's live sign-in session, as the app's SignInAdapterProvider exposes it.
+    const authUser = (): AuthUser => ({
+        id: sessionUid,
+        email: session.email,
+        providerType: 'firebase',
+    });
+    const authProvider = {
+        getProviderType: () => 'firebase',
+        getIdToken: async () => idTokenFor(sessionUid),
+        getCurrentUser: async () => authUser(),
+        signOut: async () => undefined,
+    } as unknown as AuthProvider;
+    registerAuthProviderFactory('firebase', () => authProvider);
+    const signInAdapter = {
+        providerType: 'firebase',
+        capabilities: {},
+        subscribe: (onUser: (user: AuthUser | null) => void) => {
+            onUser(authUser());
+            return () => undefined;
+        },
+        getCurrentUser: authUser,
+    } as unknown as SignInAdapter;
+
+    return { AppAuthContext: globalScope[APP_AUTH_CONTEXT_KEY], appAuthValue, signInAdapter };
 };

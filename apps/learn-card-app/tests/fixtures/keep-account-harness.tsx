@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { setupIonicReact } from '@ionic/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { SignInAdapterProvider } from 'learn-card-base';
 
 import '../../src/tailwind.css';
 import '../../src/index.scss';
@@ -22,7 +23,7 @@ setupIonicReact();
 
 const params = new URLSearchParams(window.location.search);
 const variant = (params.get('variant') ?? 'sheet') as 'inline' | 'sheet' | 'onboarding';
-const { AppAuthContext, appAuthValue } = installKeepAccountFake(params);
+const { AppAuthContext, appAuthValue, signInAdapter } = installKeepAccountFake(params);
 
 const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -50,26 +51,28 @@ createRoot(root).render(
     <QueryClientProvider client={queryClient}>
         <AnalyticsContextProvider>
             <LocaleProvider>
-                <AppAuthContext.Provider value={appAuthValue}>
-                    {variant === 'onboarding' ? (
-                        // The onboarding page: a soft backdrop the frosted card sits on.
-                        <div className="fixed inset-0 bg-linear-to-b/srgb from-emerald-50 via-white to-white font-poppins flex flex-col">
-                            {step}
-                        </div>
-                    ) : (
-                        <div className="min-h-screen bg-grayscale-100 font-poppins flex items-center justify-center p-4">
-                            <div
-                                className={
-                                    variant === 'sheet'
-                                        ? 'w-full max-w-[480px] bg-white rounded-[20px] p-6 shadow-2xl'
-                                        : 'w-full max-w-[480px]'
-                                }
-                            >
+                <SignInAdapterProvider adapter={signInAdapter}>
+                    <AppAuthContext.Provider value={appAuthValue}>
+                        {variant === 'onboarding' ? (
+                            // The onboarding page: a soft backdrop the frosted card sits on.
+                            <div className="fixed inset-0 bg-linear-to-b/srgb from-emerald-50 via-white to-white font-poppins flex flex-col">
                                 {step}
                             </div>
-                        </div>
-                    )}
-                </AppAuthContext.Provider>
+                        ) : (
+                            <div className="min-h-screen bg-grayscale-100 font-poppins flex items-center justify-center p-4">
+                                <div
+                                    className={
+                                        variant === 'sheet'
+                                            ? 'w-full max-w-[480px] bg-white rounded-[20px] p-6 shadow-2xl'
+                                            : 'w-full max-w-[480px]'
+                                    }
+                                >
+                                    {step}
+                                </div>
+                            </div>
+                        )}
+                    </AppAuthContext.Provider>
+                </SignInAdapterProvider>
             </LocaleProvider>
         </AnalyticsContextProvider>
     </QueryClientProvider>

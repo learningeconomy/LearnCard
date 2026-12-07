@@ -43,6 +43,11 @@ test.describe('Keep your account @mocked', () => {
         // Signed back in with the custom token before anything else.
         await expect(step(page)).toHaveAttribute('data-step', 'confirmPin');
         expect(await page.evaluate(() => window.keepAccountHarness.reauths)).toBe(1);
+        // Send and verify each carried this device's sign-in session proof.
+        expect(await page.evaluate(() => window.keepAccountHarness.sessionProofs)).toEqual([
+            'e2e-id-token-uid-t',
+            'e2e-id-token-uid-t',
+        ]);
         await expect(page.getByRole('heading', { name: 'Enter your PIN' })).toBeVisible();
         await expect(
             page.getByText(/If you forget it, we'll email \u2068?student@example\.org/)
@@ -254,6 +259,9 @@ test.describe('Keep your account @mocked', () => {
         // T is back on its placeholder address: nothing to re-seal, and the row offers Add.
         await expect(step(page)).toHaveAttribute('data-step', 'email');
         expect(await page.evaluate(() => window.keepAccountHarness.removed)).toBe(1);
+        expect(await page.evaluate(() => window.keepAccountHarness.sessionProofs)).toEqual([
+            'e2e-id-token-uid-t',
+        ]);
         expect(await page.evaluate(() => window.keepAccountHarness.reauths)).toBe(1);
         expect(await page.evaluate(() => window.keepAccountHarness.sealedContacts)).toEqual([]);
         await expect(page.getByTestId('keep-account-add')).toBeVisible();
