@@ -136,13 +136,26 @@ describe('Delegate grant management', () => {
         expect(await storedGrantCount()).toBe(0);
     });
 
-    it('create refuses a did:web delegate, an unknown scope, a duplicate scope, and an expiry beyond 90 days', async () => {
+    it('create accepts an expiry 365 days ahead, the cap', async () => {
+        const expiresAt = inDays(365);
+
+        const created = await userA.clients.fullAuth.delegateGrants.create({
+            ...validInput(),
+            expiresAt,
+        });
+
+        expect(
+            await userA.clients.fullAuth.delegateGrants.get({ id: created.grantId })
+        ).toMatchObject({ expiresAt, status: 'active' });
+    });
+
+    it('create refuses a did:web delegate, an unknown scope, a duplicate scope, and an expiry beyond 365 days', async () => {
         const refused = [
             { field: 'delegateDid', input: { delegateDid: `did:web:${DOMAIN}:users:userb` } },
             { field: 'scope', input: { scope: 'inbox:write profile:write' } },
             { field: 'scope', input: { scope: '*:*' } },
             { field: 'scope', input: { scope: 'inbox:write inbox:write' } },
-            { field: 'expiresAt', input: { expiresAt: inDays(91) } },
+            { field: 'expiresAt', input: { expiresAt: inDays(366) } },
             { field: 'expiresAt', input: { expiresAt: inDays(-1) } },
             { field: 'expiresAt', input: { expiresAt: 'next quarter' } },
         ];

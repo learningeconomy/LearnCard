@@ -17,7 +17,8 @@ const grant = {
     audience: 'https://network.example',
     createdBy: 'did:key:z6MkOwner',
 };
-const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_LIFETIME_MS = 365 * DAY_MS;
 
 describe('delegate auth grant schema', () => {
     it('accepts a finite, fixed-owner issuance grant', () => {
@@ -81,13 +82,18 @@ describe('delegate auth grant schema', () => {
         ).toBe(false);
     });
 
-    it('accepts a lifetime of exactly 90 days', () => {
-        const expiresAt = new Date(Date.parse(grant.createdAt) + NINETY_DAYS_MS).toISOString();
+    it('accepts a lifetime of 91 days, beyond the former 90-day cap', () => {
+        const expiresAt = new Date(Date.parse(grant.createdAt) + 91 * DAY_MS).toISOString();
         expect(DelegateAuthGrantValidator.safeParse({ ...grant, expiresAt }).success).toBe(true);
     });
 
-    it('rejects a lifetime of 90 days plus one millisecond', () => {
-        const expiresAt = new Date(Date.parse(grant.createdAt) + NINETY_DAYS_MS + 1).toISOString();
+    it('accepts a lifetime of exactly 365 days', () => {
+        const expiresAt = new Date(Date.parse(grant.createdAt) + MAX_LIFETIME_MS).toISOString();
+        expect(DelegateAuthGrantValidator.safeParse({ ...grant, expiresAt }).success).toBe(true);
+    });
+
+    it('rejects a lifetime of 365 days plus one millisecond', () => {
+        const expiresAt = new Date(Date.parse(grant.createdAt) + MAX_LIFETIME_MS + 1).toISOString();
         expect(DelegateAuthGrantValidator.safeParse({ ...grant, expiresAt }).success).toBe(false);
     });
 

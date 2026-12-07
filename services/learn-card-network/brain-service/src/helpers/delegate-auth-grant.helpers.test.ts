@@ -85,9 +85,16 @@ describe('delegate grant policy (not HTTP authentication)', () => {
         ).toBe(true);
     });
 
+    it('allows a stored grant whose lifetime is exactly the 365-day cap', () => {
+        const expiresAt = new Date(
+            Date.parse(grant.createdAt) + 365 * 24 * 60 * 60 * 1000
+        ).toISOString();
+        expect(evaluateDelegateAuthGrant({ ...grant, expiresAt }, request).allowed).toBe(true);
+    });
+
     it('denies a stored grant whose lifetime exceeds the cap', () => {
         const expiresAt = new Date(
-            Date.parse(grant.createdAt) + 90 * 24 * 60 * 60 * 1000 + 1
+            Date.parse(grant.createdAt) + 365 * 24 * 60 * 60 * 1000 + 1
         ).toISOString();
         expect(evaluateDelegateAuthGrant({ ...grant, expiresAt }, request)).toEqual({
             allowed: false,
