@@ -965,6 +965,26 @@ describe('Delegate-bound issuance over HTTP', () => {
             }
         });
 
+        it('a grant created with an expiry the schema accepts at finer than nanosecond precision still delivers at the claim', async () => {
+            const precise = `${new Date(Date.now() + 3 * DAY_MS).toISOString().slice(0, 19)}.1234567891Z`;
+            const created = await request<Grant>(
+                'POST',
+                '/delegate-grant/create',
+                await sessionToken(owner),
+                { ...grantInput('inbox:write'), expiresAt: precise }
+            );
+            expect(created.status, JSON.stringify(created.body)).toBe(200);
+            const reply = await issueAs(await delegateToken(created.body));
+            expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+
+            expect(await claim(reply.body.claimUrl!)).toEqual([
+                expect.objectContaining({ proof: expect.anything() }),
+            ]);
+            expect(await storedNode(reply.body.issuanceId)).toMatchObject({
+                currentStatus: 'ISSUED',
+            });
+        });
+
         it('the other signer of a pending credential, inbox.finalize, refuses a revoked grant the same way', async () => {
             const { grant, issuanceId } = await pendingIssuance();
             const accepted = await neogma.queryRunner.run(
