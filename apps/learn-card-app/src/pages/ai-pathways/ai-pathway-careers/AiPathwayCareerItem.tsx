@@ -63,6 +63,7 @@ export const AiPathwayCareerItem: React.FC<{
         origin: 'supplied',
         source: yearlyWages ?? {},
         referenceYear: occupation?.Wages?.WageYear,
+        metadata: occupation?.Wages?.Metadata,
     });
 
     return (

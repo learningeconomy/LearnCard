@@ -4,14 +4,16 @@ import { informationCircleOutline } from 'ionicons/icons';
 
 import * as m from '../../../paraglide/messages.js';
 import { useLocale } from '../../../i18n';
-import { formatWageAmount } from './wage-presentation.formatting';
+import { WageSourceInfo } from './WageSourceInfo';
+import { formatWageAmount, getWageUnitLabel } from './wage-presentation.formatting';
 import type { WagePresentation } from './wage-presentation.types';
 
 const AiPathwayAvgSalaryDisplay: React.FC<{
     presentation: WagePresentation;
     variant?: 'card' | 'summary';
     chart?: React.ReactNode;
-}> = ({ presentation, variant = 'summary', chart }) => {
+    compactAttribution?: boolean;
+}> = ({ presentation, variant = 'summary', chart, compactAttribution = false }) => {
     const locale = useLocale();
     const helpId = useId().replace(/:/g, '');
     const isCard = variant === 'card';
@@ -34,7 +36,15 @@ const AiPathwayAvgSalaryDisplay: React.FC<{
     }, [isHelpOpen]);
 
     if (presentation.status !== 'available') {
-        return <p className="text-sm text-grayscale-700">{m['wagePresentation.unavailable']()}</p>;
+        return (
+            <div className="w-full min-w-0">
+                <p className="text-sm text-grayscale-700">{m['wagePresentation.unavailable']()}</p>
+                <WageSourceInfo
+                    attribution={presentation.attribution}
+                    compact={isCard || compactAttribution}
+                />
+            </div>
+        );
     }
 
     const { values, range, rateType } = presentation;
@@ -42,10 +52,12 @@ const AiPathwayAvgSalaryDisplay: React.FC<{
         rateType === 'Annual'
             ? m['wagePresentation.medianAnnual']()
             : m['wagePresentation.medianHourly']();
-    const unit =
-        rateType === 'Annual' ? m['wagePresentation.perYear']() : m['wagePresentation.perHour']();
-    const amount = (value: number): string => formatWageAmount(value, rateType, locale);
-    const fullAmount = (value: number): string => formatWageAmount(value, rateType, locale, 'full');
+    const unit = getWageUnitLabel(rateType);
+    const accessibleUnit = getWageUnitLabel(rateType, presentation.attribution.currencyCode);
+    const amount = (value: number): string =>
+        formatWageAmount(value, rateType, locale, 'display', presentation.attribution.currencyCode);
+    const fullAmount = (value: number): string =>
+        formatWageAmount(value, rateType, locale, 'full', presentation.attribution.currencyCode);
 
     return (
         <div className="w-full min-w-0 flex flex-col items-start text-left font-poppins">
@@ -110,7 +122,7 @@ const AiPathwayAvgSalaryDisplay: React.FC<{
                     <span className="sr-only">
                         {m['wagePresentation.amountWithUnit']({
                             value: fullAmount(values.median.value),
-                            unit,
+                            unit: accessibleUnit,
                         })}
                     </span>
                 </p>
@@ -132,6 +144,11 @@ const AiPathwayAvgSalaryDisplay: React.FC<{
                             <p
                                 className="text-base font-semibold text-grayscale-900"
                                 aria-describedby={`${helpId}-range ${helpId}-currency`}
+                                aria-label={m['wagePresentation.rangeWithUnit']({
+                                    lower: fullAmount(range.lower),
+                                    upper: fullAmount(range.upper),
+                                    unit: accessibleUnit,
+                                })}
                             >
                                 {m['wagePresentation.rangeWithUnit']({
                                     lower: amount(range.lower),
@@ -146,7 +163,7 @@ const AiPathwayAvgSalaryDisplay: React.FC<{
                                     {m['wagePresentation.middle80']({
                                         lower: fullAmount(range.lower),
                                         upper: fullAmount(range.upper),
-                                        unit,
+                                        unit: accessibleUnit,
                                     })}
                                 </p>
                             )}
@@ -165,12 +182,11 @@ const AiPathwayAvgSalaryDisplay: React.FC<{
                     {m['wagePresentation.rangeDefinition']()}
                 </p>
             )}
-            <p
+            <WageSourceInfo
                 id={`${helpId}-currency`}
-                className={isCard ? 'sr-only' : 'mt-2 text-xs text-grayscale-700'}
-            >
-                {m['wagePresentation.currencyUnavailable']()}
-            </p>
+                attribution={presentation.attribution}
+                compact={isCard || compactAttribution}
+            />
         </div>
     );
 };

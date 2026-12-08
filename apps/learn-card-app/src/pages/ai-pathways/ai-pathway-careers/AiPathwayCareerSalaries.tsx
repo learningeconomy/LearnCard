@@ -18,6 +18,7 @@ export const AiPathwayCareerSalaries: React.FC<{
         origin: 'supplied',
         source: yearly ?? {},
         referenceYear: wages?.WageYear,
+        metadata: wages?.Metadata,
     });
     const sectionTitle = compact
         ? m['wagePresentation.compactTitle']()
@@ -28,6 +29,7 @@ export const AiPathwayCareerSalaries: React.FC<{
             <AiPathwayCareerSection title={sectionTitle} compact={compact}>
                 <AiPathwayAvgSalaryDisplay
                     presentation={presentation}
+                    compactAttribution={compact}
                     chart={
                         !compact ? (
                             <AiPathwayWagePercentileChart

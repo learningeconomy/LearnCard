@@ -158,7 +158,7 @@ describe('career salary consumers', () => {
             );
             expect(screen.getByText('Median annual wage')).toBeInTheDocument();
             expect(screen.getByText(/At least half/)).toHaveClass('sr-only');
-            expect(screen.getByText('Currency unavailable.')).toHaveClass('sr-only');
+            expect(screen.getByText('Currency unavailable.')).toBeVisible();
             expect(container.querySelector('[role="button"] button')).toBeNull();
             expect(screen.queryByText(/Middle 80%/)).not.toBeInTheDocument();
         }
@@ -221,3 +221,59 @@ describe('career salary consumers', () => {
         expect(screen.queryByTestId('legacy-chart')).not.toBeInTheDocument();
     });
 });
+
+it.each(['list', 'card'] as const)(
+    'keeps verified attribution concise in %s career cards',
+    async variant => {
+        const { SYNTHETIC_WAGE_METADATA } =
+            await import('./__fixtures__/synthetic-wage-occupation');
+        const data = occupation();
+        data.Wages = { ...data.Wages, WageYear: '2001', Metadata: SYNTHETIC_WAGE_METADATA };
+        const { container } = render(<AiPathwayCareerItem occupation={data} variant={variant} />);
+        expect(screen.getByText('BLS OEWS')).toBeVisible();
+        expect(screen.getByText('2001')).toBeVisible();
+        expect(container.textContent).toContain('USD');
+        expect(screen.getByText('$135,980')).toBeVisible();
+        expect(screen.queryByRole('link')).not.toBeInTheDocument();
+        expect(screen.queryByText(/not a prediction/)).not.toBeInTheDocument();
+    }
+);
+
+it.each(['Annual', 'Hourly'] as const)(
+    'shows verified %s USD summaries without repeating currency beside each amount',
+    async rateType => {
+        const { SYNTHETIC_WAGE_OCCUPATION, SYNTHETIC_WAGE_METADATA } =
+            await import('./__fixtures__/synthetic-wage-occupation');
+        const source = SYNTHETIC_WAGE_OCCUPATION.Wages.NationalWagesList.find(
+            row => row.RateType === rateType
+        )!;
+        const { container } = render(
+            <AiPathwayAvgSalaryDisplay
+                presentation={buildWagePresentation({
+                    origin: 'supplied',
+                    source,
+                    metadata: SYNTHETIC_WAGE_METADATA,
+                    referenceYear: '2001',
+                })}
+            />
+        );
+        expect(screen.getByText(rateType === 'Annual' ? '$85,000' : '$31.75')).toBeVisible();
+        expect(
+            screen.getByText(
+                rateType === 'Annual' ? '$40,000 to $160,000 per year' : '$12.25 to $65.75 per hour'
+            )
+        ).toBeVisible();
+        expect(screen.getByText('Currency: USD')).toBeVisible();
+        expect(container.querySelector('p[aria-label]')).toHaveAccessibleName(
+            rateType === 'Annual'
+                ? '$40,000 to $160,000 per year · USD'
+                : '$12.25 to $65.75 per hour · USD'
+        );
+        expect(
+            screen.getByText(
+                rateType === 'Annual' ? '$85,000 per year · USD' : '$31.75 per hour · USD',
+                { selector: '.sr-only' }
+            )
+        ).toBeInTheDocument();
+    }
+);
