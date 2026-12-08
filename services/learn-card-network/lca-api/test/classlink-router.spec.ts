@@ -192,6 +192,25 @@ describe('ClassLink sign-in broker', () => {
         });
     });
 
+    it('refreshes the school association generation without changing email-code login freshness', async () => {
+        await caller().exchangeCode(exchange);
+        const identityKey = `email:${claims.email}`;
+        const original = await findAuthSubjectByIdentityKey(identityKey);
+        expect(original?.schoolLinkVersion).toBeTruthy();
+        const loginTime = new Date(0);
+        await getAuthSubjectsCollection().updateOne(
+            { identityKey },
+            { $set: { lastLoginAt: loginTime, reservedBy: 'completed-school-association-fixture' } }
+        );
+        firebase.getUser.mockResolvedValue({ uid, email: claims.email });
+        await caller().exchangeCode(exchange);
+        const refreshed = await findAuthSubjectByIdentityKey(identityKey);
+        expect(refreshed?.subject).toBe(original?.subject);
+        expect(refreshed?.schoolLinkVersion).not.toBe(original?.schoolLinkVersion);
+        expect(refreshed?.lastLoginAt).toEqual(loginTime);
+        expect(refreshed?.reservedBy).toBeUndefined();
+    });
+
     it('returns the verified name only in the response, not Firebase or auth subjects', async () => {
         claims.name = '  Example Learner  ';
         expect(await caller().exchangeCode(exchange)).toEqual({

@@ -8,7 +8,7 @@ import {
     logAccountContinuityEvent,
 } from '@helpers/accountContinuity.helpers';
 import { resolveClassLinkContext } from '@helpers/classlinkContext.helpers';
-import { canDeletePersonalEmailSubject } from '@helpers/classlinkDeletion.helpers';
+import { releaseUnownedPersonalEmailSubject } from '@helpers/classlinkDeletion.helpers';
 import { getKeycloakVerifyOptionsFromEnv, verifyKeycloakJwt } from '@helpers/keycloak.helpers';
 import { maskEmail } from '@helpers/maskEmail';
 import { isSyntheticEmail } from '@helpers/syntheticEmail.helpers';
@@ -1040,20 +1040,13 @@ export const personalEmailProcedures = {
                     // contact.
                     if (previous && previous !== email) {
                         const current = await findUserKeyByDid(userKey.primaryDid);
-                        if (
-                            await canDeletePersonalEmailSubject(
-                                previous,
-                                identity.subject,
-                                current ?? userKey,
-                                { releasingIdentityKey: identity.identityKey }
-                            )
-                        ) {
-                            await lock.assertHeld();
-                            await getAuthSubjectsCollection().deleteOne({
-                                identityKey: `email:${previous}`,
-                                subject: identity.subject,
-                            });
-                        }
+                        await releaseUnownedPersonalEmailSubject(
+                            previous,
+                            identity.subject,
+                            current ?? userKey,
+                            lock,
+                            { releasingIdentityKey: identity.identityKey }
+                        );
                     }
                     // The completion marker, as a compare-and-set: the pending record this call
                     // wrote (or, for an alias, the personal email read at the start). A miss
@@ -1201,17 +1194,16 @@ export const personalEmailProcedures = {
                     }));
                     account = (await findUserKeyByDid(userKey.primaryDid)) ?? userKey;
                 }
-                if (
-                    address &&
-                    (await canDeletePersonalEmailSubject(address, identity.subject, account, {
-                        releasingIdentityKey: identity.identityKey,
-                    }))
-                ) {
-                    await lock.assertHeld();
-                    await getAuthSubjectsCollection().deleteOne({
-                        identityKey: `email:${address}`,
-                        subject: identity.subject,
-                    });
+                if (address) {
+                    await releaseUnownedPersonalEmailSubject(
+                        address,
+                        identity.subject,
+                        account,
+                        lock,
+                        {
+                            releasingIdentityKey: identity.identityKey,
+                        }
+                    );
                 }
                 if (account._id && normalize(account.recoveryEmail) === address && address)
                     await clearRecoveryEmailIfUnchanged(

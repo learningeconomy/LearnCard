@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { ObjectId } from 'mongodb';
+import type { ObjectId, WithId } from 'mongodb';
 import {
     getClassLinkSubjectCleanupCollection,
     ensureClassLinkSubjectCleanupIndexes,
     type ClassLinkSubjectCleanup,
 } from '../models/ClassLinkSubjectCleanup';
-import { findAuthSubjectByIdentityKey, getAuthSubjectsCollection } from '../models/AuthSubject';
+import { getAuthSubjectsCollection, type MongoAuthSubjectType } from '../models/AuthSubject';
 import {
     getClassLinkIdentitiesCollection,
     type MongoClassLinkIdentityType,
@@ -84,25 +84,73 @@ const hasCurrentEmailSubjectOwner = async (
  * `accountDeleted`: the account itself is gone, so its (former) contact no longer signs in
  * and is not checked; any other account's contact still keeps the subject.
  */
-export const canDeletePersonalEmailSubject = async (
+type EmailReleaseOptions = { accountDeleted?: boolean; releasingIdentityKey?: string };
+
+const readReleasablePersonalEmailSubject = async (
     address: string,
     subject: string,
     account: ClassLinkDeletionAccount,
-    {
-        accountDeleted = false,
-        releasingIdentityKey,
-    }: { accountDeleted?: boolean; releasingIdentityKey?: string } = {}
-): Promise<boolean> => {
-    const record = await findAuthSubjectByIdentityKey(`email:${address}`);
-    if (!record || record.subject !== subject) return false;
+    { accountDeleted = false, releasingIdentityKey }: EmailReleaseOptions = {}
+): Promise<WithId<MongoAuthSubjectType> | null> => {
+    const record = await getAuthSubjectsCollection().findOne({
+        identityKey: `email:${address}`,
+        subject,
+    });
+    if (!record) return null;
     const contact = account.contactMethod;
     if (
         !accountDeleted &&
         contact?.type === 'email' &&
         contact.value.trim().toLowerCase() === address
     )
-        return false;
-    return !(await hasCurrentEmailSubjectOwner(address, subject, releasingIdentityKey));
+        return null;
+    return (await hasCurrentEmailSubjectOwner(address, subject, releasingIdentityKey))
+        ? null
+        : record;
+};
+
+export const canDeletePersonalEmailSubject = async (
+    address: string,
+    subject: string,
+    account: ClassLinkDeletionAccount,
+    options: EmailReleaseOptions = {}
+): Promise<boolean> =>
+    Boolean(await readReleasablePersonalEmailSubject(address, subject, account, options));
+
+/** Compare the captured generation on the same document as the delete. */
+const authSubjectGenerationFilter = (subject: ClassLinkSubjectCleanup['subjects'][number]) => ({
+    _id: subject.id,
+    subject: subject.subject,
+    lastLoginAt: subject.lastLoginAt,
+    reservedBy: subject.reservedBy ?? { $exists: false },
+    schoolLinkVersion: subject.schoolLinkVersion ?? { $exists: false },
+});
+
+/** Release an explicitly removed personal link only if the email mapping is still
+ * the same unowned generation observed before checking its current owners. */
+export const releaseUnownedPersonalEmailSubject = async (
+    address: string,
+    subject: string,
+    account: ClassLinkDeletionAccount,
+    lock: { assertHeld: () => Promise<void> },
+    options: EmailReleaseOptions = {}
+): Promise<number> => {
+    const record = await readReleasablePersonalEmailSubject(address, subject, account, options);
+    if (!record) return 0;
+    await lock.assertHeld();
+    return (
+        await getAuthSubjectsCollection().deleteOne({
+            ...authSubjectGenerationFilter({
+                id: record._id,
+                subject: record.subject,
+                lastLoginAt: record.lastLoginAt,
+                reservedBy: record.reservedBy,
+                schoolLinkVersion: record.schoolLinkVersion,
+                personalEmail: true,
+            }),
+            identityKey: record.identityKey,
+        })
+    ).deletedCount;
 };
 
 /** Persist dependent record generations before deleting the identity. If this write
@@ -126,6 +174,7 @@ export const prepareClassLinkSubjectCleanup = async (
             id: school._id,
             subject: school.subject,
             lastLoginAt: school.lastLoginAt,
+            ...(school.schoolLinkVersion ? { schoolLinkVersion: school.schoolLinkVersion } : {}),
             personalEmail: false,
             ...(school.reservedBy ? { reservedBy: school.reservedBy } : {}),
         });
@@ -140,6 +189,9 @@ export const prepareClassLinkSubjectCleanup = async (
                 id: personal._id,
                 subject: personal.subject,
                 lastLoginAt: personal.lastLoginAt,
+                ...(personal.schoolLinkVersion
+                    ? { schoolLinkVersion: personal.schoolLinkVersion }
+                    : {}),
                 personalEmail: true,
                 ...(personal.reservedBy ? { reservedBy: personal.reservedBy } : {}),
             });
@@ -194,12 +246,7 @@ export const finishClassLinkSubjectCleanup = async (
     // independently rather than retiring the entire checkpoint.
     let count = 0;
     for (const subject of checkpoint.subjects) {
-        const filter = {
-            _id: subject.id,
-            subject: subject.subject,
-            lastLoginAt: subject.lastLoginAt,
-            reservedBy: subject.reservedBy ?? { $exists: false },
-        };
+        const filter = authSubjectGenerationFilter(subject);
         const current = await getAuthSubjectsCollection().findOne(filter);
         if (!current) continue;
         if (subject.personalEmail) {

@@ -16,11 +16,14 @@ import { DEFAULT_SCHOOL_EMAIL_ALIAS_MAX_IDLE_DAYS } from 'types/classlink';
 import {
     findAuthSubjectByIdentityKey,
     getAuthSubjectsCollection,
-    getOrCreateAuthSubjectLinkedTo,
+    claimVerifiedSchoolEmailSubject,
 } from '../models/AuthSubject';
 import {
     ensureClassLinkIdentityIndexes,
     getClassLinkIdentitiesCollection,
+    upsertClassLinkIdentity,
+    updateClassLinkIdentity,
+    type ClassLinkIdentityInput,
     type ClassLinkPrimaryEmail,
     type MongoClassLinkIdentityType,
 } from '../models/ClassLinkIdentity';
@@ -190,25 +193,49 @@ export const isTrustedSchoolEmail = (identity: IdentitySchool): boolean => {
 };
 
 /**
- * For a trusted, verified school email, make sure `email:<address>` resolves to this
- * person's subject, so a later email-code (Keycloak) sign-in lands on the same account.
- * An existing record is never changed; a different subject is only logged.
+ * Link a trusted school address to its existing subject. Refresh only its
+ * association generation, not email-code sign-in freshness.
  */
-export const linkTrustedEmailSubject = async (
+const linkTrustedEmailSubject = async (
     email: string,
     subject: string,
-    tenantId: string
+    tenantId: string,
+    exactVerified: boolean
 ): Promise<boolean> => {
-    const identityKey = `email:${email}`;
-    const existing = await findAuthSubjectByIdentityKey(identityKey);
-    const record =
-        existing ??
-        (await getOrCreateAuthSubjectLinkedTo(identityKey, subject, {
+    const linked = await claimVerifiedSchoolEmailSubject(email, subject, exactVerified);
+    if (!linked) console.warn('classlink.email_subject.mismatch', { tenantId });
+    return linked;
+};
+
+/**
+ * Publish the identity first, then the email mapping's atomic generation.
+ * Cleanup checks the current identity and compares the captured mapping
+ * generation when deleting. This ordering lets a normal association finish
+ * even if a previously captured mapping has already been retired.
+ * The verified school assertion is written only once linking succeeds.
+ */
+export const persistClassLinkSchoolIdentity = async (
+    input: ClassLinkIdentityInput,
+    { linkSchoolEmail, exactVerified }: { linkSchoolEmail: boolean; exactVerified: boolean }
+): Promise<MongoClassLinkIdentityType> => {
+    const identity = await upsertClassLinkIdentity(input);
+    const email = input.email;
+    if (!linkSchoolEmail || !email) return identity;
+    if (!(await linkTrustedEmailSubject(email, input.subject, input.tenantId, exactVerified)))
+        return identity;
+    if (!exactVerified) return identity;
+    const confirmed = await updateClassLinkIdentity(
+        input.identityKey,
+        { verifiedSchoolEmail: { address: email, at: input.lastAuthTime } },
+        {
+            subject: input.subject,
+            firebaseUid: input.firebaseUid,
             email,
-            emailVerified: true,
-        }));
-    if (record.subject !== subject) console.warn('classlink.email_subject.mismatch', { tenantId });
-    return record.subject === subject && record.emailVerified;
+            updatedAt: identity.updatedAt,
+        }
+    );
+    if (!confirmed) lockBusy();
+    return confirmed!;
 };
 
 /** The district's `schoolEmailAliasMaxIdleDays` (default 365; 0 turns the alias off). */
