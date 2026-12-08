@@ -46,6 +46,35 @@ export interface ClassLinkDeletionResult {
 }
 
 /**
+ * Protect current email mappings across account contact, school identity and
+ * personal-email ownership. Releasing a personal email excludes only that
+ * identity's personal link, never its school email or another identity's link.
+ * School alias eligibility and expiry remain the responsibility of sign-in;
+ * cleanup conservatively preserves an address still recorded by its subject.
+ */
+const hasCurrentEmailSubjectOwner = async (
+    address: string,
+    subject: string,
+    releasingIdentityKey?: string
+): Promise<boolean> => {
+    if (await findUserKeyByContactMethod({ type: 'email', value: address })) return true;
+    const otherIdentity = releasingIdentityKey
+        ? { identityKey: { $ne: releasingIdentityKey } }
+        : {};
+    return Boolean(
+        await getClassLinkIdentitiesCollection().findOne({
+            subject,
+            $or: [
+                { email: address },
+                { ...otherIdentity, personalEmail: address },
+                { ...otherIdentity, 'primaryEmail.email': address },
+                { ...otherIdentity, 'primaryEmail.replacedEmail': address },
+            ],
+        })
+    );
+};
+
+/**
  * Whether `email:<address>` may be removed with the ClassLink data. It is kept when it is
  * (or may be) another sign-in for a live account: the account's own contact email, or any
  * account's contact email. Only a personal email that the personal-email flow linked to
@@ -59,7 +88,10 @@ export const canDeletePersonalEmailSubject = async (
     address: string,
     subject: string,
     account: ClassLinkDeletionAccount,
-    { accountDeleted = false }: { accountDeleted?: boolean } = {}
+    {
+        accountDeleted = false,
+        releasingIdentityKey,
+    }: { accountDeleted?: boolean; releasingIdentityKey?: string } = {}
 ): Promise<boolean> => {
     const record = await findAuthSubjectByIdentityKey(`email:${address}`);
     if (!record || record.subject !== subject) return false;
@@ -70,7 +102,7 @@ export const canDeletePersonalEmailSubject = async (
         contact.value.trim().toLowerCase() === address
     )
         return false;
-    return !(await findUserKeyByContactMethod({ type: 'email', value: address }));
+    return !(await hasCurrentEmailSubjectOwner(address, subject, releasingIdentityKey));
 };
 
 /** Persist dependent record generations before deleting the identity. If this write
@@ -146,7 +178,10 @@ export const finishClassLinkSubjectCleanup = async (
     // Leave it in place while that original identity still exists.
     if (existing?._id.equals(checkpoint._id)) {
         await lock.assertHeld();
-        // If the original row has since changed, its old CAS cannot complete.
+        // A successful ClassLink sign-in upserts updatedAt; refreshing the
+        // original row invalidates its old CAS. While unchanged, retain the
+        // checkpoint for the authorized cascade rather than inferring permission
+        // for the dependent-cleanup worker to delete a live identity.
         if (existing.updatedAt.getTime() !== checkpoint.identityUpdatedAt.getTime()) {
             await discardClassLinkSubjectCleanup(checkpoint);
         } else {
@@ -170,14 +205,7 @@ export const finishClassLinkSubjectCleanup = async (
         if (subject.personalEmail) {
             if (!current.identityKey.startsWith('email:')) continue;
             const address = current.identityKey.slice('email:'.length);
-            if (
-                (await findUserKeyByContactMethod({ type: 'email', value: address })) ||
-                (await getClassLinkIdentitiesCollection().findOne({
-                    personalEmail: address,
-                    subject: subject.subject,
-                }))
-            )
-                continue;
+            if (await hasCurrentEmailSubjectOwner(address, subject.subject)) continue;
         } else if (current.identityKey !== checkpoint.identityKey) continue;
         await lock.assertHeld();
         // Any current school identity keeps its school sign-in. The separate,
