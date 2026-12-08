@@ -219,7 +219,10 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                         const found = await owner.invoke.getBoost(
                             getBoostUri(boostId, environment.DOMAIN_NAME)
                         );
-                        if (found.status !== 'LIVE' || !found.name?.startsWith('L4'))
+                        if (
+                            (found.status !== 'PROVISIONAL' && found.status !== 'LIVE') ||
+                            !found.name?.startsWith('L4')
+                        )
                             throw new Error('Select the published L4 badge from ChatGPT.');
                         const id = await owner.invoke.addAuthGrant({
                             name: 'Friday L4 nominations',

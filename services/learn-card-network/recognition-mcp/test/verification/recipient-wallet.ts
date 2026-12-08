@@ -62,7 +62,7 @@ const script: VerificationScript = async v => {
         v.expect(template.status).toBe('DRAFT');
         v.expect(
             await author.publishRecognitionTemplate(authorBinding, { boostId: template.boostId })
-        ).toMatchObject({ status: 'LIVE' });
+        ).toMatchObject({ status: 'PROVISIONAL' });
 
         const draftGrantId = await issuer.invoke.addAuthGrant({
             name: 'Draft one Recognition badge',

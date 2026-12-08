@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     findGrantById: vi.fn(),
     ownsGrant: vi.fn(),
     findSigningAuthority: vi.fn(),
+    findPrimarySigningAuthority: vi.fn(),
     readApproval: vi.fn(),
     saveApproval: vi.fn(),
     findProfileByDid: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock('@accesslayer/boost/relationships/read', () => ({
 vi.mock('@accesslayer/signing-authority/relationships/read', async importOriginal => ({
     ...(await importOriginal<typeof import('@accesslayer/signing-authority/relationships/read')>()),
     getSigningAuthorityForUserByName: mocks.findSigningAuthority,
+    getPrimarySigningAuthorityForUser: mocks.findPrimarySigningAuthority,
 }));
 vi.mock('src/recognition/approvals', async importOriginal => ({
     ...(await importOriginal<typeof import('src/recognition/approvals')>()),
@@ -583,6 +585,67 @@ describe('recognition approval identity', () => {
 
     afterEach(() => {
         environment.RECOGNITION_APPROVAL_DELEGATES = originalDelegates;
+    });
+
+    const setBatchFixture = () => {
+        const batchId = 'a'.repeat(64);
+        const expiresAt = new Date(Date.now() + 120_000).toISOString();
+        vi.mocked(cache.node.get).mockResolvedValueOnce(
+            JSON.stringify({
+                batchId,
+                issuerProfileId: issuer.profileId,
+                grantId,
+                expiresAt,
+                drafts: [
+                    {
+                        ...input,
+                        draftId: reviewInput.draftId,
+                        issuerProfileId: issuer.profileId,
+                        grantId,
+                        expiresAt,
+                    },
+                ],
+            })
+        );
+        return batchId;
+    };
+
+    it('denies access before disclosing a batch if the issuer no longer owns its grant', async () => {
+        const owner = await signedIn();
+        mocks.ownsGrant.mockResolvedValue(false);
+        const batchId = setBatchFixture();
+        await expect(owner.reviewBatch({ batchId })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        setBatchFixture();
+        await expect(
+            owner.approveBatch({
+                batchId,
+                selected: [{ draftId: reviewInput.draftId, reviewDigest: 'd'.repeat(64) }],
+            })
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        expect(mocks.findPrimarySigningAuthority).not.toHaveBeenCalled();
+        expect(mocks.readApproval).not.toHaveBeenCalled();
+    });
+
+    it('preserves the original organization’s approved batch history when the grant is revoked', async () => {
+        const owner = await signedIn();
+        mocks.findGrantById.mockResolvedValue({ ...grant, challenge, status: 'revoked' });
+        mocks.findPrimarySigningAuthority.mockResolvedValue({
+            signingAuthority: { endpoint: reviewInput.signingAuthority.endpoint },
+            relationship: { name: reviewInput.signingAuthority.name },
+        });
+        mocks.readApproval.mockResolvedValue({
+            ...savedReceipt,
+            issuerProfileId: issuer.profileId,
+            issuerDid: issuer.did,
+            recipientProfileId: recipient.profileId,
+            recipientDid: recipient.did,
+            grantId,
+        });
+        const batchId = setBatchFixture();
+        await expect(owner.reviewBatch({ batchId })).resolves.toMatchObject({
+            nominations: [{ status: 'approved', claim: savedReceipt }],
+        });
+        expect(mocks.ownsGrant).toHaveBeenCalledWith(grantId, issuer.profileId);
     });
 
     it('approves a provisional template and keeps controller DIDs internal', async () => {

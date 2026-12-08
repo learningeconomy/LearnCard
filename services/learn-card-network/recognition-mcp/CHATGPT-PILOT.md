@@ -12,6 +12,8 @@ The pilot uses a synthetic organization, test accounts, and a registered test si
 
 1. In ChatGPT Plugins, add the temporary HTTPS root as a custom MCP server with OAuth and dynamic client registration. Continue to LearnCard Recognition and use the test organization code.
 2. Start a fresh chat with the plugin. Supply a synthetic engineering rubric with L3, L4, and L5 criteria. Ask for the `preview_recognition_template` tool and show the L4 preview. Ask ChatGPT to save one template per level using `draft_recognition_template`. After reviewing them, ask it to publish those exact drafts with `publish_recognition_template`.
+   Publishing keeps the badge editable and ready for nominations. Ask ChatGPT to lock it only if you want to make it immutable.
+
 3. Put `{"boostId":"<published L4 id>"}` in `published-l4.json` inside the private pilot directory. This test operation enrolls the exact published template in the scheduled draft grant and runs the same Friday workload at a simulated Friday time against a merged-PR fixture. Existing OAuth author tokens do not gain new permissions. Reconnect and consent to the draft scope after enrollment.
 4. Open the resulting batch from `friday-batch.json` by asking ChatGPT to call `get_recognition_batch_status` with its batch ID. The card shows the nominees and their approval status. Use **Review in LearnCard** and sign in as the test reviewer. Inspect the evidence and select **Approve selected nominations**. Refresh the chat card to see the approved status.
 5. Open the resulting claim link as the test recipient. Select **Claim badge**. The pilot decrypts the credential, verifies the registered authority's signature, and checks that the recipient has exactly one badge.

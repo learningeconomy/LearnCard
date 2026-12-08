@@ -1811,11 +1811,20 @@ export type RecognitionAuthorTemplateInput = z.infer<
 export const RecognitionAuthorTemplateIdValidator = z.strictObject({ boostId: z.uuid() });
 export type RecognitionAuthorTemplateId = z.infer<typeof RecognitionAuthorTemplateIdValidator>;
 
+export const RecognitionPublishTemplateInputValidator = RecognitionAuthorTemplateIdValidator.extend(
+    {
+        lock: z.boolean().optional(),
+    }
+);
+export type RecognitionPublishTemplateInput = z.infer<
+    typeof RecognitionPublishTemplateInputValidator
+>;
+
 export const RecognitionAuthorTemplateReceiptValidator = z.object({
     boostId: z.uuid(),
     boostUri: z.string(),
     name: z.string(),
-    status: z.enum(['DRAFT', 'LIVE']),
+    status: LCNBoostStatus,
 });
 export type RecognitionAuthorTemplateReceipt = z.infer<
     typeof RecognitionAuthorTemplateReceiptValidator

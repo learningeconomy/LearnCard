@@ -117,14 +117,22 @@ it('persists and publishes a badge template only with its separate live author g
         data: { code: 'UNAUTHORIZED' },
     });
     const published = await author.publishRecognitionTemplate(binding, { boostId: draft.boostId });
-    expect(published).toEqual({ ...draft, status: 'LIVE' });
+    expect(published).toEqual({ ...draft, status: 'PROVISIONAL' });
     await expect(
         author.publishRecognitionTemplate(binding, { boostId: draft.boostId })
     ).resolves.toEqual(published);
-    expect((await getBoostById(draft.boostId))?.status).toBe('LIVE');
     expect((await nomination.recognition.listRecognitionTemplates.query()).records).toEqual([
-        { boostId: draft.boostId, name: input.template.name, status: 'LIVE' },
+        { boostId: draft.boostId, name: input.template.name, status: 'PROVISIONAL' },
     ]);
+    const [locked] = await Promise.all([
+        author.publishRecognitionTemplate(binding, { boostId: draft.boostId, lock: true }),
+        author.publishRecognitionTemplate(binding, { boostId: draft.boostId }),
+    ]);
+    expect(locked).toEqual({ ...draft, status: 'LIVE' });
+    await expect(
+        author.publishRecognitionTemplate(binding, { boostId: draft.boostId })
+    ).resolves.toEqual(locked);
+    expect((await getBoostById(draft.boostId))?.status).toBe('LIVE');
 
     await issuer.invoke.revokeAuthGrant(grantId);
     await expect(author.resolveGrant(binding)).resolves.toBeNull();
@@ -169,7 +177,7 @@ it.skipIf(!realClaim)(
             });
             await expect(
                 author.publishRecognitionTemplate(authorBinding, { boostId: authored.boostId })
-            ).resolves.toMatchObject({ status: 'LIVE' });
+            ).resolves.toMatchObject({ status: 'PROVISIONAL' });
 
             const grantId = await issuer.invoke.addAuthGrant({
                 name: 'Draft VC 2.0 badge nominations',

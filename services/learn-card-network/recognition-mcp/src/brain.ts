@@ -7,7 +7,7 @@ import type {
     RecognitionBatchStatus,
     RecognitionDraftInput,
     RecognitionDraftReceipt,
-    RecognitionAuthorTemplateId,
+    RecognitionPublishTemplateInput,
     RecognitionAuthorTemplateInput,
     RecognitionAuthorTemplateReceipt,
     RecognitionTemplateListInput,
@@ -42,7 +42,7 @@ export type RecognitionAuthorBrain = {
     ) => Promise<RecognitionAuthorTemplateReceipt>;
     publishRecognitionTemplate: (
         binding: RecognitionBinding,
-        input: RecognitionAuthorTemplateId,
+        input: RecognitionPublishTemplateInput,
         signal?: AbortSignal
     ) => Promise<RecognitionAuthorTemplateReceipt>;
 };

@@ -283,6 +283,41 @@ describe('Recognition MCP HTTP authentication', () => {
             );
             expect(unverified.status).toBe(401);
             expect(await unverified.json()).toMatchObject({ error: 'invalid_token' });
+
+            const published = {
+                boostId: draftInput.boostId,
+                boostUri: 'lc:network:example.test/trpc:boost:' + draftInput.boostId,
+                name: 'Reviewed badge',
+                status: 'PROVISIONAL',
+            };
+            publishRecognitionTemplate.mockResolvedValueOnce(published);
+            const publish = (lock?: boolean) =>
+                rpc(
+                    authorOnly,
+                    'tools/call',
+                    {
+                        name: 'publish_recognition_template',
+                        arguments: {
+                            boostId: draftInput.boostId,
+                            ...(lock === undefined ? {} : { lock }),
+                        },
+                    },
+                    undefined,
+                    endpoint
+                );
+            await expect((await publish()).json()).resolves.toMatchObject({
+                result: { structuredContent: published },
+            });
+            publishRecognitionTemplate.mockResolvedValueOnce({ ...published, status: 'LIVE' });
+            await expect((await publish(true)).json()).resolves.toMatchObject({
+                result: { structuredContent: { ...published, status: 'LIVE' } },
+            });
+            expect(
+                publishRecognitionTemplate.mock.calls.map(([, arguments_]) => arguments_)
+            ).toEqual([
+                { boostId: draftInput.boostId },
+                { boostId: draftInput.boostId, lock: true },
+            ]);
         } finally {
             await new Promise<void>(resolve => scopedServer.close(() => resolve()));
         }

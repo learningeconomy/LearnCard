@@ -5,7 +5,7 @@ import {
     type McpToolDefinition,
 } from '@learncard/mcp';
 import {
-    RecognitionAuthorTemplateIdValidator,
+    RecognitionPublishTemplateInputValidator,
     RecognitionAuthorTemplateInputValidator,
     RecognitionAuthorTemplateReceiptValidator,
     RecognitionDraftInputValidator,
@@ -157,18 +157,18 @@ const createAuthorTools = (
         oauthScopes: [RECOGNITION_AUTHOR_SCOPE],
         title: 'Publish Recognition Template',
         description:
-            'Publish one saved badge template after its author explicitly approves publication. This does not award a badge.',
+            'Publish one saved badge template after the author approves publication. It remains editable by default. Set lock: true only when the author explicitly asks to lock it. This does not award a badge.',
         annotations: {
             readOnlyHint: false,
-            destructiveHint: false,
+            destructiveHint: true,
             idempotentHint: true,
             openWorldHint: false,
         },
-        inputSchema: RecognitionAuthorTemplateIdValidator.shape,
+        inputSchema: RecognitionPublishTemplateInputValidator.shape,
         outputSchema: RecognitionAuthorTemplateReceiptValidator.shape,
         handler: async (args, context) => {
             const binding = getRecognitionAuthorBinding(context);
-            const input = RecognitionAuthorTemplateIdValidator.safeParse(args);
+            const input = RecognitionPublishTemplateInputValidator.safeParse(args);
             if (!input.success)
                 throw new McpToolError('invalid_request', 'Use a saved badge template ID.');
             const template = await brain.publishRecognitionTemplate(

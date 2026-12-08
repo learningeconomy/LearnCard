@@ -329,6 +329,10 @@ const getBatchForApprover = async (batchId: string, user: Parameters<typeof chec
             message: 'Recognition batch is unavailable.',
         });
     const issuer = await checkApprover(batch.issuerProfileId, user);
+    // A revoked grant still identifies the organization that owns approved batch history.
+    if (!(await isAuthGrantAssociatedWithProfile(batch.grantId, issuer.profileId))) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Recognition batch is unavailable.' });
+    }
     return { batch, issuer };
 };
 

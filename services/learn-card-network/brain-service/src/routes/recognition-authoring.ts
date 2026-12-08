@@ -3,9 +3,9 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { previewRecognitionTemplate } from '@learncard/helpers';
 import {
-    RecognitionAuthorTemplateIdValidator,
     RecognitionAuthorTemplateInputValidator,
     RecognitionAuthorTemplateReceiptValidator,
+    RecognitionPublishTemplateInputValidator,
     UnsignedAchievementCredentialValidator,
     type RecognitionAuthorTemplateReceipt,
     type RecognitionTemplatePreviewResult,
@@ -14,7 +14,7 @@ import {
 import { createBoost } from '@accesslayer/boost/create';
 import { getBoostById } from '@accesslayer/boost/read';
 import { canProfileEditBoost, getBoostOwner } from '@accesslayer/boost/relationships/read';
-import { updateBoost } from '@accesslayer/boost/update';
+import { publishRecognitionBoost, RECOGNITION_TEMPLATE_TYPE } from '@accesslayer/boost/update';
 import { getProfileByProfileId } from '@accesslayer/profile/read';
 import { getBoostUri } from '@helpers/boost.helpers';
 import { getDidWeb } from '@helpers/did.helpers';
@@ -22,7 +22,6 @@ import { recognitionAuthorRoute } from '@routes';
 import { BoostStatus } from 'types/boost';
 
 type Preview = Extract<RecognitionTemplatePreviewResult, { valid: true }>['preview'];
-const RECOGNITION_TEMPLATE_TYPE = 'Recognition';
 
 const makeBadgeTemplate = (preview: Preview, issuerDid: string) => {
     const { name, description, criteria, image, alignment, ctid } = preview;
@@ -105,7 +104,7 @@ export const recognitionAuthorProcedures = {
         }),
 
     publishRecognitionTemplate: recognitionAuthorRoute
-        .input(RecognitionAuthorTemplateIdValidator)
+        .input(RecognitionPublishTemplateInputValidator)
         .output(RecognitionAuthorTemplateReceiptValidator)
         .mutation(async ({ ctx, input }) => {
             const unavailable = new TRPCError({
@@ -126,12 +125,8 @@ export const recognitionAuthorProcedures = {
                 throw unavailable;
             }
 
-            if (boost.status === BoostStatus.enum.LIVE) {
-                return receipt(boost.id, ctx.domain, boost.name, 'LIVE');
-            }
-            if (boost.status !== BoostStatus.enum.DRAFT) throw unavailable;
-
-            await updateBoost(boost, { status: BoostStatus.enum.LIVE });
-            return receipt(boost.id, ctx.domain, boost.name, 'LIVE');
+            const published = await publishRecognitionBoost(boost.id, input.lock === true);
+            if (!published) throw unavailable;
+            return receipt(boost.id, ctx.domain, published.name, published.status);
         }),
 };
