@@ -43,6 +43,7 @@ import { acknowledgeInboxDispatches, deadLetterBatchItem } from '@accesslayer/in
 import {
     INBOX_ISSUE_OPERATION,
     INBOX_ISSUE_REQUEST_ID_PREFIX,
+    bindReplayContext,
 } from '@accesslayer/inbox-batch/operation';
 import { encryptInboxCredential, decryptInboxCredential } from './inbox-encryption.helpers';
 import {
@@ -87,7 +88,10 @@ export const submitInboxBatch = async (
     batch: IssueInboxCredentialBatch,
     ctx: Context,
     /** Keyed single calls only: the outcome recorded on waiting items of older jobs. */
-    superseded?: IssueInboxCredentialBatchItemResult
+    superseded?: IssueInboxCredentialBatchItemResult,
+    /** Keyed single calls only: stored on the job; admission replay looks only at its own
+     * operation's jobs, so a batch requestId never meets a keyed call's derived one. */
+    operation?: typeof INBOX_ISSUE_OPERATION
 ): Promise<InboxBatchReceipt> => {
     if (Buffer.byteLength(JSON.stringify(batch), 'utf8') > INBOX_BATCH_MAX_BYTES)
         throw new TRPCError({
@@ -137,6 +141,7 @@ export const submitInboxBatch = async (
         ...(superseded
             ? { superseded: await encryptInboxCredential(JSON.stringify(superseded)) }
             : {}),
+        ...(operation ? { operation } : {}),
     });
 };
 
@@ -303,7 +308,6 @@ export const processInboxQueueMessage = async (body: string, inline = false): Pr
     });
 };
 
-export { INBOX_ISSUE_REQUEST_ID_PREFIX };
 const SUPERSEDED_MESSAGE = 'Superseded by a later admission of this idempotency key.';
 const IN_PROGRESS_MESSAGE =
     'Issuance is in progress. Retry this same idempotency key; do not issue with a new key.';
@@ -325,6 +329,8 @@ export const issueKeyedInboxCredential = async (
     }
     const idempotencyKey = input.idempotencyKey;
     const replayKey = inboxItemReplayKey(profile.profileId, idempotencyKey);
+    // This call's replay identity: its body in its tenant and domain, as the worker stores it.
+    const requestHash = bindReplayContext(inboxItemRequestHash(input), ctx);
     // Namespace admission replay without changing the shared issuer/item-key identity.
     const request = {
         requestId: `${INBOX_ISSUE_REQUEST_ID_PREFIX}${fingerprint(idempotencyKey)}`,
@@ -376,7 +382,7 @@ export const issueKeyedInboxCredential = async (
         let own: IssueInboxCredentialBatchItemResult | undefined;
         if (current !== null) {
             try {
-                own = replayResult(current, inboxItemRequestHash(input), 0);
+                own = replayResult(current, requestHash, 0);
             } catch (again) {
                 const foreign =
                     again instanceof InboxBatchConflict && again.reason === 'IDEMPOTENCY_MISMATCH';
@@ -403,7 +409,7 @@ export const issueKeyedInboxCredential = async (
     ): Promise<ReturnType<typeof IssueInboxCredentialResponseValidator.parse>> => {
         let result: IssueInboxCredentialBatchItemResult;
         try {
-            result = replayResult(stored, inboxItemRequestHash(input), 0);
+            result = replayResult(stored, requestHash, 0);
         } catch (error) {
             // IN_PROGRESS is rethrown as is: the owner's outcome is not known yet, so a
             // waiting item must stay queued.
@@ -428,13 +434,19 @@ export const issueKeyedInboxCredential = async (
     // transaction; nothing is retired from here, where two calls could retire each other's job.
     let receipt: InboxBatchReceipt;
     try {
-        receipt = await submitInboxBatch(profile, request, ctx, {
-            success: false,
-            index: 0,
-            error: { code: 'CONFLICT', message: SUPERSEDED_MESSAGE },
-            idempotencyKey,
-            recipient: input.recipient,
-        });
+        receipt = await submitInboxBatch(
+            profile,
+            request,
+            ctx,
+            {
+                success: false,
+                index: 0,
+                error: { code: 'CONFLICT', message: SUPERSEDED_MESSAGE },
+                idempotencyKey,
+                recipient: input.recipient,
+            },
+            INBOX_ISSUE_OPERATION
+        );
     } catch (error) {
         if (!(error instanceof InboxBatchRequestIdConflict)) throw error;
         return refuse(

@@ -21,6 +21,7 @@ import {
     InboxDeliveryCheckpointError,
     InboxIssuancePreflightError,
 } from './inbox-issuance-error.helpers';
+import { REPLAY_HASH_SCOPE, bindReplayContext } from '@accesslayer/inbox-batch/operation';
 
 const INTERNAL_BATCH_CONCURRENCY = 10;
 const IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60;
@@ -60,10 +61,18 @@ export class InboxBatchConflict extends TRPCError {
     }
 }
 
+/**
+ * `requestHash` is the caller's item fingerprint bound to its tenant and domain
+ * (bindReplayContext). A record stored before records named their context, and whose context
+ * could not be established when it was read, holds the body fingerprint alone: it is compared
+ * with `unboundBodyHash` when the caller gives one (batch items, as they always did), and is
+ * otherwise a mismatch (a keyed single call never replays a record it cannot place).
+ */
 export const replayResult = (
     stored: string,
     requestHash: string,
-    index: number
+    index: number,
+    unboundBodyHash?: string
 ): IssueInboxCredentialBatchItemResult => {
     const decoded = JSON.parse(stored);
     // This namespace has always stored fingerprints. Missing hashes are corrupt records,
@@ -74,7 +83,8 @@ export const replayResult = (
             message: 'Corrupt inbox replay record',
         });
     }
-    if (decoded.requestHash !== requestHash) {
+    const expected = decoded.hashScope === REPLAY_HASH_SCOPE ? requestHash : unboundBodyHash;
+    if (expected === undefined || decoded.requestHash !== expected) {
         throw new InboxBatchConflict(
             'IDEMPOTENCY_MISMATCH',
             'This idempotency key was used for a different issuance.'
@@ -100,7 +110,8 @@ export const replayResult = (
 export const inboxItemReplayKey = (issuer: string, key: string): string =>
     `client:${fingerprint([issuer, key])}`;
 
-/** Use the same parsed effective input for worker and read-only replay checks. */
+/** The item's body fingerprint, from the same parsed effective input for worker and read-only
+ * replay checks. Replay identity binds it to the tenant and domain (bindReplayContext). */
 export const inboxItemRequestHash = (input: IssueInboxCredentialType): string => {
     const { idempotencyKey: _key, ...withoutKey } = input;
     // Batch merging always materializes an empty configuration, even when the
@@ -206,18 +217,22 @@ export const issueInboxBatch = async (
                     input.configuration.signingAuthority.name =
                         input.configuration.signingAuthority.name.toLowerCase();
                 }
-                const requestHash = key ? inboxItemRequestHash(input) : '';
+                // The key's replay identity is the item's body in the tenant and domain it is
+                // issued in: the same body from another context is a different issuance.
+                const bodyHash = key ? inboxItemRequestHash(input) : '';
+                const requestHash = key ? bindReplayContext(bodyHash, ctx) : '';
                 if (key) {
                     const stored = await replayCache.get(key);
                     if (stored === undefined) throw unavailable();
                     if (stored) {
-                        results[index] = replayResult(stored, requestHash, index);
+                        results[index] = replayResult(stored, requestHash, index, bodyHash);
                         continue;
                     }
                     const marker = JSON.stringify({
                         state: 'processing',
                         owner: randomUUID(),
                         requestHash,
+                        hashScope: REPLAY_HASH_SCOPE,
                     });
                     // Reserve before template resolution: it can be slow and two concurrent
                     // retries must not both reach issueToInbox. The marker is also the CAS owner.
@@ -238,7 +253,7 @@ export const issueInboxBatch = async (
                                 'Idempotency reservation changed. Retry this same key.'
                             );
                         }
-                        results[index] = replayResult(current, requestHash, index);
+                        results[index] = replayResult(current, requestHash, index, bodyHash);
                         continue;
                     }
                     reservation = marker;
@@ -283,7 +298,11 @@ export const issueInboxBatch = async (
                 };
                 issued = success;
                 if (key && reservation) {
-                    const replay = JSON.stringify({ ...success, requestHash });
+                    const replay = JSON.stringify({
+                        ...success,
+                        requestHash,
+                        hashScope: REPLAY_HASH_SCOPE,
+                    });
                     // Retry a transient failure once, always using CAS so a lost owner cannot
                     // overwrite another worker. A lost reply may mean the first commit succeeded.
                     let saved = await replayCache.compareAndSet(

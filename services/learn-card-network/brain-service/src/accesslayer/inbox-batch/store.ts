@@ -4,7 +4,13 @@ import type { ManagedTransaction } from 'neo4j-driver';
 import type { InboxBatchReceipt, IssueInboxCredentialBatchItemResult } from '@learncard/types';
 import { neogma } from '@instance';
 import { encryptInboxCredential, decryptInboxCredential } from '@helpers/inbox-encryption.helpers';
-import type { BatchItem, BatchJob, BatchReplayStore, InboxDispatchLease } from 'types/inbox-batch';
+import type {
+    BatchItem,
+    BatchJob,
+    BatchJobPayload,
+    BatchReplayStore,
+    InboxDispatchLease,
+} from 'types/inbox-batch';
 import { getInboxBatchState } from '@helpers/inbox-batch-status.helpers';
 import { ensureInboxBatchConstraints } from './schema';
 
@@ -13,7 +19,7 @@ export const LEASE_MS = 360_000;
 const CLEANUP_MARGIN_MS = 5_000;
 
 export { ensureInboxBatchConstraints } from './schema';
-import { INBOX_ISSUE_OPERATION, INBOX_ISSUE_REQUEST_ID_PREFIX } from './operation';
+import { INBOX_ISSUE_OPERATION, REPLAY_HASH_SCOPE, bindReplayContext } from './operation';
 
 /**
  * A request id that already holds another payload. Typed so that a caller which derives the
@@ -121,6 +127,9 @@ export const createBatchJob = async (input: {
     limit: number;
     /** Encrypted outcome for waiting items of strictly older jobs of this request. */
     superseded?: string;
+    /** `inbox.issue` for a keyed single call's job; absent for a batch. Admission replay only
+     * looks at jobs of the same operation, so the two requestId namespaces never meet. */
+    operation?: typeof INBOX_ISSUE_OPERATION;
 }): Promise<InboxBatchReceipt> => {
     const now = Date.now();
     const id = randomUUID();
@@ -166,10 +175,15 @@ export const createBatchJob = async (input: {
             // prevents a structurally incomplete batch from being returned as a valid replay.
             const prior = await tx.run(
                 `MATCH (b:InboxBatch {issuer: $issuer, requestId: $requestId})
-                WHERE b.createdAt > $cutoff
+                WHERE b.createdAt > $cutoff AND coalesce(b.operation, '') = $operation
                 MATCH (b)-[:HAS_ITEM]->(i:InboxBatchItem)
                 RETURN b, collect(i.state) AS states ORDER BY b.createdAt DESC, b.id DESC LIMIT 1`,
-                { issuer: input.issuer, requestId: input.requestId, cutoff: now - DAY }
+                {
+                    issuer: input.issuer,
+                    requestId: input.requestId,
+                    cutoff: now - DAY,
+                    operation: input.operation ?? '',
+                }
             );
             const batch = prior.records[0]?.get('b').properties;
             if (batch) {
@@ -202,9 +216,7 @@ export const createBatchJob = async (input: {
         }
         // KEY lock, after the request lock: this attempt's ordinal among the keyed single
         // attempts of its key, whatever their payload. A success under the key fences it.
-        const operation = input.requestId?.startsWith(INBOX_ISSUE_REQUEST_ID_PREFIX)
-            ? INBOX_ISSUE_OPERATION
-            : null;
+        const operation = input.operation ?? null;
         let keySeq: number | null = null;
         if (operation && input.items.length === 1) {
             const counted = await tx.run(
@@ -435,11 +447,48 @@ export const closeBatchRequest = async (
 export const readBatchReplay = async (replayKey: string): Promise<string | null> => {
     const result = await neogma.queryRunner.run(
         `MATCH (r:InboxBatchReplay {id: $id})
-         WHERE r.expiresAt IS NULL OR r.expiresAt > $now RETURN r.value AS value`,
+         WHERE r.expiresAt IS NULL OR r.expiresAt > $now
+         OPTIONAL MATCH (b:InboxBatch)-[:HAS_ITEM]->(:InboxBatchItem {id: r.itemId})
+         RETURN r.value AS value, b.payload AS payload`,
         { id: replayKey, now: Date.now() }
     );
     const value = result.records[0]?.get('value');
-    return value ? decryptInboxCredential(value) : null;
+    if (!value) return null;
+    return bindStoredContext(
+        await decryptInboxCredential(value),
+        result.records[0]?.get('payload') ?? undefined
+    );
+};
+
+/**
+ * A record written before replay records named their context holds the item's body
+ * fingerprint alone. While its job still holds its payload (an item that has not finished), the
+ * context it was issued in is known and the record is read bound to it. Otherwise it is
+ * returned as stored, unbound: a batch item still compares its body with it, as it always did,
+ * until the record expires; a keyed single call never replays it (replayResult).
+ */
+const bindStoredContext = async (stored: string, payload?: string): Promise<string> => {
+    let decoded: unknown;
+    try {
+        decoded = JSON.parse(stored);
+    } catch {
+        return stored;
+    }
+    if (
+        !payload ||
+        !decoded ||
+        typeof decoded !== 'object' ||
+        typeof (decoded as { requestHash?: unknown }).requestHash !== 'string' ||
+        (decoded as { hashScope?: unknown }).hashScope === REPLAY_HASH_SCOPE
+    )
+        return stored;
+    const { context } = JSON.parse(await decryptInboxCredential(payload)) as BatchJobPayload;
+    const record = decoded as { requestHash: string };
+    return JSON.stringify({
+        ...record,
+        requestHash: bindReplayContext(record.requestHash, context ?? {}),
+        hashScope: REPLAY_HASH_SCOPE,
+    });
 };
 
 export const batchReplayStore = (
@@ -790,13 +839,16 @@ export const recoverInboxJobs = async (deadline = Date.now() + 20_000): Promise<
             // under the REQUEST lock, which admission holds while it creates a job.
             await tx.run(
                 `MATCH (d:InboxBatchRequest) WHERE NOT EXISTS {
-                    MATCH (b:InboxBatch {issuer: d.issuer, requestId: d.requestId})
+                    MATCH (b:InboxBatch {issuer: d.issuer, requestId: d.requestId,
+                        operation: $operation})
                     WHERE b.requestHash = d.requestHash }
                 WITH d LIMIT 1000 SET d.lock = coalesce(d.lock, 0) + 1
                 WITH d WHERE NOT EXISTS {
-                    MATCH (b:InboxBatch {issuer: d.issuer, requestId: d.requestId})
+                    MATCH (b:InboxBatch {issuer: d.issuer, requestId: d.requestId,
+                        operation: $operation})
                     WHERE b.requestHash = d.requestHash }
-                DELETE d`
+                DELETE d`,
+                { operation: INBOX_ISSUE_OPERATION }
             );
         });
     if (deadline - Date.now() > CLEANUP_MARGIN_MS)
