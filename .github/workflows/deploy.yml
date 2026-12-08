@@ -547,11 +547,21 @@ jobs:
                   elif is_affected ai-passport-backend; then
                     echo "ai-passport-backend is affected."
                     deploy=true
-                  elif ! git diff --quiet "$NX_BASE" "$NX_HEAD" -- .github/workflows/deploy.yml; then
-                    echo "deploy.yml changed in $NX_BASE..$NX_HEAD."
-                    deploy=true
                   else
-                    echo "Nothing the MCP staging image depends on changed."
+                    # git diff --quiet exits 1 when the file differs and anything else when it can't
+                    # compare (bad base, shallow clone). A staging redeploy is idempotent, so when we
+                    # can't tell, deploy and say so rather than skip a change.
+                    rc=0
+                    git diff --quiet "$NX_BASE" "$NX_HEAD" -- .github/workflows/deploy.yml || rc=$?
+                    if [[ "$rc" == 0 ]]; then
+                      echo "Nothing the MCP staging image depends on changed."
+                    elif [[ "$rc" == 1 ]]; then
+                      echo "deploy.yml changed in $NX_BASE..$NX_HEAD."
+                      deploy=true
+                    else
+                      echo "::warning::Couldn't compare deploy.yml over $NX_BASE..$NX_HEAD (git exited $rc). Deploying MCP staging to be safe."
+                      deploy=true
+                    fi
                   fi
                   echo "mcp_staging_deploy=$deploy" >> "$GITHUB_OUTPUT"
 

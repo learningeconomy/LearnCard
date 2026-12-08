@@ -81,6 +81,20 @@ test('selection deploys when the compared range cannot be diffed', t => {
     }, dir, dir);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(readFileSync(output, 'utf8').trim(), 'mcp_staging_deploy=true');
+    assert.match(result.stdout, /::warning::Couldn't compare deploy\.yml/);
+    assert.doesNotMatch(result.stdout, /deploy\.yml changed in/);
+});
+
+test('selection says deploy.yml changed only when git reports a difference', t => {
+    const { dir, base, head } = repo(t, '.github/workflows/deploy.yml');
+    const output = path.join(dir, 'gh-output');
+    writeFileSync(output, '');
+    const result = run(selection, {
+        EVENT_NAME: 'push', MCP_STAGING_DEPLOY_ENABLED: 'true', IS_RELEASE: 'false', DEPLOY_MCP: '', TARGET_ENVIRONMENT: '',
+        AFFECTED: '', NX_BASE: base, NX_HEAD: head, GITHUB_OUTPUT: output,
+    }, dir, dir);
+    assert.match(result.stdout, /deploy\.yml changed in/);
+    assert.doesNotMatch(result.stdout, /::warning::/);
 });
 
 const prodRole = readFileSync(path.join(root, 'services/ai-passport-backend/fly.mcp.toml'), 'utf8')
