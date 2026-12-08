@@ -72,12 +72,10 @@ describe('Recognition approval storage', () => {
         expect(await getApprovedRecognitionClaim(input.boostUri, approval.challenge)).toEqual(
             approval
         );
-        expect(
-            await getApprovedRecognitionClaim(
-                input.boostUri.replace('%3A', ':'),
-                approval.challenge
-            )
-        ).toEqual(approval);
+        const unescapedBoostUri = 'lc:network:localhost:3100/trpc:boost:engineering-l4';
+        expect(await getApprovedRecognitionClaim(unescapedBoostUri, approval.challenge)).toEqual(
+            approval
+        );
         expect(
             await getApprovedRecognitionClaim(`${input.boostUri}-other`, approval.challenge)
         ).toBeNull();
