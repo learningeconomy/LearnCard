@@ -1,0 +1,111 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@environment', () => ({ environment: {} }));
+
+import cache from '@cache';
+import { createRecognitionDraft, getRecognitionDraft } from './drafts';
+
+const scope = { issuerProfileId: 'demo-org', grantId: 'scheduled-agent-grant' };
+const input = {
+    boostId: '5e916240-95e0-418b-a429-a87924caf28a',
+    recipientProfileId: 'engineer',
+    evidenceRefs: ['pull-request-demo'],
+};
+
+afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+});
+
+describe('recognition drafts', () => {
+    it('stores an opaque one-hour intent and does not extend its expiry on read', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-03T15:00:00Z'));
+
+        const { draftId, expiresAt } = await createRecognitionDraft(scope, input);
+        expect(expiresAt).toBe('2026-12-03T16:00:00.000Z');
+        expect(await cache.ttl(`recognitionDraft|${draftId}`)).toBe(3600);
+
+        vi.setSystemTime(new Date('2026-12-03T15:30:00Z'));
+        await expect(getRecognitionDraft(scope, draftId)).resolves.toEqual({
+            ...scope,
+            ...input,
+            expiresAt,
+        });
+        expect(await cache.ttl(`recognitionDraft|${draftId}`)).toBe(1800);
+
+        vi.setSystemTime(new Date(expiresAt));
+        await expect(getRecognitionDraft(scope, draftId)).resolves.toBeNull();
+    });
+
+    it('hides drafts from another organization or grant', async () => {
+        const { draftId } = await createRecognitionDraft(scope, input);
+
+        await expect(
+            getRecognitionDraft({ ...scope, issuerProfileId: 'other-org' }, draftId)
+        ).resolves.toBeNull();
+        await expect(
+            getRecognitionDraft({ ...scope, grantId: 'other-grant' }, draftId)
+        ).resolves.toBeNull();
+        await expect(getRecognitionDraft(scope, 'missing')).resolves.toBeNull();
+        await expect(getRecognitionDraft(scope, draftId)).resolves.toMatchObject(input);
+    });
+
+    it('returns a service error without logging rejected Redis command arguments', async () => {
+        const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        vi.spyOn(cache.node, 'setex').mockImplementationOnce(async (...args) => {
+            throw Object.assign(new Error('Redis reply failure'), {
+                command: { name: 'setex', args },
+            });
+        });
+
+        await expect(createRecognitionDraft(scope, input)).rejects.toMatchObject({
+            code: 'SERVICE_UNAVAILABLE',
+            cause: undefined,
+        });
+        expect(log.mock.calls).toEqual([['Recognition draft storage write failed']]);
+    });
+
+    it('fails if Redis cannot retrieve an intent', async () => {
+        vi.spyOn(cache, 'get').mockResolvedValueOnce(undefined);
+
+        await expect(getRecognitionDraft(scope, 'any-id')).rejects.toMatchObject({
+            code: 'SERVICE_UNAVAILABLE',
+        });
+    });
+
+    it('fails without exposing malformed cached data', async () => {
+        vi.spyOn(cache, 'get').mockResolvedValueOnce('malformed fixture');
+
+        await expect(getRecognitionDraft(scope, 'any-id')).rejects.toMatchObject({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'INTERNAL_SERVER_ERROR',
+        });
+    });
+
+    it.each([
+        {
+            case: 'too many references',
+            evidenceRefs: Array.from({ length: 21 }, () => 'reference'),
+        },
+        { case: 'an oversized reference', evidenceRefs: ['x'.repeat(2049)] },
+    ])('rejects $case when storing or returning a draft', async ({ evidenceRefs }) => {
+        const draft = { ...input, evidenceRefs };
+        const setDraft = vi.spyOn(cache.node, 'setex');
+        await expect(createRecognitionDraft(scope, draft)).rejects.toMatchObject({
+            name: 'ZodError',
+        });
+        expect(setDraft).not.toHaveBeenCalled();
+
+        vi.spyOn(cache, 'get').mockResolvedValueOnce(
+            JSON.stringify({
+                ...scope,
+                ...draft,
+                expiresAt: new Date(Date.now() + 60000).toISOString(),
+            })
+        );
+        await expect(getRecognitionDraft(scope, 'any-id')).rejects.toMatchObject({
+            code: 'INTERNAL_SERVER_ERROR',
+        });
+    });
+});

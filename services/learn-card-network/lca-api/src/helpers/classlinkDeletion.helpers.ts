@@ -1,6 +1,5 @@
 import { findAuthSubjectByIdentityKey, getAuthSubjectsCollection } from '../models/AuthSubject';
 import {
-    deleteClassLinkIdentitiesByIdentityKeys,
     getClassLinkIdentitiesCollection,
     type MongoClassLinkIdentityType,
 } from '../models/ClassLinkIdentity';
@@ -18,7 +17,7 @@ import {
 } from './classlinkContext.helpers';
 import {
     demotePersonalEmail,
-    markDemotePending,
+    getEmailChangeLockKey,
     withEmailChangeLockRetry,
 } from './classlinkPrimaryEmail.helpers';
 import { getAdminAuth } from './firebaseAdminAuth.helpers';
@@ -68,45 +67,6 @@ export const canDeletePersonalEmailSubject = async (
 };
 
 /**
- * LC-2409: put each promoted identity's Firebase user (T) and the account's contact back
- * before the identity (and its `primaryEmail` record) is deleted, so T does not keep a minor's
- * personal address. A busy lock is retried briefly. Returns the identity keys that still could
- * not be demoted (busy lock, no Firebase Admin, Firebase error): those are kept, with
- * `demotePending`, so the orphan guard keeps blocking the address; the orphan guard's own
- * demote at the next login with the address, or `cleanupOrphanClassLinkData`, finishes it.
- */
-const demoteBeforeDeletion = async (
-    account: ClassLinkDeletionAccount,
-    identities: MongoClassLinkIdentityType[],
-    reason: string
-): Promise<Set<string>> => {
-    const failed = new Set<string>();
-    const promoted = identities.filter(identity => identity.primaryEmail);
-    if (!promoted.length) return failed;
-    const auth = getAdminAuth();
-    for (const identity of promoted) {
-        try {
-            // Retried briefly while busy: once the account is deleted no route can finish it.
-            await withEmailChangeLockRetry(
-                account.primaryDid || identity.primaryDid || identity.identityKey,
-                async lock => {
-                    const fresh = await getClassLinkIdentitiesCollection().findOne({
-                        identityKey: identity.identityKey,
-                    });
-                    if (fresh?.primaryEmail)
-                        await demotePersonalEmail({ auth, identity: fresh, reason, lock });
-                }
-            );
-        } catch {
-            failed.add(identity.identityKey);
-            console.warn('classlink.primary_email.demote_deferred', { reason });
-            await markDemotePending(identity.identityKey, reason).catch(() => undefined);
-        }
-    }
-    return failed;
-};
-
-/**
  * Server-side cascade for deleting an account's ClassLink data. Removes every ClassLink
  * identity the account owns (by Firebase uid, Keycloak subject or recorded DID; never one whose
  * recorded DID belongs to another live account, see `findClassLinkIdentitiesForAccount`), the
@@ -135,42 +95,125 @@ export const deleteClassLinkDataForAccount = async (
     // account's school data with nobody able to delete it.
     const candidates = [...matched.identities, ...matched.orphaned];
     const accountDeleted = options.accountDeleted ?? false;
-    const deferred = await demoteBeforeDeletion(
-        account,
-        candidates,
-        accountDeleted ? 'account_deleted' : 'data_deleted'
-    );
-    const identities = candidates.filter(identity => !deferred.has(identity.identityKey));
-    // A demote on a live account restored its contact: check subjects against the fresh one.
-    const demoted = identities.some(identity => identity.primaryEmail);
-    const live =
-        demoted && !accountDeleted && account.primaryDid
-            ? await findUserKeyByDid(account.primaryDid)
-            : null;
-    const current: ClassLinkDeletionAccount = live
-        ? { ...account, contactMethod: live.contactMethod }
-        : account;
+    const deferred = new Set<string>();
+    const identities: MongoClassLinkIdentityType[] = [];
     let authSubjects = 0;
-    for (const identity of identities) {
-        const address = identity.personalEmail?.trim().toLowerCase();
-        if (
-            address &&
-            (await canDeletePersonalEmailSubject(address, identity.subject, current, {
-                accountDeleted,
-            }))
-        )
-            authSubjects += (
-                await getAuthSubjectsCollection().deleteOne({
-                    identityKey: `email:${address}`,
-                    subject: identity.subject,
-                })
-            ).deletedCount;
+    for (const candidate of candidates) {
+        const reason = accountDeleted ? 'account_deleted' : 'data_deleted';
+        // Even an identity without a promotion must hold the account email lock
+        // through its fresh read, demotion, deletion and subject cleanup.
+        const lockDid = candidate.primaryDid || account.primaryDid;
+        const lockKey = lockDid ? await getEmailChangeLockKey(lockDid) : candidate.identityKey;
+        let failedPromotion = candidate.primaryEmail;
+        try {
+            await withEmailChangeLockRetry(lockKey, async lock => {
+                const freshMatches = await matchClassLinkIdentitiesForAccount(account);
+                const fresh = [...freshMatches.identities, ...freshMatches.orphaned].find(
+                    identity => identity.identityKey === candidate.identityKey
+                );
+                if (!fresh) return;
+                if (fresh.primaryDid !== candidate.primaryDid) {
+                    deferred.add(fresh.identityKey);
+                    return;
+                }
+                failedPromotion = fresh.primaryEmail;
+                if (fresh.primaryEmail)
+                    await demotePersonalEmail({
+                        auth: getAdminAuth(),
+                        identity: fresh,
+                        reason,
+                        lock,
+                    });
+                const current = await getClassLinkIdentitiesCollection().findOne({
+                    identityKey: fresh.identityKey,
+                });
+                if (!current) return;
+                if (
+                    current.primaryEmail ||
+                    current.primaryDid !== fresh.primaryDid ||
+                    current.firebaseUid !== fresh.firebaseUid ||
+                    current.subject !== fresh.subject
+                ) {
+                    deferred.add(fresh.identityKey);
+                    return;
+                }
+                await lock.assertHeld();
+                const removed = await getClassLinkIdentitiesCollection().deleteOne({
+                    identityKey: current.identityKey,
+                    primaryDid: current.primaryDid ?? { $exists: false },
+                    firebaseUid: current.firebaseUid,
+                    subject: current.subject,
+                    updatedAt: current.updatedAt,
+                    primaryEmail: { $exists: false },
+                });
+                if (!removed.deletedCount) {
+                    deferred.add(fresh.identityKey);
+                    return;
+                }
+                identities.push(current);
+                // Don't remove a newly created identity's accompanying subject.
+                if (
+                    await getClassLinkIdentitiesCollection().findOne({
+                        identityKey: current.identityKey,
+                    })
+                )
+                    return;
+                const live =
+                    !accountDeleted && account.primaryDid
+                        ? await findUserKeyByDid(account.primaryDid)
+                        : null;
+                const currentAccount = live
+                    ? { ...account, contactMethod: live.contactMethod }
+                    : account;
+                const address = current.personalEmail?.trim().toLowerCase();
+                if (
+                    address &&
+                    (await canDeletePersonalEmailSubject(address, current.subject, currentAccount, {
+                        accountDeleted,
+                    }))
+                ) {
+                    await lock.assertHeld();
+                    authSubjects += (
+                        await getAuthSubjectsCollection().deleteOne({
+                            identityKey: `email:${address}`,
+                            subject: current.subject,
+                        })
+                    ).deletedCount;
+                }
+                await lock.assertHeld();
+                if (
+                    await getClassLinkIdentitiesCollection().findOne({
+                        identityKey: current.identityKey,
+                    })
+                )
+                    return;
+                authSubjects += (
+                    await getAuthSubjectsCollection().deleteMany({
+                        identityKey: current.identityKey,
+                    })
+                ).deletedCount;
+            });
+        } catch {
+            deferred.add(candidate.identityKey);
+            console.warn('classlink.primary_email.demote_deferred', { reason });
+            if (failedPromotion)
+                await getClassLinkIdentitiesCollection()
+                    .updateOne(
+                        {
+                            identityKey: candidate.identityKey,
+                            'primaryEmail.uid': failedPromotion.uid,
+                            'primaryEmail.at': failedPromotion.at,
+                        },
+                        {
+                            $set: {
+                                demotePending: { reason, at: new Date() },
+                                updatedAt: new Date(),
+                            },
+                        }
+                    )
+                    .catch(() => undefined);
+        }
     }
-    const identityKeys = identities.map(identity => identity.identityKey);
-    if (identityKeys.length)
-        authSubjects += (
-            await getAuthSubjectsCollection().deleteMany({ identityKey: { $in: identityKeys } })
-        ).deletedCount;
 
     // Includes the identities' uids unless another live account owns their history; never
     // re-add them here, or a stale-uid wallet could delete the owner's transcript rows.
@@ -180,14 +223,13 @@ export const deleteClassLinkDataForAccount = async (
         ...identities.map(identity => identity.primaryDid ?? ''),
     ];
     const transcriptRequests = await deleteTranscriptRequestsForAccount({ firebaseUids, dids });
-    const deletedIdentities = await deleteClassLinkIdentitiesByIdentityKeys(identityKeys);
     // Only lift the lock once the account itself is gone. A live student calling
     // deleteMyData must not be able to unlock minor preferences with one API call.
     const privacyLocks = options.clearPrivacyLock
         ? await clearPrivacyLocks(dids, CLASSLINK_PRIVACY_LOCK_SOURCE)
         : 0;
     return {
-        identities: deletedIdentities,
+        identities: identities.length,
         transcriptRequests,
         authSubjects,
         privacyLocks,

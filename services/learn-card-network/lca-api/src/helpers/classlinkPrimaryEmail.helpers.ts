@@ -504,6 +504,37 @@ const isStrayFirebaseUser = async (user: admin.auth.UserRecord): Promise<boolean
     !(await getClassLinkIdentitiesCollection().findOne({ firebaseUid: user.uid }));
 
 /**
+ * Renew a previously verified school alias despite an unused, unverified Firebase
+ * email placeholder. Do not change or delete that Firebase record: the existing
+ * alias resolver already prefers a live verified alias over an unverified holder.
+ * A real account, linked login, or a different address must never qualify.
+ */
+export const canRenewSchoolEmailWithPlaceholder = async (
+    identity: MongoClassLinkIdentityType | null | undefined,
+    email: string,
+    exactVerified: boolean,
+    holder: admin.auth.UserRecord
+): Promise<boolean> => {
+    if (
+        !identity ||
+        !exactVerified ||
+        normalize(identity.email) !== email ||
+        normalize(identity.verifiedSchoolEmail?.address) !== email ||
+        !isTrustedSchoolEmail(identity) ||
+        holder.emailVerified !== false ||
+        normalize(holder.email) !== email ||
+        holder.phoneNumber ||
+        holder.disabled ||
+        Object.keys(holder.customClaims ?? {}).length > 0
+    )
+        return false;
+    const aliasUid = identity.primaryEmail
+        ? identity.primaryEmail.state === 'active' && identity.primaryEmail.uid
+        : identity.demotedPrimaryEmail?.uid;
+    return aliasUid === identity.firebaseUid && (await isStrayFirebaseUser(holder));
+};
+
+/**
  * Decide, after the code proof and before any write, whether `email` can become the sign-in
  * email of T (`identity.firebaseUid`). Throws `PRECONDITION_FAILED` (reason `account_moved`)
  * when T is not a login of the account, `CONFLICT` when another account uses the address.
@@ -536,9 +567,9 @@ export const planPrimaryEmail = async ({
         !current ||
         isSyntheticEmail(current) ||
         current === normalize(identity.email) ||
-        current === normalize(identity.primaryEmail?.email) ||
-        current === normalize(identity.primaryEmail?.replacedEmail) ||
-        current === email;
+        (identity.primaryEmail?.uid === uid &&
+            (current === normalize(identity.primaryEmail.email) ||
+                current === normalize(identity.primaryEmail.replacedEmail)));
     if (!replaceable) return { kind: 'own-email' };
 
     let reclaimUid: string | undefined;
@@ -986,7 +1017,11 @@ export const demotePersonalEmail = async ({
     const promotedEmails = [record.email, record.replacedEmail].filter((value): value is string =>
         Boolean(value)
     );
-    const user = await getFirebaseUserOrUndefined(auth, record.uid);
+    const uidOwner = await findUserKeyByAuthProvider('firebase', record.uid);
+    const foreignOwner = Boolean(
+        uidOwner && identity.primaryDid && !getAccountDids(uidOwner).includes(identity.primaryDid)
+    );
+    const user = foreignOwner ? undefined : await getFirebaseUserOrUndefined(auth, record.uid);
     const held = normalize(user?.email);
     let restoredEmail: string | undefined;
     if (user && held && promotedEmails.includes(held)) {
@@ -1011,7 +1046,7 @@ export const demotePersonalEmail = async ({
 
     const account =
         userKey ??
-        (await findUserKeyByAuthProvider('firebase', record.uid)) ??
+        (foreignOwner ? null : uidOwner) ??
         (identity.primaryDid ? await findUserKeyByDid(identity.primaryDid) : null);
     if (account?._id && record.prevContactMethod) {
         for (const address of promotedEmails) {

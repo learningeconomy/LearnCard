@@ -60,6 +60,7 @@ describe('HCP v1 contract grants tied to ConsentFlow terms', () => {
         contractId: 'tutor',
         status: 'live',
         expiresAt: null,
+        hcpCategories: null,
         ...overrides,
     });
     const allowWithTerms = (extra: Record<string, unknown> = {}) =>
@@ -182,5 +183,121 @@ describe('HCP v1 contract grants tied to ConsentFlow terms', () => {
             }),
         ]);
         expect(await searched(h, grant.grantId)).toEqual(['goals_and_constraints']);
+    });
+});
+
+describe('HCP v1 contract grants follow the categories chosen in ConsentFlow terms (terms.hcp)', () => {
+    const TERMS = 'lc:network:brain.test/trpc:terms:t2';
+    const tokens: TokenSignerConfig = {
+        signer: generateLocalSigner(),
+        issuerUrl: 'http://as.test',
+        resourceUrl: 'http://rs.test/mcp',
+    };
+    const terms = (hcpCategories: string[] | null): HcpTerms => ({
+        uri: TERMS,
+        consenterDid: SUBJECT_DID,
+        contractId: 'tutor',
+        status: 'live',
+        expiresAt: null,
+        hcpCategories,
+    });
+    const allow = (extra: Record<string, unknown> = {}) =>
+        CreateGrantInputSchema.parse({
+            client: { id: CLIENT_DID },
+            source: { type: 'consentflow', contractUri: URI, contractVersion: 1, termsUri: TERMS },
+            ...extra,
+        });
+    const setup = (chosen: string[] | null) => {
+        const h = makeHarness();
+        publish(h, contract());
+        h.terms.set(TERMS, terms(chosen));
+        return h;
+    };
+
+    it('issues the grant from the terms, with no access in the request', async () => {
+        const h = setup(['education_learner_profile']);
+        const grant = await createGrant(h.deps, subject, allow());
+        expect(grant.access).toEqual([
+            expect.objectContaining({
+                actions: ['read'],
+                categories: ['education_learner_profile'],
+            }),
+        ]);
+        expect(await searched(h, grant.grantId)).toEqual(['education_learner_profile']);
+    });
+
+    it('never goes wider than the terms, even when the request asks for more', async () => {
+        const h = setup(['education_learner_profile']);
+        const grant = await createGrant(
+            h.deps,
+            subject,
+            allow({
+                access: [
+                    {
+                        actions: ['read'],
+                        categories: ['education_learner_profile', 'goals_and_constraints'],
+                        purposes: [{ code: PURPOSE, description: 'Tutoring' }],
+                    },
+                ],
+            })
+        );
+        expect(grant.access[0]?.categories).toEqual(['education_learner_profile']);
+    });
+
+    it('refuses a grant when the terms chose no HCP categories', async () => {
+        const h = setup([]);
+        await expect(createGrant(h.deps, subject, allow())).rejects.toMatchObject({
+            type: 'malformed-request',
+        });
+    });
+
+    it('keeps the contract-wide grant when the terms say nothing about HCP', async () => {
+        const h = setup(null);
+        const grant = await createGrant(h.deps, subject, allow());
+        expect(grant.access[0]?.categories).toEqual([
+            'goals_and_constraints',
+            'education_learner_profile',
+        ]);
+    });
+
+    it('narrows a live grant when the person drops a category in the terms, and the bearer follows', async () => {
+        const h = setup(['goals_and_constraints', 'education_learner_profile']);
+        const grant = await createGrant(h.deps, subject, allow());
+        const { accessToken } = await mintAccessToken(tokens, {
+            grantId: grant.grantId,
+            clientDid: CLIENT_DID,
+            oauthClientId: 'client-1',
+            scope: 'hcp:goals_and_constraints:read hcp:education_learner_profile:read',
+        });
+        expect(await searched(h, grant.grantId)).toEqual([
+            'goals_and_constraints',
+            'education_learner_profile',
+        ]);
+
+        h.terms.set(TERMS, terms(['education_learner_profile']));
+        expect(await searched(h, grant.grantId)).toEqual(['education_learner_profile']);
+        expect(await resolveBearerToGrant(h.deps, tokens, accessToken)).toMatchObject({
+            ok: true,
+            auth: { scopes: ['hcp:education_learner_profile:read'] },
+        });
+
+        h.terms.set(TERMS, terms([]));
+        expect(await resolveBearerToGrant(h.deps, tokens, accessToken)).toMatchObject({
+            ok: false,
+            error: 'revoked_grant',
+        });
+    });
+
+    it('does not widen a live grant when the person adds a category later', async () => {
+        const h = setup(['goals_and_constraints']);
+        const grant = await createGrant(h.deps, subject, allow());
+        h.terms.set(TERMS, terms(['goals_and_constraints', 'education_learner_profile']));
+        expect(await searched(h, grant.grantId)).toEqual(['goals_and_constraints']);
+        // The app issues a new grant from the updated terms; it supersedes the old one.
+        const next = await createGrant(h.deps, subject, allow());
+        expect(await searched(h, next.grantId)).toEqual([
+            'goals_and_constraints',
+            'education_learner_profile',
+        ]);
     });
 });

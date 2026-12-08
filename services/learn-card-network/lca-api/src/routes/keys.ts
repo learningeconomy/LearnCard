@@ -25,7 +25,9 @@ import { maskEmail } from '@helpers/maskEmail';
 import { isSyntheticEmail } from '@helpers/syntheticEmail.helpers';
 import {
     finishServerDeletion,
+    resumePendingDeletion,
     markFirebaseDeletionGeneration,
+    withAccountLifecycleLock,
 } from '@helpers/accountDeletion.helpers';
 import { pinClassLinkIdentitiesToAccount } from '@helpers/classlinkContext.helpers';
 import {
@@ -71,10 +73,10 @@ import {
     isRecoveryMethodConfirmed,
     upgradeContactMethodByAuthProvider,
     claimDeletionReceipt,
+    hasPendingAccountDeletion,
     deletionReceiptId,
     readDeletionReceipt,
     recordLegacyDeletion,
-    renewDeletionReceipt,
     type PendingAccountDeletion,
     type DeletionOutcome,
     completeIdentityRebind,
@@ -496,20 +498,6 @@ const cancelPendingEscrowHolds = async (
     }
 };
 
-const resumePendingDeletion = async (
-    id: string,
-    pending: PendingAccountDeletion
-): Promise<DeletionOutcome> => {
-    // Allow the active Lambda (29s request timeout) to finish before handing off.
-    if (Date.now() - pending.startedAt.getTime() < 60_000)
-        throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });
-
-    const startedAt = new Date(Date.now());
-    if (!(await renewDeletionReceipt(id, pending.startedAt, startedAt)))
-        throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });
-    return finishServerDeletion(id, { ...pending, startedAt });
-};
-
 export const keysRouter = t.router({
     startRecoverySession: openRoute
         .meta({
@@ -756,110 +744,137 @@ export const keysRouter = t.router({
             })
         )
         .mutation(async ({ input, ctx }) => {
-            // Record the account's DID on its ClassLink identities before the token is spent
-            // and before the old login is removed, so a wallet later created with that uid
-            // cannot claim them. A failed pin throws here, leaving the token usable for a
-            // retry; it only fills an unset DID on the account's own identities.
+            // Inspect the proof before acquiring the lifecycle locks; consume only
+            // after the account and replacement login are validated under those locks.
             const peeked = await peekRecoverySession(input.recoverySessionToken, 'rebind');
-            if (peeked && AuthProviderTypeValidator.safeParse(peeked.authProvider?.type).success) {
-                const peekedUserKey = await findUserKeyByAuthProvider(
-                    peeked.authProvider.type,
-                    peeked.authProvider.id
-                );
-                // Same ownership rule as assertDidOwner below; a mismatch is rejected there.
-                if (
-                    peekedUserKey?.primaryDid &&
-                    peekedUserKey.primaryDid === ctx.user.did &&
-                    input.primaryDid === ctx.user.did
-                ) {
-                    await pinClassLinkIdentitiesToAccount(peekedUserKey);
-                }
+            if (
+                !peeked ||
+                !AuthProviderTypeValidator.safeParse(peeked.authProvider?.type).success
+            ) {
+                // Preserve single-use behavior for a token submitted to the wrong scope.
+                await requireRecoverySessionRecord(input.recoverySessionToken, 'rebind');
+                throw new TRPCError({
+                    code: 'UNAUTHORIZED',
+                    message: 'This recovery session is invalid or expired. Start again.',
+                });
             }
-
-            const session = await requireRecoverySessionRecord(
-                input.recoverySessionToken,
-                'rebind'
-            );
-            const oldAuthProvider = session.authProvider;
-            const oldUserKey = await requireUserKey(oldAuthProvider, 'Recovery account not found.');
-
-            assertDidOwner(oldUserKey, ctx.user.did);
-            if (input.primaryDid !== ctx.user.did) {
+            const oldAuthProvider = peeked.authProvider;
+            if (input.primaryDid !== ctx.user.did)
                 throw new TRPCError({
                     code: 'FORBIDDEN',
                     message: 'Recovered DID does not match.',
                 });
-            }
-
-            const newUser = await verifyAuthToken(
-                input.newAuthToken || ctx.providerToken || '',
-                input.providerType
-            );
-            const newContactMethod = getContactMethodFromUser(newUser);
-
-            if (!newContactMethod) {
-                throw new TRPCError({
-                    code: 'BAD_REQUEST',
-                    message: 'New sign-in needs an email or phone.',
-                });
-            }
-
-            const seed = environment.SEED;
-            if (!seed) {
-                throw new TRPCError({
-                    code: 'INTERNAL_SERVER_ERROR',
-                    message: 'Server configuration error.',
-                });
-            }
-
-            const result = await completeIdentityRebind({
-                oldAuthProvider,
-                newAuthProvider: { type: input.providerType, id: newUser.id },
-                newContactMethod,
-                primaryDid: input.primaryDid,
-                authShare: encryptAuthShare(input.authShare, seed),
-                // A PIN-release token is no longer used up by the PIN sign-in itself (keep
-                // mode never calls this route), so it may still be live here. Pin it to the
-                // version the PIN released: once "Secure my account" (or any rotation)
-                // moves the account on, the token can no longer wipe and rebind.
-                ...(session.origin === 'pin-release'
-                    ? { expectedShareVersion: session.shareVersion ?? -1 }
-                    : {}),
-                // Every token origin (phrase, passkey, backup, waiting-period hold, PIN)
-                // is bound to the epoch it was minted at, enforced in the update filter:
-                // after a revoke or another wiping rebind, no older token can rebind.
-                expectedSecurityEpoch: getRecoverySessionEpoch(session),
-            });
-
-            if (!result) {
-                throw new TRPCError({
-                    code: 'CONFLICT',
-                    message: 'The new sign-in is already linked or recovery state changed.',
-                });
-            }
-            // Fill-only re-pin for a ClassLink identity created on the old uid between the
-            // pin above and the commit. Best effort: the pin before the commit is the guarantee.
-            await pinClassLinkIdentitiesToAccount(oldUserKey).catch(() => undefined);
-            // Read before the demote below ends the school alias, so the school address still
-            // hears about the rebind (LC-2409). Never throws.
-            const schoolRecipients = await getSchoolNoticeRecipients(oldUserKey);
-            // The old login no longer opens the account: demote a personal email promoted on
-            // it (or record demotePending). Never throws.
-            await demoteUnlinkedPrimaryEmails(input.primaryDid, 'rebind');
-
-            // Notification is intentionally fail-open after the security update commits.
-            void notifyIdentityRebind(
-                oldUserKey,
-                newContactMethod,
-                ctx.tenant?.emailBranding,
-                schoolRecipients
-            ).catch(error => console.error('[completeRecoveryRebind] Notification failed:', error));
-
-            return {
-                success: true as const,
-                shareVersion: result.shareVersion,
-                recoveryMethodsRequireConfirmation: result.methodsRequiringConfirmation,
+            const newToken = input.newAuthToken || ctx.providerToken || '';
+            const newUser = await verifyAuthToken(newToken, input.providerType);
+            const newAuthProvider: AuthProviderMapping = {
+                type: input.providerType,
+                id: newUser.id,
             };
+            return withAccountLifecycleLock(
+                [oldAuthProvider, newAuthProvider],
+                ctx.user.did,
+                async lock => {
+                    const freshUser = await verifyAuthToken(newToken, input.providerType, {
+                        checkRevoked: true,
+                    });
+                    if (freshUser.id !== newAuthProvider.id)
+                        throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sign-in changed' });
+                    const newContactMethod = getContactMethodFromUser(freshUser);
+                    if (!newContactMethod)
+                        throw new TRPCError({
+                            code: 'BAD_REQUEST',
+                            message: 'New sign-in needs an email or phone.',
+                        });
+                    if (
+                        (await hasPendingAccountDeletion(oldAuthProvider, ctx.user.did)) ||
+                        (await hasPendingAccountDeletion(newAuthProvider, ctx.user.did))
+                    )
+                        throw new TRPCError({
+                            code: 'CONFLICT',
+                            message: 'Account deletion is in progress',
+                        });
+                    const oldUserKey = await requireUserKey(
+                        oldAuthProvider,
+                        'Recovery account not found.'
+                    );
+                    assertDidOwner(oldUserKey, ctx.user.did);
+                    // Fill the existing ClassLink account DID before unlinking its login.
+                    // If pinning fails, the caller's recovery proof remains usable.
+                    await lock.assertHeld();
+                    await pinClassLinkIdentitiesToAccount(oldUserKey);
+                    const session = await requireRecoverySessionRecord(
+                        input.recoverySessionToken,
+                        'rebind'
+                    );
+                    if (
+                        session.authProvider.type !== oldAuthProvider.type ||
+                        session.authProvider.id !== oldAuthProvider.id
+                    )
+                        throw new TRPCError({
+                            code: 'FORBIDDEN',
+                            message: 'Recovery session changed.',
+                        });
+                    const seed = environment.SEED;
+                    if (!seed) {
+                        throw new TRPCError({
+                            code: 'INTERNAL_SERVER_ERROR',
+                            message: 'Server configuration error.',
+                        });
+                    }
+
+                    await lock.assertHeld();
+                    const result = await completeIdentityRebind({
+                        oldAuthProvider,
+                        newAuthProvider,
+                        newContactMethod,
+                        primaryDid: input.primaryDid,
+                        authShare: encryptAuthShare(input.authShare, seed),
+                        // A PIN-release token is no longer used up by the PIN sign-in itself (keep
+                        // mode never calls this route), so it may still be live here. Pin it to the
+                        // version the PIN released: once "Secure my account" (or any rotation)
+                        // moves the account on, the token can no longer wipe and rebind.
+                        ...(session.origin === 'pin-release'
+                            ? { expectedShareVersion: session.shareVersion ?? -1 }
+                            : {}),
+                        // Every token origin (phrase, passkey, backup, waiting-period hold, PIN)
+                        // is bound to the epoch it was minted at, enforced in the update filter:
+                        // after a revoke or another wiping rebind, no older token can rebind.
+                        expectedSecurityEpoch: getRecoverySessionEpoch(session),
+                    });
+
+                    if (!result) {
+                        throw new TRPCError({
+                            code: 'CONFLICT',
+                            message: 'The new sign-in is already linked or recovery state changed.',
+                        });
+                    }
+                    // Fill-only re-pin for a ClassLink identity created on the old uid between the
+                    // pin above and the commit. Best effort: the pin before the commit is the guarantee.
+                    await pinClassLinkIdentitiesToAccount(oldUserKey).catch(() => undefined);
+                    // Read before the demote below ends the school alias, so the school address still
+                    // hears about the rebind (LC-2409). Never throws.
+                    const schoolRecipients = await getSchoolNoticeRecipients(oldUserKey);
+                    // The old login no longer opens the account: demote a personal email promoted on
+                    // it (or record demotePending). Never throws.
+                    await demoteUnlinkedPrimaryEmails(input.primaryDid, 'rebind');
+
+                    // Notification is intentionally fail-open after the security update commits.
+                    void notifyIdentityRebind(
+                        oldUserKey,
+                        newContactMethod,
+                        ctx.tenant?.emailBranding,
+                        schoolRecipients
+                    ).catch(error =>
+                        console.error('[completeRecoveryRebind] Notification failed:', error)
+                    );
+
+                    return {
+                        success: true as const,
+                        shareVersion: result.shareVersion,
+                        recoveryMethodsRequireConfirmation: result.methodsRequiringConfirmation,
+                    };
+                }
+            );
         }),
 
     /**
@@ -906,108 +921,136 @@ export const keysRouter = t.router({
                 !!record.primaryDid &&
                 record.shareVersion !== undefined;
             const peeked = await peekRecoverySession(input.recoverySessionToken, 'rebind');
-
-            if (peeked && !isPinSession(peeked)) {
-                throw new TRPCError({
-                    code: 'FORBIDDEN',
-                    message: 'This recovery session cannot sign in without a reset.',
-                });
-            }
             if (
-                peeked &&
-                (input.primaryDid !== ctx.user.did || input.primaryDid !== peeked.primaryDid)
+                !peeked ||
+                !AuthProviderTypeValidator.safeParse(peeked.authProvider?.type).success
             ) {
+                await requireRecoverySessionRecord(input.recoverySessionToken, 'rebind');
                 throw new TRPCError({
-                    code: 'FORBIDDEN',
-                    message: 'Recovered DID does not match.',
+                    code: 'UNAUTHORIZED',
+                    message: 'This recovery session is invalid or expired. Start again.',
                 });
             }
-
-            const session = await requireRecoverySessionRecord(
-                input.recoverySessionToken,
-                'rebind'
-            );
-
-            if (!isPinSession(session)) {
+            if (!isPinSession(peeked)) {
                 throw new TRPCError({
                     code: 'FORBIDDEN',
                     message: 'This recovery session cannot sign in without a reset.',
                 });
             }
-
-            const oldAuthProvider = session.authProvider;
-            const userKey = await requireUserKey(oldAuthProvider, 'Recovery account not found.');
-
-            assertDidOwner(userKey, ctx.user.did);
-            if (input.primaryDid !== ctx.user.did || input.primaryDid !== session.primaryDid) {
+            if (input.primaryDid !== ctx.user.did || input.primaryDid !== peeked.primaryDid) {
                 throw new TRPCError({
                     code: 'FORBIDDEN',
                     message: 'Recovered DID does not match.',
                 });
             }
-
-            const newUser = await verifyAuthToken(
-                input.newAuthToken || ctx.providerToken || '',
-                input.providerType
-            );
-            const newContactMethod = getContactMethodFromUser(newUser);
-
-            if (!newContactMethod) {
-                throw new TRPCError({
-                    code: 'BAD_REQUEST',
-                    message: 'New sign-in needs an email or phone.',
-                });
-            }
-
+            const oldAuthProvider = peeked.authProvider;
+            const newToken = input.newAuthToken || ctx.providerToken || '';
+            const newUser = await verifyAuthToken(newToken, input.providerType);
             const newAuthProvider: AuthProviderMapping = {
                 type: input.providerType,
                 id: newUser.id,
             };
-            const alreadyLinked = (userKey.authProviders ?? []).some(
-                provider =>
-                    provider.type === newAuthProvider.type && provider.id === newAuthProvider.id
-            );
-
-            if (alreadyLinked) {
-                if (
-                    (userKey.shareVersion ?? 1) !== session.shareVersion ||
-                    getSecurityEpoch(userKey) !== getRecoverySessionEpoch(session)
-                ) {
-                    throw new TRPCError({
-                        code: 'CONFLICT',
-                        message: 'Your account changed while signing in. Try again.',
+            return withAccountLifecycleLock(
+                [oldAuthProvider, newAuthProvider],
+                ctx.user.did,
+                async lock => {
+                    const freshUser = await verifyAuthToken(newToken, input.providerType, {
+                        checkRevoked: true,
                     });
+                    if (freshUser.id !== newAuthProvider.id)
+                        throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sign-in changed' });
+                    const newContactMethod = getContactMethodFromUser(freshUser);
+                    if (!newContactMethod)
+                        throw new TRPCError({
+                            code: 'BAD_REQUEST',
+                            message: 'New sign-in needs an email or phone.',
+                        });
+                    if (
+                        (await hasPendingAccountDeletion(oldAuthProvider, ctx.user.did)) ||
+                        (await hasPendingAccountDeletion(newAuthProvider, ctx.user.did))
+                    )
+                        throw new TRPCError({
+                            code: 'CONFLICT',
+                            message: 'Account deletion is in progress',
+                        });
+                    await lock.assertHeld();
+                    const session = await requireRecoverySessionRecord(
+                        input.recoverySessionToken,
+                        'rebind'
+                    );
+                    if (
+                        !isPinSession(session) ||
+                        session.primaryDid !== ctx.user.did ||
+                        session.authProvider.type !== oldAuthProvider.type ||
+                        session.authProvider.id !== oldAuthProvider.id
+                    )
+                        throw new TRPCError({
+                            code: 'FORBIDDEN',
+                            message: 'Recovery session changed.',
+                        });
+                    const userKey = await requireUserKey(
+                        oldAuthProvider,
+                        'Recovery account not found.'
+                    );
+                    assertDidOwner(userKey, ctx.user.did);
+                    const alreadyLinked = (userKey.authProviders ?? []).some(
+                        provider =>
+                            provider.type === newAuthProvider.type &&
+                            provider.id === newAuthProvider.id
+                    );
+
+                    if (alreadyLinked) {
+                        if (
+                            (userKey.shareVersion ?? 1) !== session.shareVersion ||
+                            getSecurityEpoch(userKey) !== getRecoverySessionEpoch(session)
+                        ) {
+                            throw new TRPCError({
+                                code: 'CONFLICT',
+                                message: 'Your account changed while signing in. Try again.',
+                            });
+                        }
+
+                        await lock.assertHeld();
+                        return {
+                            success: true as const,
+                            shareVersion: session.shareVersion,
+                            linked: false,
+                        };
+                    }
+
+                    await lock.assertHeld();
+                    const result = await linkAuthProviderKeepingShares({
+                        oldAuthProvider,
+                        newAuthProvider,
+                        primaryDid: input.primaryDid,
+                        shareVersion: session.shareVersion,
+                        securityEpoch: getRecoverySessionEpoch(session),
+                    });
+
+                    if (!result) {
+                        throw new TRPCError({
+                            code: 'CONFLICT',
+                            message:
+                                'The sign-in is already linked elsewhere or your account changed. Try again.',
+                        });
+                    }
+
+                    // Notification is intentionally fail-open after the link commits.
+                    void notifyIdentityRebind(
+                        userKey,
+                        newContactMethod,
+                        ctx.tenant?.emailBranding
+                    ).catch(error =>
+                        console.error('[completePinSignIn] Notification failed:', error)
+                    );
+
+                    return {
+                        success: true as const,
+                        shareVersion: result.shareVersion,
+                        linked: true,
+                    };
                 }
-
-                return {
-                    success: true as const,
-                    shareVersion: session.shareVersion,
-                    linked: false,
-                };
-            }
-
-            const result = await linkAuthProviderKeepingShares({
-                oldAuthProvider,
-                newAuthProvider,
-                primaryDid: input.primaryDid,
-                shareVersion: session.shareVersion,
-                securityEpoch: getRecoverySessionEpoch(session),
-            });
-
-            if (!result) {
-                throw new TRPCError({
-                    code: 'CONFLICT',
-                    message:
-                        'The sign-in is already linked elsewhere or your account changed. Try again.',
-                });
-            }
-
-            // Notification is intentionally fail-open after the link commits.
-            void notifyIdentityRebind(userKey, newContactMethod, ctx.tenant?.emailBranding).catch(
-                error => console.error('[completePinSignIn] Notification failed:', error)
             );
-
-            return { success: true as const, shareVersion: result.shareVersion, linked: true };
         }),
 
     /**
@@ -1054,71 +1097,85 @@ export const keysRouter = t.router({
                 input.providerType
             );
             const authProvider: AuthProviderMapping = { type: input.providerType, id: user.id };
-            const userKey = await requireUserKey(authProvider);
-
-            assertDidOwner(userKey, ctx.user.did);
-            if (input.primaryDid !== ctx.user.did) {
+            if (input.primaryDid !== ctx.user.did)
                 throw new TRPCError({
                     code: 'FORBIDDEN',
                     message: 'The authenticated DID does not match primaryDid.',
                 });
-            }
+            return withAccountLifecycleLock(authProvider, ctx.user.did, async lock => {
+                const freshUser = await verifyAuthToken(
+                    input.authToken || ctx.providerToken || '',
+                    input.providerType,
+                    { checkRevoked: true }
+                );
+                if (freshUser.id !== authProvider.id)
+                    throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sign-in changed' });
+                if (await hasPendingAccountDeletion(authProvider, ctx.user.did))
+                    throw new TRPCError({
+                        code: 'CONFLICT',
+                        message: 'Account deletion is in progress',
+                    });
+                const userKey = await requireUserKey(authProvider);
 
-            const seed = environment.SEED;
-            if (!seed) {
-                throw new TRPCError({
-                    code: 'INTERNAL_SERVER_ERROR',
-                    message: 'Server configuration error.',
+                assertDidOwner(userKey, ctx.user.did);
+
+                const seed = environment.SEED;
+                if (!seed) {
+                    throw new TRPCError({
+                        code: 'INTERNAL_SERVER_ERROR',
+                        message: 'Server configuration error.',
+                    });
+                }
+
+                // Same as the rebind: pin ClassLink identities before other logins are unlinked
+                // (a failure throws and stops the revoke before anything is removed).
+                await pinClassLinkIdentitiesToAccount(userKey);
+                await lock.assertHeld();
+                const result = await revokeOtherDeviceShares({
+                    authProvider,
+                    primaryDid: input.primaryDid,
+                    expectedShareVersion: input.expectedShareVersion,
+                    authShare: encryptAuthShare(input.authShare, seed),
+                    // Only unlink the logins whose ClassLink identities were just pinned.
+                    expectedAuthProviders: userKey.authProviders,
                 });
-            }
 
-            // Same as the rebind: pin ClassLink identities before other logins are unlinked
-            // (a failure throws and stops the revoke before anything is removed).
-            await pinClassLinkIdentitiesToAccount(userKey);
-            const result = await revokeOtherDeviceShares({
-                authProvider,
-                primaryDid: input.primaryDid,
-                expectedShareVersion: input.expectedShareVersion,
-                authShare: encryptAuthShare(input.authShare, seed),
-                // Only unlink the logins whose ClassLink identities were just pinned.
-                expectedAuthProviders: userKey.authProviders,
+                if (!result) {
+                    throw new TRPCError({
+                        code: 'CONFLICT',
+                        message: `Key material changed; please retry (current version ${userKey.shareVersion ?? 1}).`,
+                    });
+                }
+                // Fill-only re-pin for a ClassLink identity created on a removed uid between the pin
+                // above and the commit. Best effort: the pin before the commit is the guarantee.
+                await pinClassLinkIdentitiesToAccount(userKey).catch(() => undefined);
+                // Read before the demote below can end the school alias, so the school address
+                // still gets the account-secured notice (LC-2409). Never throws.
+                const schoolRecipients = await getSchoolNoticeRecipients(userKey);
+                // Unlinked logins no longer open the account: demote a personal email promoted on
+                // one of them (or record demotePending). Never throws.
+                await demoteUnlinkedPrimaryEmails(input.primaryDid, 'revoke');
+
+                // Clean-up only: pending holds already cannot release once the commit lands
+                // (`/complete` needs a confirmed escrow at the hold's version, and escrow is
+                // cleared). Best-effort, so a failure never reports the committed revoke as failed.
+                await cancelPendingEscrowHolds(userKey, ctx.tenant).catch(() =>
+                    console.error('[revokeOtherDevices] Pending escrow hold clean-up failed')
+                );
+                // Fail-open after the commit: the owner may not be the one who ran this.
+                await notifyAccountSecured(
+                    userKey,
+                    ctx.tenant?.emailBranding,
+                    new Date(),
+                    schoolRecipients
+                );
+
+                return {
+                    success: true as const,
+                    shareVersion: result.shareVersion,
+                    recoveryMethodsRequireConfirmation: result.methodsRequiringConfirmation,
+                };
             });
-
-            if (!result) {
-                throw new TRPCError({
-                    code: 'CONFLICT',
-                    message: `Key material changed; please retry (current version ${userKey.shareVersion ?? 1}).`,
-                });
-            }
-            // Fill-only re-pin for a ClassLink identity created on a removed uid between the pin
-            // above and the commit. Best effort: the pin before the commit is the guarantee.
-            await pinClassLinkIdentitiesToAccount(userKey).catch(() => undefined);
-            // Read before the demote below can end the school alias, so the school address
-            // still gets the account-secured notice (LC-2409). Never throws.
-            const schoolRecipients = await getSchoolNoticeRecipients(userKey);
-            // Unlinked logins no longer open the account: demote a personal email promoted on
-            // one of them (or record demotePending). Never throws.
-            await demoteUnlinkedPrimaryEmails(input.primaryDid, 'revoke');
-
-            // Clean-up only: pending holds already cannot release once the commit lands
-            // (`/complete` needs a confirmed escrow at the hold's version, and escrow is
-            // cleared). Best-effort, so a failure never reports the committed revoke as failed.
-            await cancelPendingEscrowHolds(userKey, ctx.tenant).catch(() =>
-                console.error('[revokeOtherDevices] Pending escrow hold clean-up failed')
-            );
-            // Fail-open after the commit: the owner may not be the one who ran this.
-            await notifyAccountSecured(
-                userKey,
-                ctx.tenant?.emailBranding,
-                new Date(),
-                schoolRecipients
-            );
-
-            return {
-                success: true as const,
-                shareVersion: result.shareVersion,
-                recoveryMethodsRequireConfirmation: result.methodsRequiringConfirmation,
-            };
         }),
 
     issueDidChallenge: didRoute
@@ -1339,75 +1396,98 @@ export const keysRouter = t.router({
                 });
             }
 
-            const { contactMethod, authProvider } = await verifyAndGetContactMethod(input);
-            const existing = await findUserKeyByAuthProvider(authProvider.type, authProvider.id);
-
-            if (existing) assertDidOwner(existing, authenticatedDid);
-
-            // Match getAuthShare: null (no record) and authShare-less records mean 0.
-            const currentVersion = existing?.authShare ? (existing.shareVersion ?? 1) : 0;
-            if (
-                input.expectedShareVersion !== undefined &&
-                input.expectedShareVersion !== currentVersion
-            ) {
-                throw new TRPCError({
-                    code: 'CONFLICT',
-                    message: 'Key material changed; please retry',
-                });
-            }
-
-            const isMigration = existing?.keyProvider === 'web3auth';
-            const shouldRemainProvisional =
-                !existing || isMigration || existing.sssActivationState === 'provisional';
-            const provisionalCreatedAt = shouldRemainProvisional
-                ? (existing?.provisionalCreatedAt ?? new Date())
-                : undefined;
-
-            // Encrypt the auth share at rest using the server SEED
-            const seed = environment.SEED;
-
-            if (!seed) {
-                throw new TRPCError({
-                    code: 'INTERNAL_SERVER_ERROR',
-                    message: 'Server misconfiguration: SEED is required for auth share encryption',
-                });
-            }
-
-            const authShareToStore = encryptAuthShare(input.authShare, seed);
-
-            let updatedDoc: MongoUserKeyType;
-
-            try {
-                updatedDoc = await upsertUserKeyByAuthProvider(
-                    contactMethod,
-                    authProvider,
-                    {
-                        authShare: authShareToStore,
-                        primaryDid: authenticatedDid,
-                        securityLevel: input.securityLevel ?? 'basic',
-                        keyProvider: isMigration ? 'web3auth' : (existing?.keyProvider ?? 'sss'),
-                        sssActivationState: shouldRemainProvisional ? 'provisional' : 'active',
-                        ...(provisionalCreatedAt ? { provisionalCreatedAt } : {}),
-                    },
-                    // Legacy clients keep server-observed CAS; first inserts stay unconditional.
-                    input.expectedShareVersion ?? (existing ? currentVersion : undefined)
+            const { authProvider } = await verifyAndGetContactMethod(input);
+            return withAccountLifecycleLock(authProvider, authenticatedDid, async lock => {
+                // Verify again inside the lock: the provider session may have been revoked
+                // while another request was completing account deletion.
+                const verified = await verifyAndGetContactMethod(input, { checkRevoked: true });
+                const { contactMethod } = verified;
+                if (
+                    verified.authProvider.id !== authProvider.id ||
+                    verified.authProvider.type !== authProvider.type
+                )
+                    throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sign-in changed' });
+                const existing = await findUserKeyByAuthProvider(
+                    authProvider.type,
+                    authProvider.id
                 );
-            } catch (error) {
-                if (error instanceof UserKeyVersionConflictError) {
+
+                if (existing) assertDidOwner(existing, authenticatedDid);
+                if (await hasPendingAccountDeletion(authProvider, authenticatedDid))
+                    throw new TRPCError({
+                        code: 'CONFLICT',
+                        message: 'Account deletion is in progress',
+                    });
+
+                // Match getAuthShare: null (no record) and authShare-less records mean 0.
+                const currentVersion = existing?.authShare ? (existing.shareVersion ?? 1) : 0;
+                if (
+                    input.expectedShareVersion !== undefined &&
+                    input.expectedShareVersion !== currentVersion
+                ) {
                     throw new TRPCError({
                         code: 'CONFLICT',
                         message: 'Key material changed; please retry',
                     });
                 }
 
-                throw error;
-            }
+                const isMigration = existing?.keyProvider === 'web3auth';
+                const shouldRemainProvisional =
+                    !existing || isMigration || existing.sssActivationState === 'provisional';
+                const provisionalCreatedAt = shouldRemainProvisional
+                    ? (existing?.provisionalCreatedAt ?? new Date())
+                    : undefined;
 
-            return {
-                success: true,
-                shareVersion: updatedDoc.shareVersion ?? 1,
-                expectedShareVersionChecked: input.expectedShareVersion !== undefined,
-            };
+                // Encrypt the auth share at rest using the server SEED
+                const seed = environment.SEED;
+
+                if (!seed) {
+                    throw new TRPCError({
+                        code: 'INTERNAL_SERVER_ERROR',
+                        message:
+                            'Server misconfiguration: SEED is required for auth share encryption',
+                    });
+                }
+
+                const authShareToStore = encryptAuthShare(input.authShare, seed);
+
+                let updatedDoc: MongoUserKeyType;
+
+                try {
+                    await lock.assertHeld();
+                    updatedDoc = await upsertUserKeyByAuthProvider(
+                        contactMethod,
+                        authProvider,
+                        {
+                            authShare: authShareToStore,
+                            primaryDid: authenticatedDid,
+                            securityLevel: input.securityLevel ?? 'basic',
+                            keyProvider: isMigration
+                                ? 'web3auth'
+                                : (existing?.keyProvider ?? 'sss'),
+                            sssActivationState: shouldRemainProvisional ? 'provisional' : 'active',
+                            ...(provisionalCreatedAt ? { provisionalCreatedAt } : {}),
+                        },
+                        // Legacy clients keep server-observed CAS; first inserts stay unconditional.
+                        input.expectedShareVersion ?? (existing ? currentVersion : undefined)
+                    );
+                } catch (error) {
+                    if (error instanceof UserKeyVersionConflictError) {
+                        throw new TRPCError({
+                            code: 'CONFLICT',
+                            message: 'Key material changed; please retry',
+                        });
+                    }
+
+                    throw error;
+                }
+
+                return {
+                    success: true,
+                    shareVersion: updatedDoc.shareVersion ?? 1,
+                    expectedShareVersionChecked: input.expectedShareVersion !== undefined,
+                };
+            });
         }),
 
     addRecoveryMethod: didAndChallengeRoute
@@ -2203,7 +2283,12 @@ export const keysRouter = t.router({
             const id = deletionReceiptId(ctx.tenant?.id, ctx.user.did, input.operationId);
             const receipt = await readDeletionReceipt(id);
             if (!receipt) return null;
-            if (receipt.outcome) return receipt.outcome;
+            // Distinguish an absent receipt from a terminal conflict. Only the latter
+            // permits the client to clear its journal and ask for fresh authorization.
+            if (receipt.outcome)
+                return receipt.outcome.success
+                    ? receipt.outcome
+                    : { ...receipt.outcome, requiresReauthorization: true };
 
             if (!receipt.pending) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
             return resumePendingDeletion(id, receipt.pending);
@@ -2234,6 +2319,7 @@ export const keysRouter = t.router({
                 firebaseUserDeleted: z.boolean().optional(),
                 classLinkCleanupPending: z.boolean().optional(),
                 legacyAccount: z.boolean().optional(),
+                requiresReauthorization: z.boolean().optional(),
             })
         )
         .mutation(async ({ ctx, input }) => {
@@ -2246,7 +2332,7 @@ export const keysRouter = t.router({
                 : deletionReceiptId(ctx.tenant?.id, ctx.user.did, input.authToken);
             if (receipt?.pending) return resumePendingDeletion(receiptId, receipt.pending);
             if (
-                receipt?.outcome &&
+                receipt?.outcome?.success &&
                 (input.operationId ||
                     requestDigest === receipt.requestDigest ||
                     !(await findUserKeyByDid(ctx.user.did)))
@@ -2254,57 +2340,79 @@ export const keysRouter = t.router({
                 return receipt.outcome;
 
             // Starting a deletion always requires current provider proof and a fresh login.
-            const { authProvider, user } = await verifyAndGetContactMethod(input, {
-                checkRevoked: true,
-            });
-            assertRecentSignInForDeletion(user);
-            const userKey = await findUserKeyByAuthProvider(authProvider.type, authProvider.id);
-            if (userKey) {
-                assertDidOwner(userKey, ctx.user.did);
-                await pinClassLinkIdentitiesToAccount(userKey);
-            }
-            if (userKey || (input.operationId && authProvider.type === 'firebase')) {
+            const { authProvider } = await verifyAndGetContactMethod(input, { checkRevoked: true });
+            return withAccountLifecycleLock(authProvider, ctx.user.did, async lock => {
+                const verified = await verifyAndGetContactMethod(input, { checkRevoked: true });
+                const { user } = verified;
+                if (
+                    verified.authProvider.id !== authProvider.id ||
+                    verified.authProvider.type !== authProvider.type
+                )
+                    throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sign-in changed' });
+                assertRecentSignInForDeletion(user);
+                if (await hasPendingAccountDeletion(authProvider, ctx.user.did))
+                    throw new TRPCError({ code: 'CONFLICT', message: 'Deletion already started' });
+                const userKey = await findUserKeyByAuthProvider(authProvider.type, authProvider.id);
+                if (userKey) {
+                    assertDidOwner(userKey, ctx.user.did);
+                    await pinClassLinkIdentitiesToAccount(userKey);
+                }
                 if (!userKey && (await findUserKeyByDid(ctx.user.did)))
                     throw new TRPCError({
                         code: 'FORBIDDEN',
                         message: 'Account does not match this sign-in',
                     });
-                const pending: PendingAccountDeletion = {
-                    startedAt: new Date(),
-                    keyId: userKey?._id,
-                    provider: authProvider,
-                    account: {
-                        primaryDid: ctx.user.did,
-                        authProviders: userKey?.authProviders ?? [],
-                        linkedDids: userKey?.linkedDids ?? [],
-                    },
-                    ...(authProvider.type === 'firebase'
-                        ? {
-                              firebaseGeneration: await markFirebaseDeletionGeneration(
-                                  authProvider.id
-                              ),
-                          }
-                        : {}),
-                };
                 if (
-                    !(await claimDeletionReceipt(
+                    userKey ||
+                    (authProvider.type === 'firebase' &&
+                        (input.operationId || receipt?.outcome?.success === false))
+                ) {
+                    await lock.assertHeld();
+                    const pending: PendingAccountDeletion = {
+                        startedAt: new Date(),
+                        keyId: userKey?._id,
+                        provider: authProvider,
+                        account: {
+                            primaryDid: ctx.user.did,
+                            authProviders: userKey?.authProviders ?? [authProvider],
+                            linkedDids: userKey?.linkedDids ?? [],
+                        },
+                        ...(authProvider.type === 'firebase'
+                            ? {
+                                  firebaseGeneration: await markFirebaseDeletionGeneration(
+                                      authProvider.id
+                                  ),
+                              }
+                            : {}),
+                    };
+                    await lock.assertHeld();
+                    if (
+                        !(await claimDeletionReceipt(
+                            receiptId,
+                            pending,
+                            requestDigest,
+                            receipt?.requestDigest,
+                            receipt?.outcome?.success === false
+                        ))
+                    )
+                        throw new TRPCError({
+                            code: 'CONFLICT',
+                            message: 'Deletion already started',
+                        });
+                    return finishServerDeletion(receiptId, pending, lock);
+                }
+                if (input.operationId) {
+                    const outcome = await recordLegacyDeletion(
                         receiptId,
-                        pending,
-                        requestDigest,
-                        receipt?.requestDigest
-                    ))
-                )
+                        receipt?.outcome?.success === false
+                    );
+                    if (outcome) return outcome;
                     throw new TRPCError({ code: 'CONFLICT', message: 'Deletion already started' });
-                return finishServerDeletion(receiptId, pending);
-            }
-            if (input.operationId) {
-                const outcome = await recordLegacyDeletion(receiptId);
-                if (outcome) return outcome;
-                throw new TRPCError({ code: 'CONFLICT', message: 'Deletion already started' });
-            }
-            throw new TRPCError({
-                code: 'NOT_FOUND',
-                message: 'User key not found. Set up SSS first.',
+                }
+                throw new TRPCError({
+                    code: 'NOT_FOUND',
+                    message: 'User key not found. Set up SSS first.',
+                });
             });
         }),
 });

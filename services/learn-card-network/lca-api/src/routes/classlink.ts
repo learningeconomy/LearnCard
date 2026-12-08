@@ -49,6 +49,7 @@ import {
 import { clearNotStudentCache } from '@accesslayer/preferences/privacyLock';
 import { deleteClassLinkDataForAccount } from '@helpers/classlinkDeletion.helpers';
 import {
+    canRenewSchoolEmailWithPlaceholder,
     getFirebaseUserByEmailOrUndefined,
     linkTrustedEmailSubject,
 } from '@helpers/classlinkPrimaryEmail.helpers';
@@ -282,7 +283,7 @@ export const classlinkRouter = t.router({
                 // release it so neither address resolves to a stale account. A no-op when that
                 // user is gone or already synthetic.
                 if (auth && existing && uid !== ownUid)
-                    await releaseClassLinkFirebaseEmail(auth, identityKey);
+                    await releaseClassLinkFirebaseEmail(auth, existing);
                 if (auth && uid !== joined)
                     await ensureClassLinkFirebaseUser(auth, uid, {
                         identityKey,
@@ -327,7 +328,14 @@ export const classlinkRouter = t.router({
                 const schoolSubjectLinked =
                     emailTrusted &&
                     email &&
-                    !emailHeldElsewhere &&
+                    (!emailHeldElsewhere ||
+                        (otherEmailUser &&
+                            (await canRenewSchoolEmailWithPlaceholder(
+                                existing,
+                                email,
+                                exactVerified,
+                                otherEmailUser
+                            )))) &&
                     (await linkTrustedEmailSubject(email, subject, tenantId));
                 // Time of this verified sign-in. ClassLink's auth_time is the start of the
                 // ClassLink session and does not move on later sign-ins, so it cannot prove

@@ -8,7 +8,11 @@ import { getAuthSubjectsCollection } from '../models/AuthSubject';
 import { getTranscriptRequestsCollection } from '../models/TranscriptRequest';
 import { findUserKeyByAuthProvider, findUserKeyByDid } from '../models/UserKey';
 import { canDeletePersonalEmailSubject } from './classlinkDeletion.helpers';
-import { demoteOrphanedPrimaryEmail } from './classlinkPrimaryEmail.helpers';
+import {
+    demotePersonalEmail,
+    getEmailChangeLockKey,
+    withEmailChangeLockRetry,
+} from './classlinkPrimaryEmail.helpers';
 import { getAdminAuth } from './firebaseAdminAuth.helpers';
 
 /** Minimum time between automatic expired-state-ID sweeps, per deployment. */
@@ -133,50 +137,107 @@ export const cleanupOrphanClassLinkData = async (
             continue;
         let count = 0;
         if (apply) {
-            // LC-2409: T must not keep a minor's promoted personal email once the identity is
-            // gone (the orphan guard stops covering it). Demote first; keep the identity (with
-            // `demotePending`) for the next run when that fails.
-            const demoted = Boolean(identity.primaryEmail);
-            if (
-                demoted &&
-                !(await demoteOrphanedPrimaryEmail(getAdminAuth(), identity, 'orphan_cleanup'))
-            ) {
-                console.log('orphan identity kept: demote pending');
-                continue;
-            }
-            const address = identity.personalEmail?.trim().toLowerCase();
-            if (
-                address &&
-                (await canDeletePersonalEmailSubject(
-                    address,
-                    identity.subject,
-                    {
-                        authProviders: [],
-                        primaryDid: identity.primaryDid ?? '',
-                        linkedDids: [],
-                    },
-                    { accountDeleted: true }
-                ))
-            )
-                await getAuthSubjectsCollection().deleteOne({
-                    identityKey: `email:${address}`,
-                    subject: identity.subject,
-                });
-            // Delete only if still inactive: a sign-in during the scan updates the identity
-            // (and its sign-in time; the demote above touched `updatedAt` itself).
-            count += (
-                await getClassLinkIdentitiesCollection().deleteOne(
-                    demoted
-                        ? { identityKey: identity.identityKey, lastAuthTime: identity.lastAuthTime }
-                        : { identityKey: identity.identityKey, updatedAt: { $lt: cutoff } }
-                )
-            ).deletedCount;
-            if (count)
-                count += (
-                    await getAuthSubjectsCollection().deleteMany({
+            const lockKey = identity.primaryDid
+                ? await getEmailChangeLockKey(identity.primaryDid)
+                : identity.identityKey;
+            try {
+                await withEmailChangeLockRetry(lockKey, async lock => {
+                    const fresh = await getClassLinkIdentitiesCollection().findOne({
                         identityKey: identity.identityKey,
-                    })
-                ).deletedCount;
+                        createdAt: { $lt: cutoff },
+                        updatedAt: { $lt: cutoff },
+                    });
+                    if (
+                        !fresh ||
+                        fresh.primaryDid !== identity.primaryDid ||
+                        fresh.firebaseUid !== identity.firebaseUid ||
+                        fresh.subject !== identity.subject
+                    )
+                        return;
+                    const owned = () =>
+                        hasOwner({
+                            ...(fresh.primaryDid
+                                ? {}
+                                : { firebaseUid: fresh.firebaseUid, subject: fresh.subject }),
+                            dids: [fresh.primaryDid],
+                        });
+                    if (await owned()) return;
+                    if (fresh.primaryEmail)
+                        await demotePersonalEmail({
+                            auth: getAdminAuth(),
+                            identity: fresh,
+                            reason: 'orphan_cleanup',
+                            lock,
+                        });
+                    const current = await getClassLinkIdentitiesCollection().findOne({
+                        identityKey: fresh.identityKey,
+                    });
+                    if (
+                        !current ||
+                        current.primaryEmail ||
+                        current.primaryDid !== fresh.primaryDid ||
+                        current.firebaseUid !== fresh.firebaseUid ||
+                        current.subject !== fresh.subject ||
+                        current.lastAuthTime?.getTime() !== fresh.lastAuthTime?.getTime() ||
+                        (!fresh.primaryEmail && current.updatedAt >= cutoff) ||
+                        (await owned())
+                    )
+                        return;
+                    await lock.assertHeld();
+                    const removed = await getClassLinkIdentitiesCollection().deleteOne({
+                        identityKey: current.identityKey,
+                        primaryDid: current.primaryDid ?? { $exists: false },
+                        firebaseUid: current.firebaseUid,
+                        subject: current.subject,
+                        updatedAt: current.updatedAt,
+                        lastAuthTime: current.lastAuthTime,
+                        primaryEmail: { $exists: false },
+                    });
+                    if (!removed.deletedCount) return;
+                    count += removed.deletedCount;
+                    if (
+                        await getClassLinkIdentitiesCollection().findOne({
+                            identityKey: current.identityKey,
+                        })
+                    )
+                        return;
+                    // A subject is cleaned up only after the conditional identity delete succeeds.
+                    const address = current.personalEmail?.trim().toLowerCase();
+                    if (
+                        address &&
+                        (await canDeletePersonalEmailSubject(
+                            address,
+                            current.subject,
+                            {
+                                authProviders: [],
+                                primaryDid: current.primaryDid ?? '',
+                                linkedDids: [],
+                            },
+                            { accountDeleted: true }
+                        ))
+                    ) {
+                        await lock.assertHeld();
+                        await getAuthSubjectsCollection().deleteOne({
+                            identityKey: `email:${address}`,
+                            subject: current.subject,
+                        });
+                    }
+                    await lock.assertHeld();
+                    if (
+                        await getClassLinkIdentitiesCollection().findOne({
+                            identityKey: current.identityKey,
+                        })
+                    )
+                        return;
+                    count += (
+                        await getAuthSubjectsCollection().deleteMany({
+                            identityKey: current.identityKey,
+                        })
+                    ).deletedCount;
+                });
+            } catch {
+                console.log('orphan identity kept: cleanup deferred');
+            }
         }
         deleted += count;
         console.log(`${apply ? 'orphan identity deleted' : 'orphan identity found'} (${count})`);

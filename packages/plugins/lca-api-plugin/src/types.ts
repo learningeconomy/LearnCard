@@ -449,9 +449,10 @@ export type LCAPluginMethods = {
         token: string
     ) => Promise<{ success: boolean; message?: string; token?: string }>;
     classlinkGetPersonalEmail: () => Promise<{ email?: string; verified: boolean }>;
+    /** A current device-bound sign-in proof is required for every email change. */
     classlinkStartPersonalEmail: (args: {
         email: string;
-        session?: PersonalEmailSessionProof;
+        session: PersonalEmailSessionProof;
     }) => Promise<{ success: boolean }>;
     /**
      * Prove the code and make the address the sign-in email. `primary: false` means T already
@@ -462,7 +463,7 @@ export type LCAPluginMethods = {
     classlinkVerifyPersonalEmail: (args: {
         email: string;
         code: string;
-        session?: PersonalEmailSessionProof;
+        session: PersonalEmailSessionProof;
     }) => Promise<{
         success: true;
         verified: true;
@@ -473,10 +474,10 @@ export type LCAPluginMethods = {
     /** What a ClassLink account still needs to keep working after losing school access. */
     classlinkGetAccountContinuity: () => Promise<ClassLinkAccountContinuity>;
     /**
-     * Remove the personal email; the previous sign-in email and contact come back. Refused with
+     * Remove the stored personal email; an independently held sign-in is preserved. Refused with
      * reason `placeholder_escrow` on a placeholder account with escrow. `customToken` as above.
      */
-    classlinkRemovePersonalEmail: (args?: { session?: PersonalEmailSessionProof }) => Promise<{
+    classlinkRemovePersonalEmail: (args: { session: PersonalEmailSessionProof }) => Promise<{
         success: true;
         removed: true;
         customToken?: string;
@@ -594,10 +595,7 @@ export type LCAPluginMethods = {
         providerType: AuthProviderType
     ) => Promise<{ success: boolean }>;
 
-    /**
-     * Delete the account's key record, its ClassLink data and (Firebase) its Firebase user.
-     * Needs a recent sign-in. `firebaseUserDeleted: false` means the client deletes it.
-     */
+    /** Delete the account with a recent sign-in; replay returns the same recorded outcome. */
     deleteUserKey: (
         authToken: string,
         providerType: AuthProviderType,
@@ -606,6 +604,8 @@ export type LCAPluginMethods = {
         success: boolean;
         firebaseUserDeleted?: boolean;
         classLinkCleanupPending?: boolean;
+        legacyAccount?: boolean;
+        requiresReauthorization?: boolean;
     }>;
 
     deleteMyClassLinkData: () => Promise<{ deleted: number }>;

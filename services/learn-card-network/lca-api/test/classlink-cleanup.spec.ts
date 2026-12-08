@@ -212,6 +212,25 @@ describe('ClassLink account cleanup', () => {
         );
     });
 
+    it('coordinates ordinary unpromoted identity cleanup with the account email lock', async () => {
+        const redis = cache.redis ?? cache.node;
+        const lockKey = `classlink:lock:personal-email:${createHash('sha256').update(did).digest('hex')}`;
+        await redis.set(lockKey, 'legitimate-email-operation', 'EX', 30);
+        const deletion = deleteClassLinkDataForAccount(userKey);
+        try {
+            // A legitimate in-progress email operation keeps the identity available.
+            await new Promise(resolve => setTimeout(resolve, 50));
+            expect(
+                await getClassLinkIdentitiesCollection().countDocuments({
+                    identityKey: 'classlink:cleanup:identity',
+                })
+            ).toBe(1);
+        } finally {
+            await redis.del(lockKey);
+        }
+        await expect(deletion).resolves.toMatchObject({ identities: 1 });
+    });
+
     it('clears expired state IDs only when applied', async () => {
         const { clearExpiredClassLinkStateIds } =
             await import('../src/helpers/classlinkCleanup.helpers');

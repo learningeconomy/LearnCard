@@ -1,15 +1,19 @@
-import { trimTrailingSlashes } from './url';
 import type { Server } from 'node:http';
 
 import express from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { OAuthError, ServerError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import { mcpAuthRouter } from '@modelcontextprotocol/sdk/server/auth/router.js';
+import {
+    createOAuthMetadata,
+    getOAuthProtectedResourceMetadataUrl,
+    mcpAuthMetadataRouter,
+    mcpAuthRouter,
+} from '@modelcontextprotocol/sdk/server/auth/router.js';
+import { metadataHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/metadata.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import type { ProxyOAuthServerProvider } from '@modelcontextprotocol/sdk/server/auth/providers/proxyProvider.js';
 
-import { DEFAULT_OAUTH_PATHS } from './auth';
 import { httpErrorBody } from './errors';
 import { createSkillsRouter, type McpSkill } from './skills';
 import { registerMcpTools, type McpToolDefinition } from './tools';
@@ -26,10 +30,13 @@ export type McpAuthOptions = {
     provider: ProxyOAuthServerProvider;
     /** Authorization server issuer advertised in OAuth metadata. */
     issuerUrl: string;
+    /** Preserve issuer identifiers that differ from their URL serialization. */
+    preserveIssuerIdentifier?: boolean;
     /** Public URL of this MCP server. */
     baseUrl: string;
     scopesSupported?: string[];
     requiredScopes?: string[];
+    /** Optional origin-relative alias advertised in bearer challenges. */
     protectedResourceMetadataPath?: string;
 };
 
@@ -40,6 +47,8 @@ export type CreateMcpAppOptions = {
     auth: McpAuthOptions;
     /** Path the StreamableHTTP endpoint is mounted on. Defaults to `/`. */
     mcpPath?: string;
+    /** Exact browser origins allowed at the MCP endpoint. Omit to let the host enforce its own policy. */
+    allowedOrigins?: readonly string[];
     /** Optional Markdown skills, served publicly under `skillsPath` (default `/skills`). */
     skills?: readonly McpSkill[];
     skillsPath?: string;
@@ -76,23 +85,61 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
     createMcpServer(options.serverInfo, resolveTools(options.tools));
 
     const app = express();
+    if (options.allowedOrigins) {
+        const allowedOrigins = new Set(options.allowedOrigins);
+        app.all(mcpPath, (req, res, next) => {
+            const origin = req.get('Origin');
+            if (origin !== undefined && !allowedOrigins.has(origin)) {
+                res.status(403).json(httpErrorBody('forbidden', 'Origin is not allowed'));
+                return;
+            }
+            next();
+        });
+    }
     app.use(express.json());
 
-    app.use(
-        mcpAuthRouter({
-            provider: auth.provider,
-            issuerUrl: new URL(auth.issuerUrl),
-            baseUrl: new URL(auth.baseUrl),
-            scopesSupported: auth.scopesSupported,
-        })
-    );
+    const oauth = {
+        provider: auth.provider,
+        issuerUrl: new URL(auth.issuerUrl),
+        baseUrl: new URL(auth.baseUrl),
+        scopesSupported: auth.scopesSupported,
+    };
+    const issuer = auth.preserveIssuerIdentifier ? auth.issuerUrl : oauth.issuerUrl.href;
+    const canonicalMetadataUrl = getOAuthProtectedResourceMetadataUrl(oauth.baseUrl);
+    const resourceMetadataUrl = new URL(canonicalMetadataUrl);
+    if (auth.protectedResourceMetadataPath) {
+        resourceMetadataUrl.pathname = auth.protectedResourceMetadataPath;
+    }
+
+    if (issuer !== oauth.issuerUrl.href) {
+        // Mount first so discovery preserves the issuer before the SDK router can normalize it.
+        app.use(
+            mcpAuthMetadataRouter({
+                oauthMetadata: { ...createOAuthMetadata(oauth), issuer },
+                resourceServerUrl: oauth.baseUrl,
+                scopesSupported: oauth.scopesSupported,
+            })
+        );
+    }
+    app.use(mcpAuthRouter(oauth));
+    if (resourceMetadataUrl.href !== canonicalMetadataUrl) {
+        app.use(
+            resourceMetadataUrl.pathname,
+            metadataHandler({
+                resource: oauth.baseUrl.href,
+                authorization_servers: [issuer],
+                scopes_supported: oauth.scopesSupported,
+            })
+        );
+    }
 
     if (options.skills?.length) {
         app.use(options.skillsPath ?? '/skills', createSkillsRouter(options.skills));
     }
 
-    const metadataPath =
-        auth.protectedResourceMetadataPath ?? DEFAULT_OAUTH_PATHS.PROTECTED_RESOURCE_METADATA;
+    app.get(mcpPath, (_req, res) => {
+        res.set('Allow', 'POST').status(405).end();
+    });
 
     app.post(
         mcpPath,
@@ -112,9 +159,12 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
             },
             requiredScopes: auth.requiredScopes ?? [],
             // Clients discover this server's OAuth configuration from here.
-            resourceMetadataUrl: `${trimTrailingSlashes(auth.baseUrl)}${metadataPath}`,
+            resourceMetadataUrl: resourceMetadataUrl.href,
         }),
         async (req, res) => {
+            // The client may disconnect while the asynchronous bearer verifier is still running.
+            if (res.destroyed || res.closed) return;
+
             try {
                 // A new transport per request prevents JSON-RPC request ID collisions.
                 const transport = new StreamableHTTPServerTransport({

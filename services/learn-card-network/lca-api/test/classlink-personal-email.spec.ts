@@ -2085,6 +2085,27 @@ describe('ClassLink personal email', () => {
             expect((await userKey())?.recoveryEmail).toBe(recoveryContact.recoveryEmail);
         });
 
+        it('recognizes a confirmed recovery method with a retained share version', async () => {
+            await verifyEmail();
+            await setKey({
+                ...recoveryContact,
+                shareVersion: 2,
+                previousAuthShares: [{ shareVersion: 1, authShare: recoveryContact.authShare }],
+                recoveryMethods: [confirmed('phrase', 1)],
+            });
+            expect((await caller().getAccountContinuity()).canRemove).toBe(true);
+        });
+
+        it('keeps an independently owned email as the account login when verifying it', async () => {
+            e2eAdminAuth.setUser({ uid: 'uid-test', email, emailVerified: true });
+            await verifyEmail();
+            expect(await caller().getAccountContinuity()).toMatchObject({
+                emailPrimary: false,
+                signInEmailSource: 'account',
+                canRemove: true,
+            });
+        });
+
         it('keeps the independent Firebase sign-in when an alias-only personal email is removed', async () => {
             const own = 'original@example.org';
             e2eAdminAuth.setUser({ uid: 'uid-test', email: own, emailVerified: true });
@@ -2364,15 +2385,15 @@ describe('ClassLink personal email', () => {
             expect((await caller().getAccountContinuity()).primaryUid).toBe('uid-test');
         });
 
-        it('missing Admin app tolerated', async () => {
+        it('unavailable Admin lookup does not report a working personal email', async () => {
             await verifyEmail();
             const spy = vi
                 .spyOn(e2eAdminAuth.auth, 'getUser')
                 .mockRejectedValue(new Error('no app'));
             try {
                 expect(await caller().getAccountContinuity()).toMatchObject({
-                    emailPrimary: true,
-                    nextStep: 'pin',
+                    emailPrimary: false,
+                    nextStep: 'email',
                 });
             } finally {
                 spy.mockRestore();

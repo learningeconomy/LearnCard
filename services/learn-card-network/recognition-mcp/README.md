@@ -1,0 +1,21 @@
+# Recognition MCP
+
+The draft-only Recognition MCP app uses `@learncard/mcp` for Streamable HTTP and OAuth discovery. It exposes `list_recognition_templates` and `draft_recognition`. Listing returns the published badge templates a grant can use. A draft expires after an hour.
+
+## Host integration
+
+Mount `createRecognitionMcpApp` at the root of a dedicated Recognition origin. Configure the exact issuer identifier published by the authorization server and the exact audience advertised by Recognition. Provide a verifier that returns the exact Recognition `grantId` bound to the access token through signed claims or trusted introspection. The live grant resolver receives the verified subject, client, and grant ID. Return that grant ID only while the binding is active. Replacing a grant requires a new authorization bound to the replacement. The MCP endpoint verifies the resource and the `recognition:draft` scope on each call. The OAuth proxy forwards authorization parameters to the upstream server. Configure that server to enforce allowed resources, scopes, and clients throughout authorization, token exchange, and refresh.
+
+Use `createRecognitionBrain` with the Brain tRPC URL and a server-owned lookup for the dedicated Brain API token corresponding to the grant and OAuth client. Brain rechecks the token, template ownership, and permissions. The MCP OAuth bearer stays on the MCP resource. Keep credentials in the host's credential store. The host can emit a content-free event from `getBrainCredential` to distinguish a failed credential lookup from a Brain outage.
+
+Recognition's protected-resource metadata advertises the exact `issuerUrl` in `authorization_servers`. Clients following that discovery fetch authorization-server metadata for the advertised issuer. Serve metadata there with the same issuer identifier and endpoints configured for the Recognition resource and draft scope. Clients use the Recognition proxy routes when the metadata they consume advertises those routes. Recognition also serves authorization-server metadata on its own origin for clients that discover there.
+
+Requests to the MCP endpoint can omit the `Origin` header. If they send one, it must match the configured Recognition origin. The endpoint uses POST for JSON-RPC and returns HTTP 405 on GET because it does not offer a separate event stream.
+
+Use direct upstream URLs for OAuth and Brain. Credential-bearing requests fail on redirects. Cancellation in this draft is tied to the tool's HTTP connection. On disconnect, the shared transport aborts the tool's request to Brain. Brain may already have saved a draft when a tool response is lost, so treat the result as unconfirmed and avoid retrying the same nomination automatically.
+
+The host composition, production OAuth issuer, and grant provisioning are deployment work. This package supplies the app factory and its typed Brain adapter. Badge approval and issuance are follow-on work.
+
+## Verification
+
+Run `bunx nx run recognition-mcp:test` and `bunx nx run recognition-mcp:typecheck` after installing the workspace dependencies. The tests exercise the app and the Brain client over loopback HTTP with fixture credentials.

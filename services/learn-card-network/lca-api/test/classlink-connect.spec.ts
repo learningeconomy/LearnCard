@@ -718,13 +718,23 @@ describe('School Connect', () => {
             ).toMatchObject({ reason: 'identity_moved' });
         });
 
-        it('ClassLink exchange: release fires when the deterministic user holds a personal email', async () => {
+        it('ClassLink exchange: release clears a recorded former promotion', async () => {
             // The identity already moved to `uid`; the deterministic user still holds a personal
             // email, so the school-email lookup does not find it.
             await seed(uid);
             await getClassLinkIdentitiesCollection().updateOne(
                 { identityKey },
-                { $unset: { primaryEmail: '' } }
+                {
+                    $unset: { primaryEmail: '' },
+                    $set: {
+                        demotedPrimaryEmail: {
+                            uid: classLinkUid(),
+                            emails: [personal],
+                            prevFirebaseEmail: 'student@example.edu',
+                            at: new Date(),
+                        },
+                    },
+                }
             );
             const signIn = classlinkRouter.createCaller({
                 clientIp: 'test-ip',

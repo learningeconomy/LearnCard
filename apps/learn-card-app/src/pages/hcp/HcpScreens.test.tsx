@@ -23,9 +23,11 @@ const state = vi.hoisted(() => ({
     refetch: vi.fn(),
     auth: { tag: 'ready', profile: { tag: 'present' } } as unknown,
     presentProfileSetup: vi.fn(),
-    offer: undefined as unknown,
-    offerPending: false,
-    offerRefetch: vi.fn(),
+    contract: undefined as unknown,
+    contractPending: false,
+    consented: [] as unknown[],
+    consentedLoading: false,
+    newModal: vi.fn(),
     approve: vi.fn(),
     deny: vi.fn(),
     approvePending: false,
@@ -40,6 +42,13 @@ vi.mock('learn-card-base', async () => {
         shouldPromptProfileOnboarding: real.shouldPromptProfileOnboarding,
         useAuthStatus: () => state.auth,
         useGetProfile: () => ({ refetch: vi.fn() }),
+        useContract: () => ({ isPending: state.contractPending, data: state.contract }),
+        useConsentedContracts: () => ({
+            isLoading: state.consentedLoading,
+            data: state.consented,
+        }),
+        useModal: () => ({ newModal: state.newModal }),
+        ModalTypes: { FullScreen: 'fullscreen' },
     };
 });
 
@@ -47,12 +56,11 @@ vi.mock('../../components/network-prompts/hooks/useJoinLCNetworkModal', () => ({
     default: () => ({ handlePresentJoinNetworkModal: state.presentProfileSetup }),
 }));
 
+vi.mock('../consentFlow/FullScreenConsentFlow', () => ({
+    default: () => null,
+}));
+
 vi.mock('learn-card-base/hcp/useHcp', () => ({
-    useHcpContractOffer: () => ({
-        isPending: state.offerPending,
-        data: state.offer,
-        refetch: state.offerRefetch,
-    }),
     useHcpChange: () => ({ mutate: state.mutate, isPending: false, isError: state.changeFailed }),
     useHcpOAuthApprove: () => ({
         mutate: state.approve,
@@ -128,9 +136,11 @@ beforeEach(() => {
     state.refetch.mockReset();
     state.auth = { tag: 'ready', profile: { tag: 'present' } };
     state.presentProfileSetup.mockReset();
-    state.offer = undefined;
-    state.offerPending = false;
-    state.offerRefetch.mockReset();
+    state.contract = undefined;
+    state.contractPending = false;
+    state.consented = [];
+    state.consentedLoading = false;
+    state.newModal.mockReset();
     state.approve.mockReset();
     state.deny.mockReset();
     state.approvePending = false;
@@ -213,52 +223,63 @@ describe('HCP consent screen', () => {
 
 describe('HCP contract consent (LC-2421)', () => {
     const CONTRACT = 'lc:network:localhost%3A4324/trpc:contract:tutor';
-    const offer = {
-        contractUri: CONTRACT,
-        version: 3,
+    const details = {
+        uri: CONTRACT,
         name: 'Demo Tutor',
-        owner: { profileId: 'tutor-co', displayName: 'Tutor Co' },
-        agents: [CLIENT],
-        access: [
-            {
-                type: 'https://hcp.example/spec/authorization/context-access',
-                actions: ['read'],
+        owner: { did: 'did:example:owner' },
+        contract: {
+            hcp: {
+                agents: [CLIENT],
                 categories: ['goals_and_constraints', 'education_learner_profile'],
+                actions: ['read'],
                 purposes: [{ code: 'https://purpose.example/tutoring', description: 'Tutoring' }],
+                duration: 'ongoing',
             },
-        ],
-        duration: 'ongoing',
-        expiresAt: null,
+        },
     };
     const contractUrl = `/hcp/connect?${new URLSearchParams({ contract: CONTRACT })}`;
 
-    it("shows the contract's name and owner instead of the unverified warning", () => {
-        state.offer = offer;
-        renderAt(contractUrl);
-        expect(screen.getByText('Demo Tutor would like to see some of your info')).toBeTruthy();
-        expect(screen.getByText("Offered by Tutor Co's LearnCard account.")).toBeTruthy();
-        expect(screen.queryByText(/can't confirm who made this link/)).toBeNull();
-        expect(screen.getByText('Goals')).toBeTruthy();
-        expect(screen.getByText('Tutoring')).toBeTruthy();
-        expect(screen.getByText('Until you stop sharing')).toBeTruthy();
-    });
+    it("opens the contract's ConsentFlow confirmation, where the person picks what to share", () => {
+        state.contract = details;
+        renderAt(`${contractUrl}&client=${encodeURIComponent(CLIENT)}`);
 
-    it('Allow grants under the contract version shown, with nothing self-asserted', () => {
-        state.offer = offer;
-        renderAt(contractUrl);
-        fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
-        const [change] = state.mutate.mock.calls[0];
-        expect(change).toEqual({
-            kind: 'allow',
-            input: {
-                client: { id: CLIENT },
-                source: { type: 'consentflow', contractUri: CONTRACT, contractVersion: 3 },
-            },
+        expect(state.newModal).toHaveBeenCalledOnce();
+        const [flow] = state.newModal.mock.calls[0];
+        expect(flow.props).toMatchObject({
+            contractDetails: details,
+            hcpClient: CLIENT,
+            isPostConsent: false,
+            disableRedirect: true,
         });
+        // No grant is made from this page: it comes from the saved terms.
+        expect(state.mutate).not.toHaveBeenCalled();
+        expect(screen.queryByText(/can't confirm who made this link/)).toBeNull();
     });
 
-    it('waits for the contract, and refuses one it cannot resolve or an agent it does not name', () => {
-        state.offerPending = true;
+    it('can reopen the confirmation from the page', () => {
+        state.contract = details;
+        renderAt(contractUrl);
+        fireEvent.click(screen.getByRole('button', { name: 'Review and allow' }));
+        expect(state.newModal).toHaveBeenCalledTimes(2);
+    });
+
+    it('opens the review page instead when the contract changed since the person agreed', () => {
+        state.contract = details;
+        state.consented = [{ contract: { uri: CONTRACT }, status: 'needs_reconsent' }];
+        const { location } = renderAt(contractUrl);
+        expect(state.newModal).not.toHaveBeenCalled();
+        expect(location()).toBe(`/consent-flow/review?uri=${encodeURIComponent(CONTRACT)}`);
+    });
+
+    it('opens the confirmation as already consented when the person has terms', () => {
+        state.contract = details;
+        state.consented = [{ contract: { uri: CONTRACT }, status: 'live' }];
+        renderAt(contractUrl);
+        expect(state.newModal.mock.calls[0][0].props.isPostConsent).toBe(true);
+    });
+
+    it('waits for the contract, and refuses one with no HCP section or an agent it does not name', () => {
+        state.contractPending = true;
         const { unmount } = render(
             <MemoryRouter initialEntries={[contractUrl]}>
                 <Route exact path="/hcp/connect" component={HcpConnectPage} />
@@ -268,15 +289,21 @@ describe('HCP contract consent (LC-2421)', () => {
         expect(screen.getByRole('status')).toBeTruthy();
         unmount();
 
-        state.offerPending = false;
+        state.contractPending = false;
         renderAt(contractUrl);
         expect(screen.getByRole('alert').textContent).toContain("This link doesn't work");
         cleanupScreen();
 
-        state.offer = offer;
+        state.contract = { ...details, contract: {} };
+        renderAt(contractUrl);
+        expect(screen.getByRole('alert').textContent).toContain("This link doesn't work");
+        cleanupScreen();
+
+        state.contract = details;
         renderAt(`${contractUrl}&client=did:key:z6MkSomeoneElse`);
         expect(screen.getByRole('alert').textContent).toContain("This link doesn't work");
-        expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Review and allow' })).toBeNull();
+        expect(state.newModal).not.toHaveBeenCalled();
     });
 });
 

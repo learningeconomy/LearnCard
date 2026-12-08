@@ -18,6 +18,7 @@ import { resolveStateStudentId } from '@helpers/classlink.stateId';
 import { classLinkFirebaseUid, sealStateStudentId } from '@helpers/classlinkPii.helpers';
 import { releaseClassLinkFirebaseEmail } from '@helpers/classlinkFirebaseUser.helpers';
 import {
+    canRenewSchoolEmailWithPlaceholder,
     demotePersonalEmail,
     getFirebaseUserByEmailOrUndefined,
     linkTrustedEmailSubject,
@@ -237,13 +238,20 @@ export const connectProcedures = {
                 const isStudent = existing?.isMinorHint === true || isClassLinkStudent(claims);
                 const lastAuthTime = new Date(claims.iat * 1000);
                 let verifiedSchoolEmail: MongoClassLinkIdentityType['verifiedSchoolEmail'];
-                const auth = getAdminAuth();
-                if (email && exactVerified && auth && firebaseUid === uid) {
-                    const holder = await getFirebaseUserByEmailOrUndefined(auth, email);
+                const adminAuth = getAdminAuth();
+                if (email && exactVerified && adminAuth && firebaseUid === uid) {
+                    const holder = await getFirebaseUserByEmailOrUndefined(adminAuth, email);
                     if (
                         (!holder ||
                             holder.uid === uid ||
-                            holder.uid === classLinkFirebaseUid(identityKey)) &&
+                            holder.uid === classLinkFirebaseUid(identityKey) ||
+                            (existing?.firebaseUid === uid &&
+                                (await canRenewSchoolEmailWithPlaceholder(
+                                    existing,
+                                    email,
+                                    exactVerified,
+                                    holder
+                                )))) &&
                         (await linkTrustedEmailSubject(email, subject, tenantId))
                     ) {
                         verifiedSchoolEmail = { address: email, at: lastAuthTime };
@@ -279,7 +287,7 @@ export const connectProcedures = {
                     existing.firebaseUid === classLinkFirebaseUid(identityKey)
                 ) {
                     const auth = environment.IS_E2E_TEST ? undefined : app?.auth();
-                    if (auth) await releaseClassLinkFirebaseEmail(auth, identityKey);
+                    if (auth) await releaseClassLinkFirebaseEmail(auth, existing);
                 }
                 // Lock every DID of the account, not just the caller's: a stored lock wins before
                 // the "not a student" cache is consulted, so a preferences read racing this

@@ -222,6 +222,15 @@ contractVersion } })` issues the grant. Only the agent DID and the version the
   and a selection with nothing offered is `malformed-request`. `source.termsUri`
   names the person's ConsentFlow terms for this contract; at create they must be
   the subject's, for this contract, `live` and unexpired, else `malformed-request`.
+- The person's HCP pick is in their ConsentFlow terms: `terms.hcp.categories`, a
+  subset of the contract's `hcp.categories` (`areTermsValid` refuses a category the
+  contract does not offer). With `source.termsUri`, `grants.create` grants only those
+  categories (an empty pick is `malformed-request`), and every use narrows the grant
+  to them as well, read fresh each time, so editing the terms moves the app's access
+  at once. Switching a category off needs no new grant; switching one on needs a new
+  `grants.create`, since the grant stores only what it was made with. Terms with no
+  `hcp` say nothing, so the contract's access stands. Withdrawing the terms ends the
+  grants made from them, as above.
 - The grant stores the resolved access, `source.contractUri` and
   `source.contractVersion` (its pin). `ongoing` is `persistent`; the others are
   `temporary`, capped by the contract's `expiresAt`.
@@ -244,7 +253,8 @@ contractVersion } })` issues the grant. Only the agent DID and the version the
   other. `classifyHcpChange` (`@learncard/helpers`) classifies it; anything that
   reaches further (new agent, category, action or purpose, a changed purpose
   description, a longer duration) needs a `reason`, as asking for more does today.
-- HCP grants are not ConsentFlow terms: allowing creates no terms, and an HCP change
+- HCP grants are not ConsentFlow terms: allowing creates no terms (the person's
+  consent creates them, with their `terms.hcp` pick), and an HCP change
   stays out of the version's `kind`, so it never moves terms holders to
   `needs_reconsent`. An HCP-only change still bumps the version and records the usual
   update for terms holders, with an empty scope diff.

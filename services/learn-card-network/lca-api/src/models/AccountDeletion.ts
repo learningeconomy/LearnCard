@@ -8,6 +8,8 @@ export interface DeletionOutcome {
     firebaseUserDeleted: boolean;
     classLinkCleanupPending?: boolean;
     legacyAccount?: boolean;
+    /** Terminal conflict: client must obtain a fresh, explicit authorization. */
+    requiresReauthorization?: boolean;
 }
 
 export interface PendingAccountDeletion {
@@ -15,7 +17,7 @@ export interface PendingAccountDeletion {
     keyId?: string;
     provider: AuthProviderMapping;
     account: Pick<MongoUserKeyType, 'authProviders' | 'primaryDid' | 'linkedDids'>;
-    /** Admin-only marker on the original user. Null means the user was already gone. */
+    /** Server-written marker on the original user. Null means the user was already gone. */
     firebaseGeneration?: string | null;
 }
 
@@ -41,13 +43,72 @@ export const deletionReceiptId = (
 
 export const readDeletionReceipt = (id: string) => receipts().findOne({ _id: id });
 
+let pendingIndexes: Promise<void> | undefined;
+const ensurePendingIndexes = (): Promise<void> => {
+    if (!pendingIndexes) {
+        pendingIndexes = Promise.all([
+            receipts().createIndex(
+                { 'pending.provider.type': 1, 'pending.provider.id': 1 },
+                { name: 'pending_provider', sparse: true }
+            ),
+            receipts().createIndex({ 'pending.account.primaryDid': 1 }, { sparse: true }),
+            receipts().createIndex({ 'pending.startedAt': 1 }, { sparse: true }),
+        ])
+            .then(() => undefined)
+            .catch(error => {
+                pendingIndexes = undefined;
+                throw error;
+            });
+    }
+    return pendingIndexes;
+};
+
+/** Oldest expired leases first, with a bounded batch so abandoned receipts can converge. */
+export const listExpiredDeletionReceipts = async (cutoff: Date, limit: number) => {
+    await ensurePendingIndexes();
+    return receipts()
+        .find({ 'pending.startedAt': { $lte: cutoff }, outcome: { $exists: false } })
+        .sort({ 'pending.startedAt': 1 })
+        .limit(limit)
+        .toArray();
+};
+
+/** A pending receipt remains a durable barrier to enrollment until deletion completes. */
+export const hasPendingAccountDeletion = async (
+    provider: AuthProviderMapping,
+    primaryDid: string
+): Promise<boolean> => {
+    await ensurePendingIndexes();
+    return Boolean(
+        await receipts().findOne(
+            {
+                $or: [
+                    { 'pending.provider.type': provider.type, 'pending.provider.id': provider.id },
+                    { 'pending.account.primaryDid': primaryDid },
+                ],
+            },
+            { projection: { _id: 1 } }
+        )
+    );
+};
+
 /** Only one request can start this operation, even if two copies arrive together. */
 export const claimDeletionReceipt = async (
     id: string,
     pending: PendingAccountDeletion,
     requestDigest?: string,
-    previousDigest?: string
+    previousDigest?: string,
+    restartFailed = false
 ): Promise<boolean> => {
+    // A terminal conflict releases the enrollment barrier but is not a successful
+    // deletion. Only a newly authorized request may replace that failed checkpoint.
+    if (restartFailed) {
+        const claimed = await receipts().replaceOne(
+            { _id: id, 'outcome.success': false },
+            { pending, ...(requestDigest ? { requestDigest } : {}) }
+        );
+        return claimed.modifiedCount === 1;
+    }
     // A newly enrolled account may use the same signing DID. Replace only the
     // completed legacy receipt observed before authorizing this new deletion.
     if (previousDigest && requestDigest) {
@@ -81,13 +142,23 @@ export const renewDeletionReceipt = async (id: string, previous: Date, next: Dat
     ).modifiedCount === 1;
 
 /** A verified legacy account has no key to remove. Persist its handoff before responding. */
-export const recordLegacyDeletion = async (id: string): Promise<DeletionOutcome | undefined> => {
+export const recordLegacyDeletion = async (
+    id: string,
+    restartFailed = false
+): Promise<DeletionOutcome | undefined> => {
     const outcome: DeletionOutcome = {
         success: true,
         firebaseUserDeleted: false,
         classLinkCleanupPending: true,
         legacyAccount: true,
     };
+    if (restartFailed) {
+        const result = await receipts().replaceOne(
+            { _id: id, 'outcome.success': false },
+            { outcome }
+        );
+        return result.modifiedCount === 1 ? outcome : undefined;
+    }
     const receipt = await receipts().findOneAndUpdate(
         { _id: id },
         { $setOnInsert: { outcome } },

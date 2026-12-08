@@ -1,0 +1,31 @@
+{
+    "name": "@learncard/recognition-mcp",
+    "version": "0.0.0",
+    "private": true,
+    "description": "Draft-only LearnCard Recognition MCP service",
+    "type": "module",
+    "exports": {
+        ".": {
+            "development": "./src/index.ts",
+            "types": "./src/index.ts",
+            "default": "./dist/index.js"
+        }
+    },
+    "scripts": {
+        "build": "bun build src/index.ts --target=node --packages=external --outfile=dist/index.js",
+        "test": "vitest run",
+        "typecheck": "tsc --noEmit"
+    },
+    "dependencies": {
+        "@learncard/mcp": "workspace:*",
+        "@learncard/network-brain-client": "workspace:*",
+        "@learncard/types": "workspace:*",
+        "@trpc/client": "11.8.0"
+    },
+    "devDependencies": {
+        "@learncard/helpers": "workspace:*",
+        "@trpc/server": "11.8.0",
+        "typescript": "5.9.3",
+        "vitest": "4.1.11"
+    }
+}

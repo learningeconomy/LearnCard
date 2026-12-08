@@ -7,6 +7,8 @@ import ConsentFlowPrivacyAndData from './ConsentFlowPrivacyAndData';
 const state = vi.hoisted(() => ({
     updateTerms: vi.fn(),
     directUpdateTerms: vi.fn(),
+    allowHcp: vi.fn(),
+    invalidateQueries: vi.fn(),
 }));
 
 vi.mock('learn-card-base', () => ({
@@ -17,6 +19,12 @@ vi.mock('learn-card-base', () => ({
     useWallet: () => ({ initWallet: vi.fn() }),
     useCurrentUser: () => ({}),
     useUpdateTerms: () => ({ mutateAsync: state.directUpdateTerms, isPending: false }),
+}));
+vi.mock('@tanstack/react-query', () => ({
+    useQueryClient: () => ({ invalidateQueries: state.invalidateQueries }),
+}));
+vi.mock('learn-card-base/hcp/allowFromTerms', () => ({
+    allowHcpFromTerms: state.allowHcp,
 }));
 vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
     useBrandingConfig: () => ({ name: 'LearnCard' }),
@@ -143,4 +151,87 @@ describe('ConsentFlowPrivacyAndData write permissions', () => {
             );
         }
     );
+});
+
+describe('ConsentFlowPrivacyAndData HCP access (LC-2421)', () => {
+    const hcpDetails = {
+        ...contractDetails,
+        contract: {
+            read: { credentials: { categories: {} }, personal: {} },
+            write: { credentials: { categories: {} }, personal: {} },
+            hcp: {
+                agents: ['did:key:z6MkAgent'],
+                categories: ['goals_and_constraints', 'health_context'],
+                actions: ['read'],
+                purposes: [{ code: 'https://purpose.example/x', description: 'Tutoring' }],
+                duration: 'ongoing',
+            },
+        },
+    } as unknown as ConsentFlowContractDetails;
+
+    const showHcp = (chosen: string[] | undefined) =>
+        render(
+            <ConsentFlowPrivacyAndData
+                contractDetails={hcpDetails}
+                terms={{
+                    read: { credentials: { categories: {} }, personal: {} },
+                    write: { credentials: { categories: {} }, personal: {} },
+                    ...(chosen ? { hcp: { categories: chosen } } : {}),
+                }}
+                setTerms={vi.fn()}
+                isPostConsent
+            />
+        );
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        state.updateTerms.mockResolvedValue(undefined);
+        state.allowHcp.mockResolvedValue({ granted: 1 });
+    });
+    afterEach(cleanup);
+
+    it('saves a category switched off without issuing another grant', async () => {
+        showHcp(['goals_and_constraints', 'health_context']);
+        fireEvent.click(screen.getByRole('switch', { name: 'Health' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledOnce());
+        expect(state.updateTerms.mock.calls[0][0].hcp).toEqual({
+            categories: ['goals_and_constraints'],
+        });
+        expect(state.allowHcp).not.toHaveBeenCalled();
+    });
+
+    it('issues the grant from the saved terms when a category is switched on', async () => {
+        showHcp(['goals_and_constraints']);
+        fireEvent.click(screen.getByRole('switch', { name: 'Health' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+        await waitFor(() => expect(state.allowHcp).toHaveBeenCalledOnce());
+        expect(state.updateTerms.mock.calls[0][0].hcp).toEqual({
+            categories: ['goals_and_constraints', 'health_context'],
+        });
+        // Only agents that already hold a grant: never the contract's other agents.
+        expect(state.allowHcp.mock.calls[0][1]).toEqual({
+            contractUri: 'lc:contract:insights',
+            existingOnly: true,
+        });
+        expect(state.updateTerms.mock.invocationCallOrder[0]).toBeLessThan(
+            state.allowHcp.mock.invocationCallOrder[0]
+        );
+        expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['hcp'] });
+    });
+
+    it('does not offer Save while an HCP-only contract has nothing switched on', () => {
+        showHcp(['goals_and_constraints']);
+        fireEvent.click(screen.getByRole('switch', { name: 'Goals' }));
+        expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    });
+
+    it('treats terms with no hcp as everything on', async () => {
+        showHcp(undefined);
+        expect(screen.getByRole('switch', { name: 'Goals' })).toBeChecked();
+        expect(screen.getByRole('switch', { name: 'Health' })).toBeChecked();
+        expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    });
 });
