@@ -274,7 +274,24 @@ export const connectProcedures = {
                         // Whether that hint rests on a recognized role (continuity fails closed otherwise).
                         studentStatusKnown: isStudent || hasRecognizedClassLinkRole(claims),
                     },
-                    { linkSchoolEmail, exactVerified }
+                    {
+                        linkSchoolEmail,
+                        exactVerified,
+                        afterIdentitySaved: async () => {
+                            // Lock every DID before continuing with email association. The
+                            // durable lock wins over any cached non-student answer.
+                            const accountDids = [
+                                ...new Set([
+                                    ctx.user.did,
+                                    ctx.user.accountDid,
+                                    ...getAccountDids(userKey),
+                                ]),
+                            ];
+                            if (isStudent)
+                                await Promise.all(accountDids.map(d => enforceMinorPreferences(d)));
+                            await Promise.all(accountDids.map(clearNotStudentCache));
+                        },
+                    }
                 );
                 // Moving off the identity's deterministic Firebase user: that user may still hold
                 // the trusted school email, which would otherwise keep resolving to it.
@@ -286,14 +303,6 @@ export const connectProcedures = {
                     const auth = environment.IS_E2E_TEST ? undefined : app?.auth();
                     if (auth) await releaseClassLinkFirebaseEmail(auth, existing);
                 }
-                // Lock every DID of the account, not just the caller's: a stored lock wins before
-                // the "not a student" cache is consulted, so a preferences read racing this
-                // connection cannot re-cache a stale answer that leaves another DID unlocked.
-                const accountDids = [
-                    ...new Set([ctx.user.did, ctx.user.accountDid, ...getAccountDids(userKey)]),
-                ];
-                if (isStudent) await Promise.all(accountDids.map(d => enforceMinorPreferences(d)));
-                await Promise.all(accountDids.map(clearNotStudentCache));
                 return {
                     isStudent,
                     ...(tenant.displayName ? { schoolName: tenant.displayName } : {}),

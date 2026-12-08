@@ -212,13 +212,25 @@ const linkTrustedEmailSubject = async (
  * Cleanup checks the current identity and compares the captured mapping
  * generation when deleting. This ordering lets a normal association finish
  * even if a previously captured mapping has already been retired.
+ * Persist account privacy before the separate email association, and run the
+ * privacy step on every applicable refresh. A later association failure must
+ * not leave student preferences dependent on the next sign-in's hint change.
  * The verified school assertion is written only once linking succeeds.
  */
 export const persistClassLinkSchoolIdentity = async (
     input: ClassLinkIdentityInput,
-    { linkSchoolEmail, exactVerified }: { linkSchoolEmail: boolean; exactVerified: boolean }
+    {
+        linkSchoolEmail,
+        exactVerified,
+        afterIdentitySaved,
+    }: {
+        linkSchoolEmail: boolean;
+        exactVerified: boolean;
+        afterIdentitySaved: () => Promise<void>;
+    }
 ): Promise<MongoClassLinkIdentityType> => {
     const identity = await upsertClassLinkIdentity(input);
+    await afterIdentitySaved();
     const email = input.email;
     if (!linkSchoolEmail || !email) return identity;
     if (!(await linkTrustedEmailSubject(email, input.subject, input.tenantId, exactVerified)))
