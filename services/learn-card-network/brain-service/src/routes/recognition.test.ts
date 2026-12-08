@@ -60,6 +60,7 @@ type RequestOptions = {
     nonce?: string;
     actAs?: string;
     expectedGrantId?: string;
+    grantHeaderName?: string;
 };
 const requestContext = async ({
     holder,
@@ -67,6 +68,7 @@ const requestContext = async ({
     nonce = challenge,
     actAs,
     expectedGrantId,
+    grantHeaderName = RECOGNITION_DRAFT_GRANT_HEADER,
 }: RequestOptions = {}) => {
     const headers = new Map<string, string>();
     const { domain } = await createContext({ req: { headers } });
@@ -76,7 +78,7 @@ const requestContext = async ({
     headers.set('authorization', `Bearer e30.${payload}.signature`);
     if (actAs !== undefined) headers.set(ACT_AS_HEADER, actAs);
     if (expectedGrantId !== undefined) {
-        headers.set(RECOGNITION_DRAFT_GRANT_HEADER, expectedGrantId);
+        headers.set(grantHeaderName, expectedGrantId);
     }
 
     return createContext({ req: { headers } });
@@ -114,21 +116,32 @@ describe('recognition draft authorization', () => {
         expect(mocks.storeDraft).not.toHaveBeenCalled();
     });
 
-    it('rejects a credential for a different grant before executing the tool', async () => {
-        const caller = recognitionRouter.createCaller(
-            await requestContext({ expectedGrantId: 'another-grant' })
-        );
+    it('accepts a valid direct Brain grant without a binding header', async () => {
+        const caller = recognitionRouter.createCaller(await requestContext());
 
-        await expect(caller.getDraftGrantBinding()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-        await expect(caller.listRecognitionTemplates()).rejects.toMatchObject({
-            code: 'UNAUTHORIZED',
-        });
-        await expect(caller.draftRecognition(input)).rejects.toMatchObject({
-            code: 'UNAUTHORIZED',
-        });
-        expect(mocks.findBoosts).not.toHaveBeenCalled();
-        expect(mocks.storeDraft).not.toHaveBeenCalled();
+        await expect(caller.getDraftGrantBinding()).resolves.toEqual({ grantId });
     });
+
+    it.each([RECOGNITION_DRAFT_GRANT_HEADER, RECOGNITION_DRAFT_GRANT_HEADER.toUpperCase()])(
+        'rejects a different grant before executing the tool with header %s',
+        async grantHeaderName => {
+            const caller = recognitionRouter.createCaller(
+                await requestContext({ expectedGrantId: 'another-grant', grantHeaderName })
+            );
+
+            await expect(caller.getDraftGrantBinding()).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            await expect(caller.listRecognitionTemplates()).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            await expect(caller.draftRecognition(input)).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            expect(mocks.findBoosts).not.toHaveBeenCalled();
+            expect(mocks.storeDraft).not.toHaveBeenCalled();
+        }
+    );
 
     it('withholds the binding from legacy and revoked grant requests', async () => {
         const legacy = recognitionRouter.createCaller(

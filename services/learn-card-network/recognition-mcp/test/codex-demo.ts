@@ -1,12 +1,12 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { promisify } from 'node:util';
 
-const runProcess = promisify(execFile);
 const tokenEnv = 'LEARNCARD_RECOGNITION_DEMO_TOKEN';
+const stderrLimit = 16 * 1024;
 const server = 'recognition_demo';
 const skill = 'draft-engineering-recognition';
 const allowedTools = ['list_recognition_templates', 'draft_recognition'];
@@ -61,7 +61,7 @@ export const runCodexRecognitionDemo = async ({
             'Use only the local Recognition MCP server and workspace skill. The evidence above is complete. Do not browse or access other repositories. Return the draft ID and expiry in a short review digest.',
         ].join('\n');
 
-        const run = runProcess(
+        const run = spawn(
             'codex',
             [
                 '--ask-for-approval',
@@ -87,7 +87,7 @@ export const runCodexRecognitionDemo = async ({
                 cwd: workspace,
                 env: { ...process.env, [tokenEnv]: token },
                 timeout: 110_000,
-                maxBuffer: 2 * 1024 * 1024,
+                stdio: ['ignore', 'pipe', 'pipe'],
             }
         );
 
@@ -95,7 +95,11 @@ export const runCodexRecognitionDemo = async ({
         let digest: string | undefined;
         let invalidEvent = false;
         const calls: { name: string | undefined; succeeded: boolean }[] = [];
-        const lines = createInterface({ input: run.child.stdout!, crlfDelay: Infinity });
+        const lines = createInterface({ input: run.stdout, crlfDelay: Infinity });
+        let stderr = '';
+        run.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+            stderr = (stderr + chunk).slice(-stderrLimit);
+        });
         lines.on('line', line => {
             if (!line.trim()) return;
             let parsed: CodexEvent;
@@ -127,9 +131,12 @@ export const runCodexRecognitionDemo = async ({
             if (item.type === 'agent_message') digest = item.text;
         });
 
-        // Codex also accepts prompt input from stdin and waits for EOF.
-        run.child.stdin?.end();
-        await run;
+        const [exitCode, signal] = await once(run, 'close');
+        if (exitCode !== 0) {
+            const diagnostic = stderr.trim().replaceAll(token, '[redacted]');
+            const reason = signal ? `signal ${signal}` : `exit code ${exitCode}`;
+            throw new Error(`Codex exited with ${reason}${diagnostic ? `:\n${diagnostic}` : ''}`);
+        }
         if (invalidEvent) throw new Error('Codex emitted invalid JSON events.');
         return { calls, skillRead, digest };
     } finally {

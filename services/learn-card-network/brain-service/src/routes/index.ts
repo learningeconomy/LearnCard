@@ -255,8 +255,10 @@ export const createContext = async (
 
                     const grant = await isAuthGrantChallengeValidForDID(challenge, did);
                     const templateIds = getRecognitionDraftTemplateIds(grant.scope);
+                    // Recognition MCP sets this header. Direct Brain clients may use the grant token alone.
                     const expectedGrantId = headerEntries.find(
-                        ([name]) => name.toLowerCase() === RECOGNITION_DRAFT_GRANT_HEADER
+                        ([name]) =>
+                            name.toLowerCase() === RECOGNITION_DRAFT_GRANT_HEADER.toLowerCase()
                     )?.[1];
                     if (
                         !grant.isChallengeValid ||

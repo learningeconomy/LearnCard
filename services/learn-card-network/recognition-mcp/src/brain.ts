@@ -28,6 +28,11 @@ export type RecognitionBrain = {
     ) => Promise<RecognitionDraftReceipt>;
 };
 
+export type RecognitionBrainClient = RecognitionBrain & {
+    /** Returns the exact live grant ID, or null if the binding no longer has a matching grant. */
+    resolveGrant: (binding: RecognitionBinding) => Promise<string | null>;
+};
+
 export type RecognitionBrainOptions = {
     brainUrl: string;
     /** Returns the dedicated Brain API token registered for this verified grant and client. */
@@ -61,9 +66,7 @@ const toToolError = (error: unknown): McpToolError => {
 export const createRecognitionBrain = ({
     brainUrl,
     getBrainCredential,
-}: RecognitionBrainOptions): RecognitionBrain & {
-    resolveGrant: (binding: RecognitionBinding) => Promise<string | null>;
-} => {
+}: RecognitionBrainOptions): RecognitionBrainClient => {
     const endpoint = parseRecognitionEndpoint(brainUrl, 'Recognition Brain endpoint').href;
     const call = async <T>(
         binding: RecognitionBinding,
@@ -97,6 +100,7 @@ export const createRecognitionBrain = ({
                 const { grantId } = await call(binding, client =>
                     client.recognition.getDraftGrantBinding.query()
                 );
+                // Confirm the response names the requested grant as well as sending it in the request.
                 return grantId === binding.grantId ? grantId : null;
             } catch (error) {
                 if (error instanceof McpToolError && error.code === 'unauthorized') return null;

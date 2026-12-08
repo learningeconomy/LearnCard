@@ -228,7 +228,8 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
             process.stdout.write(
                 'Codex read the skill and called list_recognition_templates → draft_recognition.\n'
             );
-            expect(result.digest).toContain(createdDrafts[0]?.draftId);
+            expect(createdDrafts).toHaveLength(1);
+            expect(result.digest).toContain(createdDrafts[0]!.draftId);
             process.stdout.write(`\n${result.digest}\n\n`);
         } else {
             const result = await client.callTool({
