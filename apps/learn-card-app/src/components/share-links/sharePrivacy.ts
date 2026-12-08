@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { configureLoggerContext } from 'learn-card-base/logging/logger';
 import { FirebaseProvider } from '../../analytics/providers/firebase';
-import userflow from 'userflow.js';
 import * as Sentry from '@sentry/react';
 
 export const isShareViewerPath = (pathname: string): boolean => /^\/s(?:\/|$)/.test(pathname);
@@ -34,12 +33,6 @@ export const enterSharePrivacy = (): void => {
     });
     // Callers suppress capture during render; notify other mounted consumers afterward.
     queueMicrotask(() => listeners.forEach(listener => listener()));
-    // The loader queues most API methods and injects its CDN script even for
-    // reset(). isIdentified() is a synchronous, non-loading public check.
-    if (userflow.isIdentified()) {
-        userflow.setPageTrackingDisabled(true);
-        userflow.reset();
-    }
     void FirebaseProvider.disableCollectionIfStarted().catch(() => {});
     void Sentry.getReplay()?.stop();
 };
