@@ -70,6 +70,7 @@ const ALL_TEST_FILES = [
     'src/learncard/requestScope.test.ts',
     'src/utils/runWithConcurrency.test.ts',
     'scripts/diagnose-learncard.test.ts',
+    'scripts/diagnose-vector-path.test.ts',
     'src/ai/pseudonymization.test.ts',
     'src/ai/audit.test.ts',
     'src/ai/audit-reconciliation.test.ts',
