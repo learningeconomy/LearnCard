@@ -1,8 +1,8 @@
 # Staging MCP server (mcp-learncard-staging)
 
 A second Fly app that runs the same image as production `mcp-learncard`, pointed at staging
-backends. Config: `fly.mcp.staging.toml`. Everything here is manual. No CI job deploys this app,
-and `deploy.yml` does not read this file.
+backends. Config: `fly.mcp.staging.toml`. Pushes to `main` deploy it from CI once the setup in
+[CI deploy](#ci-deploy) is done. The runbook below does the same by hand.
 
 Production is untouched: different app, different toml, different issuer.
 
@@ -333,7 +333,8 @@ curl -sS -X POST https://mcp-learncard-staging.fly.dev/ -H 'Content-Type: applic
 
 ## Redeploy
 
-Rerun step 3 with the same `--env=` values. Code changes need nothing else. After a secret change,
+From CI: merge to `main` (see [CI deploy](#ci-deploy)), or dispatch the Deploy workflow with target
+`staging` and only `deploy-ai-passport-mcp` checked. By hand: rerun step 3 with the same `--env=` values. Code changes need nothing else. After a secret change,
 run `fly secrets set -a mcp-learncard-staging NAME="$VALUE"` (it restarts machines), then the health
 check. To roll back, find the previous image with `fly releases -a mcp-learncard-staging --image`
 and redeploy it:
@@ -346,5 +347,69 @@ Pass the same other `--env=` flags as step 3.
 
 ## Not included
 
-- No CI deploy and no auto-deploy. The `ai-passport-mcp-staging` leg in `deploy.yml` stays off (`MCP_DEPLOY_ENABLED` unset) and uses `fly.mcp.toml`, which bakes in production AWS and network defaults.
 - No custom domain. A hostname such as `staging.mcp.learncard.ai` needs DNS and a Fly cert, and a matching `MCP_SERVER_URL` edit in the toml.
+
+## CI deploy
+
+The `deploy-ai-passport-mcp-staging` job in `.github/workflows/deploy.yml` deploys
+`fly.mcp.staging.toml` to `mcp-learncard-staging`. It is separate from the production job
+(`deploy-ai-passport-mcp`, `fly.mcp.toml`, `mcp-learncard`), which it never selects and never
+shares an Environment with.
+
+### When it runs
+
+| Trigger                                                         | Runs when                                                                                                       |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Push to `main`                                                  | repo var `MCP_STAGING_DEPLOY_ENABLED=true`, and Nx marks `ai-passport-backend` affected or `deploy.yml` changed |
+| Release commit (`chore(release):`)                              | never                                                                                                           |
+| Manual dispatch, target `staging`, `deploy-ai-passport-mcp` set | always (ignores the repo var)                                                                                   |
+
+"Affected" is the same signal the staging API leg uses. It covers everything the image is built
+from: `services/ai-passport-backend` (including `Dockerfile.mcp` and `fly.mcp.staging.toml`) and every workspace
+package the server imports. The server imports about a hundred files across `src/` and over twenty
+workspace packages through `@learncard/init`, `@learncard/mcp`, `@learncard/types` and
+`@learncard/didkit-plugin`, so a hand-written path list would miss some. Nx follows the graph. The
+workflow file is not in the Nx graph, so the job also checks `git diff` of `deploy.yml` over the same
+range. Tests for the affected projects must pass first, like every other leg.
+
+### GitHub setup
+
+Add these. The job fails with the name of whatever is missing, and it never prints a value.
+
+Environment `ai-passport-mcp-staging`:
+
+| Name                                                                                                                                                                              | Kind   | Required          | Passed as                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ----------------- | -------------------------------------------------------------------------- |
+| `FLY_API_TOKEN`                                                                                                                                                                   | secret | yes               | Fly token: `fly tokens create deploy -a mcp-learncard-staging`             |
+| `MCP_SMOKE_TOKEN`                                                                                                                                                                 | secret | no                | Bearer token for the authorized smoke checks (they are skipped without it) |
+| `MCP_AWS_ROLE_ARN`                                                                                                                                                                | var    | yes               | `AWS_ROLE_ARN` (never the production role)                                 |
+| `MCP_BEDROCK_GUARDRAIL_ID`                                                                                                                                                        | var    | yes               | `BEDROCK_GUARDRAIL_ID`                                                     |
+| `MCP_BEDROCK_GUARDRAIL_VERSION`                                                                                                                                                   | var    | yes               | `BEDROCK_GUARDRAIL_VERSION` (numeric)                                      |
+| `MCP_QDRANT_HOST`                                                                                                                                                                 | var    | yes               | `QDRANT_HOST`                                                              |
+| `MCP_QDRANT_PORT`                                                                                                                                                                 | var    | if set on the app | `QDRANT_PORT`                                                              |
+| `MCP_QDRANT_HTTPS`                                                                                                                                                                | var    | if set on the app | `QDRANT_HTTPS`                                                             |
+| `MCP_QDRANT_PREFIX`                                                                                                                                                               | var    | if set on the app | `QDRANT_PREFIX`                                                            |
+| `MCP_REDIS_PREFIX`                                                                                                                                                                | var    | if set on the app | `REDIS_PREFIX`                                                             |
+| `MCP_LLM_PROVIDER`, `MCP_EMBEDDINGS_PROVIDER`, `MCP_EMBEDDINGS_READ_GENERATION`, `MCP_EMBEDDINGS_WRITE_GENERATION`, `MCP_EMBEDDINGS_DUAL_WRITE`, `MCP_BEDROCK_EMBEDDINGS_ENABLED` | var    | if set on the app | the same name without `MCP_`                                               |
+
+Repo variable `MCP_STAGING_DEPLOY_ENABLED=true` turns on the push trigger. Leave it unset and nothing
+deploys on push; dispatch still works.
+
+The issuer (`DOMAIN`), the resource URL (`MCP_SERVER_URL`), the app URL and the service identity come from
+`fly.mcp.staging.toml`, so they are not variables. The smoke test checks the issuer and resource from the
+same file.
+
+### Why these are variables
+
+flyctl builds a machine's env from the toml `[env]` plus the `--env` flags of that one deploy
+(`appconfig/machines.go`: `mConfig.Env = lo.Assign(c.Env)`; `deploy.go` merges `--env` into the config). A deploy
+without the flags drops whatever an earlier `--env` deploy set. So the job passes every non-secret setting
+on every deploy, from the Environment vars above, the same way the staging API leg passes its `AIP_*` vars.
+
+A guard stops the job before it ships anything if the live app has a machine env key that the toml and the
+Environment vars don't cover. It names the key and asks you to add the var. It also stops if a Fly secret
+has the name of a value the job passes, because the secret would win. `MONGO_DB` and `QDRANT_API_KEY` are
+not passed, so they can stay as Fly secrets. `AWS_WEB_IDENTITY_TOKEN_FILE` is not checked: Fly init sets
+it when `AWS_ROLE_ARN` is set.
+
+Production values are refused: the production app and role ARN, and the production issuer and resource URL.

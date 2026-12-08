@@ -1,12 +1,14 @@
 # fly.toml configuration for the STAGING LearnCard MCP server (Fly app mcp-learncard-staging).
 #
-# Manual deploys only. No CI workflow reads this file. Runbook: MCP-STAGING.md.
-# Deploy from the monorepo root with:
+# CI deploys this file on pushes to main (the deploy-ai-passport-mcp-staging job in
+# .github/workflows/deploy.yml). Runbook and setup: MCP-STAGING.md.
+# To deploy by hand, from the monorepo root:
 #   fly deploy . --config services/ai-passport-backend/fly.mcp.staging.toml --app mcp-learncard-staging
 #
 # Everything below is non-secret and points at staging. Values that must not live in git
 # (AWS_ROLE_ARN, BEDROCK_GUARDRAIL_*, Qdrant and Redis settings, MONGO_DB, embedding settings) are passed with --env at
-# deploy time, and credentials are Fly secrets. See MCP-STAGING.md.
+# deploy time (CI reads them from the ai-passport-mcp-staging Environment vars), and credentials are Fly secrets.
+# flyctl rebuilds a machine's env from this [env] plus the --env flags of that one deploy. See MCP-STAGING.md.
 
 app = 'mcp-learncard-staging'
 primary_region = 'sjc'
