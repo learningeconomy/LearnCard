@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import mongodb from '@mongo';
 import { getClassLinkConfig } from '../src/helpers/classlink.config';
 import {
+    canRenewSchoolEmailWithPlaceholder,
     getSchoolNoticeRecipients,
     resolveClassLinkAliasUid,
     resolveOrCreateFirebaseUserByEmail,
@@ -109,6 +110,49 @@ beforeEach(async () => {
     await getOrCreateAuthSubjectLinkedTo(`email:${school}`, 'alias-subject', {
         email: school,
         emailVerified: true,
+    });
+});
+
+describe('verified school-email renewal policy', () => {
+    it('accepts an unused email placeholder only for the previously verified school address', async () => {
+        const identity = await getClassLinkIdentitiesCollection().findOne({ identityKey });
+        fake.setUser({ uid: 'placeholder', email: school, emailVerified: false });
+        const holder = await auth.getUser('placeholder');
+        await expect(
+            canRenewSchoolEmailWithPlaceholder(identity, school, true, holder)
+        ).resolves.toBe(true);
+        await expect(
+            canRenewSchoolEmailWithPlaceholder(identity, school, false, holder)
+        ).resolves.toBe(false);
+        await expect(
+            canRenewSchoolEmailWithPlaceholder(identity, 'different@example.edu', true, holder)
+        ).resolves.toBe(false);
+        await expect(
+            canRenewSchoolEmailWithPlaceholder(identity, school, true, {
+                ...holder,
+                emailVerified: true,
+            })
+        ).resolves.toBe(false);
+        await expect(
+            canRenewSchoolEmailWithPlaceholder(identity, school, true, {
+                ...holder,
+                phoneNumber: '+15555550123',
+            })
+        ).resolves.toBe(false);
+        await expect(
+            canRenewSchoolEmailWithPlaceholder(identity, school, true, {
+                ...holder,
+                customClaims: { specialAccount: true },
+            })
+        ).resolves.toBe(false);
+        await mongodb.collection('userkeys').insertOne({
+            primaryDid: 'did:key:another-account',
+            authProviders: [{ type: 'firebase', id: holder.uid }],
+        });
+        await expect(
+            canRenewSchoolEmailWithPlaceholder(identity, school, true, holder)
+        ).resolves.toBe(false);
+        expect(fake.peek(holder.uid)).toBeDefined();
     });
 });
 
