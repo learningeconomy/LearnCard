@@ -330,6 +330,37 @@ const documentBranding = () => {
     return documentBrandingFor(branding);
 };
 
+/**
+ * `__LC_DOCUMENT_BRANDING__` is fixed when the config loads. The config editor's Apply rewrites
+ * public/tenant-config.json while the dev server runs, so restart when the titles change.
+ */
+const restartOnBrandingChange = (): Plugin => ({
+    name: 'lc-restart-on-branding-change',
+    apply: 'serve',
+    configureServer(server) {
+        const tenantConfig = path.join(__dirname, 'public/tenant-config.json');
+        const read = () => {
+            try {
+                return JSON.stringify(documentBranding());
+            } catch {
+                return undefined; // Mid-write: wait for the next change event.
+            }
+        };
+        let branding = read();
+        const check = (file: string) => {
+            if (path.resolve(file) !== tenantConfig) return;
+            const next = read();
+            if (next === undefined || next === branding) return;
+            branding = next;
+            server.config.logger.info('Tenant branding changed; restarting the dev server.');
+            void server.restart();
+        };
+        server.watcher.add(tenantConfig);
+        server.watcher.on('add', check);
+        server.watcher.on('change', check);
+    },
+});
+
 // Browser polyfills for Node built-ins. `module` stays out: the polyfill is an empty mock, and
 // React Router's prerender (server) build needs the real `node:module` for Rolldown's runtime.
 const browserStdlibAliases = Object.fromEntries(
@@ -397,6 +428,7 @@ export const learnCardViteConfig = async (
             ...(frameworkMode
                 ? [
                       serveStaticDevHtml(__dirname),
+                      restartOnBrandingChange(),
                       warmDevServer(),
                       chunkPrefetchList(),
                       reactRouterEntryCssOrder(),
