@@ -21,7 +21,7 @@ import {
     canRenewSchoolEmailWithPlaceholder,
     demotePersonalEmail,
     getFirebaseUserByEmailOrUndefined,
-    linkTrustedEmailSubject,
+    persistClassLinkSchoolIdentity,
     markDemotePending,
     withEmailChangeLock,
 } from '@helpers/classlinkPrimaryEmail.helpers';
@@ -40,7 +40,6 @@ import {
 } from '../models/AuthSubject';
 import {
     findClassLinkIdentityByIdentityKey,
-    upsertClassLinkIdentity,
     type MongoClassLinkIdentityType,
 } from '../models/ClassLinkIdentity';
 import { enforceMinorPreferences } from '../models/Preferences';
@@ -237,48 +236,46 @@ export const connectProcedures = {
 
                 const isStudent = existing?.isMinorHint === true || isClassLinkStudent(claims);
                 const lastAuthTime = new Date(claims.iat * 1000);
-                let verifiedSchoolEmail: MongoClassLinkIdentityType['verifiedSchoolEmail'];
+                let linkSchoolEmail = false;
                 const adminAuth = getAdminAuth();
                 if (email && exactVerified && adminAuth && firebaseUid === uid) {
                     const holder = await getFirebaseUserByEmailOrUndefined(adminAuth, email);
-                    if (
-                        (!holder ||
-                            holder.uid === uid ||
-                            holder.uid === classLinkFirebaseUid(identityKey) ||
-                            (existing?.firebaseUid === uid &&
-                                (await canRenewSchoolEmailWithPlaceholder(
-                                    existing,
-                                    email,
-                                    exactVerified,
-                                    holder
-                                )))) &&
-                        (await linkTrustedEmailSubject(email, subject, tenantId))
-                    ) {
-                        verifiedSchoolEmail = { address: email, at: lastAuthTime };
-                    }
+                    linkSchoolEmail =
+                        !holder ||
+                        holder.uid === uid ||
+                        holder.uid === classLinkFirebaseUid(identityKey) ||
+                        (existing?.firebaseUid === uid &&
+                            (await canRenewSchoolEmailWithPlaceholder(
+                                existing,
+                                email,
+                                exactVerified,
+                                holder
+                            )));
                 }
-                await upsertClassLinkIdentity({
-                    identityKey,
-                    tenantId,
-                    sub: claims.sub,
-                    role: claims.classLink_role ?? '',
-                    ...(email ? { email } : {}),
-                    verifiedSchoolEmail,
-                    sealedStateStudentId: sealStateStudentId(
-                        await resolveStateStudentId(claims, tenant),
+                await persistClassLinkSchoolIdentity(
+                    {
                         identityKey,
+                        tenantId,
+                        sub: claims.sub,
+                        role: claims.classLink_role ?? '',
+                        ...(email ? { email } : {}),
+                        sealedStateStudentId: sealStateStudentId(
+                            await resolveStateStudentId(claims, tenant),
+                            identityKey,
+                            lastAuthTime,
+                            config.maxAuthAgeSeconds
+                        ),
+                        state: tenant.state,
+                        firebaseUid: uid,
+                        subject,
+                        ...(userKey.primaryDid ? { primaryDid: userKey.primaryDid } : {}),
                         lastAuthTime,
-                        config.maxAuthAgeSeconds
-                    ),
-                    state: tenant.state,
-                    firebaseUid: uid,
-                    subject,
-                    ...(userKey.primaryDid ? { primaryDid: userKey.primaryDid } : {}),
-                    lastAuthTime,
-                    isMinorHint: isStudent,
-                    // Whether that hint rests on a recognized role (continuity fails closed otherwise).
-                    studentStatusKnown: isStudent || hasRecognizedClassLinkRole(claims),
-                });
+                        isMinorHint: isStudent,
+                        // Whether that hint rests on a recognized role (continuity fails closed otherwise).
+                        studentStatusKnown: isStudent || hasRecognizedClassLinkRole(claims),
+                    },
+                    { linkSchoolEmail, exactVerified }
+                );
                 // Moving off the identity's deterministic Firebase user: that user may still hold
                 // the trusted school email, which would otherwise keep resolving to it.
                 if (

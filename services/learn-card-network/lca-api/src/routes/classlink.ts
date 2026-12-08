@@ -51,7 +51,7 @@ import { deleteClassLinkDataForAccount } from '@helpers/classlinkDeletion.helper
 import {
     canRenewSchoolEmailWithPlaceholder,
     getFirebaseUserByEmailOrUndefined,
-    linkTrustedEmailSubject,
+    persistClassLinkSchoolIdentity,
 } from '@helpers/classlinkPrimaryEmail.helpers';
 import {
     ensureClassLinkFirebaseUser,
@@ -69,7 +69,6 @@ import {
     findClassLinkIdentityByFirebaseUid,
     findClassLinkIdentityByIdentityKey,
     getClassLinkIdentitiesCollection,
-    upsertClassLinkIdentity,
     type MongoClassLinkIdentityType,
 } from '../models/ClassLinkIdentity';
 import { findUserKeyByAuthProvider, findUserKeyByDid } from '../models/UserKey';
@@ -325,7 +324,7 @@ export const classlinkRouter = t.router({
                             : await getOrCreateAuthSubject(identityKey, attrs)
                     ).subject;
                 }
-                const schoolSubjectLinked =
+                const linkSchoolEmail = Boolean(
                     emailTrusted &&
                     email &&
                     (!emailHeldElsewhere ||
@@ -335,39 +334,39 @@ export const classlinkRouter = t.router({
                                 email,
                                 exactVerified,
                                 otherEmailUser
-                            )))) &&
-                    (await linkTrustedEmailSubject(email, subject, tenantId));
+                            ))))
+                );
                 // Time of this verified sign-in. ClassLink's auth_time is the start of the
                 // ClassLink session and does not move on later sign-ins, so it cannot prove
                 // freshness; iat is checked to be within five minutes of now.
                 const lastAuthTime = new Date(claims.iat * 1000);
                 const isStudent = existing?.isMinorHint === true || isClassLinkStudent(claims);
-                await upsertClassLinkIdentity({
-                    identityKey,
-                    tenantId,
-                    sub: claims.sub,
-                    role: claims.classLink_role ?? '',
-                    // The real school email (trusted or not), never the synthetic address.
-                    ...(email ? { email } : {}),
-                    ...(email && exactVerified && schoolSubjectLinked
-                        ? { verifiedSchoolEmail: { address: email, at: lastAuthTime } }
-                        : {}),
-                    // Kept only for the transcript sign-in window, encrypted.
-                    sealedStateStudentId: sealStateStudentId(
-                        await resolveStateStudentId(claims, tenant),
+                await persistClassLinkSchoolIdentity(
+                    {
                         identityKey,
+                        tenantId,
+                        sub: claims.sub,
+                        role: claims.classLink_role ?? '',
+                        // The real school email (trusted or not), never the synthetic address.
+                        ...(email ? { email } : {}),
+                        // Kept only for the transcript sign-in window, encrypted.
+                        sealedStateStudentId: sealStateStudentId(
+                            await resolveStateStudentId(claims, tenant),
+                            identityKey,
+                            lastAuthTime,
+                            config.maxAuthAgeSeconds
+                        ),
+                        state: tenant.state,
+                        firebaseUid: uid,
+                        subject,
                         lastAuthTime,
-                        config.maxAuthAgeSeconds
-                    ),
-                    state: tenant.state,
-                    firebaseUid: uid,
-                    subject,
-                    lastAuthTime,
-                    // Preferences require a DID; apply this hint when the account first binds one.
-                    isMinorHint: isStudent,
-                    // Whether that hint rests on a recognized role (continuity fails closed otherwise).
-                    studentStatusKnown: isStudent || hasRecognizedClassLinkRole(claims),
-                });
+                        // Preferences require a DID; apply this hint when the account first binds one.
+                        isMinorHint: isStudent,
+                        // Whether that hint rests on a recognized role (continuity fails closed otherwise).
+                        studentStatusKnown: isStudent || hasRecognizedClassLinkRole(claims),
+                    },
+                    { linkSchoolEmail, exactVerified }
+                );
                 const hintChanged = !existing || existing.isMinorHint !== isStudent;
                 // A recorded DID that no live account holds: its owner was deleted and the
                 // cascade did not finish. A uid or subject alone never claims it.

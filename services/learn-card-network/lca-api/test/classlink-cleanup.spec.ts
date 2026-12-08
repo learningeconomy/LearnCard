@@ -318,6 +318,53 @@ describe('ClassLink account cleanup', () => {
             }
         );
 
+        it.each([
+            { capturedVersion: 'prior-generation', removed: 0 },
+            { capturedVersion: 'current-generation', removed: 1 },
+        ])(
+            'only retires matching association generations during routine maintenance ($capturedVersion)',
+            async ({ capturedVersion, removed }) => {
+                const { retryDueClassLinkSubjectCleanup } =
+                    await import('../src/helpers/classlinkCleanup.helpers');
+                await addSubjects();
+                await getClassLinkIdentitiesCollection().updateOne(
+                    { identityKey },
+                    { $unset: { personalEmail: '' } }
+                );
+                const loginTime = new Date(0);
+                const current = await getAuthSubjectsCollection().findOneAndUpdate(
+                    { identityKey: personalKey },
+                    { $set: { schoolLinkVersion: 'current-generation', lastLoginAt: loginTime } },
+                    { returnDocument: 'after' }
+                );
+                // Synthetic persisted maintenance records, not a live sign-in or timed race.
+                await getClassLinkSubjectCleanupCollection().insertOne({
+                    _id: new ObjectId(),
+                    generation: 'maintenance-version-fixture',
+                    identityKey,
+                    lockKey: 'classlink:cleanup:maintenance-fixture',
+                    nextAttemptAt: new Date(0),
+                    identityUpdatedAt: new Date(0),
+                    subjects: [
+                        {
+                            id: current!._id,
+                            subject: current!.subject,
+                            lastLoginAt: loginTime,
+                            schoolLinkVersion: capturedVersion,
+                            personalEmail: true,
+                        },
+                    ],
+                });
+                await expect(
+                    retryDueClassLinkSubjectCleanup(new Date(), { limit: 1 })
+                ).resolves.toEqual({ processed: 1, deferred: 0, authSubjects: removed });
+                expect(
+                    await getAuthSubjectsCollection().countDocuments({ identityKey: personalKey })
+                ).toBe(1 - removed);
+                expect(await getClassLinkSubjectCleanupCollection().countDocuments({})).toBe(0);
+            }
+        );
+
         it('retires a preparatory checkpoint after the original identity is refreshed', async () => {
             const { retryDueClassLinkSubjectCleanup } =
                 await import('../src/helpers/classlinkCleanup.helpers');

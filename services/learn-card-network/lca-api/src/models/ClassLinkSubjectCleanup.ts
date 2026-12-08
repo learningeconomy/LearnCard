@@ -16,6 +16,7 @@ export interface ClassLinkSubjectCleanup {
         id: ObjectId;
         subject: string;
         lastLoginAt: Date;
+        schoolLinkVersion?: string;
         personalEmail: boolean;
         reservedBy?: string;
     }[];
