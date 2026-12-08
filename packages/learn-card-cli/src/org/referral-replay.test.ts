@@ -259,6 +259,37 @@ describe('referral dependency preflight', () => {
         }
     );
 
+    it('rejects an existing learner-uploaded referral changing to direct issuance before writes', async () => {
+        const f = await setup();
+        f.state.contract = true;
+        const stored = await f.root.invoke.getContract();
+        f.root.invoke.getContract.mockResolvedValue({
+            ...stored,
+            contract: referralContract(
+                {
+                    ...f.spec.referralPrograms![0]!,
+                    outcomes: { mode: 'learner-uploaded' },
+                },
+                {}
+            ),
+        });
+        for (const dryRun of [true, false]) {
+            for (const allowReconsent of [true, false]) {
+                await expect(
+                    applyReferrals(f.spec, f.ctx, dryRun, allowReconsent, f.file, [], [], vi.fn())
+                ).rejects.toThrow(/learner-uploaded referral to direct issuance is unsupported/);
+            }
+        }
+        expectNoContractWrites(f.root);
+        expect(f.root.invoke.updateContract).not.toHaveBeenCalled();
+        expect(f.root.invoke.createManagedServiceProfile).not.toHaveBeenCalled();
+        expect(f.ctx.asProfile).not.toHaveBeenCalled();
+        expect(f.provision).not.toHaveBeenCalled();
+        expect(f.recipient.invoke.addIntegration).not.toHaveBeenCalled();
+        expect(f.recipient.invoke.addAuthGrant).not.toHaveBeenCalled();
+        await expect(fs.stat(f.file)).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
     it.each([
         'undeclared recipient',
         'recipient mismatch',

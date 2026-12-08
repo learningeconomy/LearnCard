@@ -27,7 +27,7 @@ The `partner` owns the consent contract. Choose how the program receives outcome
 
 For uploads, omit `asks` to request no additional data. To configure issuer verification labels, the owner can list additional issuer DIDs in `outcomes.expectedIssuers`. Omit the list to preserve the current policy, or set it to `[]` to clear the additional issuers. Issuer expectations affect verification labels only. [How readable delivery handles selected outcomes](consent-flow/readable-delivery.md#uploaded-referral-outcomes)
 
-To introduce uploads alongside an existing direct-issuance program, use a new program name and a fresh dedicated recipient. The CLI rejects in-place conversion, including with `--allow-reconsent`.
+To change the outcome mode of an existing program, use a new program name and a fresh dedicated recipient. The CLI rejects in-place conversion in either direction, including with `--allow-reconsent`.
 
 List dedicated recipient organizations under `referralRecipients` to create them with this admin, or reference a directly managed organization by its existing profile ID. Each integration receives events for every contract its recipient participates in. Give each customer a dedicated recipient.
 

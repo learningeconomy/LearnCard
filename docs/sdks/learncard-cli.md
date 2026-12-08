@@ -218,7 +218,7 @@ The file `org apply` and `promote` read. YAML or JSON. Only `issuer` is required
 | `referralPrograms[].asks`      | `{ personal?, verifiableData? }`                                                                   | Optional field names or `{ key, required }` entries. Supply `--tenant-config tenant=path.json` to resolve a tenant schema or individual field.                                                                                                                                                     |
 | `referralPrograms[].delivery`  | `{ readable?, webhook?, webhookEnv? }`                                                             | Enable delegated full credential delivery or configure a recipient integration's signed HTTPS webhook. The handoff points to secrets in `--secrets-out`.                                                                                                                                           |
 
-Direct-to-upload migration is unsupported. Use a new program name and a fresh dedicated recipient for uploads. To retry a partially provisioned program, reapply its original spec.
+Changing outcome modes in place is unsupported in either direction. Use a new program name and a fresh dedicated recipient. To retry a partially provisioned program, reapply its original spec.
 
 **branding** (on `issuer` and on each `managed[]` entry) — every field optional; only listed fields are compared, `display` is merged not replaced:
 
