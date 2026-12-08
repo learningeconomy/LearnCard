@@ -12,7 +12,9 @@ import {
     completeDeletionReceipt,
     deletionReceiptId,
     hasPendingAccountDeletion,
+    hasStalledDeletionReceipts,
     readDeletionReceipt,
+    renewDeletionReceipt,
 } from '../../src/models/AccountDeletion';
 
 describe('account lifecycle checkpoint', () => {
@@ -109,6 +111,32 @@ describe('account lifecycle checkpoint', () => {
             outcome: { success: true, firebaseUserDeleted: true },
         });
         expect(await hasPendingAccountDeletion(provider, did)).toBe(false);
+    });
+
+    it('tracks durable deletion age across lease renewal and clears it on completion', async () => {
+        const did = `did:key:${randomUUID()}`;
+        const provider = { type: 'firebase' as const, id: randomUUID() };
+        const id = deletionReceiptId('test', did, randomUUID());
+        const startedAt = new Date(Date.now() - 50 * 60_000);
+        const renewedAt = new Date();
+        const cutoff = new Date(Date.now() - 30 * 60_000);
+        expect(
+            await claimDeletionReceipt(id, {
+                startedAt,
+                provider,
+                account: { primaryDid: did, authProviders: [provider], linkedDids: [] },
+            })
+        ).toBe(true);
+        expect(await renewDeletionReceipt(id, startedAt, renewedAt)).toBe(true);
+        expect(await readDeletionReceipt(id)).toMatchObject({
+            pending: { authorizedAt: startedAt, startedAt: renewedAt },
+        });
+        expect(await hasStalledDeletionReceipts(cutoff)).toBe(true);
+        await completeDeletionReceipt(id, renewedAt, {
+            success: true,
+            firebaseUserDeleted: true,
+        });
+        expect(await hasStalledDeletionReceipts(cutoff)).toBe(false);
     });
 
     it('tracks a pending deletion by provider and signing identity until completion', async () => {
