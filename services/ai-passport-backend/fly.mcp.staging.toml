@@ -5,7 +5,7 @@
 #   fly deploy . --config services/ai-passport-backend/fly.mcp.staging.toml --app mcp-learncard-staging
 #
 # Everything below is non-secret and points at staging. Values that must not live in git
-# (AWS_ROLE_ARN, BEDROCK_GUARDRAIL_*, Qdrant and Redis prefix settings) are passed with --env at
+# (AWS_ROLE_ARN, BEDROCK_GUARDRAIL_*, Qdrant and Redis settings, MONGO_DB, embedding settings) are passed with --env at
 # deploy time, and credentials are Fly secrets. See MCP-STAGING.md.
 
 app = 'mcp-learncard-staging'
@@ -17,6 +17,9 @@ primary_region = 'sjc'
   DOMAIN = "https://staging-lca-backend.fly.dev/"
   # Protected resource URL clients connect to. Fly hostname only; no custom domain or DNS yet.
   MCP_SERVER_URL = "https://mcp-learncard-staging.fly.dev/"
+  # Staging LearnCard app. save_session_summary returns a sessions link on this host.
+  # apps/learn-card-app/environments/learncard/config.staging.json, `domain`.
+  LCA_URL = "https://staging.learncard.ai"
   # Staging LearnCard Network (brain) and LearnCloud.
   LEARNCARD_NETWORK_URL = "https://staging.network.learncard.com/trpc"
   LEARNCARD_CLOUD_URL = "https://staging.cloud.learncard.com/trpc"

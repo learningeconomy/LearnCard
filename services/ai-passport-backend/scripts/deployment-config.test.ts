@@ -36,6 +36,7 @@ test('fly.mcp.staging.toml targets staging only', async () => {
     expect(configuration.app).toBe('mcp-learncard-staging');
     expect(configuration.env?.MCP_SERVER_URL).not.toContain('mcp.learncard.ai');
     expect(configuration.env?.DOMAIN).not.toContain('learncloud.ai');
+    expect(configuration.env?.LCA_URL).toBe('https://staging.learncard.ai');
     expect(configuration.env?.LEARNCARD_NETWORK_URL).toContain('staging.network.learncard.com');
     expect(configuration.env?.LEARNCARD_CLOUD_URL).toContain('staging.cloud.learncard.com');
     expect(configuration.env?.LEARNCARD_DID_WEB).toContain('staging.network.learncard.com');
