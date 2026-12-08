@@ -21,6 +21,11 @@ const wageSource = {
     DataDescription: 'Synthetic wage methodology description.',
     DataSourceCitation: 'Synthetic citation for this test only.',
 };
+const comparisonSource = {
+    ...wageSource,
+    DataSourceName:
+        'U.S. Department of Labor, Bureau of Labor Statistics, Occupational Employment and Wage Statistics (OEWS)',
+};
 const unrelatedSource = {
     DataName: 'Synthetic education information',
     DataSourceName: 'Synthetic education publisher',
@@ -137,6 +142,23 @@ describe('wage-specific metadata normalization', () => {
             evidenceUrl:
                 'https://www.bls.gov/opub/mlr/2026/article/skills-savvy-a-skills-based-look-at-occupational-data.htm',
         });
+    });
+
+    it('recognizes the salary-comparison OEWS name without rewriting its source fields', () => {
+        expect(normalizeCareerOneStopWageMetadata(envelope(comparisonSource))).toMatchObject({
+            sourceStatus: 'available',
+            source: comparisonSource,
+            currency: { code: 'USD', origin: 'documentation' },
+        });
+    });
+    it.each([
+        undefined,
+        'https://www.bls.gov.example.test/oes/',
+        'https://www.bls.gov/other-program/',
+    ])('does not establish USD for the comparison name with URL %j', DataSourceUrl => {
+        expect(
+            normalizeCareerOneStopWageMetadata(envelope({ ...comparisonSource, DataSourceUrl }))
+        ).not.toHaveProperty('currency');
     });
 
     it('retains an unknown wage source without assuming its currency', () => {
@@ -374,6 +396,25 @@ describe('CareerOneStop response compatibility', () => {
         expect(result).not.toHaveProperty('WageYear');
     });
 
+    it('preserves synthetic location wages while recognizing the comparison-specific OEWS name', async () => {
+        const response = {
+            LocationsList: [
+                { LocationName: 'Synthetic region', OccupationList: [{ WageInfo: [row] }] },
+            ],
+            MetaData: envelope(comparisonSource),
+        };
+        fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(response));
+        const result = await getSalariesByKeywordCompare({
+            keyword: 'Synthetic occupation',
+            locations: ['synthetic'],
+        });
+        const { Metadata, ...legacy } = result;
+        expect(legacy).toEqual(response);
+        expect(Metadata.source).toEqual(comparisonSource);
+        expect(Metadata.sourceStatus).toBe('available');
+        expect(Metadata.currency).toMatchObject({ code: 'USD', origin: 'documentation' });
+        expect(result).not.toHaveProperty('WageYear');
+    });
     it('can identify OEWS currency from the location response alone', async () => {
         fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValueOnce(
             Response.json({ LocationsList: [], MetaData: envelope() })
