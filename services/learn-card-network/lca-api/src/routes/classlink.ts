@@ -341,6 +341,16 @@ export const classlinkRouter = t.router({
                 // freshness; iat is checked to be within five minutes of now.
                 const lastAuthTime = new Date(claims.iat * 1000);
                 const isStudent = existing?.isMinorHint === true || isClassLinkStudent(claims);
+                const hintChanged = !existing || existing.isMinorHint !== isStudent;
+                // A recorded DID that no live account holds: its owner was deleted and the
+                // cascade did not finish. A uid or subject alone never claims it.
+                const recordedOrphaned = existing?.primaryDid
+                    ? await isOrphanedClassLinkIdentity(existing)
+                    : false;
+                const accountKey =
+                    isStudent || hintChanged || !existing?.primaryDid || recordedOrphaned
+                        ? await findUserKeyByAuthProvider('firebase', uid)
+                        : null;
                 await persistClassLinkSchoolIdentity(
                     {
                         identityKey,
@@ -365,18 +375,21 @@ export const classlinkRouter = t.router({
                         // Whether that hint rests on a recognized role (continuity fails closed otherwise).
                         studentStatusKnown: isStudent || hasRecognizedClassLinkRole(claims),
                     },
-                    { linkSchoolEmail, exactVerified }
+                    {
+                        linkSchoolEmail,
+                        exactVerified,
+                        afterIdentitySaved: async () => {
+                            // Reapply the durable lock on every student sign-in, including a
+                            // refresh of an existing identity. Only a stored lock protects
+                            // every DID regardless of cached non-student answers.
+                            if (!accountKey || (!isStudent && !hintChanged)) return;
+                            const accountDids = getAccountDids(accountKey);
+                            if (isStudent)
+                                await Promise.all(accountDids.map(d => enforceMinorPreferences(d)));
+                            await Promise.all(accountDids.map(clearNotStudentCache));
+                        },
+                    }
                 );
-                const hintChanged = !existing || existing.isMinorHint !== isStudent;
-                // A recorded DID that no live account holds: its owner was deleted and the
-                // cascade did not finish. A uid or subject alone never claims it.
-                const recordedOrphaned = existing?.primaryDid
-                    ? await isOrphanedClassLinkIdentity(existing)
-                    : false;
-                const accountKey =
-                    hintChanged || !existing?.primaryDid || recordedOrphaned
-                        ? await findUserKeyByAuthProvider('firebase', uid)
-                        : null;
                 if (recordedOrphaned && !accountKey) {
                     // The returning student has no wallet yet: forget the dead DID (only if it
                     // is unchanged), so the wallet they create next records itself like a new
@@ -392,19 +405,6 @@ export const classlinkRouter = t.router({
                     // ClassLink feature: once recorded, a fresh wallet made for this uid after a
                     // later recovery rebind or revoke is not treated as the identity's owner.
                     await recordClassLinkIdentityDid({ identityKey }, accountKey);
-                }
-                if (hintChanged) {
-                    // The account gained a ClassLink identity (new, joined or re-created after
-                    // deleteMyData) or its student hint changed: drop any cached "not a student"
-                    // answer so its privacy lock applies on the next read.
-                    if (accountKey) {
-                        const accountDids = getAccountDids(accountKey);
-                        // A stored lock, not an empty cache, is the guarantee: a preferences
-                        // read racing this sign-in could re-cache a stale "not a student".
-                        if (isStudent)
-                            await Promise.all(accountDids.map(d => enforceMinorPreferences(d)));
-                        await Promise.all(accountDids.map(clearNotStudentCache));
-                    }
                 }
                 await maybeClearExpiredStateStudentIds();
                 return {

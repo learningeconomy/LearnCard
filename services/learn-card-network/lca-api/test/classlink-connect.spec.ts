@@ -349,9 +349,20 @@ describe('School Connect', () => {
 
     it('refreshes an existing connection, and a later ClassLink sign-in lands in the same account', async () => {
         await caller().connect(exchange);
+        const originalLock = (await Preferences.findOne({ did }))?.privacyLock;
+        expect(originalLock).toMatchObject({ source: 'classlink', lockedAt: expect.any(Date) });
+        deletedKeys.length = 0;
         claims.iat += 60;
         claims.api_fields = { student_id: 'updated-student-id' };
         await caller().connect(exchange);
+        expect(await Preferences.findOne({ did })).toMatchObject({
+            isMinor: true,
+            aiEnabled: false,
+            analyticsEnabled: false,
+            bugReportsEnabled: false,
+            privacyLock: originalLock,
+        });
+        expect(deletedKeys).toContain(getNotStudentCacheKey(did));
         const identity = await findClassLinkIdentityByIdentityKey(identityKey);
         expect(identity?.lastAuthTime).toEqual(new Date(claims.iat * 1000));
         expect(getStateStudentId(identity!)).toBe('updated-student-id');

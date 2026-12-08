@@ -18,6 +18,8 @@ import {
 } from '../src/models/ClassLinkIdentity';
 import { getUserKeysCollection, type MongoUserKeyType } from '../src/models/UserKey';
 import { getNotStudentCacheKey } from '../src/accesslayer/preferences/privacyLock';
+import { Preferences } from '../src/accesslayer/preferences';
+import { ThemeEnum } from '../src/types/preferences';
 import { syntheticEmailForUid } from '../src/helpers/syntheticEmail.helpers';
 import {
     getAuthSubjectsCollection,
@@ -179,6 +181,7 @@ beforeEach(async () => {
     await getClassLinkIdentitiesCollection().deleteMany({});
     await getAuthSubjectsCollection().deleteMany({});
     await getUserKeysCollection().deleteMany({});
+    await Preferences.deleteMany({});
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -530,20 +533,58 @@ describe('ClassLink sign-in broker', () => {
         // The school email signs in only through the checked alias, never as T's own email.
         expect(firebase.updateUser).not.toHaveBeenCalled();
     });
-    it('drops cached "not a student" answers when a fresh identity binds to an existing account', async () => {
-        // e.g. the identity was re-created after deleteMyData; the wallet already exists.
+    it('maintains student privacy across repeated ClassLink sign-ins for all wallet DIDs', async () => {
+        const primary = 'did:key:returning';
+        const linked = 'did:key:returning-linked';
         await getUserKeysCollection().insertOne({
-            primaryDid: 'did:key:returning',
-            linkedDids: [],
+            primaryDid: primary,
+            linkedDids: [linked],
             authProviders: [{ type: 'firebase', id: uid }],
             contactMethod: { type: 'email', value: 'student@example.edu' },
         } as unknown as MongoUserKeyType);
+        await Preferences.insertOne({ did: linked, theme: ThemeEnum.Formal });
         await caller().exchangeCode(exchange);
-        expect(deletedKeys).toContain(getNotStudentCacheKey('did:key:returning'));
+        const originalLocks = await Promise.all(
+            [primary, linked].map(did => Preferences.findOne({ did }))
+        );
+        for (const preferences of originalLocks)
+            expect(preferences).toMatchObject({
+                isMinor: true,
+                privacyLock: { source: 'classlink', lockedAt: expect.any(Date) },
+            });
         deletedKeys.length = 0;
-        // A repeat sign-in with an unchanged student hint does no cache work.
         await caller().exchangeCode(exchange);
-        expect(deletedKeys).not.toContain(getNotStudentCacheKey('did:key:returning'));
+        for (const [index, did] of [primary, linked].entries()) {
+            expect(await Preferences.findOne({ did })).toMatchObject({
+                isMinor: true,
+                aiEnabled: false,
+                analyticsEnabled: false,
+                bugReportsEnabled: false,
+                privacyLock: originalLocks[index]?.privacyLock,
+            });
+            expect(deletedKeys).toContain(getNotStudentCacheKey(did));
+        }
+        expect(await Preferences.findOne({ did: linked })).toMatchObject({
+            theme: ThemeEnum.Formal,
+        });
+    });
+
+    it('leaves staff preferences unchanged on repeated ClassLink sign-in', async () => {
+        const primary = 'did:key:staff';
+        claims.classLink_role = 'teacher';
+        await getUserKeysCollection().insertOne({
+            primaryDid: primary,
+            linkedDids: [],
+            authProviders: [{ type: 'firebase', id: uid }],
+        } as unknown as MongoUserKeyType);
+        await Preferences.insertOne({ did: primary, theme: ThemeEnum.Formal, aiEnabled: true });
+        await caller().exchangeCode(exchange);
+        const original = await Preferences.findOne({ did: primary });
+        deletedKeys.length = 0;
+        await caller().exchangeCode(exchange);
+        expect(await Preferences.findOne({ did: primary })).toEqual(original);
+        expect(original?.privacyLock).toBeUndefined();
+        expect(deletedKeys).not.toContain(getNotStudentCacheKey(primary));
     });
     it.each(['auth/uid-already-exists', 'auth/email-already-exists'])(
         'reuses the deterministic Firebase user when its ClassLink identity row was deleted (%s)',
