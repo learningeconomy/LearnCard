@@ -67,18 +67,21 @@ export const staticDevHtmlMiddleware =
             return;
         }
         try {
-            const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
-            const file = staticDevHtmlFile(root, pathname);
+            const url = new URL(request.url ?? '/', 'http://localhost');
+            const { pathname } = url;
+            // Vite serves the page's inline module scripts from `page.html?html-proxy&index=N.js`.
+            const file = url.searchParams.has('html-proxy')
+                ? undefined
+                : staticDevHtmlFile(root, pathname);
             if (!file) {
                 next();
                 return;
             }
-            const html = ensureReactRouterHmrPreamble(
-                await server.transformIndexHtml(
-                    pathname,
-                    await readFile(file, 'utf8'),
-                    request.originalUrl
-                )
+            // Add the preamble first so Vite's transform resolves its `virtual:` import.
+            const html = await server.transformIndexHtml(
+                pathname,
+                ensureReactRouterHmrPreamble(await readFile(file, 'utf8')),
+                request.originalUrl
             );
             response.setHeader('Content-Type', 'text/html; charset=utf-8');
             response.setHeader('Cache-Control', 'no-store');
