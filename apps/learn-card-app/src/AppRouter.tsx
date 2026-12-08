@@ -412,7 +412,9 @@ const AppRouter: React.FC = () => {
             .then(() => {
                 if (cancelled) return;
                 // Lazy-import to avoid a circular import on the Routes module graph.
-                return import('./AppRoutes').then(m => m.prefetchRoutes({ aiEnabled: isAiEnabled }));
+                return import('./AppRoutes').then(m =>
+                    m.prefetchRoutes({ aiEnabled: isAiEnabled })
+                );
             })
             .catch(() => undefined);
         return () => {

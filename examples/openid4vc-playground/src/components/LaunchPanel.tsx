@@ -313,8 +313,8 @@ const StatusBadge: React.FC<{ state: StatusState; kind: 'vci' | 'vp'; providerId
                 {state.kind === 'pending' && state.detail
                     ? state.detail
                     : kind === 'vp'
-                    ? 'Waiting for the wallet to present\u2026'
-                    : 'Watch the wallet to confirm issuance.'}
+                      ? 'Waiting for the wallet to present\u2026'
+                      : 'Watch the wallet to confirm issuance.'}
             </span>
         </div>
     );
