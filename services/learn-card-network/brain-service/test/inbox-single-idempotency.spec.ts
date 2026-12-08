@@ -2113,7 +2113,7 @@ describe('single inbox durable idempotency', () => {
             value,
         });
     };
-    it('a receipt stored before replay records named their context still replays to a batch retry as before, but is not replayed to a keyed call that cannot confirm its context', async () => {
+    it('a receipt stored before replay records named their context still replays to a batch retry as before; a keyed call that cannot confirm its context is told the outcome is unconfirmed, to retry the same key, and is not replayed', async () => {
         const key = randomUUID();
         const input = await inputFor(issuer, key);
         const owner = await issuer.clients.fullAuth.inbox.issueBatch({ items: [input] });
@@ -2129,13 +2129,51 @@ describe('single inbox durable idempotency', () => {
             deduplicated: true,
             issuanceId: (receipt as { issuanceId: string }).issuanceId,
         });
+        // Not "a different issuance": that would invite a new key, and a second delivery.
         await expect(issuer.clients.fullAuth.inbox.issue(input)).rejects.toMatchObject({
             code: 'CONFLICT',
-            message: MISMATCH,
+            message: expect.stringMatching(/outcome is unconfirmed\. Retry this same key/),
         });
+        // A different body under the key is still a different issuance.
+        await expect(
+            issuer.clients.fullAuth.inbox.issue(await inputFor(issuer, key, 'Changed'))
+        ).rejects.toMatchObject({ code: 'CONFLICT', message: MISMATCH });
         await runLateWorker();
         await expectCounts(1);
     });
+    it('a processing marker stored before replay records named their context, whose job no longer holds its payload, tells a keyed retry of the same body to retry the same key, not that it is a different issuance', async () => {
+        const key = randomUUID();
+        const input = await inputFor(issuer, key);
+        const delivering = gate();
+        const resume = gate();
+        const original = inboxHelpers.issueToInbox;
+        vi.spyOn(inboxHelpers, 'issueToInbox').mockImplementationOnce(async (...args) => {
+            delivering.open();
+            await resume.opened;
+            return original(...args);
+        });
+        const owner = await issuer.clients.fullAuth.inbox.issueBatch({ items: [input] });
+        const processing = processInboxQueueMessage(
+            JSON.stringify({ itemId: `${owner.batchId}:0` })
+        );
+        try {
+            await delivering.opened;
+            await rewriteAsLegacyRecord(key, input);
+            // As a finished job keeps it (e.g. an uncertain item ended NEEDS_RECONCILIATION).
+            await neogma.queryRunner.run('MATCH (b:InboxBatch {id: $id}) REMOVE b.payload', {
+                id: owner.batchId,
+            });
+            await expect(issuer.clients.fullAuth.inbox.issue(input)).rejects.toMatchObject({
+                code: 'CONFLICT',
+                message: expect.stringMatching(/^Issuance is in progress/),
+            });
+        } finally {
+            resume.open();
+            await processing;
+        }
+        await runLateWorker();
+        await expectCounts(1);
+    }, 30000);
     it("a processing marker stored before replay records named their context is read in its job's context: another tenant is refused, the same context waits", async () => {
         const key = randomUUID();
         const input = await inputFor(issuer, key);
