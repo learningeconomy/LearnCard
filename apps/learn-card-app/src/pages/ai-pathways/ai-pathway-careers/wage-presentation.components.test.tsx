@@ -7,6 +7,12 @@ import AiPathwayAvgSalaryDisplay from './AiPathwayAvgSalaryDisplay';
 import AiPathwayCareerItem from './AiPathwayCareerItem';
 import AiPathwayCareerSalaries from './AiPathwayCareerSalaries';
 
+const skills = vi.hoisted(() => ({
+    frameworks: [] as { frameworkId: string }[],
+    records: [] as { id: string; statement: string; icon?: string }[],
+    search: vi.fn(),
+}));
+
 vi.mock('../../../i18n', () => ({ useLocale: () => 'en' }));
 vi.mock('./AiPathwaysCareerDetails', () => ({ default: () => null }));
 vi.mock('learn-card-base', () => ({
@@ -15,11 +21,16 @@ vi.mock('learn-card-base', () => ({
     useModal: () => ({ newModal: vi.fn() }),
 }));
 vi.mock('../../../theme/hooks/useTheme', () => ({
-    default: () => ({ getIconSet: () => ({ skill: () => null }) }),
+    default: () => ({
+        getIconSet: () => ({ skill: () => <span data-testid="skill-decoration" /> }),
+    }),
 }));
 vi.mock('../../../helpers/globalSkillFrameworks.helpers', () => ({
-    useGlobalSkillFrameworks: () => [],
-    useGlobalSemanticSearchSkills: () => ({ data: { records: [] } }),
+    useGlobalSkillFrameworks: () => skills.frameworks,
+    useGlobalSemanticSearchSkills: (...args: unknown[]) => {
+        skills.search(...args);
+        return { data: { records: skills.records } };
+    },
 }));
 
 // Entirely synthetic: not a captured CareerOneStop response or verified metadata.
@@ -45,7 +56,12 @@ const model = (overrides: Partial<WageItem> = {}) =>
         origin: 'supplied',
         source: { ...wage, ...overrides, Mean: '160000' } as WageItem,
     });
-afterEach(cleanup);
+afterEach(() => {
+    cleanup();
+    skills.frameworks = [];
+    skills.records = [];
+    skills.search.mockClear();
+});
 
 describe('career wage summaries with synthetic fixtures', () => {
     it('shows median and full middle-80% amounts without unverified currency', () => {
@@ -277,3 +293,42 @@ it.each(['Annual', 'Hourly'] as const)(
         ).toBeInTheDocument();
     }
 );
+
+it.each(['list', 'card'] as const)(
+    'preserves matching skills and query inputs in the %s variant',
+    variant => {
+        skills.frameworks = [{ frameworkId: 'synthetic-framework' }];
+        skills.records = [
+            {
+                id: 'synthetic-one',
+                statement: 'Synthetic first matching skill',
+                icon: 'Synthetic skill icon',
+            },
+            { id: 'synthetic-two', statement: 'Synthetic second matching skill' },
+            { id: 'synthetic-three', statement: 'Synthetic third matching skill' },
+        ];
+        render(<AiPathwayCareerItem occupation={occupation()} variant={variant} />);
+        expect(skills.search).toHaveBeenCalledWith(
+            'Synthetic Software Developers',
+            ['synthetic-framework'],
+            { limit: 4 }
+        );
+        expect(screen.getByText('3 Matching Skills')).toBeVisible();
+        expect(screen.getByText('Synthetic first matching skill')).toBeVisible();
+        expect(screen.getByText('Synthetic skill icon')).toBeVisible();
+        expect(screen.getByText('+ 2 more')).toBeVisible();
+        expect(screen.queryByText('Synthetic second matching skill')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('skill-decoration')).not.toBeInTheDocument();
+    }
+);
+it('preserves the single-skill fallback icon and hides skills when search results are empty', () => {
+    skills.records = [{ id: 'synthetic-one', statement: 'Synthetic single matching skill' }];
+    const view = render(<AiPathwayCareerItem occupation={occupation()} variant="card" />);
+    expect(screen.getByText('1 Matching Skill')).toBeVisible();
+    expect(screen.getByTestId('skill-decoration')).toBeInTheDocument();
+    expect(screen.queryByText(/\+ .* more/)).not.toBeInTheDocument();
+    skills.records = [];
+    view.rerender(<AiPathwayCareerItem occupation={occupation()} variant="card" />);
+    expect(screen.queryByText(/Matching Skill/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Synthetic single matching skill')).not.toBeInTheDocument();
+});

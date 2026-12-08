@@ -114,7 +114,7 @@ const AiPathwayAvgSalaryDisplay: React.FC<{
                     aria-describedby={`${helpId}-median ${helpId}-currency`}
                 >
                     <span aria-hidden="true">
-                        <span className={isCard ? undefined : 'gradient-salary'}>
+                        <span className={isCard ? 'text-[#818cf8]' : 'gradient-salary'}>
                             {amount(values.median.value)}
                         </span>
                         <span className="text-grayscale-700 text-sm font-normal"> {unit}</span>
