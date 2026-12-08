@@ -32,6 +32,7 @@ const ping = defineMcpTool({
 const app = createMcpApp({
     serverInfo: { name: 'my-mcp', version: '1.0.0' },
     tools: [ping],
+    allowedOrigins: [new URL(mcpServerUrl).origin],
     auth: {
         provider: createOAuthProxyProvider({
             authorizationServerUrl,
@@ -47,6 +48,8 @@ listenMcpApp(app, { port: 3000 });
 ```
 
 The AI Passport backend (`services/ai-passport-backend/src/mcp-server/app.ts`) is the reference host.
+
+Supply `allowedOrigins` when the app owns browser origin validation. Requests without an `Origin` header can still reach bearer verification. Hosts that validate origins at an outer boundary can omit this option.
 
 ## Bearer verification errors
 

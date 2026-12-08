@@ -25,7 +25,6 @@ import {
 import {
     calculateJwkThumbprint,
     createLocalJWKSet,
-    exportJWK,
     jwtVerify,
     type JWK,
     type JWTPayload,
@@ -45,8 +44,11 @@ export type HcpTokenSigner = {
 const b64url = (value: Uint8Array | string) => Buffer.from(value).toString('base64url');
 
 const publicJwk = async (key: KeyObject): Promise<JWK & { kid: string }> => {
-    const jwk = await exportJWK(key);
-    if (jwk.kty !== 'EC' || jwk.crv !== 'P-256')
+    // Node's JWK export, not jose.exportJWK: `bun --conditions=development` (the MCP
+    // dev server and the HCP e2e stack) resolves jose to its browser build, which
+    // rejects a Node KeyObject.
+    const jwk = key.export({ format: 'jwk' });
+    if (jwk.kty !== 'EC' || jwk.crv !== 'P-256' || !jwk.x || !jwk.y)
         throw new Error('HCP OAuth signing key must be P-256');
     const kid = await calculateJwkThumbprint({ kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y });
     return { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y, use: 'sig', alg: 'ES256', kid };

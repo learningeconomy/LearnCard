@@ -73,6 +73,7 @@ export const contracts: HcpContracts = {
             contractId: details.contract.id,
             status: details.terms.status,
             expiresAt: details.terms.expiresAt ?? null,
+            hcpCategories: details.terms.terms.hcp?.categories ?? null,
         };
     },
 };
