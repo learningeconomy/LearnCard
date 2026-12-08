@@ -1,5 +1,26 @@
 // Entirely invented test data, not a captured or verified provider response.
 // Annual and hourly rows are independently supplied; neither is a conversion.
+// Public source identifiers below exercise the optional API contract; the dates are invented.
+export const SYNTHETIC_WAGE_METADATA = {
+    provider: 'CareerOneStop',
+    publisher: 'Synthetic API publisher',
+    sourceStatus: 'available',
+    source: {
+        DataName: 'Wages by occupation',
+        DataSourceName:
+            'U.S. Department of Labor, Bureau of Labor Statistics, Occupational Employment and Wage Statistics program',
+        DataSourceUrl: 'https://www.bls.gov/oes/',
+        DataVintageOrVersion: 'May 2001',
+        DataLastUpdate: 'June 2002',
+    },
+    currency: {
+        code: 'USD',
+        origin: 'documentation',
+        evidenceUrl:
+            'https://www.bls.gov/opub/mlr/2026/article/skills-savvy-a-skills-based-look-at-occupational-data.htm',
+    },
+} as const;
+
 export const SYNTHETIC_WAGE_OCCUPATION = {
     OnetTitle: 'Synthetic wage occupation',
     OnetCode: 'synthetic-occupation',
