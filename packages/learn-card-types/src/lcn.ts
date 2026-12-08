@@ -1735,6 +1735,70 @@ export const isReferralUpdateNotification = (notification: LCNNotification): boo
 export const AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX = 'auth-grant:';
 export const ACT_AS_HEADER = 'X-LearnCard-Act-As';
 
+export const ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN = /^(https?:\/\/|urn:)/i;
+export const ACHIEVEMENT_TEMPLATE_CTID_PATTERN =
+    /^ce-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const RecognitionTemplateText = z.string().trim().min(1);
+const RecognitionTemplateCriteria = z.strictObject({
+    narrative: RecognitionTemplateText,
+    id: z.url().optional(),
+});
+const RecognitionTemplateAlignment = z.strictObject({
+    targetName: RecognitionTemplateText,
+    targetUrl: z.url(),
+    targetFramework: RecognitionTemplateText.optional(),
+    targetCode: RecognitionTemplateText.optional(),
+});
+
+export const RecognitionTemplatePreviewInputValidator = z.strictObject({
+    name: z.string().trim(),
+    description: RecognitionTemplateText,
+    criteria: RecognitionTemplateCriteria,
+    image: z.url({ protocol: /^https?$/ }).optional(),
+    alignment: z.array(RecognitionTemplateAlignment).optional(),
+    ctid: RecognitionTemplateText.optional(),
+});
+export type RecognitionTemplatePreviewInput = z.infer<
+    typeof RecognitionTemplatePreviewInputValidator
+>;
+
+const RecognitionTemplateReference = z
+    .url()
+    .pipe(z.string().regex(ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN));
+export const RecognitionTemplatePreviewValidator = RecognitionTemplatePreviewInputValidator.extend({
+    name: RecognitionTemplateText,
+    criteria: RecognitionTemplateCriteria.extend({ id: RecognitionTemplateReference.optional() }),
+    alignment: z
+        .array(RecognitionTemplateAlignment.extend({ targetUrl: RecognitionTemplateReference }))
+        .optional(),
+    ctid: RecognitionTemplateText.pipe(
+        z.string().regex(ACHIEVEMENT_TEMPLATE_CTID_PATTERN)
+    ).optional(),
+});
+
+export const RecognitionTemplatePreviewResultValidator = z.discriminatedUnion('valid', [
+    z.object({
+        valid: z.literal(true),
+        preview: RecognitionTemplatePreviewValidator,
+    }),
+    z.object({
+        valid: z.literal(false),
+        errors: z
+            .array(
+                z.object({
+                    path: z.string(),
+                    code: z.enum(['invalid_field', 'name_required', 'invalid_url', 'invalid_ctid']),
+                    message: z.string(),
+                })
+            )
+            .min(1),
+    }),
+]);
+export type RecognitionTemplatePreviewResult = z.infer<
+    typeof RecognitionTemplatePreviewResultValidator
+>;
+
 export const RecognitionDraftInputValidator = z.strictObject({
     boostId: z.uuid(),
     recipientProfileId: LCNProfileValidator.shape.profileId,
