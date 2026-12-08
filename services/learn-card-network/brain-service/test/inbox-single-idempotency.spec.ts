@@ -38,6 +38,8 @@ import {
 import * as notifications from '@helpers/notifications.helpers';
 import * as inboxHelpers from '@helpers/inbox.helpers';
 import { AUTH_GRANT_FULL_ACCESS_SCOPE } from '../src/constants/auth-grant';
+import { encryptInboxCredential } from '@helpers/inbox-encryption.helpers';
+import { appRouter } from '../src/app';
 import { getUser } from './helpers/getClient';
 import { addNotificationToQueueSpy, sendSpy } from './helpers/spies';
 
@@ -124,7 +126,8 @@ describe('single inbox durable idempotency', () => {
                       idempotencyKey: input.idempotencyKey,
                       recipient: input.recipient,
                   }
-                : undefined
+                : undefined,
+            'inbox.issue'
         );
         return receipt.batchId;
     };
@@ -1963,7 +1966,7 @@ describe('single inbox durable idempotency', () => {
             await inputFor(issuer, randomUUID(), 'Legacy item one'),
             await inputFor(issuer, randomUUID(), 'Legacy item two'),
         ];
-        // What the batch route accepted before it reserved the prefix: no keyed-call fields.
+        // What the batch route accepts: no keyed-call fields.
         const legacy = await submitInboxBatch(
             profile,
             { requestId: 'inbox.issue:legacy-client-batch', items },
@@ -1994,6 +1997,180 @@ describe('single inbox durable idempotency', () => {
         await expectCounts(2);
     });
 
+    // The issuer's client as a request from this tenant and domain would build it.
+    const issuerIn = (context: { tenant?: string; domain?: string }) =>
+        appRouter.createCaller({
+            domain: context.domain ?? 'localhost%3A3000',
+            ...(context.tenant
+                ? { tenant: { id: context.tenant, emailBranding: {}, resolvedVia: 'header' } }
+                : {}),
+            user: {
+                did: issuer.learnCard.id.did(),
+                isChallengeValid: true,
+                scope: AUTH_GRANT_FULL_ACCESS_SCOPE,
+            },
+        } as Parameters<typeof appRouter.createCaller>[0]);
+    const MISMATCH = 'This idempotency key was used for a different issuance.';
+    it('a keyed retry with the same key and body from another tenant or domain is refused once the receipt is stored: the original receipt is not replayed there', async () => {
+        const input = await inputFor(issuer, randomUUID());
+        const first = await issuerIn({ tenant: 'tenant-a' }).inbox.issue(input);
+        expect(first.status).toBe('ISSUED');
+        for (const context of [
+            { tenant: 'tenant-b' },
+            {},
+            { tenant: 'tenant-a', domain: 'other.example.com' },
+        ]) {
+            await expect(issuerIn(context).inbox.issue(input)).rejects.toMatchObject({
+                code: 'CONFLICT',
+                message: MISMATCH,
+            });
+        }
+        expect(await issuerIn({ tenant: 'tenant-a' }).inbox.issue(input)).toEqual(first);
+        await expectCounts(1);
+    });
+    it('a keyed retry from another tenant while the first call is delivering is refused as a different issuance, not answered in progress', async () => {
+        const input = await inputFor(issuer, randomUUID());
+        const delivering = gate();
+        const resume = gate();
+        const original = inboxHelpers.issueToInbox;
+        vi.spyOn(inboxHelpers, 'issueToInbox').mockImplementationOnce(async (...args) => {
+            delivering.open();
+            await resume.opened; // The first call holds the key, before its delivery.
+            return original(...args);
+        });
+        const first = issuerIn({ tenant: 'tenant-a' }).inbox.issue(input);
+        let issued: Awaited<typeof first> | undefined;
+        try {
+            await delivering.opened;
+            await expect(issuerIn({ tenant: 'tenant-b' }).inbox.issue(input)).rejects.toMatchObject(
+                { code: 'CONFLICT', message: MISMATCH }
+            );
+        } finally {
+            resume.open();
+            issued = await first;
+        }
+        expect(issued.status).toBe('ISSUED');
+        await expect(issuerIn({ tenant: 'tenant-b' }).inbox.issue(input)).rejects.toMatchObject({
+            code: 'CONFLICT',
+            message: MISMATCH,
+        });
+        await runLateWorker();
+        await expectCounts(1);
+    }, 30000);
+    it('across endpoints the key is bound to the tenant and domain of its first use: a batch item from tenant A refuses a keyed call and a batch item from tenant B, while processing and after its receipt', async () => {
+        const input = await inputFor(issuer, randomUUID());
+        const delivering = gate();
+        const resume = gate();
+        const original = inboxHelpers.issueToInbox;
+        vi.spyOn(inboxHelpers, 'issueToInbox').mockImplementationOnce(async (...args) => {
+            delivering.open();
+            await resume.opened;
+            return original(...args);
+        });
+        const owner = await issuerIn({ tenant: 'tenant-a' }).inbox.issueBatch({ items: [input] });
+        const processing = processInboxQueueMessage(
+            JSON.stringify({ itemId: `${owner.batchId}:0` })
+        );
+        try {
+            await delivering.opened;
+            await expect(issuerIn({ tenant: 'tenant-b' }).inbox.issue(input)).rejects.toMatchObject(
+                { code: 'CONFLICT', message: MISMATCH }
+            );
+        } finally {
+            resume.open();
+            await processing;
+        }
+        const receipt = (await getInboxBatch(issuerId, owner.batchId)).items[0]?.result;
+        expect(receipt).toMatchObject({ success: true });
+        await expect(issuerIn({ tenant: 'tenant-b' }).inbox.issue(input)).rejects.toMatchObject({
+            code: 'CONFLICT',
+            message: MISMATCH,
+        });
+        const other = await issuerIn({ tenant: 'tenant-b' }).inbox.issueBatch({ items: [input] });
+        await processInboxQueueMessage(JSON.stringify({ itemId: `${other.batchId}:0` }));
+        expect((await getInboxBatch(issuerId, other.batchId)).items[0]?.result).toMatchObject({
+            success: false,
+            error: { reason: 'IDEMPOTENCY_MISMATCH' },
+        });
+        // The context of its first use still replays, on either endpoint.
+        expect(await issuerIn({ tenant: 'tenant-a' }).inbox.issue(input)).toMatchObject({
+            issuanceId: (receipt as { issuanceId: string }).issuanceId,
+        });
+        await runLateWorker();
+        await expectCounts(1);
+    }, 30000);
+    // A replay record as main writes it: the item's body fingerprint only, no context.
+    const rewriteAsLegacyRecord = async (key: string, input: IssueInboxCredentialType) => {
+        const replayKey = inboxItemReplayKey(issuerId, key);
+        const current = JSON.parse((await readBatchReplay(replayKey)) ?? 'null');
+        if (!current) throw new Error('Expected a replay record');
+        const { hashScope: _scope, ...legacy } = current;
+        const value = await encryptInboxCredential(
+            JSON.stringify({ ...legacy, requestHash: inboxItemRequestHash(input) })
+        );
+        await neogma.queryRunner.run('MATCH (r:InboxBatchReplay {id: $id}) SET r.value = $value', {
+            id: replayKey,
+            value,
+        });
+    };
+    it('a receipt stored before replay records named their context still replays to a batch retry as before, but is not replayed to a keyed call that cannot confirm its context', async () => {
+        const key = randomUUID();
+        const input = await inputFor(issuer, key);
+        const owner = await issuer.clients.fullAuth.inbox.issueBatch({ items: [input] });
+        await processInboxQueueMessage(JSON.stringify({ itemId: `${owner.batchId}:0` }));
+        const receipt = (await getInboxBatch(issuerId, owner.batchId)).items[0]?.result;
+        expect(receipt).toMatchObject({ success: true });
+        await rewriteAsLegacyRecord(key, input);
+        // The job is complete and its payload removed: the record's context is not known.
+        const retry = await issuer.clients.fullAuth.inbox.issueBatch({ items: [input] });
+        await processInboxQueueMessage(JSON.stringify({ itemId: `${retry.batchId}:0` }));
+        expect((await getInboxBatch(issuerId, retry.batchId)).items[0]?.result).toMatchObject({
+            success: true,
+            deduplicated: true,
+            issuanceId: (receipt as { issuanceId: string }).issuanceId,
+        });
+        await expect(issuer.clients.fullAuth.inbox.issue(input)).rejects.toMatchObject({
+            code: 'CONFLICT',
+            message: MISMATCH,
+        });
+        await runLateWorker();
+        await expectCounts(1);
+    });
+    it("a processing marker stored before replay records named their context is read in its job's context: another tenant is refused, the same context waits", async () => {
+        const key = randomUUID();
+        const input = await inputFor(issuer, key);
+        const delivering = gate();
+        const resume = gate();
+        const original = inboxHelpers.issueToInbox;
+        vi.spyOn(inboxHelpers, 'issueToInbox').mockImplementationOnce(async (...args) => {
+            delivering.open();
+            await resume.opened;
+            return original(...args);
+        });
+        const owner = await issuerIn({ tenant: 'tenant-a' }).inbox.issueBatch({ items: [input] });
+        const processing = processInboxQueueMessage(
+            JSON.stringify({ itemId: `${owner.batchId}:0` })
+        );
+        try {
+            await delivering.opened;
+            await rewriteAsLegacyRecord(key, input);
+            await expect(issuerIn({ tenant: 'tenant-b' }).inbox.issue(input)).rejects.toMatchObject(
+                { code: 'CONFLICT', message: MISMATCH }
+            );
+            await expect(issuerIn({ tenant: 'tenant-a' }).inbox.issue(input)).rejects.toMatchObject(
+                {
+                    code: 'CONFLICT',
+                    message: expect.stringMatching(/^Issuance is in progress/),
+                }
+            );
+        } finally {
+            resume.open();
+            await processing;
+        }
+        await runLateWorker();
+        await expectCounts(1);
+    }, 30000);
+
     const batchCount = async (): Promise<number> => {
         const result = await neogma.queryRunner.run(
             'MATCH (b:InboxBatch) RETURN count(b) AS total'
@@ -2018,23 +2195,64 @@ describe('single inbox durable idempotency', () => {
         });
         expect(await batchCount()).toBe(1);
     });
-    it('a batch requestId in the reserved inbox.issue: namespace is refused', async () => {
+    it('a batch requestId that starts with inbox.issue: is accepted as before, its retry answers the same job, and a keyed call under the same key is not refused by it', async () => {
         const key = randomUUID();
-        // The admission id a keyed inbox.issue call derives for this key.
-        await expect(
-            issuer.clients.fullAuth.inbox.issueBatch({
-                requestId: `inbox.issue:${fingerprint(key)}`,
-                items: [await inputFor(issuer, key)],
-            })
-        ).rejects.toMatchObject({
-            code: 'BAD_REQUEST',
-            message: 'requestId must not start with the reserved prefix "inbox.issue:".',
+        const input = await inputFor(issuer, key);
+        // The admission id a keyed inbox.issue call derives for this key, sent by a batch caller.
+        const requestId = `inbox.issue:${fingerprint(key)}`;
+        const first = await issuer.clients.fullAuth.inbox.issueBatch({ requestId, items: [input] });
+        expect(first.status).toBe('QUEUED');
+        const retried = await issuer.clients.fullAuth.inbox.issueBatch({
+            requestId,
+            items: [input],
         });
-        expect(await batchCount()).toBe(0);
+        expect(retried.batchId).toBe(first.batchId);
+        // A keyed call under the same key is a request of its own: it is not answered with the
+        // batch's request id, and it delivers once together with that batch.
+        const single = await issuer.clients.fullAuth.inbox.issue(input);
+        expect(single.status).toBe('ISSUED');
+        await processInboxQueueMessage(JSON.stringify({ itemId: `${first.batchId}:0` }));
+        expect((await getInboxBatch(issuerId, first.batchId)).items[0]?.result).toMatchObject({
+            success: true,
+            issuanceId: single.issuanceId,
+            deduplicated: true,
+        });
+        expect(
+            (await issuer.clients.fullAuth.inbox.issueBatch({ requestId, items: [input] })).batchId
+        ).toBe(first.batchId);
+        await expectCounts(1);
+    });
+    it('a batch stored with an inbox.issue: requestId before this change is answered on retry with that same job', async () => {
+        const items = [
+            await inputFor(issuer, randomUUID(), 'Legacy item one'),
+            await inputFor(issuer, randomUUID(), 'Legacy item two'),
+        ];
+        const requestId = 'inbox.issue:legacy-client-batch';
+        const profile = await getProfileByProfileId(issuerId);
+        if (!profile) throw new Error('Missing issuer');
+        // Admitted as main admits it, then stored as main stores it: no persisted operation.
+        const legacy = await submitInboxBatch(
+            profile,
+            { requestId, items },
+            {
+                domain: 'localhost%3A3000',
+                user: {
+                    did: issuer.learnCard.id.did(),
+                    isChallengeValid: true,
+                    scope: AUTH_GRANT_FULL_ACCESS_SCOPE,
+                },
+            }
+        );
+        await neogma.queryRunner.run(
+            'MATCH (b:InboxBatch {id: $id}) REMOVE b.operation, b.requestSeq, b.keySeq',
+            { id: legacy.batchId }
+        );
+        const retried = await issuer.clients.fullAuth.inbox.issueBatch({ requestId, items });
+        expect(retried.batchId).toBe(legacy.batchId);
+        expect(await batchCount()).toBe(1);
         await expectCounts(0);
     });
     it('an ordinary batch requestId is still accepted', async () => {
-        // Only the leading namespace is reserved; the text may appear later in an id.
         for (const requestId of [randomUUID(), `orders:inbox.issue:${randomUUID()}`]) {
             const receipt = await issuer.clients.fullAuth.inbox.issueBatch({
                 requestId,
