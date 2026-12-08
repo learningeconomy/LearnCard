@@ -11,6 +11,7 @@ import {
     findUserKeyByDid,
     getUserKeysCollection,
     type AuthProviderMapping,
+    type MongoUserKeyType,
 } from '../models/UserKey';
 import { deleteClassLinkDataForAccount } from './classlinkDeletion.helpers';
 import {
@@ -108,8 +109,8 @@ const firebaseRecordState = async (
     if (pending.firebaseGeneration === null) return 'gone';
     try {
         const user = await firebaseAdmin().getUser(pending.provider.id);
-        // Earlier receipts have no marker. Only hand off to the live provider when we
-        // cannot determine the original record's fate from Firebase.
+        // Earlier receipts have no marker. They require fresh authorization when
+        // we cannot identify the original provider record.
         if (pending.firebaseGeneration === undefined) return 'unconfirmed';
         return user.customClaims?.[GENERATION_CLAIM] === pending.firebaseGeneration
             ? 'original'
@@ -137,29 +138,74 @@ export const finishServerDeletion = async (
         return withAccountLifecycleLock(provider, account.primaryDid, held =>
             finishServerDeletion(id, pending, held)
         );
+    const checkpoint = async (outcome: DeletionOutcome): Promise<DeletionOutcome> => {
+        await lock.assertHeld();
+        const completed = await completeDeletionReceipt(id, pending.startedAt, outcome);
+        if (!completed.matchedCount)
+            throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });
+        return outcome;
+    };
+    // Ambiguous ownership is terminal for this authorization, not an endless retry.
+    // Persist a negative result, release the enrollment barrier, and require fresh
+    // authenticated authorization before reopening the same receipt.
+    const requireFreshAuthorization = () =>
+        checkpoint({ success: false, firebaseUserDeleted: false });
+    const firebaseState =
+        provider.type === 'firebase' ? await firebaseRecordState(pending) : 'gone';
+    if (firebaseState === 'unconfirmed') return requireFreshAuthorization();
+    const matchesAuthorizedAccount = (
+        key: Pick<MongoUserKeyType, 'authProviders' | 'primaryDid' | 'linkedDids'>
+    ) =>
+        key.primaryDid === account.primaryDid &&
+        key.authProviders?.some(
+            mapping => mapping.type === provider.type && mapping.id === provider.id
+        ) &&
+        key.authProviders.every(
+            mapping =>
+                (mapping.type === provider.type && mapping.id === provider.id) ||
+                account.authProviders.some(
+                    original => original.type === mapping.type && original.id === mapping.id
+                )
+        ) &&
+        (key.linkedDids ?? []).every(did => (account.linkedDids ?? []).includes(did));
+
     await lock.assertHeld();
     if (keyId) {
         const original = await getUserKeysCollection().findOne(
             { _id: keyId },
-            { projection: { _id: 1, primaryDid: 1 } }
+            { projection: { _id: 1, primaryDid: 1, authProviders: 1, linkedDids: 1 } }
         );
         await lock.assertHeld();
         if (
             original &&
-            (original.primaryDid !== account.primaryDid ||
-                !(await deleteUserKeyByAuthProvider(provider, keyId, account.primaryDid!)))
-        ) {
-            throw new TRPCError({ code: 'CONFLICT', message: 'Account changed during deletion' });
+            (!matchesAuthorizedAccount(original) ||
+                !(await deleteUserKeyByAuthProvider(provider, keyId, account.primaryDid)))
+        )
+            return requireFreshAuthorization();
+    }
+    let live = await findUserKeyByAuthProvider(provider.type, provider.id);
+    let didHolder = await findUserKeyByDid(account.primaryDid);
+    if (live || didHolder) {
+        if (firebaseState === 'original') {
+            // A confirmed original provider generation and the same signing identity
+            // still belong to the authorized deletion. Never remove a different DID,
+            // another account's linked DID, or a key with newly linked providers.
+            const sameAccount =
+                live && didHolder && live._id === didHolder._id && matchesAuthorizedAccount(live);
+            if (!sameAccount || !live?._id) return requireFreshAuthorization();
+            if ((await firebaseRecordState(pending)) !== 'original')
+                return requireFreshAuthorization();
+            await lock.assertHeld();
+            if (!(await deleteUserKeyByAuthProvider(provider, live._id, account.primaryDid)))
+                return requireFreshAuthorization();
+            live = await findUserKeyByAuthProvider(provider.type, provider.id);
+            didHolder = await findUserKeyByDid(account.primaryDid);
+            if (live || didHolder) return requireFreshAuthorization();
+        } else if (provider.type !== 'firebase') {
+            // Non-Firebase providers do not supply a generation marker.
+            return requireFreshAuthorization();
         }
     }
-    const live = await findUserKeyByAuthProvider(provider.type, provider.id);
-    const firebaseState =
-        provider.type === 'firebase' ? await firebaseRecordState(pending) : 'gone';
-    // A different key alone is not evidence of a new Firebase account generation.
-    // Keep the receipt pending unless the original provider record is confirmed gone.
-    const didHolder = await findUserKeyByDid(account.primaryDid);
-    if ((live || didHolder) && provider.type === 'firebase' && firebaseState !== 'gone')
-        throw new TRPCError({ code: 'CONFLICT', message: 'Account changed during deletion' });
     // After re-enrollment, only the old device's DID may select school records.
     // A live account using that DID retains its records and privacy policy.
     if (!didHolder) {
@@ -176,29 +222,24 @@ export const finishServerDeletion = async (
             throw new TRPCError({ code: 'CONFLICT', message: 'School cleanup is still pending' });
     }
     if (firebaseState === 'original') {
-        await withProviderLock(provider.id, async () => {
+        const deleted = await withProviderLock(provider.id, async () => {
             await lock.assertHeld();
-            if (await findUserKeyByAuthProvider(provider.type, provider.id))
-                throw new TRPCError({
-                    code: 'CONFLICT',
-                    message: 'Account changed during deletion',
-                });
-            if ((await firebaseRecordState(pending)) !== 'original') return;
+            if (
+                (await findUserKeyByAuthProvider(provider.type, provider.id)) ||
+                (await findUserKeyByDid(account.primaryDid!))
+            )
+                return false;
+            const currentState = await firebaseRecordState(pending);
+            if (currentState !== 'original') return currentState === 'gone';
             await lock.assertHeld();
             try {
                 await firebaseAdmin().deleteUser(provider.id);
             } catch (error) {
                 if (firebaseErrorCode(error) !== 'auth/user-not-found') throw error;
             }
+            return true;
         });
+        if (!deleted) return requireFreshAuthorization();
     }
-    const outcome = {
-        success: true,
-        firebaseUserDeleted: provider.type === 'firebase' && firebaseState !== 'unconfirmed',
-    };
-    await lock.assertHeld();
-    const completed = await completeDeletionReceipt(id, pending.startedAt, outcome);
-    if (!completed.matchedCount)
-        throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });
-    return outcome;
+    return checkpoint({ success: true, firebaseUserDeleted: provider.type === 'firebase' });
 };

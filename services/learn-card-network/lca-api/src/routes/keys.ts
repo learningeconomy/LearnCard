@@ -2297,10 +2297,13 @@ export const keysRouter = t.router({
             const id = deletionReceiptId(ctx.tenant?.id, ctx.user.did, input.operationId);
             const receipt = await readDeletionReceipt(id);
             if (!receipt) return null;
-            if (receipt.outcome) return receipt.outcome;
+            // A failed terminal checkpoint is not a completed deletion. Returning null
+            // asks the client to submit fresh provider proof for the same operation.
+            if (receipt.outcome) return receipt.outcome.success ? receipt.outcome : null;
 
             if (!receipt.pending) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-            return resumePendingDeletion(id, receipt.pending);
+            const outcome = await resumePendingDeletion(id, receipt.pending);
+            return outcome.success ? outcome : null;
         }),
 
     deleteUserKey: didAndChallengeRoute
@@ -2340,7 +2343,7 @@ export const keysRouter = t.router({
                 : deletionReceiptId(ctx.tenant?.id, ctx.user.did, input.authToken);
             if (receipt?.pending) return resumePendingDeletion(receiptId, receipt.pending);
             if (
-                receipt?.outcome &&
+                receipt?.outcome?.success &&
                 (input.operationId ||
                     requestDigest === receipt.requestDigest ||
                     !(await findUserKeyByDid(ctx.user.did)))
@@ -2370,7 +2373,12 @@ export const keysRouter = t.router({
                         code: 'FORBIDDEN',
                         message: 'Account does not match this sign-in',
                     });
-                if (userKey || (input.operationId && authProvider.type === 'firebase')) {
+                if (
+                    userKey ||
+                    (authProvider.type === 'firebase' &&
+                        (input.operationId || receipt?.outcome?.success === false))
+                ) {
+                    await lock.assertHeld();
                     const pending: PendingAccountDeletion = {
                         startedAt: new Date(),
                         keyId: userKey?._id,
@@ -2394,7 +2402,8 @@ export const keysRouter = t.router({
                             receiptId,
                             pending,
                             requestDigest,
-                            receipt?.requestDigest
+                            receipt?.requestDigest,
+                            receipt?.outcome?.success === false
                         ))
                     )
                         throw new TRPCError({
@@ -2404,7 +2413,10 @@ export const keysRouter = t.router({
                     return finishServerDeletion(receiptId, pending, lock);
                 }
                 if (input.operationId) {
-                    const outcome = await recordLegacyDeletion(receiptId);
+                    const outcome = await recordLegacyDeletion(
+                        receiptId,
+                        receipt?.outcome?.success === false
+                    );
                     if (outcome) return outcome;
                     throw new TRPCError({ code: 'CONFLICT', message: 'Deletion already started' });
                 }

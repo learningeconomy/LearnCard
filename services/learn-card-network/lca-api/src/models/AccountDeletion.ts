@@ -84,8 +84,18 @@ export const claimDeletionReceipt = async (
     id: string,
     pending: PendingAccountDeletion,
     requestDigest?: string,
-    previousDigest?: string
+    previousDigest?: string,
+    restartFailed = false
 ): Promise<boolean> => {
+    // A terminal conflict releases the enrollment barrier but is not a successful
+    // deletion. Only a newly authorized request may replace that failed checkpoint.
+    if (restartFailed) {
+        const claimed = await receipts().replaceOne(
+            { _id: id, 'outcome.success': false },
+            { pending, ...(requestDigest ? { requestDigest } : {}) }
+        );
+        return claimed.modifiedCount === 1;
+    }
     // A newly enrolled account may use the same signing DID. Replace only the
     // completed legacy receipt observed before authorizing this new deletion.
     if (previousDigest && requestDigest) {
@@ -119,13 +129,23 @@ export const renewDeletionReceipt = async (id: string, previous: Date, next: Dat
     ).modifiedCount === 1;
 
 /** A verified legacy account has no key to remove. Persist its handoff before responding. */
-export const recordLegacyDeletion = async (id: string): Promise<DeletionOutcome | undefined> => {
+export const recordLegacyDeletion = async (
+    id: string,
+    restartFailed = false
+): Promise<DeletionOutcome | undefined> => {
     const outcome: DeletionOutcome = {
         success: true,
         firebaseUserDeleted: false,
         classLinkCleanupPending: true,
         legacyAccount: true,
     };
+    if (restartFailed) {
+        const result = await receipts().replaceOne(
+            { _id: id, 'outcome.success': false },
+            { outcome }
+        );
+        return result.modifiedCount === 1 ? outcome : undefined;
+    }
     const receipt = await receipts().findOneAndUpdate(
         { _id: id },
         { $setOnInsert: { outcome } },
