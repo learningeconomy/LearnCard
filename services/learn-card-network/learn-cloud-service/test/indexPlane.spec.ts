@@ -1008,6 +1008,8 @@ describe('Index', () => {
             }
 
             expect(newRecords.records).toHaveLength(0);
+            // Repeating normal cleanup on an already empty index must succeed.
+            await expect(userA.clients.fullAuth.index.removeAll()).resolves.toBe(true);
         });
     });
 });
