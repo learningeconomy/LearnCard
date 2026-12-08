@@ -330,7 +330,10 @@ export const issueKeyedInboxCredential = async (
     const idempotencyKey = input.idempotencyKey;
     const replayKey = inboxItemReplayKey(profile.profileId, idempotencyKey);
     // This call's replay identity: its body in its tenant and domain, as the worker stores it.
-    const requestHash = bindReplayContext(inboxItemRequestHash(input), ctx);
+    const bodyHash = inboxItemRequestHash(input);
+    const requestHash = bindReplayContext(bodyHash, ctx);
+    // A record that cannot be placed in a context is never replayed to a keyed call.
+    const unbound = { bodyHash, replay: false };
     // Namespace admission replay without changing the shared issuer/item-key identity.
     const request = {
         requestId: `${INBOX_ISSUE_REQUEST_ID_PREFIX}${fingerprint(idempotencyKey)}`,
@@ -382,7 +385,7 @@ export const issueKeyedInboxCredential = async (
         let own: IssueInboxCredentialBatchItemResult | undefined;
         if (current !== null) {
             try {
-                own = replayResult(current, requestHash, 0);
+                own = replayResult(current, requestHash, 0, unbound);
             } catch (again) {
                 const foreign =
                     again instanceof InboxBatchConflict && again.reason === 'IDEMPOTENCY_MISMATCH';
@@ -409,7 +412,7 @@ export const issueKeyedInboxCredential = async (
     ): Promise<ReturnType<typeof IssueInboxCredentialResponseValidator.parse>> => {
         let result: IssueInboxCredentialBatchItemResult;
         try {
-            result = replayResult(stored, requestHash, 0);
+            result = replayResult(stored, requestHash, 0, unbound);
         } catch (error) {
             // IN_PROGRESS is rethrown as is: the owner's outcome is not known yet, so a
             // waiting item must stay queued.

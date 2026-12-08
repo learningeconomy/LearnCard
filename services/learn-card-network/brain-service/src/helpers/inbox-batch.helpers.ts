@@ -52,6 +52,9 @@ export const fingerprint = (input: unknown): string =>
         )
         .digest('hex');
 
+const UNCONFIRMED_MESSAGE =
+    'Issuance is in progress or its outcome is unconfirmed. Retry this same key later; do not issue with a new key. Contact support if it remains unconfirmed.';
+
 export class InboxBatchConflict extends TRPCError {
     constructor(
         readonly reason: InboxBatchErrorReason,
@@ -64,15 +67,17 @@ export class InboxBatchConflict extends TRPCError {
 /**
  * `requestHash` is the caller's item fingerprint bound to its tenant and domain
  * (bindReplayContext). A record stored before records named their context, and whose context
- * could not be established when it was read, holds the body fingerprint alone: it is compared
- * with `unboundBodyHash` when the caller gives one (batch items, as they always did), and is
- * otherwise a mismatch (a keyed single call never replays a record it cannot place).
+ * could not be established when it was read, holds the body fingerprint alone
+ * (`unbound.bodyHash`). A different body is a mismatch. The same body is replayed only when `unbound.replay`
+ * says so (batch items, as they always did); otherwise (a keyed single call) its outcome cannot
+ * be confirmed for this request, and the caller is told to retry the same key, never that the
+ * key belongs to a different issuance.
  */
 export const replayResult = (
     stored: string,
     requestHash: string,
     index: number,
-    unboundBodyHash?: string
+    unbound: { bodyHash: string; replay: boolean }
 ): IssueInboxCredentialBatchItemResult => {
     const decoded = JSON.parse(stored);
     // This namespace has always stored fingerprints. Missing hashes are corrupt records,
@@ -83,18 +88,15 @@ export const replayResult = (
             message: 'Corrupt inbox replay record',
         });
     }
-    const expected = decoded.hashScope === REPLAY_HASH_SCOPE ? requestHash : unboundBodyHash;
-    if (expected === undefined || decoded.requestHash !== expected) {
+    const bound = decoded.hashScope === REPLAY_HASH_SCOPE;
+    if (decoded.requestHash !== (bound ? requestHash : unbound.bodyHash)) {
         throw new InboxBatchConflict(
             'IDEMPOTENCY_MISMATCH',
             'This idempotency key was used for a different issuance.'
         );
     }
-    if (decoded.state === 'processing') {
-        throw new InboxBatchConflict(
-            'IN_PROGRESS',
-            'Issuance is in progress or its outcome is unconfirmed. Retry this same key later; do not issue with a new key. Contact support if it remains unconfirmed.'
-        );
+    if (decoded.state === 'processing' || (!bound && !unbound.replay)) {
+        throw new InboxBatchConflict('IN_PROGRESS', UNCONFIRMED_MESSAGE);
     }
     const result = IssueInboxCredentialBatchItemResultValidator.parse(decoded);
     if (!result.success) {
@@ -225,7 +227,10 @@ export const issueInboxBatch = async (
                     const stored = await replayCache.get(key);
                     if (stored === undefined) throw unavailable();
                     if (stored) {
-                        results[index] = replayResult(stored, requestHash, index, bodyHash);
+                        results[index] = replayResult(stored, requestHash, index, {
+                            bodyHash,
+                            replay: true,
+                        });
                         continue;
                     }
                     const marker = JSON.stringify({
@@ -253,7 +258,10 @@ export const issueInboxBatch = async (
                                 'Idempotency reservation changed. Retry this same key.'
                             );
                         }
-                        results[index] = replayResult(current, requestHash, index, bodyHash);
+                        results[index] = replayResult(current, requestHash, index, {
+                            bodyHash,
+                            replay: true,
+                        });
                         continue;
                     }
                     reservation = marker;
