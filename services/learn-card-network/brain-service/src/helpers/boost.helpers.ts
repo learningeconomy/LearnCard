@@ -58,6 +58,7 @@ import { DbTermsType } from 'types/consentflowcontract';
 import { appendBitstringStatusListEntries } from './status-list.helpers';
 import { getIssuedCredentialPayload } from './issuedCredentialStatus.helpers';
 import type { IssuedCredential } from '../types/credential';
+import type { Context } from '@routes';
 
 /** No commit was attempted: the caller can safely retry this claim's storage. */
 export class ClaimLinkStorageRejectedError extends Error {
@@ -399,6 +400,12 @@ export const sendBoost = async ({
     );
 };
 
+export const isDirectRecognitionClaimHolder = (user: Context['user']): boolean =>
+    user?.isChallengeValid === true &&
+    user.isHolderVerified === true &&
+    !user.isAuthGrant &&
+    !user.onBehalfOf;
+
 export const issueClaimLinkBoost = async (
     boost: BoostInstance,
     domain: string,
@@ -407,7 +414,8 @@ export const issueClaimLinkBoost = async (
     signingAuthorityForUser: SigningAuthorityForUserType,
     credentialId?: string,
     onStorageStart?: () => void,
-    claimLinkOwnerToken?: string
+    claimLinkOwnerToken?: string,
+    recognition = false
 ): Promise<string> => {
     const boostCredential = JSON.parse(boost.dataValues?.boost) as UnsignedVC | VC;
     const boostId = boost?.dataValues?.id;
@@ -425,6 +433,16 @@ export const issueClaimLinkBoost = async (
     }
 
     await injectObv3AlignmentsIntoCredentialForBoost(boostCredential, boost, domain);
+
+    if (recognition) {
+        appendTemplateEvidenceToCredential(boostCredential, {
+            evidence: {
+                type: ['Evidence'],
+                name: 'AI assessment',
+                narrative: 'An AI assessed this recognition. An authorized human approved it.',
+            },
+        });
+    }
 
     const vc = await issueCredentialWithSigningAuthority(
         from,
