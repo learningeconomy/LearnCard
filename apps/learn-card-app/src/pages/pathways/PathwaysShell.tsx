@@ -199,11 +199,11 @@ const PathwaysShell: React.FC = () => {
                                             )
                                         }
                                     />
-                                    <Route path="build/*" element={<BuildMode />} />
-                                    <Route path="onboard/*" element={<OnboardRoute />} />
-                                    <Route path="proposals/*" element={<ProposalsRoute />} />
+                                    <Route path="build" element={<BuildMode />} />
+                                    <Route path="onboard" element={<OnboardRoute />} />
+                                    <Route path="proposals" element={<ProposalsRoute />} />
                                     <Route
-                                        path="node/:pathwayId/:nodeId/*"
+                                        path="node/:pathwayId/:nodeId"
                                         element={<NodeDetail />}
                                     />
 
