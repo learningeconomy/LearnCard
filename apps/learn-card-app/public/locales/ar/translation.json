@@ -1,5 +1,13 @@
 {
     "wagePresentation": {
+        "unitWithCurrency": "{{unit}} · {{currency}}",
+        "sourceLabel": "المصدر: {{source}}",
+        "sourceUnavailable": "المصدر غير متاح.",
+        "sourceLink": "مجموعة البيانات أو المنهجية",
+        "wageData": "بيانات الأجور: {{year}}",
+        "areaLabel": "المنطقة: {{area}}",
+        "currencyLabel": "العملة: {{currency}}",
+        "personalPayDisclaimer": "تصف هذه الأرقام أجور هذه المهنة، ولا تتنبأ بأجرك. يختلف الأجر حسب الموقع والخبرة وصاحب العمل.",
         "occupationWages": "الأجور حسب المهنة",
         "annualUnavailable": "بيانات الأجور السنوية غير متاحة.",
         "hourlyUnavailable": "بيانات الأجور بالساعة غير متاحة.",
@@ -12,7 +20,7 @@
         "comparisonBelowP10": "أجرك أقل من الأجر المُبلّغ عنه عند المئين العاشر لمهنة {{occupation}}.",
         "comparisonAboveP90": "أجرك أعلى من الأجر المُبلّغ عنه عند المئين التسعين لمهنة {{occupation}}.",
         "comparisonEstimate": "يُقدَّر أن أجرك يتجاوز {{percent}}% من أجور مهنة {{occupation}}.",
-        "comparisonDescription": "مقارنة الأجور لمهنة {{occupation}}. أجرك: {{value}} {{unit}}. المئين العاشر: {{lower}}؛ الوسيط: {{median}}؛ المئين التسعون: {{upper}}، {{unit}}. {{comparison}}",
+        "comparisonDescription": "مقارنة الأجور لمهنة {{occupation}}. أجرك: {{value}} {{unit}}. المئين العاشر: {{lower}}؛ الوسيط: {{median}}؛ المئين التسعون: {{upper}}، {{unit}}. {{comparison}} عملة أجور المهنة: {{currency}}.",
         "viewPercentiles": "عرض جميع المئينات",
         "percentileValue": "{{percentile}}: {{value}} {{unit}}",
         "chartStemDescription": "ارتفاع الخطوط يفصل العلامات ولا يمثل أي قياس.",

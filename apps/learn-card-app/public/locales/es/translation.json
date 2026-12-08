@@ -1,5 +1,13 @@
 {
     "wagePresentation": {
+        "unitWithCurrency": "{{unit}} · {{currency}}",
+        "sourceLabel": "Fuente: {{source}}",
+        "sourceUnavailable": "Fuente no disponible.",
+        "sourceLink": "Datos o metodología",
+        "wageData": "Datos salariales: {{year}}",
+        "areaLabel": "Área: {{area}}",
+        "currencyLabel": "Moneda: {{currency}}",
+        "personalPayDisclaimer": "Estas cifras describen los salarios de esta ocupación, no predicen tu salario. El salario varía según la ubicación, la experiencia y el empleador.",
         "occupationWages": "Salarios por ocupación",
         "annualUnavailable": "Datos de salarios anuales no disponibles.",
         "hourlyUnavailable": "Datos de salarios por hora no disponibles.",
@@ -12,7 +20,7 @@
         "comparisonBelowP10": "Tu salario está por debajo del salario del percentil 10 informado para {{occupation}}.",
         "comparisonAboveP90": "Tu salario está por encima del salario del percentil 90 informado para {{occupation}}.",
         "comparisonEstimate": "Se estima que tu salario supera el {{percent}}% de los salarios de {{occupation}}.",
-        "comparisonDescription": "Comparación salarial para {{occupation}}. Tu salario: {{value}} {{unit}}. Percentil 10: {{lower}}; mediana: {{median}}; percentil 90: {{upper}}, {{unit}}. {{comparison}}",
+        "comparisonDescription": "Comparación salarial para {{occupation}}. Tu salario: {{value}} {{unit}}. Percentil 10: {{lower}}; mediana: {{median}}; percentil 90: {{upper}}, {{unit}}. {{comparison}} Moneda de los salarios de la ocupación: {{currency}}.",
         "viewPercentiles": "Ver todos los percentiles",
         "percentileValue": "{{percentile}}: {{value}} {{unit}}",
         "chartStemDescription": "Las alturas de las líneas separan los marcadores; no representan una medida.",

@@ -1,5 +1,13 @@
 {
     "wagePresentation": {
+        "unitWithCurrency": "{{unit}} · {{currency}}",
+        "sourceLabel": "Source: {{source}}",
+        "sourceUnavailable": "Source unavailable.",
+        "sourceLink": "Dataset or methodology",
+        "wageData": "Wage data: {{year}}",
+        "areaLabel": "Area: {{area}}",
+        "currencyLabel": "Currency: {{currency}}",
+        "personalPayDisclaimer": "These figures describe wages for this occupation, not a prediction of your pay. Pay varies by location, experience, and employer.",
         "occupationWages": "Occupation wages",
         "annualUnavailable": "Annual wage data unavailable.",
         "hourlyUnavailable": "Hourly wage data unavailable.",
@@ -12,7 +20,7 @@
         "comparisonBelowP10": "Your pay is below the reported 10th-percentile wage for {{occupation}}.",
         "comparisonAboveP90": "Your pay is above the reported 90th-percentile wage for {{occupation}}.",
         "comparisonEstimate": "Your pay is estimated to exceed {{percent}}% of wages for {{occupation}}.",
-        "comparisonDescription": "Wage comparison for {{occupation}}. Your pay: {{value}} {{unit}}. 10th percentile: {{lower}}; median: {{median}}; 90th percentile: {{upper}}, {{unit}}. {{comparison}}",
+        "comparisonDescription": "Wage comparison for {{occupation}}. Your pay: {{value}} {{unit}}. 10th percentile: {{lower}}; median: {{median}}; 90th percentile: {{upper}}, {{unit}}. {{comparison}} Occupation wage currency: {{currency}}.",
         "viewPercentiles": "View all percentiles",
         "percentileValue": "{{percentile}}: {{value}} {{unit}}",
         "chartStemDescription": "Stem heights separate markers; they do not represent a measurement.",

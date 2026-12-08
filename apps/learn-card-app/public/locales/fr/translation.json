@@ -1,5 +1,13 @@
 {
     "wagePresentation": {
+        "unitWithCurrency": "{{unit}} · {{currency}}",
+        "sourceLabel": "Source : {{source}}",
+        "sourceUnavailable": "Source indisponible.",
+        "sourceLink": "Données ou méthodologie",
+        "wageData": "Données salariales : {{year}}",
+        "areaLabel": "Zone : {{area}}",
+        "currencyLabel": "Devise : {{currency}}",
+        "personalPayDisclaimer": "Ces chiffres décrivent les salaires de cette profession et ne prédisent pas votre salaire. La rémunération varie selon le lieu, l’expérience et l’employeur.",
         "occupationWages": "Salaires par profession",
         "annualUnavailable": "Données sur les salaires annuels indisponibles.",
         "hourlyUnavailable": "Données sur les salaires horaires indisponibles.",
@@ -12,7 +20,7 @@
         "comparisonBelowP10": "Votre salaire est inférieur au salaire du 10e percentile indiqué pour {{occupation}}.",
         "comparisonAboveP90": "Votre salaire est supérieur au salaire du 90e percentile indiqué pour {{occupation}}.",
         "comparisonEstimate": "Votre salaire est estimé supérieur à {{percent}} % des salaires pour {{occupation}}.",
-        "comparisonDescription": "Comparaison salariale pour {{occupation}}. Votre salaire : {{value}} {{unit}}. 10e percentile : {{lower}} ; médiane : {{median}} ; 90e percentile : {{upper}}, {{unit}}. {{comparison}}",
+        "comparisonDescription": "Comparaison salariale pour {{occupation}}. Votre salaire : {{value}} {{unit}}. 10e percentile : {{lower}} ; médiane : {{median}} ; 90e percentile : {{upper}}, {{unit}}. {{comparison}} Devise des salaires de la profession : {{currency}}.",
         "viewPercentiles": "Voir tous les percentiles",
         "percentileValue": "{{percentile}} : {{value}} {{unit}}",
         "chartStemDescription": "La hauteur des traits sépare les marqueurs ; elle ne représente pas une mesure.",
