@@ -15,10 +15,12 @@ mock.module('../ownerOperation', () => ({
 const { saveSessionSummaryTool } = await import('../tools');
 
 test('save_session_summary links to the configured app, not production', async () => {
-    const result = (await saveSessionSummaryTool.handler({ summary: 'covered fractions' }, {
+    const result = await saveSessionSummaryTool.handler({ summary: 'covered fractions' }, {
         authInfo: { extra: { did: 'did:example:learner' } },
-    } as never)) as { structuredContent: { success: boolean; learnCardLink: string } };
+    } as never);
 
-    expect(result.structuredContent.success).toBe(true);
-    expect(result.structuredContent.learnCardLink).toBe('https://staging.learncard.ai/ai/sessions');
+    expect(result.structuredContent).toMatchObject({
+        success: true,
+        learnCardLink: 'https://staging.learncard.ai/ai/sessions',
+    });
 });

@@ -15,9 +15,11 @@ mock.module('../ownerOperation', () => ({
 const { saveSessionSummaryTool } = await import('../tools');
 
 test('save_session_summary defaults to the production app link', async () => {
-    const result = (await saveSessionSummaryTool.handler({ summary: 'covered fractions' }, {
+    const result = await saveSessionSummaryTool.handler({ summary: 'covered fractions' }, {
         authInfo: { extra: { did: 'did:example:learner' } },
-    } as never)) as { structuredContent: { learnCardLink: string } };
+    } as never);
 
-    expect(result.structuredContent.learnCardLink).toBe('https://learncard.app/ai/sessions');
+    expect(result.structuredContent).toMatchObject({
+        learnCardLink: 'https://learncard.app/ai/sessions',
+    });
 });
