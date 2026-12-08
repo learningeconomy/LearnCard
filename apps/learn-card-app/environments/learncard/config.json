@@ -81,6 +81,7 @@
     },
     "features": {
         "aiFeatures": true,
+        "classlinkSso": true,
         "appStore": true,
         "analytics": true,
         "themeSwitching": true,
