@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACT_AS_HEADER } from '@learncard/types';
+import { ACT_AS_HEADER, RECOGNITION_DRAFT_GRANT_HEADER } from '@learncard/types';
 
 const mocks = vi.hoisted(() => ({
     verifyPresentation: vi.fn(),
@@ -54,12 +54,21 @@ const badgeTemplateJson = JSON.stringify({ name: 'Teamwork' });
 
 const legacyRouter = t.router({ getDid: didRoute.query(({ ctx }) => ctx.user.did) });
 
-type RequestOptions = { holder?: string; signer?: string | null; nonce?: string; actAs?: string };
+type RequestOptions = {
+    holder?: string;
+    signer?: string | null;
+    nonce?: string;
+    actAs?: string;
+    expectedGrantId?: string;
+    grantHeaderName?: string;
+};
 const requestContext = async ({
     holder,
     signer,
     nonce = challenge,
     actAs,
+    expectedGrantId,
+    grantHeaderName = RECOGNITION_DRAFT_GRANT_HEADER,
 }: RequestOptions = {}) => {
     const headers = new Map<string, string>();
     const { domain } = await createContext({ req: { headers } });
@@ -68,6 +77,9 @@ const requestContext = async ({
     const payload = Buffer.from(JSON.stringify({ iss, vp, nonce })).toString('base64url');
     headers.set('authorization', `Bearer e30.${payload}.signature`);
     if (actAs !== undefined) headers.set(ACT_AS_HEADER, actAs);
+    if (expectedGrantId !== undefined) {
+        headers.set(grantHeaderName, expectedGrantId);
+    }
 
     return createContext({ req: { headers } });
 };
@@ -93,6 +105,59 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('recognition draft authorization', () => {
+    it('identifies the live draft grant without querying or mutating templates', async () => {
+        const caller = recognitionRouter.createCaller(
+            await requestContext({ expectedGrantId: grantId })
+        );
+
+        await expect(caller.getDraftGrantBinding()).resolves.toEqual({ grantId });
+        expect(mocks.findBoost).not.toHaveBeenCalled();
+        expect(mocks.findBoosts).not.toHaveBeenCalled();
+        expect(mocks.storeDraft).not.toHaveBeenCalled();
+    });
+
+    it('accepts a valid direct Brain grant without a binding header', async () => {
+        const caller = recognitionRouter.createCaller(await requestContext());
+
+        await expect(caller.getDraftGrantBinding()).resolves.toEqual({ grantId });
+    });
+
+    it.each([RECOGNITION_DRAFT_GRANT_HEADER, RECOGNITION_DRAFT_GRANT_HEADER.toUpperCase()])(
+        'rejects a different grant before executing the tool with header %s',
+        async grantHeaderName => {
+            const caller = recognitionRouter.createCaller(
+                await requestContext({ expectedGrantId: 'another-grant', grantHeaderName })
+            );
+
+            await expect(caller.getDraftGrantBinding()).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            await expect(caller.listRecognitionTemplates()).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            await expect(caller.draftRecognition(input)).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            expect(mocks.findBoosts).not.toHaveBeenCalled();
+            expect(mocks.storeDraft).not.toHaveBeenCalled();
+        }
+    );
+
+    it('withholds the binding from legacy and revoked grant requests', async () => {
+        const legacy = recognitionRouter.createCaller(
+            await requestContext({ nonce: `auth-grant:${grantId}` })
+        );
+        await expect(legacy.getDraftGrantBinding()).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+
+        mocks.findGrant.mockResolvedValue({ isChallengeValid: false, scope: '' });
+        const revoked = recognitionRouter.createCaller(await requestContext());
+        await expect(revoked.getDraftGrantBinding()).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+    });
+
     it.each(['LIVE', 'PROVISIONAL'])('stores an intent for an owned %s template', async status => {
         const boost = { id: boostId, status, boost: badgeTemplateJson };
         mocks.findBoost.mockResolvedValue(boost);

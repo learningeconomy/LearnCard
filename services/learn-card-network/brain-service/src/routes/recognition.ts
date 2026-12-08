@@ -1,4 +1,5 @@
 import { TRPCError } from '@trpc/server';
+import { z } from 'zod';
 import { isDisplayOnlyAnchorTemplate } from '@learncard/helpers';
 import {
     RecognitionDraftInputValidator,
@@ -45,6 +46,10 @@ const getRecognitionTemplate = async (
 };
 
 export const recognitionRouter = t.router({
+    getDraftGrantBinding: recognitionDraftRoute
+        .output(z.object({ grantId: z.string().min(1) }))
+        .query(({ ctx }) => ({ grantId: ctx.recognitionDraftGrant.id })),
+
     listRecognitionTemplates: recognitionDraftRoute
         .input(RecognitionTemplateListInputValidator)
         .output(RecognitionTemplateListValidator)
