@@ -134,7 +134,7 @@ it.skipIf(!realClaim)(
                     criteria: { narrative: 'Calculate a 15% tip on a new bill independently.' },
                 },
             });
-            await author.publishRecognitionTemplate(authorBinding, { boostId });
+            await author.publishRecognitionTemplate(authorBinding, { boostId, lock: true });
             const grantId = await issuer.invoke.addAuthGrant({
                 name: 'Draft the tutor skill-check badge',
                 scope: `recognition:draft:${boostId}`,
