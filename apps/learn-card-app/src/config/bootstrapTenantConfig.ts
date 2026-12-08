@@ -183,7 +183,6 @@ export const getLCNApiUrl = (): string => {
  *      auth.firebase config) — gated by initializeAuthProvider()
  *   3. Network store (from tenant APIs config)
  *   4. Sentry error tracking
- *   5. Userflow product tours
  */
 export const bootstrapTenantConfig = async (): Promise<TenantConfig> => {
     const bootstrapState = getTenantBootstrapState();

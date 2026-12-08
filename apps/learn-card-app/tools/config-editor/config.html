@@ -189,7 +189,6 @@ const SECTIONS = [
             { path: 'observability.sentryEnv', label: 'Sentry Environment', type: 'string' },
             { path: 'observability.sentryTraceDomains', label: 'Sentry Trace Domains', type: 'array', help: 'Domains to attach Sentry trace headers to' },
             { path: 'observability.launchDarklyClientId', label: 'LaunchDarkly Client ID', type: 'string', required: true },
-            { path: 'observability.userflowToken', label: 'Userflow Token', type: 'string', required: true },
             { path: 'observability.analyticsProvider', label: 'Analytics Provider', type: 'select', options: ['noop', 'posthog', 'firebase'] },
             { path: 'observability.posthogKey', label: 'PostHog Key', type: 'string' },
             { path: 'observability.posthogHost', label: 'PostHog Host', type: 'string' },
