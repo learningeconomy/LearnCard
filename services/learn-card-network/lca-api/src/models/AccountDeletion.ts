@@ -50,6 +50,7 @@ const ensurePendingIndexes = (): Promise<void> => {
                 { name: 'pending_provider', sparse: true }
             ),
             receipts().createIndex({ 'pending.account.primaryDid': 1 }, { sparse: true }),
+            receipts().createIndex({ 'pending.startedAt': 1 }, { sparse: true }),
         ])
             .then(() => undefined)
             .catch(error => {
@@ -58,6 +59,16 @@ const ensurePendingIndexes = (): Promise<void> => {
             });
     }
     return pendingIndexes;
+};
+
+/** Oldest expired leases first, with a bounded batch so abandoned receipts can converge. */
+export const listExpiredDeletionReceipts = async (cutoff: Date, limit: number) => {
+    await ensurePendingIndexes();
+    return receipts()
+        .find({ 'pending.startedAt': { $lte: cutoff }, outcome: { $exists: false } })
+        .sort({ 'pending.startedAt': 1 })
+        .limit(limit)
+        .toArray();
 };
 
 /** A pending receipt remains a durable barrier to enrollment until deletion completes. */

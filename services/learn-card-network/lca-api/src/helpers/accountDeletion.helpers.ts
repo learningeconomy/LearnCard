@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { TRPCError } from '@trpc/server';
 import {
     completeDeletionReceipt,
+    renewDeletionReceipt,
     type DeletionOutcome,
     type PendingAccountDeletion,
 } from '../models/AccountDeletion';
@@ -191,7 +192,12 @@ export const finishServerDeletion = async (
             // still belong to the authorized deletion. Never remove a different DID,
             // another account's linked DID, or a key with newly linked providers.
             const sameAccount =
-                live && didHolder && live._id === didHolder._id && matchesAuthorizedAccount(live);
+                live &&
+                didHolder &&
+                live._id &&
+                didHolder._id &&
+                String(live._id) === String(didHolder._id) &&
+                matchesAuthorizedAccount(live);
             if (!sameAccount || !live?._id) return requireFreshAuthorization();
             if ((await firebaseRecordState(pending)) !== 'original')
                 return requireFreshAuthorization();
@@ -242,4 +248,22 @@ export const finishServerDeletion = async (
         if (!deleted) return requireFreshAuthorization();
     }
     return checkpoint({ success: true, firebaseUserDeleted: provider.type === 'firebase' });
+};
+
+/** Keep the original authorization and acquire the same lifecycle locks as the API. */
+export const ACCOUNT_DELETION_LEASE_MS = 60_000;
+export const resumePendingDeletion = async (
+    id: string,
+    pending: PendingAccountDeletion
+): Promise<DeletionOutcome> => {
+    const did = pending.account.primaryDid;
+    if (!did || Date.now() - pending.startedAt.getTime() < ACCOUNT_DELETION_LEASE_MS)
+        throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });
+    return withAccountLifecycleLock(pending.provider, did, async lock => {
+        const startedAt = new Date();
+        await lock.assertHeld();
+        if (!(await renewDeletionReceipt(id, pending.startedAt, startedAt)))
+            throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });
+        return finishServerDeletion(id, { ...pending, startedAt }, lock);
+    });
 };

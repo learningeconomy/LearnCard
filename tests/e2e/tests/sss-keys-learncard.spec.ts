@@ -297,7 +297,7 @@ describe('SSS Key Management via LearnCard Plugin', () => {
             expect(result?.primaryDid).toBe(vpDid);
         });
 
-        test('should return NOT_FOUND when deleting an already deleted record', async () => {
+        test('should replay the completed deletion outcome for the same request', async () => {
             const idempotentToken = createMockAuthToken(
                 `lc-idempotent-${Date.now()}`,
                 `lc-idempotent-${Date.now()}@example.com`
@@ -314,19 +314,19 @@ describe('SSS Key Management via LearnCard Plugin', () => {
                 vpDid
             );
 
-            expect(
-                await learnCard.invoke.deleteUserKey(
-                    idempotentToken,
-                    'firebase',
-                    crypto.randomUUID()
-                )
-            ).toEqual({ success: true });
+            const completed = await learnCard.invoke.deleteUserKey(
+                idempotentToken,
+                'firebase',
+                crypto.randomUUID()
+            );
+            expect(completed).toMatchObject({ success: true, firebaseUserDeleted: true });
 
             await expect(
                 learnCard.invoke.deleteUserKey(idempotentToken, 'firebase', crypto.randomUUID())
-            ).rejects.toMatchObject({
-                data: { code: 'NOT_FOUND' },
-            });
+            ).resolves.toEqual(completed);
+            await expect(
+                learnCard.invoke.getAuthShare(idempotentToken, 'firebase')
+            ).resolves.toBeNull();
         });
 
         test('should store and retrieve recovery share with salt', async () => {

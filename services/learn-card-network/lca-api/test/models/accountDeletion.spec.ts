@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
     finishServerDeletion,
+    markFirebaseDeletionGeneration,
     withAccountLifecycleLock,
 } from '../../src/helpers/accountDeletion.helpers';
+import { runAccountDeletionRetry } from '../../src/jobs/accountDeletionRetry';
 import { e2eAdminAuth } from '../../src/helpers/firebaseAdminAuth.helpers';
 import {
     claimDeletionReceipt,
@@ -86,6 +88,26 @@ describe('account lifecycle checkpoint', () => {
         } finally {
             await e2eAdminAuth.auth.deleteUser(provider.id);
         }
+    });
+
+    it('completes an expired authorized receipt through the scheduled retry', async () => {
+        const did = `did:key:${randomUUID()}`;
+        const provider = { type: 'firebase' as const, id: randomUUID() };
+        const id = deletionReceiptId('test', did, randomUUID());
+        e2eAdminAuth.setUser({ uid: provider.id, email: 'fixture@example.org' });
+        const generation = await markFirebaseDeletionGeneration(provider.id);
+        const pending = {
+            startedAt: new Date(Date.now() - 120_000),
+            provider,
+            account: { primaryDid: did, authProviders: [provider], linkedDids: [] },
+            firebaseGeneration: generation,
+        };
+        expect(await claimDeletionReceipt(id, pending)).toBe(true);
+        await runAccountDeletionRetry();
+        expect(await readDeletionReceipt(id)).toMatchObject({
+            outcome: { success: true, firebaseUserDeleted: true },
+        });
+        expect(await hasPendingAccountDeletion(provider, did)).toBe(false);
     });
 
     it('tracks a pending deletion by provider and signing identity until completion', async () => {

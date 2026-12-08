@@ -194,6 +194,37 @@ describe('account deletion cascade from keys.deleteUserKey', () => {
         expect(await getTranscriptRequestsCollection().countDocuments({ identityKey })).toBe(0);
     });
 
+    it('cleans up a learner who deletes their account before key enrollment', async () => {
+        const identityKey = `classlink:tenant-test:v1:${randomUUID()}`;
+        const uid = classLinkFirebaseUid(identityKey);
+        e2eAdminAuth.setUser({ uid, email: syntheticEmailForUid(uid) });
+        const token = tokenFor(uid, syntheticEmailForUid(uid), Math.floor(Date.now() / 1000));
+        const { learnCard } = await getUser('5'.repeat(64));
+        const did = learnCard.id.did();
+        const caller = getClient({ did, isChallengeValid: true });
+        await getClassLinkIdentitiesCollection().insertOne({
+            identityKey,
+            tenantId: 'tenant-test',
+            sub: 'student',
+            role: 'student',
+            state: 'XX',
+            firebaseUid: uid,
+            subject: randomUUID(),
+            lastAuthTime: new Date(),
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+        await expect(
+            caller.keys.deleteUserKey({
+                authToken: token,
+                providerType: 'firebase',
+                challenge: 'challenge',
+                operationId: randomUUID(),
+            })
+        ).resolves.toEqual({ success: true, firebaseUserDeleted: true });
+        expect(await getClassLinkIdentitiesCollection().countDocuments({ identityKey })).toBe(0);
+    });
+
     const storeKey = async (uid: string, seed: string, authTime?: number) => {
         const token = tokenFor(uid, syntheticEmailForUid(uid), authTime);
         const { learnCard } = await getUser(seed.repeat(64));

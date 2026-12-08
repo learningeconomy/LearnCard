@@ -25,6 +25,7 @@ import { maskEmail } from '@helpers/maskEmail';
 import { isSyntheticEmail } from '@helpers/syntheticEmail.helpers';
 import {
     finishServerDeletion,
+    resumePendingDeletion,
     markFirebaseDeletionGeneration,
     withAccountLifecycleLock,
 } from '@helpers/accountDeletion.helpers';
@@ -76,7 +77,6 @@ import {
     deletionReceiptId,
     readDeletionReceipt,
     recordLegacyDeletion,
-    renewDeletionReceipt,
     type PendingAccountDeletion,
     type DeletionOutcome,
     completeIdentityRebind,
@@ -496,20 +496,6 @@ const cancelPendingEscrowHolds = async (
             }
         }
     }
-};
-
-const resumePendingDeletion = async (
-    id: string,
-    pending: PendingAccountDeletion
-): Promise<DeletionOutcome> => {
-    // Allow the active Lambda (29s request timeout) to finish before handing off.
-    if (Date.now() - pending.startedAt.getTime() < 60_000)
-        throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });
-
-    const startedAt = new Date(Date.now());
-    if (!(await renewDeletionReceipt(id, pending.startedAt, startedAt)))
-        throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });
-    return finishServerDeletion(id, { ...pending, startedAt });
 };
 
 export const keysRouter = t.router({
@@ -2385,7 +2371,7 @@ export const keysRouter = t.router({
                         provider: authProvider,
                         account: {
                             primaryDid: ctx.user.did,
-                            authProviders: userKey?.authProviders ?? [],
+                            authProviders: userKey?.authProviders ?? [authProvider],
                             linkedDids: userKey?.linkedDids ?? [],
                         },
                         ...(authProvider.type === 'firebase'
