@@ -143,7 +143,7 @@ every smoke step passes and an MCP client can sign in and list tools.
 
 ### Optional
 
-- Staging: a staging Fly app and `ai-passport-mcp-staging` Environment (`FLY_APP_NAME`,
+- Staging: a manual staging app (`mcp-learncard-staging`) is described in [MCP-STAGING.md](./MCP-STAGING.md). The CI leg instead needs a staging Fly app and `ai-passport-mcp-staging` Environment (`FLY_APP_NAME`,
   `FLY_API_TOKEN`, `MCP_DOMAIN`, `MCP_SERVER_URL`).
 - The `mcp.learncloud.ai` alias: its Fly cert is "Not verified"; fix DNS or drop it.
 - `MCP_SMOKE_TOKEN` secret to enable the authorized `tools/list` and `get_user_context` checks.

@@ -1,0 +1,49 @@
+# fly.toml configuration for the STAGING LearnCard MCP server (Fly app mcp-learncard-staging).
+#
+# Manual deploys only. No CI workflow reads this file. Runbook: MCP-STAGING.md.
+# Deploy from the monorepo root with:
+#   fly deploy . --config services/ai-passport-backend/fly.mcp.staging.toml --app mcp-learncard-staging
+#
+# Everything below is non-secret and points at staging. Values that must not live in git
+# (AWS_ROLE_ARN, BEDROCK_GUARDRAIL_*, Qdrant and Redis prefix settings) are passed with --env at
+# deploy time, and credentials are Fly secrets. See MCP-STAGING.md.
+
+app = 'mcp-learncard-staging'
+primary_region = 'sjc'
+
+[env]
+  AWS_REGION = "us-east-1"
+  # OAuth issuer: the staging AI Passport API (apps/learn-card-app/environments/learncard/config.staging.json, apis.aiService).
+  DOMAIN = "https://staging-lca-backend.fly.dev/"
+  # Protected resource URL clients connect to. Fly hostname only; no custom domain or DNS yet.
+  MCP_SERVER_URL = "https://mcp-learncard-staging.fly.dev/"
+  # Staging LearnCard Network (brain) and LearnCloud.
+  LEARNCARD_NETWORK_URL = "https://staging.network.learncard.com/trpc"
+  LEARNCARD_CLOUD_URL = "https://staging.cloud.learncard.com/trpc"
+  # Staging service identity and consent contract (ENVIRONMENTS.md, AI Passport Backend section).
+  # The staging SEED must be the one behind this did:web.
+  LEARNCARD_DID_WEB = "did:web:staging.network.learncard.com:users:learn-cloud"
+  LEARNCARD_CONTRACT_URI = "lc:network:staging.network.learncard.com/trpc:contract:9eade6a7-7181-4509-b805-d26e30a8f7f1"
+
+[build]
+  dockerfile = "Dockerfile.mcp"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ['app']
+
+[[http_service.checks]]
+  grace_period = "5s"
+  interval = "10s"
+  method = "GET"
+  timeout = "2s"
+  path = "/.well-known/oauth-protected-resource"
+
+[[vm]]
+  memory = '2gb'
+  cpu_kind = 'shared'
+  cpus = 2
