@@ -5,7 +5,8 @@ import type { WagePresentation, WageSourceRow } from './wage-presentation.types'
 export const getSuppliedWagePresentation = (
     rows: readonly WageSourceRow[] | undefined,
     salaryType: 'per_year' | 'per_hour' = 'per_year',
-    referenceYear?: unknown
+    referenceYear?: unknown,
+    metadata?: unknown
 ): WagePresentation =>
     buildWagePresentation({
         origin: 'supplied',
@@ -13,4 +14,5 @@ export const getSuppliedWagePresentation = (
             rows?.find(row => row.RateType === (salaryType === 'per_hour' ? 'Hourly' : 'Annual')) ??
             {},
         referenceYear,
+        metadata,
     });

@@ -1,3 +1,4 @@
+import { resolveWageAttribution } from './wage-presentation.metadata';
 import type {
     ParsedWageValue,
     RawWageValues,
@@ -120,6 +121,7 @@ export const buildWagePresentation = (input: WagePresentationInput): WagePresent
         suppliedRateType: source.RateType,
         suppliedValues,
         parsedValues: values,
+        attribution: resolveWageAttribution(input.metadata, source, input.referenceYear),
     };
     const provenance =
         input.origin === 'converted'

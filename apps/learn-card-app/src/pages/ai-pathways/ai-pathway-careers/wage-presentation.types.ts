@@ -37,6 +37,7 @@ export interface WageConversion {
 
 export type WagePresentationInput = {
     referenceYear?: unknown;
+    metadata?: unknown;
 } & (
     | { origin: 'supplied'; source: WageSourceRow }
     | {
@@ -63,6 +64,17 @@ export type WageChart =
           reason: 'inconsistent-percentiles' | 'insufficient-values' | 'zero-span';
       };
 
+export interface WageAttribution {
+    sourceName?: string;
+    sourceLabel?: string;
+    sourceUrl?: string;
+    referenceYear?: string;
+    area?: string;
+    currencyCode?: 'USD';
+    sourceVintage?: string;
+    sourceUpdated?: string;
+}
+
 interface WagePresentationBase {
     source: WageSourceRow;
     referenceYear: unknown;
@@ -70,6 +82,7 @@ interface WagePresentationBase {
     suppliedValues: WagePresentationValues;
     /** Numeric validity only; retained for inspection even when presentation is unavailable. */
     parsedValues: WagePresentationValues;
+    attribution: WageAttribution;
 }
 
 /** Check status before displaying any wage amount, interval, or chart. */
