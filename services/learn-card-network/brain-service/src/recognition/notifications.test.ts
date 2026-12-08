@@ -205,6 +205,20 @@ describe('Recognition pilot notifications', () => {
         expect(enqueue).not.toHaveBeenCalled();
     });
 
+    it('keeps a tutor review retryable when no reviewer notice was queued', async () => {
+        const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        enqueue.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+
+        try {
+            await expect(queueRecognitionReviewPending(batch, domain)).resolves.toBe(false);
+            await expect(queueRecognitionReviewPending(batch, domain)).resolves.toBe(true);
+            await expect(queueRecognitionReviewPending(batch, domain)).resolves.toBe(true);
+            expect(enqueue).toHaveBeenCalledTimes(4);
+        } finally {
+            log.mockRestore();
+        }
+    });
+
     it('retries a failed enqueue without duplicating a successful destination', async () => {
         const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
         enqueue.mockImplementationOnce(async () => {
@@ -212,7 +226,7 @@ describe('Recognition pilot notifications', () => {
         });
 
         try {
-            await queueRecognitionReviewPending(batch, domain);
+            await expect(queueRecognitionReviewPending(batch, domain)).resolves.toBe(true);
             await queueRecognitionReviewPending(batch, domain);
             await queueRecognitionReviewPending(batch, domain);
             expect(enqueue).toHaveBeenCalledTimes(3);

@@ -35,10 +35,10 @@ const queueOnce = async (
     issuerProfileId: string,
     recipientProfileId: string,
     expiresAt: string
-): Promise<void> => {
+): Promise<boolean> => {
     const remainingSeconds = () => Math.ceil((Date.parse(expiresAt) - Date.now()) / 1000);
     const ttl = remainingSeconds();
-    if (ttl <= 0) return;
+    if (ttl <= 0) return false;
 
     const isReview = event.type === 'RECOGNITION_REVIEW_PENDING';
     const eventId = isReview ? event.batchId : event.draftId;
@@ -66,7 +66,9 @@ const queueOnce = async (
     };
 
     try {
-        if (!(await redis.set(key, lease, 'EX', Math.min(ttl, deliveryLeaseSeconds), 'NX'))) return;
+        if (!(await redis.set(key, lease, 'EX', Math.min(ttl, deliveryLeaseSeconds), 'NX'))) {
+            return (await redis.get(key)) === 'sent';
+        }
 
         let queued = false;
         try {
@@ -79,8 +81,10 @@ const queueOnce = async (
 
         if (!queued)
             console.warn('Recognition notification queue did not acknowledge delivery', event.type);
+        return queued;
     } catch {
         console.warn('Recognition notification enqueue failed', event.type);
+        return false;
     }
 };
 
@@ -102,8 +106,8 @@ const isPilotBatch = (batch: RecognitionBatch): boolean => {
 export const queueRecognitionReviewPending = async (
     batch: RecognitionBatch,
     domain: string
-): Promise<void> => {
-    if (!isPilotBatch(batch)) return;
+): Promise<boolean> => {
+    if (!isPilotBatch(batch)) return true;
 
     try {
         const issuer = await getProfileByProfileId(batch.issuerProfileId);
@@ -112,7 +116,7 @@ export const queueRecognitionReviewPending = async (
             !isRecognitionControllerDid(issuer.did) ||
             !(await isAuthGrantAssociatedWithProfile(batch.grantId, issuer.profileId))
         ) {
-            return;
+            return false;
         }
 
         const recipients = new Set([issuer.profileId]);
@@ -127,7 +131,7 @@ export const queueRecognitionReviewPending = async (
             console.warn('Recognition approval delegate is unavailable');
         }
 
-        await Promise.all(
+        const queued = await Promise.all(
             Array.from(recipients, profileId =>
                 queueOnce(
                     { type: 'RECOGNITION_REVIEW_PENDING', batchId: batch.batchId },
@@ -138,8 +142,11 @@ export const queueRecognitionReviewPending = async (
                 )
             )
         );
+        // A tutor review can proceed once any authorized reviewer has been notified.
+        return queued.some(Boolean);
     } catch {
         console.warn('Recognition review notification identity lookup failed');
+        return false;
     }
 };
 

@@ -494,8 +494,14 @@ export const recognitionRouter = t.router({
                 input.draftIds
             );
             const status = await getBatchStatus(batch);
-            if (status.nominations.some(nomination => nomination.status === 'pending')) {
-                await queueRecognitionReviewPending(batch, ctx.domain);
+            if (
+                status.nominations.some(nomination => nomination.status === 'pending') &&
+                !(await queueRecognitionReviewPending(batch, ctx.domain))
+            ) {
+                throw new TRPCError({
+                    code: 'SERVICE_UNAVAILABLE',
+                    message: 'Recognition review notifications are not queued yet.',
+                });
             }
             return status;
         }),
