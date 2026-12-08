@@ -12,13 +12,28 @@ const expectSpotlight = async (page: Page, anchor: string): Promise<void> => {
                 const cutout = document.querySelector<SVGRectElement>(
                     '[data-iam-tour] mask rect[rx]'
                 );
-                const matrix = cutout?.getScreenCTM();
+                const svg = cutout?.ownerSVGElement;
+                const matrix = svg?.getScreenCTM();
                 if (!cutout || !matrix) return false;
-                const box = cutout.getBBox();
-                const start = new DOMPoint(box.x, box.y).matrixTransform(matrix);
-                const end = new DOMPoint(box.x + box.width, box.y + box.height).matrixTransform(
-                    matrix
-                );
+                // A rect inside <defs>/<mask> is not a rendered viewport element.
+                // Firefox doesn't reliably expose its screen CTM. The mask uses
+                // userSpaceOnUse, so map its animated geometry and Motion's CSS
+                // translation through the rendered root SVG instead.
+                const transform = getComputedStyle(cutout).transform;
+                const translation =
+                    transform === 'none'
+                        ? new DOMMatrixReadOnly()
+                        : new DOMMatrixReadOnly(transform);
+                const x = cutout.x.baseVal.value;
+                const y = cutout.y.baseVal.value;
+                const width = cutout.width.baseVal.value;
+                const height = cutout.height.baseVal.value;
+                const start = new DOMPoint(x, y)
+                    .matrixTransform(translation)
+                    .matrixTransform(matrix);
+                const end = new DOMPoint(x + width, y + height)
+                    .matrixTransform(translation)
+                    .matrixTransform(matrix);
                 return Array.from(document.querySelectorAll(`[data-iam-anchor="${id}"]`)).some(
                     el => {
                         const r = el.getBoundingClientRect();
