@@ -11,7 +11,10 @@ import type { OccupationDetailsResponse } from 'learn-card-base';
 import { useQueries } from '@tanstack/react-query';
 
 import { useLocale } from '../../i18n';
-import { formatWageAmount } from '../ai-pathways/ai-pathway-careers/wage-presentation.formatting';
+import {
+    formatWageAmount,
+    getWageUnitLabel,
+} from '../ai-pathways/ai-pathway-careers/wage-presentation.formatting';
 import { getSuppliedWagePresentation } from '../ai-pathways/ai-pathway-careers/wage-presentation.selection';
 
 type AiInsightsRoleMenuProps = {
@@ -123,12 +126,19 @@ const RoleWage: React.FC<{
     const locale = useLocale();
     const presentation = getSuppliedWagePresentation(
         occupation.Wages?.NationalWagesList,
-        salaryType
+        salaryType,
+        occupation.Wages?.WageYear,
+        occupation.Wages?.Metadata
     );
     if (presentation.status !== 'available' || presentation.values.median.status !== 'available') {
         return (
             <span className="max-w-[48%] text-end text-xs text-grayscale-700">
                 {m['wagePresentation.medianUnavailable']()}
+                {!presentation.attribution.currencyCode && (
+                    <span className="block text-xs leading-relaxed">
+                        {m['wagePresentation.currencyUnavailable']()}
+                    </span>
+                )}
             </span>
         );
     }
@@ -144,7 +154,9 @@ const RoleWage: React.FC<{
                     {formatWageAmount(
                         presentation.values.median.value,
                         presentation.rateType,
-                        locale
+                        locale,
+                        'display',
+                        presentation.attribution.currencyCode
                     )}
                 </bdi>
             </span>
@@ -154,14 +166,20 @@ const RoleWage: React.FC<{
                         presentation.values.median.value,
                         presentation.rateType,
                         locale,
-                        'full'
+                        'full',
+                        presentation.attribution.currencyCode
                     ),
-                    unit:
-                        presentation.rateType === 'Annual'
-                            ? m['wagePresentation.perYear']()
-                            : m['wagePresentation.perHour'](),
+                    unit: getWageUnitLabel(
+                        presentation.rateType,
+                        presentation.attribution.currencyCode
+                    ),
                 })}
             </span>
+            {!presentation.attribution.currencyCode && (
+                <span className="block text-xs leading-relaxed">
+                    {m['wagePresentation.currencyUnavailable']()}
+                </span>
+            )}
         </span>
     );
 };
@@ -202,7 +220,7 @@ const RoleSection: React.FC<RoleSectionProps> = ({
                                     : ''
                             }`}
                         >
-                            <p className="min-w-0 text-[15px] font-medium text-grayscale-900 leading-[22px] tracking-[0.25px] truncate">
+                            <p className="min-w-0 flex-1 text-[15px] font-medium text-grayscale-900 leading-[22px] tracking-[0.25px] whitespace-normal break-words">
                                 {occupation.OnetTitle}
                             </p>
                             <RoleWage occupation={occupation} salaryType={salaryType} />

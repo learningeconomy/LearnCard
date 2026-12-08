@@ -8,7 +8,11 @@ import {
     getWagesBySalaryType,
 } from '../ai-pathways/ai-pathway-careers/ai-pathway-careers.helpers';
 import { getSuppliedWagePresentation } from '../ai-pathways/ai-pathway-careers/wage-presentation.selection';
-import { formatWageAmount } from '../ai-pathways/ai-pathway-careers/wage-presentation.formatting';
+import { WageSourceInfo } from '../ai-pathways/ai-pathway-careers/WageSourceInfo';
+import {
+    formatWageAmount,
+    getWageUnitLabel,
+} from '../ai-pathways/ai-pathway-careers/wage-presentation.formatting';
 
 type AiInsightsMarketComparisonBoxProps = {
     professionalTitle: string;
@@ -49,7 +53,8 @@ const AiInsightsMarketComparisonBox: React.FC<AiInsightsMarketComparisonBoxProps
             getSuppliedWagePresentation(
                 occupation?.Wages?.NationalWagesList,
                 salaryType,
-                occupation?.Wages?.WageYear
+                occupation?.Wages?.WageYear,
+                occupation?.Wages?.Metadata
             ),
         [occupation, salaryType]
     );
@@ -60,10 +65,19 @@ const AiInsightsMarketComparisonBox: React.FC<AiInsightsMarketComparisonBoxProps
     const rateType = salaryType === 'per_hour' ? 'Hourly' : 'Annual';
     const unit =
         rateType === 'Hourly' ? m['wagePresentation.perHour']() : m['wagePresentation.perYear']();
+    const wageUnit = getWageUnitLabel(rateType);
+    const accessibleWageUnit = getWageUnitLabel(rateType, presentation.attribution.currencyCode);
+    const providerAmount = (value: number): string =>
+        formatWageAmount(value, rateType, locale, 'display', presentation.attribution.currencyCode);
     const amount = (value: number): string => formatWageAmount(value, rateType, locale);
     const fullAmount = (value: number): string => formatWageAmount(value, rateType, locale, 'full');
     const formatScaleLabel = (value: number): string =>
-        amount(salaryType === 'per_year' ? value / 1000 : value);
+        salaryType === 'per_year'
+            ? amount(value / 1000)
+            : new Intl.NumberFormat(locale, {
+                  minimumFractionDigits: value === 0 ? 0 : 2,
+                  maximumFractionDigits: 2,
+              }).format(value);
     // Keep personal-pay parsing, the comparison algorithm, and the numeric scale unchanged.
     const currentSalary = useMemo(() => parseSalaryValue(salaryData?.salary), [salaryData?.salary]);
     const scaleMax = useMemo(
@@ -114,6 +128,8 @@ const AiInsightsMarketComparisonBox: React.FC<AiInsightsMarketComparisonBoxProps
         median: label(marketMedian),
         upper: label(marketHigh),
         unit,
+        currency:
+            presentation.attribution.currencyCode ?? m['wagePresentation.currencyUnavailable'](),
         comparison: comparisonText ?? m['wagePresentation.comparisonUnavailable'](),
     });
     const tickValues = [0, scaleMax * 0.25, scaleMax * 0.5, scaleMax * 0.75, scaleMax];
@@ -223,13 +239,15 @@ const AiInsightsMarketComparisonBox: React.FC<AiInsightsMarketComparisonBoxProps
                                     ) : (
                                         <>
                                             <span aria-hidden="true">
-                                                <bdi>{amount(stat.value)}</bdi>
-                                                <span className="block font-normal">{unit}</span>
+                                                <bdi>{providerAmount(stat.value)}</bdi>
+                                                <span className="block font-normal">
+                                                    {wageUnit}
+                                                </span>
                                             </span>
                                             <span className="sr-only">
                                                 {m['wagePresentation.amountWithUnit']({
                                                     value: fullAmount(stat.value),
-                                                    unit,
+                                                    unit: accessibleWageUnit,
                                                 })}
                                             </span>
                                         </>
@@ -238,11 +256,9 @@ const AiInsightsMarketComparisonBox: React.FC<AiInsightsMarketComparisonBoxProps
                             </div>
                         ))}
                     </dl>
-                    <p className="text-xs text-grayscale-700">
-                        {m['wagePresentation.currencyUnavailable']()}
-                    </p>
                 </>
             )}
+            {!isLoading && <WageSourceInfo attribution={presentation.attribution} />}
         </div>
     );
 };

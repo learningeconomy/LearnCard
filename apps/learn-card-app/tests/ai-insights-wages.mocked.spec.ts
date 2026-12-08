@@ -36,22 +36,42 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
                     body: `const style = document.createElement('style'); style.textContent = ${JSON.stringify(css)}; document.head.append(style);`,
                 });
             }
+            if (url.pathname === '/src/theme/hooks/useTheme.tsx')
+                return route.fulfill({
+                    contentType: 'application/javascript',
+                    body: 'export default () => ({getIconSet:()=>({skill:()=>null})});',
+                });
+            if (url.pathname === '/src/helpers/globalSkillFrameworks.helpers.ts')
+                return route.fulfill({
+                    contentType: 'application/javascript',
+                    body: 'export const useGlobalSkillFrameworks=()=>[]; export const useGlobalSemanticSearchSkills=()=>({data:{records:[]}});',
+                });
+            if (url.pathname.endsWith('/AiPathwaysCareerDetails.tsx'))
+                return route.fulfill({
+                    contentType: 'application/javascript',
+                    body: `export {default} from '/src/pages/ai-pathways/ai-pathway-careers/AiPathwayCareerSalaries.tsx';`,
+                });
             if (url.pathname.endsWith('/packages/learn-card-base/src/index.ts')) {
                 return route.fulfill({
                     contentType: 'application/javascript',
                     body: `
                     import React from '/node_modules/.vite/deps/react.js';
                     import ReactDOM from '/node_modules/.vite/deps/react-dom_client.js';
-                    export const ModalTypes = {None: 'none', BottomSheet: 'sheet'};
+                    export const ModalTypes = {None: 'none', BottomSheet: 'sheet', Right: 'right'}; export const CredentialCategoryEnum = {skill:'skill'};
                     export const useDeviceTypeByWidth = () => ({isMobile: innerWidth < 768});
-                    const close = () => { window.__sheetRoot?.unmount(); document.getElementById('role-sheet')?.remove(); };
-                    export const useModal = () => ({ closeModal: close, newModal: node => {
+                    const close = () => { window.__sheetRoot?.unmount(); document.getElementById('role-sheet')?.remove(); window.__drawerRoot?.unmount(); document.getElementById('salary-drawer')?.remove(); };
+                    export const useModal = () => ({ closeModal: close, newModal: (node, options, layout) => {
+                        if(layout?.desktop === 'right') {
+                            const host=document.createElement('div');host.id='salary-drawer';host.setAttribute('role','dialog');host.setAttribute('aria-label','Synthetic career salary drawer');
+                            host.style.cssText='position:fixed;inset:0 0 0 auto;width:min(600px,100vw);z-index:10000;background:white;overflow:auto;padding:20px';document.body.append(host);
+                            window.__drawerRoot=ReactDOM.createRoot(host);window.__drawerRoot.render(node);return;
+                        }
                         const host = document.createElement('div'); host.id = 'role-sheet'; host.setAttribute('role', 'dialog'); host.setAttribute('aria-label', 'Synthetic role sheet');
                         host.style.cssText = 'position:fixed;inset:20% 8px auto;z-index:10000;background:white;border-radius:20px;padding:12px;max-height:75vh;overflow:auto';
                         document.body.append(host); window.__sheetRoot = ReactDOM.createRoot(host); window.__sheetRoot.render(node);
                     }});
                     export const toTitleCase = value => value;
-                    export const useSalariesForKeyword = () => ({data: {LocationsList: window.__wageLocations}, isLoading:false});
+                    export const useSalariesForKeyword = () => ({data: {LocationsList: window.__wageLocations, Metadata: window.__wageLocationMetadata}, isLoading:false});
                     export const useOccupationDetailsForKeyword = () => ({data:window.__wageRoles,isLoading:false,isFetching:false});
                     export const fetchOccupationDetailsForKeyword = async () => window.__wageRoles;
                     export const SearchInput = ({value,onChange,placeholder}) => React.createElement('input', {value, 'aria-label':placeholder, placeholder,onChange:e=>onChange(e.target.value),style:{width:'100%',padding:'8px',color:'#18224E',background:'white'}});
@@ -88,16 +108,18 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
                 import Widget from '/src/pages/ai-insights/AiInsightsAverageSalaryBox.tsx';
                 import Market from '/src/pages/ai-insights/AiInsightsMarketComparisonBox.tsx';
                 import Locations from '/src/pages/ai-pathways/ai-pathway-careers/AiPathwayTopPayLocations.tsx';
-                import {SYNTHETIC_WAGE_OCCUPATION as fixture} from '/src/pages/ai-pathways/ai-pathway-careers/__fixtures__/synthetic-wage-occupation.ts';
+                import CareerItem from '/src/pages/ai-pathways/ai-pathway-careers/AiPathwayCareerItem.tsx';
+                import {SYNTHETIC_WAGE_OCCUPATION as fixture, SYNTHETIC_WAGE_METADATA as metadata} from '/src/pages/ai-pathways/ai-pathway-careers/__fixtures__/synthetic-wage-occupation.ts';
                 setLocale('${locale}', {reload:false});
                 const ionic = Ionic.default ?? Ionic; ionic.setupIonicReact();
                 const rows = fixture.Wages.NationalWagesList.map(row=>({...row}));
                 if ('${scenario}' === 'partial') rows[0].Pct25 = '';
                 if ('${scenario}' === 'missing-hourly') rows.pop();
-                const occupation = {...fixture,Wages:{...fixture.Wages,NationalWagesList:rows}};
-                const other = {...occupation,OnetCode:'synthetic-other',OnetTitle:'Other synthetic role'};
+                const occupation = {...fixture,Wages:{...fixture.Wages,WageYear:'2001',Metadata:metadata,NationalWagesList:rows}};
+                const other = {...occupation,OnetCode:'synthetic-other',OnetTitle:'Other synthetic role with a deliberately long multidisciplinary specialty name'};
                 window.__wageRoles = [occupation,other];
-                window.__wageLocations = ['Synthetic high location','Synthetic low location'].map((LocationName,index)=>({LocationName,OccupationList:[{WageInfo:rows.map(row=>({...row,Pct90:index===0?row.Pct90:row.Median}))}]}));
+                window.__wageLocationMetadata = {...metadata,source:{...metadata.source,DataSourceName:'Synthetic regional wage survey',DataSourceUrl:'https://regional.example.test/',DataVintageOrVersion:'May 1999'},currency:undefined};
+                window.__wageLocations = ['Synthetic high location','Synthetic low location'].map((LocationName,index)=>({LocationName,OccupationList:[{WageInfo:rows.map(row=>({...row,AreaName:LocationName,Pct90:index===0?row.Pct90:row.Median}))}]}));
                 const salaryType = '${scenario}'.includes('hourly') ? 'per_hour' : 'per_year';
                 const section=(id,child)=>React.createElement('section',{'data-testid':id,className:'w-full min-w-0 bg-white rounded-[20px] p-3'},child);
                 ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(ionic.IonApp,null,React.createElement(ionic.IonContent,null,
@@ -105,7 +127,8 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
                         React.createElement('h1',{className:'text-sm text-grayscale-700'},'Synthetic wage verification'),
                         section('salary-widget',React.createElement(Widget,{professionalTitle:fixture.OnetTitle,occupation,suggestedOccupations:window.__wageRoles,salaryType})),
                         section('market',React.createElement(Market,{professionalTitle:fixture.OnetTitle,occupation,salaryType,salaryData:{salary:salaryType==='per_hour'?'31.75':'85000',salaryType}})),
-                        section('locations',React.createElement(Locations,{occupation,salaryType,compact:true}))
+                        section('locations',React.createElement(Locations,{occupation,salaryType,compact:true})),
+                        section('career-cards',React.createElement('div',{className:'space-y-5'},React.createElement(CareerItem,{occupation,variant:'list'}),React.createElement(CareerItem,{occupation,variant:'card'})))
                     ))));
                 </script></body></html>`,
             });
@@ -123,6 +146,13 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
                 path: `${process.env.LC_WAGE_REVIEW_DIR}/${test.info().project.name}-${surface}.png`,
             });
         };
+        if (scenario !== 'missing-hourly') {
+            await expect(widget.locator('a[href="https://www.bls.gov/oes/"]')).toBeVisible();
+            await expect(widget).toContainText(
+                locale === 'ar' ? 'بيانات الأجور: 2001' : 'Wage data: 2001'
+            );
+            await expect(widget).toContainText('USD');
+        }
         await capture('salary-widget');
         if (scenario === 'missing-hourly') {
             await expect(widget.getByTestId('percentile-plot')).toHaveCount(0);
@@ -141,6 +171,10 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
                 });
             await page.touchscreen.tap(point.x, point.y);
             await expect(page.getByRole('tooltip')).toBeVisible();
+            await expect(page.getByRole('tooltip')).toHaveAccessibleName(/USD/);
+            await expect(page.getByRole('tooltip')).not.toContainText('USD');
+            await expect(page.getByRole('tooltip')).toContainText('$');
+            await capture('wage-tooltip');
             expect(
                 (
                     await new AxeBuilder({ page })
@@ -163,6 +197,11 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
             await page.keyboard.press('Escape');
             await expect(page.locator('ion-popover')).not.toBeVisible();
             await expect(help).toBeFocused();
+            const percentileList = widget.locator('details');
+            await percentileList.locator('summary').click();
+            await expect(percentileList).toContainText('$');
+            await capture('percentile-list');
+            await percentileList.locator('summary').click();
             if (scenario === 'partial')
                 await expect(page.getByTestId('market-comparison-scale')).toHaveCount(0);
             else await expect(page.getByTestId('market-comparison-scale')).toBeVisible();
@@ -170,6 +209,20 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
         await widget.locator('button[aria-expanded]').first().click();
         const role = page.getByRole('button', { name: /Other synthetic role/ });
         await expect(role).toBeVisible();
+        const roleTitle = role.locator('p').first();
+        expect(
+            await roleTitle.evaluate(element => {
+                const style = getComputedStyle(element);
+                return (
+                    element.getBoundingClientRect().height > parseFloat(style.lineHeight) &&
+                    element.scrollWidth <= element.clientWidth &&
+                    style.whiteSpace === 'normal'
+                );
+            })
+        ).toBe(true);
+        await expect(role).not.toContainText('BLS OEWS');
+        await expect(role).not.toContainText('2001');
+        if (scenario !== 'missing-hourly') await expect(role).toHaveAccessibleName(/USD/);
         if (scenario !== 'missing-hourly') {
             const figure = widget.locator('figure');
             const menu =
@@ -245,7 +298,12 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
         await capture('role-menu');
         await role.focus();
         await page.keyboard.press('Enter');
-        await expect(widget.getByText('Other synthetic role', { exact: true })).toBeVisible();
+        await expect(
+            widget.getByText(
+                'Other synthetic role with a deliberately long multidisciplinary specialty name',
+                { exact: true }
+            )
+        ).toBeVisible();
         if (scenario !== 'missing-hourly')
             expect(
                 await widget.getByRole('figure').evaluate(element => (element as HTMLElement).inert)
@@ -254,6 +312,12 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
         await capture('market-comparison');
         await page.getByTestId('locations').scrollIntoViewIfNeeded();
         await capture('top-pay-locations');
+        await expect(page.getByTestId('locations').locator('a')).toHaveCount(0);
+        await expect(page.getByTestId('locations')).not.toContainText(
+            locale === 'ar' ? 'ولا تتنبأ بأجرك' : 'not a prediction of your pay'
+        );
+        await expect(page.getByTestId('locations')).not.toContainText('USD');
+        await expect(page.getByTestId('locations')).not.toContainText('2001');
         expect(
             (
                 await new AxeBuilder({ page })
@@ -265,8 +329,29 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
             true
         );
-        expect(await page.getByTestId('market').innerText()).not.toContain('$');
+        if (scenario === 'missing-hourly')
+            expect(await page.getByTestId('market').innerText()).not.toContain('$');
+        else expect(await page.getByTestId('market').innerText()).toContain('$');
         expect(await page.getByTestId('locations').innerText()).not.toContain('$');
+        const cards = page.getByTestId('career-cards');
+        await cards.scrollIntoViewIfNeeded();
+        await expect(cards).toContainText('BLS OEWS');
+        await expect(cards).toContainText(locale === 'ar' ? '85,000 US$' : '$85,000');
+        await expect(cards.locator('a')).toHaveCount(0);
+        await capture('career-cards');
+        await cards.getByRole('button').first().click();
+        const drawer = page.getByRole('dialog', { name: 'Synthetic career salary drawer' });
+        await expect(drawer.locator('a[href="https://www.bls.gov/oes/"]')).toBeVisible();
+        await expect(drawer).toContainText(
+            locale === 'ar' ? 'ولا تتنبأ بأجرك' : 'not a prediction of your pay'
+        );
+        expect(
+            (await new AxeBuilder({ page }).include('#salary-drawer').analyze()).violations
+        ).toEqual([]);
+        await capture('salary-drawer');
+        expect(await drawer.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(
+            true
+        );
         expect(errors).toEqual([]);
     });
 }

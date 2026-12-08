@@ -7,6 +7,7 @@ import { ModalTypes, useDeviceTypeByWidth, useModal } from 'learn-card-base';
 
 import CaretDown from '../../components/svgs/CaretDown';
 import AiPathwayAvgSalaryDisplay from '../ai-pathways/ai-pathway-careers/AiPathwayAvgSalaryDisplay';
+import { WageSourceInfo } from '../ai-pathways/ai-pathway-careers/WageSourceInfo';
 import AiPathwayWagePercentileChart from '../ai-pathways/ai-pathway-careers/AiPathwayWagePercentileChart';
 import { getSuppliedWagePresentation } from '../ai-pathways/ai-pathway-careers/wage-presentation.selection';
 import AiInsightsRoleMenu from './AiInsightsRoleMenu';
@@ -70,7 +71,8 @@ const AiInsightsAverageSalaryBox: React.FC<AiInsightsAverageSalaryBoxProps> = ({
             getSuppliedWagePresentation(
                 activeOccupation?.Wages?.NationalWagesList,
                 salaryType,
-                activeOccupation?.Wages?.WageYear
+                activeOccupation?.Wages?.WageYear,
+                activeOccupation?.Wages?.Metadata
             ),
         [activeOccupation, salaryType]
     );
@@ -164,11 +166,14 @@ const AiInsightsAverageSalaryBox: React.FC<AiInsightsAverageSalaryBoxProps> = ({
                         }
                     />
                 ) : (
-                    <p className="text-sm text-grayscale-700">
-                        {salaryType === 'per_hour'
-                            ? m['wagePresentation.hourlyUnavailable']()
-                            : m['wagePresentation.annualUnavailable']()}
-                    </p>
+                    <>
+                        <p className="text-sm text-grayscale-700">
+                            {salaryType === 'per_hour'
+                                ? m['wagePresentation.hourlyUnavailable']()
+                                : m['wagePresentation.annualUnavailable']()}
+                        </p>
+                        <WageSourceInfo attribution={presentation.attribution} />
+                    </>
                 )}
             </div>
         </div>
