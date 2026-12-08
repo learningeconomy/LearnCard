@@ -15,7 +15,7 @@ export interface PendingAccountDeletion {
     keyId?: string;
     provider: AuthProviderMapping;
     account: Pick<MongoUserKeyType, 'authProviders' | 'primaryDid' | 'linkedDids'>;
-    /** Admin-only marker on the original user. Null means the user was already gone. */
+    /** Server-written marker on the original user. Null means the user was already gone. */
     firebaseGeneration?: string | null;
 }
 
@@ -40,6 +40,44 @@ export const deletionReceiptId = (
         .digest('hex');
 
 export const readDeletionReceipt = (id: string) => receipts().findOne({ _id: id });
+
+let pendingIndexes: Promise<void> | undefined;
+const ensurePendingIndexes = (): Promise<void> => {
+    if (!pendingIndexes) {
+        pendingIndexes = Promise.all([
+            receipts().createIndex(
+                { 'pending.provider.type': 1, 'pending.provider.id': 1 },
+                { name: 'pending_provider', sparse: true }
+            ),
+            receipts().createIndex({ 'pending.account.primaryDid': 1 }, { sparse: true }),
+        ])
+            .then(() => undefined)
+            .catch(error => {
+                pendingIndexes = undefined;
+                throw error;
+            });
+    }
+    return pendingIndexes;
+};
+
+/** A pending receipt remains a durable barrier to enrollment until deletion completes. */
+export const hasPendingAccountDeletion = async (
+    provider: AuthProviderMapping,
+    primaryDid: string
+): Promise<boolean> => {
+    await ensurePendingIndexes();
+    return Boolean(
+        await receipts().findOne(
+            {
+                $or: [
+                    { 'pending.provider.type': provider.type, 'pending.provider.id': provider.id },
+                    { 'pending.account.primaryDid': primaryDid },
+                ],
+            },
+            { projection: { _id: 1 } }
+        )
+    );
+};
 
 /** Only one request can start this operation, even if two copies arrive together. */
 export const claimDeletionReceipt = async (

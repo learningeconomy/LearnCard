@@ -1,14 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import { TRPCError } from '@trpc/server';
-import { completeDeletionReceipt, type PendingAccountDeletion } from '../models/AccountDeletion';
+import {
+    completeDeletionReceipt,
+    type DeletionOutcome,
+    type PendingAccountDeletion,
+} from '../models/AccountDeletion';
 import {
     deleteUserKeyByAuthProvider,
     findUserKeyByAuthProvider,
     findUserKeyByDid,
     getUserKeysCollection,
+    type AuthProviderMapping,
 } from '../models/UserKey';
 import { deleteClassLinkDataForAccount } from './classlinkDeletion.helpers';
-import { withEmailChangeLockRetry } from './classlinkPrimaryEmail.helpers';
+import {
+    withEmailChangeLock,
+    withEmailChangeLockRetry,
+    type EmailChangeLock,
+} from './classlinkPrimaryEmail.helpers';
 import { firebaseErrorCode } from './classlinkFirebaseUser.helpers';
 import { getAdminAuth } from './firebaseAdminAuth.helpers';
 
@@ -27,6 +36,37 @@ const withProviderLock = async <T>(uid: string, work: () => Promise<T>): Promise
     } catch (error) {
         if (error instanceof TRPCError && error.code === 'PRECONDITION_FAILED')
             throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });
+        throw error;
+    }
+};
+
+/** Share enrollment and deletion use the same provider and signing-DID locks.
+ * Acquire in a consistent order, and never continue a write after losing either lease. */
+export const withAccountLifecycleLock = async <T>(
+    provider: AuthProviderMapping,
+    did: string,
+    work: (lock: EmailChangeLock) => Promise<T>
+): Promise<T> => {
+    try {
+        return await withEmailChangeLock(
+            `account-lifecycle:provider:${JSON.stringify([provider.type, provider.id])}`,
+            providerLock =>
+                withEmailChangeLock(`account-lifecycle:did:${did}`, didLock =>
+                    work({
+                        assertHeld: async () => {
+                            await providerLock.assertHeld();
+                            await didLock.assertHeld();
+                        },
+                    })
+                )
+        );
+    } catch (error) {
+        if (
+            error instanceof TRPCError &&
+            error.code === 'PRECONDITION_FAILED' &&
+            (error.cause as { reason?: unknown } | undefined)?.reason === 'busy'
+        )
+            throw new TRPCError({ code: 'CONFLICT', message: 'Account change in progress' });
         throw error;
     }
 };
@@ -74,13 +114,28 @@ const firebaseRecordState = async (
 
 /** The receipt was authorized with the original provider session and device signature.
  * Each step may be repeated after a lost response, including with no provider session. */
-export const finishServerDeletion = async (id: string, pending: PendingAccountDeletion) => {
+export const finishServerDeletion = async (
+    id: string,
+    pending: PendingAccountDeletion,
+    lock?: EmailChangeLock
+): Promise<DeletionOutcome> => {
     const { provider, account, keyId } = pending;
+    if (!account.primaryDid)
+        throw new TRPCError({
+            code: 'CONFLICT',
+            message: 'Account deletion is missing its signing identity',
+        });
+    if (!lock)
+        return withAccountLifecycleLock(provider, account.primaryDid, held =>
+            finishServerDeletion(id, pending, held)
+        );
+    await lock.assertHeld();
     if (keyId) {
         const original = await getUserKeysCollection().findOne(
             { _id: keyId },
             { projection: { _id: 1, primaryDid: 1 } }
         );
+        await lock.assertHeld();
         if (
             original &&
             (original.primaryDid !== account.primaryDid ||
@@ -91,14 +146,20 @@ export const finishServerDeletion = async (id: string, pending: PendingAccountDe
     }
     const live = await findUserKeyByAuthProvider(provider.type, provider.id);
     const firebaseState =
-        !live && provider.type === 'firebase' ? await firebaseRecordState(pending) : 'gone';
+        provider.type === 'firebase' ? await firebaseRecordState(pending) : 'gone';
+    // A different key alone is not evidence of a new Firebase account generation.
+    // Keep the receipt pending unless the original provider record is confirmed gone.
+    const didHolder = await findUserKeyByDid(account.primaryDid);
+    if ((live || didHolder) && provider.type === 'firebase' && firebaseState !== 'gone')
+        throw new TRPCError({ code: 'CONFLICT', message: 'Account changed during deletion' });
     // After re-enrollment, only the old device's DID may select school records.
     // A live account using that DID retains its records and privacy policy.
-    if (account.primaryDid && !(await findUserKeyByDid(account.primaryDid))) {
+    if (!didHolder) {
         const schoolAccount =
             live || (provider.type === 'firebase' && firebaseState !== 'original')
                 ? { ...account, authProviders: [] }
                 : account;
+        await lock.assertHeld();
         const result = await deleteClassLinkDataForAccount(schoolAccount, {
             clearPrivacyLock: true,
             accountDeleted: true,
@@ -108,8 +169,14 @@ export const finishServerDeletion = async (id: string, pending: PendingAccountDe
     }
     if (firebaseState === 'original') {
         await withProviderLock(provider.id, async () => {
-            if (await findUserKeyByAuthProvider(provider.type, provider.id)) return;
+            await lock.assertHeld();
+            if (await findUserKeyByAuthProvider(provider.type, provider.id))
+                throw new TRPCError({
+                    code: 'CONFLICT',
+                    message: 'Account changed during deletion',
+                });
             if ((await firebaseRecordState(pending)) !== 'original') return;
+            await lock.assertHeld();
             try {
                 await firebaseAdmin().deleteUser(provider.id);
             } catch (error) {
@@ -121,6 +188,7 @@ export const finishServerDeletion = async (id: string, pending: PendingAccountDe
         success: true,
         firebaseUserDeleted: provider.type === 'firebase' && firebaseState !== 'unconfirmed',
     };
+    await lock.assertHeld();
     const completed = await completeDeletionReceipt(id, pending.startedAt, outcome);
     if (!completed.matchedCount)
         throw new TRPCError({ code: 'CONFLICT', message: 'Deletion in progress' });

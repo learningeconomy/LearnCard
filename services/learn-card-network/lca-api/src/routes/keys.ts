@@ -26,6 +26,7 @@ import { isSyntheticEmail } from '@helpers/syntheticEmail.helpers';
 import {
     finishServerDeletion,
     markFirebaseDeletionGeneration,
+    withAccountLifecycleLock,
 } from '@helpers/accountDeletion.helpers';
 import { pinClassLinkIdentitiesToAccount } from '@helpers/classlinkContext.helpers';
 import {
@@ -71,6 +72,7 @@ import {
     isRecoveryMethodConfirmed,
     upgradeContactMethodByAuthProvider,
     claimDeletionReceipt,
+    hasPendingAccountDeletion,
     deletionReceiptId,
     readDeletionReceipt,
     recordLegacyDeletion,
@@ -1339,75 +1341,98 @@ export const keysRouter = t.router({
                 });
             }
 
-            const { contactMethod, authProvider } = await verifyAndGetContactMethod(input);
-            const existing = await findUserKeyByAuthProvider(authProvider.type, authProvider.id);
-
-            if (existing) assertDidOwner(existing, authenticatedDid);
-
-            // Match getAuthShare: null (no record) and authShare-less records mean 0.
-            const currentVersion = existing?.authShare ? (existing.shareVersion ?? 1) : 0;
-            if (
-                input.expectedShareVersion !== undefined &&
-                input.expectedShareVersion !== currentVersion
-            ) {
-                throw new TRPCError({
-                    code: 'CONFLICT',
-                    message: 'Key material changed; please retry',
-                });
-            }
-
-            const isMigration = existing?.keyProvider === 'web3auth';
-            const shouldRemainProvisional =
-                !existing || isMigration || existing.sssActivationState === 'provisional';
-            const provisionalCreatedAt = shouldRemainProvisional
-                ? (existing?.provisionalCreatedAt ?? new Date())
-                : undefined;
-
-            // Encrypt the auth share at rest using the server SEED
-            const seed = environment.SEED;
-
-            if (!seed) {
-                throw new TRPCError({
-                    code: 'INTERNAL_SERVER_ERROR',
-                    message: 'Server misconfiguration: SEED is required for auth share encryption',
-                });
-            }
-
-            const authShareToStore = encryptAuthShare(input.authShare, seed);
-
-            let updatedDoc: MongoUserKeyType;
-
-            try {
-                updatedDoc = await upsertUserKeyByAuthProvider(
-                    contactMethod,
-                    authProvider,
-                    {
-                        authShare: authShareToStore,
-                        primaryDid: authenticatedDid,
-                        securityLevel: input.securityLevel ?? 'basic',
-                        keyProvider: isMigration ? 'web3auth' : (existing?.keyProvider ?? 'sss'),
-                        sssActivationState: shouldRemainProvisional ? 'provisional' : 'active',
-                        ...(provisionalCreatedAt ? { provisionalCreatedAt } : {}),
-                    },
-                    // Legacy clients keep server-observed CAS; first inserts stay unconditional.
-                    input.expectedShareVersion ?? (existing ? currentVersion : undefined)
+            const { authProvider } = await verifyAndGetContactMethod(input);
+            return withAccountLifecycleLock(authProvider, authenticatedDid, async lock => {
+                // Verify again inside the lock: the provider session may have been revoked
+                // while another request was completing account deletion.
+                const verified = await verifyAndGetContactMethod(input, { checkRevoked: true });
+                const { contactMethod } = verified;
+                if (
+                    verified.authProvider.id !== authProvider.id ||
+                    verified.authProvider.type !== authProvider.type
+                )
+                    throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sign-in changed' });
+                const existing = await findUserKeyByAuthProvider(
+                    authProvider.type,
+                    authProvider.id
                 );
-            } catch (error) {
-                if (error instanceof UserKeyVersionConflictError) {
+
+                if (existing) assertDidOwner(existing, authenticatedDid);
+                if (await hasPendingAccountDeletion(authProvider, authenticatedDid))
+                    throw new TRPCError({
+                        code: 'CONFLICT',
+                        message: 'Account deletion is in progress',
+                    });
+
+                // Match getAuthShare: null (no record) and authShare-less records mean 0.
+                const currentVersion = existing?.authShare ? (existing.shareVersion ?? 1) : 0;
+                if (
+                    input.expectedShareVersion !== undefined &&
+                    input.expectedShareVersion !== currentVersion
+                ) {
                     throw new TRPCError({
                         code: 'CONFLICT',
                         message: 'Key material changed; please retry',
                     });
                 }
 
-                throw error;
-            }
+                const isMigration = existing?.keyProvider === 'web3auth';
+                const shouldRemainProvisional =
+                    !existing || isMigration || existing.sssActivationState === 'provisional';
+                const provisionalCreatedAt = shouldRemainProvisional
+                    ? (existing?.provisionalCreatedAt ?? new Date())
+                    : undefined;
 
-            return {
-                success: true,
-                shareVersion: updatedDoc.shareVersion ?? 1,
-                expectedShareVersionChecked: input.expectedShareVersion !== undefined,
-            };
+                // Encrypt the auth share at rest using the server SEED
+                const seed = environment.SEED;
+
+                if (!seed) {
+                    throw new TRPCError({
+                        code: 'INTERNAL_SERVER_ERROR',
+                        message:
+                            'Server misconfiguration: SEED is required for auth share encryption',
+                    });
+                }
+
+                const authShareToStore = encryptAuthShare(input.authShare, seed);
+
+                let updatedDoc: MongoUserKeyType;
+
+                try {
+                    await lock.assertHeld();
+                    updatedDoc = await upsertUserKeyByAuthProvider(
+                        contactMethod,
+                        authProvider,
+                        {
+                            authShare: authShareToStore,
+                            primaryDid: authenticatedDid,
+                            securityLevel: input.securityLevel ?? 'basic',
+                            keyProvider: isMigration
+                                ? 'web3auth'
+                                : (existing?.keyProvider ?? 'sss'),
+                            sssActivationState: shouldRemainProvisional ? 'provisional' : 'active',
+                            ...(provisionalCreatedAt ? { provisionalCreatedAt } : {}),
+                        },
+                        // Legacy clients keep server-observed CAS; first inserts stay unconditional.
+                        input.expectedShareVersion ?? (existing ? currentVersion : undefined)
+                    );
+                } catch (error) {
+                    if (error instanceof UserKeyVersionConflictError) {
+                        throw new TRPCError({
+                            code: 'CONFLICT',
+                            message: 'Key material changed; please retry',
+                        });
+                    }
+
+                    throw error;
+                }
+
+                return {
+                    success: true,
+                    shareVersion: updatedDoc.shareVersion ?? 1,
+                    expectedShareVersionChecked: input.expectedShareVersion !== undefined,
+                };
+            });
         }),
 
     addRecoveryMethod: didAndChallengeRoute
@@ -2254,57 +2279,70 @@ export const keysRouter = t.router({
                 return receipt.outcome;
 
             // Starting a deletion always requires current provider proof and a fresh login.
-            const { authProvider, user } = await verifyAndGetContactMethod(input, {
-                checkRevoked: true,
-            });
-            assertRecentSignInForDeletion(user);
-            const userKey = await findUserKeyByAuthProvider(authProvider.type, authProvider.id);
-            if (userKey) {
-                assertDidOwner(userKey, ctx.user.did);
-                await pinClassLinkIdentitiesToAccount(userKey);
-            }
-            if (userKey || (input.operationId && authProvider.type === 'firebase')) {
+            const { authProvider } = await verifyAndGetContactMethod(input, { checkRevoked: true });
+            return withAccountLifecycleLock(authProvider, ctx.user.did, async lock => {
+                const verified = await verifyAndGetContactMethod(input, { checkRevoked: true });
+                const { user } = verified;
+                if (
+                    verified.authProvider.id !== authProvider.id ||
+                    verified.authProvider.type !== authProvider.type
+                )
+                    throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sign-in changed' });
+                assertRecentSignInForDeletion(user);
+                if (await hasPendingAccountDeletion(authProvider, ctx.user.did))
+                    throw new TRPCError({ code: 'CONFLICT', message: 'Deletion already started' });
+                const userKey = await findUserKeyByAuthProvider(authProvider.type, authProvider.id);
+                if (userKey) {
+                    assertDidOwner(userKey, ctx.user.did);
+                    await pinClassLinkIdentitiesToAccount(userKey);
+                }
                 if (!userKey && (await findUserKeyByDid(ctx.user.did)))
                     throw new TRPCError({
                         code: 'FORBIDDEN',
                         message: 'Account does not match this sign-in',
                     });
-                const pending: PendingAccountDeletion = {
-                    startedAt: new Date(),
-                    keyId: userKey?._id,
-                    provider: authProvider,
-                    account: {
-                        primaryDid: ctx.user.did,
-                        authProviders: userKey?.authProviders ?? [],
-                        linkedDids: userKey?.linkedDids ?? [],
-                    },
-                    ...(authProvider.type === 'firebase'
-                        ? {
-                              firebaseGeneration: await markFirebaseDeletionGeneration(
-                                  authProvider.id
-                              ),
-                          }
-                        : {}),
-                };
-                if (
-                    !(await claimDeletionReceipt(
-                        receiptId,
-                        pending,
-                        requestDigest,
-                        receipt?.requestDigest
-                    ))
-                )
+                if (userKey || (input.operationId && authProvider.type === 'firebase')) {
+                    const pending: PendingAccountDeletion = {
+                        startedAt: new Date(),
+                        keyId: userKey?._id,
+                        provider: authProvider,
+                        account: {
+                            primaryDid: ctx.user.did,
+                            authProviders: userKey?.authProviders ?? [],
+                            linkedDids: userKey?.linkedDids ?? [],
+                        },
+                        ...(authProvider.type === 'firebase'
+                            ? {
+                                  firebaseGeneration: await markFirebaseDeletionGeneration(
+                                      authProvider.id
+                                  ),
+                              }
+                            : {}),
+                    };
+                    await lock.assertHeld();
+                    if (
+                        !(await claimDeletionReceipt(
+                            receiptId,
+                            pending,
+                            requestDigest,
+                            receipt?.requestDigest
+                        ))
+                    )
+                        throw new TRPCError({
+                            code: 'CONFLICT',
+                            message: 'Deletion already started',
+                        });
+                    return finishServerDeletion(receiptId, pending, lock);
+                }
+                if (input.operationId) {
+                    const outcome = await recordLegacyDeletion(receiptId);
+                    if (outcome) return outcome;
                     throw new TRPCError({ code: 'CONFLICT', message: 'Deletion already started' });
-                return finishServerDeletion(receiptId, pending);
-            }
-            if (input.operationId) {
-                const outcome = await recordLegacyDeletion(receiptId);
-                if (outcome) return outcome;
-                throw new TRPCError({ code: 'CONFLICT', message: 'Deletion already started' });
-            }
-            throw new TRPCError({
-                code: 'NOT_FOUND',
-                message: 'User key not found. Set up SSS first.',
+                }
+                throw new TRPCError({
+                    code: 'NOT_FOUND',
+                    message: 'User key not found. Set up SSS first.',
+                });
             });
         }),
 });
