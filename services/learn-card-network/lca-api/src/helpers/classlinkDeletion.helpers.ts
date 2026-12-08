@@ -154,11 +154,9 @@ export const finishClassLinkSubjectCleanup = async (
         }
         return 0;
     }
-    if (existing) {
-        await lock.assertHeld();
-        await getClassLinkSubjectCleanupCollection().deleteOne(checkpointFilter);
-        return 0;
-    }
+    // A replacement school identity can own the school sign-in without owning
+    // every dependent personal-email record. Evaluate each captured record
+    // independently rather than retiring the entire checkpoint.
     let count = 0;
     for (const subject of checkpoint.subjects) {
         const filter = {
@@ -182,7 +180,9 @@ export const finishClassLinkSubjectCleanup = async (
                 continue;
         } else if (current.identityKey !== checkpoint.identityKey) continue;
         await lock.assertHeld();
-        if (await stillExists()) break;
+        // Any current school identity keeps its school sign-in. The separate,
+        // ownership-checked personal email cleanup still runs.
+        if (!subject.personalEmail && (await stillExists())) continue;
         count += (
             await getAuthSubjectsCollection().deleteOne({
                 ...filter,

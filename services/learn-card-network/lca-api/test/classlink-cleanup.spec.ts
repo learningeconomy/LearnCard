@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { ObjectId } from 'mongodb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import cache from '@cache';
 
@@ -200,6 +201,74 @@ describe('ClassLink account cleanup', () => {
             expect(await getAuthSubjectsCollection().countDocuments({})).toBe(2);
             expect(await getClassLinkSubjectCleanupCollection().countDocuments({})).toBe(0);
         });
+
+        it.each([
+            { label: 'retired personal email', currentLink: false, liveContact: false, removed: 1 },
+            { label: 'current personal email', currentLink: true, liveContact: false, removed: 0 },
+            {
+                label: 'independent contact email',
+                currentLink: false,
+                liveContact: true,
+                removed: 0,
+            },
+        ])(
+            'reconciles a maintenance checkpoint with a $label',
+            async ({ currentLink, liveContact, removed }) => {
+                const { retryDueClassLinkSubjectCleanup } =
+                    await import('../src/helpers/classlinkCleanup.helpers');
+                // Independent synthetic records for an authorized maintenance checkpoint
+                // and a current enrollment. Reconciliation must assess each record,
+                // not treat ownership of the school sign-in as ownership of every email.
+                await addSubjects();
+                if (!currentLink) {
+                    await getClassLinkIdentitiesCollection().updateOne(
+                        { identityKey },
+                        { $unset: { personalEmail: '' } }
+                    );
+                }
+                if (liveContact) {
+                    await getUserKeysCollection().updateOne(
+                        { primaryDid: did },
+                        {
+                            $set: {
+                                contactMethod: {
+                                    type: 'email',
+                                    value: 'personal@cleanup.example.test',
+                                },
+                            },
+                        }
+                    );
+                }
+                const captured = await getAuthSubjectsCollection().find({}).toArray();
+                await getClassLinkSubjectCleanupCollection().insertOne({
+                    _id: new ObjectId(),
+                    generation: 'maintenance-fixture',
+                    identityKey,
+                    accountDid: did,
+                    lockKey: 'classlink:cleanup:maintenance-fixture',
+                    nextAttemptAt: new Date(0),
+                    identityUpdatedAt: new Date(0),
+                    subjects: captured.map(record => ({
+                        id: record._id,
+                        subject: record.subject,
+                        lastLoginAt: record.lastLoginAt,
+                        personalEmail: record.identityKey === personalKey,
+                    })),
+                });
+
+                await expect(
+                    retryDueClassLinkSubjectCleanup(new Date(), { limit: 1 })
+                ).resolves.toEqual({ processed: 1, deferred: 0, authSubjects: removed });
+                expect(
+                    await getClassLinkIdentitiesCollection().countDocuments({ identityKey })
+                ).toBe(1);
+                expect(await getAuthSubjectsCollection().countDocuments({ identityKey })).toBe(1);
+                expect(
+                    await getAuthSubjectsCollection().countDocuments({ identityKey: personalKey })
+                ).toBe(1 - removed);
+                expect(await getClassLinkSubjectCleanupCollection().countDocuments({})).toBe(0);
+            }
+        );
 
         it('retries authentication cleanup on a subsequent orphan sweep', async () => {
             const { cleanupOrphanClassLinkData } =
