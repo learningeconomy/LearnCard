@@ -352,11 +352,30 @@ describe('ClaimBoost recovery', () => {
             { signal: expect.any(AbortSignal) }
         );
         expect(fetch).not.toHaveBeenCalled();
+        expect(mocks.verifyCredential).not.toHaveBeenCalled();
 
         mocks.isLoggedIn = false;
         rerender(page());
         expect(screen.queryByText('Credential preview')).toBeNull();
         expect(screen.getByRole('button', { name: 'Login' })).toBeTruthy();
+    });
+
+    it('verifies a Recognition preview with a proof', async () => {
+        mocks.challenge = 'recognition-v1.private-claim';
+        const signed = {
+            ...boost,
+            proof: {
+                type: 'DataIntegrityProof',
+                cryptosuite: 'eddsa-rdfc-2022',
+                proofPurpose: 'assertionMethod',
+                verificationMethod: 'did:key:issuer#key',
+            },
+        };
+        mocks.storageResolve.mockResolvedValue(signed);
+
+        await renderClaim();
+
+        await waitFor(() => expect(mocks.verifyCredential).toHaveBeenCalledWith(signed, {}, true));
     });
 
     it('keeps a denied Recognition preview private without falling back to the public endpoint', async () => {

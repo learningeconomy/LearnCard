@@ -65,7 +65,7 @@ import {
 import { getSavedClaimRecord, saveClaimToCollection } from './claimCollection';
 
 import { getEmojiFromDidString, getUserHandleFromDid } from 'learn-card-base/helpers/walletHelpers';
-import { UnsignedVCValidator, VC, VerificationItem } from '@learncard/types';
+import { UnsignedVCValidator, VC, VCValidator, VerificationItem } from '@learncard/types';
 import { networkStore } from 'learn-card-base/stores/NetworkStore';
 
 import {
@@ -329,12 +329,21 @@ const ClaimBoost: React.FC<{
                     .storage.resolve.query({ uri, challenge }, { signal });
                 if (signal.aborted) return;
 
-                // The preview is a template. It may have no proof until the recipient claims it.
-                const boost = UnsignedVCValidator.parse(result) as VC;
+                const signed = VCValidator.safeParse(result);
+                // The Boost display accepts template fields before the recipient claims the signed badge.
+                const boost = signed.success
+                    ? signed.data
+                    : (UnsignedVCValidator.parse(result) as VC);
                 setRecognitionPreview({ key, boost });
-                void verify(boost, signal).catch(() =>
-                    log.error('Could not verify recognition preview')
-                );
+
+                if (
+                    signed.success &&
+                    (!Array.isArray(signed.data.proof) || signed.data.proof.length > 0)
+                ) {
+                    void verify(signed.data, signal).catch(() =>
+                        log.error('Could not verify recognition preview')
+                    );
+                }
             } catch {
                 if (!signal.aborted) setRecognitionPreview({ key, boost: null });
             }
