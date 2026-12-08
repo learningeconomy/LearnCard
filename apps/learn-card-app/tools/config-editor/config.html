@@ -1,630 +1,294 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-    <head>
-        <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>Tenant Config Editor</title>
-        <script src="https://cdn.tailwindcss.com"></script>
-        <script>
-            tailwind.config = {
-                theme: {
-                    extend: {
-                        colors: {
-                            gs: {
-                                900: '#18224E',
-                                800: '#353E64',
-                                700: '#52597A',
-                                600: '#6F7590',
-                                500: '#8B91A7',
-                                400: '#A8ACBD',
-                                300: '#C5C8D3',
-                                200: '#E2E3E9',
-                                100: '#EFF0F5',
-                                50: '#F7F7FA',
-                                10: '#FBFBFC',
-                            },
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tenant Config Editor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        gs: {
+                            900: '#18224E', 800: '#353E64', 700: '#52597A',
+                            600: '#6F7590', 500: '#8B91A7', 400: '#A8ACBD',
+                            300: '#C5C8D3', 200: '#E2E3E9', 100: '#EFF0F5',
+                            50: '#F7F7FA', 10: '#FBFBFC',
                         },
-                        fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
                     },
+                    fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
                 },
-            };
-        </script>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-            href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-            rel="stylesheet"
-        />
-        <style>
-            [x-cloak] {
-                display: none !important;
+            },
+        };
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+        [x-cloak] { display: none !important; }
+        .fade-in { animation: fadeIn 0.15s ease-in; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+        .json-key { color: #18224E; font-weight: 600; }
+        .json-str { color: #0d9488; }
+        .json-num { color: #7c3aed; }
+        .json-bool { color: #dc2626; }
+        .json-null { color: #8B91A7; }
+        .section-card { transition: all 0.15s ease; }
+        .section-card:hover { box-shadow: 0 2px 8px rgba(24,34,78,0.06); }
+        .field-row:hover { background: #F7F7FA; }
+        .preview-card { background: linear-gradient(135deg, #f0f9ff 0%, #faf5ff 100%); }
+        input:focus, select:focus, textarea:focus { outline: none; box-shadow: 0 0 0 2px rgba(16,185,129,0.3); border-color: #10b981; }
+        .pill { border-radius: 20px; }
+        .override-dot { width: 6px; height: 6px; border-radius: 50%; background: #10b981; display: inline-block; margin-right: 6px; flex-shrink: 0; margin-top: 7px; }
+        .override-dot.stage-dot { background: #3b82f6; }
+        .override-dot.base-inherited-dot { background: #d1d5db; }
+        .scrollbar-thin::-webkit-scrollbar { width: 5px; }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: #C5C8D3; border-radius: 4px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+    </style>
+</head>
+<body class="bg-gs-50 text-gs-900 min-h-screen">
+    <div id="root"></div>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "react": "https://esm.sh/react@18.3.1",
+            "react-dom/client": "https://esm.sh/react-dom@18.3.1/client"
+        }
+    }
+    </script>
+
+    <script type="module">
+import React from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { createRoot } from 'react-dom/client';
+import htm from 'https://esm.sh/htm@3.1.1';
+
+const h = htm.bind(React.createElement);
+
+// ─── API helpers ─────────────────────────────────────────────────────────────
+
+const api = {
+    get: (path) => fetch(path).then(r => r.json()),
+    post: (path, body) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()),
+    put: (path, body) => fetch(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()),
+};
+
+// ─── Schema metadata for form generation ─────────────────────────────────────
+
+const SECTIONS = [
+    {
+        key: 'general', label: 'General', icon: '⚙',
+        fields: [
+            { path: 'tenantId', label: 'Tenant ID', type: 'string', required: true, help: 'Unique identifier for this tenant' },
+            { path: 'domain', label: 'Domain', type: 'string', required: true, help: 'Production domain (e.g. vetpass.app)' },
+            { path: 'devDomain', label: 'Dev Domain', type: 'string', help: 'Local dev domain (e.g. localhost:3000)' },
+        ],
+    },
+    {
+        key: 'apis', label: 'API Endpoints', icon: '🔗',
+        fields: [
+            { path: 'apis.brainService', label: 'Brain Service (tRPC)', type: 'string', required: true },
+            { path: 'apis.brainServiceApi', label: 'Brain Service (REST)', type: 'string', required: true },
+            { path: 'apis.cloudService', label: 'Cloud Service', type: 'string', required: true },
+            { path: 'apis.lcaApi', label: 'LCA API', type: 'string', required: true },
+            { path: 'apis.xapi', label: 'xAPI', type: 'string' },
+            { path: 'apis.aiService', label: 'AI Service', type: 'string' },
+            { path: 'apis.corsProxyApiKey', label: 'CORS Proxy API Key', type: 'string' },
+        ],
+    },
+    {
+        key: 'auth', label: 'Authentication', icon: '🔐',
+        fields: [
+            { path: 'auth.provider', label: 'Provider', type: 'string', help: 'Auth provider name (e.g. firebase, custom). Must match a registered factory.' },
+            { path: 'auth.keyDerivation', label: 'Key Derivation', type: 'string', help: 'Key derivation strategy (e.g. sss, web3auth). Must match a registered factory.' },
+        ],
+    },
+    {
+        key: 'sss', label: 'SSS (Key Derivation)', icon: '🔑', parentPath: 'auth.sss',
+        fields: [
+            { path: 'auth.sss.serverUrl', label: 'SSS Server URL', type: 'string' },
+            { path: 'auth.sss.enableEmailBackupShare', label: 'Email Backup Share', type: 'boolean' },
+            { path: 'auth.sss.requireEmailForPhoneUsers', label: 'Require Email for Phone Users', type: 'boolean' },
+        ],
+    },
+    {
+        key: 'firebase', label: 'Firebase', icon: '🔥', parentPath: 'auth.firebase',
+        fields: [
+            { path: 'auth.firebase.apiKey', label: 'API Key', type: 'string' },
+            { path: 'auth.firebase.authDomain', label: 'Auth Domain', type: 'string' },
+            { path: 'auth.firebase.projectId', label: 'Project ID', type: 'string' },
+            { path: 'auth.firebase.storageBucket', label: 'Storage Bucket', type: 'string' },
+            { path: 'auth.firebase.messagingSenderId', label: 'Messaging Sender ID', type: 'string' },
+            { path: 'auth.firebase.appId', label: 'App ID', type: 'string' },
+            { path: 'auth.firebase.measurementId', label: 'Measurement ID', type: 'string' },
+            { path: 'auth.firebase.redirectDomain', label: 'Redirect Domain', type: 'string' },
+            { path: 'auth.firebase.dynamicLinkDomain', label: 'Dynamic Link Domain', type: 'string' },
+        ],
+    },
+    {
+        key: 'web3auth', label: 'Web3Auth', icon: '🔑', parentPath: 'auth.web3Auth',
+        fields: [
+            { path: 'auth.web3Auth.clientId', label: 'Client ID', type: 'string' },
+            { path: 'auth.web3Auth.network', label: 'Network', type: 'string' },
+            { path: 'auth.web3Auth.verifierId', label: 'Verifier ID', type: 'string' },
+            { path: 'auth.web3Auth.rpcTarget', label: 'RPC Target', type: 'string' },
+        ],
+    },
+    {
+        key: 'branding', label: 'Branding', icon: '🎨',
+        fields: [
+            { path: 'branding.name', label: 'App Name', type: 'string', required: true, preview: true },
+            { path: 'branding.shortName', label: 'Short Name', type: 'string', preview: true },
+            { path: 'branding.defaultTheme', label: 'Default Theme', type: 'select', optionsFrom: 'themes', preview: true },
+            { path: 'branding.allowedThemes', label: 'Allowed Themes', type: 'array', help: 'Theme IDs users can switch between (empty = all)' },
+            { path: 'branding.loginRedirectPath', label: 'Login Redirect Path', type: 'string' },
+            { path: 'branding.brandingKey', label: 'Branding Key', type: 'string' },
+            { path: 'branding.headerText', label: 'Header Text', type: 'string', preview: true },
+            { path: 'branding.homeRoute', label: 'Home Route', type: 'string' },
+            { path: 'branding.defaultHeaderTextColor', label: 'Default Header Text Color', type: 'color' },
+        ],
+    },
+    {
+        key: 'brandingAssets', label: 'Branding Assets', icon: '🖼',
+        fields: [
+            { path: 'branding.logoUrl', label: 'Logo URL', type: 'string' },
+            { path: 'branding.faviconUrl', label: 'Favicon URL', type: 'string' },
+            { path: 'branding.textLogoUrl', label: 'Text Logo URL', type: 'string' },
+            { path: 'branding.brandMarkUrl', label: 'Brand Mark URL', type: 'string' },
+            { path: 'branding.appIconUrl', label: 'App Icon URL', type: 'string' },
+            { path: 'branding.desktopLoginBgUrl', label: 'Desktop Login BG URL', type: 'string' },
+            { path: 'branding.desktopLoginBgAltUrl', label: 'Desktop Login BG Alt URL', type: 'string' },
+        ],
+    },
+    {
+        key: 'categories', label: 'Category Labels & Colors', icon: '🏷',
+        fields: [
+            { path: 'branding.categoryLabels.learningHistory', label: 'Learning History Label', type: 'string', preview: true },
+            { path: 'branding.categoryLabels.workHistory', label: 'Work History Label', type: 'string', preview: true },
+            { path: 'branding.categoryLabels.accommodation', label: 'Accommodation Label', type: 'string', preview: true },
+            { path: 'branding.categoryLabels.accomplishment', label: 'Accomplishment Label', type: 'string', preview: true },
+            { path: 'branding.categoryLabels.socialBadge', label: 'Social Badge Label', type: 'string', preview: true },
+        ],
+    },
+    {
+        key: 'features', label: 'Feature Flags', icon: '🚀',
+        fields: [
+            { path: 'features.aiFeatures', label: 'AI Features', type: 'boolean' },
+            { path: 'features.appStore', label: 'App Store', type: 'boolean' },
+            { path: 'features.analytics', label: 'Analytics', type: 'boolean' },
+            { path: 'features.themeSwitching', label: 'Theme Switching', type: 'boolean' },
+            { path: 'features.introSlides', label: 'Intro Slides', type: 'boolean' },
+        ],
+    },
+    {
+        key: 'observability', label: 'Observability', icon: '📊',
+        fields: [
+            { path: 'observability.sentryDsn', label: 'Sentry DSN', type: 'string', required: true },
+            { path: 'observability.sentryEnv', label: 'Sentry Environment', type: 'string' },
+            { path: 'observability.sentryTraceDomains', label: 'Sentry Trace Domains', type: 'array', help: 'Domains to attach Sentry trace headers to' },
+            { path: 'observability.launchDarklyClientId', label: 'LaunchDarkly Client ID', type: 'string', required: true },
+            { path: 'observability.analyticsProvider', label: 'Analytics Provider', type: 'select', options: ['noop', 'posthog', 'firebase'] },
+            { path: 'observability.posthogKey', label: 'PostHog Key', type: 'string' },
+            { path: 'observability.posthogHost', label: 'PostHog Host', type: 'string' },
+            { path: 'observability.googleMapsApiKey', label: 'Google Maps API Key', type: 'string' },
+        ],
+    },
+    {
+        key: 'links', label: 'Store Links', icon: '🔗',
+        fields: [
+            { path: 'links.appStoreUrl', label: 'App Store URL', type: 'string', required: true },
+            { path: 'links.playStoreUrl', label: 'Play Store URL', type: 'string', required: true },
+            { path: 'links.externalAuthRedirectBase', label: 'External Auth Redirect Base', type: 'string' },
+        ],
+    },
+    {
+        key: 'native', label: 'Native / Capacitor', icon: '📱',
+        fields: [
+            { path: 'native.bundleId', label: 'Bundle ID', type: 'string', required: true, help: 'e.g. com.vetpass.app' },
+            { path: 'native.displayName', label: 'Display Name', type: 'string', required: true },
+            { path: 'native.deepLinkDomains', label: 'Deep Link Domains', type: 'array', required: true, help: 'Domains for universal links / app links' },
+            { path: 'native.customSchemes', label: 'Custom URL Schemes', type: 'array', help: 'e.g. dccrequest, msprequest' },
+        ],
+    },
+    {
+        key: 'ecosystem', label: 'Ecosystem', icon: '🌐',
+        fields: [
+            { path: 'ecosystem.ecosystemId', label: 'Ecosystem ID', type: 'string' },
+            { path: 'ecosystem.rootOrgId', label: 'Root Org ID', type: 'string' },
+        ],
+    },
+];
+
+// ─── Utility functions ───────────────────────────────────────────────────────
+
+const getNestedValue = (obj, path) => {
+    return path.split('.').reduce((o, k) => o?.[k], obj);
+};
+
+const setNestedValue = (obj, path, value) => {
+    const clone = JSON.parse(JSON.stringify(obj));
+    const keys = path.split('.');
+    let current = clone;
+
+    for (let i = 0; i < keys.length - 1; i++) {
+        if (current[keys[i]] === undefined || current[keys[i]] === null) {
+            current[keys[i]] = {};
+        }
+
+        current = current[keys[i]];
+    }
+
+    if (value === '' || value === undefined) {
+        delete current[keys[keys.length - 1]];
+    } else {
+        current[keys[keys.length - 1]] = value;
+    }
+
+    return clone;
+};
+
+const syntaxHighlight = (json) => {
+    if (typeof json !== 'string') json = JSON.stringify(json, null, 2);
+
+    return json.replace(
+        /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+        (match) => {
+            let cls = 'json-num';
+
+            if (/^"/.test(match)) {
+                cls = /:$/.test(match) ? 'json-key' : 'json-str';
+            } else if (/true|false/.test(match)) {
+                cls = 'json-bool';
+            } else if (/null/.test(match)) {
+                cls = 'json-null';
             }
-            .fade-in {
-                animation: fadeIn 0.15s ease-in;
-            }
-            @keyframes fadeIn {
-                from {
-                    opacity: 0;
-                    transform: translateY(4px);
-                }
-                to {
-                    opacity: 1;
-                    transform: translateY(0);
-                }
-            }
-            .json-key {
-                color: #18224e;
-                font-weight: 600;
-            }
-            .json-str {
-                color: #0d9488;
-            }
-            .json-num {
-                color: #7c3aed;
-            }
-            .json-bool {
-                color: #dc2626;
-            }
-            .json-null {
-                color: #8b91a7;
-            }
-            .section-card {
-                transition: all 0.15s ease;
-            }
-            .section-card:hover {
-                box-shadow: 0 2px 8px rgba(24, 34, 78, 0.06);
-            }
-            .field-row:hover {
-                background: #f7f7fa;
-            }
-            .preview-card {
-                background: linear-gradient(135deg, #f0f9ff 0%, #faf5ff 100%);
-            }
-            input:focus,
-            select:focus,
-            textarea:focus {
-                outline: none;
-                box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.3);
-                border-color: #10b981;
-            }
-            .pill {
-                border-radius: 20px;
-            }
-            .override-dot {
-                width: 6px;
-                height: 6px;
-                border-radius: 50%;
-                background: #10b981;
-                display: inline-block;
-                margin-right: 6px;
-                flex-shrink: 0;
-                margin-top: 7px;
-            }
-            .override-dot.stage-dot {
-                background: #3b82f6;
-            }
-            .override-dot.base-inherited-dot {
-                background: #d1d5db;
-            }
-            .scrollbar-thin::-webkit-scrollbar {
-                width: 5px;
-            }
-            .scrollbar-thin::-webkit-scrollbar-thumb {
-                background: #c5c8d3;
-                border-radius: 4px;
-            }
-            .scrollbar-thin::-webkit-scrollbar-track {
-                background: transparent;
-            }
-        </style>
-    </head>
-    <body class="bg-gs-50 text-gs-900 min-h-screen">
-        <div id="root"></div>
 
-        <script type="importmap">
-            {
-                "imports": {
-                    "react": "https://esm.sh/react@18.3.1",
-                    "react-dom/client": "https://esm.sh/react-dom@18.3.1/client"
-                }
-            }
-        </script>
+            return '<span class="' + cls + '">' + match + '</span>';
+        }
+    );
+};
 
-        <script type="module">
-            import React from 'react';
-            import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-            import { createRoot } from 'react-dom/client';
-            import htm from 'https://esm.sh/htm@3.1.1';
+// ─── Dynamic options (populated on load) ─────────────────────────────────────
 
-            const h = htm.bind(React.createElement);
+let availableThemes = [];
+api.get('/api/themes').then(list => { availableThemes = list; }).catch(() => {});
 
-            // ─── API helpers ─────────────────────────────────────────────────────────────
+// ─── Components ──────────────────────────────────────────────────────────────
 
-            const api = {
-                get: path => fetch(path).then(r => r.json()),
-                post: (path, body) =>
-                    fetch(path, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(body),
-                    }).then(r => r.json()),
-                put: (path, body) =>
-                    fetch(path, {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(body),
-                    }).then(r => r.json()),
-            };
+function FieldInput({ field, value, defaultValue, baseValue, activeStage, onChange }) {
+    const isOverridden = value !== undefined && value !== '' && JSON.stringify(value) !== JSON.stringify(defaultValue);
+    const isStageOverridden = activeStage && value !== undefined && value !== '';
+    const isBaseOverridden = activeStage && baseValue !== undefined && baseValue !== '' && JSON.stringify(baseValue) !== JSON.stringify(defaultValue);
 
-            // ─── Schema metadata for form generation ─────────────────────────────────────
+    // In stage mode, placeholders/fallbacks should show the base config value (not global defaults)
+    const effectiveDefault = activeStage ? (baseValue ?? defaultValue) : defaultValue;
 
-            const SECTIONS = [
-                {
-                    key: 'general',
-                    label: 'General',
-                    icon: '⚙',
-                    fields: [
-                        {
-                            path: 'tenantId',
-                            label: 'Tenant ID',
-                            type: 'string',
-                            required: true,
-                            help: 'Unique identifier for this tenant',
-                        },
-                        {
-                            path: 'domain',
-                            label: 'Domain',
-                            type: 'string',
-                            required: true,
-                            help: 'Production domain (e.g. vetpass.app)',
-                        },
-                        {
-                            path: 'devDomain',
-                            label: 'Dev Domain',
-                            type: 'string',
-                            help: 'Local dev domain (e.g. localhost:3000)',
-                        },
-                    ],
-                },
-                {
-                    key: 'apis',
-                    label: 'API Endpoints',
-                    icon: '🔗',
-                    fields: [
-                        {
-                            path: 'apis.brainService',
-                            label: 'Brain Service (tRPC)',
-                            type: 'string',
-                            required: true,
-                        },
-                        {
-                            path: 'apis.brainServiceApi',
-                            label: 'Brain Service (REST)',
-                            type: 'string',
-                            required: true,
-                        },
-                        {
-                            path: 'apis.cloudService',
-                            label: 'Cloud Service',
-                            type: 'string',
-                            required: true,
-                        },
-                        { path: 'apis.lcaApi', label: 'LCA API', type: 'string', required: true },
-                        { path: 'apis.xapi', label: 'xAPI', type: 'string' },
-                        { path: 'apis.aiService', label: 'AI Service', type: 'string' },
-                        {
-                            path: 'apis.corsProxyApiKey',
-                            label: 'CORS Proxy API Key',
-                            type: 'string',
-                        },
-                    ],
-                },
-                {
-                    key: 'auth',
-                    label: 'Authentication',
-                    icon: '🔐',
-                    fields: [
-                        {
-                            path: 'auth.provider',
-                            label: 'Provider',
-                            type: 'string',
-                            help: 'Auth provider name (e.g. firebase, custom). Must match a registered factory.',
-                        },
-                        {
-                            path: 'auth.keyDerivation',
-                            label: 'Key Derivation',
-                            type: 'string',
-                            help: 'Key derivation strategy (e.g. sss, web3auth). Must match a registered factory.',
-                        },
-                    ],
-                },
-                {
-                    key: 'sss',
-                    label: 'SSS (Key Derivation)',
-                    icon: '🔑',
-                    parentPath: 'auth.sss',
-                    fields: [
-                        { path: 'auth.sss.serverUrl', label: 'SSS Server URL', type: 'string' },
-                        {
-                            path: 'auth.sss.enableEmailBackupShare',
-                            label: 'Email Backup Share',
-                            type: 'boolean',
-                        },
-                        {
-                            path: 'auth.sss.requireEmailForPhoneUsers',
-                            label: 'Require Email for Phone Users',
-                            type: 'boolean',
-                        },
-                    ],
-                },
-                {
-                    key: 'firebase',
-                    label: 'Firebase',
-                    icon: '🔥',
-                    parentPath: 'auth.firebase',
-                    fields: [
-                        { path: 'auth.firebase.apiKey', label: 'API Key', type: 'string' },
-                        { path: 'auth.firebase.authDomain', label: 'Auth Domain', type: 'string' },
-                        { path: 'auth.firebase.projectId', label: 'Project ID', type: 'string' },
-                        {
-                            path: 'auth.firebase.storageBucket',
-                            label: 'Storage Bucket',
-                            type: 'string',
-                        },
-                        {
-                            path: 'auth.firebase.messagingSenderId',
-                            label: 'Messaging Sender ID',
-                            type: 'string',
-                        },
-                        { path: 'auth.firebase.appId', label: 'App ID', type: 'string' },
-                        {
-                            path: 'auth.firebase.measurementId',
-                            label: 'Measurement ID',
-                            type: 'string',
-                        },
-                        {
-                            path: 'auth.firebase.redirectDomain',
-                            label: 'Redirect Domain',
-                            type: 'string',
-                        },
-                        {
-                            path: 'auth.firebase.dynamicLinkDomain',
-                            label: 'Dynamic Link Domain',
-                            type: 'string',
-                        },
-                    ],
-                },
-                {
-                    key: 'web3auth',
-                    label: 'Web3Auth',
-                    icon: '🔑',
-                    parentPath: 'auth.web3Auth',
-                    fields: [
-                        { path: 'auth.web3Auth.clientId', label: 'Client ID', type: 'string' },
-                        { path: 'auth.web3Auth.network', label: 'Network', type: 'string' },
-                        { path: 'auth.web3Auth.verifierId', label: 'Verifier ID', type: 'string' },
-                        { path: 'auth.web3Auth.rpcTarget', label: 'RPC Target', type: 'string' },
-                    ],
-                },
-                {
-                    key: 'branding',
-                    label: 'Branding',
-                    icon: '🎨',
-                    fields: [
-                        {
-                            path: 'branding.name',
-                            label: 'App Name',
-                            type: 'string',
-                            required: true,
-                            preview: true,
-                        },
-                        {
-                            path: 'branding.shortName',
-                            label: 'Short Name',
-                            type: 'string',
-                            preview: true,
-                        },
-                        {
-                            path: 'branding.defaultTheme',
-                            label: 'Default Theme',
-                            type: 'select',
-                            optionsFrom: 'themes',
-                            preview: true,
-                        },
-                        {
-                            path: 'branding.allowedThemes',
-                            label: 'Allowed Themes',
-                            type: 'array',
-                            help: 'Theme IDs users can switch between (empty = all)',
-                        },
-                        {
-                            path: 'branding.loginRedirectPath',
-                            label: 'Login Redirect Path',
-                            type: 'string',
-                        },
-                        { path: 'branding.brandingKey', label: 'Branding Key', type: 'string' },
-                        {
-                            path: 'branding.headerText',
-                            label: 'Header Text',
-                            type: 'string',
-                            preview: true,
-                        },
-                        { path: 'branding.homeRoute', label: 'Home Route', type: 'string' },
-                        {
-                            path: 'branding.defaultHeaderTextColor',
-                            label: 'Default Header Text Color',
-                            type: 'color',
-                        },
-                    ],
-                },
-                {
-                    key: 'brandingAssets',
-                    label: 'Branding Assets',
-                    icon: '🖼',
-                    fields: [
-                        { path: 'branding.logoUrl', label: 'Logo URL', type: 'string' },
-                        { path: 'branding.faviconUrl', label: 'Favicon URL', type: 'string' },
-                        { path: 'branding.textLogoUrl', label: 'Text Logo URL', type: 'string' },
-                        { path: 'branding.brandMarkUrl', label: 'Brand Mark URL', type: 'string' },
-                        { path: 'branding.appIconUrl', label: 'App Icon URL', type: 'string' },
-                        {
-                            path: 'branding.desktopLoginBgUrl',
-                            label: 'Desktop Login BG URL',
-                            type: 'string',
-                        },
-                        {
-                            path: 'branding.desktopLoginBgAltUrl',
-                            label: 'Desktop Login BG Alt URL',
-                            type: 'string',
-                        },
-                    ],
-                },
-                {
-                    key: 'categories',
-                    label: 'Category Labels & Colors',
-                    icon: '🏷',
-                    fields: [
-                        {
-                            path: 'branding.categoryLabels.learningHistory',
-                            label: 'Learning History Label',
-                            type: 'string',
-                            preview: true,
-                        },
-                        {
-                            path: 'branding.categoryLabels.workHistory',
-                            label: 'Work History Label',
-                            type: 'string',
-                            preview: true,
-                        },
-                        {
-                            path: 'branding.categoryLabels.accommodation',
-                            label: 'Accommodation Label',
-                            type: 'string',
-                            preview: true,
-                        },
-                        {
-                            path: 'branding.categoryLabels.accomplishment',
-                            label: 'Accomplishment Label',
-                            type: 'string',
-                            preview: true,
-                        },
-                        {
-                            path: 'branding.categoryLabels.socialBadge',
-                            label: 'Social Badge Label',
-                            type: 'string',
-                            preview: true,
-                        },
-                    ],
-                },
-                {
-                    key: 'features',
-                    label: 'Feature Flags',
-                    icon: '🚀',
-                    fields: [
-                        { path: 'features.aiFeatures', label: 'AI Features', type: 'boolean' },
-                        { path: 'features.appStore', label: 'App Store', type: 'boolean' },
-                        { path: 'features.analytics', label: 'Analytics', type: 'boolean' },
-                        {
-                            path: 'features.themeSwitching',
-                            label: 'Theme Switching',
-                            type: 'boolean',
-                        },
-                        { path: 'features.introSlides', label: 'Intro Slides', type: 'boolean' },
-                    ],
-                },
-                {
-                    key: 'observability',
-                    label: 'Observability',
-                    icon: '📊',
-                    fields: [
-                        {
-                            path: 'observability.sentryDsn',
-                            label: 'Sentry DSN',
-                            type: 'string',
-                            required: true,
-                        },
-                        {
-                            path: 'observability.sentryEnv',
-                            label: 'Sentry Environment',
-                            type: 'string',
-                        },
-                        {
-                            path: 'observability.sentryTraceDomains',
-                            label: 'Sentry Trace Domains',
-                            type: 'array',
-                            help: 'Domains to attach Sentry trace headers to',
-                        },
-                        {
-                            path: 'observability.launchDarklyClientId',
-                            label: 'LaunchDarkly Client ID',
-                            type: 'string',
-                            required: true,
-                        },
-                        {
-                            path: 'observability.analyticsProvider',
-                            label: 'Analytics Provider',
-                            type: 'select',
-                            options: ['noop', 'posthog', 'firebase'],
-                        },
-                        { path: 'observability.posthogKey', label: 'PostHog Key', type: 'string' },
-                        {
-                            path: 'observability.posthogHost',
-                            label: 'PostHog Host',
-                            type: 'string',
-                        },
-                        {
-                            path: 'observability.googleMapsApiKey',
-                            label: 'Google Maps API Key',
-                            type: 'string',
-                        },
-                    ],
-                },
-                {
-                    key: 'links',
-                    label: 'Store Links',
-                    icon: '🔗',
-                    fields: [
-                        {
-                            path: 'links.appStoreUrl',
-                            label: 'App Store URL',
-                            type: 'string',
-                            required: true,
-                        },
-                        {
-                            path: 'links.playStoreUrl',
-                            label: 'Play Store URL',
-                            type: 'string',
-                            required: true,
-                        },
-                        {
-                            path: 'links.externalAuthRedirectBase',
-                            label: 'External Auth Redirect Base',
-                            type: 'string',
-                        },
-                    ],
-                },
-                {
-                    key: 'native',
-                    label: 'Native / Capacitor',
-                    icon: '📱',
-                    fields: [
-                        {
-                            path: 'native.bundleId',
-                            label: 'Bundle ID',
-                            type: 'string',
-                            required: true,
-                            help: 'e.g. com.vetpass.app',
-                        },
-                        {
-                            path: 'native.displayName',
-                            label: 'Display Name',
-                            type: 'string',
-                            required: true,
-                        },
-                        {
-                            path: 'native.deepLinkDomains',
-                            label: 'Deep Link Domains',
-                            type: 'array',
-                            required: true,
-                            help: 'Domains for universal links / app links',
-                        },
-                        {
-                            path: 'native.customSchemes',
-                            label: 'Custom URL Schemes',
-                            type: 'array',
-                            help: 'e.g. dccrequest, msprequest',
-                        },
-                    ],
-                },
-                {
-                    key: 'ecosystem',
-                    label: 'Ecosystem',
-                    icon: '🌐',
-                    fields: [
-                        { path: 'ecosystem.ecosystemId', label: 'Ecosystem ID', type: 'string' },
-                        { path: 'ecosystem.rootOrgId', label: 'Root Org ID', type: 'string' },
-                    ],
-                },
-            ];
+    if (field.type === 'boolean') {
+        const checked = value ?? effectiveDefault ?? false;
 
-            // ─── Utility functions ───────────────────────────────────────────────────────
-
-            const getNestedValue = (obj, path) => {
-                return path.split('.').reduce((o, k) => o?.[k], obj);
-            };
-
-            const setNestedValue = (obj, path, value) => {
-                const clone = JSON.parse(JSON.stringify(obj));
-                const keys = path.split('.');
-                let current = clone;
-
-                for (let i = 0; i < keys.length - 1; i++) {
-                    if (current[keys[i]] === undefined || current[keys[i]] === null) {
-                        current[keys[i]] = {};
-                    }
-
-                    current = current[keys[i]];
-                }
-
-                if (value === '' || value === undefined) {
-                    delete current[keys[keys.length - 1]];
-                } else {
-                    current[keys[keys.length - 1]] = value;
-                }
-
-                return clone;
-            };
-
-            const syntaxHighlight = json => {
-                if (typeof json !== 'string') json = JSON.stringify(json, null, 2);
-
-                return json.replace(
-                    /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
-                    match => {
-                        let cls = 'json-num';
-
-                        if (/^"/.test(match)) {
-                            cls = /:$/.test(match) ? 'json-key' : 'json-str';
-                        } else if (/true|false/.test(match)) {
-                            cls = 'json-bool';
-                        } else if (/null/.test(match)) {
-                            cls = 'json-null';
-                        }
-
-                        return '<span class="' + cls + '">' + match + '</span>';
-                    }
-                );
-            };
-
-            // ─── Dynamic options (populated on load) ─────────────────────────────────────
-
-            let availableThemes = [];
-            api.get('/api/themes')
-                .then(list => {
-                    availableThemes = list;
-                })
-                .catch(() => {});
-
-            // ─── Components ──────────────────────────────────────────────────────────────
-
-            function FieldInput({ field, value, defaultValue, baseValue, activeStage, onChange }) {
-                const isOverridden =
-                    value !== undefined &&
-                    value !== '' &&
-                    JSON.stringify(value) !== JSON.stringify(defaultValue);
-                const isStageOverridden = activeStage && value !== undefined && value !== '';
-                const isBaseOverridden =
-                    activeStage &&
-                    baseValue !== undefined &&
-                    baseValue !== '' &&
-                    JSON.stringify(baseValue) !== JSON.stringify(defaultValue);
-
-                // In stage mode, placeholders/fallbacks should show the base config value (not global defaults)
-                const effectiveDefault = activeStage ? (baseValue ?? defaultValue) : defaultValue;
-
-                if (field.type === 'boolean') {
-                    const checked = value ?? effectiveDefault ?? false;
-
-                    return h`
+        return h`
             <div class="field-row flex items-center justify-between px-4 py-3 rounded-xl transition-colors">
                 <div class="flex items-center gap-2">
                     ${isStageOverridden ? h`<span class="override-dot stage-dot" title="Overridden in stage overlay" />` : isOverridden ? h`<span class="override-dot" title="Overridden from default" />` : isBaseOverridden ? h`<span class="override-dot base-inherited-dot" title="Set in base config" />` : h`<span class="w-[6px] mr-[6px]" />`}
@@ -641,10 +305,10 @@
                 </button>
             </div>
         `;
-                }
+    }
 
-                if (field.type === 'select') {
-                    return h`
+    if (field.type === 'select') {
+        return h`
             <div class="field-row px-4 py-3 rounded-xl transition-colors">
                 <div class="flex items-center gap-2 mb-1.5">
                     ${isStageOverridden ? h`<span class="override-dot stage-dot" title="Overridden in stage overlay" />` : isOverridden ? h`<span class="override-dot" title="Overridden from default" />` : isBaseOverridden ? h`<span class="override-dot base-inherited-dot" title="Set in base config" />` : h`<span class="w-[6px] mr-[6px]" />`}
@@ -652,60 +316,51 @@
                 </div>
                 <select
                     value=${value ?? effectiveDefault ?? ''}
-                    onChange=${e => onChange(field.path, e.target.value)}
+                    onChange=${(e) => onChange(field.path, e.target.value)}
                     class="w-full py-2.5 px-3 border border-gs-200 rounded-xl text-sm text-gs-900 bg-white"
                 >
                     ${(field.optionsFrom === 'themes' && availableThemes.length
                         ? availableThemes.map(t => t.id)
                         : field.options || []
-                    ).map(
-                        opt => h`
+                    ).map(opt => h`
                         <option key=${opt} value=${opt}>${opt}</option>
-                    `
-                    )}
+                    `)}
                 </select>
             </div>
         `;
-                }
+    }
 
-                if (field.type === 'array') {
-                    const items = Array.isArray(value)
-                        ? value
-                        : Array.isArray(effectiveDefault)
-                          ? effectiveDefault
-                          : [];
-                    const isOverriddenArr =
-                        value !== undefined &&
-                        JSON.stringify(value) !== JSON.stringify(defaultValue);
-                    const [draft, setDraft] = useState('');
+    if (field.type === 'array') {
+        const items = Array.isArray(value) ? value : (Array.isArray(effectiveDefault) ? effectiveDefault : []);
+        const isOverriddenArr = value !== undefined && JSON.stringify(value) !== JSON.stringify(defaultValue);
+        const [draft, setDraft] = useState('');
 
-                    const addItem = () => {
-                        const trimmed = draft.trim();
+        const addItem = () => {
+            const trimmed = draft.trim();
 
-                        if (!trimmed) return;
+            if (!trimmed) return;
 
-                        const next = [...(Array.isArray(value) ? value : []), trimmed];
+            const next = [...(Array.isArray(value) ? value : []), trimmed];
 
-                        onChange(field.path, next);
-                        setDraft('');
-                    };
+            onChange(field.path, next);
+            setDraft('');
+        };
 
-                    const removeItem = idx => {
-                        const next = items.filter((_, i) => i !== idx);
+        const removeItem = (idx) => {
+            const next = items.filter((_, i) => i !== idx);
 
-                        onChange(field.path, next.length > 0 ? next : undefined);
-                    };
+            onChange(field.path, next.length > 0 ? next : undefined);
+        };
 
-                    return h`
+        return h`
             <div class="field-row px-4 py-3 rounded-xl transition-colors">
                 <div class="flex items-center gap-2 mb-1.5">
-                    ${activeStage && Array.isArray(value) ? h`<span class="override-dot stage-dot" title="Overridden in stage overlay" />` : isOverriddenArr ? h`<span class="override-dot" title="Overridden from default" />` : h`<span class="w-[6px] mr-[6px]" />`}
+                    ${(activeStage && Array.isArray(value)) ? h`<span class="override-dot stage-dot" title="Overridden in stage overlay" />` : isOverriddenArr ? h`<span class="override-dot" title="Overridden from default" />` : h`<span class="w-[6px] mr-[6px]" />`}
                     <label class="text-sm font-medium text-gs-800">${field.label}</label>
                     ${effectiveDefault && !value ? h`<span class="text-xs text-gs-400 ml-auto">${activeStage && baseValue !== undefined && baseValue !== '' ? 'base' : 'default'}</span>` : null}
                 </div>
                 <div class="flex flex-wrap gap-1.5 mb-2 min-h-[28px]">
-                    ${items.map(
-                        (item, idx) => h`
+                    ${items.map((item, idx) => h`
                         <span key=${idx} class="inline-flex items-center gap-1 px-2.5 py-1 bg-gs-100 text-gs-800 text-xs font-medium rounded-full">
                             ${item}
                             <button
@@ -717,21 +372,15 @@
                                 </svg>
                             </button>
                         </span>
-                    `
-                    )}
+                    `)}
                     ${items.length === 0 ? h`<span class="text-xs text-gs-400 py-1">No items</span>` : null}
                 </div>
                 <div class="flex gap-1.5">
                     <input
                         type="text"
                         value=${draft}
-                        onChange=${e => setDraft(e.target.value)}
-                        onKeyDown=${e => {
-                            if (e.key === 'Enter') {
-                                e.preventDefault();
-                                addItem();
-                            }
-                        }}
+                        onChange=${(e) => setDraft(e.target.value)}
+                        onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(); } }}
                         placeholder=${field.help || 'Add item...'}
                         class="flex-1 py-2 px-3 border border-gs-200 rounded-xl text-sm text-gs-900 bg-white placeholder:text-gs-400"
                     />
@@ -743,12 +392,12 @@
                 </div>
             </div>
         `;
-                }
+    }
 
-                if (field.type === 'color') {
-                    const displayValue = value ?? effectiveDefault ?? '';
+    if (field.type === 'color') {
+        const displayValue = value ?? effectiveDefault ?? '';
 
-                    return h`
+        return h`
             <div class="field-row px-4 py-3 rounded-xl transition-colors">
                 <div class="flex items-center gap-2 mb-1.5">
                     ${isStageOverridden ? h`<span class="override-dot stage-dot" title="Overridden in stage overlay" />` : isOverridden ? h`<span class="override-dot" title="Overridden from default" />` : isBaseOverridden ? h`<span class="override-dot base-inherited-dot" title="Set in base config" />` : h`<span class="w-[6px] mr-[6px]" />`}
@@ -758,30 +407,26 @@
                     <input
                         type="color"
                         value=${displayValue || '#000000'}
-                        onChange=${e => onChange(field.path, e.target.value)}
+                        onChange=${(e) => onChange(field.path, e.target.value)}
                         class="w-10 h-10 rounded-lg border border-gs-200 cursor-pointer p-0.5"
                     />
                     <input
                         type="text"
                         value=${displayValue}
-                        onChange=${e => onChange(field.path, e.target.value)}
+                        onChange=${(e) => onChange(field.path, e.target.value)}
                         placeholder=${effectiveDefault || 'e.g. #4F46E5'}
                         class="flex-1 py-2.5 px-3 border border-gs-200 rounded-xl text-sm text-gs-900 bg-white placeholder:text-gs-400"
                     />
-                    ${
-                        displayValue
-                            ? h`
+                    ${displayValue ? h`
                         <div class="w-6 h-6 rounded-full border border-gs-200" style=${{ background: displayValue }} />
-                    `
-                            : null
-                    }
+                    ` : null}
                 </div>
             </div>
         `;
-                }
+    }
 
-                // Default: string input
-                return h`
+    // Default: string input
+    return h`
         <div class="field-row px-4 py-3 rounded-xl transition-colors">
             <div class="flex items-center gap-2 mb-1.5">
                 ${isStageOverridden ? h`<span class="override-dot stage-dot" title="Overridden in stage overlay" />` : isOverridden ? h`<span class="override-dot" title="Overridden from default" />` : isBaseOverridden ? h`<span class="override-dot base-inherited-dot" title="Set in base config" />` : h`<span class="w-[6px] mr-[6px]" />`}
@@ -794,56 +439,39 @@
             <input
                 type="text"
                 value=${value ?? ''}
-                onChange=${e => onChange(field.path, e.target.value)}
+                onChange=${(e) => onChange(field.path, e.target.value)}
                 placeholder=${effectiveDefault || field.help || ''}
                 class="w-full py-2.5 px-3 border border-gs-200 rounded-xl text-sm text-gs-900 bg-white placeholder:text-gs-400"
             />
             ${field.help ? h`<div class="text-xs text-gs-400 mt-1 pl-[18px]">${field.help}</div>` : null}
         </div>
     `;
+}
+
+function SectionCard({ section, merged, defaults, overrides, baseConfig, activeStage, onChange, isExpanded, onToggle }) {
+    // In stage mode, compute the merged base (defaults + baseConfig) so placeholders show the right values
+    const mergedBase = useMemo(() => {
+        if (!activeStage) return defaults;
+        const deepMerge = (a, b) => {
+            const r = { ...a };
+            for (const k of Object.keys(b)) {
+                if (a[k] && b[k] && typeof a[k] === 'object' && !Array.isArray(a[k]) && typeof b[k] === 'object' && !Array.isArray(b[k])) {
+                    r[k] = deepMerge(a[k], b[k]);
+                } else {
+                    r[k] = b[k];
+                }
             }
+            return r;
+        };
+        return deepMerge(defaults, baseConfig || {});
+    }, [activeStage, defaults, baseConfig]);
+    const overrideCount = section.fields.filter(f => {
+        const val = getNestedValue(overrides, f.path);
 
-            function SectionCard({
-                section,
-                merged,
-                defaults,
-                overrides,
-                baseConfig,
-                activeStage,
-                onChange,
-                isExpanded,
-                onToggle,
-            }) {
-                // In stage mode, compute the merged base (defaults + baseConfig) so placeholders show the right values
-                const mergedBase = useMemo(() => {
-                    if (!activeStage) return defaults;
-                    const deepMerge = (a, b) => {
-                        const r = { ...a };
-                        for (const k of Object.keys(b)) {
-                            if (
-                                a[k] &&
-                                b[k] &&
-                                typeof a[k] === 'object' &&
-                                !Array.isArray(a[k]) &&
-                                typeof b[k] === 'object' &&
-                                !Array.isArray(b[k])
-                            ) {
-                                r[k] = deepMerge(a[k], b[k]);
-                            } else {
-                                r[k] = b[k];
-                            }
-                        }
-                        return r;
-                    };
-                    return deepMerge(defaults, baseConfig || {});
-                }, [activeStage, defaults, baseConfig]);
-                const overrideCount = section.fields.filter(f => {
-                    const val = getNestedValue(overrides, f.path);
+        return val !== undefined && val !== '';
+    }).length;
 
-                    return val !== undefined && val !== '';
-                }).length;
-
-                return h`
+    return h`
         <div class="section-card bg-white rounded-2xl border border-gs-200 overflow-hidden">
             <button
                 onClick=${onToggle}
@@ -852,27 +480,20 @@
                 <div class="flex items-center gap-3">
                     <span class="text-lg">${section.icon}</span>
                     <span class="font-semibold text-gs-900">${section.label}</span>
-                    ${
-                        overrideCount > 0
-                            ? h`
+                    ${overrideCount > 0 ? h`
                         <span class="px-2 py-0.5 bg-emerald-50 text-emerald-700 text-xs font-medium rounded-full">
                             ${overrideCount} override${overrideCount > 1 ? 's' : ''}
                         </span>
-                    `
-                            : null
-                    }
+                    ` : null}
                 </div>
                 <svg class="w-5 h-5 text-gs-400 transition-transform ${isExpanded ? 'rotate-180' : ''}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
                 </svg>
             </button>
-            ${
-                isExpanded
-                    ? h`
+            ${isExpanded ? h`
                 <div class="px-2 pb-3 border-t border-gs-100 fade-in">
                     <div class="space-y-1 mt-2">
-                        ${section.fields.map(
-                            field => h`
+                        ${section.fields.map(field => h`
                             <${FieldInput}
                                 key=${field.path}
                                 field=${field}
@@ -882,23 +503,20 @@
                                 activeStage=${activeStage}
                                 onChange=${onChange}
                             />
-                        `
-                        )}
+                        `)}
                     </div>
                 </div>
-            `
-                    : null
-            }
+            ` : null}
         </div>
     `;
-            }
+}
 
-            function AssetThumb({ src, label, large }) {
-                const [errored, setErrored] = useState(false);
-                const isSvg = src && src.endsWith('.svg');
+function AssetThumb({ src, label, large }) {
+    const [errored, setErrored] = useState(false);
+    const isSvg = src && src.endsWith('.svg');
 
-                if (!src) {
-                    return h`
+    if (!src) {
+        return h`
             <div class="flex flex-col items-center gap-1.5">
                 <div class="flex items-center justify-center rounded-xl border-2 border-dashed border-gs-200 bg-gs-50 text-gs-300 ${large ? 'w-full h-28' : 'w-16 h-16'}">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -908,10 +526,10 @@
                 <span class="text-[10px] text-gs-400 text-center leading-tight">${label}</span>
             </div>
         `;
-                }
+    }
 
-                if (errored) {
-                    return h`
+    if (errored) {
+        return h`
             <div class="flex flex-col items-center gap-1.5">
                 <div class="flex items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-300 ${large ? 'w-full h-28' : 'w-16 h-16'}">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -921,9 +539,9 @@
                 <span class="text-[10px] text-red-400 text-center leading-tight">${label}</span>
             </div>
         `;
-                }
+    }
 
-                return h`
+    return h`
         <div class="flex flex-col items-center gap-1.5">
             <div class="flex items-center justify-center rounded-xl border border-gs-200 bg-white overflow-hidden ${large ? 'w-full h-28' : 'w-16 h-16'} p-1.5">
                 <img
@@ -936,77 +554,61 @@
             <span class="text-[10px] text-gs-500 text-center leading-tight max-w-[80px] truncate" title=${label}>${label}</span>
         </div>
     `;
-            }
+}
 
-            function BrandingPreview({ merged, activeTenant }) {
-                const b = merged?.branding || {};
-                const cats = b.categoryLabels || {};
-                const [diskAssets, setDiskAssets] = useState([]);
-                const [showAllDisk, setShowAllDisk] = useState(false);
+function BrandingPreview({ merged, activeTenant }) {
+    const b = merged?.branding || {};
+    const cats = b.categoryLabels || {};
+    const [diskAssets, setDiskAssets] = useState([]);
+    const [showAllDisk, setShowAllDisk] = useState(false);
 
-                useEffect(() => {
-                    if (!activeTenant) {
-                        setDiskAssets([]);
-                        return;
-                    }
+    useEffect(() => {
+        if (!activeTenant) { setDiskAssets([]); return; }
 
-                    api.get('/api/tenant/' + activeTenant + '/assets').then(setDiskAssets);
-                }, [activeTenant]);
+        api.get('/api/tenant/' + activeTenant + '/assets').then(setDiskAssets);
+    }, [activeTenant]);
 
-                // Resolve asset URLs: absolute URLs used as-is, relative paths proxied through server
-                const resolveUrl = url => {
-                    if (!url) return null;
-                    if (url.startsWith('http://') || url.startsWith('https://')) return url;
-                    if (url.startsWith('/') && activeTenant)
-                        return (
-                            '/assets/' + activeTenant + url.replace(/^\/branding\//, 'branding/')
-                        );
+    // Resolve asset URLs: absolute URLs used as-is, relative paths proxied through server
+    const resolveUrl = (url) => {
+        if (!url) return null;
+        if (url.startsWith('http://') || url.startsWith('https://')) return url;
+        if (url.startsWith('/') && activeTenant) return '/assets/' + activeTenant + url.replace(/^\/branding\//, 'branding/');
 
-                    return activeTenant ? '/assets/' + activeTenant + '/branding/' + url : null;
-                };
+        return activeTenant ? '/assets/' + activeTenant + '/branding/' + url : null;
+    };
 
-                // Configured branding asset URLs from the config
-                const configuredAssets = [
-                    { key: 'textLogoUrl', label: 'Text Logo', url: b.textLogoUrl, large: true },
-                    { key: 'brandMarkUrl', label: 'Brand Mark', url: b.brandMarkUrl },
-                    { key: 'appIconUrl', label: 'App Icon', url: b.appIconUrl },
-                    { key: 'logoUrl', label: 'Logo', url: b.logoUrl },
-                    { key: 'faviconUrl', label: 'Favicon', url: b.faviconUrl },
-                    {
-                        key: 'desktopLoginBgUrl',
-                        label: 'Desktop BG',
-                        url: b.desktopLoginBgUrl,
-                        large: true,
-                    },
-                    {
-                        key: 'desktopLoginBgAltUrl',
-                        label: 'Desktop BG Alt',
-                        url: b.desktopLoginBgAltUrl,
-                        large: true,
-                    },
-                ];
+    // Configured branding asset URLs from the config
+    const configuredAssets = [
+        { key: 'textLogoUrl', label: 'Text Logo', url: b.textLogoUrl, large: true },
+        { key: 'brandMarkUrl', label: 'Brand Mark', url: b.brandMarkUrl },
+        { key: 'appIconUrl', label: 'App Icon', url: b.appIconUrl },
+        { key: 'logoUrl', label: 'Logo', url: b.logoUrl },
+        { key: 'faviconUrl', label: 'Favicon', url: b.faviconUrl },
+        { key: 'desktopLoginBgUrl', label: 'Desktop BG', url: b.desktopLoginBgUrl, large: true },
+        { key: 'desktopLoginBgAltUrl', label: 'Desktop BG Alt', url: b.desktopLoginBgAltUrl, large: true },
+    ];
 
-                const hasAnyConfigured = configuredAssets.some(a => a.url);
+    const hasAnyConfigured = configuredAssets.some(a => a.url);
 
-                // Group disk assets by top-level directory
-                const diskGroups = useMemo(() => {
-                    const groups = {};
+    // Group disk assets by top-level directory
+    const diskGroups = useMemo(() => {
+        const groups = {};
 
-                    for (const asset of diskAssets) {
-                        const parts = asset.path.split('/');
-                        const group = parts.length > 1 ? parts[0] : 'root';
+        for (const asset of diskAssets) {
+            const parts = asset.path.split('/');
+            const group = parts.length > 1 ? parts[0] : 'root';
 
-                        if (!groups[group]) groups[group] = [];
+            if (!groups[group]) groups[group] = [];
 
-                        groups[group].push(asset);
-                    }
+            groups[group].push(asset);
+        }
 
-                    return groups;
-                }, [diskAssets]);
+        return groups;
+    }, [diskAssets]);
 
-                const diskGroupKeys = Object.keys(diskGroups).sort();
+    const diskGroupKeys = Object.keys(diskGroups).sort();
 
-                return h`
+    return h`
         <div class="space-y-4">
             <h3 class="text-sm font-semibold text-gs-700 uppercase tracking-wider">Live Preview</h3>
 
@@ -1014,63 +616,40 @@
             <div class="preview-card rounded-2xl p-4 border border-gs-200">
                 <div class="text-xs text-gs-500 mb-3 font-medium flex items-center justify-between">
                     <span>Branding Assets</span>
-                    ${
-                        hasAnyConfigured
-                            ? h`
+                    ${hasAnyConfigured ? h`
                         <span class="px-1.5 py-0.5 bg-emerald-50 text-emerald-600 rounded text-[10px] font-medium">
                             ${configuredAssets.filter(a => a.url).length} configured
                         </span>
-                    `
-                            : null
-                    }
+                    ` : null}
                 </div>
 
-                ${
-                    hasAnyConfigured
-                        ? h`
+                ${hasAnyConfigured ? h`
                     <div class="space-y-3">
                         <!-- Large assets (text logo, backgrounds) -->
-                        ${configuredAssets
-                            .filter(a => a.large && a.url)
-                            .map(
-                                a => h`
+                        ${configuredAssets.filter(a => a.large && a.url).map(a => h`
                             <${AssetThumb} key=${a.key} src=${resolveUrl(a.url)} label=${a.label} large=${true} />
-                        `
-                            )}
+                        `)}
 
                         <!-- Small assets grid -->
                         <div class="flex flex-wrap gap-3">
-                            ${configuredAssets
-                                .filter(a => !a.large && a.url)
-                                .map(
-                                    a => h`
+                            ${configuredAssets.filter(a => !a.large && a.url).map(a => h`
                                 <${AssetThumb} key=${a.key} src=${resolveUrl(a.url)} label=${a.label} />
-                            `
-                                )}
+                            `)}
                         </div>
 
                         <!-- Unconfigured slots -->
-                        ${
-                            configuredAssets.filter(a => !a.url).length > 0
-                                ? h`
+                        ${configuredAssets.filter(a => !a.url).length > 0 ? h`
                             <div class="pt-2 border-t border-gs-100">
                                 <div class="text-[10px] text-gs-400 mb-1.5">Not configured:</div>
                                 <div class="flex flex-wrap gap-1">
-                                    ${configuredAssets
-                                        .filter(a => !a.url)
-                                        .map(
-                                            a => h`
+                                    ${configuredAssets.filter(a => !a.url).map(a => h`
                                         <span key=${a.key} class="px-2 py-0.5 bg-gs-50 text-gs-400 text-[10px] rounded-full border border-gs-100">${a.label}</span>
-                                    `
-                                        )}
+                                    `)}
                                 </div>
                             </div>
-                        `
-                                : null
-                        }
+                        ` : null}
                     </div>
-                `
-                        : h`
+                ` : h`
                     <div class="text-center py-4">
                         <div class="text-gs-300 mb-1.5">
                             <svg class="w-8 h-8 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1080,54 +659,41 @@
                         <div class="text-xs text-gs-400">No branding asset URLs configured.</div>
                         <div class="text-[10px] text-gs-300 mt-0.5">Set URLs in the Branding Assets section.</div>
                     </div>
-                `
-                }
+                `}
             </div>
 
             <!-- Disk Assets (on-disk files in environments/<tenant>/assets/) -->
-            ${
-                diskAssets.length > 0
-                    ? h`
+            ${diskAssets.length > 0 ? h`
                 <div class="preview-card rounded-2xl p-4 border border-gs-200">
                     <div class="text-xs text-gs-500 mb-2 font-medium flex items-center justify-between">
                         <span>On-Disk Assets</span>
                         <span class="text-[10px] text-gs-400">${diskAssets.length} file${diskAssets.length !== 1 ? 's' : ''}</span>
                     </div>
                     <div class="space-y-3">
-                        ${diskGroupKeys.slice(0, showAllDisk ? undefined : 3).map(
-                            group => h`
+                        ${diskGroupKeys.slice(0, showAllDisk ? undefined : 3).map(group => h`
                             <div key=${group}>
                                 <div class="text-[10px] font-medium text-gs-600 mb-1.5 uppercase tracking-wider">${group}/</div>
                                 <div class="flex flex-wrap gap-2">
-                                    ${diskGroups[group].map(
-                                        asset => h`
+                                    ${diskGroups[group].map(asset => h`
                                         <${AssetThumb}
                                             key=${asset.path}
                                             src=${'/assets/' + activeTenant + '/' + asset.path}
                                             label=${asset.name}
                                             large=${asset.name.includes('desktop') || asset.name.includes('splash') || asset.name.includes('bg')}
                                         />
-                                    `
-                                    )}
+                                    `)}
                                 </div>
                             </div>
-                        `
-                        )}
+                        `)}
                     </div>
-                    ${
-                        diskGroupKeys.length > 3 && !showAllDisk
-                            ? h`
+                    ${diskGroupKeys.length > 3 && !showAllDisk ? h`
                         <button
                             onClick=${() => setShowAllDisk(true)}
                             class="mt-2 text-xs text-gs-500 hover:text-gs-700 transition-colors"
                         >Show ${diskGroupKeys.length - 3} more group${diskGroupKeys.length - 3 > 1 ? 's' : ''}...</button>
-                    `
-                            : null
-                    }
+                    ` : null}
                 </div>
-            `
-                    : null
-            }
+            ` : null}
 
             <!-- App Header Preview -->
             <div class="preview-card rounded-2xl p-4 border border-gs-200">
@@ -1135,67 +701,45 @@
                 <div class="bg-white rounded-xl p-3 shadow-sm border border-gs-100">
                     <div class="flex items-center justify-between">
                         <div class="flex items-center gap-2">
-                            ${
-                                b.appIconUrl
-                                    ? h`
+                            ${b.appIconUrl ? h`
                                 <img src=${resolveUrl(b.appIconUrl)} class="w-8 h-8 rounded-lg" alt="icon" />
-                            `
-                                    : b.primaryColor
-                                      ? h`
+                            ` : b.primaryColor ? h`
                                 <div class="w-8 h-8 rounded-lg" style=${{ background: b.primaryColor }} />
-                            `
-                                      : h`
+                            ` : h`
                                 <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-500 to-indigo-600" />
-                            `
-                            }
-                            ${
-                                b.textLogoUrl
-                                    ? h`
+                            `}
+                            ${b.textLogoUrl ? h`
                                 <img src=${resolveUrl(b.textLogoUrl)} class="h-5 max-w-[120px] object-contain" alt="logo" />
-                            `
-                                    : h`
+                            ` : h`
                                 <span class="font-bold text-sm tracking-wide" style=${{ color: b.defaultHeaderTextColor || '#18224E' }}>
                                     ${b.headerText || b.name || 'LEARNCARD'}
                                 </span>
-                            `
-                            }
+                            `}
                         </div>
                     </div>
                 </div>
             </div>
 
             <!-- Colors Preview -->
-            ${
-                b.primaryColor || b.secondaryColor
-                    ? h`
+            ${(b.primaryColor || b.secondaryColor) ? h`
                 <div class="preview-card rounded-2xl p-4 border border-gs-200">
                     <div class="text-xs text-gs-500 mb-2 font-medium">Colors</div>
                     <div class="flex gap-3">
-                        ${
-                            b.primaryColor
-                                ? h`
+                        ${b.primaryColor ? h`
                             <div class="flex flex-col items-center gap-1">
                                 <div class="w-12 h-12 rounded-xl shadow-sm border border-gs-100" style=${{ background: b.primaryColor }} />
                                 <span class="text-[10px] text-gs-500">Primary</span>
                             </div>
-                        `
-                                : null
-                        }
-                        ${
-                            b.secondaryColor
-                                ? h`
+                        ` : null}
+                        ${b.secondaryColor ? h`
                             <div class="flex flex-col items-center gap-1">
                                 <div class="w-12 h-12 rounded-xl shadow-sm border border-gs-100" style=${{ background: b.secondaryColor }} />
                                 <span class="text-[10px] text-gs-500">Secondary</span>
                             </div>
-                        `
-                                : null
-                        }
+                        ` : null}
                     </div>
                 </div>
-            `
-                    : null
-            }
+            ` : null}
 
             <!-- Category Labels Preview -->
             <div class="preview-card rounded-2xl p-4 border border-gs-200">
@@ -1225,32 +769,28 @@
             <div class="preview-card rounded-2xl p-4 border border-gs-200">
                 <div class="text-xs text-gs-500 mb-2 font-medium">Features</div>
                 <div class="flex flex-wrap gap-1.5">
-                    ${Object.entries(merged?.features || {}).map(
-                        ([k, v]) => h`
+                    ${Object.entries(merged?.features || {}).map(([k, v]) => h`
                         <span key=${k} class="px-2.5 py-1 text-xs font-medium rounded-full ${v ? 'bg-emerald-50 text-emerald-700' : 'bg-gs-100 text-gs-400 line-through'}">
                             ${k.replace(/([A-Z])/g, ' $1').trim()}
                         </span>
-                    `
-                    )}
+                    `)}
                 </div>
             </div>
         </div>
     `;
-            }
+}
 
-            function JsonPanel({ overrides, baseConfig, activeStage, validationErrors }) {
-                const jsonStr = JSON.stringify(overrides, null, 2);
-                const highlighted = syntaxHighlight(jsonStr);
-                const lineCount = jsonStr.split('\n').length;
+function JsonPanel({ overrides, baseConfig, activeStage, validationErrors }) {
+    const jsonStr = JSON.stringify(overrides, null, 2);
+    const highlighted = syntaxHighlight(jsonStr);
+    const lineCount = jsonStr.split('\n').length;
 
-                return h`
+    return h`
         <div class="space-y-4">
             <div class="flex items-center justify-between">
                 <h3 class="text-sm font-semibold text-gs-700 uppercase tracking-wider">Config Output</h3>
                 <button
-                    onClick=${() => {
-                        navigator.clipboard.writeText(jsonStr);
-                    }}
+                    onClick=${() => { navigator.clipboard.writeText(jsonStr); }}
                     class="text-xs text-gs-500 hover:text-gs-900 transition-colors flex items-center gap-1"
                 >
                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1265,76 +805,57 @@
                 dangerouslySetInnerHTML=${{ __html: highlighted }}
             />
 
-            ${
-                validationErrors.length > 0
-                    ? h`
+            ${validationErrors.length > 0 ? h`
                 <div class="bg-red-50 border border-red-100 rounded-2xl p-3">
                     <div class="text-xs font-medium text-red-700 mb-1">Validation Errors</div>
-                    ${validationErrors.map(
-                        (err, i) => h`
+                    ${validationErrors.map((err, i) => h`
                         <div key=${i} class="text-xs text-red-600 font-mono">${err}</div>
-                    `
-                    )}
+                    `)}
                 </div>
-            `
-                    : h`
+            ` : h`
                 <div class="bg-emerald-50 border border-emerald-100 rounded-2xl p-3 flex items-center gap-2">
                     <svg class="w-4 h-4 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
                     </svg>
                     <span class="text-xs font-medium text-emerald-700">Config is valid</span>
                 </div>
-            `
-            }
+            `}
         </div>
     `;
-            }
+}
 
-            // ─── Actions Panel ───────────────────────────────────────────────────────────
+// ─── Actions Panel ───────────────────────────────────────────────────────────
 
-            function ActionButton({
-                label,
-                icon,
-                onClick,
-                loading,
-                loadingText,
-                variant,
-                disabled,
-            }) {
-                const base =
-                    variant === 'danger'
-                        ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
-                        : variant === 'success'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                          : 'bg-white text-gs-800 border-gs-200 hover:bg-gs-10';
+function ActionButton({ label, icon, onClick, loading, loadingText, variant, disabled }) {
+    const base = variant === 'danger'
+        ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+        : variant === 'success'
+        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+        : 'bg-white text-gs-800 border-gs-200 hover:bg-gs-10';
 
-                return h`
+    return h`
         <button
             onClick=${onClick}
             disabled=${loading || disabled}
             class="w-full flex items-center gap-3 px-4 py-3 rounded-xl border text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${base}"
         >
-            ${
-                loading
-                    ? h`
+            ${loading ? h`
                 <span class="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin flex-shrink-0" />
-            `
-                    : h`
+            ` : h`
                 <span class="flex-shrink-0">${icon}</span>
-            `
-            }
-            <span class="flex-1 text-left">${loading ? loadingText || 'Running...' : label}</span>
+            `}
+            <span class="flex-1 text-left">${loading ? (loadingText || 'Running...') : label}</span>
             <svg class="w-4 h-4 opacity-40 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
             </svg>
         </button>
     `;
-            }
+}
 
-            function OutputLog({ output, onClose }) {
-                if (!output) return null;
+function OutputLog({ output, onClose }) {
+    if (!output) return null;
 
-                return h`
+    return h`
         <div class="mt-3 fade-in">
             <div class="flex items-center justify-between mb-1.5">
                 <span class="text-[10px] font-medium text-gs-500 uppercase tracking-wider">Output</span>
@@ -1343,297 +864,261 @@
             <pre class="bg-gs-900 text-emerald-400 rounded-xl p-3 text-[11px] font-mono leading-relaxed overflow-auto max-h-48 scrollbar-thin whitespace-pre-wrap">${output}</pre>
         </div>
     `;
+}
+
+function ActionsPanel({ activeTenant, activeStage, merged, onAssetsChanged }) {
+    const [logoFile, setLogoFile] = useState(null);
+    const [logoPreview, setLogoPreview] = useState(null);
+    const [bgColor, setBgColor] = useState('#FFFFFF');
+    const [displayName, setDisplayName] = useState('');
+
+    const [uploading, setUploading] = useState(false);
+    const [generating, setGenerating] = useState(false);
+    const [applying, setApplying] = useState(false);
+    const [resetting, setResetting] = useState(false);
+    const [actionOutput, setActionOutput] = useState(null);
+    const [actionError, setActionError] = useState(null);
+    const [actionSuccess, setActionSuccess] = useState(null);
+
+    // Dev server state
+    const [devStatus, setDevStatus] = useState(null);
+    const [devLines, setDevLines] = useState([]);
+    const [devLineCursor, setDevLineCursor] = useState(0);
+    const [devStarting, setDevStarting] = useState(false);
+    const [devStopping, setDevStopping] = useState(false);
+    const [netlifyMode, setNetlifyMode] = useState(false);
+    const devLogRef = useRef(null);
+
+    const fileInputRef = useRef(null);
+
+    // Auto-populate display name from merged config
+    useEffect(() => {
+        if (merged?.branding?.name && !displayName) {
+            setDisplayName(merged.branding.name);
+        }
+    }, [merged?.branding?.name]);
+
+    // Auto-populate bg color from merged config
+    useEffect(() => {
+        if (merged?.branding?.primaryColor && bgColor === '#FFFFFF') {
+            setBgColor(merged.branding.primaryColor);
+        }
+    }, [merged?.branding?.primaryColor]);
+
+    const handleFileSelect = (e) => {
+        const file = e.target.files?.[0];
+
+        if (!file) return;
+
+        setLogoFile(file);
+
+        const reader = new FileReader();
+
+        reader.onload = () => setLogoPreview(reader.result);
+        reader.readAsDataURL(file);
+    };
+
+    const clearStatus = () => {
+        setActionOutput(null);
+        setActionError(null);
+        setActionSuccess(null);
+    };
+
+    const handleUploadAndGenerate = async () => {
+        if (!logoFile || !activeTenant) return;
+
+        clearStatus();
+
+        // Step 1: Upload logo
+        setUploading(true);
+
+        try {
+            const reader = new FileReader();
+            const base64 = await new Promise((resolve) => {
+                reader.onload = () => resolve(reader.result.split(',')[1]);
+                reader.readAsDataURL(logoFile);
+            });
+
+            const ext = logoFile.name.split('.').pop() || 'png';
+
+            const uploadResult = await api.post('/api/actions/upload-logo', {
+                tenant: activeTenant,
+                filename: 'logo.' + ext,
+                data: base64,
+            });
+
+            if (!uploadResult.saved) {
+                setActionError('Failed to upload logo');
+                setUploading(false);
+                return;
             }
+        } catch (err) {
+            setActionError('Upload failed: ' + String(err));
+            setUploading(false);
+            return;
+        }
 
-            function ActionsPanel({ activeTenant, activeStage, merged, onAssetsChanged }) {
-                const [logoFile, setLogoFile] = useState(null);
-                const [logoPreview, setLogoPreview] = useState(null);
-                const [bgColor, setBgColor] = useState('#FFFFFF');
-                const [displayName, setDisplayName] = useState('');
+        setUploading(false);
 
-                const [uploading, setUploading] = useState(false);
-                const [generating, setGenerating] = useState(false);
-                const [applying, setApplying] = useState(false);
-                const [resetting, setResetting] = useState(false);
-                const [actionOutput, setActionOutput] = useState(null);
-                const [actionError, setActionError] = useState(null);
-                const [actionSuccess, setActionSuccess] = useState(null);
+        // Step 2: Generate assets
+        setGenerating(true);
 
-                // Dev server state
-                const [devStatus, setDevStatus] = useState(null);
-                const [devLines, setDevLines] = useState([]);
-                const [devLineCursor, setDevLineCursor] = useState(0);
-                const [devStarting, setDevStarting] = useState(false);
-                const [devStopping, setDevStopping] = useState(false);
-                const [netlifyMode, setNetlifyMode] = useState(false);
-                const devLogRef = useRef(null);
+        try {
+            const result = await api.post('/api/actions/generate-assets', {
+                tenant: activeTenant,
+                bgColor,
+                name: displayName || undefined,
+            });
 
-                const fileInputRef = useRef(null);
+            setActionOutput(result.output);
 
-                // Auto-populate display name from merged config
-                useEffect(() => {
-                    if (merged?.branding?.name && !displayName) {
-                        setDisplayName(merged.branding.name);
-                    }
-                }, [merged?.branding?.name]);
+            if (result.exitCode === 0) {
+                setActionSuccess('Assets generated successfully!');
 
-                // Auto-populate bg color from merged config
-                useEffect(() => {
-                    if (merged?.branding?.primaryColor && bgColor === '#FFFFFF') {
-                        setBgColor(merged.branding.primaryColor);
-                    }
-                }, [merged?.branding?.primaryColor]);
+                if (onAssetsChanged) onAssetsChanged();
+            } else {
+                setActionError('Asset generation failed (exit code ' + result.exitCode + ')');
+            }
+        } catch (err) {
+            setActionError('Generation failed: ' + String(err));
+        }
 
-                const handleFileSelect = e => {
-                    const file = e.target.files?.[0];
+        setGenerating(false);
+    };
 
-                    if (!file) return;
+    const handleApplyConfig = async () => {
+        if (!activeTenant) return;
 
-                    setLogoFile(file);
+        clearStatus();
+        setApplying(true);
 
-                    const reader = new FileReader();
+        try {
+            const result = await api.post('/api/actions/apply-config', { tenant: activeTenant, stage: activeStage || undefined });
 
-                    reader.onload = () => setLogoPreview(reader.result);
-                    reader.readAsDataURL(file);
-                };
+            setActionOutput(result.output);
 
-                const clearStatus = () => {
-                    setActionOutput(null);
-                    setActionError(null);
-                    setActionSuccess(null);
-                };
+            if (result.exitCode === 0) {
+                setActionSuccess('Config applied for ' + activeTenant + (activeStage ? ' (' + activeStage + ')' : ''));
+            } else {
+                setActionError('Apply failed (exit code ' + result.exitCode + ')');
+            }
+        } catch (err) {
+            setActionError('Apply failed: ' + String(err));
+        }
 
-                const handleUploadAndGenerate = async () => {
-                    if (!logoFile || !activeTenant) return;
+        setApplying(false);
+    };
 
-                    clearStatus();
+    const handleReset = async () => {
+        clearStatus();
+        setResetting(true);
 
-                    // Step 1: Upload logo
-                    setUploading(true);
+        try {
+            const result = await api.post('/api/actions/reset-config', {});
 
-                    try {
-                        const reader = new FileReader();
-                        const base64 = await new Promise(resolve => {
-                            reader.onload = () => resolve(reader.result.split(',')[1]);
-                            reader.readAsDataURL(logoFile);
-                        });
+            setActionOutput(result.output);
 
-                        const ext = logoFile.name.split('.').pop() || 'png';
+            if (result.exitCode === 0) {
+                setActionSuccess('Config reset complete. Run prepare-native-config to restore a tenant.');
+            } else {
+                setActionError('Reset failed (exit code ' + result.exitCode + ')');
+            }
+        } catch (err) {
+            setActionError('Reset failed: ' + String(err));
+        }
 
-                        const uploadResult = await api.post('/api/actions/upload-logo', {
-                            tenant: activeTenant,
-                            filename: 'logo.' + ext,
-                            data: base64,
-                        });
+        setResetting(false);
+    };
 
-                        if (!uploadResult.saved) {
-                            setActionError('Failed to upload logo');
-                            setUploading(false);
-                            return;
+    // --- Dev server polling ---
+    const isDevActive = devStatus?.active && (devStatus.phase === 'preparing' || devStatus.phase === 'starting' || devStatus.phase === 'running');
+
+    useEffect(() => {
+        // Poll for dev server status
+        let timer = null;
+
+        const poll = async () => {
+            try {
+                const status = await api.get('/api/actions/dev-server/status?since=' + devLineCursor);
+
+                setDevStatus(status);
+
+                if (status.active && status.lines?.length > 0) {
+                    setDevLines(prev => [...prev, ...status.lines]);
+                    setDevLineCursor(status.totalLines);
+
+                    // Auto-scroll log
+                    requestAnimationFrame(() => {
+                        if (devLogRef.current) {
+                            devLogRef.current.scrollTop = devLogRef.current.scrollHeight;
                         }
-                    } catch (err) {
-                        setActionError('Upload failed: ' + String(err));
-                        setUploading(false);
-                        return;
-                    }
+                    });
+                }
+            } catch { /* ignore poll errors */ }
+        };
 
-                    setUploading(false);
+        poll();
 
-                    // Step 2: Generate assets
-                    setGenerating(true);
+        // Poll faster when actively running, slower otherwise
+        timer = setInterval(poll, isDevActive ? 1500 : 5000);
 
-                    try {
-                        const result = await api.post('/api/actions/generate-assets', {
-                            tenant: activeTenant,
-                            bgColor,
-                            name: displayName || undefined,
-                        });
+        return () => clearInterval(timer);
+    }, [devLineCursor, isDevActive]);
 
-                        setActionOutput(result.output);
+    const handleDevStart = async () => {
+        if (!activeTenant) return;
 
-                        if (result.exitCode === 0) {
-                            setActionSuccess('Assets generated successfully!');
+        setDevStarting(true);
+        setDevLines([]);
+        setDevLineCursor(0);
 
-                            if (onAssetsChanged) onAssetsChanged();
-                        } else {
-                            setActionError(
-                                'Asset generation failed (exit code ' + result.exitCode + ')'
-                            );
-                        }
-                    } catch (err) {
-                        setActionError('Generation failed: ' + String(err));
-                    }
+        try {
+            await api.post('/api/actions/dev-server/start', { tenant: activeTenant, stage: activeStage || undefined, netlify: netlifyMode });
+        } catch (err) {
+            setActionError('Failed to start dev server: ' + String(err));
+        }
 
-                    setGenerating(false);
-                };
+        setDevStarting(false);
+    };
 
-                const handleApplyConfig = async () => {
-                    if (!activeTenant) return;
+    const handleDevStop = async () => {
+        setDevStopping(true);
 
-                    clearStatus();
-                    setApplying(true);
+        try {
+            await api.post('/api/actions/dev-server/stop', {});
+        } catch (err) {
+            setActionError('Failed to stop dev server: ' + String(err));
+        }
 
-                    try {
-                        const result = await api.post('/api/actions/apply-config', {
-                            tenant: activeTenant,
-                            stage: activeStage || undefined,
-                        });
+        setDevStopping(false);
+    };
 
-                        setActionOutput(result.output);
+    const formatUptime = (ms) => {
+        if (!ms) return '0s';
 
-                        if (result.exitCode === 0) {
-                            setActionSuccess(
-                                'Config applied for ' +
-                                    activeTenant +
-                                    (activeStage ? ' (' + activeStage + ')' : '')
-                            );
-                        } else {
-                            setActionError('Apply failed (exit code ' + result.exitCode + ')');
-                        }
-                    } catch (err) {
-                        setActionError('Apply failed: ' + String(err));
-                    }
+        const secs = Math.floor(ms / 1000);
 
-                    setApplying(false);
-                };
+        if (secs < 60) return secs + 's';
 
-                const handleReset = async () => {
-                    clearStatus();
-                    setResetting(true);
+        const mins = Math.floor(secs / 60);
+        const remSecs = secs % 60;
 
-                    try {
-                        const result = await api.post('/api/actions/reset-config', {});
+        if (mins < 60) return mins + 'm ' + remSecs + 's';
 
-                        setActionOutput(result.output);
+        const hrs = Math.floor(mins / 60);
 
-                        if (result.exitCode === 0) {
-                            setActionSuccess(
-                                'Config reset complete. Run prepare-native-config to restore a tenant.'
-                            );
-                        } else {
-                            setActionError('Reset failed (exit code ' + result.exitCode + ')');
-                        }
-                    } catch (err) {
-                        setActionError('Reset failed: ' + String(err));
-                    }
+        return hrs + 'h ' + (mins % 60) + 'm';
+    };
 
-                    setResetting(false);
-                };
+    const phaseConfig = {
+        preparing: { label: 'Preparing', color: 'bg-amber-100 text-amber-700', dot: 'bg-amber-400 animate-pulse' },
+        starting:  { label: 'Starting',  color: 'bg-blue-100 text-blue-700',   dot: 'bg-blue-400 animate-pulse' },
+        running:   { label: 'Running',   color: 'bg-emerald-100 text-emerald-700', dot: 'bg-emerald-400' },
+        stopped:   { label: 'Stopped',   color: 'bg-gs-100 text-gs-600',       dot: 'bg-gs-400' },
+        error:     { label: 'Error',     color: 'bg-red-100 text-red-700',     dot: 'bg-red-400' },
+    };
 
-                // --- Dev server polling ---
-                const isDevActive =
-                    devStatus?.active &&
-                    (devStatus.phase === 'preparing' ||
-                        devStatus.phase === 'starting' ||
-                        devStatus.phase === 'running');
-
-                useEffect(() => {
-                    // Poll for dev server status
-                    let timer = null;
-
-                    const poll = async () => {
-                        try {
-                            const status = await api.get(
-                                '/api/actions/dev-server/status?since=' + devLineCursor
-                            );
-
-                            setDevStatus(status);
-
-                            if (status.active && status.lines?.length > 0) {
-                                setDevLines(prev => [...prev, ...status.lines]);
-                                setDevLineCursor(status.totalLines);
-
-                                // Auto-scroll log
-                                requestAnimationFrame(() => {
-                                    if (devLogRef.current) {
-                                        devLogRef.current.scrollTop =
-                                            devLogRef.current.scrollHeight;
-                                    }
-                                });
-                            }
-                        } catch {
-                            /* ignore poll errors */
-                        }
-                    };
-
-                    poll();
-
-                    // Poll faster when actively running, slower otherwise
-                    timer = setInterval(poll, isDevActive ? 1500 : 5000);
-
-                    return () => clearInterval(timer);
-                }, [devLineCursor, isDevActive]);
-
-                const handleDevStart = async () => {
-                    if (!activeTenant) return;
-
-                    setDevStarting(true);
-                    setDevLines([]);
-                    setDevLineCursor(0);
-
-                    try {
-                        await api.post('/api/actions/dev-server/start', {
-                            tenant: activeTenant,
-                            stage: activeStage || undefined,
-                            netlify: netlifyMode,
-                        });
-                    } catch (err) {
-                        setActionError('Failed to start dev server: ' + String(err));
-                    }
-
-                    setDevStarting(false);
-                };
-
-                const handleDevStop = async () => {
-                    setDevStopping(true);
-
-                    try {
-                        await api.post('/api/actions/dev-server/stop', {});
-                    } catch (err) {
-                        setActionError('Failed to stop dev server: ' + String(err));
-                    }
-
-                    setDevStopping(false);
-                };
-
-                const formatUptime = ms => {
-                    if (!ms) return '0s';
-
-                    const secs = Math.floor(ms / 1000);
-
-                    if (secs < 60) return secs + 's';
-
-                    const mins = Math.floor(secs / 60);
-                    const remSecs = secs % 60;
-
-                    if (mins < 60) return mins + 'm ' + remSecs + 's';
-
-                    const hrs = Math.floor(mins / 60);
-
-                    return hrs + 'h ' + (mins % 60) + 'm';
-                };
-
-                const phaseConfig = {
-                    preparing: {
-                        label: 'Preparing',
-                        color: 'bg-amber-100 text-amber-700',
-                        dot: 'bg-amber-400 animate-pulse',
-                    },
-                    starting: {
-                        label: 'Starting',
-                        color: 'bg-blue-100 text-blue-700',
-                        dot: 'bg-blue-400 animate-pulse',
-                    },
-                    running: {
-                        label: 'Running',
-                        color: 'bg-emerald-100 text-emerald-700',
-                        dot: 'bg-emerald-400',
-                    },
-                    stopped: { label: 'Stopped', color: 'bg-gs-100 text-gs-600', dot: 'bg-gs-400' },
-                    error: { label: 'Error', color: 'bg-red-100 text-red-700', dot: 'bg-red-400' },
-                };
-
-                return h`
+    return h`
         <div class="space-y-5">
             <h3 class="text-sm font-semibold text-gs-700 uppercase tracking-wider">Dev Actions</h3>
 
@@ -1646,16 +1131,12 @@
                     Dev Server
                 </div>
 
-                ${
-                    devStatus?.active
-                        ? h`
+                ${devStatus?.active ? h`
                     <!-- Status card -->
                     <div class="rounded-xl border ${
-                        devStatus.phase === 'running'
-                            ? 'border-emerald-200 bg-emerald-50/30'
-                            : devStatus.phase === 'error'
-                              ? 'border-red-200 bg-red-50/30'
-                              : 'border-gs-200 bg-gs-50/30'
+                        devStatus.phase === 'running' ? 'border-emerald-200 bg-emerald-50/30' :
+                        devStatus.phase === 'error' ? 'border-red-200 bg-red-50/30' :
+                        'border-gs-200 bg-gs-50/30'
                     } p-3 space-y-3">
                         <div class="flex items-center justify-between">
                             <div class="flex items-center gap-2">
@@ -1664,20 +1145,14 @@
                                     ${phaseConfig[devStatus.phase]?.label || devStatus.phase}
                                 </span>
                                 <span class="text-[10px] text-gs-400 font-mono">${devStatus.tenant}</span>
-                                ${
-                                    devStatus.netlify
-                                        ? h`
+                                ${devStatus.netlify ? h`
                                     <span class="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-sky-100 text-sky-700">Netlify</span>
-                                `
-                                        : null
-                                }
+                                ` : null}
                             </div>
                             <span class="text-[10px] text-gs-400 tabular-nums">${formatUptime(devStatus.uptime)}</span>
                         </div>
 
-                        ${
-                            devStatus.url
-                                ? h`
+                        ${devStatus.url ? h`
                             <a
                                 href=${devStatus.url}
                                 target="_blank"
@@ -1689,9 +1164,7 @@
                                 </svg>
                                 <span class="text-xs font-medium text-emerald-700 group-hover:underline">${devStatus.url}</span>
                             </a>
-                        `
-                                : null
-                        }
+                        ` : null}
 
                         <!-- Live log -->
                         <div>
@@ -1710,58 +1183,43 @@
 
                         <!-- Controls -->
                         <div class="flex gap-2">
-                            ${
-                                isDevActive
-                                    ? h`
+                            ${isDevActive ? h`
                                 <button
                                     onClick=${handleDevStop}
                                     disabled=${devStopping}
                                     class="flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-medium hover:bg-red-100 transition-colors disabled:opacity-40"
                                 >
-                                    ${
-                                        devStopping
-                                            ? h`
+                                    ${devStopping ? h`
                                         <span class="w-3 h-3 border-2 border-red-300 border-t-red-600 rounded-full animate-spin" />
                                         Stopping...
-                                    `
-                                            : h`
+                                    ` : h`
                                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z" />
                                         </svg>
                                         Stop Server
-                                    `
-                                    }
+                                    `}
                                 </button>
-                            `
-                                    : h`
+                            ` : h`
                                 <button
                                     onClick=${handleDevStart}
                                     disabled=${devStarting || !activeTenant}
                                     class="flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-gs-200 bg-white text-gs-800 text-xs font-medium hover:bg-gs-10 transition-colors disabled:opacity-40"
                                 >
-                                    ${
-                                        devStarting
-                                            ? h`
+                                    ${devStarting ? h`
                                         <span class="w-3 h-3 border-2 border-gs-300 border-t-gs-600 rounded-full animate-spin" />
                                         Starting...
-                                    `
-                                            : h`
+                                    ` : h`
                                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                                         </svg>
                                         Restart Server
-                                    `
-                                    }
+                                    `}
                                 </button>
-                            `
-                            }
+                            `}
                             <button
-                                onClick=${() => {
-                                    setDevLines([]);
-                                    setDevLineCursor(0);
-                                }}
+                                onClick=${() => { setDevLines([]); setDevLineCursor(0); }}
                                 class="py-2 px-3 rounded-xl border border-gs-200 bg-white text-gs-500 text-xs font-medium hover:bg-gs-10 transition-colors"
                                 title="Clear log"
                             >
@@ -1771,8 +1229,7 @@
                             </button>
                         </div>
                     </div>
-                `
-                        : h`
+                ` : h`
                     <p class="text-[11px] text-gs-400 leading-relaxed">
                         Applies the tenant config then starts Vite dev server.
                     </p>
@@ -1804,38 +1261,29 @@
                         loadingText="Starting..."
                         disabled=${!activeTenant}
                     />
-                `
-                }
+                `}
             </div>
 
             <!-- Divider -->
             <div class="border-t border-gs-100" />
 
-            ${
-                actionError
-                    ? h`
+            ${actionError ? h`
                 <div class="p-3 bg-red-50 border border-red-100 rounded-2xl flex items-start gap-2.5 fade-in">
                     <svg class="w-4 h-4 text-red-400 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
                     <span class="text-xs text-red-700 leading-relaxed">${actionError}</span>
                 </div>
-            `
-                    : null
-            }
+            ` : null}
 
-            ${
-                actionSuccess
-                    ? h`
+            ${actionSuccess ? h`
                 <div class="p-3 bg-emerald-50 border border-emerald-100 rounded-2xl flex items-start gap-2.5 fade-in">
                     <svg class="w-4 h-4 text-emerald-500 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
                     </svg>
                     <span class="text-xs text-emerald-700 leading-relaxed">${actionSuccess}</span>
                 </div>
-            `
-                    : null
-            }
+            ` : null}
 
             <!-- Generate Assets Section -->
             <div class="space-y-3">
@@ -1859,21 +1307,17 @@
                         onChange=${handleFileSelect}
                         class="hidden"
                     />
-                    ${
-                        logoPreview
-                            ? h`
+                    ${logoPreview ? h`
                         <img src=${logoPreview} class="mx-auto max-h-16 max-w-[120px] object-contain mb-2 rounded" />
                         <div class="text-[10px] text-emerald-600 font-medium">${logoFile?.name}</div>
                         <div class="text-[10px] text-gs-400 mt-0.5">Click to change</div>
-                    `
-                            : h`
+                    ` : h`
                         <svg class="w-8 h-8 mx-auto text-gs-300 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
                         </svg>
                         <div class="text-xs text-gs-500 font-medium">Drop logo here or click to browse</div>
                         <div class="text-[10px] text-gs-400 mt-0.5">PNG, SVG, JPEG, or WebP</div>
-                    `
-                    }
+                    `}
                 </div>
 
                 <!-- Options row -->
@@ -1884,13 +1328,13 @@
                             <input
                                 type="color"
                                 value=${bgColor}
-                                onChange=${e => setBgColor(e.target.value)}
+                                onChange=${(e) => setBgColor(e.target.value)}
                                 class="w-8 h-8 rounded-lg border border-gs-200 cursor-pointer p-0.5"
                             />
                             <input
                                 type="text"
                                 value=${bgColor}
-                                onChange=${e => setBgColor(e.target.value)}
+                                onChange=${(e) => setBgColor(e.target.value)}
                                 class="flex-1 py-1.5 px-2 border border-gs-200 rounded-lg text-xs text-gs-900 bg-white font-mono"
                             />
                         </div>
@@ -1900,7 +1344,7 @@
                         <input
                             type="text"
                             value=${displayName}
-                            onChange=${e => setDisplayName(e.target.value)}
+                            onChange=${(e) => setDisplayName(e.target.value)}
                             placeholder=${merged?.branding?.name || 'App Name'}
                             class="w-full py-1.5 px-2 border border-gs-200 rounded-lg text-xs text-gs-900 bg-white placeholder:text-gs-400"
                         />
@@ -1954,262 +1398,233 @@
             <${OutputLog} output=${actionOutput} onClose=${() => setActionOutput(null)} />
         </div>
     `;
+}
+
+// ─── Main App ────────────────────────────────────────────────────────────────
+
+function App() {
+    const [tenants, setTenants] = useState([]);
+    const [activeTenant, setActiveTenant] = useState(null);
+    const [activeStage, setActiveStage] = useState(null);
+    const [stages, setStages] = useState([]);
+    const [defaults, setDefaults] = useState({});
+    const [overrides, setOverrides] = useState({});
+    const [baseConfig, setBaseConfig] = useState({});
+    const [merged, setMerged] = useState({});
+    const [validationErrors, setValidationErrors] = useState([]);
+    const [expandedSections, setExpandedSections] = useState(new Set(['general', 'branding']));
+    const [saving, setSaving] = useState(false);
+    const [saveStatus, setSaveStatus] = useState(null);
+    const [rightTab, setRightTab] = useState('preview');
+    const [newTenantName, setNewTenantName] = useState('');
+    const [showNewTenant, setShowNewTenant] = useState(false);
+    const [assetsVersion, setAssetsVersion] = useState(0);
+    const [rightWidth, setRightWidth] = useState(320);
+    const isResizing = useRef(false);
+    const debounceRef = useRef(null);
+
+    // Right sidebar resize
+    const handleResizeStart = useCallback((e) => {
+        e.preventDefault();
+        isResizing.current = true;
+
+        const startX = e.clientX;
+        const startW = rightWidth;
+
+        const onMove = (ev) => {
+            if (!isResizing.current) return;
+
+            const delta = startX - ev.clientX;
+            const newW = Math.min(Math.max(startW + delta, 280), 800);
+
+            setRightWidth(newW);
+        };
+
+        const onUp = () => {
+            isResizing.current = false;
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+            document.body.style.cursor = '';
+            document.body.style.userSelect = '';
+        };
+
+        document.body.style.cursor = 'col-resize';
+        document.body.style.userSelect = 'none';
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+    }, [rightWidth]);
+
+    // Load initial data
+    useEffect(() => {
+        api.get('/api/defaults').then(setDefaults);
+        api.get('/api/tenants').then(setTenants);
+    }, []);
+
+    // Load tenant config (optionally with a stage overlay)
+    const loadTenant = useCallback(async (name, stage) => {
+        setActiveTenant(name);
+        setActiveStage(stage ?? null);
+        setSaveStatus(null);
+
+        const qs = stage ? '?stage=' + encodeURIComponent(stage) : '';
+        const data = await api.get('/api/tenant/' + name + qs);
+
+        setStages(data.stages || []);
+        setBaseConfig(data.base || {});
+
+        // In stage mode, "overrides" = the stage overlay (what we edit/save)
+        // In base mode, "overrides" = the base config.json
+        setOverrides(stage ? (data.stageOverlay || {}) : (data.overrides || {}));
+        setMerged(data.merged);
+        setValidationErrors([]);
+    }, []);
+
+    // Switch to a different stage (or back to base)
+    const loadStage = useCallback((stage) => {
+        if (!activeTenant) return;
+
+        loadTenant(activeTenant, stage || undefined);
+    }, [activeTenant, loadTenant]);
+
+    // Create a new stage overlay
+    const handleCreateStage = useCallback(async (stageName) => {
+        if (!activeTenant || !stageName) return;
+
+        const result = await api.post('/api/tenant/' + activeTenant + '/stages', { stage: stageName });
+
+        if (result.created) {
+            setStages(result.stages || []);
+            loadTenant(activeTenant, stageName);
+        }
+    }, [activeTenant, loadTenant]);
+
+    // Deep merge overrides onto defaults for preview
+    const deepMergeLocal = useCallback((base, over) => {
+        const result = { ...base };
+
+        for (const key of Object.keys(over)) {
+            const bv = base[key];
+            const ov = over[key];
+
+            if (bv && ov && typeof bv === 'object' && !Array.isArray(bv) && typeof ov === 'object' && !Array.isArray(ov)) {
+                result[key] = deepMergeLocal(bv, ov);
+            } else {
+                result[key] = ov;
+            }
+        }
+
+        return result;
+    }, []);
+
+    const recomputeMerged = useCallback((newOverrides) => {
+        // In stage mode: defaults + baseConfig + stageOverlay
+        // In base mode:  defaults + overrides
+        if (activeStage) {
+            const mergedBase = deepMergeLocal(defaults, baseConfig);
+
+            return deepMergeLocal(mergedBase, newOverrides);
+        }
+
+        return deepMergeLocal(defaults, newOverrides);
+    }, [defaults, baseConfig, activeStage, deepMergeLocal]);
+
+    // Validate with debounce
+    const validateDebounced = useCallback((overridesToValidate) => {
+        if (debounceRef.current) clearTimeout(debounceRef.current);
+
+        debounceRef.current = setTimeout(async () => {
+            const result = await api.post('/api/validate', overridesToValidate);
+
+            setValidationErrors(result.errors || []);
+        }, 300);
+    }, []);
+
+    // Handle field change
+    const handleChange = useCallback((path, value) => {
+        setOverrides(prev => {
+            const next = setNestedValue(prev, path, value);
+            const newMerged = recomputeMerged(next);
+
+            setMerged(newMerged);
+            validateDebounced(next);
+            setSaveStatus(null);
+
+            return next;
+        });
+    }, [recomputeMerged, validateDebounced]);
+
+    // Save
+    const handleSave = useCallback(async () => {
+        if (!activeTenant) return;
+
+        setSaving(true);
+
+        try {
+            const qs = activeStage ? '?stage=' + encodeURIComponent(activeStage) : '';
+            const body = activeStage ? { stageOverlay: overrides } : { overrides };
+            const result = await api.put('/api/tenant/' + activeTenant + qs, body);
+
+            if (result.saved) {
+                setSaveStatus('saved');
+                api.get('/api/tenants').then(setTenants);
+            } else {
+                setSaveStatus('error');
+                setValidationErrors(result.errors || ['Unknown error']);
+            }
+        } catch {
+            setSaveStatus('error');
+        }
+
+        setSaving(false);
+    }, [activeTenant, activeStage, overrides]);
+
+    // Create new tenant
+    const handleCreateTenant = useCallback(async () => {
+        const name = newTenantName.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+
+        if (!name) return;
+
+        await api.put('/api/tenant/' + name, {
+            overrides: { tenantId: name, domain: name + '.app' }
+        });
+
+        setNewTenantName('');
+        setShowNewTenant(false);
+
+        const list = await api.get('/api/tenants');
+
+        setTenants(list);
+        loadTenant(name);
+    }, [newTenantName, loadTenant]);
+
+    // Toggle section
+    const toggleSection = useCallback((key) => {
+        setExpandedSections(prev => {
+            const next = new Set(prev);
+
+            if (next.has(key)) next.delete(key);
+            else next.add(key);
+
+            return next;
+        });
+    }, []);
+
+    const overrideCount = useMemo(() => {
+        const count = (obj) => {
+            let n = 0;
+
+            for (const v of Object.values(obj || {})) {
+                if (v && typeof v === 'object' && !Array.isArray(v)) n += count(v);
+                else if (v !== undefined && v !== '') n++;
             }
 
-            // ─── Main App ────────────────────────────────────────────────────────────────
+            return n;
+        };
 
-            function App() {
-                const [tenants, setTenants] = useState([]);
-                const [activeTenant, setActiveTenant] = useState(null);
-                const [activeStage, setActiveStage] = useState(null);
-                const [stages, setStages] = useState([]);
-                const [defaults, setDefaults] = useState({});
-                const [overrides, setOverrides] = useState({});
-                const [baseConfig, setBaseConfig] = useState({});
-                const [merged, setMerged] = useState({});
-                const [validationErrors, setValidationErrors] = useState([]);
-                const [expandedSections, setExpandedSections] = useState(
-                    new Set(['general', 'branding'])
-                );
-                const [saving, setSaving] = useState(false);
-                const [saveStatus, setSaveStatus] = useState(null);
-                const [rightTab, setRightTab] = useState('preview');
-                const [newTenantName, setNewTenantName] = useState('');
-                const [showNewTenant, setShowNewTenant] = useState(false);
-                const [assetsVersion, setAssetsVersion] = useState(0);
-                const [rightWidth, setRightWidth] = useState(320);
-                const isResizing = useRef(false);
-                const debounceRef = useRef(null);
+        return count(overrides);
+    }, [overrides]);
 
-                // Right sidebar resize
-                const handleResizeStart = useCallback(
-                    e => {
-                        e.preventDefault();
-                        isResizing.current = true;
-
-                        const startX = e.clientX;
-                        const startW = rightWidth;
-
-                        const onMove = ev => {
-                            if (!isResizing.current) return;
-
-                            const delta = startX - ev.clientX;
-                            const newW = Math.min(Math.max(startW + delta, 280), 800);
-
-                            setRightWidth(newW);
-                        };
-
-                        const onUp = () => {
-                            isResizing.current = false;
-                            document.removeEventListener('mousemove', onMove);
-                            document.removeEventListener('mouseup', onUp);
-                            document.body.style.cursor = '';
-                            document.body.style.userSelect = '';
-                        };
-
-                        document.body.style.cursor = 'col-resize';
-                        document.body.style.userSelect = 'none';
-                        document.addEventListener('mousemove', onMove);
-                        document.addEventListener('mouseup', onUp);
-                    },
-                    [rightWidth]
-                );
-
-                // Load initial data
-                useEffect(() => {
-                    api.get('/api/defaults').then(setDefaults);
-                    api.get('/api/tenants').then(setTenants);
-                }, []);
-
-                // Load tenant config (optionally with a stage overlay)
-                const loadTenant = useCallback(async (name, stage) => {
-                    setActiveTenant(name);
-                    setActiveStage(stage ?? null);
-                    setSaveStatus(null);
-
-                    const qs = stage ? '?stage=' + encodeURIComponent(stage) : '';
-                    const data = await api.get('/api/tenant/' + name + qs);
-
-                    setStages(data.stages || []);
-                    setBaseConfig(data.base || {});
-
-                    // In stage mode, "overrides" = the stage overlay (what we edit/save)
-                    // In base mode, "overrides" = the base config.json
-                    setOverrides(stage ? data.stageOverlay || {} : data.overrides || {});
-                    setMerged(data.merged);
-                    setValidationErrors([]);
-                }, []);
-
-                // Switch to a different stage (or back to base)
-                const loadStage = useCallback(
-                    stage => {
-                        if (!activeTenant) return;
-
-                        loadTenant(activeTenant, stage || undefined);
-                    },
-                    [activeTenant, loadTenant]
-                );
-
-                // Create a new stage overlay
-                const handleCreateStage = useCallback(
-                    async stageName => {
-                        if (!activeTenant || !stageName) return;
-
-                        const result = await api.post('/api/tenant/' + activeTenant + '/stages', {
-                            stage: stageName,
-                        });
-
-                        if (result.created) {
-                            setStages(result.stages || []);
-                            loadTenant(activeTenant, stageName);
-                        }
-                    },
-                    [activeTenant, loadTenant]
-                );
-
-                // Deep merge overrides onto defaults for preview
-                const deepMergeLocal = useCallback((base, over) => {
-                    const result = { ...base };
-
-                    for (const key of Object.keys(over)) {
-                        const bv = base[key];
-                        const ov = over[key];
-
-                        if (
-                            bv &&
-                            ov &&
-                            typeof bv === 'object' &&
-                            !Array.isArray(bv) &&
-                            typeof ov === 'object' &&
-                            !Array.isArray(ov)
-                        ) {
-                            result[key] = deepMergeLocal(bv, ov);
-                        } else {
-                            result[key] = ov;
-                        }
-                    }
-
-                    return result;
-                }, []);
-
-                const recomputeMerged = useCallback(
-                    newOverrides => {
-                        // In stage mode: defaults + baseConfig + stageOverlay
-                        // In base mode:  defaults + overrides
-                        if (activeStage) {
-                            const mergedBase = deepMergeLocal(defaults, baseConfig);
-
-                            return deepMergeLocal(mergedBase, newOverrides);
-                        }
-
-                        return deepMergeLocal(defaults, newOverrides);
-                    },
-                    [defaults, baseConfig, activeStage, deepMergeLocal]
-                );
-
-                // Validate with debounce
-                const validateDebounced = useCallback(overridesToValidate => {
-                    if (debounceRef.current) clearTimeout(debounceRef.current);
-
-                    debounceRef.current = setTimeout(async () => {
-                        const result = await api.post('/api/validate', overridesToValidate);
-
-                        setValidationErrors(result.errors || []);
-                    }, 300);
-                }, []);
-
-                // Handle field change
-                const handleChange = useCallback(
-                    (path, value) => {
-                        setOverrides(prev => {
-                            const next = setNestedValue(prev, path, value);
-                            const newMerged = recomputeMerged(next);
-
-                            setMerged(newMerged);
-                            validateDebounced(next);
-                            setSaveStatus(null);
-
-                            return next;
-                        });
-                    },
-                    [recomputeMerged, validateDebounced]
-                );
-
-                // Save
-                const handleSave = useCallback(async () => {
-                    if (!activeTenant) return;
-
-                    setSaving(true);
-
-                    try {
-                        const qs = activeStage ? '?stage=' + encodeURIComponent(activeStage) : '';
-                        const body = activeStage ? { stageOverlay: overrides } : { overrides };
-                        const result = await api.put('/api/tenant/' + activeTenant + qs, body);
-
-                        if (result.saved) {
-                            setSaveStatus('saved');
-                            api.get('/api/tenants').then(setTenants);
-                        } else {
-                            setSaveStatus('error');
-                            setValidationErrors(result.errors || ['Unknown error']);
-                        }
-                    } catch {
-                        setSaveStatus('error');
-                    }
-
-                    setSaving(false);
-                }, [activeTenant, activeStage, overrides]);
-
-                // Create new tenant
-                const handleCreateTenant = useCallback(async () => {
-                    const name = newTenantName
-                        .trim()
-                        .toLowerCase()
-                        .replace(/[^a-z0-9_-]/g, '');
-
-                    if (!name) return;
-
-                    await api.put('/api/tenant/' + name, {
-                        overrides: { tenantId: name, domain: name + '.app' },
-                    });
-
-                    setNewTenantName('');
-                    setShowNewTenant(false);
-
-                    const list = await api.get('/api/tenants');
-
-                    setTenants(list);
-                    loadTenant(name);
-                }, [newTenantName, loadTenant]);
-
-                // Toggle section
-                const toggleSection = useCallback(key => {
-                    setExpandedSections(prev => {
-                        const next = new Set(prev);
-
-                        if (next.has(key)) next.delete(key);
-                        else next.add(key);
-
-                        return next;
-                    });
-                }, []);
-
-                const overrideCount = useMemo(() => {
-                    const count = obj => {
-                        let n = 0;
-
-                        for (const v of Object.values(obj || {})) {
-                            if (v && typeof v === 'object' && !Array.isArray(v)) n += count(v);
-                            else if (v !== undefined && v !== '') n++;
-                        }
-
-                        return n;
-                    };
-
-                    return count(overrides);
-                }, [overrides]);
-
-                return h`
+    return h`
         <div class="h-screen flex flex-col">
             <!-- Top bar -->
             <header class="h-14 bg-white border-b border-gs-200 flex items-center justify-between px-5 flex-shrink-0">
@@ -2228,9 +1643,7 @@
                         Home
                     </a>
 
-                    ${
-                        activeTenant
-                            ? h`
+                    ${activeTenant ? h`
                         <span class="text-gs-400 mx-1">/</span>
                         <span class="font-medium text-gs-700">${activeTenant}</span>
                         <span class="text-gs-300 mx-1.5">|</span>
@@ -2243,8 +1656,7 @@
                                         : 'bg-gs-100 text-gs-600 hover:bg-gs-200'
                                 }"
                             >Base</button>
-                            ${stages.map(
-                                s => h`
+                            ${stages.map(s => h`
                                 <button
                                     key=${s}
                                     onClick=${() => loadStage(s)}
@@ -2254,66 +1666,41 @@
                                             : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
                                     }"
                                 >${s}</button>
-                            `
-                            )}
+                            `)}
                             <button
                                 onClick=${() => {
-                                    const name = prompt(
-                                        'New stage name (e.g. local, staging, dev):'
-                                    );
-                                    if (name)
-                                        handleCreateStage(
-                                            name
-                                                .trim()
-                                                .toLowerCase()
-                                                .replace(/[^a-z0-9_-]/g, '')
-                                        );
+                                    const name = prompt('New stage name (e.g. local, staging, dev):');
+                                    if (name) handleCreateStage(name.trim().toLowerCase().replace(/[^a-z0-9_-]/g, ''));
                                 }}
                                 class="px-1.5 py-1 rounded-full text-xs text-gs-400 hover:text-gs-700 hover:bg-gs-100 transition-colors"
                                 title="Create new stage overlay"
                             >+</button>
                         </div>
-                        ${
-                            overrideCount > 0
-                                ? h`
+                        ${overrideCount > 0 ? h`
                             <span class="px-2 py-0.5 ${activeStage ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'} text-xs font-medium rounded-full ml-1.5">
                                 ${overrideCount} override${overrideCount > 1 ? 's' : ''}
                             </span>
-                        `
-                                : null
-                        }
-                    `
-                            : null
-                    }
+                        ` : null}
+                    ` : null}
                 </div>
                 <div class="flex items-center gap-3">
-                    ${
-                        validationErrors.length === 0 && activeTenant
-                            ? h`
+                    ${validationErrors.length === 0 && activeTenant ? h`
                         <div class="flex items-center gap-1.5 text-emerald-600">
                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
                             </svg>
                             <span class="text-xs font-medium">Valid</span>
                         </div>
-                    `
-                            : null
-                    }
-                    ${
-                        validationErrors.length > 0
-                            ? h`
+                    ` : null}
+                    ${validationErrors.length > 0 ? h`
                         <div class="flex items-center gap-1.5 text-red-500">
                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                             </svg>
                             <span class="text-xs font-medium">${validationErrors.length} error${validationErrors.length > 1 ? 's' : ''}</span>
                         </div>
-                    `
-                            : null
-                    }
-                    ${
-                        activeTenant
-                            ? h`
+                    ` : null}
+                    ${activeTenant ? h`
                         <button
                             onClick=${handleSave}
                             disabled=${saving || validationErrors.length > 0}
@@ -2322,9 +1709,7 @@
                             ${saving ? h`<span class="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />` : null}
                             ${saving ? 'Saving...' : saveStatus === 'saved' ? 'Saved!' : activeStage ? 'Save ' + activeStage : 'Save Config'}
                         </button>
-                    `
-                            : null
-                    }
+                    ` : null}
                 </div>
             </header>
 
@@ -2334,8 +1719,7 @@
                     <div class="p-3 border-b border-gs-100">
                         <div class="text-xs font-semibold text-gs-500 uppercase tracking-wider mb-2 px-2">Tenants</div>
                         <div class="space-y-0.5">
-                            ${tenants.map(
-                                t => h`
+                            ${tenants.map(t => h`
                                 <button
                                     key=${t.name}
                                     onClick=${() => loadTenant(t.name)}
@@ -2344,43 +1728,28 @@
                                 >
                                     <span class="font-medium">${t.name}</span>
                                     <div class="flex items-center gap-1.5">
-                                        ${
-                                            t.hasConfig
-                                                ? h`
+                                        ${t.hasConfig ? h`
                                             <span class="w-1.5 h-1.5 rounded-full ${activeTenant === t.name ? 'bg-emerald-400' : 'bg-emerald-500'}" title="Has config" />
-                                        `
-                                                : null
-                                        }
-                                        ${
-                                            t.hasAssets
-                                                ? h`
+                                        ` : null}
+                                        ${t.hasAssets ? h`
                                             <span class="w-1.5 h-1.5 rounded-full ${activeTenant === t.name ? 'bg-violet-400' : 'bg-violet-500'}" title="Has assets" />
-                                        `
-                                                : null
-                                        }
-                                        ${
-                                            t.stages && t.stages.length > 0
-                                                ? h`
+                                        ` : null}
+                                        ${t.stages && t.stages.length > 0 ? h`
                                             <span class="text-[9px] ${activeTenant === t.name ? 'text-blue-300' : 'text-blue-500'}" title=${'Stages: ' + t.stages.join(', ')}>${t.stages.length}s</span>
-                                        `
-                                                : null
-                                        }
+                                        ` : null}
                                     </div>
                                 </button>
-                            `
-                            )}
+                            `)}
                         </div>
                     </div>
                     <div class="p-3">
-                        ${
-                            showNewTenant
-                                ? h`
+                        ${showNewTenant ? h`
                             <div class="space-y-2 fade-in">
                                 <input
                                     type="text"
                                     value=${newTenantName}
-                                    onChange=${e => setNewTenantName(e.target.value)}
-                                    onKeyDown=${e => e.key === 'Enter' && handleCreateTenant()}
+                                    onChange=${(e) => setNewTenantName(e.target.value)}
+                                    onKeyDown=${(e) => e.key === 'Enter' && handleCreateTenant()}
                                     placeholder="tenant-name"
                                     class="w-full py-2 px-3 border border-gs-200 rounded-xl text-sm text-gs-900 bg-white placeholder:text-gs-400"
                                     autoFocus
@@ -2391,33 +1760,25 @@
                                         class="flex-1 pill py-1.5 bg-gs-900 text-white text-xs font-medium"
                                     >Create</button>
                                     <button
-                                        onClick=${() => {
-                                            setShowNewTenant(false);
-                                            setNewTenantName('');
-                                        }}
+                                        onClick=${() => { setShowNewTenant(false); setNewTenantName(''); }}
                                         class="flex-1 pill py-1.5 border border-gs-300 text-gs-700 text-xs font-medium"
                                     >Cancel</button>
                                 </div>
                             </div>
-                        `
-                                : h`
+                        ` : h`
                             <button
                                 onClick=${() => setShowNewTenant(true)}
                                 class="w-full pill py-2 border border-dashed border-gs-300 text-gs-500 text-sm font-medium hover:border-gs-400 hover:text-gs-700 transition-colors"
                             >+ New Tenant</button>
-                        `
-                        }
+                        `}
                     </div>
                 </aside>
 
-                ${
-                    activeTenant
-                        ? h`
+                ${activeTenant ? h`
                     <!-- Editor: sections -->
                     <main class="flex-1 overflow-y-auto p-6 scrollbar-thin">
                         <div class="max-w-2xl mx-auto space-y-3">
-                            ${SECTIONS.map(
-                                section => h`
+                            ${SECTIONS.map(section => h`
                                 <${SectionCard}
                                     key=${section.key}
                                     section=${section}
@@ -2430,8 +1791,7 @@
                                     isExpanded=${expandedSections.has(section.key)}
                                     onToggle=${() => toggleSection(section.key)}
                                 />
-                            `
-                            )}
+                            `)}
                         </div>
                     </main>
 
@@ -2460,17 +1820,15 @@
                             >Actions</button>
                         </div>
                         <div class="flex-1 overflow-y-auto p-4 scrollbar-thin">
-                            ${
-                                rightTab === 'preview'
-                                    ? h`<${BrandingPreview} merged=${merged} activeTenant=${activeTenant} key=${'bp-' + assetsVersion} />`
-                                    : rightTab === 'actions'
-                                      ? h`<${ActionsPanel} activeTenant=${activeTenant} activeStage=${activeStage} merged=${merged} onAssetsChanged=${() => setAssetsVersion(v => v + 1)} />`
-                                      : h`<${JsonPanel} overrides=${overrides} baseConfig=${baseConfig} activeStage=${activeStage} validationErrors=${validationErrors} />`
+                            ${rightTab === 'preview'
+                                ? h`<${BrandingPreview} merged=${merged} activeTenant=${activeTenant} key=${'bp-' + assetsVersion} />`
+                                : rightTab === 'actions'
+                                ? h`<${ActionsPanel} activeTenant=${activeTenant} activeStage=${activeStage} merged=${merged} onAssetsChanged=${() => setAssetsVersion(v => v + 1)} />`
+                                : h`<${JsonPanel} overrides=${overrides} baseConfig=${baseConfig} activeStage=${activeStage} validationErrors=${validationErrors} />`
                             }
                         </div>
                     </aside>
-                `
-                        : h`
+                ` : h`
                     <!-- Empty state -->
                     <main class="flex-1 flex items-center justify-center">
                         <div class="text-center space-y-3">
@@ -2485,17 +1843,16 @@
                             </div>
                         </div>
                     </main>
-                `
-                }
+                `}
             </div>
         </div>
     `;
-            }
+}
 
-            // ─── Mount ───────────────────────────────────────────────────────────────────
+// ─── Mount ───────────────────────────────────────────────────────────────────
 
-            const root = createRoot(document.getElementById('root'));
-            root.render(h`<${App} />`);
-        </script>
-    </body>
+const root = createRoot(document.getElementById('root'));
+root.render(h`<${App} />`);
+    </script>
+</body>
 </html>
