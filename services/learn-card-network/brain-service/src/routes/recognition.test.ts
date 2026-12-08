@@ -637,6 +637,15 @@ describe('recognition approval identity', () => {
         expect(mocks.saveApproval).toHaveBeenCalledTimes(1);
     });
 
+    it('lets the signed-in owner approve even when the delegate configuration is malformed', async () => {
+        environment.RECOGNITION_APPROVAL_DELEGATES = '{';
+        const owner = await signedIn();
+        const review = await owner.reviewDraft(reviewInput);
+        await expect(
+            owner.approveDraft({ ...reviewInput, reviewDigest: review.reviewDigest })
+        ).resolves.toEqual(savedReceipt);
+    });
+
     it('authorizes a named delegate by the stored controller instead of the profile handle', async () => {
         environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({ [issuer.did]: delegate.did });
         const authorized = await signedIn({ ...delegate, displayName: 'Delegate' });

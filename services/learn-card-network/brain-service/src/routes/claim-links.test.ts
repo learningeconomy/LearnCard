@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TRPCError } from '@trpc/server';
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import { resolveTenantFromRequest } from '@learncard/email-templates';
+import base64url from 'base64url';
 
 const mocks = vi.hoisted(() => ({
     availability: vi.fn(),
+    findBoost: vi.fn(),
     recognitionApproval: vi.fn(),
     recover: vi.fn(),
     reserve: vi.fn(),
@@ -45,7 +47,7 @@ vi.mock('@accesslayer/claim-link-request', async importOriginal => ({
 }));
 vi.mock('@accesslayer/boost/read', async importOriginal => ({
     ...(await importOriginal<typeof import('@accesslayer/boost/read')>()),
-    getBoostByUri: async () => ({ dataValues: { id: 'one' } }),
+    getBoostByUri: mocks.findBoost,
 }));
 vi.mock('@accesslayer/boost/relationships/read', async importOriginal => ({
     ...(await importOriginal<typeof import('@accesslayer/boost/relationships/read')>()),
@@ -73,6 +75,7 @@ vi.mock('src/recognition/approvals', async importOriginal => ({
 }));
 
 import { boostsRouter } from './boosts';
+import { workflowsRouter } from './workflows';
 import type { Context } from './index';
 
 const input = {
@@ -100,6 +103,7 @@ const request = (method: 'GET' | 'POST') =>
 beforeEach(() => {
     vi.resetAllMocks();
     mocks.availability.mockResolvedValue('available');
+    mocks.findBoost.mockResolvedValue({ dataValues: { id: 'one' } });
     mocks.recognitionApproval.mockResolvedValue(null);
     mocks.recover.mockResolvedValue({ status: 'absent' });
     mocks.reserve.mockResolvedValue({ acquired: true });
@@ -386,5 +390,44 @@ describe('Recognition claim link recipient and replay binding', () => {
                 claimLinkSA: { endpoint: 'https://signer.example.test', name: 'school' },
             })
         ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    });
+});
+
+describe('VC-API claim link boundary', () => {
+    const exchange = { localWorkflowId: 'claim', localExchangeId: 'test-exchange' };
+    const presentation = {
+        '@context': ['https://www.w3.org/2018/credentials/v1'],
+        type: ['VerifiablePresentation'],
+        proof: [],
+    };
+
+    it.each([
+        ['initiation', exchange],
+        ['presentation', { ...exchange, verifiablePresentation: presentation }],
+    ])('rejects a Recognition-only claim before %s', async (_phase, request) => {
+        vi.spyOn(base64url, 'decode').mockReturnValueOnce(
+            JSON.stringify({ boostUri: input.boostUri, challenge: 'recognition-v1.fixture' })
+        );
+
+        await expect(
+            workflowsRouter.createCaller(context()).participateInExchange(request)
+        ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'Claim link is unavailable.' });
+        expect(mocks.findBoost).not.toHaveBeenCalled();
+        expect(mocks.use).not.toHaveBeenCalled();
+    });
+
+    it('continues an ordinary claim to the standard boost lookup', async () => {
+        vi.spyOn(base64url, 'decode').mockReturnValueOnce(
+            JSON.stringify({ boostUri: input.boostUri, challenge: input.challenge })
+        );
+        mocks.findBoost.mockResolvedValueOnce(null);
+
+        await expect(
+            workflowsRouter.createCaller(context()).participateInExchange(exchange)
+        ).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+            message: 'Exchange not found or not available for claiming',
+        });
+        expect(mocks.findBoost).toHaveBeenCalledWith(input.boostUri);
     });
 });

@@ -398,6 +398,7 @@ export const storageRouter = t.router({
                     });
                 }
 
+                // Store only the shared template. Recognition previews recheck the recipient and current revision.
                 await setStorageForUri(uri, boost);
 
                 return boost;
