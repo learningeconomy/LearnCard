@@ -1763,20 +1763,24 @@ export type RecognitionTemplatePreviewInput = z.infer<
     typeof RecognitionTemplatePreviewInputValidator
 >;
 
-const RecognitionTemplateReference = z.url().regex(ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN);
-const RecognitionTemplatePreview = RecognitionTemplatePreviewInputValidator.extend({
+const RecognitionTemplateReference = z
+    .url()
+    .pipe(z.string().regex(ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN));
+export const RecognitionTemplatePreviewValidator = RecognitionTemplatePreviewInputValidator.extend({
     name: RecognitionTemplateText,
     criteria: RecognitionTemplateCriteria.extend({ id: RecognitionTemplateReference.optional() }),
     alignment: z
         .array(RecognitionTemplateAlignment.extend({ targetUrl: RecognitionTemplateReference }))
         .optional(),
-    ctid: RecognitionTemplateText.regex(ACHIEVEMENT_TEMPLATE_CTID_PATTERN).optional(),
+    ctid: RecognitionTemplateText.pipe(
+        z.string().regex(ACHIEVEMENT_TEMPLATE_CTID_PATTERN)
+    ).optional(),
 });
 
 export const RecognitionTemplatePreviewResultValidator = z.discriminatedUnion('valid', [
     z.object({
         valid: z.literal(true),
-        preview: RecognitionTemplatePreview,
+        preview: RecognitionTemplatePreviewValidator,
     }),
     z.object({
         valid: z.literal(false),

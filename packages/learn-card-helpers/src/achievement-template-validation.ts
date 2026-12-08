@@ -3,14 +3,14 @@ import {
     ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN,
 } from '@learncard/types';
 
-interface AchievementTemplateFields {
+export interface AchievementTemplateFields {
     name?: string | undefined;
     criteria?: { id?: string | undefined } | undefined;
     alignment?: { targetUrl?: string | undefined }[] | undefined;
     ctid?: string | undefined;
 }
 
-type AchievementTemplateError = {
+export type AchievementTemplateError = {
     path: string;
     code: 'name_required' | 'invalid_url' | 'invalid_ctid';
 };
