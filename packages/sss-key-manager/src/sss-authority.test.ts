@@ -359,10 +359,17 @@ const setup = async (
                             ? {
                                   escrowPin: state.hasPin
                                       ? {
-                                            state: faults.pinState ?? 'enabled',
-                                            enabled: !faults.pinState,
+                                            state:
+                                                faults.pinState ??
+                                                (state.shareVersion === version
+                                                    ? 'enabled'
+                                                    : 'stale'),
+                                            enabled:
+                                                !faults.pinState && state.shareVersion === version,
                                             attemptsRemaining: faults.pinState ? 0 : 10,
-                                            salt: pinSalt,
+                                            ...(!faults.pinState && state.shareVersion === version
+                                                ? { salt: pinSalt }
+                                                : {}),
                                             wrongAttempts: 0,
                                         }
                                       : { state: 'none', enabled: false, attemptsRemaining: 0 },

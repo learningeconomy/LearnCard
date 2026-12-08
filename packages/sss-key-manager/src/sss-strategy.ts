@@ -1207,7 +1207,22 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
     // TODO(escrow): this cannot survive a reload; a cross-login guard needs the
     // server to expose a pending (unconfirmed) escrow record for the current version.
     let unenrolledRotation:
-        | { shares: SSSShares; shareVersion: number; primaryDid: string; clearPin?: boolean }
+        | {
+              shares: SSSShares;
+              shareVersion: number;
+              primaryDid: string;
+              clearPin?: boolean;
+              // A salt is public metadata, never retain the PIN or derived verifier.
+              confirmSource?: {
+                  salt: string;
+                  storageGeneration: number;
+                  shareVersion: number;
+                  authorityGeneration: string;
+                  pinGeneration: number;
+                  enrollmentEpoch: number;
+                  blobIdentity: string;
+              };
+          }
         | undefined;
 
     const escrowRequest = async <T>(
@@ -1686,11 +1701,21 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
         storage.assertCurrent();
         if (status.escrowOptedOut) return { enrolled: false, reason: 'opted-out' };
         // The confirm proves the current PIN under its current salt.
-        const confirmSalt = confirmPin !== undefined ? status.escrowPin?.salt : undefined;
+        let confirmSalt = confirmPin !== undefined ? status.escrowPin?.salt : undefined;
+        const pendingConfirm =
+            confirmPin !== undefined &&
+            status.escrowPin?.state === 'stale' &&
+            unenrolledRotation?.primaryDid === status.primaryDid &&
+            unenrolledRotation?.shareVersion === status.shareVersion &&
+            unenrolledRotation?.confirmSource?.storageGeneration === storageGeneration
+                ? unenrolledRotation.confirmSource
+                : undefined;
+        let confirmSource = pendingConfirm;
         if (confirmPin !== undefined) {
             const pinState = status.escrowPin?.state;
-            if (pinState === 'locked' || pinState === 'stale') throw new PinChangeRequiredError();
-            if (pinState !== 'enabled' || !confirmSalt)
+            if (pinState === 'locked' || (pinState === 'stale' && !pendingConfirm))
+                throw new PinChangeRequiredError();
+            if (!pendingConfirm && (pinState !== 'enabled' || !confirmSalt))
                 throw new Error('This account has no PIN to confirm.');
         }
         let currentlyEnrolled =
@@ -1743,6 +1768,40 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                 return { enrolled: false, reason: 'not-enrolled' };
             if (confirmPin !== undefined && !current.hasPin)
                 throw new Error('This account has no PIN to confirm.');
+            if (confirmPin !== undefined) {
+                // A failed contact confirm makes the server PIN stale solely because
+                // the shares advanced. Retry only against the exact unchanged signed
+                // authority copy from that rotation on this strategy/storage session.
+                const blobIdentity = current.envelope
+                    ? await getEscrowBlobIdentity(current.envelope)
+                    : undefined;
+                if (pendingConfirm) {
+                    if (
+                        current.shareVersion !== pendingConfirm.shareVersion ||
+                        current.authorityGeneration !== pendingConfirm.authorityGeneration ||
+                        current.pinGeneration !== pendingConfirm.pinGeneration ||
+                        current.enrollmentEpoch !== pendingConfirm.enrollmentEpoch ||
+                        blobIdentity !== pendingConfirm.blobIdentity
+                    )
+                        throw new PinChangeRequiredError();
+                    confirmSalt = pendingConfirm.salt;
+                } else if (
+                    confirmSalt &&
+                    blobIdentity &&
+                    current.shareVersion !== null &&
+                    current.shareVersion === status.shareVersion
+                ) {
+                    confirmSource = {
+                        salt: confirmSalt,
+                        storageGeneration,
+                        shareVersion: current.shareVersion,
+                        authorityGeneration: current.authorityGeneration,
+                        pinGeneration: current.pinGeneration,
+                        enrollmentEpoch: current.enrollmentEpoch,
+                        blobIdentity,
+                    };
+                }
+            }
             currentlyEnrolled =
                 currentlyEnrolled &&
                 current.status === 'active' &&
@@ -1958,6 +2017,7 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                       shareVersion,
                       primaryDid: status.primaryDid,
                       clearPin: clearPinForEnrollment,
+                      ...(confirmSource ? { confirmSource } : {}),
                   };
             await enrollEscrow(
                 params.token,
