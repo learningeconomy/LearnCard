@@ -35,6 +35,7 @@ import {
 import { getContractById } from '@accesslayer/consentflowcontract/read';
 import { getContractTermsById } from '@accesslayer/consentflowcontract/relationships/read';
 import { injectObv3AlignmentsIntoCredentialForBoost } from '@services/skills-provider/inject';
+import type { ProfileType } from 'types/profile';
 
 const isBoostCredential = (item: unknown): item is Record<string, unknown> =>
     !!item &&
@@ -204,6 +205,7 @@ export const storageRouter = t.router({
             const isLocalUri = !uriDomain || normalizedUriDomain === normalizedLocalDomain;
 
             let recognition: BoundRecognitionApproval | null = null;
+            let recognitionRecipient: ProfileType | null = null;
             if (challenge && isRecognitionClaimChallenge(challenge)) {
                 const unavailable = new TRPCError({
                     code: 'NOT_FOUND',
@@ -213,8 +215,11 @@ export const storageRouter = t.router({
                     throw unavailable;
                 }
                 const approval = await getApprovedRecognitionClaim(uri, challenge);
-                const profile = await resolveProfileFromContextDid(ctx.user?.did, localDomain);
-                if (!approval || !isApprovedRecognitionRecipient(approval, profile)) {
+                recognitionRecipient = await resolveProfileFromContextDid(
+                    ctx.user?.did,
+                    localDomain
+                );
+                if (!approval || !isApprovedRecognitionRecipient(approval, recognitionRecipient)) {
                     throw unavailable;
                 }
                 const availability = await getClaimLinkAvailability(approval.boostUri, challenge);
@@ -367,7 +372,9 @@ export const storageRouter = t.router({
                         message: 'Claim link is unavailable.',
                     });
                 }
-                const profile = await resolveProfileFromContextDid(ctx.user?.did, localDomain);
+                const profile =
+                    recognitionRecipient ??
+                    (await resolveProfileFromContextDid(ctx.user?.did, localDomain));
                 const canView = Boolean(profile && (await canProfileViewBoost(profile, instance)));
                 const isViewableByClaimLink = await isBoostViewableByClaimLink(instance);
 
