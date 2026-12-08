@@ -98,7 +98,7 @@ export const createMcpServer = (
     const server = new McpServer(serverInfo);
     const uiResourceUris = new Set<string>();
     for (const { uri, name, html } of uiResources) {
-        if (!uri.startsWith('ui://') || !new URL(uri).hostname) {
+        if (!uri.startsWith('ui://') || !URL.parse(uri)?.hostname) {
             throw new Error('MCP Apps resource needs a ui:// URI with a host');
         }
         if (uiResourceUris.has(uri)) throw new Error(`Duplicate MCP Apps resource ${uri}`);

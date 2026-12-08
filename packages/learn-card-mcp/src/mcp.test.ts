@@ -515,13 +515,16 @@ describe('createMcpApp', () => {
         ).toThrow(/Duplicate MCP Apps resource/);
     });
 
-    it('rejects a UI resource URI with no host during registration', () => {
-        expect(() =>
-            createMcpServer({ name: 'test-mcp', version: '0.0.0' }, [], undefined, [
-                { ...UI_RESOURCE, uri: 'ui:///preview.html' },
-            ])
-        ).toThrow(/ui:\/\/ URI with a host/);
-    });
+    it.each(['ui:///preview.html', 'ui://[invalid'] as const)(
+        'rejects a hostless or malformed resource URI during registration: %s',
+        uri => {
+            expect(() =>
+                createMcpServer({ name: 'test-mcp', version: '0.0.0' }, [], undefined, [
+                    { ...UI_RESOURCE, uri },
+                ])
+            ).toThrow(/MCP Apps resource needs a ui:\/\/ URI with a host/);
+        }
+    );
 
     it('turns McpToolError into a typed tool error', async () => {
         events.length = 0;
