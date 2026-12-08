@@ -567,9 +567,9 @@ export const planPrimaryEmail = async ({
         !current ||
         isSyntheticEmail(current) ||
         current === normalize(identity.email) ||
-        current === normalize(identity.primaryEmail?.email) ||
-        current === normalize(identity.primaryEmail?.replacedEmail) ||
-        current === email;
+        (identity.primaryEmail?.uid === uid &&
+            (current === normalize(identity.primaryEmail.email) ||
+                current === normalize(identity.primaryEmail.replacedEmail)));
     if (!replaceable) return { kind: 'own-email' };
 
     let reclaimUid: string | undefined;
@@ -1017,7 +1017,11 @@ export const demotePersonalEmail = async ({
     const promotedEmails = [record.email, record.replacedEmail].filter((value): value is string =>
         Boolean(value)
     );
-    const user = await getFirebaseUserOrUndefined(auth, record.uid);
+    const uidOwner = await findUserKeyByAuthProvider('firebase', record.uid);
+    const foreignOwner = Boolean(
+        uidOwner && identity.primaryDid && !getAccountDids(uidOwner).includes(identity.primaryDid)
+    );
+    const user = foreignOwner ? undefined : await getFirebaseUserOrUndefined(auth, record.uid);
     const held = normalize(user?.email);
     let restoredEmail: string | undefined;
     if (user && held && promotedEmails.includes(held)) {
@@ -1042,7 +1046,7 @@ export const demotePersonalEmail = async ({
 
     const account =
         userKey ??
-        (await findUserKeyByAuthProvider('firebase', record.uid)) ??
+        (foreignOwner ? null : uidOwner) ??
         (identity.primaryDid ? await findUserKeyByDid(identity.primaryDid) : null);
     if (account?._id && record.prevContactMethod) {
         for (const address of promotedEmails) {

@@ -283,7 +283,7 @@ export const classlinkRouter = t.router({
                 // release it so neither address resolves to a stale account. A no-op when that
                 // user is gone or already synthetic.
                 if (auth && existing && uid !== ownUid)
-                    await releaseClassLinkFirebaseEmail(auth, identityKey);
+                    await releaseClassLinkFirebaseEmail(auth, existing);
                 if (auth && uid !== joined)
                     await ensureClassLinkFirebaseUser(auth, uid, {
                         identityKey,

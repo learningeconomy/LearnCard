@@ -287,7 +287,7 @@ export const connectProcedures = {
                     existing.firebaseUid === classLinkFirebaseUid(identityKey)
                 ) {
                     const auth = environment.IS_E2E_TEST ? undefined : app?.auth();
-                    if (auth) await releaseClassLinkFirebaseEmail(auth, identityKey);
+                    if (auth) await releaseClassLinkFirebaseEmail(auth, existing);
                 }
                 // Lock every DID of the account, not just the caller's: a stored lock wins before
                 // the "not a student" cache is consulted, so a preferences read racing this

@@ -59,6 +59,7 @@ import {
     clearRecoveryEmailIfUnchanged,
     EscrowPinStatusValidator,
     findUserKeyByDid,
+    findAuthShareByVersion,
     findUniqueUserKeyByVerifiedRecoveryEmail,
     getEscrowPinStatus,
     hasUsableEscrow,
@@ -87,8 +88,8 @@ const hasRetainedRecovery = async (
     const hasMethod = (userKey.recoveryMethods ?? []).some(
         method =>
             ['passkey', 'phrase', 'backup'].includes(method.type) &&
-            method.shareVersion === userKey.shareVersion &&
             method.shareVersion !== undefined &&
+            Boolean(findAuthShareByVersion(userKey, method.shareVersion)) &&
             isRecoveryMethodConfirmed(userKey, method)
     );
     return (
@@ -484,6 +485,7 @@ const isSignInEmailOfAccount = async (
     const holder = await auth.getUserByEmail(normalize(email) as string).catch(() => undefined);
     return Boolean(
         holder &&
+        !holder.disabled &&
         (userKey.authProviders ?? []).some(
             provider => provider.type === 'firebase' && provider.id === holder.uid
         )
@@ -577,14 +579,17 @@ export const personalEmailProcedures = {
                 : undefined;
             const firebaseEmail = normalize(tUser?.email);
             const expected =
-                firebaseEmail && !isSyntheticEmail(firebaseEmail) ? firebaseEmail : undefined;
+                tUser && !tUser.disabled && firebaseEmail && !isSyntheticEmail(firebaseEmail)
+                    ? firebaseEmail
+                    : undefined;
             let emailPrimary =
                 emailVerified &&
                 record?.state === 'active' &&
                 record.uid === identity.firebaseUid &&
                 record.email === normalize(identity.personalEmail);
-            // Without Firebase Admin (tests) the record is trusted; otherwise check for drift.
-            if (emailPrimary && tUser && firebaseEmail !== record?.email) {
+            // A persisted promotion is not proof of a live Firebase login. Fail closed
+            // for missing/disabled users and lookup failures as well as email drift.
+            if (emailPrimary && (!tUser || tUser.disabled || firebaseEmail !== record?.email)) {
                 console.warn('classlink.primary_email.drift', { tenantId: identity.tenantId });
                 emailPrimary = false;
             }
@@ -592,19 +597,22 @@ export const personalEmailProcedures = {
             const drift = needsReconcile(identity)
                 ? undefined
                 : await findSignInEmailDrift(auth, identity, userKey);
+            const ownAddress =
+                expected && expected !== normalize(identity.email) ? expected : undefined;
+            const verifiedAccountAddress =
+                !record &&
+                emailVerified &&
+                auth &&
+                (await isSignInEmailOfAccount(auth, userKey, identity.personalEmail as string))
+                    ? normalize(identity.personalEmail)
+                    : undefined;
             const signInEmailSource = emailPrimary
                 ? ('personal' as const)
-                : !record &&
-                    ((expected && expected !== normalize(identity.email)) ||
-                        (emailVerified &&
-                            auth &&
-                            (await isSignInEmailOfAccount(
-                                auth,
-                                userKey,
-                                identity.personalEmail as string
-                            ))))
+                : !record && (ownAddress || verifiedAccountAddress)
                   ? ('account' as const)
                   : undefined;
+            // Prefer the actual independent login to an unbound continuity address.
+            const signInAddress = ownAddress ?? verifiedAccountAddress ?? expected;
             const hasUserRecoveryMethod = confirmed.some(method => method.type !== 'escrow');
             const escrowUsable = hasUsableEscrow(userKey);
             const optedOut = Boolean(userKey.escrowOptedOutAt) || !isEscrowEnabled();
@@ -640,7 +648,7 @@ export const personalEmailProcedures = {
                     ? { maskedEmail: maskEmail(identity.personalEmail) }
                     : {}),
                 // T's real (non-synthetic) Firebase email, the address it signs in with now.
-                ...(expected ? { maskedSignInEmail: maskEmail(expected) } : {}),
+                ...(signInAddress ? { maskedSignInEmail: maskEmail(signInAddress) } : {}),
                 emailPrimary,
                 // Always: the client's same-session gate for `confirmPin` needs it, including
                 // when the digest is stale without a promotion (e.g. after removal).
