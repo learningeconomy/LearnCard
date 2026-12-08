@@ -27,7 +27,10 @@ vi.mock('../src/helpers/classlink.config', async importOriginal => ({
 }));
 
 import { classlinkRouter } from '../src/routes/classlink';
-import { getClassLinkIdentitiesCollection } from '../src/models/ClassLinkIdentity';
+import {
+    getClassLinkIdentitiesCollection,
+    upsertClassLinkIdentity,
+} from '../src/models/ClassLinkIdentity';
 import {
     getTranscriptRequestsCollection,
     createTranscriptRequest,
@@ -45,6 +48,7 @@ import { getClassLinkSubjectCleanupCollection } from '../src/models/ClassLinkSub
 import {
     canDeletePersonalEmailSubject,
     deleteClassLinkDataForAccount,
+    prepareClassLinkSubjectCleanup,
 } from '../src/helpers/classlinkDeletion.helpers';
 import { createInMemoryAdminAuth, getAdminAuth } from '../src/helpers/firebaseAdminAuth.helpers';
 import { syntheticEmailForUid } from '../src/helpers/syntheticEmail.helpers';
@@ -203,17 +207,44 @@ describe('ClassLink account cleanup', () => {
         });
 
         it.each([
-            { label: 'retired personal email', currentLink: false, liveContact: false, removed: 1 },
-            { label: 'current personal email', currentLink: true, liveContact: false, removed: 0 },
+            {
+                label: 'retired personal email',
+                currentLink: false,
+                liveContact: false,
+                schoolOwner: undefined,
+                removed: 1,
+            },
+            {
+                label: 'current personal email',
+                currentLink: true,
+                liveContact: false,
+                schoolOwner: undefined,
+                removed: 0,
+            },
             {
                 label: 'independent contact email',
                 currentLink: false,
                 liveContact: true,
+                schoolOwner: undefined,
                 removed: 0,
+            },
+            {
+                label: 'another school identity using the address',
+                currentLink: false,
+                liveContact: false,
+                schoolOwner: 'subject',
+                removed: 0,
+            },
+            {
+                label: 'school address associated with a different subject',
+                currentLink: false,
+                liveContact: false,
+                schoolOwner: 'different-subject',
+                removed: 1,
             },
         ])(
             'reconciles a maintenance checkpoint with a $label',
-            async ({ currentLink, liveContact, removed }) => {
+            async ({ currentLink, liveContact, schoolOwner, removed }) => {
                 const { retryDueClassLinkSubjectCleanup } =
                     await import('../src/helpers/classlinkCleanup.helpers');
                 // Independent synthetic records for an authorized maintenance checkpoint
@@ -238,6 +269,23 @@ describe('ClassLink account cleanup', () => {
                             },
                         }
                     );
+                }
+                if (schoolOwner) {
+                    const email = 'personal@cleanup.example.test';
+                    await getClassLinkIdentitiesCollection().insertOne({
+                        identityKey: 'classlink:other-school:identity',
+                        tenantId: 'other-school',
+                        sub: 'other-sub',
+                        role: 'student',
+                        email,
+                        verifiedSchoolEmail: { address: email, at: new Date() },
+                        state: 'XX',
+                        firebaseUid: 'other-school-uid',
+                        subject: schoolOwner,
+                        lastAuthTime: new Date(),
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    });
                 }
                 const captured = await getAuthSubjectsCollection().find({}).toArray();
                 await getClassLinkSubjectCleanupCollection().insertOne({
@@ -269,6 +317,55 @@ describe('ClassLink account cleanup', () => {
                 expect(await getClassLinkSubjectCleanupCollection().countDocuments({})).toBe(0);
             }
         );
+
+        it('retires a preparatory checkpoint after the original identity is refreshed', async () => {
+            const { retryDueClassLinkSubjectCleanup } =
+                await import('../src/helpers/classlinkCleanup.helpers');
+            await addSubjects();
+            await getClassLinkIdentitiesCollection().updateOne(
+                { identityKey },
+                { $set: { updatedAt: new Date(0) } }
+            );
+            const original = (await getClassLinkIdentitiesCollection().findOne({ identityKey }))!;
+            await prepareClassLinkSubjectCleanup(
+                original,
+                'classlink:cleanup:maintenance-fixture',
+                did
+            );
+            await expect(
+                retryDueClassLinkSubjectCleanup(new Date(), { limit: 1 })
+            ).resolves.toEqual({
+                processed: 1,
+                deferred: 1,
+                authSubjects: 0,
+            });
+            expect(await getClassLinkSubjectCleanupCollection().countDocuments({})).toBe(1);
+            expect(await getAuthSubjectsCollection().countDocuments({})).toBe(2);
+
+            // A normal identity refresh uses the same model upsert as ClassLink sign-in.
+            const refreshed = await upsertClassLinkIdentity({
+                identityKey,
+                tenantId: original.tenantId,
+                sub: original.sub,
+                role: original.role,
+                email: original.email,
+                state: original.state,
+                firebaseUid: original.firebaseUid,
+                subject: original.subject,
+                lastAuthTime: new Date(),
+                sealedStateStudentId: null,
+            });
+            expect(refreshed.updatedAt.getTime()).toBeGreaterThan(original.updatedAt.getTime());
+
+            await expect(
+                retryDueClassLinkSubjectCleanup(new Date(Date.now() + 16 * 60_000), { limit: 1 })
+            ).resolves.toEqual({ processed: 1, deferred: 0, authSubjects: 0 });
+            expect(await getClassLinkSubjectCleanupCollection().countDocuments({})).toBe(0);
+            expect(await getAuthSubjectsCollection().countDocuments({})).toBe(2);
+            expect(await getClassLinkIdentitiesCollection().countDocuments({ identityKey })).toBe(
+                1
+            );
+        });
 
         it('retries authentication cleanup on a subsequent orphan sweep', async () => {
             const { cleanupOrphanClassLinkData } =
@@ -732,6 +829,25 @@ describe('ClassLink account cleanup', () => {
                 ).toBe(0);
             });
 
+            it('preserves a current school-email association when releasing the personal link', async () => {
+                await getUserKeysCollection().deleteMany({ primaryDid: did });
+                await getClassLinkIdentitiesCollection().updateOne(
+                    { identityKey: 'classlink:cleanup:identity' },
+                    {
+                        $set: {
+                            email: personal,
+                            verifiedSchoolEmail: { address: personal, at: new Date() },
+                        },
+                    }
+                );
+                await expect(
+                    canDeletePersonalEmailSubject(personal, 'subject', deletedAccount, {
+                        accountDeleted: true,
+                        releasingIdentityKey: 'classlink:cleanup:identity',
+                    })
+                ).resolves.toBe(false);
+            });
+
             it('canDeletePersonalEmailSubject skips the contact check only for a deleted account', async () => {
                 await expect(
                     canDeletePersonalEmailSubject(personal, 'subject', deletedAccount)
@@ -740,6 +856,7 @@ describe('ClassLink account cleanup', () => {
                 await expect(
                     canDeletePersonalEmailSubject(personal, 'subject', deletedAccount, {
                         accountDeleted: true,
+                        releasingIdentityKey: 'classlink:cleanup:identity',
                     })
                 ).resolves.toBe(true);
             });

@@ -1044,7 +1044,8 @@ export const personalEmailProcedures = {
                             await canDeletePersonalEmailSubject(
                                 previous,
                                 identity.subject,
-                                current ?? userKey
+                                current ?? userKey,
+                                { releasingIdentityKey: identity.identityKey }
                             )
                         ) {
                             await lock.assertHeld();
@@ -1202,7 +1203,9 @@ export const personalEmailProcedures = {
                 }
                 if (
                     address &&
-                    (await canDeletePersonalEmailSubject(address, identity.subject, account))
+                    (await canDeletePersonalEmailSubject(address, identity.subject, account, {
+                        releasingIdentityKey: identity.identityKey,
+                    }))
                 ) {
                     await lock.assertHeld();
                     await getAuthSubjectsCollection().deleteOne({
