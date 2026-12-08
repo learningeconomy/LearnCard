@@ -73,7 +73,7 @@ describe('wage percentile chart with synthetic data', () => {
         draw();
         expand();
         const figure = screen.getByRole('figure', {
-            name: /Synthetic occupation.*per year.*Synthetic area.*synthetic-year/,
+            name: /Synthetic occupation.*per year.*Synthetic area.*Reference year unavailable/,
         });
         expect(within(figure).getAllByRole('term')).toHaveLength(5);
         expect(within(figure).getAllByRole('definition')).toHaveLength(5);
@@ -367,7 +367,7 @@ describe('synthetic annual and hourly wage rows', () => {
             expand();
             expect(screen.getAllByRole('term')).toHaveLength(5);
             expect(screen.getByRole('figure')).toHaveAccessibleName(
-                /Synthetic wage occupation.*Synthetic test area.*synthetic-year/
+                /Synthetic wage occupation.*Synthetic test area.*Reference year unavailable/
             );
             expect(container.textContent).not.toMatch(/\$|USD/);
             if (row.RateType === 'Annual') {
@@ -387,3 +387,47 @@ describe('synthetic annual and hourly wage rows', () => {
         }
     );
 });
+
+it.each(SYNTHETIC_WAGE_OCCUPATION.Wages.NationalWagesList)(
+    'includes verified currency in $RateType markers, tooltip and accessible values without moving markers',
+    async row => {
+        const { SYNTHETIC_WAGE_METADATA } =
+            await import('./__fixtures__/synthetic-wage-occupation');
+        const { container } = render(
+            <AiPathwayWagePercentileChart
+                occupation="Synthetic occupation"
+                presentation={buildWagePresentation({
+                    origin: 'supplied',
+                    source: row,
+                    referenceYear: '2001',
+                    metadata: SYNTHETIC_WAGE_METADATA,
+                })}
+            />
+        );
+        expand();
+        const median = marker(container, 50);
+        expect(median).toHaveAccessibleName(/USD/);
+        expect(screen.getByRole('figure')).toHaveAccessibleName(/2001.*Currency: USD/);
+        expect(parseFloat(median.style.left)).toBeCloseTo(
+            row.RateType === 'Annual' ? 37.5 : 36.4486,
+            4
+        );
+        fireEvent.click(median);
+        expect(screen.getByRole('tooltip')).toHaveAccessibleName(/USD/);
+        expect(screen.getByRole('tooltip')).not.toHaveTextContent('USD');
+        expect(screen.getByRole('tooltip')).toHaveTextContent(
+            row.RateType === 'Annual' ? '$85,000' : '$31.75'
+        );
+        expect(
+            screen.getByText(row.RateType === 'Annual' ? '$40,000' : '$12.25', {
+                selector: 'bdi.font-medium',
+            })
+        ).toBeVisible();
+        expect(
+            screen.getAllByText(
+                new RegExp(`\\$${row.RateType === 'Annual' ? '85,000' : '31.75'} per .*USD`),
+                { selector: '.sr-only' }
+            )
+        ).toHaveLength(1);
+    }
+);

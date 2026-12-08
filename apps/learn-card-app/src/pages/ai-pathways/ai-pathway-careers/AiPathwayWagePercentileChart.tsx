@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 
 import * as m from '../../../paraglide/messages.js';
 import { useLocale } from '../../../i18n';
-import { formatWageAmount } from './wage-presentation.formatting';
+import { formatWageAmount, getWageUnitLabel } from './wage-presentation.formatting';
 import type { WagePercentileMarker, WagePresentation } from './wage-presentation.types';
 
 // Distinct vertical tiers separate even coincident markers; endpoints cannot coincide
@@ -107,11 +107,13 @@ export const AiPathwayWagePercentileChart: React.FC<{
     }, [activePercentile, locale, presentation]);
     if (presentation.status !== 'available') return null;
 
-    const { chart, range, values, rateType, source, referenceYear } = presentation;
-    const unit =
-        rateType === 'Annual' ? m['wagePresentation.perYear']() : m['wagePresentation.perHour']();
-    const amount = (value: number): string => formatWageAmount(value, rateType, locale);
-    const fullAmount = (value: number): string => formatWageAmount(value, rateType, locale, 'full');
+    const { chart, range, values, rateType, attribution } = presentation;
+    const unit = getWageUnitLabel(rateType);
+    const accessibleUnit = getWageUnitLabel(rateType, attribution.currencyCode);
+    const amount = (value: number): string =>
+        formatWageAmount(value, rateType, locale, 'display', attribution.currencyCode);
+    const fullAmount = (value: number): string =>
+        formatWageAmount(value, rateType, locale, 'full', attribution.currencyCode);
     const entries = [
         {
             percentile: 10,
@@ -176,15 +178,8 @@ export const AiPathwayWagePercentileChart: React.FC<{
             );
         }, 160);
     };
-    const area =
-        typeof source.AreaName === 'string' && source.AreaName.trim()
-            ? source.AreaName
-            : m['wagePresentation.areaUnavailable']();
-    const year =
-        (typeof referenceYear === 'string' && referenceYear.trim()) ||
-        (typeof referenceYear === 'number' && Number.isFinite(referenceYear))
-            ? String(referenceYear)
-            : m['wagePresentation.yearUnavailable']();
+    const area = attribution.area ?? m['wagePresentation.areaUnavailable']();
+    const year = attribution.referenceYear ?? m['wagePresentation.yearUnavailable']();
 
     return (
         <figure
@@ -195,8 +190,15 @@ export const AiPathwayWagePercentileChart: React.FC<{
             className="w-full min-w-0 text-start font-poppins"
         >
             <figcaption id={captionId} className="sr-only">
-                {m['wagePresentation.chartDescription']({ occupation, unit, area, year })}{' '}
-                {m['wagePresentation.currencyUnavailable']()}{' '}
+                {m['wagePresentation.chartDescription']({
+                    occupation,
+                    unit: accessibleUnit,
+                    area,
+                    year,
+                })}{' '}
+                {attribution.currencyCode
+                    ? m['wagePresentation.currencyLabel']({ currency: attribution.currencyCode })
+                    : m['wagePresentation.currencyUnavailable']()}{' '}
                 {m['wagePresentation.chartStemDescription']()}
             </figcaption>
             {chart.status === 'available' ? (
@@ -245,7 +247,7 @@ export const AiPathwayWagePercentileChart: React.FC<{
                                     aria-label={m['wagePresentation.percentileValue']({
                                         percentile: entry.label,
                                         value: fullAmount(marker.value),
-                                        unit,
+                                        unit: accessibleUnit,
                                     })}
                                     aria-describedby={
                                         activeEntry?.percentile === marker.percentile
@@ -383,7 +385,7 @@ export const AiPathwayWagePercentileChart: React.FC<{
                                     <span className="sr-only">
                                         {m['wagePresentation.amountWithUnit']({
                                             value: fullAmount(entry.value),
-                                            unit,
+                                            unit: accessibleUnit,
                                         })}
                                     </span>
                                 </dd>
@@ -398,6 +400,11 @@ export const AiPathwayWagePercentileChart: React.FC<{
                         ref={tooltip}
                         id={tooltipId}
                         role="tooltip"
+                        aria-label={m['wagePresentation.percentileValue']({
+                            percentile: activeEntry.label,
+                            value: fullAmount(activeEntry.value),
+                            unit: accessibleUnit,
+                        })}
                         dir={locale === 'ar' ? 'rtl' : 'ltr'}
                         onPointerEnter={cancelClose}
                         onPointerLeave={scheduleClose}
