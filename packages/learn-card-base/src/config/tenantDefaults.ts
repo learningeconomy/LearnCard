@@ -125,7 +125,6 @@ export const DEFAULT_LEARNCARD_TENANT_CONFIG: TenantConfig = {
         sentryEnv: 'production',
         sentryTraceDomains: ['network.learncard.com', 'api.learncard.app', 'cloud.learncard.com'],
         launchDarklyClientId: '63dabf3982caed12cac3e55c',
-        userflowToken: 'ct_qq6z63mixbhyzbzsgmivgrftda',
         googleMapsApiKey: undefined,
 
         analyticsProvider: 'noop',
