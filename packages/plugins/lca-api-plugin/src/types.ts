@@ -605,6 +605,7 @@ export type LCAPluginMethods = {
         firebaseUserDeleted?: boolean;
         classLinkCleanupPending?: boolean;
         legacyAccount?: boolean;
+        requiresReauthorization?: boolean;
     }>;
 
     deleteMyClassLinkData: () => Promise<{ deleted: number }>;

@@ -150,7 +150,7 @@ export const finishServerDeletion = async (
     // Persist a negative result, release the enrollment barrier, and require fresh
     // authenticated authorization before reopening the same receipt.
     const requireFreshAuthorization = () =>
-        checkpoint({ success: false, firebaseUserDeleted: false });
+        checkpoint({ success: false, firebaseUserDeleted: false, requiresReauthorization: true });
     const firebaseState =
         provider.type === 'firebase' ? await firebaseRecordState(pending) : 'gone';
     if (firebaseState === 'unconfirmed') return requireFreshAuthorization();

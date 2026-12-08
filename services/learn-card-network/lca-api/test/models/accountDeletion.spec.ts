@@ -69,6 +69,7 @@ describe('account lifecycle checkpoint', () => {
             expect(await finishServerDeletion(id, pending)).toEqual({
                 success: false,
                 firebaseUserDeleted: false,
+                requiresReauthorization: true,
             });
             expect(e2eAdminAuth.peek(provider.id)).toBeDefined();
             expect(await hasPendingAccountDeletion(provider, did)).toBe(false);

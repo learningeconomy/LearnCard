@@ -8,6 +8,8 @@ export interface DeletionOutcome {
     firebaseUserDeleted: boolean;
     classLinkCleanupPending?: boolean;
     legacyAccount?: boolean;
+    /** Terminal conflict: client must obtain a fresh, explicit authorization. */
+    requiresReauthorization?: boolean;
 }
 
 export interface PendingAccountDeletion {

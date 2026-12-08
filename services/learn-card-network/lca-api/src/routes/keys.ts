@@ -2283,13 +2283,15 @@ export const keysRouter = t.router({
             const id = deletionReceiptId(ctx.tenant?.id, ctx.user.did, input.operationId);
             const receipt = await readDeletionReceipt(id);
             if (!receipt) return null;
-            // A failed terminal checkpoint is not a completed deletion. Returning null
-            // asks the client to submit fresh provider proof for the same operation.
-            if (receipt.outcome) return receipt.outcome.success ? receipt.outcome : null;
+            // Distinguish an absent receipt from a terminal conflict. Only the latter
+            // permits the client to clear its journal and ask for fresh authorization.
+            if (receipt.outcome)
+                return receipt.outcome.success
+                    ? receipt.outcome
+                    : { ...receipt.outcome, requiresReauthorization: true };
 
             if (!receipt.pending) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-            const outcome = await resumePendingDeletion(id, receipt.pending);
-            return outcome.success ? outcome : null;
+            return resumePendingDeletion(id, receipt.pending);
         }),
 
     deleteUserKey: didAndChallengeRoute
@@ -2317,6 +2319,7 @@ export const keysRouter = t.router({
                 firebaseUserDeleted: z.boolean().optional(),
                 classLinkCleanupPending: z.boolean().optional(),
                 legacyAccount: z.boolean().optional(),
+                requiresReauthorization: z.boolean().optional(),
             })
         )
         .mutation(async ({ ctx, input }) => {
