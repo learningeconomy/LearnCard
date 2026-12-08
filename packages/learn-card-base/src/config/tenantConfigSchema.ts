@@ -407,7 +407,6 @@ export const tenantObservabilityConfigSchema = z
         sentryEnv: z.string().optional(),
         sentryTraceDomains: z.array(z.string()).optional(),
         launchDarklyClientId: z.string().default(''),
-        userflowToken: z.string().default(''),
         googleMapsApiKey: z.string().optional(),
 
         analyticsProvider: z.enum(['posthog', 'firebase', 'noop']).default('noop'),
