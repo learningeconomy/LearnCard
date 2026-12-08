@@ -104,7 +104,7 @@ const good = {
     MCP_AWS_ROLE_ARN: 'arn:aws:iam::111111111111:role/staging-runtime',
     MCP_BEDROCK_GUARDRAIL_ID: 'gr-staging', MCP_BEDROCK_GUARDRAIL_VERSION: '3',
     MCP_QDRANT_HOST: 'qdrant.internal', MCP_QDRANT_PORT: '', MCP_QDRANT_HTTPS: 'true', MCP_QDRANT_PREFIX: 'stg',
-    MCP_REDIS_PREFIX: '', MCP_LLM_PROVIDER: '', MCP_EMBEDDINGS_PROVIDER: '', MCP_EMBEDDINGS_READ_GENERATION: '',
+    MCP_MONGO_DB: '', MCP_REDIS_PREFIX: '', MCP_LLM_PROVIDER: '', MCP_EMBEDDINGS_PROVIDER: '', MCP_EMBEDDINGS_READ_GENERATION: '',
     MCP_EMBEDDINGS_WRITE_GENERATION: '', MCP_EMBEDDINGS_DUAL_WRITE: '', MCP_BEDROCK_EMBEDDINGS_ENABLED: '',
 };
 function validate(t, overrides = {}) {
@@ -138,6 +138,15 @@ test('validate passes and passes only the vars that are set, as --env pairs', t 
     assert.match(out, /^issuer=https:\/\/staging-lca-backend\.fly\.dev\/$/m);
     assert.match(out, /^resource=https:\/\/mcp-learncard-staging\.fly\.dev\/$/m);
     assert.doesNotMatch(result.stdout + result.stderr, /staging-runtime/, 'the log names env keys, not values');
+});
+
+// The manual runbook passes MONGO_DB with --env, so CI has to carry it too (name map: MCP_MONGO_DB -> MONGO_DB).
+test('validate passes MONGO_DB through as --env when MCP_MONGO_DB is set', t => {
+    const { result, dir } = validate(t, { MCP_MONGO_DB: 'staging_db' });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const overrides = readFileSync(path.join(dir, 'mcp-staging-env-overrides'), 'utf8').split('\n');
+    assert.ok(overrides.includes('MONGO_DB=staging_db'));
+    assert.ok(readFileSync(path.join(dir, 'mcp-staging-env-names'), 'utf8').split('\n').includes('MONGO_DB'));
 });
 
 test('validate passes embedding settings through when set', t => {
@@ -242,6 +251,27 @@ for (const shadow of ['QDRANT_HOST', 'AWS_ROLE_ARN', 'DOMAIN', 'MCP_SERVER_URL',
         assert.match(result.stdout, new RegExp(shadow));
     });
 }
+
+test('drift guard accepts a MONGO_DB env key that the deploy passes (manual runbook deploy, then CI)', t => {
+    const result = drift(t, {
+        machines: machinesFor([...liveEnv, 'MONGO_DB']),
+        managed: 'AWS_ROLE_ARN\nBEDROCK_GUARDRAIL_ID\nBEDROCK_GUARDRAIL_VERSION\nQDRANT_HOST\nQDRANT_HTTPS\nQDRANT_PREFIX\nMONGO_DB\n',
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('drift guard names MONGO_DB when the app has it as env and the Environment has no MCP_MONGO_DB', t => {
+    const result = drift(t, { machines: machinesFor([...liveEnv, 'MONGO_DB']) });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /MONGO_DB/);
+});
+
+test('drift guard blocks a MONGO_DB secret only when the deploy also passes MONGO_DB', t => {
+    const managed = 'AWS_ROLE_ARN\nBEDROCK_GUARDRAIL_ID\nBEDROCK_GUARDRAIL_VERSION\nQDRANT_HOST\nQDRANT_HTTPS\nQDRANT_PREFIX\nMONGO_DB\n';
+    const both = drift(t, { secrets: [...bootSecrets, 'MONGO_DB'], managed });
+    assert.equal(both.status, 1, both.stdout + both.stderr);
+    assert.match(both.stdout, /secret named MONGO_DB/);
+});
 
 test('drift guard leaves unrelated secrets alone (MONGO_DB, QDRANT_API_KEY)', t => {
     assert.equal(drift(t, { secrets: [...bootSecrets, 'MONGO_DB', 'QDRANT_API_KEY', 'REDIS_PASSWORD'] }).status, 0);

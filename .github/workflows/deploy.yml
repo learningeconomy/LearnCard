@@ -511,12 +511,50 @@ jobs:
                     echo "aip_mcp_matrix_has_legs=false" >> "$GITHUB_OUTPUT"
                   fi
 
+            # MCP staging keeps its own baseline: the last Deploy run where the staging job succeeded
+            # (scripts/resolve-mcp-staging-range.cjs). Only looked up when this run could deploy it.
+            - name: Select last successful MCP staging deployment range
+              id: mcp-staging-range
+              if: github.event_name != 'workflow_dispatch' && steps.check_release.outputs.is_release != 'true' && vars.MCP_STAGING_DEPLOY_ENABLED == 'true'
+              uses: actions/github-script@v8
+              with:
+                  retries: 3
+                  script: |
+                      const { resolveMcpStagingRange } = require('./scripts/resolve-mcp-staging-range.cjs');
+                      const range = await resolveMcpStagingRange({
+                        github,
+                        repo: context.repo,
+                        head: context.sha,
+                        runId: context.runId,
+                        warn: message => core.warning(message),
+                      });
+                      core.setOutput('base', range.base);
+                      core.setOutput('head', range.head);
+                      await core.summary.addHeading('MCP staging comparison range').addTable([
+                        [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+                        ...Object.entries(range).map(([key, value]) => [key, value]),
+                      ]).write();
+
+            - name: Get MCP staging affected list
+              id: mcp-staging-affected
+              if: steps.mcp-staging-range.outcome == 'success'
+              env:
+                  NX_BASE: ${{ steps.mcp-staging-range.outputs.base }}
+                  NX_HEAD: ${{ steps.mcp-staging-range.outputs.head }}
+              run: |
+                  set -o pipefail
+                  affected="$(bunx nx show projects --affected --base="$NX_BASE" --head="$NX_HEAD" | paste -sd, -)"
+                  echo "affected=$affected" >> "$GITHUB_OUTPUT"
+                  echo "MCP staging affected projects: $affected"
+
             # AI Passport MCP server, staging (Fly app mcp-learncard-staging), its own job. Automatic
             # runs need the repo var MCP_STAGING_DEPLOY_ENABLED='true' (the production leg's
             # MCP_DEPLOY_ENABLED stays separate, so enabling staging never enables production).
             # A push deploys when Nx marks ai-passport-backend affected, the same signal the staging
             # API leg uses (it covers src/, Dockerfile.mcp, fly.mcp.staging.toml and every workspace
             # package the server imports), or when this workflow changed in the compared range.
+            # The range starts at the last Deploy run in which this job itself succeeded, not at the
+            # shared Deploy baseline, so changes merged while the switch was off still deploy later.
             # Release commits skip it. Manual dispatch ignores the var.
             - name: Determine AI Passport MCP Staging Deployment
               id: mcp-staging-env
@@ -525,9 +563,9 @@ jobs:
                   TARGET_ENVIRONMENT: ${{ inputs.target-environment }}
                   DEPLOY_MCP: ${{ inputs.deploy-ai-passport-mcp }}
                   IS_RELEASE: ${{ steps.check_release.outputs.is_release }}
-                  AFFECTED: ${{ steps.affected.outputs.affected }}
-                  NX_BASE: ${{ steps.range.outputs.base }}
-                  NX_HEAD: ${{ steps.range.outputs.head }}
+                  AFFECTED: ${{ steps.mcp-staging-affected.outputs.affected }}
+                  NX_BASE: ${{ steps.mcp-staging-range.outputs.base }}
+                  NX_HEAD: ${{ steps.mcp-staging-range.outputs.head }}
                   MCP_STAGING_DEPLOY_ENABLED: ${{ vars.MCP_STAGING_DEPLOY_ENABLED }}
               run: |
                   # Exact match so a project whose name prefixes another can't false-match.
@@ -3006,6 +3044,7 @@ jobs:
                   MCP_QDRANT_PORT: ${{ vars.MCP_QDRANT_PORT }}
                   MCP_QDRANT_HTTPS: ${{ vars.MCP_QDRANT_HTTPS }}
                   MCP_QDRANT_PREFIX: ${{ vars.MCP_QDRANT_PREFIX }}
+                  MCP_MONGO_DB: ${{ vars.MCP_MONGO_DB }}
                   MCP_REDIS_PREFIX: ${{ vars.MCP_REDIS_PREFIX }}
                   MCP_LLM_PROVIDER: ${{ vars.MCP_LLM_PROVIDER }}
                   MCP_EMBEDDINGS_PROVIDER: ${{ vars.MCP_EMBEDDINGS_PROVIDER }}
@@ -3057,7 +3096,7 @@ jobs:
                   # Names map to Fly env names with an MCP_ prefix. Required ones have no safe
                   # code default for staging; the rest are passed only when set.
                   REQUIRED=(AWS_ROLE_ARN BEDROCK_GUARDRAIL_ID BEDROCK_GUARDRAIL_VERSION QDRANT_HOST)
-                  OPTIONAL=(QDRANT_PORT QDRANT_HTTPS QDRANT_PREFIX REDIS_PREFIX LLM_PROVIDER
+                  OPTIONAL=(QDRANT_PORT QDRANT_HTTPS QDRANT_PREFIX MONGO_DB REDIS_PREFIX LLM_PROVIDER
                             EMBEDDINGS_PROVIDER EMBEDDINGS_READ_GENERATION EMBEDDINGS_WRITE_GENERATION
                             EMBEDDINGS_DUAL_WRITE BEDROCK_EMBEDDINGS_ENABLED)
                   value_of() { local var="MCP_$1"; printf '%s' "${!var}"; }

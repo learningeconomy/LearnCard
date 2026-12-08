@@ -62,9 +62,11 @@ Secrets that apply only if the staging API uses them: `REDIS_PASSWORD`, `QDRANT_
 `EMBEDDINGS_DUAL_WRITE=true`) or runs `LLM_PROVIDER=openai`. A Bedrock LLM does not remove that need.
 
 Do not set `DOMAIN`, `MCP_SERVER_URL`, `LCA_URL`, `QDRANT_HOST`, `QDRANT_PORT`, `QDRANT_HTTPS`,
-`QDRANT_PREFIX`, `REDIS_PREFIX`, `MONGO_DB`, or `AWS_BEARER_TOKEN_BEDROCK` as Fly secrets.
+`QDRANT_PREFIX`, `REDIS_PREFIX`, or `AWS_BEARER_TOKEN_BEDROCK` as Fly secrets.
 A secret wins over `[env]` and `--env`, and the app would run a different value than the one you read.
-`QDRANT_API_KEY` is the one Qdrant setting that is a secret.
+`QDRANT_API_KEY` is the one Qdrant setting that is a secret. `MONGO_DB` is either a secret or an `--env`
+value, never both. The live app has it as a secret today, and the CI job accepts either (see
+[CI deploy](#ci-deploy)).
 
 ## Prerequisites
 
@@ -372,25 +374,33 @@ workspace packages through `@learncard/init`, `@learncard/mcp`, `@learncard/type
 workflow file is not in the Nx graph, so the job also checks `git diff` of `deploy.yml` over the same
 range. Tests for the affected projects must pass first, like every other leg.
 
+The range does not start at the shared Deploy baseline. It starts at the newest successful Deploy run in
+which this job itself succeeded (`scripts/resolve-mcp-staging-range.cjs`). A Deploy that skipped this job,
+because the switch was off or nothing was affected, therefore can't mark an MCP change as deployed. With
+no earlier successful staging job, or when run history can't be read, the range is the whole tree, so the
+first run after you turn the switch on deploys once to catch up. The lookup is bounded to 50 runs. Past
+that it also redeploys, which costs one idempotent build. It only runs when the switch is on.
+
 ### GitHub setup
 
 Add these. The job fails with the name of whatever is missing, and it never prints a value.
 
 Environment `ai-passport-mcp-staging`:
 
-| Name                                                                                                                                                                              | Kind   | Required          | Passed as                                                                  |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ----------------- | -------------------------------------------------------------------------- |
-| `FLY_API_TOKEN`                                                                                                                                                                   | secret | yes               | Fly token: `fly tokens create deploy -a mcp-learncard-staging`             |
-| `MCP_SMOKE_TOKEN`                                                                                                                                                                 | secret | no                | Bearer token for the authorized smoke checks (they are skipped without it) |
-| `MCP_AWS_ROLE_ARN`                                                                                                                                                                | var    | yes               | `AWS_ROLE_ARN` (never the production role)                                 |
-| `MCP_BEDROCK_GUARDRAIL_ID`                                                                                                                                                        | var    | yes               | `BEDROCK_GUARDRAIL_ID`                                                     |
-| `MCP_BEDROCK_GUARDRAIL_VERSION`                                                                                                                                                   | var    | yes               | `BEDROCK_GUARDRAIL_VERSION` (numeric)                                      |
-| `MCP_QDRANT_HOST`                                                                                                                                                                 | var    | yes               | `QDRANT_HOST`                                                              |
-| `MCP_QDRANT_PORT`                                                                                                                                                                 | var    | if set on the app | `QDRANT_PORT`                                                              |
-| `MCP_QDRANT_HTTPS`                                                                                                                                                                | var    | if set on the app | `QDRANT_HTTPS`                                                             |
-| `MCP_QDRANT_PREFIX`                                                                                                                                                               | var    | if set on the app | `QDRANT_PREFIX`                                                            |
-| `MCP_REDIS_PREFIX`                                                                                                                                                                | var    | if set on the app | `REDIS_PREFIX`                                                             |
-| `MCP_LLM_PROVIDER`, `MCP_EMBEDDINGS_PROVIDER`, `MCP_EMBEDDINGS_READ_GENERATION`, `MCP_EMBEDDINGS_WRITE_GENERATION`, `MCP_EMBEDDINGS_DUAL_WRITE`, `MCP_BEDROCK_EMBEDDINGS_ENABLED` | var    | if set on the app | the same name without `MCP_`                                               |
+| Name                                                                                                                                                                              | Kind   | Required                 | Passed as                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------ | ---------------------------------------------------------------------------------- |
+| `FLY_API_TOKEN`                                                                                                                                                                   | secret | yes                      | Fly token: `fly tokens create deploy -a mcp-learncard-staging`                     |
+| `MCP_SMOKE_TOKEN`                                                                                                                                                                 | secret | no                       | Bearer token for the authorized smoke checks (they are skipped without it)         |
+| `MCP_AWS_ROLE_ARN`                                                                                                                                                                | var    | yes                      | `AWS_ROLE_ARN` (never the production role)                                         |
+| `MCP_BEDROCK_GUARDRAIL_ID`                                                                                                                                                        | var    | yes                      | `BEDROCK_GUARDRAIL_ID`                                                             |
+| `MCP_BEDROCK_GUARDRAIL_VERSION`                                                                                                                                                   | var    | yes                      | `BEDROCK_GUARDRAIL_VERSION` (numeric)                                              |
+| `MCP_QDRANT_HOST`                                                                                                                                                                 | var    | yes                      | `QDRANT_HOST`                                                                      |
+| `MCP_QDRANT_PORT`                                                                                                                                                                 | var    | if set on the app        | `QDRANT_PORT`                                                                      |
+| `MCP_QDRANT_HTTPS`                                                                                                                                                                | var    | if set on the app        | `QDRANT_HTTPS`                                                                     |
+| `MCP_QDRANT_PREFIX`                                                                                                                                                               | var    | if set on the app        | `QDRANT_PREFIX`                                                                    |
+| `MCP_MONGO_DB`                                                                                                                                                                    | var    | if set as env on the app | `MONGO_DB` (leave unset while `MONGO_DB` is a Fly secret; setting both is refused) |
+| `MCP_REDIS_PREFIX`                                                                                                                                                                | var    | if set on the app        | `REDIS_PREFIX`                                                                     |
+| `MCP_LLM_PROVIDER`, `MCP_EMBEDDINGS_PROVIDER`, `MCP_EMBEDDINGS_READ_GENERATION`, `MCP_EMBEDDINGS_WRITE_GENERATION`, `MCP_EMBEDDINGS_DUAL_WRITE`, `MCP_BEDROCK_EMBEDDINGS_ENABLED` | var    | if set on the app        | the same name without `MCP_`                                                       |
 
 Repo variable `MCP_STAGING_DEPLOY_ENABLED=true` turns on the push trigger. Leave it unset and nothing
 deploys on push; dispatch still works.
@@ -408,8 +418,9 @@ on every deploy, from the Environment vars above, the same way the staging API l
 
 A guard stops the job before it ships anything if the live app has a machine env key that the toml and the
 Environment vars don't cover. It names the key and asks you to add the var. It also stops if a Fly secret
-has the name of a value the job passes, because the secret would win. `MONGO_DB` and `QDRANT_API_KEY` are
-not passed, so they can stay as Fly secrets. `AWS_WEB_IDENTITY_TOKEN_FILE` is not checked: Fly init sets
+has the name of a value the job passes, because the secret would win. `QDRANT_API_KEY` is never passed, so
+it stays a Fly secret. `MONGO_DB` can be a secret (leave `MCP_MONGO_DB` unset) or an env value (set
+`MCP_MONGO_DB`, which is what the manual runbook does). `AWS_WEB_IDENTITY_TOKEN_FILE` is not checked: Fly init sets
 it when `AWS_ROLE_ARN` is set.
 
 Production values are refused: the production app and role ARN, and the production issuer and resource URL.
