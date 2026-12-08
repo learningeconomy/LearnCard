@@ -40,26 +40,34 @@ const withProviderLock = async <T>(uid: string, work: () => Promise<T>): Promise
     }
 };
 
-/** Share enrollment and deletion use the same provider and signing-DID locks.
- * Acquire in a consistent order, and never continue a write after losing either lease. */
+/** Account lifecycle writes share the signing-DID lock and all relevant provider locks.
+ * Sort/deduplicate providers so links involving two providers cannot deadlock. */
 export const withAccountLifecycleLock = async <T>(
-    provider: AuthProviderMapping,
+    provider: AuthProviderMapping | AuthProviderMapping[],
     did: string,
     work: (lock: EmailChangeLock) => Promise<T>
 ): Promise<T> => {
+    const providerKeys = [
+        ...new Set(
+            (Array.isArray(provider) ? provider : [provider]).map(
+                mapping =>
+                    `account-lifecycle:provider:${JSON.stringify([mapping.type, mapping.id])}`
+            )
+        ),
+    ].sort();
+    const keys = [...providerKeys, `account-lifecycle:did:${did}`];
+    const acquire = (index: number, held: EmailChangeLock[]): Promise<T> => {
+        const key = keys[index];
+        if (key === undefined)
+            return work({
+                assertHeld: async () => {
+                    for (const lock of held) await lock.assertHeld();
+                },
+            });
+        return withEmailChangeLock(key, lock => acquire(index + 1, [...held, lock]));
+    };
     try {
-        return await withEmailChangeLock(
-            `account-lifecycle:provider:${JSON.stringify([provider.type, provider.id])}`,
-            providerLock =>
-                withEmailChangeLock(`account-lifecycle:did:${did}`, didLock =>
-                    work({
-                        assertHeld: async () => {
-                            await providerLock.assertHeld();
-                            await didLock.assertHeld();
-                        },
-                    })
-                )
-        );
+        return await acquire(0, []);
     } catch (error) {
         if (
             error instanceof TRPCError &&
