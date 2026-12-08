@@ -288,7 +288,7 @@ Mounted under a single lazy shell. The four modes share **one graph store** and 
 /pathways/endorsements       → incoming/outgoing endorsement requests
 ```
 
-Route registration lands in `src/AppRoutes.tsx` alongside the existing AiPathways line:
+Route registration lands in `src/Routes.tsx` alongside the existing AiPathways line:
 
 ```tsx
 const Pathways = lazyWithRetry(() => import('./pages/pathways/PathwaysShell'));
