@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Links, Meta, Scripts, isRouteErrorResponse, useRouteError } from 'react-router';
+import { Capacitor } from '@capacitor/core';
 
 import poppins400 from './assets/fonts/self-hosted/poppins-latin-400-normal.woff2?url';
 import poppins500 from './assets/fonts/self-hosted/poppins-latin-500-normal.woff2?url';
@@ -7,6 +8,7 @@ import poppins700 from './assets/fonts/self-hosted/poppins-latin-700-normal.woff
 import { CHUNK_PREFETCH_ELEMENT_ID, devChunkPrefetchList } from './buildPlugins/chunkPrefetchList';
 import { environment } from './config/environment';
 import { ACCESSIBILITY_WIDGET_SCRIPT } from './document/accessibilityWidgetScript';
+import { applyNativeViewportRestrictions } from './helpers/applyNativeViewportRestrictions';
 import { getRegisteredApp } from './routing/appRegistry';
 
 // The first screen (login) renders Poppins 400/500/700 latin; fetch them with the CSS.
@@ -96,6 +98,8 @@ export function HydrateFallback() {
  */
 export default function Root() {
     const App = getRegisteredApp();
+    // Hydration must see the same viewport tag Layout rendered, so native zoom locks after it.
+    useEffect(() => applyNativeViewportRestrictions(Capacitor.isNativePlatform()), []);
     return <App />;
 }
 
