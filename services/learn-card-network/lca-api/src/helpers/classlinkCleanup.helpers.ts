@@ -4,10 +4,18 @@ import {
     countExpiredStateStudentIds,
     getClassLinkIdentitiesCollection,
 } from '../models/ClassLinkIdentity';
-import { getAuthSubjectsCollection } from '../models/AuthSubject';
+import {
+    ensureClassLinkSubjectCleanupIndexes,
+    getClassLinkSubjectCleanupCollection,
+} from '../models/ClassLinkSubjectCleanup';
 import { getTranscriptRequestsCollection } from '../models/TranscriptRequest';
 import { findUserKeyByAuthProvider, findUserKeyByDid } from '../models/UserKey';
-import { canDeletePersonalEmailSubject } from './classlinkDeletion.helpers';
+import {
+    discardClassLinkSubjectCleanup,
+    finishClassLinkSubjectCleanup,
+    postponeClassLinkSubjectCleanup,
+    prepareClassLinkSubjectCleanup,
+} from './classlinkDeletion.helpers';
 import {
     demotePersonalEmail,
     getEmailChangeLockKey,
@@ -91,6 +99,45 @@ const hasOwner = async ({
     return false;
 };
 
+/** Process a bounded batch of durable dependent-cleanup checkpoints, including those
+ * whose account and identity are both gone. Safe to run from scheduled maintenance
+ * without running the general orphan sweep.
+ */
+export const retryDueClassLinkSubjectCleanup = async (
+    now = new Date(),
+    { limit = 100, deadline = Infinity }: { limit?: number; deadline?: number } = {}
+): Promise<{ authSubjects: number; processed: number; deferred: number }> => {
+    await ensureClassLinkSubjectCleanupIndexes();
+    const due = getClassLinkSubjectCleanupCollection()
+        .find({ nextAttemptAt: { $lte: now } })
+        .sort({ nextAttemptAt: 1 })
+        .limit(Math.max(1, Math.min(100, Math.floor(limit))));
+    let authSubjects = 0;
+    let deferred = 0;
+    let processed = 0;
+    for await (const checkpoint of due) {
+        if (Date.now() >= deadline) break;
+        processed += 1;
+        try {
+            authSubjects += await withEmailChangeLockRetry(checkpoint.lockKey, lock =>
+                finishClassLinkSubjectCleanup(checkpoint, lock)
+            );
+            if (
+                await getClassLinkSubjectCleanupCollection().findOne({
+                    _id: checkpoint._id,
+                    generation: checkpoint.generation,
+                })
+            )
+                deferred += 1;
+        } catch {
+            deferred += 1;
+            await postponeClassLinkSubjectCleanup(checkpoint).catch(() => undefined);
+            console.log('orphan subject cleanup deferred');
+        }
+    }
+    return { authSubjects, processed, deferred };
+};
+
 /**
  * Remove ClassLink identities (and their `classlink:` AuthSubject) and transcript requests
  * that no account owns any more and that have had no activity for `minAgeDays`. Dry run unless
@@ -110,6 +157,9 @@ export const cleanupOrphanClassLinkData = async (
     } = typeof options === 'boolean' ? { apply: options } : options;
     const cutoff = new Date(now.getTime() - minAgeDays * 86_400_000);
     let deleted = 0;
+
+    // Interrupted dependent cleanup is independent of identity age or existence.
+    if (apply) deleted += (await retryDueClassLinkSubjectCleanup(now)).authSubjects;
 
     const identities = getClassLinkIdentitiesCollection().find(
         { createdAt: { $lt: cutoff }, updatedAt: { $lt: cutoff } },
@@ -184,7 +234,14 @@ export const cleanupOrphanClassLinkData = async (
                     )
                         return;
                     await lock.assertHeld();
+                    const checkpoint = await prepareClassLinkSubjectCleanup(
+                        current,
+                        lockKey,
+                        current.primaryDid
+                    );
+                    await lock.assertHeld();
                     const removed = await getClassLinkIdentitiesCollection().deleteOne({
+                        _id: current._id,
                         identityKey: current.identityKey,
                         primaryDid: current.primaryDid ?? { $exists: false },
                         firebaseUid: current.firebaseUid,
@@ -193,47 +250,12 @@ export const cleanupOrphanClassLinkData = async (
                         lastAuthTime: current.lastAuthTime,
                         primaryEmail: { $exists: false },
                     });
-                    if (!removed.deletedCount) return;
-                    count += removed.deletedCount;
-                    if (
-                        await getClassLinkIdentitiesCollection().findOne({
-                            identityKey: current.identityKey,
-                        })
-                    )
+                    if (!removed.deletedCount) {
+                        await discardClassLinkSubjectCleanup(checkpoint);
                         return;
-                    // A subject is cleaned up only after the conditional identity delete succeeds.
-                    const address = current.personalEmail?.trim().toLowerCase();
-                    if (
-                        address &&
-                        (await canDeletePersonalEmailSubject(
-                            address,
-                            current.subject,
-                            {
-                                authProviders: [],
-                                primaryDid: current.primaryDid ?? '',
-                                linkedDids: [],
-                            },
-                            { accountDeleted: true }
-                        ))
-                    ) {
-                        await lock.assertHeld();
-                        await getAuthSubjectsCollection().deleteOne({
-                            identityKey: `email:${address}`,
-                            subject: current.subject,
-                        });
                     }
-                    await lock.assertHeld();
-                    if (
-                        await getClassLinkIdentitiesCollection().findOne({
-                            identityKey: current.identityKey,
-                        })
-                    )
-                        return;
-                    count += (
-                        await getAuthSubjectsCollection().deleteMany({
-                            identityKey: current.identityKey,
-                        })
-                    ).deletedCount;
+                    count += removed.deletedCount;
+                    count += await finishClassLinkSubjectCleanup(checkpoint, lock);
                 });
             } catch {
                 console.log('orphan identity kept: cleanup deferred');

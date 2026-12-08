@@ -39,6 +39,8 @@ import {
 } from '../src/models/Preferences';
 import { getPrivacyLockState } from '../src/accesslayer/preferences/privacyLock';
 import { getAuthSubjectsCollection, getOrCreateAuthSubject } from '../src/models/AuthSubject';
+import * as authSubjects from '../src/models/AuthSubject';
+import { getClassLinkSubjectCleanupCollection } from '../src/models/ClassLinkSubjectCleanup';
 import {
     canDeletePersonalEmailSubject,
     deleteClassLinkDataForAccount,
@@ -64,6 +66,7 @@ beforeEach(async () => {
         getClassLinkIdentitiesCollection().deleteMany({}),
         getTranscriptRequestsCollection().deleteMany({}),
         getAuthSubjectsCollection().deleteMany({}),
+        getClassLinkSubjectCleanupCollection().deleteMany({}),
         Preferences.deleteMany({}),
     ]);
     await getUserKeysCollection().insertOne(userKey);
@@ -102,6 +105,126 @@ describe('ClassLink account cleanup', () => {
         await expect(caller.deleteMyData({})).resolves.toEqual({ deleted: 0 });
         expect(await getClassLinkIdentitiesCollection().countDocuments({})).toBe(0);
         expect(await getTranscriptRequestsCollection().countDocuments({})).toBe(0);
+    });
+
+    describe('durable dependent cleanup', () => {
+        const identityKey = 'classlink:cleanup:identity';
+        const personalKey = 'email:personal@cleanup.example.test';
+
+        const addSubjects = async () => {
+            await getClassLinkIdentitiesCollection().updateOne(
+                { identityKey },
+                { $set: { personalEmail: 'personal@cleanup.example.test', primaryDid: did } }
+            );
+            await getAuthSubjectsCollection().insertMany(
+                [identityKey, personalKey].map(key => ({
+                    identityKey: key,
+                    subject: 'subject',
+                    emailVerified: true,
+                    createdAt: new Date(),
+                    lastLoginAt: new Date(),
+                }))
+            );
+        };
+
+        const interruptSubjectDelete = () => {
+            const collection = getAuthSubjectsCollection();
+            const collectionSpy = vi
+                .spyOn(authSubjects, 'getAuthSubjectsCollection')
+                .mockReturnValue(collection);
+            const deleteSpy = vi
+                .spyOn(collection, 'deleteOne')
+                .mockRejectedValueOnce(new Error('temporary database interruption'));
+            return () => {
+                deleteSpy.mockRestore();
+                collectionSpy.mockRestore();
+            };
+        };
+
+        it('retries authentication cleanup after an interrupted account cascade', async () => {
+            await addSubjects();
+            const restore = interruptSubjectDelete();
+            try {
+                const result = await deleteClassLinkDataForAccount(userKey);
+                expect(result.deferredIdentities).toBe(1);
+                expect(
+                    await getClassLinkIdentitiesCollection().countDocuments({ identityKey })
+                ).toBe(0);
+                expect(await getClassLinkSubjectCleanupCollection().countDocuments({})).toBe(1);
+            } finally {
+                restore();
+            }
+            expect(await getAuthSubjectsCollection().countDocuments({})).toBe(2);
+            await expect(deleteClassLinkDataForAccount(userKey)).resolves.toMatchObject({
+                identities: 0,
+                authSubjects: 2,
+            });
+            expect(await getClassLinkSubjectCleanupCollection().countDocuments({})).toBe(0);
+            expect(await getAuthSubjectsCollection().countDocuments({})).toBe(0);
+        });
+
+        it('preserves a normal re-enrollment before deferred subject cleanup resumes', async () => {
+            const { retryDueClassLinkSubjectCleanup } =
+                await import('../src/helpers/classlinkCleanup.helpers');
+            await addSubjects();
+            const original = await getClassLinkIdentitiesCollection().findOne({ identityKey });
+            const restore = interruptSubjectDelete();
+            try {
+                await deleteClassLinkDataForAccount(userKey);
+                expect(
+                    await getClassLinkIdentitiesCollection().countDocuments({ identityKey })
+                ).toBe(0);
+            } finally {
+                restore();
+            }
+
+            // A new school enrollment has its own identity document and legitimate
+            // sign-ins. An outstanding maintenance checkpoint should not remove it.
+            const { _id: _previousId, ...record } = original!;
+            await getClassLinkIdentitiesCollection().insertOne({
+                ...record,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+                lastAuthTime: new Date(),
+            });
+            await getOrCreateAuthSubject(identityKey, { emailVerified: true });
+            await expect(
+                retryDueClassLinkSubjectCleanup(new Date(), { deadline: Date.now() - 1, limit: 1 })
+            ).resolves.toEqual({ processed: 0, deferred: 0, authSubjects: 0 });
+            await expect(
+                retryDueClassLinkSubjectCleanup(new Date(), { limit: 1 })
+            ).resolves.toEqual({ processed: 1, deferred: 0, authSubjects: 0 });
+            expect(await getClassLinkIdentitiesCollection().countDocuments({ identityKey })).toBe(
+                1
+            );
+            expect(await getAuthSubjectsCollection().countDocuments({})).toBe(2);
+            expect(await getClassLinkSubjectCleanupCollection().countDocuments({})).toBe(0);
+        });
+
+        it('retries authentication cleanup on a subsequent orphan sweep', async () => {
+            const { cleanupOrphanClassLinkData } =
+                await import('../src/helpers/classlinkCleanup.helpers');
+            await addSubjects();
+            const old = new Date(Date.now() - 31 * 86_400_000);
+            await getClassLinkIdentitiesCollection().updateOne(
+                { identityKey },
+                { $set: { createdAt: old, updatedAt: old } }
+            );
+            await getUserKeysCollection().deleteMany({});
+            const restore = interruptSubjectDelete();
+            try {
+                await cleanupOrphanClassLinkData(true);
+                expect(
+                    await getClassLinkIdentitiesCollection().countDocuments({ identityKey })
+                ).toBe(0);
+                expect(await getClassLinkSubjectCleanupCollection().countDocuments({})).toBe(1);
+            } finally {
+                restore();
+            }
+            await cleanupOrphanClassLinkData(true);
+            expect(await getClassLinkSubjectCleanupCollection().countDocuments({})).toBe(0);
+            expect(await getAuthSubjectsCollection().countDocuments({})).toBe(0);
+        });
     });
 
     it('keeps rows for live accounts and applies only orphan cleanup', async () => {
