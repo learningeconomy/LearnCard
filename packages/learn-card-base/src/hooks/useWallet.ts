@@ -1049,9 +1049,12 @@ export const useWallet = () => {
             // Account deletion requires a positive acknowledgement from the remote index.
             if (primaryWallet && remoteRemoved !== true) return false;
 
-            await queueAiInsightRefreshAfterWalletRemoval('bulk credential removal', {
-                location: 'all',
-            });
+            // Account deletion must not reopen a wallet or queue new AI Passport work.
+            if (!primaryWallet) {
+                await queueAiInsightRefreshAfterWalletRemoval('bulk credential removal', {
+                    location: 'all',
+                });
+            }
 
             return true;
         } catch (e) {
