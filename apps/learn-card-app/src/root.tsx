@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Links, Meta, Scripts, isRouteErrorResponse, useRouteError } from 'react-router';
+import { Capacitor } from '@capacitor/core';
 
 import poppins400 from './assets/fonts/self-hosted/poppins-latin-400-normal.woff2?url';
 import poppins500 from './assets/fonts/self-hosted/poppins-latin-500-normal.woff2?url';
@@ -7,6 +8,7 @@ import poppins700 from './assets/fonts/self-hosted/poppins-latin-700-normal.woff
 import { CHUNK_PREFETCH_ELEMENT_ID, devChunkPrefetchList } from './buildPlugins/chunkPrefetchList';
 import { environment } from './config/environment';
 import { ACCESSIBILITY_WIDGET_SCRIPT } from './document/accessibilityWidgetScript';
+import { applyNativeViewportRestrictions } from './helpers/applyNativeViewportRestrictions';
 import { getRegisteredApp } from './routing/appRegistry';
 import { markAppStarted } from './routing/pageLoader';
 
@@ -99,6 +101,8 @@ export default function Root() {
     const App = getRegisteredApp();
     // From here on, route clientLoaders hold navigations until the next page's code is in.
     useEffect(markAppStarted, []);
+    // Hydration must see the same viewport tag Layout rendered, so native zoom locks after it.
+    useEffect(() => applyNativeViewportRestrictions(Capacitor.isNativePlatform()), []);
     return <App />;
 }
 

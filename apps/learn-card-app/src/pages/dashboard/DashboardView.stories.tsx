@@ -1,6 +1,5 @@
 import React from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { MemoryRouter } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { resolvedCredentialQueryKey } from 'learn-card-base/react-query/queries/credentialResolution';
 
@@ -56,13 +55,11 @@ const meta: Meta<typeof DashboardView> = {
     decorators: [
         Story => (
             <FreezeClock>
-                <MemoryRouter>
-                    <SeedCredentials>
-                        <div className="bg-grayscale-100 min-h-screen w-full">
-                            <Story />
-                        </div>
-                    </SeedCredentials>
-                </MemoryRouter>
+                <SeedCredentials>
+                    <div className="bg-grayscale-100 min-h-screen w-full">
+                        <Story />
+                    </div>
+                </SeedCredentials>
             </FreezeClock>
         ),
     ],

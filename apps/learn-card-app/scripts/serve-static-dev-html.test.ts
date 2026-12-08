@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'bun:test';
@@ -16,12 +16,22 @@ import {
 describe('staticDevHtmlFile', () => {
     it('resolves only the allowlisted harness pages under the app root', () => {
         const root = mkdtempSync(join(tmpdir(), 'lc-static-html-'));
+        mkdirSync(join(root, 'tests/keyboard-focus'), { recursive: true });
         for (const name of STATIC_DEV_HTML_PAGES)
             writeFileSync(join(root, name), '<!doctype html>');
         writeFileSync(join(root, 'secret.html'), '<!doctype html>');
+        writeFileSync(join(root, 'tests/keyboard-focus/README.md'), '# private');
         expect(staticDevHtmlFile(root, '/recovery-prompt-harness.html')).toBe(
             join(root, 'recovery-prompt-harness.html')
         );
+        expect(staticDevHtmlFile(root, '/tests/keyboard-focus/form.html')).toBe(
+            join(root, 'tests/keyboard-focus/form.html')
+        );
+        expect(staticDevHtmlFile(root, '/tests/keyboard-focus/resume.html')).toBe(
+            join(root, 'tests/keyboard-focus/resume.html')
+        );
+        expect(staticDevHtmlFile(root, '/tests/keyboard-focus/README.md')).toBeUndefined();
+        expect(staticDevHtmlFile(root, '/tests/keyboard-focus/../../secret.html')).toBeUndefined();
         expect(staticDevHtmlFile(root, '/secret.html')).toBeUndefined();
         expect(
             staticDevHtmlFile(root, '/recovery-prompt-harness.html/../secret.html')
@@ -53,6 +63,7 @@ describe('ensureReactRouterHmrPreamble', () => {
 
 describe('staticDevHtmlMiddleware', () => {
     const run = async (url: string, root = mkdtempSync(join(tmpdir(), 'lc-static-html-'))) => {
+        const transformed: string[] = [];
         const headers: Record<string, string> = {};
         let body: unknown;
         const response = {
@@ -65,7 +76,10 @@ describe('staticDevHtmlMiddleware', () => {
         };
         const nextCalls: unknown[][] = [];
         const middleware = staticDevHtmlMiddleware(root, {
-            transformIndexHtml: async (_url: string, html: string) => html,
+            transformIndexHtml: async (_url: string, html: string) => {
+                transformed.push(html);
+                return html;
+            },
         });
         await middleware(
             { method: 'GET', url, originalUrl: url } as Connect.IncomingMessage,
@@ -74,7 +88,7 @@ describe('staticDevHtmlMiddleware', () => {
                 nextCalls.push(args);
             }) as Connect.NextFunction
         );
-        return { headers, body, nextCalls };
+        return { headers, body, nextCalls, transformed };
     };
 
     it('passes a bad percent-encoded path to next(error) instead of rejecting', async () => {
@@ -92,5 +106,21 @@ describe('staticDevHtmlMiddleware', () => {
         expect(String(served.body)).toContain(REACT_ROUTER_HMR_PREAMBLE_IMPORT);
         const other = await run('/wallet', root);
         expect(other.nextCalls).toEqual([[]]);
+    });
+
+    it('adds the preamble before Vite transforms the page, so Vite resolves its import', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'lc-static-html-'));
+        writeFileSync(join(root, 'recovery-prompt-harness.html'), '<head></head>');
+        const { transformed } = await run('/recovery-prompt-harness.html', root);
+        expect(transformed).toHaveLength(1);
+        expect(transformed[0]).toContain(REACT_ROUTER_HMR_PREAMBLE_IMPORT);
+    });
+
+    it("leaves Vite's inline-script proxy requests to Vite", async () => {
+        const root = mkdtempSync(join(tmpdir(), 'lc-static-html-'));
+        writeFileSync(join(root, 'recovery-prompt-harness.html'), '<head></head>');
+        const proxy = await run('/recovery-prompt-harness.html?html-proxy&index=0.js', root);
+        expect(proxy.nextCalls).toEqual([[]]);
+        expect(proxy.body).toBeUndefined();
     });
 });

@@ -3,7 +3,7 @@
  * proposals. Switching modes is a viewport change, never a data fetch
  * (docs § 4, § 10).
  *
- * Mounted at `/pathways` from Routes.tsx behind a tenant feature flag.
+ * Mounted at `/pathways` from routing/routeTable.ts behind a tenant feature flag.
  */
 
 import React, { Suspense } from 'react';
@@ -199,11 +199,11 @@ const PathwaysShell: React.FC = () => {
                                             )
                                         }
                                     />
-                                    <Route path="build/*" element={<BuildMode />} />
-                                    <Route path="onboard/*" element={<OnboardRoute />} />
-                                    <Route path="proposals/*" element={<ProposalsRoute />} />
+                                    <Route path="build" element={<BuildMode />} />
+                                    <Route path="onboard" element={<OnboardRoute />} />
+                                    <Route path="proposals" element={<ProposalsRoute />} />
                                     <Route
-                                        path="node/:pathwayId/:nodeId/*"
+                                        path="node/:pathwayId/:nodeId"
                                         element={<NodeDetail />}
                                     />
 
