@@ -26,6 +26,11 @@ const comparisonSource = {
     DataSourceName:
         'U.S. Department of Labor, Bureau of Labor Statistics, Occupational Employment and Wage Statistics (OEWS)',
 };
+const employmentProjectionsSource = {
+    ...wageSource,
+    DataSourceName:
+        'U.S. Department of Labor, Bureau of Labor Statistics, Employment Projections program',
+};
 const unrelatedSource = {
     DataName: 'Synthetic education information',
     DataSourceName: 'Synthetic education publisher',
@@ -151,6 +156,78 @@ describe('wage-specific metadata normalization', () => {
             currency: { code: 'USD', origin: 'documentation' },
         });
     });
+    it('accepts the specific Employment Projections attribution for the OEWS wage dataset', () => {
+        const raw = envelope(employmentProjectionsSource);
+        expect(normalizeCareerOneStopWageMetadata(raw, '2001')).toEqual({
+            provider: 'CareerOneStop',
+            publisher: raw.Publisher,
+            sourceStatus: 'available',
+            source: employmentProjectionsSource,
+            currency: {
+                code: 'USD',
+                origin: 'documentation',
+                evidenceUrl:
+                    'https://www.bls.gov/opub/mlr/2026/article/skills-savvy-a-skills-based-look-at-occupational-data.htm',
+            },
+        });
+        expect(raw.DataSource).toEqual([unrelatedSource, employmentProjectionsSource]);
+    });
+    it.each([
+        { DataSourceUrl: undefined, status: 'available' },
+        { DataSourceUrl: '', status: 'available' },
+        { DataSourceUrl: 'https://www.bls.gov/emp/', status: 'conflicting' },
+        { DataSourceUrl: 'https://www.bls.gov/oes-other/', status: 'conflicting' },
+        { DataSourceUrl: 'https://www.bls.gov.example.test/oes/', status: 'conflicting' },
+        { DataSourceUrl: 'https://www.bls.gov:8443/oes/', status: 'conflicting' },
+        { DataSourceUrl: 'http://www.bls.gov/oes/', status: 'malformed' },
+        { DataSourceUrl: 'https://user:password@www.bls.gov/oes/', status: 'malformed' },
+        { DataSourceUrl: 'not a URL', status: 'malformed' },
+    ])(
+        'does not verify Employment Projections currency with URL $DataSourceUrl',
+        ({ DataSourceUrl, status }) => {
+            const result = normalizeCareerOneStopWageMetadata(
+                envelope({ ...employmentProjectionsSource, DataSourceUrl }),
+                '2001'
+            );
+            expect(result?.sourceStatus).toBe(status);
+            // An absent URL can retain reported attribution, but never verifies USD.
+            expect(result).not.toHaveProperty('currency');
+        }
+    );
+    it.each<{
+        DataSource: unknown[];
+        status: CareerOneStopWageMetadata['sourceStatus'];
+    }>([
+        { DataSource: [employmentProjectionsSource, wageSource], status: 'ambiguous' },
+        {
+            DataSource: [{ ...employmentProjectionsSource, DataName: 'Employment projections' }],
+            status: 'missing',
+        },
+        {
+            DataSource: [{ ...employmentProjectionsSource, DataVintageOrVersion: 'May 1999' }],
+            status: 'conflicting',
+        },
+        {
+            DataSource: [{ ...employmentProjectionsSource, DataLastUpdate: 2002 }],
+            status: 'malformed',
+        },
+        {
+            DataSource: [
+                {
+                    ...employmentProjectionsSource,
+                    DataSourceName: `${employmentProjectionsSource.DataSourceName} (unverified)`,
+                },
+            ],
+            status: 'conflicting',
+        },
+    ])(
+        'preserves $status safeguards for Employment Projections metadata',
+        ({ DataSource, status }) => {
+            const result = normalizeCareerOneStopWageMetadata({ DataSource }, '2001');
+            expect(result?.sourceStatus).toBe(status);
+            expect(result).not.toHaveProperty('currency');
+        }
+    );
     it.each([
         undefined,
         'https://www.bls.gov.example.test/oes/',
@@ -264,6 +341,17 @@ describe('CareerOneStop response compatibility', () => {
         expect(Metadata?.source).toEqual(wageSource);
         const request = new URL(String(fetchSpy!.mock.calls[1]![0]));
         expect(request.searchParams.get('enableMetaData')).toBe('true');
+    });
+
+    it('preserves occupation wages and the Employment Projections source with documented USD', async () => {
+        const original = occupation();
+        mockOccupationResponse(original, envelope(employmentProjectionsSource));
+        const [result] = await getOccupationDetailsForKeyword('Synthetic occupation', 1, 1);
+        const { Metadata, ...wages } = result!.Wages;
+        expect<unknown>({ ...result, Wages: wages }).toEqual(original);
+        expect(Metadata?.sourceStatus).toBe('available');
+        expect(Metadata?.source).toEqual(employmentProjectionsSource);
+        expect(Metadata?.currency).toMatchObject({ code: 'USD', origin: 'documentation' });
     });
 
     it.each([
@@ -426,6 +514,26 @@ describe('CareerOneStop response compatibility', () => {
         expect(result.Metadata.currency).toMatchObject({ code: 'USD', origin: 'documentation' });
         expect(result.Metadata.source.DataVintageOrVersion).toBe('May 2001');
         expect(result.Metadata).not.toHaveProperty('WageYear');
+    });
+
+    it('independently resolves Employment Projections metadata from the location response', async () => {
+        const response = {
+            LocationsList: [
+                { LocationName: 'Synthetic region', OccupationList: [{ WageInfo: [row] }] },
+            ],
+            MetaData: envelope(employmentProjectionsSource),
+        };
+        fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(response));
+        const result = await getSalariesByKeywordCompare({
+            keyword: 'Synthetic occupation',
+            locations: ['synthetic'],
+        });
+        const { Metadata, ...legacy } = result;
+        expect(legacy).toEqual(response);
+        expect(Metadata.sourceStatus).toBe('available');
+        expect(Metadata.source).toEqual(employmentProjectionsSource);
+        expect(Metadata.currency).toMatchObject({ code: 'USD', origin: 'documentation' });
+        expect(Metadata).not.toHaveProperty('WageYear');
     });
 
     it.each([undefined, null])(

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveWageAttribution, getWageSourceUrl } from './wage-presentation.metadata';
 import { SYNTHETIC_WAGE_METADATA as metadata } from './__fixtures__/synthetic-wage-occupation';
 import { buildWagePresentation } from './wage-presentation.helpers';
+import { formatWageAmount } from './wage-presentation.formatting';
 
 const row = { RateType: 'Annual', Median: '12.34', AreaName: 'Synthetic selected area' };
 describe('wage attribution with entirely synthetic metadata', () => {
@@ -16,6 +17,31 @@ describe('wage attribution with entirely synthetic metadata', () => {
             sourceVintage: 'May 2001',
             sourceUpdated: 'June 2002',
         });
+    });
+    it('preserves an Employment Projections attribution and formats its documented USD wages', () => {
+        const sourceName =
+            'U.S. Department of Labor, Bureau of Labor Statistics, Employment Projections program';
+        const result = resolveWageAttribution(
+            { ...metadata, source: { ...metadata.source, DataSourceName: sourceName } },
+            row,
+            '2001'
+        );
+        expect(result).toEqual({
+            sourceName,
+            sourceLabel: sourceName,
+            sourceUrl: metadata.source.DataSourceUrl,
+            referenceYear: '2001',
+            area: row.AreaName,
+            currencyCode: 'USD',
+            sourceVintage: 'May 2001',
+            sourceUpdated: 'June 2002',
+        });
+        expect(formatWageAmount(34567, 'Annual', 'en-US', 'display', result.currencyCode)).toBe(
+            '$34,567'
+        );
+        expect(formatWageAmount(17.25, 'Hourly', 'en-US', 'display', result.currencyCode)).toBe(
+            '$17.25'
+        );
     });
     it.each(
         [

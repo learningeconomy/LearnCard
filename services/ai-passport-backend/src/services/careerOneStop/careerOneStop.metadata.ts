@@ -13,11 +13,13 @@ const SOURCE_FIELDS = [
     'DataSourceCitation',
 ] as const;
 
-// The occupation and salary-comparison endpoints use these two names for OEWS.
-// Both still require the independently validated BLS OEWS URL below.
-const OEWS_SOURCE_NAMES = [
+// Supported attributions for OEWS-derived wages; all require the validated OEWS URL.
+const OEWS_WAGE_SOURCE_NAMES = [
     'u.s. department of labor, bureau of labor statistics, occupational employment and wage statistics program',
     'u.s. department of labor, bureau of labor statistics, occupational employment and wage statistics (oews)',
+    // Employment Projections publishes wage data from OEWS; retain its reported name.
+    // https://www.bls.gov/emp/tables/occupational-projections-and-characteristics.htm
+    'u.s. department of labor, bureau of labor statistics, employment projections program',
 ];
 
 // BLS explicitly identifies OEWS wage amounts as U.S. dollars. This evidence applies
@@ -107,7 +109,7 @@ export const normalizeCareerOneStopWageMetadata = (
 
     metadata.source = source;
     metadata.sourceStatus = 'available';
-    const oewsName = OEWS_SOURCE_NAMES.includes(normalized(source.DataSourceName));
+    const oewsName = OEWS_WAGE_SOURCE_NAMES.includes(normalized(source.DataSourceName));
     const oewsUrl = Boolean(
         url &&
         !url.port &&
