@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+    ConsentFlowContractValidator,
     ConsentRequestPersonalFieldValidator,
     ConsentRequestWalletCategoryValidator,
     IntegrationWebhookUrlValidator,
@@ -181,13 +182,22 @@ const referralProgram = z
         partner: profileIdSchema,
         // Profile IDs registered as consent contract recipients so they can receive shared referral outcomes.
         referrers: z.array(profileIdSchema).min(1).max(50),
-        outcomes: z
-            .object({
-                issuer: profileIdSchema,
-                category: ConsentRequestWalletCategoryValidator,
-                required: z.boolean().optional(),
-            })
-            .strict(),
+        outcomes: z.discriminatedUnion('mode', [
+            z
+                .object({
+                    mode: z.literal('direct').optional(),
+                    issuer: profileIdSchema,
+                    category: ConsentRequestWalletCategoryValidator,
+                    required: z.boolean().optional(),
+                })
+                .strict(),
+            z
+                .object({
+                    mode: z.literal('learner-uploaded'),
+                    expectedIssuers: ConsentFlowContractValidator.shape.expectedIssuers,
+                })
+                .strict(),
+        ]),
         asks: z
             .object({
                 personal: z.array(fieldRequest(ConsentRequestPersonalFieldValidator)).optional(),
@@ -214,6 +224,12 @@ const referralProgram = z
     })
     .strict()
     .superRefine((program, ctx) => {
+        if (program.outcomes.mode === 'learner-uploaded' && program.delivery?.readable === false)
+            ctx.addIssue({
+                code: 'custom',
+                path: ['delivery', 'readable'],
+                message: 'Learner-uploaded outcomes require readable delivery v2.',
+            });
         if (
             program.referrers.includes(program.partner) ||
             new Set(program.referrers).size !== program.referrers.length
@@ -271,7 +287,24 @@ export const OrgSpecValidator = z
                 });
             recipients.add(recipient.profileId);
         }
+        // Readable delivery delegates a recipient profile across its contracts.
+        const uploadRecipients = new Set(
+            spec.referralPrograms
+                ?.filter(p => p.outcomes.mode === 'learner-uploaded')
+                .flatMap(p => p.referrers)
+        );
         for (const program of spec.referralPrograms ?? []) {
+            if (
+                program.outcomes.mode !== 'learner-uploaded' &&
+                !program.delivery?.readable &&
+                program.referrers.some(id => uploadRecipients.has(id))
+            )
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['referralPrograms'],
+                    message:
+                        'Use a separate recipient for programs that do not delegate readable delivery.',
+                });
             if (programs.has(program.name))
                 ctx.addIssue({
                     code: 'custom',
@@ -279,7 +312,9 @@ export const OrgSpecValidator = z
                     message: 'Use unique program names.',
                 });
             programs.add(program.name);
-            for (const id of [program.partner, program.outcomes.issuer]) {
+            const writer =
+                program.outcomes.mode === 'learner-uploaded' ? undefined : program.outcomes.issuer;
+            for (const id of writer ? [program.partner, writer] : [program.partner]) {
                 if (id !== spec.issuer.profileId && !managedIds.has(id))
                     ctx.addIssue({
                         code: 'custom',
@@ -288,7 +323,8 @@ export const OrgSpecValidator = z
                     });
             }
             if (
-                program.outcomes.issuer !== spec.issuer.profileId &&
+                writer &&
+                writer !== spec.issuer.profileId &&
                 spec.issuer.signingAuthority.type !== 'learncard-hosted'
             )
                 ctx.addIssue({
