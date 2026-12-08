@@ -24,6 +24,8 @@ const setup = (overrides: Partial<AccountDeletionDeps> = {}) => {
         deleteServerAccount: vi.fn(async () => ({ success: true, firebaseUserDeleted: true })),
         deleteFirebaseUser: vi.fn(async () => ({ success: true, message: null })),
         deleteMyClassLinkData: vi.fn(async () => ({ deleted: 1 })),
+        removeAllCredentials: vi.fn(async () => true),
+        deleteNetworkProfile: vi.fn(async () => true),
         log: { error: vi.fn() },
         ...overrides,
     };
@@ -167,6 +169,25 @@ describe('deleteAccount', () => {
         expect(deps.deleteFirebaseUser).not.toHaveBeenCalled();
     });
 
+    it('clears an explicitly terminal receipt without silently submitting a new deletion', async () => {
+        const deps = setup();
+        vi.mocked(deps.deleteServerAccount).mockRejectedValueOnce(new Error('Connection lost'));
+        await expect(deleteAccount(deps)).resolves.toMatchObject({ cleanupPending: true });
+        vi.mocked(deps.resumeAccountDeletion).mockResolvedValueOnce({
+            success: false,
+            firebaseUserDeleted: false,
+            requiresReauthorization: true,
+        });
+        await expect(deleteAccount(deps)).resolves.toEqual({
+            success: false,
+            message: 'auth/requires-recent-login',
+        });
+        expect(deps.deleteServerAccount).toHaveBeenCalledOnce();
+        expect(deps.removeAllCredentials).not.toHaveBeenCalled();
+        expect(deps.deleteNetworkProfile).not.toHaveBeenCalled();
+        expect(await (await deps.getJournal()).read()).toBeNull();
+    });
+
     it('resends the same operation when the first request never reached the server', async () => {
         const deps = setup();
         vi.mocked(deps.deleteServerAccount).mockRejectedValueOnce(new Error('Offline'));
@@ -245,6 +266,29 @@ describe('deleteAccount', () => {
             deleteAccount({ ...deps, getCurrentUserCreatedAt: () => new Date(2000) })
         ).resolves.toMatchObject({ success: true });
         expect(deps.deleteFirebaseUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('persists remote progress and retries only the unfinished cleanup', async () => {
+        const deps = setup();
+        vi.mocked(deps.removeAllCredentials).mockResolvedValueOnce(false);
+        vi.mocked(deps.deleteNetworkProfile).mockRejectedValueOnce(
+            new Error('Temporary network failure')
+        );
+        await expect(deleteAccount(deps)).resolves.toMatchObject({
+            success: false,
+            cleanupPending: true,
+        });
+        expect(deps.deleteNetworkProfile).not.toHaveBeenCalled();
+        await expect(deleteAccount(deps)).resolves.toMatchObject({
+            success: false,
+            cleanupPending: true,
+        });
+        expect(await (await deps.getJournal()).read()).toMatchObject({ credentialsPending: false });
+        await expect(deleteAccount(deps)).resolves.toMatchObject({ success: true });
+        expect(deps.deleteServerAccount).toHaveBeenCalledOnce();
+        expect(deps.removeAllCredentials).toHaveBeenCalledTimes(2);
+        expect(deps.deleteNetworkProfile).toHaveBeenCalledTimes(2);
+        expect(await (await deps.getJournal()).read()).toBeNull();
     });
 
     it('reports any other server failure without touching Firebase', async () => {

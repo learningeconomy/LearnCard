@@ -15,7 +15,9 @@ const mocks = vi.hoisted(() => ({
     deleteServerAccount: vi.fn(),
     resumeAccountDeletion: vi.fn(),
     forgetDevice: vi.fn(async () => undefined),
-    removeAllVCsFromWallet: vi.fn(async () => undefined),
+    removeAllVCsFromWallet: vi.fn(async () => true),
+    queryProfile: vi.fn(),
+    deleteNetworkProfile: vi.fn(),
     firebaseEmail: 'student@school.org' as string | undefined,
     log: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));
@@ -53,6 +55,14 @@ vi.mock('learn-card-base', async () => {
         useModal: () => ({ newModal: vi.fn() }),
     };
 });
+vi.mock('@learncard/network-brain-client', () => ({
+    getClient: async () => ({
+        profile: {
+            getProfile: { query: mocks.queryProfile },
+            deleteProfile: { mutate: mocks.deleteNetworkProfile },
+        },
+    }),
+}));
 vi.mock('learn-card-base/helpers/privateKeyHelpers', () => ({
     requireCurrentUserPrivateKey: async () => 'fixture',
 }));
@@ -60,7 +70,13 @@ vi.mock('learn-card-base/helpers/walletHelpers', () => ({
     getSigningLearnCard: async () => ({ id: { did: () => mocks.did } }),
 }));
 vi.mock('learn-card-base/stores/NetworkStore', () => ({
-    networkStore: { get: { apiEndpoint: () => 'local', tenantId: () => 'test' } },
+    networkStore: {
+        get: {
+            apiEndpoint: () => 'local',
+            tenantId: () => 'test',
+            networkUrl: () => 'local-brain',
+        },
+    },
 }));
 vi.mock('learn-card-base/stores/walletStore', () => ({
     switchedProfileStore: { get: { isSwitchedProfile: () => false } },
@@ -123,7 +139,10 @@ describe('DeleteUserConfirmationPrompt', () => {
         });
         mocks.removeAllVCsFromWallet.mockImplementation(async () => {
             mocks.calls.push('vcs');
+            return true;
         });
+        mocks.queryProfile.mockResolvedValue(undefined);
+        mocks.deleteNetworkProfile.mockResolvedValue(true);
         mocks.forgetDevice.mockImplementation(async () => {
             mocks.calls.push('forget-device');
         });
@@ -316,6 +335,29 @@ describe('DeleteUserConfirmationPrompt', () => {
         await waitFor(() =>
             expect(mocks.calls).toEqual(['classlink', 'firebase', 'vcs', 'forget-device'])
         );
+    });
+
+    it('retains the signer and resumes remote profile cleanup after a transient failure', async () => {
+        mocks.queryProfile.mockResolvedValue({ profileId: 'fixture' });
+        mocks.deleteNetworkProfile.mockRejectedValueOnce(new Error('Temporary network failure'));
+        const logout = vi.fn();
+        const open = () =>
+            render(
+                <DeleteUserConfirmationPrompt handleCloseModal={vi.fn()} handleLogout={logout} />
+            );
+        const first = open();
+        confirmAndDelete('student@school.org');
+        expect((await screen.findByRole('alert')).textContent).toMatch(/deletion is incomplete/i);
+        expect(mocks.forgetDevice).not.toHaveBeenCalled();
+        expect(logout).not.toHaveBeenCalled();
+        first.unmount();
+        open();
+        await screen.findByRole('button', { name: /try again/i });
+        confirmAndDelete('student@school.org');
+        await waitFor(() => expect(mocks.forgetDevice).toHaveBeenCalledOnce());
+        expect(mocks.deleteServerAccount).toHaveBeenCalledOnce();
+        expect(mocks.removeAllVCsFromWallet).toHaveBeenCalledOnce();
+        expect(mocks.deleteNetworkProfile).toHaveBeenCalledTimes(2);
     });
 
     it('never shows a synthetic ClassLink email as the confirmation phrase', () => {

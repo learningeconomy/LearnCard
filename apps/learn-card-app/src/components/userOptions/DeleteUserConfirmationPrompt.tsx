@@ -12,7 +12,7 @@ const log = getLogger('delete-user-confirmation-prompt');
 
 import useFirebase from '../../hooks/useFirebase';
 import { useAppAuth } from '../../providers/AuthCoordinatorProvider';
-import { getAccountDeletionJournal } from './accountDeletionJournal';
+import { getAccountDeletionJournal, getAccountDeletionSession } from './accountDeletionJournal';
 import { deleteAccount } from './deleteAccount';
 import { useWallet } from 'learn-card-base';
 import { useCurrentUser, useModal } from 'learn-card-base';
@@ -26,7 +26,6 @@ import confirmationStore from 'learn-card-base/stores/confirmationStore';
 import deletingAccountStore from 'learn-card-base/stores/deletingAccountStore';
 import DeleteAccountModal from './DeleteAccountModal';
 
-import { AddressBookContact } from '../../pages/addressBook/addressBookHelpers';
 import * as m from '../../paraglide/messages.js';
 import { TransP } from '../../i18n/TransP';
 
@@ -61,9 +60,6 @@ const DeleteUserConfirmationPrompt: React.FC<{
     );
 
     const [confirmationPhrase, setConfirmationPhrase] = useState<string>();
-    const [lcNetworkProfile, setLcNetworkProfile] = useState<AddressBookContact | null | undefined>(
-        null
-    );
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [cleanupPending, setCleanupPending] = useState(false);
     const [error, setError] = useState<'recent-login' | 'failed' | null>(null);
@@ -76,38 +72,13 @@ const DeleteUserConfirmationPrompt: React.FC<{
             .then(pending => {
                 if (active && pending) setCleanupPending(true);
             })
-            .catch(error => log.error('account.deletion.read_pending', error));
+            .catch(cause => log.error('account.deletion.read_pending', cause));
         return () => {
             active = false;
         };
     }, [authToken, currentUser?.uid]);
 
-    useEffect(() => {
-        const getLCNeworkProfile = async () => {
-            try {
-                const wallet = await initWallet();
-                const profile = await wallet?.invoke?.getProfile();
-                if (profile) {
-                    setLcNetworkProfile(profile);
-                }
-            } catch (err) {
-                log.info('getLCNeworkProfile::err', err);
-            }
-        };
-
-        getLCNeworkProfile();
-    }, []);
-
     const canDelete = phrase === confirmationPhrase && !isLoading;
-
-    const handleLCNetworkProfileDelete = async () => {
-        const wallet = await initWallet();
-
-        if (lcNetworkProfile && lcNetworkProfile?.profileId) {
-            const deletedProfile = await wallet.invoke.deleteProfile();
-            log.info('deletedProfile::res', deletedProfile);
-        }
-    };
 
     const handleDeleteAccount = async (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
         e.preventDefault();
@@ -117,42 +88,54 @@ const DeleteUserConfirmationPrompt: React.FC<{
         if (canDelete) {
             if (authToken === 'dummy') {
                 await removeAllVCsFromWallet();
-                await handleLCNetworkProfileDelete();
+                const wallet = await initWallet();
+                if (await wallet.invoke.getProfile()) await wallet.invoke.deleteProfile();
                 newModal(<DeleteAccountModal />, { sectionClassName: 'max-w-[350px]!' });
                 handleLogout(e);
                 confirmationStore.set.showConfirmation(true);
                 setIsLoading(false);
             } else {
+                let deletionSession!: Awaited<ReturnType<typeof getAccountDeletionSession>>;
                 const userDeleted = await deleteAccount({
                     authProvider: liveSessionProvider ?? authProvider,
-                    getJournal: getAccountDeletionJournal,
+                    getJournal: async () => {
+                        deletionSession = await getAccountDeletionSession();
+                        return deletionSession.journal;
+                    },
                     getCurrentUserCreatedAt: () => adapter.getCurrentUser()?.createdAt,
                     getCurrentUid: () => adapter.getCurrentUser()?.id,
                     deleteServerAccount,
                     resumeAccountDeletion,
                     deleteFirebaseUser,
                     deleteMyClassLinkData,
+                    removeAllCredentials: async () => {
+                        await deletionSession.assertCurrent();
+                        const wallet = await initWallet(deletionSession.seed);
+                        await deletionSession.assertCurrent();
+                        return removeAllVCsFromWallet(wallet);
+                    },
+                    deleteNetworkProfile: () => deletionSession.deleteNetworkProfile(),
                     log,
                 });
 
                 if (userDeleted.success) {
+                    // The completed journal belongs to the original signer only. Do not
+                    // forget or log out a replacement account if the session changed.
+                    try {
+                        await deletionSession.assertCurrent();
+                    } catch (cause) {
+                        log.error('account.deletion.session_changed', cause);
+                        setCleanupPending(false);
+                        setError('failed');
+                        setIsLoading(false);
+                        deletingAccountStore.set.deletingAccount(false);
+                        return;
+                    }
                     setCleanupPending(false);
-                    // The server already deleted the account. A local cleanup failure must
-                    // not leave a stale device signer active or strand the modal.
-                    try {
-                        await removeAllVCsFromWallet();
-                    } catch (error) {
-                        log.error('account.deletion.wallet_cleanup', error);
-                    }
-                    try {
-                        await handleLCNetworkProfileDelete();
-                    } catch (error) {
-                        log.error('account.deletion.profile_cleanup', error);
-                    }
                     // The key share belongs to the deleted account: a later sign-in on this
                     // device must not rebuild it.
-                    await forgetDevice().catch(error =>
-                        log.error('account.deletion.forget_device', error)
+                    await forgetDevice().catch(cause =>
+                        log.error('account.deletion.forget_device', cause)
                     );
                     newModal(<DeleteAccountModal />, { sectionClassName: 'max-w-[350px]!' });
                     handleLogout(e);

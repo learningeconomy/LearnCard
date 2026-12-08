@@ -25,6 +25,9 @@ interface CleanupSteps {
     providerCreatedAt?: number;
     legacyFirebaseFirst?: boolean;
     classLink: boolean;
+    /** Older checkpoints have neither flag: finish both remote steps. */
+    credentialsPending?: boolean;
+    profilePending?: boolean;
     /** Only the provider user that originally requested deletion can be removed. */
     firebaseUid: string | null;
 }
@@ -36,6 +39,7 @@ interface ServerResult {
     firebaseUserDeleted?: boolean;
     classLinkCleanupPending?: boolean;
     legacyAccount?: boolean;
+    requiresReauthorization?: boolean;
 }
 
 export interface AccountDeletionJournal {
@@ -59,6 +63,8 @@ export interface AccountDeletionDeps {
     /** The client-side Firebase delete (`useFirebase().deleteFirebaseUser`). */
     deleteFirebaseUser: () => Promise<AccountDeletionResult>;
     deleteMyClassLinkData: () => Promise<unknown>;
+    removeAllCredentials: () => Promise<boolean>;
+    deleteNetworkProfile: () => Promise<boolean>;
     log: { error: (message: string, ...args: unknown[]) => void };
 }
 
@@ -93,6 +99,7 @@ const finishDeletion = async (
     // ClassLink may recreate a Firebase account under the same UID after deletion.
     if (hasReplacementProviderAccount(deps, pending)) {
         pending = { ...pending, firebaseUid: null };
+        await journal.write(pending);
     }
     if (pending.legacyFirebaseFirst && pending.firebaseUid && !deps.getCurrentUid()) {
         // A pre-receipt client may have stopped after Firebase signed it out. The
@@ -106,7 +113,7 @@ const finishDeletion = async (
             return { success: false, message: RECENT_LOGIN };
         const deleted = await deps.deleteFirebaseUser();
         if (!deleted.success && deleted.message !== 'auth/user-not-found') return deleted;
-        pending = { classLink: true, firebaseUid: null };
+        pending = { ...pending, legacyFirebaseFirst: false, classLink: true, firebaseUid: null };
         await journal.write(pending);
     }
     if (pending.classLink) {
@@ -127,6 +134,22 @@ const finishDeletion = async (
         if (!deleted.success && deleted.message !== 'auth/user-not-found') {
             return { ...deleted, cleanupPending: true };
         }
+        pending = { ...pending, firebaseUid: null };
+        await journal.write(pending);
+    }
+    // Remote cleanup is still outstanding even after the provider and server key
+    // are gone. Never discard the local signer while it is needed for these calls.
+    if (pending.credentialsPending !== false) {
+        if (!(await deps.removeAllCredentials()))
+            return { success: false, cleanupPending: true, message: null };
+        pending = { ...pending, credentialsPending: false };
+        await journal.write(pending);
+    }
+    if (pending.profilePending !== false) {
+        if (!(await deps.deleteNetworkProfile()))
+            return { success: false, cleanupPending: true, message: null };
+        pending = { ...pending, profilePending: false };
+        await journal.write(pending);
     }
     await journal.clear();
     return { success: true, message: null };
@@ -139,8 +162,10 @@ export const deleteAccount = async (deps: AccountDeletionDeps): Promise<AccountD
     try {
         const journal = await deps.getJournal();
         const outstanding = await journal.read();
-        if (outstanding && !('operationId' in outstanding))
+        if (outstanding && !('operationId' in outstanding)) {
+            requestSent = true;
             return await finishDeletion(deps, journal, outstanding);
+        }
 
         const providerType = deps.authProvider?.getProviderType();
         if (!outstanding && (!providerType || !isProviderType(providerType))) {
@@ -186,7 +211,15 @@ export const deleteAccount = async (deps: AccountDeletionDeps): Promise<AccountD
                 throw error;
             }
         }
-        if (!result.success) return { success: false, message: null };
+        if (!result.success) {
+            if (result.requiresReauthorization === true) {
+                // A terminal receipt explicitly invalidates this request. Do not
+                // turn reconciliation into a new deletion with a different account.
+                await journal.clear();
+                return { success: false, message: RECENT_LOGIN };
+            }
+            return { success: false, cleanupPending: true, message: null };
+        }
         if (result.legacyAccount && !request.firebaseUid)
             return { success: false, message: RECENT_LOGIN };
 
@@ -202,7 +235,8 @@ export const deleteAccount = async (deps: AccountDeletionDeps): Promise<AccountD
                 ? { legacyFirebaseFirst: true }
                 : {}),
         };
-        if (pending.classLink || pending.firebaseUid) await journal.write(pending);
+        // Persist the completed server step before running any remote cleanup.
+        await journal.write(pending);
         return await finishDeletion(deps, journal, pending);
     } catch (error) {
         deps.log.error('account.deletion.failed', error);
