@@ -10,6 +10,7 @@ import { z } from 'zod';
 
 import {
     createMcpApp,
+    createMcpServer,
     OAuthError,
     InvalidTokenError,
     InsufficientScopeError,
@@ -72,6 +73,15 @@ type Gate = { resolve: (value: string) => void };
 const gates: Gate[] = [];
 let onGate: (() => void) | undefined;
 
+const previewTool = defineMcpTool({
+    name: 'show-preview',
+    title: 'Show preview',
+    description: 'Returns a preview with an optional card.',
+    annotations: readOnly,
+    uiResourceUri: UI_RESOURCE.uri,
+    handler: async () => jsonToolResponse({ title: 'Preview card' }),
+});
+
 const tools: McpToolDefinition[] = [
     defineMcpTool({
         name: 'whoami',
@@ -130,14 +140,7 @@ const tools: McpToolDefinition[] = [
                 argsContainToken: 'token' in args,
             }),
     }),
-    defineMcpTool({
-        name: 'show-preview',
-        title: 'Show preview',
-        description: 'Returns a preview with an optional card.',
-        annotations: readOnly,
-        uiResourceUri: UI_RESOURCE.uri,
-        handler: async () => jsonToolResponse({ title: 'Preview card' }),
-    }),
+    previewTool,
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -497,10 +500,27 @@ describe('createMcpApp', () => {
         expect(() =>
             createMcpApp({
                 serverInfo: { name: 'missing-resource', version: '0.0.0' },
-                tools: [tools[tools.length - 1]!],
+                tools: [previewTool],
                 auth: { provider, issuerUrl: 'https://a.test', baseUrl: 'https://b.test' },
             })
         ).toThrow(/unregistered UI resource/);
+    });
+
+    it('rejects duplicate UI resource URIs during registration', () => {
+        expect(() =>
+            createMcpServer({ name: 'test-mcp', version: '0.0.0' }, [], undefined, [
+                UI_RESOURCE,
+                { ...UI_RESOURCE, name: 'Duplicate preview card' },
+            ])
+        ).toThrow(/Duplicate MCP Apps resource/);
+    });
+
+    it('rejects a UI resource URI with no host during registration', () => {
+        expect(() =>
+            createMcpServer({ name: 'test-mcp', version: '0.0.0' }, [], undefined, [
+                { ...UI_RESOURCE, uri: 'ui:///preview.html' },
+            ])
+        ).toThrow(/ui:\/\/ URI with a host/);
     });
 
     it('turns McpToolError into a typed tool error', async () => {
