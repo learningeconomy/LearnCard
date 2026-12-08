@@ -11,6 +11,11 @@ const mocks = vi.hoisted(() => ({
     activationPending: false,
     publicComputer: false,
     offerEnabled: vi.fn(),
+    contactStale: false,
+    reseal: vi.fn(async () => undefined),
+    confirmedContact: vi.fn(() => 'personal@example.com'),
+    requestReseal: vi.fn((_key: string, work: () => Promise<void>) => work()),
+    refetch: vi.fn(async () => undefined),
     nextStep: 'email' as 'email' | 'pin' | 'confirmPin' | 'method' | 'done',
     sessionStep: undefined as string | undefined,
     pinState: 'none' as 'none' | 'enabled' | 'locked' | 'stale',
@@ -48,9 +53,10 @@ vi.mock('learn-card-base/stores/firstStartupStore', () => ({
         set: { recoveryPromptSnoozedUntil: mocks.setRecoverySnoozedUntil },
     },
 }));
-vi.mock('@tanstack/react-query', () => ({
-    useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
-}));
+vi.mock('@tanstack/react-query', () => {
+    const client = { invalidateQueries: mocks.invalidate, refetchQueries: mocks.refetch };
+    return { useQueryClient: () => client };
+});
 vi.mock('@analytics', () => ({
     useAnalytics: () => ({ track: mocks.track }),
     AnalyticsEvents: {
@@ -61,6 +67,7 @@ vi.mock('@analytics', () => ({
 }));
 vi.mock('../../../components/classlink/KeepAccountStep', () => ({
     KeepAccountStep: () => null,
+    requestKeepAccountSilentReseal: mocks.requestReseal,
 }));
 vi.mock('../../../components/classlink/keepAccountSession', () => ({
     useKeepAccountAskedThisSession: () => mocks.justOnboarded,
@@ -74,6 +81,8 @@ vi.mock('../../../components/classlink/useKeepAccountOffer', () => ({
             continuity: enabled
                 ? {
                       nextStep: mocks.nextStep,
+                      primaryUid: 'uid-t',
+                      contactStale: mocks.contactStale,
                       pinState: mocks.pinState,
                       personalEmail: { allowed: true },
                   }
@@ -88,6 +97,7 @@ vi.mock('../../../providers/AuthCoordinatorProvider', () => ({
         state: {
             status: 'ready',
             did: mocks.did,
+            authUser: { id: 'uid-t', email: 'personal@example.com' },
             escrowEnrollment: mocks.escrowEnrollment,
             escrowPin: mocks.escrowPin,
         },
@@ -96,6 +106,8 @@ vi.mock('../../../providers/AuthCoordinatorProvider', () => ({
         recoveryMethodCount: mocks.recoveryMethodCount,
         openPinSetup: mocks.openPinSetup,
         openRecoverySetup: mocks.openRecoverySetup,
+        resealEscrowContact: mocks.reseal,
+        getConfirmedContact: mocks.confirmedContact,
     }),
 }));
 vi.mock('@learncard/sss-key-manager', () => ({
@@ -118,6 +130,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
     mocks.offer = true;
+    mocks.contactStale = false;
     mocks.pending = false;
     mocks.activationPending = false;
     mocks.publicComputer = false;
@@ -405,4 +418,18 @@ describe('useKeepAccountBanner', () => {
         mocks.offer = false;
         expect(render().result.current.banner).toBeUndefined();
     });
+});
+
+it('silently reseals a confirmed PIN-free stale contact even when continuity is done', async () => {
+    mocks.nextStep = 'done';
+    mocks.pinState = 'none';
+    mocks.contactStale = true;
+    const result = render().result.current;
+    expect(result.banner).toBeUndefined();
+    await act(async () => {
+        await Promise.resolve();
+    });
+    expect(mocks.reseal).toHaveBeenCalledOnce();
+    expect(mocks.reseal).toHaveBeenCalledWith({ primaryUid: 'uid-t' });
+    expect(mocks.refetch).toHaveBeenCalled();
 });

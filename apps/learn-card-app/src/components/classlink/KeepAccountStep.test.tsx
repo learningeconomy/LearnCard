@@ -1063,6 +1063,21 @@ describe('KeepAccountStep', () => {
         ).toBeTruthy();
     });
 
+    it('does not advertise a stored alias as the sign-in address', () => {
+        mocks.continuity = {
+            ...ACCOUNT_DONE,
+            emailVerified: true,
+            maskedEmail: VERIFIED.maskedEmail,
+        };
+        renderStep();
+        expect(
+            screen.getByText(m['classlinkKeepAccount.doneBody']({ email: SIGN_IN_MASKED }))
+        ).toBeTruthy();
+        expect(
+            screen.queryByText(m['classlinkKeepAccount.doneBody']({ email: MASKED }))
+        ).toBeNull();
+    });
+
     it('names no blank address when done with neither address', () => {
         mocks.continuity = NO_ADDRESS_DONE;
         renderStep();

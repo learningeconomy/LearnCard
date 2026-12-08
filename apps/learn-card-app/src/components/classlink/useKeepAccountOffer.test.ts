@@ -254,3 +254,13 @@ describe('useKeepAccountOffer', () => {
         expect(loading.current).toMatchObject({ offer: false, pending: true });
     });
 });
+
+it('allows management on a confirmed school connection after personal-email sign-in', async () => {
+    mocks.classlink = false;
+    const view = renderHook(() => useKeepAccountOffer(true, true));
+    await act(async () => {
+        await Promise.resolve();
+    });
+    expect(queried()).toBe(true);
+    expect(view.result.current.continuity).toEqual(mocks.continuity);
+});

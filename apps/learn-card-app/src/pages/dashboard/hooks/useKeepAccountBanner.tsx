@@ -8,7 +8,10 @@ import firstStartupStore, {
 } from 'learn-card-base/stores/firstStartupStore';
 
 import { AnalyticsEvents, useAnalytics } from '@analytics';
-import { KeepAccountStep } from '../../../components/classlink/KeepAccountStep';
+import {
+    KeepAccountStep,
+    requestKeepAccountSilentReseal,
+} from '../../../components/classlink/KeepAccountStep';
 import { useKeepAccountAskedThisSession } from '../../../components/classlink/keepAccountSession';
 import { useKeepAccountOffer } from '../../../components/classlink/useKeepAccountOffer';
 import { useKeepAccountTitle } from '../../../components/classlink/useKeepAccountTitle';
@@ -103,6 +106,8 @@ export const useKeepAccountBanner = (): {
         recoveryMethodCount,
         openPinSetup,
         openRecoverySetup,
+        resealEscrowContact,
+        getConfirmedContact,
     } = useAppAuth();
     const urgentRecovery = recoveryActivationPending || isPublicComputerMode();
     const askedThisSession = useKeepAccountAskedThisSession();
@@ -151,8 +156,47 @@ export const useKeepAccountBanner = (): {
     // Until the method count is known, the recovery banner may still claim the slot.
     const methodCountPending = capabilities.recovery && recoveryMethodCount === null;
 
+    const sessionEmail =
+        state.status === 'ready' ? state.authUser?.email?.trim().toLowerCase() : undefined;
+    const sessionUid = state.status === 'ready' ? state.authUser?.id : undefined;
+    const primaryUid = continuity?.primaryUid;
+    // A completed UI step can still require a silent update of a PIN-free backup.
+    useEffect(() => {
+        if (
+            !offer ||
+            sessionStep !== 'done' ||
+            !continuity?.contactStale ||
+            continuity.pinState !== 'none' ||
+            !primaryUid ||
+            primaryUid !== sessionUid ||
+            !did ||
+            !sessionEmail ||
+            getConfirmedContact(did) !== sessionEmail
+        )
+            return;
+        const key = `${did}\u0000${sessionEmail}`;
+        void requestKeepAccountSilentReseal(key, async () => {
+            await resealEscrowContact({ primaryUid });
+            await queryClient.refetchQueries({ queryKey: ['classlinkAccountContinuity'] });
+        }).catch(() => {
+            // The School Connect step displays the shared failed attempt and a retry action.
+        });
+    }, [
+        offer,
+        sessionStep,
+        continuity?.contactStale,
+        continuity?.pinState,
+        primaryUid,
+        sessionUid,
+        did,
+        sessionEmail,
+        getConfirmedContact,
+        resealEscrowContact,
+        queryClient,
+    ]);
+
     if (!offer || !continuity || !sessionStep || !did) return { pending };
-    // `done` and `otherUid` never reach here (`offer` is false); this narrows the type.
+    // The done case is handled by the silent reseal above; otherUid has no banner.
     if (sessionStep === 'done' || sessionStep === 'otherUid') return { pending: false };
     const step = sessionStep;
     // The PIN confirm and the email re-type are this banner's own asks (the recovery banner

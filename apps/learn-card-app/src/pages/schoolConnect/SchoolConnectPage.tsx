@@ -39,7 +39,10 @@ const SchoolConnectPageContent: React.FC = () => {
     // done, so it can be removed here), never as a standing refusal, except a missing date
     // of birth verification, which the school must supply. Once shown it stays, so a refusal
     // mid-flow is explained rather than the section vanishing.
-    const { continuity } = useKeepAccountOffer(connection?.connected === true);
+    const { continuity } = useKeepAccountOffer(
+        connection?.connected === true,
+        connection?.connected === true
+    );
     const openBirthDateSettings = useOpenBirthDateSettings();
     const keepAccountOffered =
         !!continuity &&

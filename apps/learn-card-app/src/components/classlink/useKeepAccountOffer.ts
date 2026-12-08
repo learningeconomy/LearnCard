@@ -22,12 +22,14 @@ export {
 /**
  * Server-driven "should we offer the keep-your-account step here?" for a ClassLink
  * session. Makes no lca-api call unless `enabled`, the tenant flags, a ready account and a
- * ClassLink session all allow it; the server then decides via `getAccountContinuity`.
+ * ClassLink session (or explicitly confirmed School Connect ownership for management)
+ * allow it; the server then decides via `getAccountContinuity`.
  * `pending` is true while that answer is still coming, so hosts can wait rather than show
  * something else first. `step` is the step this session can act on.
  */
 export const useKeepAccountOffer = (
-    enabled = true
+    enabled = true,
+    confirmedConnection = false
 ): {
     offer: boolean;
     pending: boolean;
@@ -38,17 +40,20 @@ export const useKeepAccountOffer = (
     const { state, refreshAccountContact } = useAppAuth();
     const context = useKeepAccountSessionContext();
     const active = enabled && isKeepAccountEnabled(features) && state.status === 'ready';
-    const classlinkSession = useClassLinkSession(active);
+    const classlinkSession = useClassLinkSession(active && !confirmedConnection);
+    const eligible = active && (confirmedConnection || classlinkSession === true);
     const query = useClassLinkAccountContinuity({
-        enabled: active && classlinkSession === true,
+        enabled: eligible,
         // A pending sign-in email undo runs while loading; its token signs this device back in.
         applySignInToken: refreshAccountContact,
     });
-    const continuity = active && classlinkSession === true ? query.data : undefined;
+    const continuity = eligible ? query.data : undefined;
 
     return {
         offer: needsKeepAccount(continuity, context),
-        pending: active && (classlinkSession === null || (classlinkSession && query.isLoading)),
+        pending:
+            active &&
+            ((!confirmedConnection && classlinkSession === null) || (eligible && query.isLoading)),
         continuity,
         step: continuity ? resolveKeepAccountStep(continuity, context) : undefined,
     };

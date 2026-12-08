@@ -148,6 +148,18 @@ const getView = (
 const silentResealAttempts = new Map<string, Promise<void>>();
 
 /** Test helper: forget which accounts were re-sealed this session. */
+export const requestKeepAccountSilentReseal = (
+    key: string,
+    work: () => Promise<void>
+): Promise<void> => {
+    let attempt = silentResealAttempts.get(key);
+    if (!attempt) {
+        attempt = work();
+        silentResealAttempts.set(key, attempt);
+    }
+    return attempt;
+};
+
 export const resetKeepAccountSilentReseal = (): void => silentResealAttempts.clear();
 
 const StoredNote: React.FC = () => (
@@ -342,7 +354,8 @@ type RemoveResult = Awaited<ReturnType<ReturnType<typeof useRemovePersonalEmail>
 const useRemoveEmail = (
     maskedEmail: string,
     onRemoved: (result: RemoveResult) => void,
-    getIdToken?: GetSignInIdToken
+    getIdToken?: GetSignInIdToken,
+    isPrimary = true
 ): { ask: () => void; removing: boolean; failed?: RemoveFailure } => {
     const remove = useRemovePersonalEmail({ getIdToken });
     const [presentAlert] = useIonAlert();
@@ -365,7 +378,9 @@ const useRemoveEmail = (
 
     const ask = (): void => {
         void presentAlert({
-            message: m['classlinkKeepAccount.removeConfirm']({ email: isolateLtr(maskedEmail) }),
+            message: isPrimary
+                ? m['classlinkKeepAccount.removeConfirm']({ email: isolateLtr(maskedEmail) })
+                : `${m['classlinkKeepAccount.remove']()} ${isolateLtr(maskedEmail)}?`,
             buttons: [
                 {
                     text: m['classlinkKeepAccount.removeCancel'](),
@@ -678,7 +693,8 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
                 primaryUid: data?.primaryUid,
             });
         },
-        getIdToken
+        getIdToken,
+        !!data?.emailPrimary
     );
 
     // A reconcile run while loading (`reconcilePending`) may leave a token this device could
@@ -728,13 +744,11 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
     useEffect(() => {
         if (!needsSilentReseal || !data?.primaryUid) return;
         let active = true;
-        let attempt = silentResealAttempts.get(silentResealKey);
-        if (!attempt) {
-            attempt = resealEscrowContact({ primaryUid: data.primaryUid }).then(async () => {
-                await queryClient.refetchQueries({ queryKey: ['classlinkAccountContinuity'] });
-            });
-            silentResealAttempts.set(silentResealKey, attempt);
-        }
+        const primaryUid = data.primaryUid;
+        const attempt = requestKeepAccountSilentReseal(silentResealKey, async () => {
+            await resealEscrowContact({ primaryUid });
+            await queryClient.refetchQueries({ queryKey: ['classlinkAccountContinuity'] });
+        });
         setSilentReseal({ key: silentResealKey, status: 'pending' });
         void attempt.then(
             () => {
@@ -807,19 +821,19 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
 
     const heading = variant === 'onboarding' ? 'h1' : 'h2';
     const shellVariant = variant === 'onboarding' ? 'onboarding' : 'sheet';
-    // The address the account signs in with: the stored personal email, else T's own sign-in
-    // email (`signInEmailSource: 'account'` stores none). Either can be absent: never render it
-    // blank.
-    const shownEmail = data.maskedEmail ?? data.maskedSignInEmail;
+    // Only a server-confirmed sign-in address belongs in sign-in instructions. A stored
+    // personal email can be an alias and is managed separately when it isn't primary.
+    const shownEmail =
+        data.maskedSignInEmail ??
+        (data.emailPrimary && data.emailVerified ? data.maskedEmail : undefined);
     const maskedEmail = isolateLtr(shownEmail ?? '');
-    // T's own sign-in email: what a T session signs in with. A stored address of another
-    // login (account source) would sign in to that login instead.
-    const signInEmail = data.maskedSignInEmail ?? data.maskedEmail;
+    const signInEmail = shownEmail;
+    const hasSeparatePersonalEmail = storedEmail && !data.emailPrimary;
     const stepTitle = title ?? defaultTitle;
     const emailBody = m['classlinkKeepAccount.body']();
     // The PIN confirm names the address the backup will be sealed to: this session's own
     // sign-in email (the server's masked one only if the session has none).
-    const confirmEmail = isolateLtr(sessionEmail ?? data.maskedEmail ?? '');
+    const confirmEmail = isolateLtr(sessionEmail ?? shownEmail ?? '');
 
     const dismiss = (): void => {
         if (view !== 'hidden')
@@ -942,7 +956,7 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
                 variant === 'onboarding' ? ONBOARDING_PRIMARY_BUTTON_CLASS : PRIMARY_BUTTON_CLASS
             }
             // What the address is for, right where it is typed.
-            emailNote={<StoredNote />}
+            emailNote={data.signInEmailSource === 'account' ? undefined : <StoredNote />}
             onCodeSent={() => {
                 setCodeSentHere(true);
                 track(AnalyticsEvents.KEEP_ACCOUNT_STEP_COMPLETED, { source, step: 'email' });
@@ -1073,15 +1087,15 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
         ];
         // The sign-in address, and whether the school email still signs in too. With no
         // address to name, the row offers to add a personal email instead of a blank value.
-        const emailRow = shownEmail ? (
+        const signInRow = shownEmail ? (
             <Row
                 icon="mail"
                 title={m['classlinkKeepAccount.rowLabel']()}
                 titleRef={headingRef}
                 subtitle={subtitleParts.join(' · ')}
-                action={removeButton}
+                action={!hasSeparatePersonalEmail ? removeButton : undefined}
             />
-        ) : (
+        ) : hasSeparatePersonalEmail ? null : (
             <Row
                 icon="mail"
                 title={m['classlinkKeepAccount.rowLabel']()}
@@ -1089,6 +1103,20 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
                 subtitle={m['classlinkKeepAccount.banner.emailBody']()}
                 action={addButton}
             />
+        );
+        const emailRow = (
+            <>
+                {signInRow}
+                {hasSeparatePersonalEmail && (
+                    <Row
+                        icon="mail"
+                        title={m['classlinkPersonalEmail.email']()}
+                        titleRef={!shownEmail ? headingRef : undefined}
+                        subtitle={isolateLtr(data.maskedEmail ?? '')}
+                        action={removeButton}
+                    />
+                )}
+            </>
         );
         const changeForm = expanded && view !== 'email' && (
             <div className="p-4">{emailForm('inline')}</div>
@@ -1108,8 +1136,12 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
                     {(savedEmail || storedEmail) && (
                         <Row
                             icon="mail"
-                            title={m['classlinkKeepAccount.rowLabel']()}
-                            subtitle={savedEmail ? isolateLtr(savedEmail) : maskedEmail}
+                            title={m['classlinkPersonalEmail.email']()}
+                            subtitle={
+                                savedEmail
+                                    ? isolateLtr(savedEmail)
+                                    : isolateLtr(data.maskedEmail ?? '')
+                            }
                         />
                     )}
                     <div className="p-4 flex items-center gap-3">
@@ -1142,8 +1174,12 @@ export const KeepAccountStep: React.FC<KeepAccountStepProps> = ({
                 <>
                     <Row
                         icon="mail"
-                        title={m['classlinkKeepAccount.rowLabel']()}
-                        subtitle={resealSaved ? maskedEmail : isolateLtr(savedEmail)}
+                        title={m['classlinkPersonalEmail.email']()}
+                        subtitle={
+                            resealSaved
+                                ? isolateLtr(data.maskedEmail ?? shownEmail ?? '')
+                                : isolateLtr(savedEmail)
+                        }
                     />
                     <div className="p-4 animate-fade-in-up">
                         <p
