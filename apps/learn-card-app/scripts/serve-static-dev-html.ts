@@ -4,7 +4,7 @@ import { join, normalize, relative, sep } from 'node:path';
 import type { Connect, Plugin, ViteDevServer } from 'vite';
 
 /**
- * Playwright mock specs load these as plain Vite pages. React Router's dev middleware owns
+ * Playwright mock specs and the keyboard focus check load these as plain Vite pages. React Router's dev middleware owns
  * every HTML request and would otherwise send the app shell (`src/root.tsx`) instead.
  */
 export const STATIC_DEV_HTML_PAGES = [
@@ -12,6 +12,9 @@ export const STATIC_DEV_HTML_PAGES = [
     'school-connect-harness.html',
     'transcript-arrival-harness.html',
     'transcript-flow-harness.html',
+    // tests/keyboard-focus/check.mjs
+    'tests/keyboard-focus/form.html',
+    'tests/keyboard-focus/resume.html',
 ] as const;
 
 /** Resolves a request path to an allowlisted file under `root`, or `undefined`. */

@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'bun:test';
@@ -16,12 +16,22 @@ import {
 describe('staticDevHtmlFile', () => {
     it('resolves only the allowlisted harness pages under the app root', () => {
         const root = mkdtempSync(join(tmpdir(), 'lc-static-html-'));
+        mkdirSync(join(root, 'tests/keyboard-focus'), { recursive: true });
         for (const name of STATIC_DEV_HTML_PAGES)
             writeFileSync(join(root, name), '<!doctype html>');
         writeFileSync(join(root, 'secret.html'), '<!doctype html>');
+        writeFileSync(join(root, 'tests/keyboard-focus/README.md'), '# private');
         expect(staticDevHtmlFile(root, '/recovery-prompt-harness.html')).toBe(
             join(root, 'recovery-prompt-harness.html')
         );
+        expect(staticDevHtmlFile(root, '/tests/keyboard-focus/form.html')).toBe(
+            join(root, 'tests/keyboard-focus/form.html')
+        );
+        expect(staticDevHtmlFile(root, '/tests/keyboard-focus/resume.html')).toBe(
+            join(root, 'tests/keyboard-focus/resume.html')
+        );
+        expect(staticDevHtmlFile(root, '/tests/keyboard-focus/README.md')).toBeUndefined();
+        expect(staticDevHtmlFile(root, '/tests/keyboard-focus/../../secret.html')).toBeUndefined();
         expect(staticDevHtmlFile(root, '/secret.html')).toBeUndefined();
         expect(
             staticDevHtmlFile(root, '/recovery-prompt-harness.html/../secret.html')
