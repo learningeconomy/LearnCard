@@ -14,6 +14,8 @@ export interface DeletionOutcome {
 
 export interface PendingAccountDeletion {
     startedAt: Date;
+    /** Original authorization time, independent of the renewable worker lease. */
+    authorizedAt?: Date;
     keyId?: string;
     provider: AuthProviderMapping;
     account: Pick<MongoUserKeyType, 'authProviders' | 'primaryDid' | 'linkedDids'>;
@@ -53,6 +55,7 @@ const ensurePendingIndexes = (): Promise<void> => {
             ),
             receipts().createIndex({ 'pending.account.primaryDid': 1 }, { sparse: true }),
             receipts().createIndex({ 'pending.startedAt': 1 }, { sparse: true }),
+            receipts().createIndex({ 'pending.authorizedAt': 1 }, { sparse: true }),
         ])
             .then(() => undefined)
             .catch(error => {
@@ -71,6 +74,26 @@ export const listExpiredDeletionReceipts = async (cutoff: Date, limit: number) =
         .sort({ 'pending.startedAt': 1 })
         .limit(limit)
         .toArray();
+};
+
+/** Check the entire backlog without reading identifiable account data or scanning a batch. */
+export const hasStalledDeletionReceipts = async (cutoff: Date): Promise<boolean> => {
+    await ensurePendingIndexes();
+    return Boolean(
+        await receipts().findOne(
+            {
+                outcome: { $exists: false },
+                $or: [
+                    { 'pending.authorizedAt': { $lte: cutoff } },
+                    {
+                        'pending.authorizedAt': { $exists: false },
+                        'pending.startedAt': { $lte: cutoff },
+                    },
+                ],
+            },
+            { projection: { _id: 1 } }
+        )
+    );
 };
 
 /** A pending receipt remains a durable barrier to enrollment until deletion completes. */
@@ -100,12 +123,13 @@ export const claimDeletionReceipt = async (
     previousDigest?: string,
     restartFailed = false
 ): Promise<boolean> => {
+    const authorizedPending = { ...pending, authorizedAt: pending.startedAt };
     // A terminal conflict releases the enrollment barrier but is not a successful
     // deletion. Only a newly authorized request may replace that failed checkpoint.
     if (restartFailed) {
         const claimed = await receipts().replaceOne(
             { _id: id, 'outcome.success': false },
-            { pending, ...(requestDigest ? { requestDigest } : {}) }
+            { pending: authorizedPending, ...(requestDigest ? { requestDigest } : {}) }
         );
         return claimed.modifiedCount === 1;
     }
@@ -114,13 +138,18 @@ export const claimDeletionReceipt = async (
     if (previousDigest && requestDigest) {
         const claimed = await receipts().replaceOne(
             { _id: id, requestDigest: previousDigest, outcome: { $exists: true } },
-            { pending, requestDigest }
+            { pending: authorizedPending, requestDigest }
         );
         return claimed.modifiedCount === 1;
     }
     const result = await receipts().updateOne(
         { _id: id },
-        { $setOnInsert: { pending, ...(requestDigest ? { requestDigest } : {}) } },
+        {
+            $setOnInsert: {
+                pending: authorizedPending,
+                ...(requestDigest ? { requestDigest } : {}),
+            },
+        },
         { upsert: true }
     );
     return result.upsertedCount === 1;
@@ -137,7 +166,11 @@ export const renewDeletionReceipt = async (id: string, previous: Date, next: Dat
     (
         await receipts().updateOne(
             { _id: id, 'pending.startedAt': previous, outcome: { $exists: false } },
-            { $set: { 'pending.startedAt': next } }
+            {
+                $set: { 'pending.startedAt': next },
+                // Backfill older receipts on their first renewal, without resetting their age.
+                $min: { 'pending.authorizedAt': previous },
+            }
         )
     ).modifiedCount === 1;
 

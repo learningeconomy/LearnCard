@@ -1,3 +1,10 @@
+import { randomUUID } from 'node:crypto';
+import type { ObjectId } from 'mongodb';
+import {
+    getClassLinkSubjectCleanupCollection,
+    ensureClassLinkSubjectCleanupIndexes,
+    type ClassLinkSubjectCleanup,
+} from '../models/ClassLinkSubjectCleanup';
 import { findAuthSubjectByIdentityKey, getAuthSubjectsCollection } from '../models/AuthSubject';
 import {
     getClassLinkIdentitiesCollection,
@@ -34,7 +41,7 @@ export interface ClassLinkDeletionResult {
     authSubjects: number;
     /** Preferences records whose ClassLink privacy lock was removed. */
     privacyLocks: number;
-    /** Identities whose email demotion could not finish and need another cleanup attempt. */
+    /** Identities whose demotion or dependent cleanup needs another attempt. */
     deferredIdentities?: number;
 }
 
@@ -64,6 +71,148 @@ export const canDeletePersonalEmailSubject = async (
     )
         return false;
     return !(await findUserKeyByContactMethod({ type: 'email', value: address }));
+};
+
+/** Persist dependent record generations before deleting the identity. If this write
+ * fails, the identity remains available for retry. No email address is copied into the
+ * checkpoint; the live AuthSubject supplies it when the checkpoint is processed.
+ */
+export const prepareClassLinkSubjectCleanup = async (
+    identity: MongoClassLinkIdentityType & { _id: ObjectId },
+    lockKey: string,
+    accountDid?: string,
+    preserveAddress?: string
+): Promise<ClassLinkSubjectCleanup> => {
+    await ensureClassLinkSubjectCleanupIndexes();
+    const subjects: ClassLinkSubjectCleanup['subjects'] = [];
+    const school = await getAuthSubjectsCollection().findOne({
+        identityKey: identity.identityKey,
+        subject: identity.subject,
+    });
+    if (school)
+        subjects.push({
+            id: school._id,
+            subject: school.subject,
+            lastLoginAt: school.lastLoginAt,
+            personalEmail: false,
+            ...(school.reservedBy ? { reservedBy: school.reservedBy } : {}),
+        });
+    const address = identity.personalEmail?.trim().toLowerCase();
+    if (address && address !== preserveAddress) {
+        const personal = await getAuthSubjectsCollection().findOne({
+            identityKey: `email:${address}`,
+            subject: identity.subject,
+        });
+        if (personal)
+            subjects.push({
+                id: personal._id,
+                subject: personal.subject,
+                lastLoginAt: personal.lastLoginAt,
+                personalEmail: true,
+                ...(personal.reservedBy ? { reservedBy: personal.reservedBy } : {}),
+            });
+    }
+    const checkpoint: ClassLinkSubjectCleanup = {
+        _id: identity._id,
+        generation: randomUUID(),
+        identityKey: identity.identityKey,
+        lockKey,
+        ...(accountDid ? { accountDid } : {}),
+        nextAttemptAt: new Date(),
+        identityUpdatedAt: identity.updatedAt,
+        subjects,
+    };
+    await getClassLinkSubjectCleanupCollection().replaceOne({ _id: checkpoint._id }, checkpoint, {
+        upsert: true,
+    });
+    return checkpoint;
+};
+
+/** Complete dependent cleanup only after the original identity is gone. Re-check
+ * current sign-in ownership and compare the captured AuthSubject generations. A
+ * newly enrolled identity or a subsequently used sign-in never loses its mapping.
+ * Database failures propagate and leave the durable checkpoint for a later retry.
+ */
+export const finishClassLinkSubjectCleanup = async (
+    checkpoint: ClassLinkSubjectCleanup,
+    lock: { assertHeld: () => Promise<void> }
+): Promise<number> => {
+    const stillExists = () =>
+        getClassLinkIdentitiesCollection().findOne({ identityKey: checkpoint.identityKey });
+    const checkpointFilter = { _id: checkpoint._id, generation: checkpoint.generation };
+    if (!(await getClassLinkSubjectCleanupCollection().findOne(checkpointFilter))) return 0;
+    const existing = await stillExists();
+    // A preparatory checkpoint may be visible before the identity CAS completes.
+    // Leave it in place while that original identity still exists.
+    if (existing?._id.equals(checkpoint._id)) {
+        await lock.assertHeld();
+        // If the original row has since changed, its old CAS cannot complete.
+        if (existing.updatedAt.getTime() !== checkpoint.identityUpdatedAt.getTime()) {
+            await discardClassLinkSubjectCleanup(checkpoint);
+        } else {
+            await postponeClassLinkSubjectCleanup(checkpoint);
+        }
+        return 0;
+    }
+    if (existing) {
+        await lock.assertHeld();
+        await getClassLinkSubjectCleanupCollection().deleteOne(checkpointFilter);
+        return 0;
+    }
+    let count = 0;
+    for (const subject of checkpoint.subjects) {
+        const filter = {
+            _id: subject.id,
+            subject: subject.subject,
+            lastLoginAt: subject.lastLoginAt,
+            reservedBy: subject.reservedBy ?? { $exists: false },
+        };
+        const current = await getAuthSubjectsCollection().findOne(filter);
+        if (!current) continue;
+        if (subject.personalEmail) {
+            if (!current.identityKey.startsWith('email:')) continue;
+            const address = current.identityKey.slice('email:'.length);
+            if (
+                (await findUserKeyByContactMethod({ type: 'email', value: address })) ||
+                (await getClassLinkIdentitiesCollection().findOne({
+                    personalEmail: address,
+                    subject: subject.subject,
+                }))
+            )
+                continue;
+        } else if (current.identityKey !== checkpoint.identityKey) continue;
+        await lock.assertHeld();
+        if (await stillExists()) break;
+        count += (
+            await getAuthSubjectsCollection().deleteOne({
+                ...filter,
+                identityKey: current.identityKey,
+            })
+        ).deletedCount;
+    }
+    await lock.assertHeld();
+    await getClassLinkSubjectCleanupCollection().deleteOne(checkpointFilter);
+    return count;
+};
+
+/** Remove only this exact preparation when the conditional identity delete misses. */
+export const discardClassLinkSubjectCleanup = async (
+    checkpoint: ClassLinkSubjectCleanup
+): Promise<void> => {
+    await getClassLinkSubjectCleanupCollection().deleteOne({
+        _id: checkpoint._id,
+        generation: checkpoint.generation,
+    });
+};
+
+/** Delay a failed or unfinished checkpoint so one blocked item cannot starve the sweep. */
+export const postponeClassLinkSubjectCleanup = async (
+    checkpoint: ClassLinkSubjectCleanup
+): Promise<void> => {
+    await getClassLinkSubjectCleanupCollection().updateOne(
+        { _id: checkpoint._id, generation: checkpoint.generation },
+        { $set: { nextAttemptAt: new Date(Date.now() + 15 * 60_000) } }
+    );
 };
 
 /**
@@ -98,6 +247,20 @@ export const deleteClassLinkDataForAccount = async (
     const deferred = new Set<string>();
     const identities: MongoClassLinkIdentityType[] = [];
     let authSubjects = 0;
+    await ensureClassLinkSubjectCleanupIndexes();
+    const pending = getClassLinkSubjectCleanupCollection().find({
+        accountDid: { $in: getAccountDids(account) },
+    });
+    for await (const checkpoint of pending) {
+        try {
+            authSubjects += await withEmailChangeLockRetry(checkpoint.lockKey, lock =>
+                finishClassLinkSubjectCleanup(checkpoint, lock)
+            );
+        } catch {
+            deferred.add(checkpoint.identityKey);
+            await postponeClassLinkSubjectCleanup(checkpoint).catch(() => undefined);
+        }
+    }
     for (const candidate of candidates) {
         const reason = accountDeleted ? 'account_deleted' : 'data_deleted';
         // Even an identity without a promotion must hold the account email lock
@@ -137,8 +300,23 @@ export const deleteClassLinkDataForAccount = async (
                     deferred.add(fresh.identityKey);
                     return;
                 }
+                const live =
+                    !accountDeleted && account.primaryDid
+                        ? await findUserKeyByDid(account.primaryDid)
+                        : null;
+                const contact = accountDeleted ? undefined : (live ?? account).contactMethod;
+                const preserveAddress =
+                    contact?.type === 'email' ? contact.value.trim().toLowerCase() : undefined;
+                await lock.assertHeld();
+                const checkpoint = await prepareClassLinkSubjectCleanup(
+                    current,
+                    lockKey,
+                    account.primaryDid || current.primaryDid,
+                    preserveAddress
+                );
                 await lock.assertHeld();
                 const removed = await getClassLinkIdentitiesCollection().deleteOne({
+                    _id: current._id,
                     identityKey: current.identityKey,
                     primaryDid: current.primaryDid ?? { $exists: false },
                     firebaseUid: current.firebaseUid,
@@ -147,51 +325,12 @@ export const deleteClassLinkDataForAccount = async (
                     primaryEmail: { $exists: false },
                 });
                 if (!removed.deletedCount) {
+                    await discardClassLinkSubjectCleanup(checkpoint);
                     deferred.add(fresh.identityKey);
                     return;
                 }
                 identities.push(current);
-                // Don't remove a newly created identity's accompanying subject.
-                if (
-                    await getClassLinkIdentitiesCollection().findOne({
-                        identityKey: current.identityKey,
-                    })
-                )
-                    return;
-                const live =
-                    !accountDeleted && account.primaryDid
-                        ? await findUserKeyByDid(account.primaryDid)
-                        : null;
-                const currentAccount = live
-                    ? { ...account, contactMethod: live.contactMethod }
-                    : account;
-                const address = current.personalEmail?.trim().toLowerCase();
-                if (
-                    address &&
-                    (await canDeletePersonalEmailSubject(address, current.subject, currentAccount, {
-                        accountDeleted,
-                    }))
-                ) {
-                    await lock.assertHeld();
-                    authSubjects += (
-                        await getAuthSubjectsCollection().deleteOne({
-                            identityKey: `email:${address}`,
-                            subject: current.subject,
-                        })
-                    ).deletedCount;
-                }
-                await lock.assertHeld();
-                if (
-                    await getClassLinkIdentitiesCollection().findOne({
-                        identityKey: current.identityKey,
-                    })
-                )
-                    return;
-                authSubjects += (
-                    await getAuthSubjectsCollection().deleteMany({
-                        identityKey: current.identityKey,
-                    })
-                ).deletedCount;
+                authSubjects += await finishClassLinkSubjectCleanup(checkpoint, lock);
             });
         } catch {
             deferred.add(candidate.identityKey);
