@@ -28,7 +28,7 @@ const find = prefix => {
     return resolve(root, 'assets', matches[0]);
 };
 const mains = [...new Set(entries)].map(entry => resolve(root, entry.replace(/^\//, '')));
-const allRoots = [...mains, find('FullApp'), find('Routes'), find('AiPathways')];
+const allRoots = [...mains, find('FullApp'), find('AppRoutes'), find('AiPathways')];
 const measure = async roots => {
     const seen = new Set();
     let rawBytes = 0;

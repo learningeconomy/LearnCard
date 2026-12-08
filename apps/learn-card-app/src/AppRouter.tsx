@@ -412,7 +412,7 @@ const AppRouter: React.FC = () => {
             .then(() => {
                 if (cancelled) return;
                 // Lazy-import to avoid a circular import on the Routes module graph.
-                return import('./Routes').then(m => m.prefetchRoutes({ aiEnabled: isAiEnabled }));
+                return import('./AppRoutes').then(m => m.prefetchRoutes({ aiEnabled: isAiEnabled }));
             })
             .catch(() => undefined);
         return () => {
@@ -440,7 +440,7 @@ const AppRouter: React.FC = () => {
         observeDashboardLongTasks();
         // Lets the shell mount Routes without suspending once the wallet is ready.
         preloadRoutes().catch(() => undefined);
-        import('./Routes')
+        import('./AppRoutes')
             .then(m => {
                 void m.ROUTE_PRELOAD['/dashboard']?.();
                 void m.ROUTE_PRELOAD['/wallet']?.();

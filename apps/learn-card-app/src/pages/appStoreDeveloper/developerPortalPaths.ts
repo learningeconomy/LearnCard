@@ -1,6 +1,6 @@
 import { matchPath } from 'react-router';
 
-/** Mount point of DeveloperPortalRoutes in Routes.tsx (`/app-store/developer/*`). */
+/** Mount point of DeveloperPortalRoutes in AppRoutes.tsx (`/app-store/developer/*`). */
 export const DEVELOPER_PORTAL_BASE = '/app-store/developer';
 
 /** Child path of the publish-from-manifest route inside DeveloperPortalRoutes. */

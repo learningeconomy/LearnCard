@@ -47,7 +47,7 @@ describe('shouldFollowHttpWarmupImports', () => {
             true
         );
         expect(shouldFollowHttpWarmupImports('/src/FullApp.tsx')).toBe(false);
-        expect(shouldFollowHttpWarmupImports('/src/Routes.tsx')).toBe(false);
+        expect(shouldFollowHttpWarmupImports('/src/AppRoutes.tsx')).toBe(false);
         expect(
             shouldFollowHttpWarmupImports('/@id/__x00__virtual:react-router/browser-manifest')
         ).toBe(true);

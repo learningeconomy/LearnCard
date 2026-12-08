@@ -4,7 +4,7 @@ import { useNavigate, useNavigationType } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestHistory, TestRouter } from 'learn-card-base/test-utils/testRouter';
 
-// Routes.tsx is the only thing under test: its top-level <Routes location={...}> decides
+// AppRoutes.tsx is the only thing under test: its top-level <Routes location={...}> decides
 // what navigation type the matched page sees. Every page and heavy dependency is a stub.
 vi.mock('learn-card-base', () => ({
     useIsLoggedIn: () => true,
@@ -76,7 +76,7 @@ vi.mock('./pages/consentFlow/ContractUpdateReviewRoute', () => {
     return { default: ContractUpdateReviewStub };
 });
 
-import { Routes } from './Routes';
+import { Routes } from './AppRoutes';
 
 afterEach(cleanup);
 

@@ -78,7 +78,7 @@ const SideMenuRootLinks: React.FC<SideMenuRootLinksProps> = ({ activeTab, setAct
     const learnCardAssistantEnabled = environment.DEV || Boolean(flags.enableLearnCardAssistant);
     const { isAiEnabled, reason } = useAiFeatureGate();
     const { presentToast } = useToast();
-    // Same two-layer gate as the `/` landing redirect in Routes.tsx, so the
+    // Same two-layer gate as the `/` landing redirect in AppRoutes.tsx, so the
     // Dashboard nav entry and the home route can never drift.
     const dashboardAsHome = useDashboardAsHome();
 

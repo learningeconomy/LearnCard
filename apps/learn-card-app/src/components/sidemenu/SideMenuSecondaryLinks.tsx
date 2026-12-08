@@ -51,7 +51,7 @@ const SideMenuSecondaryLinks: React.FC<{
     const canCreateFamilies = hasFamilyID || flags?.canCreateFamilies;
     // Pathways v2 ("Journey") visibility \u2014 see `usePathwaysEnabled`
     // for the tenant + LaunchDarkly layering. Identical gate to the
-    // route mount in `Routes.tsx`, so we can never ship a nav entry
+    // route mount in `AppRoutes.tsx`, so we can never ship a nav entry
     // that points at an unmounted route.
     const pathwaysEnabled = usePathwaysEnabled();
 

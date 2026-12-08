@@ -38,7 +38,7 @@ confirms. See architecture doc § 3.7 / § 3.8.
 ## Merge readiness
 
 Pathways v2 is **safe to merge behind the feature flag** today. The route
-is conditionally mounted (`Routes.tsx:293`) and gated by both
+is conditionally mounted (`AppRoutes.tsx:293`) and gated by both
 `features.pathways` (tenant config) and the `enableJourneys` LaunchDarkly
 flag — both default off (see `hooks/usePathwaysEnabled.ts`). With the
 flag down, blast radius to existing wallet / credentials flows is
@@ -90,7 +90,7 @@ column and recommended sequencing.
 - Gating: two-layer flag — `features.pathways` (tenant config, default
   `false`) AND the `enableJourneys` LaunchDarkly flag (default `false`).
   Both must be on. Centralized in `hooks/usePathwaysEnabled.ts`; consumed
-  by `Routes.tsx` (route mount) and `SideMenuSecondaryLinks.tsx` (nav
+  by `AppRoutes.tsx` (route mount) and `SideMenuSecondaryLinks.tsx` (nav
   link) so the route and the entry point can never drift.
 
 ## Folder layout

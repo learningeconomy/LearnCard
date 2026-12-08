@@ -196,7 +196,7 @@ const LaunchPanel: React.FC<LaunchPanelProps> = ({
  * malformed so the UI just hides the “Open in browser” button rather
  * than render a broken link.
  *
- * Routes (from `apps/learn-card-app/src/Routes.tsx`):
+ * Routes (from `apps/learn-card-app/src/AppRoutes.tsx`):
  *   - VCI → `/oid4vci?offer=<credential-offer-uri>`
  *   - VP  → `/oid4vp?request=<authorization-request-uri>`
  */

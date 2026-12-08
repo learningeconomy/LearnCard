@@ -17,7 +17,7 @@ export const DEV_SERVER_WARMUP_URLS = [
     // first sign-in used to discover this graph in the browser and abort Firefox's
     // module import (the page stays on the HydrateFallback "Loading").
     '/src/FullApp.tsx',
-    '/src/Routes.tsx',
+    '/src/AppRoutes.tsx',
     '/src/pages/developer/DeveloperSignInPage.tsx',
     '/src/components/app-url-listener/AppUrlListener.tsx',
 ] as const;
@@ -88,7 +88,7 @@ const HTTP_WARMUP_SEEDS = [
 /** Readiness requires both of these to load with a 2xx; everything else is best effort. */
 export const HTTP_WARMUP_REQUIRED = ['/developer/sign-in', '/src/entry.client.tsx'] as const;
 
-const HTTP_WARMUP_SKIP_PREFIXES = ['/src/FullApp.tsx', '/src/Routes.tsx'] as const;
+const HTTP_WARMUP_SKIP_PREFIXES = ['/src/FullApp.tsx', '/src/AppRoutes.tsx'] as const;
 
 const isAppModule = (pathname: string): boolean =>
     pathname.startsWith('/src/') || pathname.startsWith('/@id/');
