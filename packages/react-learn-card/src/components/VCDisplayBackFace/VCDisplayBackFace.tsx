@@ -4,6 +4,7 @@ import { VCVerificationCheckWithText } from '../VCVerificationCheck/VCVerificati
 import VCVerificationPill from '../VCVerificationPill/VCVerificationPill';
 import FlipArrowRight from '../../assets/images/ArrowArcRight.svg';
 import { getNameFromProfile } from '../../helpers/credential.helpers';
+import CredentialPlainText from '../CredentialPlainText/CredentialPlainText';
 
 export const VCDisplayBackFace: React.FC<VCDisplayCardProps> = ({
     issuer,
@@ -24,18 +25,23 @@ export const VCDisplayBackFace: React.FC<VCDisplayCardProps> = ({
                 <h6 className="line-clamp-1 text-grayscale-900 font-bold uppercase text-xs tracking-wider subpixel-antialiased">
                     Description
                 </h6>
-                <p className="line-clamp-3 subpixel-antialiased text-grayscale-600 text-[14px] lc-line-clamp">
-                    {descriptionText}
-                </p>
+                {/* line-clamp's -webkit-box does not apply to the formatted
+                    block wrapper, so cap height in line-height units. The
+                    375px cap matches .lc-line-clamp's 2-line mobile rule. */}
+                <CredentialPlainText
+                    text={descriptionText}
+                    className="line-clamp-3 max-h-[3lh] max-[375px]:max-h-[2lh] subpixel-antialiased text-grayscale-600 text-[14px] lc-line-clamp"
+                />
             </div>
 
             <div className="width-full mt-[10px]">
                 <h6 className="line-clamp-1 text-grayscale-900 font-bold uppercase text-xs tracking-wider  subpixel-antialiased">
                     Criteria
                 </h6>
-                <p className="line-clamp-3 subpixel-antialiased text-grayscale-600 text-[14px] lc-line-clamp">
-                    {criteriaText}
-                </p>
+                <CredentialPlainText
+                    text={criteriaText}
+                    className="line-clamp-3 max-h-[3lh] max-[375px]:max-h-[2lh] subpixel-antialiased text-grayscale-600 text-[14px] lc-line-clamp"
+                />
             </div>
 
             <div className="width-full mt-[10px] line-clamp-1 overflow-hidden vc-issuer-name-info">

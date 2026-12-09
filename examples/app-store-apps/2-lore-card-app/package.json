@@ -1,7 +1,7 @@
 {
     "name": "@learncard/app-store-demo-lore-card",
     "type": "module",
-    "version": "0.0.59",
+    "version": "0.0.62",
     "private": true,
     "description": "LoreCard - Social-Emotional Learning Badges for Tabletop RPG Players",
     "scripts": {
@@ -12,7 +12,7 @@
         "astro": "astro"
     },
     "dependencies": {
-        "@astrojs/netlify": "^8.1.2",
+        "@astrojs/netlify": "^8.2.14",
         "@learncard/init": "workspace:*",
         "@learncard/partner-connect": "workspace:*",
         "astro": "^7.1.0"

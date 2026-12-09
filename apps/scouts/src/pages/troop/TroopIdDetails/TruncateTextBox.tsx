@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { CredentialPlainText } from '@learncard/react';
 import * as m from '../../../paraglide/messages.js';
 
 type TruncateTextBoxProps = {
@@ -54,8 +55,10 @@ const TruncateTextBox: React.FC<TruncateTextBoxProps> = ({
                 <h5 className="text-[17px] text-grayscale-900 font-notoSans">{subHeaderText}</h5>
             )}
 
-            <p className="text-[14px] text-grayscale-700 font-notoSans mb-0">
-                {displayText}
+            <CredentialPlainText
+                text={displayText}
+                className="text-[14px] text-grayscale-700 font-notoSans mb-0"
+            >
                 {truncated && (
                     <>
                         ...{' '}
@@ -84,7 +87,7 @@ const TruncateTextBox: React.FC<TruncateTextBoxProps> = ({
                         </button>
                     </>
                 )}
-            </p>
+            </CredentialPlainText>
 
             {children}
         </div>
