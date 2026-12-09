@@ -244,19 +244,30 @@ describe('Recognition notification persistence', () => {
 
     it('refuses wrong or mixed routing metadata before creating a notification', async () => {
         mocks.updateOne.mockClear();
-        await expect(
-            createNotification({
-                type: 'RECOGNITION_REVIEW_PENDING',
-                to: { did: 'did:web:network.example:users:owner' },
-                from: { did: 'did:web:network.example:users:owner' },
-                data: {
-                    metadata: {
-                        recognitionBatchId: 'a'.repeat(64),
-                        recognitionDraftId: '0803e27a-656e-49cf-910d-cd2dbca74fe3',
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            await expect(
+                createNotification({
+                    type: 'RECOGNITION_REVIEW_PENDING',
+                    to: { did: 'did:web:network.example:users:owner' },
+                    from: { did: 'did:web:network.example:users:owner' },
+                    data: {
+                        metadata: {
+                            recognitionBatchId: 'a'.repeat(64),
+                            recognitionDraftId: '0803e27a-656e-49cf-910d-cd2dbca74fe3',
+                        },
                     },
-                },
-            })
-        ).resolves.toBe(false);
-        expect(mocks.updateOne).not.toHaveBeenCalled();
+                })
+            ).resolves.toBe(false);
+            expect(mocks.updateOne).not.toHaveBeenCalled();
+            expect(warning.mock.calls).toEqual([
+                [
+                    'recognition.notification.rejected',
+                    { type: 'RECOGNITION_REVIEW_PENDING', reason: 'invalid_routing_metadata' },
+                ],
+            ]);
+        } finally {
+            warning.mockRestore();
+        }
     });
 });

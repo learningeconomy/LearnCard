@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'bun:test';
+import { TRPCClientError } from '@trpc/client';
 
+import { AiConsentError } from '../learncard/consent';
 import { getTutorRecognitionPilot, TUTOR_RECOGNITION_QUESTION } from '../services/tutorRecognition';
 import { createJsonResponse } from './jsonResponse';
 import { handleTutorRecognition } from './tutorRecognition';
@@ -75,4 +77,67 @@ test('confirms only pending review after the enrolled recipient is resolved on t
     expect(await response.json()).toEqual({ status: 'awaiting_review' });
     expect(deps.submit).toHaveBeenCalledTimes(1);
     expect(deps.submit).toHaveBeenCalledWith(pilot);
+});
+
+const missingProfileError = () =>
+    TRPCClientError.from({
+        error: {
+            message: 'Profile not found',
+            code: -32004,
+            data: { code: 'NOT_FOUND', httpStatus: 404, path: 'profile.getOtherProfile' },
+        },
+    });
+
+test('hides the skill check when the enrolled learner no longer has a profile', async () => {
+    const { deps, run } = setup();
+    deps.resolveRecipient.mockRejectedValueOnce(missingProfileError());
+
+    const response = await run(post({ threadId, answer: '12' }));
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'Not found' });
+    expect(deps.submit).not.toHaveBeenCalled();
+});
+
+test.each(['missing', 'revoked', 'expired', 'guardian_required'] as const)(
+    'hides the skill check with %s consent',
+    async reason => {
+        const { deps, run } = setup();
+        const ineligible = new AiConsentError(undefined, reason);
+        deps.hasTutorExchange.mockRejectedValueOnce(ineligible).mockRejectedValueOnce(ineligible);
+
+        expect((await run(get())).status).toBe(404);
+        expect((await run(post({ threadId, answer: '12' }))).status).toBe(404);
+        expect(deps.resolveRecipient).not.toHaveBeenCalled();
+        expect(deps.submit).not.toHaveBeenCalled();
+    }
+);
+
+test('preserves retryable consent and profile lookup failures', async () => {
+    const { deps, run } = setup();
+    const unavailableConsent = new AiConsentError(undefined, 'unavailable');
+    const unavailableProfile = TRPCClientError.from({
+        error: {
+            message: 'Service unavailable',
+            code: -32053,
+            data: {
+                code: 'SERVICE_UNAVAILABLE',
+                httpStatus: 503,
+                path: 'profile.getOtherProfile',
+            },
+        },
+    });
+    deps.hasTutorExchange.mockRejectedValueOnce(unavailableConsent);
+    deps.resolveRecipient.mockRejectedValueOnce(unavailableProfile);
+
+    await expect(run(get())).rejects.toBe(unavailableConsent);
+    await expect(run(post({ threadId, answer: '12' }))).rejects.toBe(unavailableProfile);
+    expect(deps.submit).not.toHaveBeenCalled();
+});
+
+test('preserves a notification submission failure after eligibility is confirmed', async () => {
+    const { deps, run } = setup();
+    const failure = missingProfileError();
+    deps.submit.mockRejectedValueOnce(failure);
+
+    await expect(run(post({ threadId, answer: '12' }))).rejects.toBe(failure);
 });

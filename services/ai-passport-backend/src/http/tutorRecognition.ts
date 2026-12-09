@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { AiConsentError } from '../learncard/consent';
+import { classifyLearnCardFailure } from '../learncard/errors';
 import {
     isCorrectTutorRecognitionAnswer,
     TUTOR_RECOGNITION_QUESTION,
@@ -34,22 +36,36 @@ export const handleTutorRecognition = async (
     const unavailable = () => respond({ error: 'Not found' }, 404);
     if (!pilot || did !== pilot.learnerDid) return unavailable();
 
-    if (request.method === 'GET') {
-        const threadId = threadIdSchema.safeParse(
-            new URL(request.url).searchParams.get('threadId')
-        );
-        if (!threadId.success) return respond({ error: 'Invalid tutor session' }, 400);
-        if (!(await deps.hasTutorExchange(did, threadId.data))) return unavailable();
+    try {
+        if (request.method === 'GET') {
+            const threadId = threadIdSchema.safeParse(
+                new URL(request.url).searchParams.get('threadId')
+            );
+            if (!threadId.success) return respond({ error: 'Invalid tutor session' }, 400);
+            if (!(await deps.hasTutorExchange(did, threadId.data))) return unavailable();
 
-        return respond({ question: TUTOR_RECOGNITION_QUESTION });
+            return respond({ question: TUTOR_RECOGNITION_QUESTION });
+        }
+
+        const input = answerSchema.safeParse(await request.json().catch(() => undefined));
+        if (!input.success) return respond({ error: 'Invalid skill check answer' }, 400);
+        if (!(await deps.hasTutorExchange(did, input.data.threadId))) return unavailable();
+        if (!isCorrectTutorRecognitionAnswer(input.data.answer))
+            return respond({ status: 'try_again' });
+        if ((await deps.resolveRecipient(did)) !== pilot.learnerProfileId) return unavailable();
+    } catch (error) {
+        if (
+            classifyLearnCardFailure(error) === 'learncard_subject_not_found' ||
+            (error instanceof AiConsentError &&
+                (error.reason === 'missing' ||
+                    error.reason === 'revoked' ||
+                    error.reason === 'expired' ||
+                    error.reason === 'guardian_required'))
+        ) {
+            return unavailable();
+        }
+        throw error;
     }
-
-    const input = answerSchema.safeParse(await request.json().catch(() => undefined));
-    if (!input.success) return respond({ error: 'Invalid skill check answer' }, 400);
-    if (!(await deps.hasTutorExchange(did, input.data.threadId))) return unavailable();
-    if (!isCorrectTutorRecognitionAnswer(input.data.answer))
-        return respond({ status: 'try_again' });
-    if ((await deps.resolveRecipient(did)) !== pilot.learnerProfileId) return unavailable();
 
     await deps.submit(pilot);
     return respond({ status: 'awaiting_review' });

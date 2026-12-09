@@ -160,6 +160,10 @@ export const createNotification = async (
                 Object.keys(metadata).length !== 1 ||
                 Object.keys(notification.data ?? {}).length !== 1
             ) {
+                console.warn('recognition.notification.rejected', {
+                    type: notification.type,
+                    reason: 'invalid_routing_metadata',
+                });
                 return false;
             }
 

@@ -465,6 +465,7 @@ export const recognitionRouter = t.router({
             return (await readReview(input, ctx.domain, issuer)).review;
         }),
 
+    // Tutor nominations use approveBatch, which queues the alert for the saved batch.
     approveDraft: profileRouteWithoutInputCapture
         .input(approvalInput)
         .output(approvalOutput)

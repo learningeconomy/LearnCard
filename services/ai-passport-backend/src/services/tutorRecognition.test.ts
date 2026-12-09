@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { RECOGNITION_DRAFT_GRANT_HEADER } from '@learncard/types';
 import {
     getTutorRecognitionPilot,
@@ -173,6 +173,7 @@ describe('tutor Recognition pilot', () => {
                 return Response.json([{ result: { data: preflight } }]);
             },
         });
+        const warn = spyOn(console, 'warn').mockImplementation(() => {});
         try {
             const pilot = getTutorRecognitionPilot(
                 localEnvironment(new URL('/trpc', server.url).href)
@@ -182,7 +183,81 @@ describe('tutor Recognition pilot', () => {
             preflight = { records: [{ boostId, status: 'LIVE' }], nextCursor: 1 };
             await expect(submitTutorRecognition(pilot)).rejects.toThrow('could not be prepared');
             expect(paths).toEqual(Array(2).fill('/trpc/recognition.listRecognitionTemplates'));
+            expect(warn.mock.calls).toEqual(
+                Array(2).fill([
+                    {
+                        event: 'tutor_recognition_failed',
+                        tutorRecognitionStage: 'validate_template',
+                    },
+                ])
+            );
         } finally {
+            warn.mockRestore();
+            await server.stop(true);
+        }
+    });
+
+    it('logs the batch failure stage and only an approved upstream error code', async () => {
+        let code = 'SERVICE_UNAVAILABLE';
+        const detail = `Private upstream error: ${token} ${learnerProfileId} ${recipientDid}`;
+        const server = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch(request) {
+                switch (new URL(request.url).pathname) {
+                    case '/trpc/recognition.listRecognitionTemplates':
+                        return Response.json([
+                            { result: { data: { records: [{ boostId, status: 'LIVE' }] } } },
+                        ]);
+                    case '/trpc/recognition.draftRecognition':
+                        return Response.json([{ result: { data: { draftId } } }]);
+                    default:
+                        return Response.json(
+                            [
+                                {
+                                    error: {
+                                        code: -32603,
+                                        message: detail,
+                                        data: { code, httpStatus: 503 },
+                                    },
+                                },
+                            ],
+                            { status: 503 }
+                        );
+                }
+            },
+        });
+        const warn = spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const pilot = getTutorRecognitionPilot(
+                localEnvironment(new URL('/trpc', server.url).href)
+            );
+            if (!pilot) throw new Error('Local tutor test pilot should be active');
+
+            await expect(submitTutorRecognition(pilot)).rejects.toThrow(
+                'The tutor Recognition review could not be prepared.'
+            );
+            code = detail;
+            await expect(submitTutorRecognition(pilot)).rejects.toThrow(
+                'The tutor Recognition review could not be prepared.'
+            );
+            expect(warn.mock.calls).toEqual([
+                [
+                    {
+                        event: 'tutor_recognition_failed',
+                        tutorRecognitionStage: 'assemble_batch',
+                        trpcCode: 'SERVICE_UNAVAILABLE',
+                    },
+                ],
+                [
+                    {
+                        event: 'tutor_recognition_failed',
+                        tutorRecognitionStage: 'assemble_batch',
+                    },
+                ],
+            ]);
+        } finally {
+            warn.mockRestore();
             await server.stop(true);
         }
     });

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { getDidWeb } from '@learncard/helpers';
 import type { LCNNotification } from '@learncard/types';
 
@@ -28,6 +29,8 @@ const finishEnqueue = `
 `;
 
 const deliveryLeaseSeconds = 30;
+const enqueueWaitMs = 2_000;
+const enqueuePollMs = 200;
 
 const queueOnce = async (
     event: RecognitionNotification,
@@ -36,7 +39,8 @@ const queueOnce = async (
     recipientProfileId: string,
     expiresAt: string
 ): Promise<boolean> => {
-    const remainingSeconds = () => Math.ceil((Date.parse(expiresAt) - Date.now()) / 1000);
+    const expiresAtMs = Date.parse(expiresAt);
+    const remainingSeconds = () => Math.ceil((expiresAtMs - Date.now()) / 1000);
     const ttl = remainingSeconds();
     if (ttl <= 0) return false;
 
@@ -67,7 +71,17 @@ const queueOnce = async (
 
     try {
         if (!(await redis.set(key, lease, 'EX', Math.min(ttl, deliveryLeaseSeconds), 'NX'))) {
-            return (await redis.get(key)) === 'sent';
+            // A different request may still be queuing the same notice. Only its
+            // acknowledgement counts as success, so wait briefly within this request.
+            const deadline = Math.min(Date.now() + enqueueWaitMs, expiresAtMs);
+            let state = await redis.get(key);
+            let waitMs = deadline - Date.now();
+            while (state && state !== 'sent' && waitMs > 0) {
+                await delay(Math.min(enqueuePollMs, waitMs));
+                state = await redis.get(key);
+                waitMs = deadline - Date.now();
+            }
+            return state === 'sent';
         }
 
         let queued = false;

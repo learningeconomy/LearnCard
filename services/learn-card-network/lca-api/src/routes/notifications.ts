@@ -310,6 +310,10 @@ export const notificationsRouter = t.router({
                     !input.to.profileId ||
                     input.to.did !== getDidWeb(serviceDomain, input.to.profileId)
                 ) {
+                    console.warn('recognition.notification.rejected', {
+                        type: input.type,
+                        reason: 'invalid_authorization',
+                    });
                     throw new TRPCError({ code: 'FORBIDDEN' });
                 }
             }

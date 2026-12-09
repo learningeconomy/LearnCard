@@ -151,6 +151,40 @@ describe('Recognition pilot notifications', () => {
         }
     });
 
+    it.each([true, false])(
+        'shares the queue result (%s) with a retry that arrives before acknowledgement',
+        async acknowledged => {
+            environment.RECOGNITION_APPROVAL_DELEGATES = undefined;
+            let finishDelivery!: (queued: boolean) => void;
+            const delivery = new Promise<boolean>(resolve => {
+                finishDelivery = resolve;
+            });
+            enqueue.mockReturnValueOnce(delivery);
+            const lookup = vi.spyOn(cache.node, 'get');
+            const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const first = queueRecognitionReviewPending(batch, domain);
+            try {
+                await vi.waitFor(() => expect(enqueue).toHaveBeenCalledOnce());
+                const overlapping = queueRecognitionReviewPending(batch, domain);
+                await vi.waitFor(() => expect(lookup).toHaveBeenCalled());
+                finishDelivery(acknowledged);
+
+                await expect(Promise.all([first, overlapping])).resolves.toEqual([
+                    acknowledged,
+                    acknowledged,
+                ]);
+                expect(enqueue).toHaveBeenCalledOnce();
+                await expect(queueRecognitionReviewPending(batch, domain)).resolves.toBe(true);
+                expect(enqueue).toHaveBeenCalledTimes(acknowledged ? 1 : 2);
+            } finally {
+                finishDelivery(false);
+                await first;
+                lookup.mockRestore();
+                warning.mockRestore();
+            }
+        }
+    );
+
     it('requires the issuer grant association and resolves the named delegate by controller', async () => {
         hasGrant.mockResolvedValueOnce(false);
         await queueRecognitionReviewPending(batch, domain);

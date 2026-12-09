@@ -6,6 +6,8 @@ import {
     RECOGNITION_DRAFT_GRANT_HEADER,
 } from '@learncard/types';
 import { z } from 'zod';
+import { describeLearnCardFailure } from '../learncard/errors';
+import { logSafeEvent, type TutorRecognitionStage } from '../logging';
 import { isLoopbackOrigin } from '../utils/loopback';
 
 const STAGING_API_ORIGIN = 'https://staging-lca-backend.fly.dev';
@@ -146,20 +148,23 @@ export const submitTutorRecognition = async (
     const signal = AbortSignal.timeout(
         Math.min(BRAIN_TIMEOUT_MS, Date.parse(pilot.expiresAt) - now)
     );
-    const brain = await getApiTokenClient(
-        brainUrl,
-        token,
-        undefined,
-        { [RECOGNITION_DRAFT_GRANT_HEADER]: grantId },
-        (request, init) => fetch(request, { ...init, redirect: 'error' })
-    );
+    let stage: TutorRecognitionStage = 'connect';
 
     try {
+        const brain = await getApiTokenClient(
+            brainUrl,
+            token,
+            undefined,
+            { [RECOGNITION_DRAFT_GRANT_HEADER]: grantId },
+            (request, init) => fetch(request, { ...init, redirect: 'error' })
+        );
+        stage = 'list_templates';
         // With limit 1, a cursor means the grant contains a second template even if it is hidden.
         const { records, nextCursor } = await brain.recognition.listRecognitionTemplates.query(
             { limit: 1 },
             { signal }
         );
+        stage = 'validate_template';
         if (
             nextCursor !== undefined ||
             records.length !== 1 ||
@@ -172,6 +177,7 @@ export const submitTutorRecognition = async (
         const idempotencyKey = createHash('sha256')
             .update(JSON.stringify([CRITERION_ID, pilot.startsAt, learnerProfileId, boostId]))
             .digest('hex');
+        stage = 'create_draft';
         signal.throwIfAborted();
         const { draftId } = await brain.recognition.draftRecognition.mutate(
             {
@@ -182,6 +188,7 @@ export const submitTutorRecognition = async (
             },
             { signal }
         );
+        stage = 'assemble_batch';
         signal.throwIfAborted();
         const batch = await brain.recognition.assembleBatch.mutate(
             { draftIds: [draftId] },
@@ -189,7 +196,14 @@ export const submitTutorRecognition = async (
         );
         const { batchId } = RecognitionBatchIdValidator.parse({ batchId: batch.batchId });
         return { draftId, batchId };
-    } catch {
+    } catch (error) {
+        const { trpcCode } = describeLearnCardFailure(error);
+        logSafeEvent('warn', 'tutor_recognition_failed', {
+            tutorRecognitionStage: stage,
+            trpcCode,
+            ...(signal.aborted ? { failureCode: 'request_timeout' } : {}),
+        });
+        // eslint-disable-next-line preserve-caught-error -- Upstream causes can contain private Recognition data.
         throw new Error('The tutor Recognition review could not be prepared.');
     }
 };
