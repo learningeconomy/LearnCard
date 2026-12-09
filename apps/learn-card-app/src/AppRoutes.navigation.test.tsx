@@ -6,8 +6,10 @@ import { createTestHistory, TestRouter } from 'learn-card-base/test-utils/testRo
 
 // AppRoutes.tsx is the only thing under test: its top-level <Routes location={...}> decides
 // what navigation type the matched page sees. Every page and heavy dependency is a stub.
+const session = vi.hoisted(() => ({ loggedIn: true }));
+
 vi.mock('learn-card-base', () => ({
-    useIsLoggedIn: () => true,
+    useIsLoggedIn: () => session.loggedIn,
     lazyWithRetry: (load: () => Promise<{ default: React.ComponentType }>) =>
         Object.assign(React.lazy(load), { preload: async () => undefined }),
     ChunkBoundary: ({ children }: React.PropsWithChildren) => <>{children}</>,
@@ -26,6 +28,9 @@ vi.mock('./pages/dashboard/hooks/useDashboardAsHome', () => ({ useDashboardAsHom
 vi.mock('./pages/dashboard/DashboardPageRoute', () => ({
     DashboardPageRoute: () => null,
     preloadDashboardPage: async () => undefined,
+}));
+vi.mock('./pages/recognition/RecognitionBatchReviewPage', () => ({
+    default: () => <p>Recognition review</p>,
 }));
 vi.mock('./pages/unsubscribe/UnsubscribePage', () => ({ default: () => null }));
 vi.mock('./pages/loadingPage/LoadingPage', () => ({ LoadingPage2: () => null }));
@@ -78,7 +83,10 @@ vi.mock('./pages/consentFlow/ContractUpdateReviewRoute', () => {
 
 import { Routes } from './AppRoutes';
 
-afterEach(cleanup);
+afterEach(() => {
+    cleanup();
+    session.loggedIn = true;
+});
 
 describe('Routes navigation type', () => {
     it('returns from a contract update opened in Notifications back to Notifications', async () => {
@@ -121,5 +129,35 @@ describe('Routes navigation type', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Close' }));
         });
         expect(history.location.pathname).toBe('/wallet');
+    });
+
+    it('keeps the review link fragment through the sign-in redirect', async () => {
+        session.loggedIn = false;
+        const history = createTestHistory({
+            initialEntries: [`/recognition/review/${'a'.repeat(64)}#selected=one,two`],
+        });
+        render(
+            <TestRouter history={history}>
+                <Routes />
+            </TestRouter>
+        );
+
+        await vi.waitFor(() => expect(history.location.pathname).toBe('/login'));
+        expect(history.location.search).toBe(
+            `?redirectTo=${encodeURIComponent(`/recognition/review/${'a'.repeat(64)}#selected=one,two`)}`
+        );
+    });
+
+    it('opens the review page for a signed-in learner', async () => {
+        const history = createTestHistory({
+            initialEntries: [`/recognition/review/${'a'.repeat(64)}`],
+        });
+        render(
+            <TestRouter history={history}>
+                <Routes />
+            </TestRouter>
+        );
+
+        expect(await screen.findByText('Recognition review')).toBeTruthy();
     });
 });
