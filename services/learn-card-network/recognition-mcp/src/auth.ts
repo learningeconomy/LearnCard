@@ -50,6 +50,7 @@ export type RecognitionMcpAuthOptions = Omit<
     /** Dedicated MCP origin. Discovery advertises the canonical URL, including its root slash. */
     resourceUrl: string;
     authorizationServerUrl?: string;
+    externalAuthorizationServer?: boolean;
     /** Verify the access token cryptographically or by introspection. Return null if invalid. */
     verifyOAuthAccessToken: (token: string) => Promise<RecognitionOAuthClaims | null>;
     /** Return the exact grant ID if the verified subject, client and grant are still bound. */
@@ -107,6 +108,7 @@ export const createRecognitionMcpAuth = ({
     issuerUrl,
     resourceUrl,
     authorizationServerUrl = issuerUrl,
+    externalAuthorizationServer,
     verifyOAuthAccessToken,
     resolveGrant,
     resolveAuthorGrant,
@@ -224,6 +226,7 @@ export const createRecognitionMcpAuth = ({
         provider,
         issuerUrl,
         preserveIssuerIdentifier: true,
+        externalAuthorizationServer,
         baseUrl: audience,
         scopesSupported: supportedScopes,
         requiredScopes: resolveAuthorGrant ? [] : [RECOGNITION_DRAFT_SCOPE],

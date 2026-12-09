@@ -495,6 +495,21 @@ export const getInboxBatchRuntimeEnvironment = (): InboxBatchRuntimeEnvironment 
 
 export type BrainServiceEnvironment = z.output<typeof brainServiceEnvironmentSchema>;
 
+const recognitionOAuthRuntimeEnvironmentSchema = z.object({
+    RECOGNITION_OAUTH_ISSUER_URL: optionalEnvironmentUrl,
+    RECOGNITION_RESOURCE_URL: optionalEnvironmentUrl,
+    RECOGNITION_SITE_URL: optionalEnvironmentUrl,
+    RECOGNITION_OAUTH_BROKER_KEY: optionalEnvironmentString,
+    RECOGNITION_OAUTH_SIGNING_KEY: optionalEnvironmentString,
+});
+
+export const getRecognitionOAuthRuntimeEnvironment = () =>
+    parseEnvironment(recognitionOAuthRuntimeEnvironmentSchema, process.env, {
+        project: 'brain-service Recognition OAuth',
+        source: 'process environment',
+        examplePath: 'services/learn-card-network/recognition-mcp/STAGING.md',
+    });
+
 export const parseBrainServiceEnvironment = (
     raw: Record<string, unknown>,
     source = 'process environment'

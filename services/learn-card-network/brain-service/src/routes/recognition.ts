@@ -113,7 +113,7 @@ const checkApprover = async (
     throw denied;
 };
 
-const getRecognitionTemplate = async (
+export const getRecognitionTemplate = async (
     boost: BoostInstance,
     issuerProfileId: string,
     issuerDid?: string
@@ -582,8 +582,11 @@ export const recognitionRouter = t.router({
         }),
 
     getDraftGrantBinding: recognitionDraftRoute
-        .output(z.object({ grantId: z.string().min(1) }))
-        .query(({ ctx }) => ({ grantId: ctx.recognitionDraftGrant.id })),
+        .output(z.object({ grantId: z.string().min(1), subject: z.string().optional() }))
+        .query(({ ctx }) => ({
+            grantId: ctx.recognitionDraftGrant.id,
+            subject: ctx.recognitionDraftGrant.subject,
+        })),
 
     listRecognitionTemplates: recognitionDraftRoute
         .input(RecognitionTemplateListInputValidator)

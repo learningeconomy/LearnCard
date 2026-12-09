@@ -14,10 +14,15 @@
             "development": "./src/staging.ts",
             "types": "./src/staging.ts",
             "default": "./dist/staging.js"
+        },
+        "./self-serve": {
+            "development": "./src/self-serve.ts",
+            "types": "./src/self-serve.ts",
+            "default": "./dist/self-serve.js"
         }
     },
     "scripts": {
-        "build": "bun build src/index.ts src/staging.ts --target=node --packages=external --outdir=dist",
+        "build": "bun build src/index.ts src/staging.ts src/self-serve.ts --target=node --packages=external --outdir=dist",
         "test": "vitest run",
         "test:integration": "vitest run --config vitest.integration.config.ts",
         "demo:codex": "LEARNCARD_RECOGNITION_CODEX_DEMO=1 vitest run --config vitest.integration.config.ts",

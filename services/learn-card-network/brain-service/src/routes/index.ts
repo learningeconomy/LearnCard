@@ -59,6 +59,11 @@ import {
     RECOGNITION_AUTHOR_GRANT_PREFIX,
     RECOGNITION_DRAFT_GRANT_PREFIX,
 } from 'src/recognition/grants';
+import {
+    RECOGNITION_BROKER_PREFIX,
+    RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX,
+    resolveRecognitionBrokerGrant,
+} from 'src/recognition/oauth/bindings';
 
 export type DidAuthVP = {
     iss: string;
@@ -91,6 +96,7 @@ export type Context = {
         id: string;
         profileId: string;
         templateIds: ReadonlySet<string>;
+        subject?: string;
     };
     recognitionAuthorGrant?: { id: string; profileId: string };
     actAs?: string;
@@ -204,7 +210,17 @@ export const createContext = async (
         const [scheme, jwt] = authHeader.split(' ');
 
         if (scheme === 'Bearer' && jwt) {
-            // First on purpose: the delegate prefix decides, valid or not. A delegate token is
+            if (jwt.startsWith(RECOGNITION_BROKER_PREFIX)) {
+                const expectedGrant = headerEntries.find(
+                    ([name]) => name.toLowerCase() === RECOGNITION_DRAFT_GRANT_HEADER.toLowerCase()
+                )?.[1];
+                const recognitionDraftGrant = actAs
+                    ? undefined
+                    : await resolveRecognitionBrokerGrant(jwt, domain, expectedGrant);
+                return { domain, tenant, sourceIp, recognitionDraftGrant };
+            }
+
+            // The delegate prefix decides, valid or not. A delegate token is
             // never resolved through the legacy grant check or the cached-challenge check below,
             // a refused one has nothing to fall back to, and no per-user input is carried along.
             const delegate = await readDelegatePresentation(jwt);
@@ -251,6 +267,11 @@ export const createContext = async (
                 let actAsPolicy: string | undefined;
 
                 if (typeof challenge !== 'string') return { domain, tenant, sourceIp };
+
+                // The OAuth connection is bound to its broker and cannot become a DIDAuth API grant.
+                if (challenge.startsWith(RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX)) {
+                    return { domain, tenant, sourceIp };
+                }
 
                 // A Recognition nonce stays on this path even if its grant was revoked or expired.
                 const isRecognitionAuthor = challenge.startsWith(RECOGNITION_AUTHOR_GRANT_PREFIX);

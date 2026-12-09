@@ -16,6 +16,7 @@ import credentialRefreshApp from './src/credential-refresh';
 import campaignUnsubscribeApp from './src/campaign-unsubscribe';
 import { appRouter, createContext } from './src/app';
 import { createHcpAuthApp } from './src/hcp';
+import { getRecognitionOAuthServer } from './src/recognition/oauth/runtime';
 import { publicShareLinkCacheControlHeaders } from './src/routes';
 import { deliverQueuedNotification } from './src/helpers/notificationQueue.helpers';
 import { processCampaignDispatchJob } from './src/helpers/campaign-queue.helpers';
@@ -75,6 +76,17 @@ let hcpAuthProxy: ReturnType<typeof serverlessHttp> | undefined;
 export const hcpAuthHandler: ReturnType<typeof serverlessHttp> = async (event, context) => {
     hcpAuthProxy ??= serverlessHttp(createHcpAuthApp());
     return hcpAuthProxy(event, context);
+};
+
+let recognitionOAuthProxy: ReturnType<typeof serverlessHttp> | undefined;
+export const recognitionOAuthHandler: ReturnType<typeof serverlessHttp> = async (
+    event,
+    context
+) => {
+    const oauth = getRecognitionOAuthServer();
+    if (!oauth) return { statusCode: 404, body: '' };
+    recognitionOAuthProxy ??= serverlessHttp(oauth.app);
+    return recognitionOAuthProxy(event, context);
 };
 
 const campaignUnsubscribeProxy = serverlessHttp(

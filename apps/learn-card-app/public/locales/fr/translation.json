@@ -592,6 +592,26 @@
         "enterDisplayName": "Saisissez au moins un nom d’affichage.",
         "webhookUrl": "URL du webhook"
     },
+    "recognitionConnect": {
+        "heading": "Connecter Recognition",
+        "description": "{{app}} peut préparer des nominations pour le badge que vous choisissez. Une personne examine et approuve chaque nomination avant que son destinataire puisse accepter le badge.",
+        "invalidRequest": "Ce lien de connexion est invalide ou a expiré. Recommencez depuis votre application de chat.",
+        "loading": "Chargement de la demande de connexion…",
+        "loadError": "Impossible de charger cette demande. Réessayez ou lancez une nouvelle demande depuis votre application de chat.",
+        "organization": "Organisation",
+        "chooseOrganization": "Choisissez une organisation",
+        "noOrganizations": "Aucune organisation n’est disponible pour ce compte.",
+        "badge": "Badge",
+        "chooseBadge": "Choisissez un badge",
+        "loadingBadges": "Chargement des badges…",
+        "badgesError": "Impossible de charger les badges de cette organisation. Réessayez.",
+        "noBadges": "Cette organisation n’a aucun badge publié disponible pour Recognition.",
+        "decisionError": "Impossible de terminer la connexion. Réessayez ou lancez une nouvelle demande depuis votre application de chat.",
+        "allow": "Autoriser",
+        "deny": "Ne pas autoriser",
+        "connecting": "Connexion…",
+        "returning": "Retour…"
+    },
     "common": {
         "tryAgain": "Réessayer",
         "share": "Partager",

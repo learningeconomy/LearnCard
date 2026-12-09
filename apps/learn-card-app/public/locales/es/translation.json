@@ -592,6 +592,26 @@
         "enterDisplayName": "Introduce al menos un nombre visible.",
         "webhookUrl": "URL del webhook"
     },
+    "recognitionConnect": {
+        "heading": "Conectar Recognition",
+        "description": "{{app}} puede preparar nominaciones para la insignia que elijas. Una persona revisará y aprobará cada nominación antes de que el destinatario pueda aceptar la insignia.",
+        "invalidRequest": "Este enlace de conexión no es válido o ha caducado. Vuelve a empezar desde tu aplicación de chat.",
+        "loading": "Cargando la solicitud de conexión…",
+        "loadError": "No se pudo cargar esta solicitud. Inténtalo de nuevo o inicia otra solicitud desde tu aplicación de chat.",
+        "organization": "Organización",
+        "chooseOrganization": "Elige una organización",
+        "noOrganizations": "No hay organizaciones disponibles para esta cuenta.",
+        "badge": "Insignia",
+        "chooseBadge": "Elige una insignia",
+        "loadingBadges": "Cargando insignias…",
+        "badgesError": "No se pudieron cargar las insignias de esta organización. Inténtalo de nuevo.",
+        "noBadges": "Esta organización no tiene insignias publicadas disponibles para Recognition.",
+        "decisionError": "No se pudo completar la conexión. Inténtalo de nuevo o inicia otra solicitud desde tu aplicación de chat.",
+        "allow": "Permitir",
+        "deny": "No permitir",
+        "connecting": "Conectando…",
+        "returning": "Volviendo…"
+    },
     "common": {
         "tryAgain": "Reintentar",
         "share": "Compartir",

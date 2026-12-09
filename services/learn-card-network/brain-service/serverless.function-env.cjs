@@ -32,6 +32,8 @@ const PROVIDER_SECRETS = [
     'CAMPAIGN_UNSUBSCRIBE_SECRET',
     'LOGIN_PROVIDER_DID',
     'NOTIFICATIONS_SERVICE_WEBHOOK_URL',
+    'RECOGNITION_OAUTH_BROKER_KEY',
+    'RECOGNITION_OAUTH_SIGNING_KEY',
 ];
 
 // Serverless v3 supplies CLI options to file functions and recursively resolves the strings
