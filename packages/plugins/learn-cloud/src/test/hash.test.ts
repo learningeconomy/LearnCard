@@ -176,6 +176,25 @@ describe('LearnCloud hash helper', () => {
         );
     });
 
+    it("keeps main's secp256k1.d input when the owning provider's getKey throws", async () => {
+        const { learnCard } = await customIdPlaneLearnCard(await importedKeys(), {
+            getKey: () => {
+                throw new Error('seed export disabled');
+            },
+        });
+
+        expect(() => (learnCard.invoke as { getKey: () => string }).getKey()).toThrow(
+            'seed export disabled'
+        );
+        expect(await hash(learnCard as never, MESSAGE)).toBe(IMPORTED_SECP256K1_DIGEST);
+    });
+
+    it('does not swallow keypair errors when the provider cannot give secp256k1', async () => {
+        const { learnCard } = await customIdPlaneLearnCard({}, { getKey: () => 'aa'.repeat(32) });
+
+        await expect(hash(learnCard as never, MESSAGE)).rejects.toThrow();
+    });
+
     it('falls back to secp256k1.d for an ID plane without getKey', async () => {
         const { learnCard, keypair } = await customIdPlaneLearnCard(await importedKeys());
 

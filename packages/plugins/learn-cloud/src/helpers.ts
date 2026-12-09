@@ -63,9 +63,24 @@ const activeSecp256k1Provider = (learnCard: LearnCloudDependentLearnCard): IdPlu
         }
     });
 
+/**
+ * The owning provider's seed, or undefined when it has no `getKey` or seed export is
+ * unavailable (`getKey` throws). Only the `getKey` call is guarded: main never called it, so a
+ * provider that can't export its seed must keep main's `secp256k1.d` input instead of failing.
+ */
+const readOwnerSeed = (learnCard: LearnCloudDependentLearnCard): unknown => {
+    const owner = activeSecp256k1Provider(learnCard);
+
+    try {
+        return owner?.methods?.getKey?.(learnCard);
+    } catch {
+        return undefined;
+    }
+};
+
 const legacyIndexKeyInput = (learnCard: LearnCloudDependentLearnCard): string => {
     const secp256k1 = learnCard.id.keypair('secp256k1');
-    const seed = activeSecp256k1Provider(learnCard)?.methods?.getKey?.(learnCard);
+    const seed = readOwnerSeed(learnCard);
 
     if (typeof seed !== 'string' || !HEX_SEED.test(seed)) return secp256k1.d;
 
