@@ -4353,7 +4353,7 @@
             "sharing": "Si votre réponse démontre la compétence, la personne chargée de valider le badge recevra le résultat.",
             "submitError": "Impossible d’envoyer votre réponse. Réessayez.",
             "title": "Vérification facultative de la compétence",
-            "tryAgain": "Continuez à vous entraîner et réessayez."
+            "tryAgain": "Relisez votre réponse et réessayez."
         },
         "finish": "Terminer",
         "finishSession": "Terminer la session",

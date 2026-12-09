@@ -4405,7 +4405,7 @@
             "sharing": "If your answer shows the skill, the badge reviewer will receive the result.",
             "submitError": "Could not send your answer. Try again.",
             "title": "Optional skill check",
-            "tryAgain": "Keep practicing and try the skill check again."
+            "tryAgain": "Take another look and try again."
         },
         "finish": "Finish",
         "finishSession": "Finish Session",

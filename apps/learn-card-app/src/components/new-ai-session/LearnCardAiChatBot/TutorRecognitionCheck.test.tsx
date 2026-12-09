@@ -87,9 +87,7 @@ describe('TutorRecognitionCheck', () => {
             },
             props.did
         );
-        expect(
-            await screen.findByText('Keep practicing and try the skill check again.')
-        ).toBeVisible();
+        expect(await screen.findByText('Take another look and try again.')).toBeVisible();
 
         aiPassportFetch.mockResolvedValueOnce(
             Response.json({ status: 'awaiting_review', reviewUrl: 'https://elsewhere.example/' })
