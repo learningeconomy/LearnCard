@@ -2,6 +2,7 @@ import React from 'react';
 import PreloadingLink from '../generic/PreloadingLink';
 import { useFlags } from 'launchdarkly-react-client-sdk';
 
+import { getAiFeatureGateMessage } from '../ai-feature-gate/aiFeatureGateMessage';
 import * as m from '../../paraglide/messages.js';
 
 import CustomSpinner from '../svgs/CustomSpinner';
@@ -154,11 +155,7 @@ const SideMenuSecondaryLinks: React.FC<{
                 onClick={e => {
                     e.preventDefault();
                     handleLinkActivate();
-                    const msg =
-                        reason === 'disabled_minor'
-                            ? m['launchpad.aiDisabledMinor']()
-                            : m['launchpad.aiDisabledPrivacy']();
-                    presentToast(msg, { type: ToastTypeEnum.Error });
+                    presentToast(getAiFeatureGateMessage(reason), { type: ToastTypeEnum.Error });
                 }}
                 className={`learn-card-side-menu-secondary-list-item-link ${linkBackgroundStyles} ${textStyles} opacity-50`}
             >

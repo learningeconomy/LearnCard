@@ -4,6 +4,7 @@ vi.mock('@environment', () => ({ environment: {} }));
 
 import cache from '@cache';
 import { createRecognitionDraft, getRecognitionDraft } from './drafts';
+import { getRecognitionApprovalKey } from './keys';
 
 const scope = { issuerProfileId: 'demo-org', grantId: 'scheduled-agent-grant' };
 const input = {
@@ -36,6 +37,76 @@ describe('recognition drafts', () => {
 
         vi.setSystemTime(new Date(expiresAt));
         await expect(getRecognitionDraft(scope, draftId)).resolves.toBeNull();
+    });
+
+    it('deduplicates concurrent retries without replacing the draft or extending its expiry', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-04T15:00:00Z'));
+        const scheduled = { ...input, idempotencyKey: 'a'.repeat(64) };
+        const [first, concurrent] = await Promise.all([
+            createRecognitionDraft(scope, scheduled),
+            createRecognitionDraft(scope, scheduled),
+        ]);
+        expect(concurrent).toEqual(first);
+
+        vi.setSystemTime(new Date('2026-12-04T15:20:00Z'));
+        await expect(createRecognitionDraft(scope, scheduled)).resolves.toEqual(first);
+        await expect(
+            createRecognitionDraft(scope, { ...scheduled, evidenceRefs: ['another-pr'] })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(
+            createRecognitionDraft({ ...scope, grantId: 'different-grant' }, scheduled)
+        ).resolves.not.toMatchObject({ draftId: first.draftId });
+        await expect(getRecognitionDraft(scope, first.draftId)).resolves.toEqual({
+            ...scope,
+            ...input,
+            expiresAt: '2026-12-04T16:00:00.000Z',
+        });
+    });
+
+    it('keeps a draft key bound after the original intent expires', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-04T15:00:00Z'));
+        const scheduled = { ...input, idempotencyKey: 'c'.repeat(64) };
+        const first = await createRecognitionDraft(scope, scheduled);
+
+        vi.setSystemTime(new Date('2026-12-05T14:00:00Z'));
+        await expect(getRecognitionDraft(scope, first.draftId)).resolves.toBeNull();
+        await expect(createRecognitionDraft(scope, scheduled)).resolves.toEqual(first);
+        await expect(
+            createRecognitionDraft(scope, { ...scheduled, evidenceRefs: ['updated evidence'] })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(
+            createRecognitionDraft(scope, {
+                ...scheduled,
+                boostId: 'fd978fc6-579e-41ae-98f0-b8fe4db672c7',
+            })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(getRecognitionDraft(scope, first.draftId)).resolves.toBeNull();
+    });
+
+    it('keeps a live legacy draft readable and refuses to reuse its retained approval', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-04T15:00:00Z'));
+        const scheduled = { ...input, idempotencyKey: 'b'.repeat(64) };
+        const legacyId = '1de2ad20-5488-8f3d-913d-1dfb432cd47c';
+        const expiresAt = '2026-12-04T16:00:00.000Z';
+        await cache.node.setex(
+            `recognitionDraft|${legacyId}`,
+            3600,
+            JSON.stringify({ ...scope, ...input, expiresAt })
+        );
+        await expect(createRecognitionDraft(scope, scheduled)).resolves.toEqual({
+            draftId: legacyId,
+            expiresAt,
+        });
+
+        await cache.node.setex(getRecognitionApprovalKey(legacyId), 31 * 86400, 'approval record');
+        vi.setSystemTime(new Date(expiresAt));
+        await expect(
+            createRecognitionDraft(scope, { ...scheduled, evidenceRefs: ['updated evidence'] })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(getRecognitionDraft(scope, legacyId)).resolves.toBeNull();
     });
 
     it('hides drafts from another organization or grant', async () => {

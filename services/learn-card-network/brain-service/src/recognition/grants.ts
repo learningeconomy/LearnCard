@@ -4,6 +4,11 @@ import {
 } from '@learncard/types';
 
 export const RECOGNITION_DRAFT_GRANT_PREFIX = `${AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX}recognition:draft:`;
+export const RECOGNITION_AUTHOR_SCOPE = 'recognition:author';
+export const RECOGNITION_AUTHOR_GRANT_PREFIX = `${AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX}${RECOGNITION_AUTHOR_SCOPE}:`;
+
+export const isRecognitionAuthorScope = (scope: string): boolean =>
+    scope.trim() === RECOGNITION_AUTHOR_SCOPE;
 
 const RECOGNITION_SCOPE_PREFIX = 'recognition:';
 const DRAFT_SCOPE_PREFIX = `${RECOGNITION_SCOPE_PREFIX}draft:`;

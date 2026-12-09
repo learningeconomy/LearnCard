@@ -12,6 +12,9 @@ export interface KeycloakVerifyOptions {
 export interface KeycloakClaims {
     sub: string;
     iss: string;
+    auth_time?: number;
+    sid?: string;
+    exp?: number;
     typ?: string;
     azp?: string;
     aud?: string | string[];
@@ -26,6 +29,9 @@ export interface KeycloakClaims {
 const claimsSchema = z.object({
     sub: z.string().min(1),
     iss: z.string(),
+    auth_time: z.number().int().optional(),
+    sid: z.string().optional(),
+    exp: z.number().int().optional(),
     // The payload typ is a Keycloak extension, not a required OIDC claim.
     typ: z.enum(['ID', 'Bearer']).optional(),
     azp: z.string().optional(),

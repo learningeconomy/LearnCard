@@ -30,8 +30,7 @@
     },
     "observability": {
         "sentryEnv": "staging",
-        "launchDarklyClientId": "6a07749c1380120a8213715a",
-        "userflowToken": "ct_w53eaxhevvf2vejzrecekeq3nu"
+        "launchDarklyClientId": "6a07749c1380120a8213715a"
     },
     "auth": {
         "keyDerivation": "sss",

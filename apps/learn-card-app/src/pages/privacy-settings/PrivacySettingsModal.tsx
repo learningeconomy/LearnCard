@@ -59,7 +59,8 @@ const PrivacySettingsModal: React.FC = () => {
 
     const aiEnabled = aiFeatureEnabled;
     const [aiToggleOverride, setAiToggleOverride] = useState<boolean | null>(null);
-    const aiToggleChecked = aiToggleOverride ?? aiEnabled;
+    const aiToggleDisabled = !aiEnabled && aiFeatureGateReason !== 'disabled_by_user';
+    const aiToggleChecked = !aiToggleDisabled && (aiToggleOverride ?? aiEnabled);
     const hasAiConsent = useMemo(() => {
         return consentedContracts?.some(
             consent =>
@@ -71,7 +72,7 @@ const PrivacySettingsModal: React.FC = () => {
     const showAiConsentWarning =
         !!preferences?.aiEnabled &&
         !hasAiConsent &&
-        aiFeatureGateReason !== 'disabled_minor' &&
+        aiFeatureGateReason === 'enabled' &&
         !isSyncingAiConsent &&
         !retryingAiConsent;
     const showAiConnectionStatus = aiConnectionStatus !== 'idle';
@@ -380,19 +381,16 @@ const PrivacySettingsModal: React.FC = () => {
                                 {m['settings.aiFeatures']()}
                             </p>
                             <p className="text-sm text-grayscale-600 mt-0.5">
-                                {m['settings.aiFeaturesDesc']()}
+                                {aiFeatureGateReason === 'locked'
+                                    ? m['launchpad.aiDisabledLocked']()
+                                    : m['settings.aiFeaturesDesc']()}
                             </p>
                         </div>
                         <AppToggle
                             checked={aiToggleChecked}
-                            disabled={
-                                aiFeatureGateReason === 'disabled_minor' ||
-                                isSyncingAiConsent ||
-                                retryingAiConsent
-                            }
+                            disabled={aiToggleDisabled || isSyncingAiConsent || retryingAiConsent}
                             onCheckedChange={checked =>
-                                aiFeatureGateReason !== 'disabled_minor' &&
-                                handleAiFeatureToggle(checked)
+                                !aiToggleDisabled && handleAiFeatureToggle(checked)
                             }
                             aria-label={m['settings.aiFeatures']()}
                         />

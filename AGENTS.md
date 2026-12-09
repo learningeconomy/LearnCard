@@ -1133,7 +1133,7 @@ All object sub-schemas use `.passthrough()` so newer config fields from the serv
 | `auth`          | `tenantAuthConfigSchema`          | yes      | Auth provider + key derivation               |
 | `branding`      | `tenantBrandingConfigSchema`      | yes      | Visual identity + category labels            |
 | `features`      | `tenantFeatureConfigSchema`       | yes      | Feature toggles                              |
-| `observability` | `tenantObservabilityConfigSchema` | yes      | Sentry, LaunchDarkly, Userflow               |
+| `observability` | `tenantObservabilityConfigSchema` | yes      | Sentry, LaunchDarkly                         |
 | `links`         | `tenantLinksConfigSchema`         | yes      | App Store / Play Store URLs                  |
 | `native`        | `tenantNativeConfigSchema`        | no       | Bundle ID, deep links, Capgo                 |
 | `ecosystem`     | `tenantEcosystemConfigSchema`     | no       | Ecosystem / root org IDs                     |

@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    APP_BOOT_CHUNK,
+    APP_INITIAL_CHUNK,
+    APP_INTRO_SHARED_CHUNK,
+    APP_LOGIN_CHUNK,
+    CAPACITOR_DEVICE_CHUNK,
+    createCodeSplitting,
     createManualChunks,
+    staticClosure,
     packageOf,
     PARAGLIDE_MESSAGES_CHUNK,
     vendorChunkOf,
     type ChunkMeta,
     type ChunkModuleInfo,
+    type GraphMeta,
 } from './vendorChunks';
 
 const nm = (path: string) => `/repo/node_modules/${path}`;
@@ -100,5 +108,142 @@ describe('createManualChunks', () => {
         const chunk = manualChunks();
         expect(chunk(a, meta)).toBe('vendor-firebase');
         expect(chunk(b, meta)).toBe('vendor-firebase');
+    });
+});
+
+const graphFrom = (graph: Record<string, string[]>): ChunkMeta & GraphMeta => ({
+    getModuleInfo: id =>
+        id in graph ? { importers: [], dynamicImporters: [], importedIds: graph[id] } : null,
+});
+
+describe('staticClosure', () => {
+    it('follows static imports through cycles and stops at excluded modules', () => {
+        const meta = graphFrom({
+            [app('a.ts')]: [app('b.ts'), app('shared.ts')],
+            [app('b.ts')]: [app('a.ts'), app('c.ts')],
+            [app('c.ts')]: [],
+            [app('shared.ts')]: [app('deep.ts')],
+            [app('deep.ts')]: [],
+        });
+        expect(staticClosure([app('a.ts')], meta, new Set([app('shared.ts')]))).toEqual(
+            new Set([app('a.ts'), app('b.ts'), app('c.ts')])
+        );
+    });
+
+    it('fails the build when a root is missing from the graph', () => {
+        expect(() => staticClosure([app('Renamed.tsx')], graphFrom({}))).toThrow(
+            /chunk root is not in the module graph/
+        );
+    });
+});
+
+describe('createCodeSplitting', () => {
+    const entry = app('index.tsx');
+    const routes = app('Routes.tsx');
+    const intro = app('intro/IntroSlides.tsx');
+    const login = app('pages/login/LoginPage.tsx');
+    const meta = graphFrom({
+        [entry]: [app('config.ts'), nm('react/index.js')],
+        [app('config.ts')]: [],
+        [routes]: [
+            app('config.ts'),
+            app('pages/Wallet.tsx'),
+            app('svgs/Caret.tsx'),
+            app('Routes.scss'),
+            nm('react/index.js'),
+        ],
+        [app('pages/Wallet.tsx')]: [],
+        [app('svgs/Caret.tsx')]: [],
+        [app('Routes.scss')]: [],
+        [intro]: [
+            app('config.ts'),
+            app('svgs/Caret.tsx'),
+            app('intro/Slide.tsx'),
+            app('Routes.scss'),
+        ],
+        [app('intro/Slide.tsx')]: [],
+        [login]: [
+            app('config.ts'),
+            app('svgs/Caret.tsx'),
+            app('pages/Wallet.tsx'),
+            app('login/EmailForm.tsx'),
+        ],
+        [app('login/EmailForm.tsx')]: [],
+        [nm('react/index.js')]: [],
+        [app('pages/Lazy.tsx')]: [],
+    });
+    const { groups } = createCodeSplitting({
+        paraglideBaseLocale: 'en',
+        entryRoots: [entry],
+        bootRoots: [routes],
+        introRoots: [intro],
+        loginRoots: [login],
+    });
+    const nameOf = (group: (typeof groups)[number], id: string) =>
+        typeof group.name === 'string' ? group.name : group.name(id, meta);
+    const initialGroup = groups.find(group => group.name === APP_INITIAL_CHUNK)!;
+    const introGroup = groups[4];
+    const deviceGroup = groups[5];
+    const bootGroup = groups[6];
+    const loginGroup = groups[7];
+
+    it('lists vendors first, then lazy shared modules, the initial chunk, intro, device, boot, and login', () => {
+        expect(groups.map(group => group.priority)).toEqual([6, 5, 5, 4, 3, 3, 2, 1]);
+        expect(deviceGroup.name).toBe(CAPACITOR_DEVICE_CHUNK);
+        expect(nameOf(groups[0], nm('react/index.js'))).toBe('vendor-react');
+        expect(nameOf(groups[0], app('pages/Wallet.tsx'))).toBeNull();
+        expect(initialGroup).toMatchObject({ tags: ['$initial'], priority: 4 });
+        expect(groups[3]).toBe(initialGroup);
+    });
+
+    it('keeps the Paraglide dispatcher and learn-card-types out of the startup chunks', () => {
+        const [dispatch, types] = [groups[1], groups[2]];
+        expect((dispatch.test as RegExp).test(app('paraglide/messages.js'))).toBe(true);
+        expect((dispatch.test as RegExp).test(app('paraglide/messages/en.js'))).toBe(false);
+        expect((types.test as RegExp).test('/repo/packages/learn-card-types/src/lcn.ts')).toBe(
+            true
+        );
+    });
+
+    it('puts the boot graph minus the entry graph in the boot chunk', () => {
+        expect(nameOf(bootGroup, routes)).toBe(APP_BOOT_CHUNK);
+        expect(nameOf(bootGroup, app('pages/Wallet.tsx'))).toBe(APP_BOOT_CHUNK);
+        expect(nameOf(bootGroup, app('config.ts'))).toBeNull();
+        expect(nameOf(bootGroup, app('pages/Lazy.tsx'))).toBeNull();
+        expect(nameOf(bootGroup, app('Routes.scss'))).toBeNull();
+    });
+
+    it('gives what the intro and the boot graph share their own chunk', () => {
+        expect(nameOf(introGroup, app('svgs/Caret.tsx'))).toBe(APP_INTRO_SHARED_CHUNK);
+        expect(nameOf(introGroup, app('Routes.scss'))).toBe(APP_INTRO_SHARED_CHUNK);
+        // Intro-only code, boot-only code, and the entry's code stay out.
+        expect(nameOf(introGroup, app('intro/Slide.tsx'))).toBeNull();
+        expect(nameOf(introGroup, app('pages/Wallet.tsx'))).toBeNull();
+        expect(nameOf(introGroup, routes)).toBeNull();
+        expect(nameOf(introGroup, app('config.ts'))).toBeNull();
+    });
+
+    it('keeps login-only code out of the boot chunk and in its own chunk', () => {
+        expect(nameOf(bootGroup, login)).toBeNull();
+        expect(nameOf(bootGroup, app('login/EmailForm.tsx'))).toBeNull();
+        expect(nameOf(loginGroup, login)).toBe(APP_LOGIN_CHUNK);
+        expect(nameOf(loginGroup, app('login/EmailForm.tsx'))).toBe(APP_LOGIN_CHUNK);
+        expect(nameOf(loginGroup, app('config.ts'))).toBeNull();
+    });
+
+    it('gives the Capacitor Device plugin its own chunk, above the boot group', () => {
+        const test = deviceGroup.test as RegExp;
+        expect(test.test(nm('@capacitor/device/dist/esm/index.js'))).toBe(true);
+        expect(test.test(nm('@capacitor/device/dist/esm/web.js'))).toBe(true);
+        expect(test.test(nm('@capacitor/device-extra/dist/esm/index.js'))).toBe(false);
+        expect(test.test(nm('@capacitor/core/dist/index.js'))).toBe(false);
+        expect(deviceGroup.includeDependenciesRecursively).toBe(false);
+        expect(deviceGroup.priority).toBeGreaterThan(bootGroup.priority);
+    });
+
+    it('leaves stylesheets out of the initial chunk', () => {
+        const test = initialGroup.test as (id: string) => boolean;
+        expect(test(app('index.scss'))).toBe(false);
+        expect(test(app('index.tsx'))).toBe(true);
     });
 });

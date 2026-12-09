@@ -73,7 +73,6 @@ export const prepareVerification = async (
         sentryEnv: 'verification',
         sentryTraceDomains: [],
         launchDarklyClientId: '',
-        userflowToken: '',
         analyticsProvider: 'noop',
         posthogKey: '',
         googleMapsApiKey: '',

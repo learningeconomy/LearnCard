@@ -99,6 +99,9 @@ const WalletServiceWorker = lazyWithRetry(
     () => import('./pages/walletServiceWorker/WalletServiceWorker')
 );
 const ClaimBoost = lazyWithRetry(() => import('./pages/claimBoost/ClaimBoost'));
+const RecognitionBatchReviewPage = lazyWithRetry(
+    () => import('./pages/recognition/RecognitionBatchReviewPage')
+);
 const ApproveAccount = lazyWithRetry(() => import('./pages/approveAccount/ApproveAccount'));
 
 const SocialBadgesPage = lazyWithRetry(() => import('./pages/socialBadgesPage/SocialBadgesPage'));
@@ -214,11 +217,14 @@ const PrivateRoute = ({
                     ? `/login?redirectTo=${encodeURIComponent(getInAppMessageEntryPath(location.pathname))}`
                     : path === '/notifications'
                       ? '/login?redirectTo=%2Fnotifications'
-                      : path === '/account/secure'
-                        ? '/login?redirectTo=%2Faccount%2Fsecure'
-                        : path === '/hcp' || path === '/hcp/connect' || path === '/connect-app'
-                          ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
-                          : '/login'
+                      : path === '/recognition/review/:batchId'
+                        ? '/login?redirectTo=' +
+                          encodeURIComponent(location.pathname + location.hash)
+                        : path === '/account/secure'
+                          ? '/login?redirectTo=%2Faccount%2Fsecure'
+                          : path === '/hcp' || path === '/hcp/connect' || path === '/connect-app'
+                            ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
+                            : '/login'
             }
         />
     );
@@ -630,6 +636,15 @@ export const Routes: React.FC = () => {
                         <Route path="/connect/:profileId" element={<ConnectPage />} />
                         <Route path="/invite" element={<InvitePage />} />
                         <Route path="/claim/boost" element={<ClaimBoost />} />
+                        <Route
+                            path="/recognition/review/:batchId"
+                            element={
+                                <PrivateRoute
+                                    path="/recognition/review/:batchId"
+                                    component={RecognitionBatchReviewPage}
+                                />
+                            }
+                        />
                         <Route path="/approve-account" element={<ApproveAccount />} />
                         <Route path="/claim/from-dashboard" element={<ClaimFromDashboard />} />
                         <Route
