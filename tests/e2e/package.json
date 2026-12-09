@@ -26,7 +26,7 @@
         "@xapi/xapi": "^3.0.0",
         "hex-lite": "^1.5.0",
         "ioredis": "^5.2.2",
-        "mongodb": "^6.2.0",
+        "mongodb": "^7.10.0",
         "neo4j-driver": "^5.18.0",
         "pg": "^8.13.1"
     },
