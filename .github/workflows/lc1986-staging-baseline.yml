@@ -1,0 +1,102 @@
+name: LC-1986 staging read-only baseline
+
+on:
+    push:
+        branches:
+            - codex/lc-1986-staging-baseline
+
+permissions:
+    contents: read
+
+jobs:
+    inspect:
+        name: Inspect ${{ matrix.service }} staging
+        runs-on: ubuntu-latest
+        environment: ${{ matrix.environment }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - service: Brain
+                      environment: learn-cloud-network-api-staging
+                      expected_name: lcn-brain-service
+                      expected_domain: staging.network.learncard.com
+                    - service: LearnCloud
+                      environment: learn-cloud-storage-api-staging
+                      expected_name: learn-cloud-service
+                      expected_domain: staging.cloud.learncard.com
+        steps:
+            # No checkout: this one-off diagnostic needs no repository code or artifacts.
+            - name: Read mappings and Lambda versions
+              env:
+                  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+                  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+                  AWS_DEFAULT_REGION: ${{ vars.SERVERLESS_REGION }}
+                  AWS_EC2_METADATA_DISABLED: 'true'
+                  AWS_PAGER: ''
+                  SERVERLESS_SERVICE_NAME: ${{ vars.SERVERLESS_SERVICE_NAME }}
+                  SERVERLESS_DOMAIN_NAME: ${{ vars.SERVERLESS_DOMAIN_NAME }}
+                  SERVERLESS_STAGE: ${{ vars.SERVERLESS_STAGE }}
+                  EXPECTED_NAME: ${{ matrix.expected_name }}
+                  EXPECTED_DOMAIN: ${{ matrix.expected_domain }}
+              run: |
+                  python3 - <<'PY'
+                  import datetime
+                  import json
+                  import os
+                  import subprocess
+
+                  expected = {
+                      'SERVERLESS_SERVICE_NAME': os.environ['EXPECTED_NAME'],
+                      'SERVERLESS_DOMAIN_NAME': os.environ['EXPECTED_DOMAIN'],
+                      'SERVERLESS_STAGE': 'dev',
+                      'AWS_DEFAULT_REGION': 'us-east-1',
+                  }
+                  for name, value in expected.items():
+                      if os.environ.get(name) != value:
+                          raise SystemExit(f'Unexpected or missing deployment target: {name}')
+
+                  def aws(*args):
+                      # Never enable CLI debug or print raw Lambda responses: they can contain
+                      # environment variables. Each query projects only non-secret fields.
+                      command = ['aws', *args, '--output', 'json', '--no-cli-pager']
+                      return json.loads(subprocess.check_output(command, text=True))
+
+                  identity = aws('sts', 'get-caller-identity', '--query',
+                                 '{Account:Account,Arn:Arn}')
+                  mappings = aws('apigatewayv2', 'get-api-mappings', '--domain-name',
+                                 os.environ['SERVERLESS_DOMAIN_NAME'], '--query',
+                                 'Items[].{ApiId:ApiId,Stage:Stage,Key:ApiMappingKey,Id:ApiMappingId}')
+                  stack = os.environ['SERVERLESS_SERVICE_NAME'] + '-' + os.environ['SERVERLESS_STAGE']
+                  functions = aws('cloudformation', 'list-stack-resources', '--stack-name', stack,
+                                  '--query', "StackResourceSummaries[?ResourceType=='AWS::Lambda::Function' && ResourceStatus!='DELETE_COMPLETE'].{LogicalId:LogicalResourceId,Name:PhysicalResourceId}")
+                  if not functions:
+                      raise SystemExit(f'No Lambda functions found in stack {stack}')
+
+                  observed = []
+                  for function in functions:
+                      name = function['Name']
+                      if not name:
+                          raise SystemExit('A Lambda function has no physical resource ID')
+                      versions = aws('lambda', 'list-versions-by-function', '--function-name', name,
+                                     '--query', 'Versions[].Version')
+                      aliases = aws('lambda', 'list-aliases', '--function-name', name,
+                                    '--query', 'Aliases[].{Name:Name,Primary:FunctionVersion,Additional:RoutingConfig.AdditionalVersionWeights}')
+                      protected = set()
+                      for alias in aliases:
+                          protected.add(alias['Primary'])
+                          protected.update((alias.get('Additional') or {}).keys())
+                      unaliased = sorted((version for version in versions
+                                          if version.isdigit() and version not in protected),
+                                         key=int)
+                      observed.append({'logicalId': function['LogicalId'], 'functionName': name,
+                                       'versions': versions, 'aliases': aliases,
+                                       'unaliasedNumberedVersions': unaliased,
+                                       'unaliasedCount': len(unaliased)})
+
+                  print(json.dumps({'capturedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                                    'workflowSha': os.environ['GITHUB_SHA'], 'identity': identity,
+                                    'region': os.environ['AWS_DEFAULT_REGION'], 'stack': stack,
+                                    'domain': os.environ['SERVERLESS_DOMAIN_NAME'],
+                                    'apiMappings': mappings, 'functions': observed}, indent=2))
+                  PY
