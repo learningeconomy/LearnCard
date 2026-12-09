@@ -1,0 +1,113 @@
+name: LC-1986 package-only check
+
+# Temporary verification branch only. This workflow deliberately has no deploy step.
+on:
+    push:
+        branches: [codex/lc-1986-package-check]
+
+permissions:
+    contents: read
+
+env:
+    CI: 'true'
+    MONGOMS_DISABLE_POSTINSTALL: '1'
+    SENTRY_BUILD_TELEMETRY: 'false'
+
+jobs:
+    native:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  submodules: true
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: x86_64-unknown-linux-gnu
+            - uses: ./.github/actions/setup
+            - name: Build Linux x64 DIDKit binary
+              working-directory: packages/plugins/didkit-plugin-node
+              env:
+                  BUILD_DIDKIT_NAPI: 'true'
+              run: |
+                  test "$(uname -m)" = x86_64
+                  bunx nx build didkit-plugin-node
+                  strip -x ./*.node
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: didkit-package-check-native
+                  path: |
+                      packages/plugins/didkit-plugin-node/*.node
+                      packages/plugins/didkit-plugin-node/dist/**
+                  if-no-files-found: error
+                  retention-days: 1
+
+    package:
+        needs: native
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - service: brain-service
+                      project: network-brain-service
+                      environment: learn-cloud-network-api-staging
+                    - service: learn-cloud-service
+                      project: learn-cloud-service
+                      environment: learn-cloud-storage-api-staging
+                    - service: lca-api
+                      project: lca-api-service
+                      environment: learn-card-app-api-staging
+        environment: ${{ matrix.environment }}
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/download-artifact@v4
+              with:
+                  name: didkit-package-check-native
+                  path: packages/plugins/didkit-plugin-node
+            - uses: ./.github/actions/setup
+            - name: Install packaging tools
+              run: npm install -g pnpm@9.12.3
+            - name: Build service dependencies
+              env:
+                  PROJECT: ${{ matrix.project }}
+              run: bunx nx build "$PROJECT"
+            - name: Prepare native Lambda layer
+              working-directory: services/learn-card-network/${{ matrix.service }}
+              run: |
+                  if [[ '${{ matrix.service }}' == learn-cloud-service ]]; then bun run copy-swagger; fi
+                  node ../../../scripts/prepare-didkit-native-layer.cjs
+                  node ../../../scripts/verify-node24-didkit-layer.cjs
+            - name: Package staging configuration
+              working-directory: services/learn-card-network/${{ matrix.service }}
+              env:
+                  COREPACK_ENABLE_STRICT: '0'
+                  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+                  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+                  AWS_DEFAULT_REGION: ${{ vars.SERVERLESS_REGION }}
+                  SERVERLESS_ACCESS_KEY: ${{ secrets.SERVERLESS_ACCESS_KEY }}
+                  SERVERLESS_DOMAIN_NAME: ${{ vars.SERVERLESS_DOMAIN_NAME }}
+                  SERVERLESS_SERVICE_NAME: ${{ vars.SERVERLESS_SERVICE_NAME }}
+                  SERVERLESS_STAGE: ${{ vars.SERVERLESS_STAGE }}
+                  SERVERLESS_REGION: ${{ vars.SERVERLESS_REGION }}
+              run: |
+                  set -euo pipefail
+                  for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY SERVERLESS_ACCESS_KEY SERVERLESS_DOMAIN_NAME SERVERLESS_SERVICE_NAME SERVERLESS_STAGE SERVERLESS_REGION; do
+                    if [[ -z "${!name:-}" ]]; then echo "::error::$name is missing"; exit 1; fi
+                  done
+                  if [[ "$SERVERLESS_STAGE" != dev ]]; then echo '::error::Expected the dev staging stage'; exit 1; fi
+                  if ! bun run serverless package --config serverless.yml --stage "$SERVERLESS_STAGE" --region "$SERVERLESS_REGION" >"$RUNNER_TEMP/package.log" 2>&1; then
+                    # Do not print resolved configuration, generated templates, or archives.
+                    echo '::error::Serverless package failed. The package log is deliberately not uploaded.'
+                    exit 1
+                  fi
+                  node ../../../scripts/lc-1986-package-check.cjs "$SERVERLESS_STAGE" '${{ matrix.service }}'
+                  # A synthetic package-only stage catches fallback to dev. This adds only
+                  # a local domain lookup entry and never deploys that stage.
+                  awk '/^    domains:$/ { print; print "        packagecheck:"; print "            domainName: ${env:SERVERLESS_DOMAIN_NAME}"; print "            certificateName: ${env:SERVERLESS_DOMAIN_NAME}"; next } { print }' serverless.yml > serverless.packagecheck.yml
+                  if ! bun run serverless package --config serverless.packagecheck.yml --stage packagecheck --region "$SERVERLESS_REGION" --package "$RUNNER_TEMP/packagecheck" >"$RUNNER_TEMP/packagecheck.log" 2>&1; then
+                    echo '::error::Synthetic non-default stage packaging failed. The package log is deliberately not uploaded.'
+                    exit 1
+                  fi
+                  node ../../../scripts/lc-1986-package-check.cjs packagecheck '${{ matrix.service }}' "$RUNNER_TEMP/packagecheck/cloudformation-template-update-stack.json"
