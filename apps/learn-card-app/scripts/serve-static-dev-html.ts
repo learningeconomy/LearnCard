@@ -8,6 +8,7 @@ import type { Connect, Plugin, ViteDevServer } from 'vite';
  * every HTML request and would otherwise send the app shell (`src/root.tsx`) instead.
  */
 export const STATIC_DEV_HTML_PAGES = [
+    'keep-account-harness.html',
     'recovery-prompt-harness.html',
     'school-connect-harness.html',
     'transcript-arrival-harness.html',

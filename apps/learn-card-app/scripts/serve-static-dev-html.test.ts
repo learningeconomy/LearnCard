@@ -24,6 +24,9 @@ describe('staticDevHtmlFile', () => {
         expect(staticDevHtmlFile(root, '/recovery-prompt-harness.html')).toBe(
             join(root, 'recovery-prompt-harness.html')
         );
+        expect(staticDevHtmlFile(root, '/keep-account-harness.html')).toBe(
+            join(root, 'keep-account-harness.html')
+        );
         expect(staticDevHtmlFile(root, '/tests/keyboard-focus/form.html')).toBe(
             join(root, 'tests/keyboard-focus/form.html')
         );
@@ -101,9 +104,13 @@ describe('staticDevHtmlMiddleware', () => {
     it('serves an allowlisted page and passes other paths through', async () => {
         const root = mkdtempSync(join(tmpdir(), 'lc-static-html-'));
         writeFileSync(join(root, 'recovery-prompt-harness.html'), '<head></head>');
+        writeFileSync(join(root, 'keep-account-harness.html'), '<head></head>');
         const served = await run('/recovery-prompt-harness.html', root);
         expect(served.nextCalls).toHaveLength(0);
         expect(String(served.body)).toContain(REACT_ROUTER_HMR_PREAMBLE_IMPORT);
+        const keepAccount = await run('/keep-account-harness.html?step=email', root);
+        expect(keepAccount.nextCalls).toHaveLength(0);
+        expect(String(keepAccount.body)).toContain(REACT_ROUTER_HMR_PREAMBLE_IMPORT);
         const other = await run('/wallet', root);
         expect(other.nextCalls).toEqual([[]]);
     });
