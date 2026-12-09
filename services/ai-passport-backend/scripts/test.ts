@@ -111,6 +111,7 @@ const ALL_TEST_FILES = [
     'src/workers/credentialIngestionState.test.ts',
     'src/workers/credentialIngestionProducer.test.ts',
     'src/services/learnerContextPrompt.test.ts',
+    'src/services/tutorPrompt.test.ts',
     'src/mcp-server/controllers/get-user-context.freshness.test.ts',
     'src/mcp-server/controllers/get-user-context.convergence.test.ts',
     'src/services/consentedCredentialVectorDiagnostics.test.ts',
