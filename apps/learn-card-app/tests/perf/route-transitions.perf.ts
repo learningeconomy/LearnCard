@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 
 import { test } from '../fixtures/mocked-test';
 import { installNetwork } from '../mocks/network';
+import type { BrainOutputs } from '../mocks/trpc';
 import { waitForAuthenticatedState } from '../test.helpers';
 import { TEST_USER_PROFILE_ID } from '../constants';
 
@@ -16,12 +17,27 @@ import { TEST_USER_PROFILE_ID } from '../constants';
  * Conditions (the same for every build): 4x CPU slowdown and 150 ms added latency on page assets
  * (Chromium network emulation), and 150 ms added to every mocked backend response.
  */
+const INSTALLED_APP_NAME = 'Perf Installed App';
+
+/** Synthetic app-store data: one installed app, and one listed app for the public browse reads. */
+const listing = (name: string, id: string) => ({
+    listing_id: id,
+    display_name: name,
+    tagline: 'A synthetic app for the route-transition benchmark',
+    full_description: 'A synthetic app for the route-transition benchmark.',
+    icon_url: '/assets/icon/circle-orange-book.svg',
+    app_listing_status: 'LISTED' as const,
+    launch_type: 'EMBEDDED_IFRAME' as const,
+    launch_config_json: JSON.stringify({ url: 'https://example.com' }),
+});
+
 // `ready` is text the destination shows once its content (and, where it has any, its data) is in.
 const ROUTES: Array<{ path: string; ready: string }> = JSON.parse(
     process.env.PERF_ROUTES ??
         JSON.stringify([
-            // The More Apps grid's empty state renders after the installed/featured/curated queries.
-            { path: '/launchpad', ready: 'No apps to show yet.' },
+            // The My Apps grid shows the signed-in user's installed app (seeded below) once the
+            // installed-apps query is back. Its empty state would also pass with no data at all.
+            { path: '/launchpad', ready: INSTALLED_APP_NAME },
             { path: '/notifications', ready: 'Alerts' },
             { path: '/contacts', ready: 'My Contact Card' },
         ])
@@ -40,7 +56,28 @@ type RouterWindow = Window & {
 
 const signIn = async (page: Page) => {
     const mock = await installNetwork(page);
-    void mock;
+    // The HAR has no app-store calls and unmatched calls abort, so seed them.
+    mock.on(
+        'appStore.getInstalledApps',
+        () =>
+            ({
+                records: [
+                    {
+                        ...listing(INSTALLED_APP_NAME, 'perf-installed'),
+                        installed_at: '2026-01-01T00:00:00.000Z',
+                    },
+                ],
+                hasMore: false,
+            }) satisfies BrainOutputs['appStore']['getInstalledApps']
+    );
+    mock.on(
+        'appStore.browseListedApps',
+        () =>
+            ({
+                records: [listing('Perf Listed App', 'perf-listed')],
+                hasMore: false,
+            }) satisfies BrainOutputs['appStore']['browseListedApps']
+    );
     await page.route(/localhost:(4000|4100|5100)\//, async route => {
         await new Promise(resolve => setTimeout(resolve, BACKEND_DELAY_MS));
         await route.fallback();
