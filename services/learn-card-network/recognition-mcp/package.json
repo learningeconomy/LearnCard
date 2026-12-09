@@ -1,6 +1,6 @@
 {
     "name": "@learncard/recognition-mcp",
-    "version": "0.0.0",
+    "version": "0.0.1",
     "private": true,
     "description": "Draft-only LearnCard Recognition MCP service",
     "type": "module",
