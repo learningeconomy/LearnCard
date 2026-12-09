@@ -1,4 +1,3 @@
-import { ClassLinkBootFallback } from './pages/auth/ClassLinkProgress';
 import React, { useRef, lazy } from 'react';
 
 import { createBrowserHistory } from 'history';
@@ -6,6 +5,7 @@ import { IonReactRouter } from '@ionic/react-router';
 import { QueryClient } from '@tanstack/react-query';
 import * as Sentry from '@sentry/react';
 import { IonApp, setupIonicReact } from '@ionic/react';
+import { ClassLinkBootFallback } from './pages/auth/ClassLinkProgress';
 import LoginLoadingPage from './pages/login/LoginPageLoader/LoginLoader';
 
 import { lazyWithRetry, useIsLoggedIn } from 'learn-card-base';

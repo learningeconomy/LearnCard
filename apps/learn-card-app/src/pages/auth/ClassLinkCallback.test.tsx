@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { getClassLinkDisplayName } from '../../auth/classlink/classlinkDisplayName';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -26,6 +26,7 @@ vi.mock('@tanstack/react-query', () => ({
     useQueryClient: () => ({ invalidateQueries: vi.fn(async () => undefined) }),
 }));
 vi.mock('learn-card-base', () => ({
+    lazyWithRetry: React.lazy,
     usePathQuery: () => new URLSearchParams(mocks.search),
     useToast: () => ({ presentToast: mocks.presentToast }),
     ToastTypeEnum: { Error: 'error', Success: 'success' },
@@ -46,6 +47,9 @@ vi.mock('learn-card-base/react-query/mutations/firebase', () => ({
     useClassLinkExchangeCode: () => ({ mutateAsync: mocks.exchangeCode }),
     useClassLinkConnect: () => ({ mutateAsync: mocks.connect }),
 }));
+vi.mock('../../config/brandingAssets', () => ({
+    useTenantBrandingAssets: () => ({ brandMark: '/brand-mark.png' }),
+}));
 vi.mock('../../hooks/useFirebase', () => ({
     useFirebase: () => ({ signInWithCustomFirebaseToken: mocks.signIn }),
 }));
@@ -65,6 +69,7 @@ vi.mock('../../auth/classlink/startClassLinkLogin', () => ({
 }));
 
 import ClassLinkCallback from './ClassLinkCallback';
+import { ClassLinkHandoff } from './ClassLinkHandoff';
 import ClassLinkConnectCallback from './ClassLinkConnectCallback';
 import { resetClassLinkCallbackClaims } from '../../auth/classlink/classlinkCallbackGuard';
 import * as m from '../../paraglide/messages.js';
@@ -134,9 +139,16 @@ describe('ClassLinkCallback (sign-in)', () => {
         const signIn = Promise.withResolvers<void>();
         mocks.logout.mockReturnValueOnce(logout.promise);
         mocks.signIn.mockReturnValueOnce(signIn.promise);
-        render(<ClassLinkCallback />);
+        const { rerender } = render(<ClassLinkHandoff page="signIn" initializing />);
+        const status = screen.getByRole('status');
+        expect(status).toHaveTextContent(m['login.classlink.signingIn']());
+        expect(mocks.exchangeCode).not.toHaveBeenCalled();
+
+        rerender(<ClassLinkHandoff page="signIn" initializing={false} />);
         await waitFor(() => expect(mocks.logout).toHaveBeenCalledOnce());
         expect(mocks.signIn).not.toHaveBeenCalled();
+        rerender(<ClassLinkHandoff page="signIn" initializing />);
+        expect(screen.getByRole('status')).toBe(status);
         logout.resolve();
         await waitFor(() => expect(mocks.signIn).toHaveBeenCalledOnce());
         expect(mocks.replace).not.toHaveBeenCalled();
