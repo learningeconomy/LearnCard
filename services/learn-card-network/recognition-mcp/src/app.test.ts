@@ -611,4 +611,62 @@ describe('Recognition MCP tool responses', () => {
             },
         });
     });
+
+    it('reports malformed template mutation receipts as upstream failures', async () => {
+        const authorGrantId = 'author-grant';
+        const malformedReceipt = vi.fn().mockResolvedValue({ boostId: 'invalid-template-id' });
+        const app = createRecognitionMcpApp({
+            auth: {
+                ...auth,
+                resolveAuthorGrant: async ({ grantId }) =>
+                    grantId === authorGrantId ? grantId : null,
+            },
+            brain,
+            authorBrain: {
+                draftRecognitionTemplate: malformedReceipt,
+                publishRecognitionTemplate: malformedReceipt,
+            },
+        });
+        const authorServer = await new Promise<Server>(resolve => {
+            const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+        });
+
+        try {
+            const endpoint = 'http://127.0.0.1:' + (authorServer.address() as AddressInfo).port;
+            const token = mintFixture({ authorGrantId, scopes: [RECOGNITION_AUTHOR_SCOPE] });
+            const tools = [
+                {
+                    name: 'draft_recognition_template',
+                    arguments: {
+                        template: {
+                            name: 'Reviewed badge',
+                            description: 'Recognizes mentoring',
+                            criteria: { narrative: 'Mentored a learner' },
+                        },
+                    },
+                },
+                {
+                    name: 'publish_recognition_template',
+                    arguments: { boostId: draftInput.boostId },
+                },
+            ];
+            for (const tool of tools) {
+                const response = await rpc(token, 'tools/call', tool, undefined, endpoint);
+                expect(response.status).toBe(200);
+                expect(await response.json()).toMatchObject({
+                    result: {
+                        isError: true,
+                        structuredContent: {
+                            error: {
+                                code: 'upstream_unavailable',
+                                message: 'The Recognition service returned an invalid response.',
+                            },
+                        },
+                    },
+                });
+            }
+        } finally {
+            await new Promise<void>(resolve => authorServer.close(() => resolve()));
+        }
+    });
 });

@@ -16,6 +16,8 @@ Use direct upstream URLs for OAuth and Brain. Credential-bearing requests fail o
 
 Use `createRecognitionAuthorBrain` and `auth.resolveAuthorGrant` to enable the author tools. Bind the exact author grant to the verified OAuth subject and client. A session may hold both dedicated grants after consent. A token with draft access cannot author templates, and a token with author access does not confer draft access.
 
+An author grant can publish Recognition templates that its LearnCard profile owns and may edit. Brain allows each author grant to create up to 100 new template drafts per 24-hour window.
+
 Set `batchReview.siteOrigin` to the LearnCard site using the same Brain environment. The card opens a signed-in LearnCard review page for a human to confirm the selection. Brain releases recipient-bound claim links there. A card refresh only reads approval status.
 
 See [Friday nominations](./FRIDAY.md) for the scheduled workload and [ChatGPT pilot](./CHATGPT-PILOT.md) for the disposable browser demo.

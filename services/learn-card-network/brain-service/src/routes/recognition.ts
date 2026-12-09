@@ -345,7 +345,6 @@ const getBatchSigningAuthority = async (issuer: ProfileType) => {
         });
     }
     return {
-        issuerName: issuer.displayName,
         signingAuthority: {
             endpoint: signer.signingAuthority.endpoint,
             name: signer.relationship.name,
@@ -370,29 +369,36 @@ const getScopedApproval = async (batch: RecognitionBatch, draftId: string, issue
 const canReportUnavailableDraft = (error: unknown): boolean =>
     error instanceof TRPCError && ['NOT_FOUND', 'FORBIDDEN', 'CONFLICT'].includes(error.code);
 
+const getBatchBadgeNames = async (
+    boostIds: string[],
+    issuer: Pick<ProfileType, 'profileId' | 'did'>
+): Promise<Map<string, string | undefined>> => {
+    if (!boostIds.length) return new Map();
+    const boosts = await getBoostsByIds([...new Set(boostIds)]);
+    return new Map(
+        await Promise.all(
+            boosts.map(
+                async boost =>
+                    [
+                        boost.id,
+                        (await getRecognitionTemplate(boost, issuer.profileId, issuer.did))?.name,
+                    ] as const
+            )
+        )
+    );
+};
+
 const getBatchStatus = async (batch: RecognitionBatch) => {
-    const boostIds = [...new Set(batch.drafts.map(draft => draft.boostId))];
-    const [issuer, boosts] = await Promise.all([
-        getProfileByProfileId(batch.issuerProfileId),
-        getBoostsByIds(boostIds),
-    ]);
+    const issuer = await getProfileByProfileId(batch.issuerProfileId);
     if (!issuer || !isRecognitionControllerDid(issuer.did)) {
         throw new TRPCError({
             code: 'NOT_FOUND',
             message: 'Recognition batch is unavailable.',
         });
     }
-    const badgeNames = new Map(
-        await Promise.all(
-            boosts.map(
-                async boost =>
-                    [
-                        boost.id,
-                        (await getRecognitionTemplate(boost, batch.issuerProfileId, issuer.did))
-                            ?.name,
-                    ] as const
-            )
-        )
+    const badgeNames = await getBatchBadgeNames(
+        batch.drafts.map(draft => draft.boostId),
+        issuer
     );
     const nominations = await Promise.all(
         batch.drafts.map(async draft => {
@@ -491,25 +497,23 @@ export const recognitionRouter = t.router({
         .query(async ({ ctx, input }) => {
             const { batch, issuer } = await getBatchForApprover(input.batchId, ctx.user);
             const { issuerProfileId, grantId } = batch;
-            const { issuerName, signingAuthority } = await getBatchSigningAuthority(issuer);
+            let signer: ReturnType<typeof getBatchSigningAuthority> | undefined;
             const nominations = await Promise.all(
                 batch.drafts.map(async draft => {
                     const { draftId } = draft;
                     try {
                         const approved = await getScopedApproval(batch, draftId, issuer.did);
                         if (approved) {
-                            const boost = await getBoostById(draft.boostId);
-                            const template =
-                                boost &&
-                                (await getRecognitionTemplate(boost, issuerProfileId, issuer.did));
                             return {
                                 status: 'approved' as const,
                                 draftId,
+                                boostId: draft.boostId,
                                 recipientProfileId: approved.recipientProfileId,
-                                badgeName: template?.name,
                                 claim: approvalOutput.parse(approved),
                             };
                         }
+                        const { signingAuthority } = await (signer ??=
+                            getBatchSigningAuthority(issuer));
                         const { review } = await readReview(
                             { issuerProfileId, grantId, draftId, signingAuthority },
                             ctx.domain,
@@ -523,11 +527,19 @@ export const recognitionRouter = t.router({
                     }
                 })
             );
+            const badgeNames = await getBatchBadgeNames(
+                nominations.flatMap(item => (item.status === 'approved' ? [item.boostId] : [])),
+                issuer
+            );
             return {
                 batchId: batch.batchId,
                 expiresAt: batch.expiresAt,
-                issuerName,
-                nominations,
+                issuerName: issuer.displayName,
+                nominations: nominations.map(item => {
+                    if (item.status !== 'approved') return item;
+                    const { boostId, ...nomination } = item;
+                    return { ...nomination, badgeName: badgeNames.get(boostId) };
+                }),
             };
         }),
 

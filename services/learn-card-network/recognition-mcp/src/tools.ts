@@ -149,7 +149,10 @@ const createAuthorTools = (
             if (!input.success)
                 throw new McpToolError('invalid_request', 'Check the badge template.');
             const draft = await brain.draftRecognitionTemplate(binding, input.data, context.signal);
-            return jsonToolResponse(RecognitionAuthorTemplateReceiptValidator.parse(draft));
+            const output = RecognitionAuthorTemplateReceiptValidator.safeParse(draft);
+            if (!output.success) throw invalidBrainResponse();
+
+            return jsonToolResponse(output.data);
         },
     }),
     defineMcpTool({
@@ -176,7 +179,10 @@ const createAuthorTools = (
                 input.data,
                 context.signal
             );
-            return jsonToolResponse(RecognitionAuthorTemplateReceiptValidator.parse(template));
+            const output = RecognitionAuthorTemplateReceiptValidator.safeParse(template);
+            if (!output.success) throw invalidBrainResponse();
+
+            return jsonToolResponse(output.data);
         },
     }),
 ];

@@ -27,7 +27,7 @@ export const publishRecognitionBoost = async (
     boostId: string,
     lock: boolean
 ): Promise<{ name: string; status: 'PROVISIONAL' | 'LIVE' } | undefined> => {
-    // Serialize concurrent publish calls before reading the current status.
+    // Set and remove a temporary property to acquire the node write lock before WHERE reads status.
     const result = await neogma.queryRunner.run(
         `MATCH (boost:Boost {id: $boostId, type: $type})
          SET boost.recognitionPublishLock = true

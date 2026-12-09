@@ -48,4 +48,8 @@ bun --conditions=development scripts/run-friday.ts schedule.json merged-prs.json
 
 A job may invoke this command during the 30 minutes starting at the configured Friday hour. It considers merges from the previous Friday slot up to the current slot and caps the batch at 20 profiles. The private state directory preserves the selected evidence and the completed batch across retries. A loopback instance can simulate time by setting `RECOGNITION_FRIDAY_TEST_NOW` to an ISO timestamp.
 
+The 30-minute scheduler window applies to preparing the batch. A standalone nomination is available for assembly for one hour after it is drafted. Once assembled, the batch remains open for review and approval for 24 hours. Each claim link remains valid for 24 hours after that nomination is approved.
+
+An exact retry keeps the original nomination ID and expiration. Reusing the same idempotency key with different evidence, a different recipient, or a different template returns a conflict.
+
 When the command reports `awaiting_approval`, ask ChatGPT with the pilot Recognition app to open the returned batch ID. The app's `get_recognition_batch_status` tool shows the nominations and opens the human review flow. A recipient can claim after an authorized reviewer approves their nomination.

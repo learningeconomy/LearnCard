@@ -8,6 +8,7 @@ import { RecognitionDraftValidator, type RecognitionDraftScope } from 'types/rec
 
 import { getRecognitionDraft } from './drafts';
 
+// Once assembled, the batch keeps its nomination snapshots reviewable for its own window.
 const BATCH_TTL_SECONDS = 24 * 60 * 60;
 const draftInBatch = RecognitionDraftValidator.extend({ draftId: z.uuid() });
 const batchValidator = RecognitionBatchIdValidator.extend({

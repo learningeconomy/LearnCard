@@ -69,7 +69,10 @@ export type RecognitionBrainOptions = {
 const revokedGrant = () =>
     new McpToolError('unauthorized', 'This Recognition grant is no longer available.');
 
-const toToolError = (error: unknown): McpToolError => {
+const toToolError = (
+    error: unknown,
+    unavailableMessage = 'This badge template is unavailable.'
+): McpToolError => {
     const code = error instanceof TRPCClientError ? error.data?.code : undefined;
 
     switch (code) {
@@ -77,7 +80,7 @@ const toToolError = (error: unknown): McpToolError => {
             return revokedGrant();
         case 'FORBIDDEN':
         case 'NOT_FOUND':
-            return new McpToolError('forbidden', 'This badge template is unavailable.');
+            return new McpToolError('forbidden', unavailableMessage);
         case 'BAD_REQUEST':
             return new McpToolError('invalid_request', 'Check the Recognition request.');
         case 'TOO_MANY_REQUESTS':
@@ -97,13 +100,14 @@ const createBrainCaller = (
     const endpoint = parseRecognitionEndpoint(brainUrl, 'Recognition Brain endpoint').href;
     const call = async <T>(
         binding: RecognitionBinding,
-        action: (client: LCNClient) => Promise<T>
+        action: (client: LCNClient) => Promise<T>,
+        unavailableMessage?: string
     ): Promise<T> => {
         let token: string | null;
         try {
             token = await getBrainCredential(binding);
         } catch (error) {
-            throw toToolError(error);
+            throw toToolError(error, unavailableMessage);
         }
         if (!token) throw revokedGrant();
 
@@ -117,7 +121,7 @@ const createBrainCaller = (
             );
             return await action(client);
         } catch (error) {
-            throw toToolError(error);
+            throw toToolError(error, unavailableMessage);
         }
     };
 
@@ -156,10 +160,18 @@ export const createRecognitionBrain = (
             resolveGrant(binding, client => client.recognition.getDraftGrantBinding.query()),
 
         assembleBatch: (binding, input, signal) =>
-            call(binding, client => client.recognition.assembleBatch.mutate(input, { signal })),
+            call(
+                binding,
+                client => client.recognition.assembleBatch.mutate(input, { signal }),
+                'One or more badge nominations in this batch are unavailable.'
+            ),
 
         getBatchStatus: (binding, input, signal) =>
-            call(binding, client => client.recognition.getBatchStatus.query(input, { signal })),
+            call(
+                binding,
+                client => client.recognition.getBatchStatus.query(input, { signal }),
+                'This Recognition batch is unavailable.'
+            ),
 
         listRecognitionTemplates: (binding, input, signal) =>
             call(binding, client =>

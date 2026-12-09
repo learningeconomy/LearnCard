@@ -18,6 +18,7 @@ import { publishRecognitionBoost, RECOGNITION_TEMPLATE_TYPE } from '@accesslayer
 import { getProfileByProfileId } from '@accesslayer/profile/read';
 import { getBoostUri } from '@helpers/boost.helpers';
 import { getDidWeb } from '@helpers/did.helpers';
+import { enforceRateLimits } from '@helpers/rateLimit.helpers';
 import { recognitionAuthorRoute } from '@routes';
 import { BoostStatus } from 'types/boost';
 
@@ -82,7 +83,16 @@ export const recognitionAuthorProcedures = {
                 throw new TRPCError({ code: 'BAD_REQUEST', message: 'Check the badge template.' });
             }
 
-            const profile = await getProfileByProfileId(ctx.recognitionAuthorGrant.profileId);
+            const grant = ctx.recognitionAuthorGrant;
+            await enforceRateLimits([
+                {
+                    key: `recognitionAuthorTemplateLimit|${grant.id}`,
+                    limit: 100,
+                    windowSeconds: 24 * 60 * 60,
+                    description: 'daily badge template drafts for this author grant',
+                },
+            ]);
+            const profile = await getProfileByProfileId(grant.profileId);
             if (!profile) throw new TRPCError({ code: 'UNAUTHORIZED' });
 
             const badge = makeBadgeTemplate(
