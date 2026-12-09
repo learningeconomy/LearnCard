@@ -9118,6 +9118,7 @@
                     "outcomeLock": "Changing an outcome issuer after consent may require learners to agree again.",
                     "delivery": "Delivery options",
                     "readable": "Enable readable delivery",
+                    "selectedFields": "{{count}} selected",
                     "webhookEnv": "Webhook environment variable",
                     "incomplete": "Review the organizations, outcome, and delivery settings before continuing.",
                     "invalidParticipants": "Enter a program name and valid profile IDs for the partner and each referrer. Use a different profile for each organization.",
@@ -9226,6 +9227,7 @@
                     "startStaging": "Complete the staging test and open production review from staging to create this contract."
                 },
                 "handoff": {
+                    "connectionDetails": "Connection details",
                     "title": "Integration handoff",
                     "recipient": "Referring organization",
                     "network": "Network",

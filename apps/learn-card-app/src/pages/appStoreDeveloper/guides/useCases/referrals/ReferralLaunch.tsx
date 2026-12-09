@@ -1,6 +1,16 @@
 import { useState } from 'react';
-import { IonIcon } from '@ionic/react';
-import { checkmarkCircleOutline, downloadOutline, ellipseOutline } from 'ionicons/icons';
+import { IonIcon, IonSpinner } from '@ionic/react';
+import {
+    checkmarkCircleOutline,
+    clipboardOutline,
+    documentTextOutline,
+    downloadOutline,
+    ellipseOutline,
+    gitCompareOutline,
+    openOutline,
+    rocketOutline,
+    sendOutline,
+} from 'ionicons/icons';
 import { buildReferralConsentContract } from '@learncard/types';
 import type { ConsentFlowContract, DirectReferralProgram } from '@learncard/types';
 import { useTenantConfig } from 'learn-card-base/config/TenantConfigProvider';
@@ -19,6 +29,20 @@ type Stage = 'local' | 'staging' | 'production';
 
 const CLI_DOCS = `${DEVELOPER_DOCS}build/send-credentials/bootstrap-an-issuer-org#configure-a-referral-program`;
 const INTEGRATION_DOCS = `${DEVELOPER_DOCS}understand/consentflow-overview/brokered-referrals`;
+
+const panel =
+    'flex min-w-0 flex-col gap-4 rounded-[20px] border border-solid border-grayscale-200 bg-white p-4 sm:p-5';
+const primary = `inline-flex max-w-full items-center justify-center gap-2 text-start ${REFERRAL_PRIMARY}`;
+const secondary = `inline-flex max-w-full items-center justify-center gap-2 bg-white text-start ${REFERRAL_SECONDARY}`;
+
+const PanelHeading = ({ icon, children }: { icon: string; children: string }) => (
+    <h3 className="flex min-w-0 items-center gap-2.5 font-semibold text-grayscale-900">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-grayscale-100 text-grayscale-800">
+            <IonIcon icon={icon} className="size-5" aria-hidden="true" />
+        </span>
+        {children}
+    </h3>
+);
 
 const getErrorText = (error: NonNullable<Setup['error']>): string => {
     switch (error) {
@@ -88,8 +112,11 @@ const ProductionReview = ({
         },
         {
             label: m['developerPortal.guides.referrals.form.referrers'](),
-            current: current?.recipients?.map(recipient => recipient.profileId).join(', '),
-            draft: program.referrers.join(', '),
+            current: current?.recipients
+                ?.map(recipient => recipient.profileId)
+                .sort()
+                .join(', '),
+            draft: [...program.referrers].sort().join(', '),
         },
         {
             label: m['developerPortal.guides.referrals.form.outcomeIssuer'](),
@@ -104,47 +131,68 @@ const ProductionReview = ({
         },
         {
             label: m['developerPortal.guides.referrals.promotion.permissions'](),
-            current: current && permissionLabels(current.contract).join(', '),
-            draft: proposed ? permissionLabels(proposed).join(', ') : pending,
+            current: current && permissionLabels(current.contract).sort().join(', '),
+            draft: proposed ? permissionLabels(proposed).sort().join(', ') : pending,
         },
     ];
 
     return (
-        <section className="space-y-3 rounded-xl border border-grayscale-200 p-4">
-            <h3 className="font-semibold text-grayscale-900">
+        <section className={panel}>
+            <PanelHeading icon={gitCompareOutline}>
                 {m['developerPortal.guides.referrals.promotion.reviewProduction']()}
-            </h3>
-            <p className="text-sm text-grayscale-700">
+            </PanelHeading>
+            <p className="text-sm leading-relaxed text-grayscale-700">
                 {m['developerPortal.guides.referrals.promotion.productionHint']()}
             </p>
-            <table className="w-full table-fixed text-start text-xs">
-                <thead className="border-b border-grayscale-200 text-grayscale-900">
-                    <tr>
-                        <th scope="col" className="py-2 pe-2">
-                            {m['developerPortal.guides.referrals.promotion.setting']()}
-                        </th>
-                        <th scope="col" className="py-2 pe-2">
-                            {m['developerPortal.guides.referrals.live.production']()}
-                        </th>
-                        <th scope="col" className="py-2">
-                            {m['developerPortal.guides.referrals.promotion.proposed']()}
-                        </th>
-                    </tr>
-                </thead>
-                <tbody className="divide-y divide-grayscale-100">
-                    {rows.map(row => (
-                        <tr key={row.label}>
-                            <th scope="row" className="py-2 pe-2 text-start font-medium">
-                                {row.label}
+            <div className="min-w-0 overflow-hidden rounded-xl border border-solid border-grayscale-200">
+                <table className="w-full table-fixed text-xs leading-relaxed [overflow-wrap:anywhere]">
+                    <thead className="bg-grayscale-100 text-grayscale-900">
+                        <tr>
+                            <th
+                                scope="col"
+                                className="px-2 py-2.5 text-start font-semibold sm:px-3"
+                            >
+                                {m['developerPortal.guides.referrals.promotion.setting']()}
                             </th>
-                            <td className="break-words py-2 pe-2">
-                                {preview ? row.current || missing : pending}
-                            </td>
-                            <td className="break-words py-2">{row.draft || missing}</td>
+                            <th
+                                scope="col"
+                                className="px-2 py-2.5 text-start font-semibold sm:px-3"
+                            >
+                                {m['developerPortal.guides.referrals.live.production']()}
+                            </th>
+                            <th
+                                scope="col"
+                                className="px-2 py-2.5 text-start font-semibold sm:px-3"
+                            >
+                                {m['developerPortal.guides.referrals.promotion.proposed']()}
+                            </th>
                         </tr>
-                    ))}
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        {rows.map(row => (
+                            <tr
+                                key={row.label}
+                                className="border-t border-solid border-grayscale-200"
+                            >
+                                <th
+                                    scope="row"
+                                    className="px-2 py-2.5 text-start align-top font-medium text-grayscale-900 sm:px-3"
+                                >
+                                    {row.label}
+                                </th>
+                                <td className="px-2 py-2.5 text-start align-top text-grayscale-700 sm:px-3">
+                                    {preview ? row.current || missing : pending}
+                                </td>
+                                <td
+                                    className={`px-2 py-2.5 text-start align-top sm:px-3 ${preview && row.draft !== pending && (row.current || missing) !== (row.draft || missing) ? 'bg-emerald-50 font-semibold text-emerald-900' : 'bg-grayscale-10 text-grayscale-900'}`}
+                                >
+                                    {row.draft || missing}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
         </section>
     );
 };
@@ -176,28 +224,26 @@ const Readiness = ({ setup, draft }: { setup: Setup; draft: ReferralProgramDraft
     ];
 
     return (
-        <section className="space-y-2">
-            <h3 className="font-semibold text-grayscale-900">
+        <section className={panel}>
+            <PanelHeading icon={clipboardOutline}>
                 {m['developerPortal.guides.referrals.live.checklist']()}
-            </h3>
-            <ul className="divide-y divide-grayscale-100 rounded-xl border border-grayscale-200 px-3">
+            </PanelHeading>
+            <ul className="m-0 list-none rounded-xl border border-solid border-grayscale-200 p-0">
                 {checks.map(({ label, ready, optional }) => (
                     <li
                         key={label}
-                        className="flex items-center justify-between gap-3 py-2 text-sm"
+                        className="flex items-center justify-between gap-3 border-t border-solid border-grayscale-200 px-3 py-2.5 text-sm first:border-t-0"
                     >
-                        <span className="flex items-center gap-2">
+                        <span className="flex min-w-0 items-center gap-2.5">
                             <IonIcon
                                 icon={ready ? checkmarkCircleOutline : ellipseOutline}
-                                className={ready ? 'text-emerald-700' : 'text-grayscale-400'}
+                                className={`size-4 shrink-0 ${ready ? 'text-emerald-700' : 'text-grayscale-500'}`}
                                 aria-hidden="true"
                             />
                             {label}
                         </span>
                         <span
-                            className={
-                                ready ? 'text-xs text-emerald-700' : 'text-xs text-grayscale-600'
-                            }
+                            className={`min-w-0 rounded-full px-2 py-1 text-end text-xs [overflow-wrap:anywhere] ${ready ? 'bg-emerald-50 text-emerald-800' : 'bg-grayscale-100 text-grayscale-700'}`}
                         >
                             {ready
                                 ? m['developerPortal.guides.referrals.live.ready']()
@@ -213,7 +259,7 @@ const Readiness = ({ setup, draft }: { setup: Setup; draft: ReferralProgramDraft
             {setup.canEnableSigning && (
                 <button
                     type="button"
-                    className={REFERRAL_SECONDARY}
+                    className={`self-start ${secondary}`}
                     disabled={setup.busy}
                     onClick={() => void setup.enableSigning()}
                 >
@@ -223,7 +269,7 @@ const Readiness = ({ setup, draft }: { setup: Setup; draft: ReferralProgramDraft
                 </button>
             )}
             {setup.canEnableReadableDelivery && (
-                <div className="space-y-2 rounded-xl bg-grayscale-100 p-3">
+                <div className="flex min-w-0 flex-col items-start gap-3 rounded-xl bg-grayscale-100 p-3">
                     <label className="flex items-start gap-2 text-xs text-grayscale-800">
                         <input
                             type="checkbox"
@@ -239,7 +285,7 @@ const Readiness = ({ setup, draft }: { setup: Setup; draft: ReferralProgramDraft
                     <button
                         type="button"
                         disabled={!confirmed || setup.busy}
-                        className={REFERRAL_SECONDARY}
+                        className={secondary}
                         onClick={() => void setup.enableReadableDelivery(confirmed)}
                     >
                         {setup.status === 'enabling-readable'
@@ -260,20 +306,39 @@ const Readiness = ({ setup, draft }: { setup: Setup; draft: ReferralProgramDraft
                 .map(webhook => (
                     <div
                         key={webhook.referrerId}
-                        className="flex flex-wrap items-center justify-between gap-2"
+                        className="flex min-w-0 flex-wrap items-center justify-between gap-3"
                     >
-                        <span className="text-xs text-grayscale-600" dir="ltr">
+                        <span
+                            className="min-w-0 text-xs text-grayscale-600 [overflow-wrap:anywhere]"
+                            dir="ltr"
+                        >
                             {webhook.referrerId}
                         </span>
                         <button
                             type="button"
-                            className={REFERRAL_SECONDARY}
+                            className={secondary}
                             onClick={() => void setup.sendWebhookTest(webhook.referrerId)}
                             disabled={setup.busy}
                         >
-                            {setup.status === 'sending-test'
-                                ? m['developerPortal.guides.referrals.live.sendingTest']()
-                                : m['developerPortal.guides.referrals.live.sendWebhookTest']()}
+                            {setup.status === 'sending-test' ? (
+                                <>
+                                    <IonSpinner
+                                        name="crescent"
+                                        className="size-4 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    {m['developerPortal.guides.referrals.live.sendingTest']()}
+                                </>
+                            ) : (
+                                <>
+                                    <IonIcon
+                                        icon={sendOutline}
+                                        className="size-4 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    {m['developerPortal.guides.referrals.live.sendWebhookTest']()}
+                                </>
+                            )}
                         </button>
                     </div>
                 ))}
@@ -323,23 +388,23 @@ export const ReferralLaunch = ({
     const contractUri = preview?.kind === 'unchanged' ? preview.uri : setup.publishedUri;
 
     return (
-        <div className="space-y-5">
+        <div className="flex min-w-0 flex-col gap-5 sm:gap-6">
             <ReferralDelivery draft={draft} onChange={onChange} />
             {productionReview && program && (
                 <ProductionReview preview={preview} program={program} />
             )}
-            <section className="space-y-3">
+            <section className={panel}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-semibold text-grayscale-900">
+                    <PanelHeading icon={documentTextOutline}>
                         {m['developerPortal.guides.referrals.live.review']()}
-                    </h3>
+                    </PanelHeading>
                     <span
                         className={`rounded-full px-2.5 py-1 text-xs font-medium ${stage === 'production' ? 'bg-amber-50 text-amber-900' : 'bg-grayscale-100 text-grayscale-700'}`}
                     >
                         {environment}
                     </span>
                 </div>
-                <p className="text-sm text-grayscale-700">
+                <p className="text-sm leading-relaxed text-grayscale-700">
                     {m['developerPortal.guides.referrals.live.checkHint']()}
                 </p>
                 {!program && (
@@ -347,24 +412,44 @@ export const ReferralLaunch = ({
                         {m['developerPortal.guides.referrals.form.incomplete']()}
                     </p>
                 )}
-                <div className="flex flex-wrap gap-3 pt-4">
+                <div className="flex flex-wrap gap-2.5 sm:gap-3">
                     <button
                         type="button"
-                        className={REFERRAL_PRIMARY}
+                        className={primary}
                         disabled={!program || setup.busy}
                         onClick={() => void setup.preflight()}
                     >
-                        {setup.status === 'checking'
-                            ? m['developerPortal.guides.referrals.live.checking']()
-                            : m['developerPortal.guides.referrals.live.checkSetup']()}
+                        {setup.status === 'checking' ? (
+                            <>
+                                <IonSpinner
+                                    name="crescent"
+                                    className="size-4 shrink-0"
+                                    aria-hidden="true"
+                                />
+                                {m['developerPortal.guides.referrals.live.checking']()}
+                            </>
+                        ) : (
+                            <>
+                                <IonIcon
+                                    icon={clipboardOutline}
+                                    className="size-4 shrink-0"
+                                    aria-hidden="true"
+                                />
+                                {m['developerPortal.guides.referrals.live.checkSetup']()}
+                            </>
+                        )}
                     </button>
                     <button
                         type="button"
-                        className={`inline-flex items-center justify-center gap-2 border-solid bg-white ${REFERRAL_SECONDARY}`}
+                        className={secondary}
                         disabled={!program}
                         onClick={download}
                     >
-                        <IonIcon icon={downloadOutline} aria-hidden="true" className="size-4" />
+                        <IonIcon
+                            icon={downloadOutline}
+                            aria-hidden="true"
+                            className="size-4 shrink-0"
+                        />
                         {m['developerPortal.guides.referrals.live.download']()}
                     </button>
                 </div>
@@ -392,9 +477,9 @@ export const ReferralLaunch = ({
                         </p>
                     )}
                 {canApply && (
-                    <div className="space-y-3">
+                    <div className="flex min-w-0 flex-col items-start gap-4 border-t border-solid border-grayscale-200 pt-4">
                         {preview.requiresConsent && (
-                            <label className="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+                            <label className="flex w-full items-start gap-2.5 rounded-xl bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
                                 <input
                                     type="checkbox"
                                     className="mt-0.5 size-4 shrink-0 accent-emerald-600"
@@ -409,7 +494,7 @@ export const ReferralLaunch = ({
                             </label>
                         )}
                         {stage === 'production' && (
-                            <p className="text-xs text-amber-900">
+                            <p className="text-xs leading-relaxed text-amber-900">
                                 {m['developerPortal.guides.referrals.live.productionReview']()}
                             </p>
                         )}
@@ -418,21 +503,44 @@ export const ReferralLaunch = ({
                             disabled={
                                 setup.busy || (preview.requiresConsent && confirmedPlan !== preview)
                             }
-                            className={REFERRAL_PRIMARY}
+                            className={primary}
                             onClick={() => void setup.apply(confirmedPlan === preview)}
                         >
-                            {setup.status === 'applying'
-                                ? m['developerPortal.guides.referrals.live.applying']()
-                                : productionReview
-                                  ? m['developerPortal.guides.referrals.promotion.promote']()
-                                  : m['developerPortal.guides.referrals.live.apply']({
-                                        environment,
-                                    })}
+                            {setup.status === 'applying' ? (
+                                <>
+                                    <IonSpinner
+                                        name="crescent"
+                                        className="size-4 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    {m['developerPortal.guides.referrals.live.applying']()}
+                                </>
+                            ) : (
+                                <>
+                                    <IonIcon
+                                        icon={rocketOutline}
+                                        className="size-4 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    {productionReview
+                                        ? m['developerPortal.guides.referrals.promotion.promote']()
+                                        : m['developerPortal.guides.referrals.live.apply']({
+                                              environment,
+                                          })}
+                                </>
+                            )}
                         </button>
                     </div>
                 )}
             </section>
             <Readiness setup={setup} draft={draft} />
+            {program && contractUri && (
+                <ReferralHandoff
+                    program={program}
+                    contractUri={contractUri}
+                    disabled={setup.busy || test.busy}
+                />
+            )}
             {stage === 'staging' && (
                 <ReferralSelfTest
                     test={test}
@@ -441,47 +549,47 @@ export const ReferralLaunch = ({
                 />
             )}
             {stage === 'staging' && (
-                <section className="space-y-3 rounded-xl border border-grayscale-200 p-4">
-                    <h3 className="font-semibold text-grayscale-900">
+                <section className={panel}>
+                    <PanelHeading icon={rocketOutline}>
                         {m['developerPortal.guides.referrals.promotion.promote']()}
-                    </h3>
-                    <p className="text-sm text-grayscale-700">
+                    </PanelHeading>
+                    <p className="text-sm leading-relaxed text-grayscale-700">
                         {m['developerPortal.guides.referrals.promotion.stagingHint']()}
                     </p>
                     {promotionUrl && (
                         <a
-                            className={`inline-block ${REFERRAL_SECONDARY}`}
+                            className={`self-start ${secondary}`}
                             href={promotionUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                         >
                             {m['developerPortal.guides.referrals.promotion.reviewProduction']()}
+                            <IonIcon
+                                icon={openOutline}
+                                className="size-4 shrink-0"
+                                aria-hidden="true"
+                            />
                         </a>
                     )}
                 </section>
             )}
-            {program && contractUri && (
-                <ReferralHandoff
-                    program={program}
-                    contractUri={contractUri}
-                    disabled={setup.busy || test.busy}
-                />
-            )}
-            <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs font-medium">
+            <div className="flex flex-wrap gap-x-4 gap-y-3 text-xs font-medium">
                 <a
                     href={CLI_DOCS}
                     target="_blank"
                     rel="noreferrer"
-                    className="underline underline-offset-4"
+                    className="inline-flex items-center gap-2 underline underline-offset-4"
                 >
+                    <IonIcon icon={openOutline} className="size-4 shrink-0" aria-hidden="true" />
                     {m['developerPortal.guides.referrals.live.cliSetup']()}
                 </a>
                 <a
                     href={INTEGRATION_DOCS}
                     target="_blank"
                     rel="noreferrer"
-                    className="underline underline-offset-4"
+                    className="inline-flex items-center gap-2 underline underline-offset-4"
                 >
+                    <IonIcon icon={openOutline} className="size-4 shrink-0" aria-hidden="true" />
                     {m['developerPortal.guides.referrals.launch.integrationGuide']()}
                 </a>
             </div>

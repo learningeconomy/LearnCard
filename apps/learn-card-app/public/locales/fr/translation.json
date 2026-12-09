@@ -9066,6 +9066,7 @@
                     "outcomeLock": "Si vous changez l’émetteur du résultat après le consentement, les personnes devront peut-être donner leur accord à nouveau.",
                     "delivery": "Options de transmission",
                     "readable": "Activer la transmission lisible",
+                    "selectedFields": "Sélection : {{count}}",
                     "webhookEnv": "Variable d’environnement du webhook",
                     "incomplete": "Vérifiez les organismes, le résultat et les options de transmission avant de continuer.",
                     "invalidParticipants": "Saisissez un nom de programme et des identifiants de profil valides pour le partenaire et chaque organisme orienteur. Utilisez un profil distinct pour chaque organisme.",
@@ -9174,6 +9175,7 @@
                     "startStaging": "Pour créer ce contrat en production, terminez le test en préproduction et ouvrez la vérification depuis cet environnement."
                 },
                 "handoff": {
+                    "connectionDetails": "Détails de connexion",
                     "title": "Transmission de l’intégration",
                     "recipient": "Organisation à l’origine de l’orientation",
                     "network": "Réseau",

@@ -9066,6 +9066,7 @@
                     "outcomeLock": "Si cambias el emisor del resultado después del consentimiento, es posible que las personas tengan que dar su consentimiento de nuevo.",
                     "delivery": "Opciones de entrega",
                     "readable": "Habilitar la entrega legible",
+                    "selectedFields": "Selección: {{count}}",
                     "webhookEnv": "Variable de entorno del webhook",
                     "incomplete": "Revisa las organizaciones, el resultado y las opciones de entrega antes de continuar.",
                     "invalidParticipants": "Introduce un nombre de programa e IDs de perfil válidos para la entidad colaboradora y cada organización remitente. Usa un perfil distinto para cada organización.",
@@ -9174,6 +9175,7 @@
                     "startStaging": "Completa la prueba y abre la revisión desde el entorno de pruebas para crear este contrato en producción."
                 },
                 "handoff": {
+                    "connectionDetails": "Detalles de conexión",
                     "title": "Entrega de la integración",
                     "recipient": "Organización remitente",
                     "network": "Red",

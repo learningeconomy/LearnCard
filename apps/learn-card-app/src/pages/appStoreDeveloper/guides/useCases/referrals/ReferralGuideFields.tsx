@@ -1,7 +1,15 @@
 import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { IonIcon } from '@ionic/react';
-import { addOutline, lockClosedOutline, trashOutline } from 'ionicons/icons';
+import {
+    addOutline,
+    chevronDownOutline,
+    lockClosedOutline,
+    optionsOutline,
+    peopleOutline,
+    ribbonOutline,
+    trashOutline,
+} from 'ionicons/icons';
 import { ConsentRequestWalletCategoryValidator } from '@learncard/types';
 import { useGetProfile, useGetSearchProfiles } from 'learn-card-base';
 
@@ -13,7 +21,7 @@ type Organization = ReferralProgramDraft['partner'];
 type Request = ReferralProgramDraft['personalFields'][number];
 
 export const REFERRAL_INPUT =
-    'w-full rounded-xl border border-grayscale-300 bg-white px-3 py-2.5 text-sm text-grayscale-900 placeholder:text-grayscale-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500';
+    'w-full min-h-11 rounded-xl border border-solid border-grayscale-300 bg-white px-3 py-2.5 text-sm text-grayscale-900 placeholder:text-grayscale-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500';
 
 export const REFERRAL_PRIMARY =
     'rounded-[20px] bg-grayscale-900 px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40';
@@ -30,7 +38,7 @@ const Field = ({
     htmlFor: string;
     children: ReactNode;
 }) => (
-    <div className="space-y-1.5">
+    <div className="flex flex-col gap-2">
         <label htmlFor={htmlFor} className="block text-xs font-medium text-grayscale-800">
             {label}
         </label>
@@ -150,7 +158,7 @@ export const ReferralParticipants = ({
     const referrers = draft.referrers.length ? draft.referrers : [emptyOrganization];
 
     return (
-        <div className="space-y-5">
+        <div className="flex flex-col gap-7">
             <Field
                 label={m['developerPortal.guides.referrals.form.programName']()}
                 htmlFor={nameId}
@@ -164,7 +172,7 @@ export const ReferralParticipants = ({
                     className={REFERRAL_INPUT}
                 />
             </Field>
-            <div className="space-y-2">
+            <div className="flex flex-col gap-2.5">
                 <OrganizationField
                     label={m['developerPortal.guides.referrals.form.partner']()}
                     profile={draft.partner}
@@ -176,7 +184,7 @@ export const ReferralParticipants = ({
                 {ownProfile && ownProfile.profileId !== draft.partner.profileId && (
                     <button
                         type="button"
-                        className="text-xs font-medium text-grayscale-900 underline underline-offset-4"
+                        className="mt-1 self-start text-xs font-medium text-grayscale-900 underline underline-offset-4"
                         onClick={() =>
                             onChange({
                                 ...draft,
@@ -191,73 +199,78 @@ export const ReferralParticipants = ({
                     </button>
                 )}
             </div>
-            <fieldset className="space-y-3">
-                <legend className="text-sm font-semibold text-grayscale-900">
-                    {m['developerPortal.guides.referrals.form.referrers']()}
+            <fieldset className="min-w-0 border-t border-solid border-grayscale-200 pt-4">
+                <legend className="pe-3 text-sm font-semibold text-grayscale-900">
+                    <span className="inline-flex items-center gap-2">
+                        <IonIcon icon={peopleOutline} aria-hidden="true" />
+                        {m['developerPortal.guides.referrals.form.referrers']()}
+                    </span>
                 </legend>
-                <p className="text-xs text-grayscale-600">
-                    {m['developerPortal.guides.referrals.form.referrersHint']()}
-                </p>
-                <LockNote>
-                    {recipientsLocked
-                        ? m['developerPortal.guides.referrals.locks.locked']()
-                        : m['developerPortal.guides.referrals.locks.afterConsent']()}
-                </LockNote>
-                {referrers.map((profile, index) => (
-                    <div key={index} className="flex items-start gap-2">
-                        <div className="min-w-0 flex-1">
-                            <OrganizationField
-                                label={m['developerPortal.guides.referrals.form.referrer']({
-                                    number: index + 1,
-                                })}
-                                profile={profile}
-                                disabled={recipientsLocked}
-                                onChange={value =>
-                                    onChange({
-                                        ...draft,
-                                        referrers: referrers.map((referrer, position) =>
-                                            position === index ? value : referrer
-                                        ),
-                                    })
-                                }
-                            />
+                <div className="flex flex-col gap-4">
+                    <p className="text-xs text-grayscale-600">
+                        {m['developerPortal.guides.referrals.form.referrersHint']()}
+                    </p>
+                    <LockNote>
+                        {recipientsLocked
+                            ? m['developerPortal.guides.referrals.locks.locked']()
+                            : m['developerPortal.guides.referrals.locks.afterConsent']()}
+                    </LockNote>
+                    {referrers.map((profile, index) => (
+                        <div key={index} className="flex items-start gap-2">
+                            <div className="min-w-0 flex-1">
+                                <OrganizationField
+                                    label={m['developerPortal.guides.referrals.form.referrer']({
+                                        number: index + 1,
+                                    })}
+                                    profile={profile}
+                                    disabled={recipientsLocked}
+                                    onChange={value =>
+                                        onChange({
+                                            ...draft,
+                                            referrers: referrers.map((referrer, position) =>
+                                                position === index ? value : referrer
+                                            ),
+                                        })
+                                    }
+                                />
+                            </div>
+                            {!recipientsLocked && referrers.length > 1 && (
+                                <button
+                                    type="button"
+                                    aria-label={m[
+                                        'developerPortal.guides.referrals.form.removeReferrer'
+                                    ]({
+                                        number: index + 1,
+                                    })}
+                                    onClick={() =>
+                                        onChange({
+                                            ...draft,
+                                            referrers: referrers.filter(
+                                                (_, position) => position !== index
+                                            ),
+                                        })
+                                    }
+                                    className="mt-5 flex h-10 w-10 shrink-0 items-center justify-center rounded-[20px] text-grayscale-600 hover:bg-grayscale-100"
+                                >
+                                    <IonIcon icon={trashOutline} aria-hidden="true" />
+                                </button>
+                            )}
                         </div>
-                        {!recipientsLocked && referrers.length > 1 && (
-                            <button
-                                type="button"
-                                aria-label={m[
-                                    'developerPortal.guides.referrals.form.removeReferrer'
-                                ]({
-                                    number: index + 1,
-                                })}
-                                onClick={() =>
-                                    onChange({
-                                        ...draft,
-                                        referrers: referrers.filter(
-                                            (_, position) => position !== index
-                                        ),
-                                    })
-                                }
-                                className="mt-5 flex h-10 w-10 shrink-0 items-center justify-center rounded-[20px] text-grayscale-600 hover:bg-grayscale-100"
-                            >
-                                <IonIcon icon={trashOutline} aria-hidden="true" />
-                            </button>
-                        )}
-                    </div>
-                ))}
-                {!recipientsLocked && (
-                    <button
-                        type="button"
-                        onClick={() =>
-                            onChange({ ...draft, referrers: [...referrers, emptyOrganization] })
-                        }
-                        disabled={referrers.length >= 50}
-                        className={`inline-flex items-center gap-2 ${REFERRAL_SECONDARY}`}
-                    >
-                        <IonIcon icon={addOutline} aria-hidden="true" />
-                        {m['developerPortal.guides.referrals.form.addReferrer']()}
-                    </button>
-                )}
+                    ))}
+                    {!recipientsLocked && (
+                        <button
+                            type="button"
+                            onClick={() =>
+                                onChange({ ...draft, referrers: [...referrers, emptyOrganization] })
+                            }
+                            disabled={referrers.length >= 50}
+                            className={`mt-1 inline-flex items-center gap-2 self-start ${REFERRAL_SECONDARY}`}
+                        >
+                            <IonIcon icon={addOutline} aria-hidden="true" />
+                            {m['developerPortal.guides.referrals.form.addReferrer']()}
+                        </button>
+                    )}
+                </div>
             </fieldset>
         </div>
     );
@@ -279,23 +292,47 @@ const FieldChoices = ({
     fields,
     selected,
     onChange,
+    initiallyOpen,
 }: {
     title: string;
     fields: readonly FieldOption[];
     selected: readonly Request[];
     onChange: (values: Request[]) => void;
+    initiallyOpen: boolean;
 }) => (
-    <fieldset className="space-y-2">
-        <legend className="mb-1 text-sm font-semibold text-grayscale-900">{title}</legend>
-        <ul className="divide-y divide-grayscale-100 rounded-xl border border-grayscale-200">
+    <details
+        open={initiallyOpen || undefined}
+        className="group rounded-2xl border border-solid border-grayscale-200"
+    >
+        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-grayscale-900 [&::-webkit-details-marker]:hidden">
+            {title}
+            <span className="flex shrink-0 items-center gap-2">
+                {selected.length > 0 && (
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-800">
+                        {m['developerPortal.guides.referrals.form.selectedFields']({
+                            count: selected.length,
+                        })}
+                    </span>
+                )}
+                <IonIcon
+                    icon={chevronDownOutline}
+                    aria-hidden="true"
+                    className="group-open:rotate-180"
+                />
+            </span>
+        </summary>
+        <ul
+            aria-label={title}
+            className="grid gap-2.5 border-t border-solid border-grayscale-100 p-3 sm:grid-cols-2"
+        >
             {fields.map(field => {
                 const checked = selected.find(value => value.key === field.key);
                 return (
                     <li
                         key={field.key}
-                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                        className={`flex min-w-0 flex-col rounded-xl border border-solid ${checked ? 'border-emerald-200 bg-emerald-50' : 'border-grayscale-200 bg-grayscale-10'}`}
                     >
-                        <label className="flex min-w-0 items-center gap-2 text-sm text-grayscale-900">
+                        <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 px-3 py-2 text-sm text-grayscale-900">
                             <input
                                 type="checkbox"
                                 checked={!!checked}
@@ -318,7 +355,7 @@ const FieldChoices = ({
                             </span>
                         </label>
                         {checked && (
-                            <label className="inline-flex items-center gap-1.5 text-xs text-grayscale-700">
+                            <label className="flex min-h-10 cursor-pointer items-center gap-2 border-t border-solid border-emerald-200 px-3 py-2 text-xs text-grayscale-700">
                                 <input
                                     type="checkbox"
                                     checked={checked.required}
@@ -345,7 +382,7 @@ const FieldChoices = ({
                 );
             })}
         </ul>
-    </fieldset>
+    </details>
 );
 
 export const ReferralSharing = ({
@@ -362,7 +399,7 @@ export const ReferralSharing = ({
     const categoryId = useId();
 
     return (
-        <div className="space-y-5">
+        <div className="flex flex-col gap-4">
             {existingContract && (
                 <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
                     {m['developerPortal.guides.referrals.locks.reconsentHint']()}
@@ -373,6 +410,7 @@ export const ReferralSharing = ({
                 fields={getReferralPersonalFields()}
                 selected={draft.personalFields}
                 onChange={personalFields => onChange({ ...draft, personalFields })}
+                initiallyOpen
             />
             {!!profileFields.length && (
                 <FieldChoices
@@ -380,9 +418,16 @@ export const ReferralSharing = ({
                     fields={profileFields}
                     selected={draft.verifiableDataFields}
                     onChange={verifiableDataFields => onChange({ ...draft, verifiableDataFields })}
+                    initiallyOpen={false}
                 />
             )}
-            <div className="space-y-3 border-t border-grayscale-200 pt-5">
+            <section className="mt-2 flex flex-col gap-4 rounded-2xl border border-solid border-grayscale-200 p-4">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-grayscale-900">
+                    <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-800">
+                        <IonIcon icon={ribbonOutline} aria-hidden="true" />
+                    </span>
+                    {m['developerPortal.guides.referrals.preview.outcome']()}
+                </h3>
                 <Field
                     label={m['developerPortal.guides.referrals.form.outcomeCategory']()}
                     htmlFor={categoryId}
@@ -417,7 +462,7 @@ export const ReferralSharing = ({
                         ? m['developerPortal.guides.referrals.locks.locked']()
                         : m['developerPortal.guides.referrals.locks.afterConsent']()}
                 </LockNote>
-                <label className="flex items-center gap-2 text-sm">
+                <label className="flex min-h-10 cursor-pointer items-center gap-2 border-t border-solid border-grayscale-100 pt-2 text-sm">
                     <input
                         type="checkbox"
                         checked={draft.outcomeRequired}
@@ -428,7 +473,7 @@ export const ReferralSharing = ({
                     />
                     {m['developerPortal.guides.referrals.form.outcomeRequired']()}
                 </label>
-            </div>
+            </section>
         </div>
     );
 };
@@ -436,12 +481,22 @@ export const ReferralSharing = ({
 export const ReferralDelivery = ({ draft, onChange }: FormProps) => {
     const webhookId = useId();
     return (
-        <details className="rounded-xl border border-grayscale-200 px-3 py-2.5">
-            <summary className="cursor-pointer text-sm font-medium text-grayscale-900">
+        <details className="group/delivery rounded-2xl border border-solid border-grayscale-200">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2.5 px-4 py-3 text-sm font-semibold text-grayscale-900 [&::-webkit-details-marker]:hidden">
+                <IonIcon
+                    icon={optionsOutline}
+                    className="size-5 text-grayscale-600"
+                    aria-hidden="true"
+                />
                 {m['developerPortal.guides.referrals.form.delivery']()}
+                <IonIcon
+                    icon={chevronDownOutline}
+                    className="ms-auto group-open/delivery:rotate-180"
+                    aria-hidden="true"
+                />
             </summary>
-            <div className="space-y-3 pt-3">
-                <label className="flex items-center gap-2 text-sm text-grayscale-900">
+            <div className="flex flex-col gap-3 border-t border-solid border-grayscale-100 p-4">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl bg-grayscale-100 px-3 py-2 text-sm text-grayscale-900">
                     <input
                         type="checkbox"
                         checked={draft.readable}
@@ -450,38 +505,43 @@ export const ReferralDelivery = ({ draft, onChange }: FormProps) => {
                     />
                     {m['developerPortal.guides.referrals.form.readable']()}
                 </label>
-                <label className="flex items-center gap-2 text-sm text-grayscale-900">
-                    <input
-                        type="checkbox"
-                        checked={Boolean(draft.webhookEnv.trim())}
-                        className="size-4 accent-emerald-600"
-                        onChange={event =>
-                            onChange({
-                                ...draft,
-                                webhookEnv: event.target.checked ? 'REFERRAL_WEBHOOK_URL' : '',
-                            })
-                        }
-                    />
-                    {m['developerPortal.guides.referrals.readiness.enableWebhook']()}
-                </label>
-                <p className="text-xs text-grayscale-600">
-                    {m['developerPortal.guides.referrals.readiness.webhookHint']()}
-                </p>
-                <Field
-                    label={m['developerPortal.guides.referrals.form.webhookEnv']()}
-                    htmlFor={webhookId}
-                >
-                    <input
+                <div className="flex flex-col gap-2.5 rounded-xl bg-grayscale-100 p-3">
+                    <label className="flex cursor-pointer items-center gap-2.5 text-sm text-grayscale-900">
+                        <input
+                            type="checkbox"
+                            checked={Boolean(draft.webhookEnv.trim())}
+                            className="size-4 accent-emerald-600"
+                            onChange={event =>
+                                onChange({
+                                    ...draft,
+                                    webhookEnv: event.target.checked ? 'REFERRAL_WEBHOOK_URL' : '',
+                                })
+                            }
+                        />
+                        {m['developerPortal.guides.referrals.readiness.enableWebhook']()}
+                    </label>
+                    <p className="ps-6 text-xs leading-relaxed text-grayscale-600">
+                        {m['developerPortal.guides.referrals.readiness.webhookHint']()}
+                    </p>
+                </div>
+                <details className="rounded-xl border border-solid border-grayscale-200 px-3 py-2.5">
+                    <summary
                         id={webhookId}
+                        className="cursor-pointer text-xs font-medium text-grayscale-700"
+                    >
+                        {m['developerPortal.guides.referrals.form.webhookEnv']()}
+                    </summary>
+                    <input
+                        aria-labelledby={webhookId}
                         dir="ltr"
                         type="text"
                         autoComplete="off"
                         spellCheck={false}
                         value={draft.webhookEnv}
                         onChange={event => onChange({ ...draft, webhookEnv: event.target.value })}
-                        className={REFERRAL_INPUT}
+                        className={`mt-3 ${REFERRAL_INPUT}`}
                     />
-                </Field>
+                </details>
             </div>
         </details>
     );

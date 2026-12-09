@@ -1,7 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { IonIcon } from '@ionic/react';
-import { chevronForwardOutline, eyeOutline } from 'ionicons/icons';
+import {
+    chevronForwardOutline,
+    eyeOutline,
+    peopleOutline,
+    rocketOutline,
+    shieldCheckmarkOutline,
+} from 'ionicons/icons';
 import { isDirectReferralProgram, OrgProfileIdValidator } from '@learncard/types';
 import { useTenantConfig } from 'learn-card-base/config/TenantConfigProvider';
 import { currentUserStore } from 'learn-card-base/stores/currentUserStore';
@@ -43,14 +49,17 @@ const getSteps = () => [
     {
         title: m['developerPortal.guides.referrals.participants.title'](),
         hint: m['developerPortal.guides.referrals.form.participantsHint'](),
+        icon: peopleOutline,
     },
     {
         title: m['developerPortal.guides.referrals.sharing.title'](),
         hint: m['developerPortal.guides.referrals.form.sharingHint'](),
+        icon: shieldCheckmarkOutline,
     },
     {
         title: m['developerPortal.guides.referrals.launch.title'](),
         hint: m['developerPortal.guides.referrals.live.intro'](),
+        icon: rocketOutline,
     },
 ];
 
@@ -251,7 +260,7 @@ const ReferralWizard = ({
     };
 
     return (
-        <article className="mx-auto max-w-6xl space-y-5 px-4 py-6 text-start font-poppins text-sm text-grayscale-700 sm:px-6 sm:py-8">
+        <article className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6 text-start font-poppins text-sm text-grayscale-700 sm:gap-7 sm:px-6 sm:py-8">
             <header className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <h1 className="text-2xl font-semibold text-grayscale-900">
@@ -302,15 +311,20 @@ const ReferralWizard = ({
                 </p>
             )}
             <nav aria-label={m['developerPortal.guides.referrals.form.steps']()}>
-                <ol className="grid grid-cols-3 gap-1.5 rounded-[20px] bg-grayscale-100 p-1.5 sm:gap-2">
-                    {steps.map(({ title }, index) => (
+                <ol className="grid grid-cols-3 gap-1 rounded-[20px] bg-grayscale-100 p-1.5 sm:gap-2">
+                    {steps.map(({ title, icon }, index) => (
                         <li key={title} className="min-w-0">
                             <button
                                 type="button"
                                 aria-current={index === step ? 'step' : undefined}
                                 onClick={() => changeStep(index)}
-                                className={`flex min-h-10 w-full items-center justify-center gap-2 rounded-[20px] px-2 py-2 text-center text-xs font-medium leading-snug transition-colors sm:text-sm ${index === step ? 'bg-grayscale-900 text-white' : 'text-grayscale-700 hover:bg-grayscale-200'}`}
+                                className={`flex h-full min-h-11 w-full flex-col items-center justify-center gap-1.5 rounded-[20px] px-2 py-2.5 text-center text-xs font-medium leading-snug transition-colors sm:flex-row sm:gap-2 sm:text-sm ${index === step ? 'bg-grayscale-900 text-white' : 'text-grayscale-700 hover:bg-grayscale-200'}`}
                             >
+                                <IonIcon
+                                    icon={icon}
+                                    aria-hidden="true"
+                                    className="size-4 shrink-0"
+                                />
                                 {title}
                             </button>
                         </li>
@@ -318,8 +332,8 @@ const ReferralWizard = ({
                 </ol>
             </nav>
             <div className="grid items-start gap-5 min-[1024px]:grid-cols-[minmax(0,1fr)_minmax(0,.83fr)]">
-                <section className="min-w-0 rounded-[20px] border border-grayscale-200 bg-white p-4 sm:p-6">
-                    <div className="mb-5">
+                <section className="min-w-0 rounded-[20px] border border-solid border-grayscale-200 bg-white p-4 sm:p-6">
+                    <div className="mb-6 flex flex-col gap-2">
                         <h2
                             ref={heading}
                             tabIndex={-1}
@@ -327,7 +341,7 @@ const ReferralWizard = ({
                         >
                             {stage.title}
                         </h2>
-                        <p className="mt-1 leading-relaxed text-grayscale-600">{stage.hint}</p>
+                        <p className="leading-relaxed text-grayscale-600">{stage.hint}</p>
                     </div>
                     {step === 0 && (
                         <ReferralParticipants
@@ -369,7 +383,7 @@ const ReferralWizard = ({
                                 : m['developerPortal.guides.referrals.form.incomplete']()}
                         </p>
                     )}
-                    <div className="mt-6 flex items-center justify-between gap-2 border-t border-grayscale-100 pt-4">
+                    <div className="mt-8 flex items-center justify-between gap-3 border-t border-solid border-grayscale-200 pt-5">
                         {step > 0 && (
                             <button
                                 type="button"
