@@ -70,6 +70,7 @@ import {
     setValidExchangeChallengeForToken,
 } from '@cache/exchanges';
 import { randomUUID } from 'crypto';
+import { isRecognitionClaimChallenge } from 'src/recognition/approvals';
 
 // Zod schema for the participate in exchange input
 const participateInExchangeInput = z.object({
@@ -189,6 +190,14 @@ export const workflowsRouter = t.router({
                         domain,
                     },
                 };
+            }
+
+            // Recognition claims require a signed-in LearnCard recipient.
+            if (
+                typeof exchangeInfo.challenge === 'string' &&
+                isRecognitionClaimChallenge(exchangeInfo.challenge)
+            ) {
+                throw new TRPCError({ code: 'NOT_FOUND', message: 'Claim link is unavailable.' });
             }
 
             // If the user submitted an empty {} post request, this is an initiation of an exchange.

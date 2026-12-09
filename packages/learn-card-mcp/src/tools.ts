@@ -32,6 +32,8 @@ export type McpToolDefinition = {
     annotations: McpToolAnnotations;
     inputSchema?: McpSchemaShape;
     outputSchema?: McpSchemaShape;
+    /** Optional MCP Apps resource displayed with the tool's regular result. */
+    uiResourceUri?: `ui://${string}`;
     handler: (args: Record<string, unknown>, context: McpToolContext) => Promise<McpToolResponse>;
 };
 
@@ -79,6 +81,7 @@ type LooseRegisterTool = (
         inputSchema?: McpSchemaShape;
         outputSchema?: McpSchemaShape;
         annotations: McpToolAnnotations & { title: string };
+        _meta?: { ui: { resourceUri: `ui://${string}` } };
     },
     callback: (
         ...args: [extra: McpToolContext] | [args: Record<string, unknown>, extra: McpToolContext]
@@ -107,6 +110,9 @@ export const registerMcpTools = (
                 description: tool.description,
                 ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
                 ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
+                ...(tool.uiResourceUri
+                    ? { _meta: { ui: { resourceUri: tool.uiResourceUri } } }
+                    : {}),
                 annotations: { title: tool.title, ...tool.annotations },
             },
             async (...callbackArgs) => {
