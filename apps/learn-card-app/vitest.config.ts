@@ -48,11 +48,6 @@ export default createVitestConfig(happyDomPreset, {
         alias: {
             'learn-card-base': path.resolve(__dirname, '../../packages/learn-card-base/src'),
             'apps/learn-card-app': path.resolve(__dirname),
-            // learn-card-base/src/ui tests use the app's user-event 12, not the root's 14.
-            '@testing-library/user-event': path.resolve(
-                __dirname,
-                'node_modules/@testing-library/user-event'
-            ),
         },
     },
 });

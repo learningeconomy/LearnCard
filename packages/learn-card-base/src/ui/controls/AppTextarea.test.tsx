@@ -101,12 +101,12 @@ describe('AppTextarea', () => {
         expect(screen.getByLabelText(/\/100/)).toBe(textarea());
     });
 
-    it('fires onValueInput for every keystroke with the value and event, and no change until blur', () => {
+    it('fires onValueInput for every keystroke with the value and event, and no change until blur', async () => {
         const onValueInput = vi.fn();
         const onValueChange = vi.fn();
         render(<AppTextarea onValueInput={onValueInput} onValueChange={onValueChange} />);
 
-        userEvent.type(textarea(), 'abc');
+        await userEvent.type(textarea(), 'abc');
 
         expect(onValueInput.mock.calls.map(([value]) => value)).toEqual(['a', 'ab', 'abc']);
         expect(onValueInput.mock.calls[0][1].target).toBe(textarea());
@@ -190,7 +190,7 @@ describe('AppTextarea', () => {
         expect(onValueChange).not.toHaveBeenCalled();
     });
 
-    it('follows a controlled parent value, and clears on null / undefined', () => {
+    it('follows a controlled parent value, and clears on null / undefined', async () => {
         const Controlled: React.FC<{ initial?: string | null }> = ({ initial }) => {
             const [value, setValue] = useState<string | null | undefined>(initial);
             return (
@@ -205,7 +205,7 @@ describe('AppTextarea', () => {
         render(<Controlled initial={undefined} />);
 
         expect(textarea().value).toBe('');
-        userEvent.type(textarea(), 'hi');
+        await userEvent.type(textarea(), 'hi');
         expect(textarea().value).toBe('hi');
         fireEvent.click(screen.getByRole('button', { name: 'clear' }));
         expect(textarea().value).toBe('');
