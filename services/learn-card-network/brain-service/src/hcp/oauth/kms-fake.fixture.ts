@@ -8,6 +8,13 @@
  */
 import { createPublicKey, generateKeyPairSync, randomBytes, type KeyObject } from 'node:crypto';
 
+import {
+    HCP_FIELD_BYTES,
+    HCP_JWK_CRV,
+    HCP_KMS_KEY_SPEC,
+    HCP_KMS_SIGNING_ALGORITHM,
+} from '../v1/service/jws-profile';
+
 // P-384 (FIPS 186-5 / SEC 2 secp384r1).
 const P = BigInt(
     '0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff'
@@ -89,7 +96,7 @@ export class FakeSignCommand {
             KeyId: string;
             Message: Uint8Array;
             MessageType: 'DIGEST';
-            SigningAlgorithm: 'ECDSA_SHA_384';
+            SigningAlgorithm: typeof HCP_KMS_SIGNING_ALGORITHM;
         }
     ) {}
 }
@@ -107,7 +114,7 @@ export type FakeKms = {
 export const createFakeKms = (
     overrides: Partial<{ KeySpec: string; KeyUsage: string; SigningAlgorithms: string[] }> = {}
 ): FakeKms => {
-    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-384' });
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: HCP_JWK_CRV });
     const calls: string[] = [];
     return {
         privateKey,
@@ -119,9 +126,9 @@ export const createFakeKms = (
                     calls.push('GetPublicKey');
                     return {
                         KeyId: command.input.KeyId,
-                        KeySpec: 'ECC_NIST_P384',
+                        KeySpec: HCP_KMS_KEY_SPEC,
                         KeyUsage: 'SIGN_VERIFY',
-                        SigningAlgorithms: ['ECDSA_SHA_384'],
+                        SigningAlgorithms: [HCP_KMS_SIGNING_ALGORITHM],
                         PublicKey: createPublicKey(privateKey).export({
                             format: 'der',
                             type: 'spki',
@@ -133,10 +140,10 @@ export const createFakeKms = (
                     calls.push('Sign');
                     if (
                         command.input.MessageType !== 'DIGEST' ||
-                        command.input.Message.length !== 48
+                        command.input.Message.length !== HCP_FIELD_BYTES
                     )
                         throw new Error('ValidationException: expected a SHA-384 digest');
-                    if (command.input.SigningAlgorithm !== 'ECDSA_SHA_384')
+                    if (command.input.SigningAlgorithm !== HCP_KMS_SIGNING_ALGORITHM)
                         throw new Error('ValidationException: wrong signing algorithm');
                     return { Signature: signDigestDer(privateKey, command.input.Message) };
                 }

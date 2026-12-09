@@ -31,6 +31,17 @@ import {
     type JWTVerifyOptions,
 } from 'jose';
 
+import {
+    HCP_CURVE_ORDER,
+    HCP_DIGEST,
+    HCP_FIELD_BYTES,
+    HCP_JWK_CRV,
+    HCP_JWS_ALG,
+    HCP_KMS_KEY_SPEC,
+    HCP_KMS_SIGNING_ALGORITHM,
+    HCP_OPENSSL_CURVE,
+} from './jws-profile';
+
 export type HcpJwks = { keys: JWK[] };
 
 export type HcpTokenSigner = {
@@ -48,10 +59,10 @@ const publicJwk = async (key: KeyObject): Promise<JWK & { kid: string }> => {
     // dev server and the HCP e2e stack) resolves jose to its browser build, which
     // rejects a Node KeyObject.
     const jwk = key.export({ format: 'jwk' });
-    if (jwk.kty !== 'EC' || jwk.crv !== 'P-384' || !jwk.x || !jwk.y)
-        throw new Error('HCP OAuth signing key must be P-384');
-    const kid = await calculateJwkThumbprint({ kty: 'EC', crv: 'P-384', x: jwk.x, y: jwk.y });
-    return { kty: 'EC', crv: 'P-384', x: jwk.x, y: jwk.y, use: 'sig', alg: 'ES384', kid };
+    if (jwk.kty !== 'EC' || jwk.crv !== HCP_JWK_CRV || !jwk.x || !jwk.y)
+        throw new Error(`HCP OAuth signing key must be ${HCP_JWK_CRV}`);
+    const kid = await calculateJwkThumbprint({ kty: 'EC', crv: HCP_JWK_CRV, x: jwk.x, y: jwk.y });
+    return { kty: 'EC', crv: HCP_JWK_CRV, x: jwk.x, y: jwk.y, use: 'sig', alg: HCP_JWS_ALG, kid };
 };
 
 const compactJws = async (
@@ -60,11 +71,12 @@ const compactJws = async (
     payload: Record<string, unknown>,
     signRaw: (signingInput: Buffer) => Promise<Uint8Array>
 ): Promise<string> => {
-    const header = b64url(JSON.stringify({ alg: 'ES384', typ, kid }));
+    const header = b64url(JSON.stringify({ alg: HCP_JWS_ALG, typ, kid }));
     const body = b64url(JSON.stringify(payload));
     const signingInput = Buffer.from(`${header}.${body}`, 'ascii');
     const signature = await signRaw(signingInput);
-    if (signature.length !== 96) throw new Error('ES384 signature must be 96 bytes (R||S)');
+    if (signature.length !== 2 * HCP_FIELD_BYTES)
+        throw new Error(`${HCP_JWS_ALG} signature must be ${2 * HCP_FIELD_BYTES} bytes (R||S)`);
     return `${header}.${body}.${b64url(signature)}`;
 };
 
@@ -90,13 +102,13 @@ export const derToJoseSignature = (der: Uint8Array): Uint8Array => {
     const readInteger = (): Buffer => {
         if (bytes[offset++] !== 0x02) fail();
         const length = bytes[offset++]!;
-        if (length === 0 || length > 49 || offset + length > bytes.length) fail();
+        if (length === 0 || length > HCP_FIELD_BYTES + 1 || offset + length > bytes.length) fail();
         let value = bytes.subarray(offset, offset + length);
         offset += length;
-        while (value.length > 48 && value[0] === 0) value = value.subarray(1);
-        if (value.length > 48) fail();
-        const padded = Buffer.alloc(48);
-        value.copy(padded, 48 - value.length);
+        while (value.length > HCP_FIELD_BYTES && value[0] === 0) value = value.subarray(1);
+        if (value.length > HCP_FIELD_BYTES) fail();
+        const padded = Buffer.alloc(HCP_FIELD_BYTES);
+        value.copy(padded, HCP_FIELD_BYTES - value.length);
         return padded;
     };
     const r = readInteger();
@@ -112,16 +124,16 @@ export const derToJoseSignature = (der: Uint8Array): Uint8Array => {
 export const createLocalSigner = (privateKey: KeyObject): HcpTokenSigner => {
     if (
         privateKey.type !== 'private' ||
-        privateKey.asymmetricKeyDetails?.namedCurve !== 'secp384r1'
+        privateKey.asymmetricKeyDetails?.namedCurve !== HCP_OPENSSL_CURVE
     )
-        throw new Error('Local HCP OAuth signer needs a P-384 private key');
+        throw new Error(`Local HCP OAuth signer needs a ${HCP_JWK_CRV} private key`);
     const jwkPromise = publicJwk(createPublicKey(privateKey));
     return {
         kind: 'local',
         async signJwt(payload, typ) {
             const jwk = await jwkPromise;
             return compactJws(jwk.kid, typ, payload, async input =>
-                nodeSign('sha384', input, { key: privateKey, dsaEncoding: 'ieee-p1363' })
+                nodeSign(HCP_DIGEST, input, { key: privateKey, dsaEncoding: 'ieee-p1363' })
             );
         },
         async jwks() {
@@ -134,12 +146,7 @@ export const localSignerFromPem = (pem: string): HcpTokenSigner =>
     createLocalSigner(createPrivateKey(pem));
 
 export const generateLocalSigner = (): HcpTokenSigner =>
-    createLocalSigner(generateKeyPairSync('ec', { namedCurve: 'P-384' }).privateKey);
-
-/** P-384 group order n. */
-const P384_N = BigInt(
-    '0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973'
-);
+    createLocalSigner(generateKeyPairSync('ec', { namedCurve: HCP_JWK_CRV }).privateKey);
 
 /**
  * A deterministic P-384 key derived from a dev secret (HKDF-SHA256), so two local
@@ -150,11 +157,17 @@ export const localSignerFromSecret = (secret: string): HcpTokenSigner => {
     if (!secret) throw new Error('A dev signing secret is required');
     for (let counter = 0; counter < 16; counter += 1) {
         const d = Buffer.from(
-            hkdfSync('sha256', secret, 'learncard-hcp-oauth-dev-signing-key', `p384-${counter}`, 48)
+            hkdfSync(
+                'sha256',
+                secret,
+                'learncard-hcp-oauth-dev-signing-key',
+                `p384-${counter}`,
+                HCP_FIELD_BYTES
+            )
         );
         const scalar = BigInt(`0x${d.toString('hex')}`);
-        if (scalar === 0n || scalar >= P384_N) continue;
-        const ecdh = createECDH('secp384r1');
+        if (scalar === 0n || scalar >= HCP_CURVE_ORDER) continue;
+        const ecdh = createECDH(HCP_OPENSSL_CURVE);
         ecdh.setPrivateKey(d);
         const point = ecdh.getPublicKey(); // 0x04 || X || Y
         return createLocalSigner(
@@ -162,15 +175,15 @@ export const localSignerFromSecret = (secret: string): HcpTokenSigner => {
                 format: 'jwk',
                 key: {
                     kty: 'EC',
-                    crv: 'P-384',
+                    crv: HCP_JWK_CRV,
                     d: d.toString('base64url'),
-                    x: point.subarray(1, 49).toString('base64url'),
-                    y: point.subarray(49, 97).toString('base64url'),
+                    x: point.subarray(1, 1 + HCP_FIELD_BYTES).toString('base64url'),
+                    y: point.subarray(1 + HCP_FIELD_BYTES).toString('base64url'),
                 },
             })
         );
     }
-    throw new Error('Could not derive a P-384 key from the dev secret');
+    throw new Error(`Could not derive a ${HCP_JWK_CRV} key from the dev secret`);
 };
 
 // ---------------------------------------------------------------------------------------
@@ -193,7 +206,7 @@ export type KmsSignerOptions = {
             KeyId: string;
             Message: Uint8Array;
             MessageType: 'DIGEST';
-            SigningAlgorithm: 'ECDSA_SHA_384';
+            SigningAlgorithm: typeof HCP_KMS_SIGNING_ALGORITHM;
         }) => unknown;
     };
 };
@@ -212,12 +225,12 @@ export const createKmsSigner = (options: KmsSignerOptions): HcpTokenSigner => {
             const output = (await options.client.send(
                 new options.commands.GetPublicKeyCommand({ KeyId: options.keyId })
             )) as KmsPublicKeyOutput;
-            if (output.KeySpec !== 'ECC_NIST_P384')
-                throw new Error('HCP OAuth KMS key must have KeySpec ECC_NIST_P384');
+            if (output.KeySpec !== HCP_KMS_KEY_SPEC)
+                throw new Error(`HCP OAuth KMS key must have KeySpec ${HCP_KMS_KEY_SPEC}`);
             if (output.KeyUsage !== 'SIGN_VERIFY')
                 throw new Error('HCP OAuth KMS key must have KeyUsage SIGN_VERIFY');
-            if (!output.SigningAlgorithms?.includes('ECDSA_SHA_384'))
-                throw new Error('HCP OAuth KMS key must support ECDSA_SHA_384');
+            if (!output.SigningAlgorithms?.includes(HCP_KMS_SIGNING_ALGORITHM))
+                throw new Error(`HCP OAuth KMS key must support ${HCP_KMS_SIGNING_ALGORITHM}`);
             if (!output.PublicKey) throw new Error('KMS returned no public key');
             return publicJwk(
                 createPublicKey({
@@ -241,9 +254,9 @@ export const createKmsSigner = (options: KmsSignerOptions): HcpTokenSigner => {
                 const output = (await options.client.send(
                     new options.commands.SignCommand({
                         KeyId: options.keyId,
-                        Message: createHash('sha384').update(input).digest(),
+                        Message: createHash(HCP_DIGEST).update(input).digest(),
                         MessageType: 'DIGEST',
-                        SigningAlgorithm: 'ECDSA_SHA_384',
+                        SigningAlgorithm: HCP_KMS_SIGNING_ALGORITHM,
                     })
                 )) as { Signature?: Uint8Array };
                 if (!output.Signature) throw new Error('KMS returned no signature');
@@ -267,7 +280,7 @@ export const verifyWithSigner = async (
     options: Omit<JWTVerifyOptions, 'algorithms'>
 ): Promise<JWTPayload> => {
     const keySet = createLocalJWKSet(await signer.jwks());
-    const { payload } = await jwtVerify(token, keySet, { ...options, algorithms: ['ES384'] });
+    const { payload } = await jwtVerify(token, keySet, { ...options, algorithms: [HCP_JWS_ALG] });
     return payload;
 };
 
