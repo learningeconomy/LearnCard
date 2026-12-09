@@ -137,6 +137,19 @@ const initialize = (port: number, host: string, token?: string) =>
         })
     );
 
+test('the Fly health check uses the configured Passport resource host', async () => {
+    const config = Bun.TOML.parse(
+        await Bun.file(new URL('../../../fly.mcp.staging.toml', import.meta.url)).text()
+    ) as { env: { MCP_SERVER_URL: string }; http_service: { checks: unknown[] } };
+    expect(config.http_service.checks).toContainEqual(
+        expect.objectContaining({
+            method: 'GET',
+            path: resourceMetadataPath,
+            headers: { Host: new URL(config.env.MCP_SERVER_URL).host },
+        })
+    );
+});
+
 test('advertises each staging host’s own resource, issuer, and scopes', async () => {
     const app = createStagingMcpApp(createPassportApp(), passportResource, stageEnvironment);
     await withServer(app, async port => {
@@ -333,18 +346,40 @@ test('leaves the production and local Passport app unchanged', () => {
     }
 });
 
-test('requires complete settings and separate staging hostnames when Recognition is enabled', () => {
-    const passport = createPassportApp();
-    expect(() =>
-        createStagingMcpApp(passport, passportResource, {
-            ...stageEnvironment,
-            RECOGNITION_OAUTH_JWKS_URL: undefined,
-        })
-    ).toThrow('RECOGNITION_OAUTH_JWKS_URL');
-    expect(() =>
-        createStagingMcpApp(passport, passportResource, {
-            ...stageEnvironment,
-            RECOGNITION_RESOURCE_URL: passportResource,
-        })
-    ).toThrow('distinct hostnames');
-});
+test.each([
+    ['missing settings', { RECOGNITION_OAUTH_JWKS_URL: undefined }, recognitionHost],
+    [
+        'invalid URL',
+        { RECOGNITION_OAUTH_JWKS_URL: 'https://demo:invalid-secret@issuer.example.test/jwks' },
+        recognitionHost,
+    ],
+    [
+        'a conflicting hostname',
+        { RECOGNITION_RESOURCE_URL: `https://${passportHost}:8443/` },
+        `${passportHost}:8443`,
+    ],
+] as const)(
+    'keeps Passport available when Recognition has %s',
+    async (_, override, disabledHost) => {
+        const warning = spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            const app = createStagingMcpApp(createPassportApp(), passportResource, {
+                ...stageEnvironment,
+                ...override,
+            });
+            expect(warning.mock.calls).toEqual([[{ event: 'recognition_staging_disabled' }]]);
+            await withServer(app, async port => {
+                const passport = await send(port, resourceMetadataPath, { host: passportHost });
+                expect(passport.status).toBe(200);
+                expect(JSON.parse(passport.body)).toMatchObject({
+                    resource: passportResource,
+                    authorization_servers: [passportIssuer],
+                });
+                const recognition = await send(port, resourceMetadataPath, { host: disabledHost });
+                expect(recognition.status).toBe(404);
+            });
+        } finally {
+            warning.mockRestore();
+        }
+    }
+);

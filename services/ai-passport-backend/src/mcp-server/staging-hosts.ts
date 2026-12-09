@@ -4,6 +4,8 @@ import {
     readRecognitionStagingConfig,
 } from '@learncard/recognition-mcp/staging';
 
+import { logSafeEvent } from '../logging';
+
 const FLY_STAGING_APP = 'mcp-learncard-staging';
 
 /** On Fly staging each MCP owns its hostname, discovery endpoints, and verifier. */
@@ -27,12 +29,17 @@ export const createStagingMcpApp = (
     registerHost(passportUrl, passportApp);
 
     if (env.RECOGNITION_RESOURCE_URL) {
-        const recognitionConfig = readRecognitionStagingConfig(env);
-        const recognitionUrl = new URL(recognitionConfig.resourceUrl);
-        if (recognitionUrl.hostname === passportUrl.hostname) {
-            throw new TypeError('Recognition and Passport staging require distinct hostnames');
+        try {
+            const recognitionConfig = readRecognitionStagingConfig(env);
+            const recognitionUrl = new URL(recognitionConfig.resourceUrl);
+            if (recognitionUrl.hostname === passportUrl.hostname) {
+                throw new TypeError('Recognition and Passport staging require distinct hostnames');
+            }
+            registerHost(recognitionUrl, createRecognitionStagingApp(recognitionConfig));
+        } catch {
+            // A misconfigured pilot should not stop the shared Passport service.
+            logSafeEvent('warn', 'recognition_staging_disabled');
         }
-        registerHost(recognitionUrl, createRecognitionStagingApp(recognitionConfig));
     }
 
     const app = express();

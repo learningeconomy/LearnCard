@@ -18,7 +18,10 @@ export const parseRecognitionEndpoint = (value: string, label: string): URL => {
     return url;
 };
 
-/** Preserve the destination of a request carrying credentials or private evidence. */
+/**
+ * Preserve the destination when the request carries credentials or private evidence.
+ * JOSE requires a callable fetch, without Bun's static fetch.preconnect property.
+ */
 export const fetchRecognitionEndpoint = (
     input: Parameters<typeof fetch>[0],
     init?: Parameters<typeof fetch>[1]

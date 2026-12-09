@@ -1,5 +1,8 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { McpToolError } from '@learncard/mcp';
-import { RecognitionDraftInputValidator } from '@learncard/types';
+import { RecognitionDraftInputValidator, type RecognitionTemplate } from '@learncard/types';
+import express from 'express';
 
 import { createRecognitionMcpApp } from './app';
 import { RECOGNITION_DRAFT_SCOPE } from './auth';
@@ -87,8 +90,9 @@ export const createRecognitionStagingApp = (config: RecognitionStagingConfig) =>
             matchesEnrollment(binding) ? config.brainToken : null,
     });
     const verifyToken = createStagingTokenVerifier(config);
-    const readEnrolledBadge = async (binding: RecognitionBinding, signal?: AbortSignal) => {
-        const page = await brain.listRecognitionTemplates(binding, { limit: 1 }, signal);
+    const requestEnrollment = new AsyncLocalStorage<{ badge?: RecognitionTemplate }>();
+    const readEnrolledBadge = async (binding: RecognitionBinding) => {
+        const page = await brain.listRecognitionTemplates(binding, { limit: 1 });
         const [badge] = page.records;
         // Brain can omit unavailable templates while still returning a cursor for the wider grant.
         return page.nextCursor === undefined &&
@@ -98,7 +102,7 @@ export const createRecognitionStagingApp = (config: RecognitionStagingConfig) =>
             : undefined;
     };
 
-    return createRecognitionMcpApp({
+    const recognition = createRecognitionMcpApp({
         auth: {
             issuerUrl: config.issuerUrl,
             resourceUrl: config.resourceUrl,
@@ -120,16 +124,21 @@ export const createRecognitionStagingApp = (config: RecognitionStagingConfig) =>
             },
             resolveGrant: async binding => {
                 if (binding.subject !== config.subject || !matchesEnrollment(binding)) return null;
+                const enrollment = requestEnrollment.getStore();
+                if (!enrollment) return null;
+
                 const currentGrant = await brain.resolveGrant(binding);
-                return currentGrant === config.grantId && (await readEnrolledBadge(binding))
-                    ? currentGrant
-                    : null;
+                if (currentGrant !== config.grantId) return null;
+
+                // Recheck the badge on every request and let the list tool reuse that same read.
+                enrollment.badge = await readEnrolledBadge(binding);
+                return enrollment.badge ? currentGrant : null;
             },
         },
         brain: {
-            listRecognitionTemplates: async (binding, input, signal) => {
+            listRecognitionTemplates: async (_binding, input) => {
                 if (input?.cursor) return { records: [] };
-                const badge = await readEnrolledBadge(binding, signal);
+                const badge = requestEnrollment.getStore()?.badge;
                 if (!badge) throw new McpToolError('forbidden', 'The pilot badge is unavailable.');
                 return { records: [badge] };
             },
@@ -142,4 +151,10 @@ export const createRecognitionStagingApp = (config: RecognitionStagingConfig) =>
         },
         batchReview: { brain, siteOrigin: config.siteOrigin },
     });
+
+    const app = express();
+    app.use((req, res, next) => {
+        requestEnrollment.run({}, () => recognition(req, res, next));
+    });
+    return app;
 };

@@ -28,6 +28,8 @@ The MCP host checks the token against the configured signing keys and enrollment
 
 Recognition uses `https://staging.network.learncard.com/trpc` for Brain and `https://staging.learncard.ai` for review links. The shared listener on port 3000 routes each configured hostname to its own MCP app. The existing Fly hostname continues serving AI Passport with its own OAuth issuer and scopes. Fly staging without Recognition settings still serves AI Passport on its configured hostname.
 
+If the Recognition configuration is incomplete, invalid, or uses the Passport hostname, the server logs `recognition_staging_disabled` and keeps Passport available. Verify Recognition discovery separately after every pilot deploy. The Fly health check monitors Passport and its `Host` header must change whenever Passport's `MCP_SERVER_URL` hostname changes.
+
 1. Add the approved Recognition hostname to the existing staging app with `fly certs add "$RECOGNITION_HOST" --app mcp-learncard-staging`. Apply the [DNS records Fly requests](https://docs.fly.io/networking/custom-domain) and wait for its TLS certificate. Set `RECOGNITION_RESOURCE_URL` to that hostname's HTTPS root URL.
 2. Stage all Recognition settings together on that app. Use an operator-managed secrets file outside the repository with only the settings listed above, then run `fly secrets import --stage --app mcp-learncard-staging < "$RECOGNITION_SECRETS_FILE"`.
 3. Deploy through the existing [AI Passport MCP staging process](../../ai-passport-backend/MCP-STAGING.md). Its health check uses the original AI Passport hostname.
