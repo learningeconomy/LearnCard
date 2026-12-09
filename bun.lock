@@ -710,6 +710,7 @@
       },
       "dependencies": {
         "@learncard/core": "workspace:*",
+        "@learncard/didkey-plugin": "workspace:*",
         "@learncard/didkit-plugin": "workspace:^",
         "@learncard/holder-continuity": "workspace:*",
         "@learncard/init": "workspace:^",
