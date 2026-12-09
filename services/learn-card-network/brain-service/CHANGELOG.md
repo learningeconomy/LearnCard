@@ -1,5 +1,26 @@
 # @learncard/network-brain-service
 
+## 5.5.2
+
+### Patch Changes
+
+- Updated dependencies [[`ea337166057bed7ebee4e1e1312b89d3031ce467`](https://github.com/learningeconomy/LearnCard/commit/ea337166057bed7ebee4e1e1312b89d3031ce467)]:
+    - @learncard/types@7.3.0
+    - @learncard/credential-library@3.0.3
+    - @learncard/core@11.0.3
+    - @learncard/helpers@2.1.2
+    - @learncard/did-web-plugin@2.0.3
+    - @learncard/didkey-plugin@2.0.3
+    - @learncard/didkit-plugin@2.0.3
+    - @learncard/didkit-plugin-node@1.0.3
+    - @learncard/encryption-plugin@2.0.3
+    - @learncard/learn-card-plugin@2.0.3
+    - @learncard/vc-plugin@2.0.3
+    - @learncard/vc-templates-plugin@2.0.3
+    - @learncard/crypto-plugin@3.0.3
+    - @learncard/dynamic-loader-plugin@2.0.3
+    - @learncard/expiration-plugin@2.0.3
+
 ## 5.5.1
 
 ### Patch Changes

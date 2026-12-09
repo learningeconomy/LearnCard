@@ -1,5 +1,17 @@
 # ai-passport-backend
 
+## 0.0.10
+
+### Patch Changes
+
+- [#2195](https://github.com/learningeconomy/LearnCard/pull/2195) [`bcf415b2cbb7333b147e0dc09bdccf354a5b379d`](https://github.com/learningeconomy/LearnCard/commit/bcf415b2cbb7333b147e0dc09bdccf354a5b379d) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Make the AI Sessions tutor ask one short question per turn, stop crediting vague or partly right answers until the learner states the idea precisely, and open a session with a quick check of what the learner already knows. The old "always answer every question with a question" instruction is gone.
+
+- Updated dependencies [[`ea337166057bed7ebee4e1e1312b89d3031ce467`](https://github.com/learningeconomy/LearnCard/commit/ea337166057bed7ebee4e1e1312b89d3031ce467)]:
+    - @learncard/types@7.3.0
+    - @learncard/init@4.0.3
+    - @learncard/didkit-plugin@2.0.3
+    - @learncard/recognition-mcp@0.0.3
+
 ## 0.0.9
 
 ### Patch Changes

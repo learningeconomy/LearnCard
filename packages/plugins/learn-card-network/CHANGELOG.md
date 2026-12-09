@@ -1,5 +1,14 @@
 # learn-card-core
 
+## 5.1.2
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.3
+    - @learncard/helpers@2.1.2
+    - @learncard/network-brain-client@3.1.2
+
 ## 5.1.1
 
 ### Patch Changes
