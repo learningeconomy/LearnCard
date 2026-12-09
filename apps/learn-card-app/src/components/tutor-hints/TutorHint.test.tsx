@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import MarkdownRenderer from '../ai-assessment/AiAssessment/helpers/MarkdownRenderer';
 
@@ -270,8 +270,72 @@ describe('tutor hint popover layering', () => {
     });
 });
 
+describe('tutor hint code forms render literally', () => {
+    const annotation = '{{NTT|<b>meaning</b>}}';
+    const literal = '<b>meaning</b>';
+
+    it.each([
+        ['a blockquoted fence', `> \`\`\`\n> ${annotation}\n> \`\`\``],
+        ['an indented code block', `Example:\n\n    ${annotation}`],
+        ['an inline span across a newline', `see \`first\n${annotation}\` after`],
+    ])('keeps %s copyable, with no HTML-escaping', (_name, source) => {
+        const { container } = render(<MarkdownRenderer tutorHints>{source}</MarkdownRenderer>);
+        expect(document.querySelector('[data-tutor-hint]')).toBeNull();
+        const code = container.querySelector('code');
+        expect(code?.textContent).toContain(`{{NTT|${literal}}}`);
+        expect(code?.textContent).not.toContain('&lt;');
+    });
+});
+
+describe('tutor hint Escape with several open hints', () => {
+    const TWO = 'See {{AAA|First definition.}} and {{BBB|Second definition.}} here.';
+
+    it('closes every open hint with one Escape and leaves focus where it was', async () => {
+        render(
+            <>
+                <button type="button">before</button>
+                <MarkdownRenderer tutorHints>{TWO}</MarkdownRenderer>
+            </>
+        );
+        screen.getByRole('button', { name: 'before' }).focus();
+        await userEvent.tab();
+        const a = hintButton('AAA');
+        const b = hintButton('BBB');
+        expect(a).toHaveFocus();
+        pointer(b, 'pointerover', 'mouse');
+        pointer(b, 'pointerenter', 'mouse');
+        expect(document.querySelectorAll('[data-tutor-hint-popover]')).toHaveLength(2);
+        pressKey('Escape');
+        expect(document.querySelectorAll('[data-tutor-hint-popover]')).toHaveLength(0);
+        expect(a).toHaveFocus();
+        expect(a).toHaveAttribute('aria-expanded', 'false');
+        expect(b).toHaveAttribute('aria-expanded', 'false');
+        // A second Escape must not move focus anywhere.
+        pressKey('Escape');
+        expect(a).toHaveFocus();
+    });
+
+    it('still keeps Escape from reaching a bubbling modal listener while a hint is open, and not otherwise', () => {
+        const modalClose = vi.fn();
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') modalClose();
+        };
+        document.body.addEventListener('keydown', onKey);
+        try {
+            render(<MarkdownRenderer tutorHints>{TWO}</MarkdownRenderer>);
+            fireEvent.click(hintButton('AAA'));
+            pressKey('Escape');
+            expect(modalClose).not.toHaveBeenCalled();
+            pressKey('Escape');
+            expect(modalClose).toHaveBeenCalledTimes(1);
+        } finally {
+            document.body.removeEventListener('keydown', onKey);
+        }
+    });
+});
+
 describe('tutor hint Escape after hover', () => {
-    it('closes a hover-opened popover on Escape and does not reopen it when focus moves to the term', () => {
+    it('closes a hover-opened popover on Escape without moving focus or reopening it', () => {
         render(<MarkdownRenderer tutorHints>{SAMPLE}</MarkdownRenderer>);
         const button = hintButton('NTT');
         pointer(button, 'pointerover', 'mouse');
@@ -280,7 +344,7 @@ describe('tutor hint Escape after hover', () => {
         expect(button).not.toHaveFocus();
         pressKey('Escape');
         expect(popover()).toBeNull();
-        expect(button).toHaveFocus();
+        expect(button).not.toHaveFocus();
         expect(button).toHaveAttribute('aria-expanded', 'false');
     });
 });

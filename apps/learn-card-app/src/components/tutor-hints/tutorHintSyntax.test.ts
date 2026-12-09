@@ -52,6 +52,49 @@ describe('prepareTutorHintMarkdown', () => {
     });
 });
 
+describe('prepareTutorHintMarkdown code detection (parser source ranges)', () => {
+    const HTML_ANNOTATION = '{{NTT|<b>meaning</b>}}';
+
+    it('leaves a blockquoted fence untouched', () => {
+        const source = `> \`\`\`\n> ${HTML_ANNOTATION}\n> \`\`\`\n\nafter`;
+        expect(prepareTutorHintMarkdown(source)).toBe(source);
+    });
+
+    it('leaves an indented code block untouched', () => {
+        const source = `Example:\n\n    ${HTML_ANNOTATION}\n\nafter`;
+        expect(prepareTutorHintMarkdown(source)).toBe(source);
+    });
+
+    it('leaves an inline code span that crosses a newline untouched', () => {
+        const source = `see \`first line\n${HTML_ANNOTATION}\` after`;
+        expect(prepareTutorHintMarkdown(source)).toBe(source);
+    });
+
+    it('still escapes annotations in prose around those code forms', () => {
+        const source = `> \`\`\`\n> ${HTML_ANNOTATION}\n> \`\`\`\n\nprose ${HTML_ANNOTATION}`;
+        expect(prepareTutorHintMarkdown(source)).toBe(
+            `> \`\`\`\n> ${HTML_ANNOTATION}\n> \`\`\`\n\nprose {{NTT|&lt;b&gt;meaning&lt;/b&gt;}}`
+        );
+    });
+
+    it('treats prose after a closed fence as prose (no stuck code state)', () => {
+        const source = `\`\`\`\ncode\n\`\`\`\nvia {{NTT|<b>def</b>}} end`;
+        expect(prepareTutorHintMarkdown(source)).toBe(
+            `\`\`\`\ncode\n\`\`\`\nvia {{NTT|&lt;b&gt;def&lt;/b&gt;}} end`
+        );
+        expect(
+            prepareTutorHintMarkdown(`\`\`\`\ncode\n\`\`\`\nvia {{NTT|par`, { streaming: true })
+        ).toBe(`\`\`\`\ncode\n\`\`\`\nvia NTT`);
+    });
+
+    it('counts an unclosed fence as code while streaming', () => {
+        const plain = '```\n{{NTT|par';
+        expect(prepareTutorHintMarkdown(plain, { streaming: true })).toBe(plain);
+        const quoted = '> ```\n> {{NTT|<b>x</b>}}';
+        expect(prepareTutorHintMarkdown(quoted, { streaming: true })).toBe(quoted);
+    });
+});
+
 describe('toTutorHint', () => {
     it('normalizes whitespace', () => {
         expect(toTutorHint(' NTT ', 'Number   Theoretic\nTransform')).toEqual({

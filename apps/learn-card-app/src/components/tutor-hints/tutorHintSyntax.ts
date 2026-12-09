@@ -12,6 +12,10 @@
  * incomplete links mid-stream. The first `|` separates the term from the definition.
  */
 
+import remarkGfm from 'remark-gfm';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
+
 export interface TutorHintAnnotation {
     term: string;
     definition: string;
@@ -49,65 +53,53 @@ export const toTutorHint = (rawTerm: string, rawDefinition: string): TutorHintAn
     return { term, definition: capDefinition(definition) };
 };
 
+interface SourceNode {
+    type: string;
+    children?: SourceNode[];
+    position?: { start: { offset?: number }; end: { offset?: number } };
+}
+
+// Same parser setup the renderer uses for code: CommonMark plus GFM. Only `code` and
+// `inlineCode` positions matter here, and those don't depend on the other remark plugins.
+const codeParser = unified().use(remarkParse).use(remarkGfm);
+
 /**
- * Split Markdown into code and non-code spans so annotations inside inline code or fenced
- * code blocks are left alone.
+ * Find the source ranges of code (fenced, indented, blockquoted, or inline, including spans
+ * that cross a newline) with the Markdown parser, so annotations inside them stay literal.
+ * An unclosed fence runs to the end of the source, so a streaming partial counts as code.
  */
+const findCodeRanges = (source: string): Array<[number, number]> => {
+    const ranges: Array<[number, number]> = [];
+    let tree: SourceNode;
+    try {
+        tree = codeParser.parse(source) as SourceNode;
+    } catch {
+        return ranges;
+    }
+    const visit = (node: SourceNode): void => {
+        if (node.type === 'code' || node.type === 'inlineCode') {
+            const start = node.position?.start.offset;
+            const end = node.position?.end.offset;
+            if (typeof start === 'number' && typeof end === 'number') ranges.push([start, end]);
+            return;
+        }
+        node.children?.forEach(visit);
+    };
+    visit(tree);
+    return ranges.sort((x, y) => x[0] - y[0]);
+};
+
+/** Split Markdown into code and non-code spans using the parser's source ranges. */
 const splitCodeSpans = (source: string): Array<{ text: string; code: boolean }> => {
     const spans: Array<{ text: string; code: boolean }> = [];
-    const lines = source.split(/(?<=\n)/);
-    let fence: string | null = null;
-    let buffer = '';
-    let bufferCode = false;
-    const flush = () => {
-        if (buffer) spans.push({ text: buffer, code: bufferCode });
-        buffer = '';
-    };
-
-    for (const line of lines) {
-        const fenceMatch = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
-        if (fence !== null) {
-            buffer += line;
-            if (
-                fenceMatch &&
-                fenceMatch[1][0] === fence[0] &&
-                fenceMatch[1].length >= fence.length
-            ) {
-                fence = null;
-            }
-            continue;
-        }
-        if (fenceMatch) {
-            flush();
-            bufferCode = true;
-            fence = fenceMatch[1];
-            buffer += line;
-            continue;
-        }
-        // Inline code within the line.
-        const inline = /(`+)([\s\S]*?)\1/g;
-        let last = 0;
-        for (const m of line.matchAll(inline)) {
-            if (bufferCode) {
-                flush();
-                bufferCode = false;
-            }
-            buffer += line.slice(last, m.index);
-            flush();
-            spans.push({ text: m[0], code: true });
-            last = m.index! + m[0].length;
-        }
-        if (bufferCode && last === 0) {
-            buffer += line;
-            continue;
-        }
-        if (bufferCode) {
-            flush();
-            bufferCode = false;
-        }
-        buffer += line.slice(last);
+    let cursor = 0;
+    for (const [start, end] of findCodeRanges(source)) {
+        if (start < cursor) continue;
+        if (start > cursor) spans.push({ text: source.slice(cursor, start), code: false });
+        spans.push({ text: source.slice(start, end), code: true });
+        cursor = end;
     }
-    flush();
+    if (cursor < source.length) spans.push({ text: source.slice(cursor), code: false });
     return spans;
 };
 

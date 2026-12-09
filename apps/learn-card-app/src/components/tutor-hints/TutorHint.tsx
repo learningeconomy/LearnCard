@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { registerOpenHint } from './openHintRegistry';
+
 interface TutorHintProps {
     children?: React.ReactNode;
     'data-definition'?: string;
@@ -89,22 +91,6 @@ const TutorHint: React.FC<TutorHintProps> = props => {
 
     useEffect(() => {
         if (!open) return;
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                // Capture phase + stopImmediatePropagation: the AI Sessions chat lives in an
-                // Ionic modal that also closes on Esc. Close only the hint popover.
-                event.preventDefault();
-                event.stopPropagation();
-                event.stopImmediatePropagation();
-                close();
-                // If the popover was opened by hover, the trigger isn't focused. Focusing it
-                // would fire onFocus and reopen the popover, so mark this as a pointer focus.
-                if (document.activeElement !== triggerRef.current) {
-                    pointerFocusRef.current = true;
-                }
-                triggerRef.current?.focus({ preventScroll: true });
-            }
-        };
         const onPointerDown = (event: PointerEvent) => {
             const target = event.target as Node | null;
             if (
@@ -116,12 +102,13 @@ const TutorHint: React.FC<TutorHintProps> = props => {
             close();
         };
         const onReposition = () => updatePosition();
-        document.addEventListener('keydown', onKeyDown, true);
+        // One shared Escape handler closes every open hint and leaves focus alone.
+        const unregister = registerOpenHint(close);
         document.addEventListener('pointerdown', onPointerDown, true);
         window.addEventListener('resize', onReposition);
         window.addEventListener('scroll', onReposition, true);
         return () => {
-            document.removeEventListener('keydown', onKeyDown, true);
+            unregister();
             document.removeEventListener('pointerdown', onPointerDown, true);
             window.removeEventListener('resize', onReposition);
             window.removeEventListener('scroll', onReposition, true);
