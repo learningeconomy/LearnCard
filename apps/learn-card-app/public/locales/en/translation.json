@@ -637,6 +637,13 @@
     },
     "recognitionConnect": {
         "heading": "Connect Recognition",
+        "primaryProfileRequired": "Use your primary LearnCard profile to connect an organization.",
+        "switchToPrimaryProfile": "Switch to primary profile",
+        "switchingProfile": "Switching profile…",
+        "switchProfileError": "Couldn’t switch profiles. Try again.",
+        "profileRequired": "Set up your LearnCard profile before connecting an organization.",
+        "loadMoreOrganizations": "Load more organizations",
+        "loadMoreBadges": "Load more badges",
         "description": "{{app}} can draft nominations for the badge you choose. A person still reviews and approves each nomination before the recipient can claim it.",
         "invalidRequest": "This connection link is invalid or has expired. Start again from your chat app.",
         "loading": "Loading connection request…",

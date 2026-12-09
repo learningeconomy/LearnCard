@@ -3,8 +3,8 @@ import { createServer, type Server } from 'node:http';
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { validateCimdDocument } from '../../hcp/oauth/cimd';
-import { createMemoryKv } from '../../hcp/oauth/kv';
+import { CimdError, validateCimdDocument } from '../../hcp/oauth/cimd';
+import { createMemoryKv, type HcpOAuthKv } from '../../hcp/oauth/kv';
 import { createCodeChallenge, createCodeVerifier } from '../../hcp/oauth/pkce';
 import { generateLocalSigner } from '../../hcp/oauth/signer';
 import {
@@ -39,18 +39,24 @@ describe('Recognition CIMD OAuth server', () => {
     let http: Server;
     let origin: string;
     let issuer: RecognitionOAuthServer;
+    let kv: HcpOAuthKv;
     let now: number;
     const resolve = vi.fn(async () => fixtureClient);
+    const prepareApproval = async () => ({
+        approve: async () => approval,
+        revoke: vi.fn(async () => {}),
+    });
 
     beforeEach(async () => {
-        resolve.mockClear();
+        resolve.mockReset().mockResolvedValue(fixtureClient);
         now = Date.now();
+        kv = createMemoryKv(() => now);
         issuer = createRecognitionOAuthServer({
             issuerUrl,
             resourceUrl,
             consentUrl,
             signer: generateLocalSigner(),
-            kv: createMemoryKv(() => now),
+            kv,
             cimd: { resolve },
             now: () => new Date(now),
         });
@@ -145,6 +151,20 @@ describe('Recognition CIMD OAuth server', () => {
     });
 
     it.each([
+        ['transient', 503, 'temporarily_unavailable'],
+        ['terminal', 400, 'invalid_client'],
+    ] as const)(
+        'handles a %s client metadata failure without redirecting to an unverified callback',
+        async (kind, status, error) => {
+            resolve.mockRejectedValueOnce(new CimdError(kind, 'Private fetch diagnostic'));
+            const response = await authorize(createCodeVerifier());
+            expect(response.status).toBe(status);
+            expect(response.headers.has('location')).toBe(false);
+            expect(await response.json()).toEqual({ error });
+        }
+    );
+
+    it.each([
         [{ resource: 'https://recognition.example' }, 'invalid_target'],
         [{ scope: 'recognition:author' }, 'invalid_scope'],
         [{ code_challenge_method: 'plain' }, 'invalid_request'],
@@ -170,13 +190,14 @@ describe('Recognition CIMD OAuth server', () => {
             resource: resourceUrl,
             scope: RECOGNITION_OAUTH_SCOPE,
         });
-        const decide = vi.fn(async () => approval);
+        const approve = vi.fn(async () => approval);
+        const prepare = async () => ({ approve, revoke: vi.fn(async () => {}) });
         const decisions = await Promise.all([
-            issuer.completeConsent(ticket, decide),
-            issuer.completeConsent(ticket, decide),
+            issuer.completeConsent(ticket, prepare),
+            issuer.completeConsent(ticket, prepare),
         ]);
         expect(decisions.filter(Boolean)).toHaveLength(1);
-        expect(decide).toHaveBeenCalledTimes(1);
+        expect(approve).toHaveBeenCalledTimes(1);
         expect(await issuer.getPendingRequest(ticket)).toBeNull();
         const redirect = new URL(decisions.find(Boolean)!.redirectUrl);
         expect(redirect.searchParams.get('iss')).toBe(issuerUrl);
@@ -218,7 +239,7 @@ describe('Recognition CIMD OAuth server', () => {
     it('binds exchange to the original resource, client, redirect, and verifier', async () => {
         const verifier = createCodeVerifier();
         const ticket = await startConsent(verifier);
-        const result = await issuer.completeConsent(ticket, async () => approval);
+        const result = await issuer.completeConsent(ticket, prepareApproval);
         const code = new URL(result!.redirectUrl).searchParams.get('code')!;
 
         const wrongResource = await exchange(code, verifier, {
@@ -232,13 +253,13 @@ describe('Recognition CIMD OAuth server', () => {
         expect(await (await exchange(code, verifier)).json()).toEqual({ error: 'invalid_grant' });
 
         const otherTicket = await startConsent(verifier);
-        const otherResult = await issuer.completeConsent(otherTicket, async () => approval);
+        const otherResult = await issuer.completeConsent(otherTicket, prepareApproval);
         const otherCode = new URL(otherResult!.redirectUrl).searchParams.get('code')!;
         const wrongVerifier = await exchange(otherCode, createCodeVerifier());
         expect(await wrongVerifier.json()).toEqual({ error: 'invalid_grant' });
 
         const redirectTicket = await startConsent(verifier);
-        const redirectResult = await issuer.completeConsent(redirectTicket, async () => approval);
+        const redirectResult = await issuer.completeConsent(redirectTicket, prepareApproval);
         const redirectCode = new URL(redirectResult!.redirectUrl).searchParams.get('code')!;
         const wrongRedirect = await exchange(redirectCode, verifier, {
             redirect_uri: redirectUri + '?different=1',
@@ -255,10 +276,10 @@ describe('Recognition CIMD OAuth server', () => {
             iss: issuerUrl,
             state: 'opaque-state',
         });
-        expect(await issuer.completeConsent(ticket, async () => approval)).toBeNull();
+        expect(await issuer.completeConsent(ticket, prepareApproval)).toBeNull();
 
         const expiringTicket = await startConsent(verifier);
-        const approved = await issuer.completeConsent(expiringTicket, async () => approval);
+        const approved = await issuer.completeConsent(expiringTicket, prepareApproval);
         const expiringCode = new URL(approved!.redirectUrl).searchParams.get('code')!;
         now += 2 * 60 * 1000;
         expect(await (await exchange(expiringCode, verifier)).json()).toEqual({
@@ -267,6 +288,87 @@ describe('Recognition CIMD OAuth server', () => {
         const abandoned = await startConsent(verifier);
         now += 10 * 60 * 1000;
         expect(await issuer.getPendingRequest(abandoned)).toBeNull();
-        expect(await issuer.completeConsent(abandoned, async () => approval)).toBeNull();
+        expect(await issuer.completeConsent(abandoned, prepareApproval)).toBeNull();
+    });
+
+    it('leaves consent pending when a read-only selection check fails', async () => {
+        const ticket = await startConsent(createCodeVerifier());
+        await expect(
+            issuer.completeConsent(ticket, async () => {
+                throw new Error('Temporarily cannot read the selected badge');
+            })
+        ).rejects.toThrow('Temporarily cannot read the selected badge');
+        expect(await issuer.getPendingRequest(ticket)).not.toBeNull();
+        expect(await issuer.completeConsent(ticket, prepareApproval)).toHaveProperty('redirectUrl');
+    });
+
+    it('allows retry after a failed take when the ticket is confirmed still pending', async () => {
+        const ticket = await startConsent(createCodeVerifier());
+        vi.spyOn(kv, 'take').mockRejectedValueOnce(new Error('Temporarily cannot consume ticket'));
+
+        await expect(issuer.completeConsent(ticket, prepareApproval)).rejects.toThrow(
+            'Temporarily cannot consume ticket'
+        );
+        expect(await issuer.getPendingRequest(ticket)).not.toBeNull();
+        expect(await issuer.completeConsent(ticket, prepareApproval)).toHaveProperty('redirectUrl');
+    });
+
+    it('requires restarting when the ticket was consumed before the Redis reply was lost', async () => {
+        const ticket = await startConsent(createCodeVerifier());
+        const take = kv.take;
+        vi.spyOn(kv, 'take').mockImplementationOnce(async key => {
+            await take(key);
+            throw new Error('Redis reply lost');
+        });
+        const approve = vi.fn(async () => approval);
+        await expect(
+            issuer.completeConsent(ticket, async () => ({ approve, revoke: vi.fn() }))
+        ).rejects.toMatchObject({
+            name: 'RecognitionConsentRestartError',
+            message: 'ticket_consumption_unconfirmed',
+        });
+        expect(approve).not.toHaveBeenCalled();
+        expect(await issuer.completeConsent(ticket, prepareApproval)).toBeNull();
+    });
+
+    it('requires restarting after grant creation fails following consumption', async () => {
+        const ticket = await startConsent(createCodeVerifier());
+        const revoke = vi.fn();
+        await expect(
+            issuer.completeConsent(ticket, async () => ({
+                approve: async () => {
+                    throw new Error('Cannot create grant');
+                },
+                revoke,
+            }))
+        ).rejects.toMatchObject({
+            name: 'RecognitionConsentRestartError',
+            message: 'grant_creation_failed',
+        });
+        expect(revoke).not.toHaveBeenCalled();
+        expect(await issuer.completeConsent(ticket, prepareApproval)).toBeNull();
+    });
+
+    it('revokes the grant and removes the persisted code if Redis loses the code write reply', async () => {
+        const verifier = createCodeVerifier();
+        const ticket = await startConsent(verifier);
+        const store = kv.setIfAbsent;
+        const codeWrite = vi.spyOn(kv, 'setIfAbsent').mockImplementationOnce(async (...args) => {
+            await store(...args);
+            throw new Error('Redis reply lost');
+        });
+        const revoke = vi.fn();
+        await expect(
+            issuer.completeConsent(ticket, async () => ({ approve: async () => approval, revoke }))
+        ).rejects.toMatchObject({
+            name: 'RecognitionConsentRestartError',
+            message: 'code_storage_failed',
+        });
+        expect(revoke).toHaveBeenCalledExactlyOnceWith(approval.grantId);
+        const codeKey = codeWrite.mock.calls[0]![0];
+        const code = codeKey.split(':').at(-1)!;
+        expect(await kv.get(codeKey)).toBeNull();
+        expect(await (await exchange(code, verifier)).json()).toEqual({ error: 'invalid_grant' });
+        expect(await issuer.completeConsent(ticket, prepareApproval)).toBeNull();
     });
 });

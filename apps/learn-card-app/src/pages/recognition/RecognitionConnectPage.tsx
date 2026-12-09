@@ -2,20 +2,36 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { IonContent, IonIcon, IonPage, IonSpinner } from '@ionic/react';
 import { alertCircleOutline } from 'ionicons/icons';
 import { useLocation } from 'react-router-dom';
-import { currentUserStore, switchedProfileStore, useWallet } from 'learn-card-base';
+import {
+    currentUserStore,
+    shouldPromptProfileOnboarding,
+    switchedProfileStore,
+    useAuthGateState,
+    useGetProfile,
+    useSwitchProfile,
+    walletStore,
+} from 'learn-card-base';
 import { networkStore } from 'learn-card-base/stores/NetworkStore';
 import type { LCNClient } from '@learncard/network-brain-client';
 
 import * as m from '../../paraglide/messages.js';
+import useJoinLCNetworkModal from '../../components/network-prompts/hooks/useJoinLCNetworkModal';
 
 type RecognitionOAuth = LCNClient['recognitionOAuth'];
 type Consent = Awaited<ReturnType<RecognitionOAuth['getConsent']['query']>>;
 type BadgeList = Awaited<ReturnType<RecognitionOAuth['listBadges']['query']>>;
 type Selection = { organizationId: string; boostId: string };
-type Load<T> = T | 'error' | undefined;
+type ConsentIdentity = {
+    accountId: string | undefined;
+    networkUrl: string;
+    profileId: string;
+    wallet: NonNullable<ReturnType<typeof walletStore.get.wallet>>;
+};
 
 const selectClass =
     'w-full rounded-xl border border-grayscale-300 bg-white px-3 py-3 text-sm text-grayscale-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-40';
+const LOOPBACK_CALLBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
+
 const buttonClass =
     'inline-flex min-h-11 items-center justify-center gap-2 rounded-[20px] px-4 py-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-40';
 
@@ -38,66 +54,216 @@ const Loading = ({ message }: { message: string }) => (
 
 export const validatedRecognitionRedirect = (value: string): URL => {
     const url = new URL(value);
-    if (url.protocol !== 'https:' || url.username || url.password) {
+    const isLoopback = url.protocol === 'http:' && LOOPBACK_CALLBACK_HOSTS.has(url.hostname);
+    if (
+        (!isLoopback && url.protocol !== 'https:') ||
+        url.username ||
+        url.password ||
+        value.includes('#')
+    ) {
         throw new Error('Invalid Recognition callback');
     }
     return url;
 };
 
-const RecognitionConsent = ({ request }: { request: string }) => {
-    const { initWallet } = useWallet();
-    const [consent, setConsent] = useState<Load<Consent>>();
-    const [badges, setBadges] = useState<Load<BadgeList>>();
-    const [organizationId, setOrganizationId] = useState('');
-    const [boostId, setBoostId] = useState('');
-    const [consentAttempt, setConsentAttempt] = useState(0);
-    const [badgeAttempt, setBadgeAttempt] = useState(0);
-    const [decision, setDecision] = useState<'allow' | 'deny'>();
-    const [decisionFailed, setDecisionFailed] = useState(false);
-    const deciding = useRef<AbortController>(null);
+const isUnavailableRequest = (error: unknown): boolean =>
+    (error as { data?: { code?: string } } | null)?.data?.code === 'NOT_FOUND';
 
-    const getOAuthClient = async () =>
-        (await initWallet(undefined, true)).invoke.getLCNClient().recognitionOAuth;
+const useRecognitionPages = <Page extends { nextCursor?: string }>(
+    readPage: (cursor: string | undefined, signal: AbortSignal) => Promise<Page>,
+    append: (previous: Page, incoming: Page) => Page,
+    onUnavailable: () => void
+) => {
+    const [page, setPage] = useState<Page>();
+    const [attempt, setAttempt] = useState<{ cursor?: string }>({});
+    const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
 
-    const loadConsent = useEffectEvent(async (signal: AbortSignal) => {
+    const load = useEffectEvent(async (cursor: string | undefined, signal: AbortSignal) => {
         try {
-            const client = await getOAuthClient();
+            const incoming = await readPage(cursor, signal);
+            if (!signal.aborted) {
+                setPage(previous => (cursor && previous ? append(previous, incoming) : incoming));
+            }
+        } catch (error) {
             if (signal.aborted) return;
-            const data = await client.getConsent.query({ request }, { signal });
-            if (!signal.aborted) setConsent(data);
-        } catch {
-            if (!signal.aborted) setConsent('error');
+            if (isUnavailableRequest(error)) onUnavailable();
+            else setFailed(true);
+        } finally {
+            if (!signal.aborted) setLoading(false);
         }
     });
 
-    const loadBadges = useEffectEvent(
-        async (selectedOrganizationId: string, signal: AbortSignal) => {
-            try {
-                const client = await getOAuthClient();
-                if (signal.aborted) return;
-                const data = await client.listBadges.query(
-                    { request, organizationId: selectedOrganizationId },
-                    { signal }
-                );
-                if (!signal.aborted) setBadges(data);
-            } catch {
-                if (!signal.aborted) setBadges('error');
-            }
-        }
+    useEffect(() => {
+        const controller = new AbortController();
+        void load(attempt.cursor, controller.signal);
+        return () => controller.abort();
+    }, [attempt]);
+
+    const requestPage = (cursor?: string) => {
+        if (loading) return;
+        setFailed(false);
+        setLoading(true);
+        setAttempt({ cursor });
+    };
+
+    return {
+        page,
+        loading,
+        failed,
+        retry: () => requestPage(attempt.cursor),
+        next: () => requestPage(page?.nextCursor),
+    };
+};
+
+const PageAction = ({
+    loading,
+    failed,
+    loadingMessage,
+    errorMessage,
+    nextLabel,
+    onRetry,
+    onNext,
+    disabled,
+}: {
+    loading: boolean;
+    failed: boolean;
+    loadingMessage: string;
+    errorMessage: string;
+    nextLabel?: string;
+    onRetry: () => void;
+    onNext?: () => void;
+    disabled?: boolean;
+}) => {
+    if (loading) return <Loading message={loadingMessage} />;
+    if (!failed && !onNext) return null;
+
+    return (
+        <>
+            {failed && <ErrorNotice message={errorMessage} />}
+            <button
+                type="button"
+                className={`${buttonClass} border border-grayscale-300 text-grayscale-700`}
+                onClick={failed ? onRetry : onNext}
+                disabled={disabled}
+            >
+                {failed ? m['common.tryAgain']() : nextLabel}
+            </button>
+        </>
+    );
+};
+
+const RecognitionBadgePicker = ({
+    request,
+    organizationId,
+    boostId,
+    disabled,
+    getClient,
+    onChoose,
+    onUnavailable,
+}: {
+    request: string;
+    organizationId: string;
+    boostId: string;
+    disabled: boolean;
+    getClient: () => RecognitionOAuth;
+    onChoose: (boostId: string) => void;
+    onUnavailable: () => void;
+}) => {
+    const { page, loading, failed, next, retry } = useRecognitionPages<BadgeList>(
+        (cursor, signal) =>
+            getClient().listBadges.query({ request, organizationId, cursor }, { signal }),
+        (previous, incoming) => ({ ...incoming, badges: [...previous.badges, ...incoming.badges] }),
+        onUnavailable
     );
 
-    useEffect(() => {
-        const controller = new AbortController();
-        void loadConsent(controller.signal);
-        return () => controller.abort();
-    }, [consentAttempt]);
+    return (
+        <>
+            {page &&
+                (page.badges.length > 0 ? (
+                    <label className="block space-y-1.5 text-sm font-medium text-grayscale-700">
+                        <span>{m['recognitionConnect.badge']()}</span>
+                        <select
+                            className={selectClass}
+                            value={boostId}
+                            disabled={disabled}
+                            onChange={event => onChoose(event.target.value)}
+                        >
+                            <option value="">{m['recognitionConnect.chooseBadge']()}</option>
+                            {page.badges.map(badge => (
+                                <option key={badge.boostId} value={badge.boostId}>
+                                    {badge.name}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                ) : (
+                    !page.nextCursor && (
+                        <p className="text-sm text-grayscale-700">
+                            {m['recognitionConnect.noBadges']()}
+                        </p>
+                    )
+                ))}
+            <PageAction
+                loading={loading}
+                failed={failed}
+                loadingMessage={m['recognitionConnect.loadingBadges']()}
+                errorMessage={m['recognitionConnect.badgesError']()}
+                nextLabel={m['recognitionConnect.loadMoreBadges']()}
+                onRetry={retry}
+                onNext={page?.nextCursor ? next : undefined}
+                disabled={disabled}
+            />
+        </>
+    );
+};
 
-    useEffect(() => {
-        if (!organizationId) return;
-        const controller = new AbortController();
-        void loadBadges(organizationId, controller.signal);
-        return () => controller.abort();
-    }, [organizationId, badgeAttempt]);
+const RecognitionConsent = ({
+    request,
+    identity,
+}: {
+    request: string;
+    identity: ConsentIdentity;
+}) => {
+    const [organizationId, setOrganizationId] = useState('');
+    const [boostId, setBoostId] = useState('');
+    const [decision, setDecision] = useState<'allow' | 'deny'>();
+    const [decisionFailed, setDecisionFailed] = useState(false);
+    const [unavailable, setUnavailable] = useState(false);
+    const deciding = useRef<AbortController>(null);
+
+    const getOAuthClient = (): RecognitionOAuth => {
+        if (
+            switchedProfileStore.get.switchedDid() ||
+            walletStore.get.wallet() !== identity.wallet ||
+            currentUserStore.get.currentUser()?.uid !== identity.accountId ||
+            networkStore.get.networkUrl() !== identity.networkUrl
+        ) {
+            throw new Error('Recognition account changed');
+        }
+        return identity.wallet.invoke.getLCNClient().recognitionOAuth;
+    };
+
+    const {
+        page: consent,
+        loading,
+        failed,
+        next,
+        retry,
+    } = useRecognitionPages<Consent>(
+        async (cursor, signal) => {
+            const page = await getOAuthClient().getConsent.query({ request, cursor }, { signal });
+            if (page.actorProfileId !== identity.profileId) {
+                throw new Error('Recognition profile changed');
+            }
+            return page;
+        },
+        (previous, incoming) => ({
+            ...incoming,
+            organizations: [...previous.organizations, ...incoming.organizations],
+        }),
+        () => setUnavailable(true)
+    );
 
     useEffect(() => () => deciding.current?.abort(), []);
 
@@ -109,151 +275,230 @@ const RecognitionConsent = ({ request }: { request: string }) => {
         setDecisionFailed(false);
 
         try {
-            const client = await getOAuthClient();
-            if (controller.signal.aborted) return;
-            const { redirectUrl } = await client.decide.mutate(
+            const { redirectUrl } = await getOAuthClient().decide.mutate(
                 { request, ...(selection ? { selection } : {}) },
                 { signal: controller.signal }
             );
             if (!controller.signal.aborted) {
-                // The authorization server validates the registered callback before returning it.
+                // The issuer verifies the registered callback before returning it.
                 window.location.replace(validatedRecognitionRedirect(redirectUrl).href);
             }
-        } catch {
+        } catch (error) {
             if (controller.signal.aborted) return;
             deciding.current = null;
             setDecision(undefined);
-            setDecisionFailed(true);
+            if (isUnavailableRequest(error)) setUnavailable(true);
+            else setDecisionFailed(true);
         }
     };
 
     const chooseOrganization = (id: string) => {
         setOrganizationId(id);
         setBoostId('');
-        setBadges(undefined);
         setDecisionFailed(false);
     };
 
-    if (!consent) return <Loading message={m['recognitionConnect.loading']()} />;
-    if (consent === 'error') {
-        return (
-            <>
-                <ErrorNotice message={m['recognitionConnect.loadError']()} />
-                <button
-                    type="button"
-                    className={`${buttonClass} border border-grayscale-300 text-grayscale-700`}
-                    onClick={() => {
-                        setConsent(undefined);
-                        setConsentAttempt(attempt => attempt + 1);
-                    }}
-                >
-                    {m['common.tryAgain']()}
-                </button>
-            </>
-        );
-    }
+    if (unavailable) return <ErrorNotice message={m['recognitionConnect.invalidRequest']()} />;
+
+    return (
+        <>
+            {consent && (
+                <>
+                    <p className="text-sm leading-relaxed text-grayscale-600">
+                        {m['recognitionConnect.description']({ app: consent.clientName })}
+                    </p>
+                    {consent.organizations.length > 0 ? (
+                        <label className="block space-y-1.5 text-sm font-medium text-grayscale-700">
+                            <span>{m['recognitionConnect.organization']()}</span>
+                            <select
+                                className={selectClass}
+                                value={organizationId}
+                                disabled={Boolean(decision)}
+                                onChange={event => chooseOrganization(event.target.value)}
+                            >
+                                <option value="">
+                                    {m['recognitionConnect.chooseOrganization']()}
+                                </option>
+                                {consent.organizations.map(org => {
+                                    const name = org.displayName.trim();
+                                    const handle = `@${org.profileId}`;
+                                    return (
+                                        <option key={org.profileId} value={org.profileId}>
+                                            {name ? `${name} (${handle})` : handle}
+                                        </option>
+                                    );
+                                })}
+                            </select>
+                        </label>
+                    ) : (
+                        !consent.nextCursor && (
+                            <p className="text-sm text-grayscale-700">
+                                {m['recognitionConnect.noOrganizations']()}
+                            </p>
+                        )
+                    )}
+                </>
+            )}
+            <PageAction
+                loading={loading}
+                failed={failed}
+                loadingMessage={m['recognitionConnect.loading']()}
+                errorMessage={m['recognitionConnect.loadError']()}
+                nextLabel={m['recognitionConnect.loadMoreOrganizations']()}
+                onRetry={retry}
+                onNext={consent?.nextCursor ? next : undefined}
+                disabled={Boolean(decision)}
+            />
+            {organizationId && (
+                <RecognitionBadgePicker
+                    key={organizationId}
+                    request={request}
+                    organizationId={organizationId}
+                    boostId={boostId}
+                    disabled={Boolean(decision)}
+                    getClient={getOAuthClient}
+                    onChoose={setBoostId}
+                    onUnavailable={() => setUnavailable(true)}
+                />
+            )}
+            {consent && (
+                <>
+                    {decisionFailed && (
+                        <ErrorNotice message={m['recognitionConnect.decisionError']()} />
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                        <button
+                            type="button"
+                            className={`${buttonClass} flex-1 border border-grayscale-300 text-grayscale-700 hover:bg-grayscale-10`}
+                            disabled={Boolean(decision)}
+                            onClick={() => void decide()}
+                        >
+                            {decision === 'deny' && (
+                                <IonSpinner
+                                    name="crescent"
+                                    aria-hidden="true"
+                                    className="h-4 w-4"
+                                />
+                            )}
+                            {decision === 'deny'
+                                ? m['recognitionConnect.returning']()
+                                : m['recognitionConnect.deny']()}
+                        </button>
+                        <button
+                            type="button"
+                            className={`${buttonClass} flex-1 bg-grayscale-900 text-white hover:opacity-90`}
+                            disabled={Boolean(decision) || !organizationId || !boostId}
+                            onClick={() => void decide({ organizationId, boostId })}
+                        >
+                            {decision === 'allow' && (
+                                <IonSpinner
+                                    name="crescent"
+                                    aria-hidden="true"
+                                    className="h-4 w-4"
+                                />
+                            )}
+                            {decision === 'allow'
+                                ? m['recognitionConnect.connecting']()
+                                : m['recognitionConnect.allow']()}
+                        </button>
+                    </div>
+                </>
+            )}
+        </>
+    );
+};
+
+const SwitchToPrimaryProfile = () => {
+    const { handleSwitchBackToParentAccount, isSwitching } = useSwitchProfile();
+    const [failed, setFailed] = useState(false);
+
+    const switchProfile = async () => {
+        setFailed(false);
+        try {
+            await handleSwitchBackToParentAccount();
+        } catch {
+            setFailed(true);
+        }
+    };
 
     return (
         <>
             <p className="text-sm leading-relaxed text-grayscale-600">
-                {m['recognitionConnect.description']({ app: consent.clientName })}
+                {m['recognitionConnect.primaryProfileRequired']()}
             </p>
-            {consent.organizations.length === 0 ? (
-                <p className="text-sm text-grayscale-700">
-                    {m['recognitionConnect.noOrganizations']()}
-                </p>
-            ) : (
-                <label className="block space-y-1.5 text-sm font-medium text-grayscale-700">
-                    <span>{m['recognitionConnect.organization']()}</span>
-                    <select
-                        className={selectClass}
-                        value={organizationId}
-                        disabled={Boolean(decision)}
-                        onChange={event => chooseOrganization(event.target.value)}
-                    >
-                        <option value="">{m['recognitionConnect.chooseOrganization']()}</option>
-                        {consent.organizations.map(org => (
-                            <option key={org.profileId} value={org.profileId}>
-                                {org.displayName}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-            )}
-            {organizationId && !badges && (
-                <Loading message={m['recognitionConnect.loadingBadges']()} />
-            )}
-            {organizationId && badges === 'error' && (
-                <>
-                    <ErrorNotice message={m['recognitionConnect.badgesError']()} />
-                    <button
-                        type="button"
-                        className={`${buttonClass} border border-grayscale-300 text-grayscale-700`}
-                        disabled={Boolean(decision)}
-                        onClick={() => {
-                            setBadges(undefined);
-                            setBadgeAttempt(attempt => attempt + 1);
-                        }}
-                    >
-                        {m['common.tryAgain']()}
-                    </button>
-                </>
-            )}
-            {badges &&
-                badges !== 'error' &&
-                (badges.badges.length === 0 ? (
-                    <p className="text-sm text-grayscale-700">
-                        {m['recognitionConnect.noBadges']()}
-                    </p>
-                ) : (
-                    <label className="block space-y-1.5 text-sm font-medium text-grayscale-700">
-                        <span>{m['recognitionConnect.badge']()}</span>
-                        <select
-                            className={selectClass}
-                            value={boostId}
-                            disabled={Boolean(decision)}
-                            onChange={event => setBoostId(event.target.value)}
-                        >
-                            <option value="">{m['recognitionConnect.chooseBadge']()}</option>
-                            {badges.badges.map(badge => (
-                                <option key={badge.boostId} value={badge.boostId}>
-                                    {badge.name}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                ))}
-            {decisionFailed && <ErrorNotice message={m['recognitionConnect.decisionError']()} />}
-            <div className="flex flex-wrap gap-2">
-                <button
-                    type="button"
-                    className={`${buttonClass} flex-1 border border-grayscale-300 text-grayscale-700 hover:bg-grayscale-10`}
-                    disabled={Boolean(decision)}
-                    onClick={() => void decide()}
-                >
-                    {decision === 'deny' && (
-                        <IonSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
-                    )}
-                    {decision === 'deny'
-                        ? m['recognitionConnect.returning']()
-                        : m['recognitionConnect.deny']()}
-                </button>
-                <button
-                    type="button"
-                    className={`${buttonClass} flex-1 bg-grayscale-900 text-white hover:opacity-90`}
-                    disabled={Boolean(decision) || !organizationId || !boostId}
-                    onClick={() => void decide({ organizationId, boostId })}
-                >
-                    {decision === 'allow' && (
-                        <IonSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
-                    )}
-                    {decision === 'allow'
-                        ? m['recognitionConnect.connecting']()
-                        : m['recognitionConnect.allow']()}
-                </button>
-            </div>
+            {failed && <ErrorNotice message={m['recognitionConnect.switchProfileError']()} />}
+            <button
+                type="button"
+                className={`${buttonClass} bg-grayscale-900 text-white hover:opacity-90`}
+                disabled={isSwitching}
+                onClick={() => void switchProfile()}
+            >
+                {isSwitching && (
+                    <IonSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
+                )}
+                {isSwitching
+                    ? m['recognitionConnect.switchingProfile']()
+                    : m['recognitionConnect.switchToPrimaryProfile']()}
+            </button>
         </>
     );
+};
+
+const RecognitionProfileSetup = ({ onComplete }: { onComplete: () => void }) => {
+    const { handlePresentJoinNetworkModal } = useJoinLCNetworkModal();
+    return (
+        <>
+            <p className="text-sm leading-relaxed text-grayscale-600">
+                {m['recognitionConnect.profileRequired']()}
+            </p>
+            <button
+                type="button"
+                className={`${buttonClass} bg-grayscale-900 text-white hover:opacity-90`}
+                onClick={() => void handlePresentJoinNetworkModal(onComplete)}
+            >
+                {m['hcp.profile.setUp']()}
+            </button>
+        </>
+    );
+};
+
+const ActiveProfileConsent = ({ request }: { request: string }) => {
+    const accountId = currentUserStore.useTracked.currentUser()?.uid;
+    const networkUrl = networkStore.use.networkUrl();
+    const wallet = walletStore.use.wallet();
+    const profile = useGetProfile();
+    const status = useAuthGateState(profile.status, Boolean(profile.data));
+
+    if (shouldPromptProfileOnboarding(status)) {
+        return <RecognitionProfileSetup onComplete={() => void profile.refetch()} />;
+    }
+
+    if (status.tag === 'ready') {
+        if (status.profile.tag === 'present' && profile.data && wallet) {
+            const { profileId } = profile.data;
+            return (
+                <RecognitionConsent
+                    key={JSON.stringify([request, accountId, profileId, networkUrl])}
+                    request={request}
+                    identity={{ accountId, profileId, networkUrl, wallet }}
+                />
+            );
+        }
+
+        if (status.profile.tag === 'error' || status.profile.tag === 'unconfirmed') {
+            return (
+                <PageAction
+                    loading={profile.isFetching}
+                    failed
+                    loadingMessage={m['recognitionConnect.loading']()}
+                    errorMessage={m['recognitionConnect.loadError']()}
+                    onRetry={() => void profile.refetch()}
+                />
+            );
+        }
+    }
+
+    return <Loading message={m['recognitionConnect.loading']()} />;
 };
 
 const RecognitionConnectPage = () => {
@@ -263,9 +508,7 @@ const RecognitionConnectPage = () => {
         requests.length === 1 && /^[A-Za-z0-9_-]{43}$/u.test(requests[0] ?? '')
             ? requests[0]
             : undefined;
-    const accountId = currentUserStore.useTracked.currentUser()?.uid;
     const switchedDid = switchedProfileStore.use.switchedDid();
-    const networkUrl = networkStore.use.networkUrl();
 
     return (
         <IonPage>
@@ -275,13 +518,12 @@ const RecognitionConnectPage = () => {
                         <h1 className="text-xl font-semibold text-grayscale-900">
                             {m['recognitionConnect.heading']()}
                         </h1>
-                        {request ? (
-                            <RecognitionConsent
-                                key={JSON.stringify([request, accountId, switchedDid, networkUrl])}
-                                request={request}
-                            />
-                        ) : (
+                        {!request ? (
                             <ErrorNotice message={m['recognitionConnect.invalidRequest']()} />
+                        ) : switchedDid ? (
+                            <SwitchToPrimaryProfile />
+                        ) : (
+                            <ActiveProfileConsent request={request} />
                         )}
                     </section>
                 </main>

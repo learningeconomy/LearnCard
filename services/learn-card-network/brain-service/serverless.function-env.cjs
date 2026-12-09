@@ -32,6 +32,14 @@ const PROVIDER_SECRETS = [
     'CAMPAIGN_UNSUBSCRIBE_SECRET',
     'LOGIN_PROVIDER_DID',
     'NOTIFICATIONS_SERVICE_WEBHOOK_URL',
+];
+
+// Recognition's initial rollout is opt-in for LearnCard staging. These URLs are
+// operator-selected alongside the signer and broker key for that deployment.
+const RECOGNITION_STAGING_FALLBACK = [
+    'RECOGNITION_OAUTH_ISSUER_URL',
+    'RECOGNITION_RESOURCE_URL',
+    'RECOGNITION_SITE_URL',
     'RECOGNITION_OAUTH_BROKER_KEY',
     'RECOGNITION_OAUTH_SIGNING_KEY',
 ];
@@ -40,8 +48,8 @@ const PROVIDER_SECRETS = [
 // it returns, so CloudFormation intrinsics (Fn::GetAtt) and construct references survive.
 // Every brain-service function shares the one generated execution role, so the bundle pointer
 // and the credential fallbacks sit together on the provider. Bundle mode emits only infra plus
-// the pointer; fallback mode retains the per-value GitHub secrets. Non-secret per-stage tuning
-// and allowlists are applied from checked-in stage config at cold start, never forwarded here.
+// the pointer; fallback mode retains the per-value GitHub secrets. Checked-in stage config
+// supplies ordinary tuning and allowlists at cold start.
 exports.provider = ({ options = {}, env = process.env } = {}) => ({
     LAMBDA_STAGE: options.stage || 'dev',
     // Non-secret product selector for the shared stage files (config.<tenant>.<stage>.json).
@@ -58,5 +66,12 @@ exports.provider = ({ options = {}, env = process.env } = {}) => ({
     // The deploy commit, emitted only when set so an empty string never counts toward the
     // 4KB per-function environment limit.
     ...pickNonEmpty(['GIT_SHA'], env),
-    ...functionEnvironment({ always: ['RUNTIME_SECRETS_ID'], fallback: PROVIDER_SECRETS, env }),
+    ...functionEnvironment({
+        always: ['RUNTIME_SECRETS_ID'],
+        fallback:
+            options.stage === 'dev' && (env.CONFIG_TENANT || 'learncard') === 'learncard'
+                ? [...PROVIDER_SECRETS, ...RECOGNITION_STAGING_FALLBACK]
+                : PROVIDER_SECRETS,
+        env,
+    }),
 });

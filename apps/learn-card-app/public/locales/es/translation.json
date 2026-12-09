@@ -594,6 +594,13 @@
     },
     "recognitionConnect": {
         "heading": "Conectar Recognition",
+        "primaryProfileRequired": "Usa tu perfil principal de LearnCard para conectar una organización.",
+        "switchToPrimaryProfile": "Cambiar al perfil principal",
+        "switchingProfile": "Cambiando de perfil…",
+        "switchProfileError": "No se pudo cambiar de perfil. Inténtalo de nuevo.",
+        "profileRequired": "Configura tu perfil de LearnCard antes de conectar una organización.",
+        "loadMoreOrganizations": "Cargar más organizaciones",
+        "loadMoreBadges": "Cargar más insignias",
         "description": "{{app}} puede preparar nominaciones para la insignia que elijas. Una persona revisará y aprobará cada nominación antes de que el destinatario pueda aceptar la insignia.",
         "invalidRequest": "Este enlace de conexión no es válido o ha caducado. Vuelve a empezar desde tu aplicación de chat.",
         "loading": "Cargando la solicitud de conexión…",

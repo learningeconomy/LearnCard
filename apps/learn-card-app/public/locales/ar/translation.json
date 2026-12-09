@@ -594,6 +594,13 @@
     },
     "recognitionConnect": {
         "heading": "ربط Recognition",
+        "primaryProfileRequired": "استخدم ملفك الشخصي الأساسي في LearnCard لربط مؤسسة.",
+        "switchToPrimaryProfile": "التبديل إلى الملف الشخصي الأساسي",
+        "switchingProfile": "جارٍ تبديل الملف الشخصي…",
+        "switchProfileError": "تعذّر تبديل الملف الشخصي. حاول مجددًا.",
+        "profileRequired": "أعدّ ملفك الشخصي في LearnCard قبل ربط مؤسسة.",
+        "loadMoreOrganizations": "تحميل المزيد من المؤسسات",
+        "loadMoreBadges": "تحميل المزيد من الشارات",
         "description": "يمكن لتطبيق {{app}} إعداد ترشيحات للشارة التي تختارها. يراجع شخص كل ترشيح ويوافق عليه قبل أن يتمكن المستلم من قبول الشارة.",
         "invalidRequest": "رابط الربط غير صالح أو انتهت صلاحيته. ابدأ من جديد من تطبيق المحادثة.",
         "loading": "جارٍ تحميل طلب الربط…",

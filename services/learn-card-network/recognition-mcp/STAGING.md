@@ -72,6 +72,8 @@ The first self-serve slice uses 15-minute access tokens. After a token expires, 
     | `RECOGNITION_OAUTH_SIGNING_KEY` | A dedicated P-256 private key in PEM form, base64-encoded, in the staging secret bundle |
     | `RECOGNITION_OAUTH_BROKER_KEY`  | A 32-byte unpadded base64url key in the staging secret bundle and on the Fly app        |
 
+    If LearnCard staging is deployed without a runtime bundle, set the three URLs as variables and the two keys as secrets in the `learn-cloud-network-api-staging` GitHub environment. The Brain deploy only forwards these fallback values for LearnCard staging. Leave the settings unset until enabling the issuer.
+
 2. Attach the Recognition hostname and enable `RECOGNITION_SELF_SERVE=true` on the existing staging MCP app. Set the same resource and issuer URLs, `RECOGNITION_OAUTH_JWKS_URL` to the issuer URL plus `/jwks.json`, and the same broker key as a Fly secret. Use the existing **Deploy AI Passport MCP server** staging job.
 3. In ChatGPT, add and connect the MCP URL. In LearnCard, choose an organization and a published badge and allow draft access. Back in chat, list the badge and draft a sample nomination. Revoke the grant in LearnCard, then confirm the same ChatGPT connection can no longer list the badge.
 

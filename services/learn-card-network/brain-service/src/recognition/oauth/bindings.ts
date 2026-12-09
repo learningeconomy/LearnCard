@@ -1,16 +1,17 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX } from '@learncard/types';
+import { AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX, type AuthGrantType } from '@learncard/types';
 
 import { createAuthGrant } from '@accesslayer/auth-grant/create';
 import { deleteAuthGrant } from '@accesslayer/auth-grant/delete';
 import { getAuthGrantById, isAuthGrantAssociatedWithProfile } from '@accesslayer/auth-grant/read';
 import { associateAuthGrantWithProfile } from '@accesslayer/auth-grant/relationships/create';
-import { getProfileByProfileId } from '@accesslayer/profile/read';
+import { getProfileByDid } from '@accesslayer/profile/read';
 import { getManagedServiceProfiles } from '@accesslayer/profile/relationships/read';
 import { getDidWeb } from '@helpers/did.helpers';
 import type { ProfileType } from 'types/profile';
 
+import { isRecognitionControllerDid } from '../approvalPolicy';
 import { getRecognitionDraftTemplateIds } from '../grants';
 import { getRecognitionOAuthKv, readRecognitionBrokerKey } from './runtime';
 
@@ -22,6 +23,7 @@ const GRANT_ID = z.uuid();
 
 const connection = z.object({
     actorId: z.string(),
+    actorDid: z.string().refine(isRecognitionControllerDid),
     organizationId: z.string(),
     subject: z.string(),
     clientId: z.string(),
@@ -29,34 +31,36 @@ const connection = z.object({
 });
 type RecognitionConnection = z.infer<typeof connection>;
 
-const isOrganization = (profile: ProfileType): boolean =>
+export const isRecognitionConsentOrganization = (profile: ProfileType): boolean =>
     profile.isServiceProfile === true &&
     (profile.type === 'organization' || profile.type === undefined);
-
-export const listConsentOrganizations = async (actor: ProfileType): Promise<ProfileType[]> => {
-    const organizations = await getManagedServiceProfiles(actor.profileId, { limit: 100 });
-    return (isOrganization(actor) ? [actor, ...organizations] : organizations).filter(
-        isOrganization
-    );
-};
 
 export const findConsentOrganization = async (
     actor: ProfileType,
     organizationId: string
 ): Promise<ProfileType | undefined> => {
-    if (actor.profileId === organizationId) return isOrganization(actor) ? actor : undefined;
+    if (actor.profileId === organizationId)
+        return isRecognitionConsentOrganization(actor) ? actor : undefined;
 
     const [organization] = await getManagedServiceProfiles(actor.profileId, {
         targetId: organizationId,
         limit: 1,
     });
-    return organization && isOrganization(organization) ? organization : undefined;
+    return organization && isRecognitionConsentOrganization(organization)
+        ? organization
+        : undefined;
+};
+
+export const revokeRecognitionConnection = async (grantId: string): Promise<void> => {
+    await deleteAuthGrant(grantId);
+    await getRecognitionOAuthKv().delete(`connection:${grantId}`);
 };
 
 export const createRecognitionConnection = async (
-    input: RecognitionConnection,
+    binding: RecognitionConnection,
     clientName: string
 ): Promise<string> => {
+    const input = connection.parse(binding);
     const kv = getRecognitionOAuthKv();
     const grant = await createAuthGrant({
         name: `Recognition MCP · ${clientName}`.slice(0, 120),
@@ -71,7 +75,7 @@ export const createRecognitionConnection = async (
         await kv.set(`connection:${grant.id}`, JSON.stringify(input), GRANT_TTL_SECONDS);
         return grant.id;
     } catch (error) {
-        await deleteAuthGrant(grant.id);
+        await revokeRecognitionConnection(grant.id);
         throw error;
     }
 };
@@ -81,6 +85,61 @@ type RecognitionBrokerGrant = {
     profileId: string;
     subject: string;
     templateIds: ReadonlySet<string>;
+};
+
+const readConnection = async (grantId: string): Promise<RecognitionConnection | undefined> => {
+    const saved = await getRecognitionOAuthKv().get(`connection:${grantId}`);
+    if (!saved) return;
+    try {
+        const parsed = connection.safeParse(JSON.parse(saved));
+        return parsed.success ? parsed.data : undefined;
+    } catch {
+        return undefined;
+    }
+};
+
+const resolveActiveConnection = async (
+    grant: AuthGrantType | null,
+    { actorId, actorDid, organizationId, boostId, subject }: RecognitionConnection,
+    domain: string
+): Promise<RecognitionBrokerGrant | undefined> => {
+    if (
+        !grant?.challenge.startsWith(RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX) ||
+        grant.status !== 'active' ||
+        grant.actAs ||
+        !grant.expiresAt ||
+        !(Date.parse(grant.expiresAt) > Date.now())
+    )
+        return;
+    const templateIds = getRecognitionDraftTemplateIds(grant.scope);
+    if (templateIds?.size !== 1 || !templateIds.has(boostId)) return;
+
+    const [associated, actor] = await Promise.all([
+        isAuthGrantAssociatedWithProfile(grant.id, organizationId),
+        getProfileByDid(actorDid),
+    ]);
+    if (
+        !associated ||
+        actor?.did !== actorDid ||
+        actor.profileId !== actorId ||
+        subject !== getDidWeb(domain, actor.profileId) ||
+        !(await findConsentOrganization(actor, organizationId))
+    )
+        return;
+
+    return { id: grant.id, profileId: organizationId, subject, templateIds };
+};
+
+export const canReviewRecognitionOAuthDraft = async (
+    grant: AuthGrantType,
+    domain: string,
+    organizationId: string,
+    boostId: string
+): Promise<boolean> => {
+    if (!grant.challenge.startsWith(RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX)) return false;
+    const saved = await readConnection(grant.id);
+    if (saved?.organizationId !== organizationId || saved.boostId !== boostId) return false;
+    return Boolean(await resolveActiveConnection(grant, saved, domain));
 };
 
 /** This capability belongs exclusively to the first-party MCP-to-Brain connection. */
@@ -100,38 +159,14 @@ export const resolveRecognitionBrokerGrant = async (
         return;
 
     const key = readRecognitionBrokerKey();
-    if (!key) return;
+    if (!key || !grantId) return;
 
-    const saved = await getRecognitionOAuthKv().get(`connection:${grantId}`);
+    const saved = await readConnection(grantId);
     if (!saved) return;
-    const parsed = connection.safeParse(JSON.parse(saved));
-    if (!parsed.success) return;
-    const { actorId, organizationId, boostId, clientId, subject } = parsed.data;
     const expected = createHmac('sha256', key)
-        .update(JSON.stringify([grantId, clientId]))
+        .update(JSON.stringify([grantId, saved.clientId]))
         .digest('base64url');
     if (!timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return;
 
-    const [grant, associated, actor] = await Promise.all([
-        getAuthGrantById(grantId!),
-        isAuthGrantAssociatedWithProfile(grantId!, organizationId),
-        getProfileByProfileId(actorId),
-    ]);
-    if (
-        !associated ||
-        !actor ||
-        subject !== getDidWeb(domain, actorId) ||
-        !grant?.challenge.startsWith(RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX) ||
-        grant.status !== 'active' ||
-        grant.actAs ||
-        !grant.expiresAt ||
-        !(Date.parse(grant.expiresAt) > Date.now())
-    )
-        return;
-
-    const templateIds = getRecognitionDraftTemplateIds(grant.scope);
-    if (templateIds?.size !== 1 || !templateIds.has(boostId)) return;
-    if (!(await findConsentOrganization(actor, organizationId))) return;
-
-    return { id: grant.id, profileId: organizationId, subject, templateIds };
+    return resolveActiveConnection(await getAuthGrantById(grantId), saved, domain);
 };

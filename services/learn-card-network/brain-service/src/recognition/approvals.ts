@@ -60,10 +60,15 @@ export const isApprovedRecognitionRecipient = (
 ): boolean =>
     profile?.profileId === approval.recipientProfileId && profile.did === approval.recipientDid;
 
+export const PUBLISHED_RECOGNITION_TEMPLATE_STATUSES = [
+    BoostStatus.enum.LIVE,
+    BoostStatus.enum.PROVISIONAL,
+] as const;
+
 export const isPublishedRecognitionTemplate = (
     status: BoostInstance['status']
-): status is 'LIVE' | 'PROVISIONAL' =>
-    status === BoostStatus.enum.LIVE || status === BoostStatus.enum.PROVISIONAL;
+): status is (typeof PUBLISHED_RECOGNITION_TEMPLATE_STATUSES)[number] =>
+    PUBLISHED_RECOGNITION_TEMPLATE_STATUSES.some(published => published === status);
 
 export const getRecognitionTemplateDigest = (template: string): string =>
     createHash('sha256').update(template).digest('hex');

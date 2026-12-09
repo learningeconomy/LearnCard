@@ -594,6 +594,13 @@
     },
     "recognitionConnect": {
         "heading": "Connecter Recognition",
+        "primaryProfileRequired": "Utilisez votre profil LearnCard principal pour connecter une organisation.",
+        "switchToPrimaryProfile": "Passer au profil principal",
+        "switchingProfile": "Changement de profil…",
+        "switchProfileError": "Impossible de changer de profil. Réessayez.",
+        "profileRequired": "Configurez votre profil LearnCard avant de connecter une organisation.",
+        "loadMoreOrganizations": "Afficher plus d’organisations",
+        "loadMoreBadges": "Afficher plus de badges",
         "description": "{{app}} peut préparer des nominations pour le badge que vous choisissez. Une personne examine et approuve chaque nomination avant que son destinataire puisse accepter le badge.",
         "invalidRequest": "Ce lien de connexion est invalide ou a expiré. Recommencez depuis votre application de chat.",
         "loading": "Chargement de la demande de connexion…",

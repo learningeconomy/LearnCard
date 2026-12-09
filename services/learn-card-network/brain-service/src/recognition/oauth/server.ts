@@ -56,6 +56,24 @@ const codeSchema = z.object({ request: pendingSchema, approval: approvalSchema }
 export type RecognitionPendingAuthorization = z.infer<typeof pendingSchema>;
 export type RecognitionOAuthApproval = z.infer<typeof approvalSchema>;
 
+type RecognitionConsentDecision = {
+    approve: () => Promise<RecognitionOAuthApproval>;
+    revoke: (grantId: string) => Promise<void>;
+};
+
+export class RecognitionConsentRestartError extends Error {
+    constructor(
+        reason:
+            | 'ticket_consumption_unconfirmed'
+            | 'grant_creation_failed'
+            | 'code_storage_failed'
+            | 'consent_cleanup_failed'
+    ) {
+        super(reason);
+        this.name = 'RecognitionConsentRestartError';
+    }
+}
+
 export type RecognitionOAuthServerOptions = RecognitionOAuthUrls & {
     signer: Pick<HcpTokenSigner, 'signJwt' | 'jwks'>;
     kv: HcpOAuthKv;
@@ -69,9 +87,9 @@ export type RecognitionOAuthServer = {
     getPendingRequest: (ticket: string) => Promise<RecognitionPendingAuthorization | null>;
     completeConsent: (
         ticket: string,
-        decide: (
+        prepareDecision: (
             request: RecognitionPendingAuthorization
-        ) => Promise<RecognitionOAuthApproval | null>
+        ) => Promise<RecognitionConsentDecision | null>
     ) => Promise<{ redirectUrl: string } | null>;
     resolveClient: (clientId: string) => Promise<CimdClient | null>;
 };
@@ -158,18 +176,6 @@ export const createRecognitionOAuthServer = (
         authorization_response_iss_parameter_supported: true,
     };
 
-    const storeOnce = async (
-        type: 'request' | 'code',
-        record: RecognitionPendingAuthorization | z.infer<typeof codeSchema>,
-        ttl: number
-    ): Promise<string> => {
-        const id = createCodeVerifier();
-        if (!(await kv.setIfAbsent(storeKey(type, id), JSON.stringify(record), ttl))) {
-            throw new Error('Recognition OAuth value already exists');
-        }
-        return id;
-    };
-
     const resolveClient: RecognitionOAuthServer['resolveClient'] = async clientId => {
         if (clientId.length > 2048 || cimdUrlProblem(clientId)) return null;
         const clientUrl = new URL(clientId);
@@ -186,8 +192,8 @@ export const createRecognitionOAuthServer = (
                 ? client
                 : null;
         } catch (error) {
-            if (!(error instanceof CimdError)) throw error;
-            return null;
+            if (error instanceof CimdError && error.kind === 'terminal') return null;
+            throw error;
         }
     };
 
@@ -197,19 +203,57 @@ export const createRecognitionOAuthServer = (
         return record === null ? null : pendingSchema.parse(JSON.parse(record));
     };
 
-    const completeConsent: RecognitionOAuthServer['completeConsent'] = async (ticket, decide) => {
-        if (!isOneTimeValue(ticket)) return null;
-        const record = await kv.take(storeKey('request', ticket));
-        if (record === null) return null;
+    const completeConsent: RecognitionOAuthServer['completeConsent'] = async (
+        ticket,
+        prepareDecision
+    ) => {
+        const request = await getPendingRequest(ticket);
+        if (!request) return null;
 
-        const request = pendingSchema.parse(JSON.parse(record));
-        const outcome = await decide(request);
-        if (!outcome)
+        // Selection checks are read-only and can fail without spending the ticket.
+        const decision = await prepareDecision(request);
+        const requestKey = storeKey('request', ticket);
+        try {
+            if ((await kv.take(requestKey)) === null) return null;
+        } catch (error) {
+            if ((await kv.get(requestKey).catch(() => null)) === null) {
+                throw new RecognitionConsentRestartError('ticket_consumption_unconfirmed');
+            }
+            throw error;
+        }
+        if (!decision) {
             return { redirectUrl: respond(request, issuerUrl, { error: 'access_denied' }) };
+        }
 
-        const approval = approvalSchema.parse(outcome);
-        const code = await storeOnce('code', { request, approval }, CODE_TTL_SECONDS);
-        return { redirectUrl: respond(request, issuerUrl, { code }) };
+        const code = createCodeVerifier();
+        const redirectUrl = respond(request, issuerUrl, { code });
+        const approval = await decision.approve().catch(() => {
+            throw new RecognitionConsentRestartError('grant_creation_failed');
+        });
+        const codeKey = storeKey('code', code);
+        let codeRecord: string | undefined;
+        try {
+            codeRecord = JSON.stringify({ request, approval: approvalSchema.parse(approval) });
+            if (await kv.setIfAbsent(codeKey, codeRecord, CODE_TTL_SECONDS)) {
+                return { redirectUrl };
+            }
+        } catch {
+            // A lost Redis reply can leave behind a code even when the write appears to fail.
+            // Revoke the grant regardless of whether Redis can confirm or remove that code.
+        }
+        const cleanup = await Promise.allSettled([
+            decision.revoke(approval.grantId),
+            (async () => {
+                if (codeRecord && (await kv.get(codeKey)) === codeRecord) {
+                    await kv.delete(codeKey);
+                }
+            })(),
+        ]);
+        throw new RecognitionConsentRestartError(
+            cleanup.some(result => result.status === 'rejected')
+                ? 'consent_cleanup_failed'
+                : 'code_storage_failed'
+        );
     };
 
     const authorize = async (req: Request, res: Response): Promise<unknown> => {
@@ -243,19 +287,25 @@ export const createRecognitionOAuthServer = (
             return returnError('invalid_request');
         }
 
-        const ticket = await storeOnce(
-            'request',
-            {
-                clientId,
-                clientName: client.client_name ?? new URL(clientId).hostname,
-                redirectUri,
-                resource: resourceUrl,
-                scope: RECOGNITION_OAUTH_SCOPE,
-                codeChallenge,
-                state,
-            },
-            REQUEST_TTL_SECONDS
-        );
+        const ticket = createCodeVerifier();
+        const pending: RecognitionPendingAuthorization = {
+            clientId,
+            clientName: client.client_name ?? new URL(clientId).hostname,
+            redirectUri,
+            resource: resourceUrl,
+            scope: RECOGNITION_OAUTH_SCOPE,
+            codeChallenge,
+            state,
+        };
+        if (
+            !(await kv.setIfAbsent(
+                storeKey('request', ticket),
+                JSON.stringify(pending),
+                REQUEST_TTL_SECONDS
+            ))
+        ) {
+            throw new Error('Recognition OAuth request already exists');
+        }
         const destination = new URL(consentUrl);
         destination.searchParams.set('request', ticket);
         return res.redirect(303, destination.href);

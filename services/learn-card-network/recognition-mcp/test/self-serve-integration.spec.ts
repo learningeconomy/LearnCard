@@ -14,6 +14,9 @@ import Redis from 'ioredis';
 import { GenericContainer } from 'testcontainers';
 import { expect, it, vi } from 'vitest';
 
+import { neogma } from '@instance';
+import { getProfileByProfileId } from '../../brain-service/src/accesslayer/profile/read';
+import { updateProfile } from '../../brain-service/src/accesslayer/profile/update';
 import { appRouter, createContext } from '../../brain-service/src/app';
 import cache from '../../brain-service/src/cache';
 import { environment } from '../../brain-service/src/config/environment';
@@ -69,6 +72,7 @@ it(
             .start();
         const redis = new Redis(redisContainer.getHost(), redisContainer.getMappedPort(6379));
         const originalDomain = environment.DOMAIN_NAME;
+        const originalDelegates = environment.RECOGNITION_APPROVAL_DELEGATES;
         let issuerServer:
             | ReturnType<NonNullable<ReturnType<typeof getRecognitionOAuthServer>>['app']['listen']>
             | undefined;
@@ -130,13 +134,18 @@ it(
             const otherClient = await getClient(brainUrl, challenge =>
                 recipient.invoke.getDidAuthVp({ challenge, proofFormat: 'jwt' })
             );
-            const publish = (name: string) =>
+            const publish = (
+                name: string,
+                status: 'LIVE' | 'PROVISIONAL' = 'LIVE',
+                canView = true
+            ) =>
                 orgClient.boost.createBoost.mutate({
                     credential: { ...testUnsignedBoost, issuer: orgDid },
                     name,
-                    status: 'LIVE',
+                    status,
+                    defaultPermissions: { canView },
                 });
-            const uri = await publish('Reliability Contributor');
+            const uri = await publish('Reliability Contributor', 'PROVISIONAL');
             const boostId = uri.split(':').at(-1)!;
             await publish('Unselected badge');
             const draftInput = {
@@ -229,10 +238,50 @@ it(
             const request = new URL(authorization.headers.get('Location')!).searchParams.get(
                 'request'
             )!;
-            expect(await ownerClient.recognitionOAuth.getConsent.query({ request })).toEqual({
+            // Put a full page of ineligible managed profiles before the first organization.
+            const managedProfiles = [
+                ...Array.from({ length: 50 }, (_, index) => ({
+                    profileId: `a-child-${index}`,
+                    type: 'child',
+                })),
+                ...Array.from({ length: 31 }, (_, index) => ({
+                    profileId: `z-organization-${index}`,
+                    type: 'organization',
+                })),
+            ];
+            await neogma.queryRunner.run(
+                `MATCH (actor:Profile {profileId:'recognition-test-owner'})
+                 UNWIND $managedProfiles AS fixture
+                 CREATE (profile:Profile)-[:MANAGED_BY]->(actor)
+                 SET profile = fixture,
+                     profile.did = 'did:example:' + fixture.profileId,
+                     profile.displayName = fixture.profileId,
+                     profile.isServiceProfile = true`,
+                { managedProfiles }
+            );
+            const consentPage = await ownerClient.recognitionOAuth.getConsent.query({ request });
+            expect(consentPage).toMatchObject({
                 clientName: 'ChatGPT',
-                organizations: [{ profileId: organizationId, displayName: 'Recognition Demo Lab' }],
+                actorProfileId: 'recognition-test-owner',
             });
+            expect(consentPage.organizations).toContainEqual({
+                profileId: organizationId,
+                displayName: 'Recognition Demo Lab',
+            });
+            expect(consentPage.organizations).toHaveLength(30);
+            expect(consentPage.nextCursor).toBeDefined();
+            const nextConsentPage = await ownerClient.recognitionOAuth.getConsent.query({
+                request,
+                cursor: consentPage.nextCursor,
+            });
+            expect(nextConsentPage.nextCursor).toBeUndefined();
+            const listedOrganizationIds = [
+                ...consentPage.organizations,
+                ...nextConsentPage.organizations,
+            ].map(({ profileId }) => profileId);
+            expect(listedOrganizationIds).toHaveLength(32);
+            expect(new Set(listedOrganizationIds).size).toBe(32);
+            expect(listedOrganizationIds.every(id => !id.startsWith('a-child-'))).toBe(true);
             expect(
                 (await otherClient.recognitionOAuth.getConsent.query({ request })).organizations
             ).toEqual([]);
@@ -242,11 +291,39 @@ it(
             await expect(
                 orgClient.recognitionOAuth.getConsent.query({ request })
             ).rejects.toThrow();
+            const hidden = await publish('Hidden badge', 'PROVISIONAL', false);
+            const otherVisible: string[] = [];
+            for (let index = 0; index < 30; index++) {
+                const uri = await publish(`Candidate badge ${index}`);
+                otherVisible.push(uri.split(':').at(-1)!);
+            }
             const available = await ownerClient.recognitionOAuth.listBadges.query({
                 request,
                 organizationId,
             });
-            expect(available.badges).toHaveLength(2);
+            expect(available.badges).toHaveLength(30);
+            expect(available.nextCursor).toBeDefined();
+            const remaining = await ownerClient.recognitionOAuth.listBadges.query({
+                request,
+                organizationId,
+                cursor: available.nextCursor,
+            });
+            expect(remaining.nextCursor).toBeUndefined();
+            const allBadges = [...available.badges, ...remaining.badges];
+            expect(allBadges).toHaveLength(32);
+            expect(new Set(allBadges.map(badge => badge.boostId)).size).toBe(32);
+            expect(allBadges).toContainEqual({ boostId, name: 'Reliability Contributor' });
+            expect(allBadges.map(badge => badge.boostId)).toEqual(
+                expect.arrayContaining(otherVisible)
+            );
+            expect(allBadges.map(badge => badge.name)).toContain('Unselected badge');
+            expect(allBadges.map(badge => badge.name)).not.toContain('Hidden badge');
+            await expect(
+                ownerClient.recognitionOAuth.decide.mutate({
+                    request,
+                    selection: { organizationId, boostId: hidden.split(':').at(-1)! },
+                })
+            ).rejects.toMatchObject({ data: { code: 'FORBIDDEN' } });
             const approved = await ownerClient.recognitionOAuth.decide.mutate({
                 request,
                 selection: { organizationId, boostId },
@@ -286,8 +363,51 @@ it(
                 const draftId = response.structuredContent?.draftId;
                 expect(draftId).toEqual(expect.any(String));
                 const grant = await verifyDraft(String(draftId));
+
+                const organization = (await getProfileByProfileId(organizationId))!;
+                const consentingActor = (await getProfileByProfileId('recognition-test-owner'))!;
+                environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({
+                    [organization.did]: consentingActor.did,
+                });
+                const signingAuthority = { endpoint: 'https://signer.example.test/', name: 'demo' };
+                await orgClient.profile.registerSigningAuthority.mutate({
+                    ...signingAuthority,
+                    did: consentingActor.did,
+                });
+                const reviewInput = {
+                    issuerProfileId: organizationId,
+                    grantId: grant.id,
+                    draftId: String(draftId),
+                    signingAuthority,
+                };
+                await expect(
+                    otherClient.recognition.reviewDraft.query(reviewInput)
+                ).rejects.toMatchObject({ data: { code: 'FORBIDDEN' } });
+                const review = await ownerClient.recognition.reviewDraft.query(reviewInput);
+                expect(review).toMatchObject({
+                    badgeName: 'Reliability Contributor',
+                    recipientProfileId: draftInput.recipientProfileId,
+                    evidenceRefs: draftInput.evidenceRefs,
+                });
+                await expect(
+                    ownerClient.recognition.approveDraft.mutate({
+                        ...reviewInput,
+                        reviewDigest: review.reviewDigest,
+                    })
+                ).resolves.toMatchObject({ challenge: expect.any(String) });
+
+                // Keeping the handle and organization relationship cannot transfer the connection.
+                await updateProfile(consentingActor, { did: 'did:example:replacement' });
+                await expect(client.listTools()).rejects.toThrow();
+                await updateProfile(consentingActor, { did: consentingActor.did });
+                await expect(client.listTools()).resolves.toMatchObject({
+                    tools: expect.any(Array),
+                });
                 await orgClient.authGrants.revokeAuthGrant.mutate({ id: grant.id });
                 await expect(client.listTools()).rejects.toThrow();
+                await expect(
+                    ownerClient.recognition.reviewDraft.query(reviewInput)
+                ).rejects.toMatchObject({ data: { code: 'FORBIDDEN' } });
             } finally {
                 await client.close();
             }
@@ -301,6 +421,7 @@ it(
             await redis.quit();
             await redisContainer.stop();
             environment.DOMAIN_NAME = originalDomain;
+            environment.RECOGNITION_APPROVAL_DELEGATES = originalDelegates;
             vi.unstubAllEnvs();
             vi.unstubAllGlobals();
         }
