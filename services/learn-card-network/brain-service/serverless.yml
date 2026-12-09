@@ -132,15 +132,16 @@ custom:
         endpointType: regional
         apiType: http
 
-    # LC-2464: HCP OAuth AS hosts (auth.<tenant>) for this deploy, mapped to the same HTTP
-    # API as customDomain above, which stays unchanged (domain-manager serves customDomain
-    # and customDomains together). The hcpAuth routes answer only Hosts listed in
-    # HCP_OAUTH_TENANTS (config/config.<stage>.json). Keyed by CONFIG_TENANT and stage so a
-    # ScoutPass deploy of the same stage never claims a LearnCard host. Each host needs its
-    # own ISSUED ACM certificate in this region before the first deploy that lists it:
+    # LC-2464: HCP OAuth AS hosts (auth.<tenant>), mapped to the same HTTP API as
+    # customDomain above, which stays unchanged (domain-manager serves customDomain and
+    # customDomains together). Opt-in: keyed by HCP_OAUTH_DEPLOYMENT, which only the official
+    # deploy sets (deploy.yml service matrix). Every other deploy of any stage, including one
+    # with its own SERVERLESS_DOMAIN_NAME, maps no auth host. The same key selects the tenant
+    # and KMS config at runtime (src/config/hcpOAuthDeployment.ts). Each host needs its own
+    # ISSUED ACM certificate in this region before the first deploy that lists it:
     # domain-manager looks it up by exact certificateName and fails the deploy without it.
     hcpAuthDomains:
-        learncard-dev:
+        learncard-staging:
             - domainName: auth.staging.network.learncard.com
               certificateName: auth.staging.network.learncard.com
               createRoute53Record: true
@@ -148,12 +149,10 @@ custom:
               basePath: ''
               endpointType: regional
               apiType: http
-        # TODO(LC-2464): the production auth host, once the production tenant is chosen.
-        learncard-production: []
-        scouts-dev: []
-        scouts-production: []
+        # TODO(LC-2464): learncard-production, once the production tenant host is chosen.
+    noDomains: []
 
-    customDomains: ${self:custom.hcpAuthDomains.${env:CONFIG_TENANT, 'learncard'}-${sls:stage}}
+    customDomains: ${self:custom.hcpAuthDomains.${env:HCP_OAUTH_DEPLOYMENT, 'off'}, self:custom.noDomains}
 
 package:
     individually: true

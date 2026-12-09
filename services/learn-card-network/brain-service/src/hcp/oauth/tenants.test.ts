@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 
+import { HCP_OAUTH_DEPLOYMENTS } from '../../config/hcpOAuthDeployment';
+
 import {
     DEFAULT_CONSENT_PATH,
     TENANT_MCP_PATH,
@@ -190,11 +192,7 @@ describe('HCP_OAUTH_TENANTS', () => {
     });
 });
 
-describe('checked-in stage config (config/*.json) and the serverless.yml auth domains', () => {
-    const readJson = (name: string): Record<string, string> =>
-        JSON.parse(readFileSync(new URL(`../../../config/${name}`, import.meta.url), 'utf8'));
-    const base = readJson('config.json');
-    const stage = (name: string) => ({ ...base, ...readJson(name) });
+describe('HCP OAuth deployments and the serverless.yml auth domains', () => {
     const manifest = parse(
         readFileSync(new URL('../../../serverless.yml', import.meta.url), 'utf8')
     );
@@ -203,8 +201,9 @@ describe('checked-in stage config (config/*.json) and the serverless.yml auth do
             domain => domain.domainName
         );
 
-    it('staging (config.dev.json) serves auth.staging.network.learncard.com, consent on staging.learncard.ai', () => {
-        const config = stage('config.dev.json');
+    it('learncard-staging serves auth.staging.network.learncard.com, consent on staging.learncard.ai', () => {
+        const { config, stageKey } = HCP_OAUTH_DEPLOYMENTS['learncard-staging']!;
+        expect(stageKey).toBe('dev');
         expect(parseHcpOAuthTenants(config.HCP_OAUTH_TENANTS, { nodeEnv: 'production' })).toEqual([
             {
                 host: 'auth.staging.network.learncard.com',
@@ -221,26 +220,24 @@ describe('checked-in stage config (config/*.json) and the serverless.yml auth do
         );
     });
 
-    it('production serves no tenant yet and selects no KMS key', () => {
-        const config = stage('config.production.json');
-        expect(parseHcpOAuthTenants(config.HCP_OAUTH_TENANTS, { nodeEnv: 'production' })).toEqual(
-            []
+    it('customDomains is keyed by HCP_OAUTH_DEPLOYMENT and falls back to no domains', () => {
+        expect(manifest.custom.customDomains).toBe(
+            "${self:custom.hcpAuthDomains.${env:HCP_OAUTH_DEPLOYMENT, 'off'}, self:custom.noDomains}"
         );
-        expect(config.HCP_OAUTH_KMS_KEY_ID).toBe('');
+        expect(manifest.custom.noDomains).toEqual([]);
+        expect(Object.keys(manifest.custom.hcpAuthDomains).sort()).toEqual(
+            Object.keys(HCP_OAUTH_DEPLOYMENTS).sort()
+        );
     });
 
-    it.each([
-        ['config.dev.json', 'learncard-dev'],
-        ['config.production.json', 'learncard-production'],
-        ['config.scouts.dev.json', 'scouts-dev'],
-        ['config.scouts.production.json', 'scouts-production'],
-    ])(
-        'every tenant host in %s has a custom domain on that deploy (%s), and no extras',
-        (file, key) => {
-            const hosts = parseHcpOAuthTenants(stage(file).HCP_OAUTH_TENANTS, {
-                nodeEnv: 'production',
-            }).map(tenant => tenant.host);
-            expect(authDomains(key).sort()).toEqual(hosts.sort());
+    it.each(Object.keys(HCP_OAUTH_DEPLOYMENTS))(
+        'every tenant host of %s has a custom domain on that deploy, and no extras',
+        deployment => {
+            const hosts = parseHcpOAuthTenants(
+                HCP_OAUTH_DEPLOYMENTS[deployment]!.config.HCP_OAUTH_TENANTS,
+                { nodeEnv: 'production' }
+            ).map(tenant => tenant.host);
+            expect(authDomains(deployment).sort()).toEqual(hosts.sort());
         }
     );
 
