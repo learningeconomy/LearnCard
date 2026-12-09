@@ -2091,8 +2091,8 @@ export const websocketHandler = {
                             ws.send(JSON.stringify({ error: 'Session plan not found' }));
                             return;
                         }
-                        const plan = JSON.parse(planRec[0].plan_data);
-                        const firstModule = plan.roadmap[0];
+                        const plan = JSON.parse(planRec[0].plan_data) as SessionPlanData;
+                        const firstModule = plan.roadmap.at(0);
 
                         if (!(await db.startThreadPlan(data.threadId, did))) {
                             safeSend(ws, {
@@ -2143,11 +2143,13 @@ export const websocketHandler = {
                         try {
                             const moduleContent = await streamingAiCall({
                                 model: CHAT_MODEL,
-                                systemPrompt: buildTutorFirstModuleSystemPrompt(
-                                    firstModule,
-                                    vcContext
-                                ),
-                                message: JSON.stringify(firstModule),
+                                // Saved plans from before roadmap validation may have no modules.
+                                systemPrompt: firstModule
+                                    ? buildTutorFirstModuleSystemPrompt(firstModule, vcContext)
+                                    : buildTutorChatSystemPrompt(vcContext),
+                                message: firstModule
+                                    ? JSON.stringify(firstModule)
+                                    : `Teach me about ${credentialState.title}.`,
                                 options: {
                                     onChunk: chunk => {
                                         if (chunk) ws.send(JSON.stringify(chunk));
@@ -2298,9 +2300,11 @@ export const websocketHandler = {
                     // Awarding disabled for now
                     // awardVc(ws, messages, topicCredentialUri);
                     const plans = await db.getThreadPlans(did, threadId);
+                    const plan = plans[0]
+                        ? (JSON.parse(plans[0].plan_data) as SessionPlanData)
+                        : undefined;
                     let planComplete = false;
-                    if (plans.length > 0) {
-                        const plan = JSON.parse(plans[0].plan_data);
+                    if (plan?.roadmap.length) {
                         formattedForAI = messages.map(msg => {
                             const m: any = { role: msg.role, content: msg.content };
                             if (msg.tool_calls) {
