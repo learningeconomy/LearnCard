@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { ViteDevServer } from 'vite';
 
 import {
     DEV_SERVER_READY_PATH,
     DEV_SERVER_WARMUP_URLS,
+    HTTP_WARMUP_SKIP_PREFIXES,
+    PAGE_REGISTRY_MODULE,
     importSpecsInModule,
     originForViteServer,
     shouldFollowHttpWarmupImports,
@@ -11,12 +15,21 @@ import {
     warmViteDevServerThroughHttp,
 } from './warm-dev-server';
 
+/** The file Vite serves at an app URL such as `/src/root.tsx`. */
+const appFile = (url: string) => fileURLToPath(new URL(`..${url}`, import.meta.url));
+
 describe('warmDevServer', () => {
     it('warms the client entry and sign-in document and exposes a ready path', () => {
         expect(DEV_SERVER_READY_PATH).toBe('/__lc-dev-ready');
         expect(DEV_SERVER_WARMUP_URLS).toContain('/src/entry.client.tsx');
         expect(DEV_SERVER_WARMUP_URLS).toContain('/src/FullApp.tsx');
         expect(DEV_SERVER_WARMUP_URLS).toContain('/src/pages/developer/DeveloperSignInPage.tsx');
+    });
+
+    it('names only app modules that exist', () => {
+        const appFiles = [...DEV_SERVER_WARMUP_URLS, ...HTTP_WARMUP_SKIP_PREFIXES];
+        const missing = appFiles.filter(url => !existsSync(appFile(url)));
+        expect(missing).toEqual([]);
     });
 });
 
@@ -47,7 +60,6 @@ describe('shouldFollowHttpWarmupImports', () => {
             true
         );
         expect(shouldFollowHttpWarmupImports('/src/FullApp.tsx')).toBe(false);
-        expect(shouldFollowHttpWarmupImports('/src/Routes.tsx')).toBe(false);
         expect(
             shouldFollowHttpWarmupImports('/@id/__x00__virtual:react-router/browser-manifest')
         ).toBe(true);
@@ -55,6 +67,15 @@ describe('shouldFollowHttpWarmupImports', () => {
         expect(
             shouldFollowHttpWarmupImports('/@fs/repo/packages/plugins/openid4vc/src/vci/types.ts')
         ).toBe(false);
+    });
+
+    it('warms the page registry without crawling the pages it lazy-imports', () => {
+        const registry = readFileSync(appFile(PAGE_REGISTRY_MODULE), 'utf8');
+        // The real registry reaches every page through import(), which the crawler would follow.
+        expect(registry).toContain('export const PAGES');
+        expect(registry).toMatch(/import\('\.\.\/pages\//);
+        expect(DEV_SERVER_WARMUP_URLS).toContain(PAGE_REGISTRY_MODULE);
+        expect(shouldFollowHttpWarmupImports(PAGE_REGISTRY_MODULE)).toBe(false);
     });
 });
 
