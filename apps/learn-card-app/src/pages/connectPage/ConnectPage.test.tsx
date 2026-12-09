@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ConnectPage from './ConnectPage';
@@ -65,8 +65,9 @@ vi.mock('../addressBook/addContactView/AddContactView', () => ({
     },
 }));
 
-const renderPage = () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+const renderPage = (client = newClient()) => {
     const view = render(
         <QueryClientProvider client={client}>
             <ConnectPage />
@@ -226,7 +227,7 @@ describe('ConnectPage for a signed-in viewer', () => {
         fireEvent.click(screen.getByText('Request connection'));
         expect(screen.getByText('Pending request')).toBeTruthy();
 
-        // Ada's cached profile renders at once, in the same tree position.
+        // Ada's profile renders again (once re-checked), in the same tree position.
         mocks.profileId = 'ada';
         rerenderPage();
         expect(await screen.findByText('Ada')).toBeTruthy();
@@ -253,5 +254,54 @@ describe('ConnectPage for a signed-in viewer', () => {
         signedInRead.resolve({ profileId: 'ai-passport', displayName: 'AI Passport (signed in)' });
         expect(await screen.findByText('AI Passport (signed in)')).toBeTruthy();
         expect(screen.getByText('actions ready')).toBeTruthy();
+    });
+
+    it('re-checks a cached private profile before showing it or enabling its actions', async () => {
+        const client = newClient();
+        mocks.walletGetProfile.mockResolvedValueOnce({
+            profileId: 'ai-passport',
+            displayName: 'Private contact',
+        });
+        const firstVisit = renderPage(client);
+        expect(await screen.findByText('Private contact')).toBeTruthy();
+        firstVisit.unmount();
+
+        // The contact blocked this viewer since: the next visit's read comes back empty.
+        const recheck = deferred<object>();
+        mocks.walletGetProfile.mockReturnValueOnce(recheck.promise);
+        renderPage(client);
+
+        await waitFor(() => expect(mocks.walletGetProfile).toHaveBeenCalledTimes(2));
+        expect(screen.queryByText('Private contact')).toBeNull();
+        expect(screen.queryByText('Request connection')).toBeNull();
+
+        recheck.resolve({});
+        expect(await screen.findByText('Unable to find user')).toBeTruthy();
+        expect(screen.queryByText('Private contact')).toBeNull();
+    });
+
+    it('keeps a cached private profile hidden while offline', async () => {
+        const client = newClient();
+        mocks.walletGetProfile.mockResolvedValue({
+            profileId: 'ai-passport',
+            displayName: 'Private contact',
+        });
+        const firstVisit = renderPage(client);
+        expect(await screen.findByText('Private contact')).toBeTruthy();
+        firstVisit.unmount();
+
+        onlineManager.setOnline(false);
+        try {
+            renderPage(client);
+            await new Promise(resolve => setTimeout(resolve, 20));
+            expect(screen.queryByText('Private contact')).toBeNull();
+            expect(screen.queryByText('Request connection')).toBeNull();
+        } finally {
+            onlineManager.setOnline(true);
+        }
+
+        expect(await screen.findByText('Private contact')).toBeTruthy();
+        expect(screen.getByText('actions ready')).toBeTruthy();
+        expect(mocks.walletGetProfile).toHaveBeenCalledTimes(2);
     });
 });

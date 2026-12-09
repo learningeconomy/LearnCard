@@ -63,10 +63,12 @@ const ConnectPage: React.FC = () => {
         });
     }, [queryClient, viewer]);
 
+    const signedIn = viewer !== ANONYMOUS;
     const {
-        data: profile,
+        data: cachedProfile,
         isPending,
         isPlaceholderData,
+        isFetchedAfterMount,
     } = useQuery<NetworkContact | null>({
         queryKey: [PROFILE_QUERY, profileId, viewer],
         queryFn: async () => {
@@ -86,6 +88,10 @@ const ConnectPage: React.FC = () => {
             }
         },
         enabled: Boolean(profileId),
+        // A signed-in read reflects this viewer's relationships and blocks, which can change between
+        // visits: always re-check it rather than trusting a copy from an earlier one.
+        staleTime: signedIn ? 0 : undefined,
+        refetchOnMount: signedIn ? 'always' : undefined,
         // Keep the public profile of this same person on screen while the signed-in copy loads.
         // Never carry a profile across targets (its Request connection would go to the old
         // person) or across signed-in viewers (it was filtered for someone else).
@@ -95,10 +101,15 @@ const ConnectPage: React.FC = () => {
                 : undefined,
     });
 
+    // A signed-in copy from an earlier visit may be for someone who has since blocked or dropped
+    // this viewer, so it isn't shown (or acted on) until this visit's read is back, offline too.
+    const awaitingCheck = signedIn && !isPlaceholderData && !isFetchedAfterMount;
+    const profile = awaitingCheck ? undefined : cachedProfile;
     // A profile only connections can see isn't found anonymously: keep loading until the signed-in
     // read (if any) is back rather than flashing "not found".
     const loading =
-        Boolean(profileId) && (isPending || (!profile && (!authSettled || isPlaceholderData)));
+        Boolean(profileId) &&
+        (isPending || awaitingCheck || (!profile && (!authSettled || isPlaceholderData)));
     // Actions act on the displayed profile, so they wait for this viewer's own read.
     const actionsPending = !authSettled || isPlaceholderData;
 
