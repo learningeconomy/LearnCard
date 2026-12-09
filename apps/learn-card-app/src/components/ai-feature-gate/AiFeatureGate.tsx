@@ -3,15 +3,10 @@ import { useHistory } from 'react-router-dom';
 
 import { useAiFeatureGate, AiFeatureGateReason } from 'learn-card-base';
 
-const REASON_MESSAGES: Record<AiFeatureGateReason, string | null> = {
-    enabled: null,
-    loading: null,
-    disabled_minor: 'AI features are not available for users under 18.',
-    disabled_by_user: 'AI features are currently disabled. You can enable them in Privacy & Data settings from your profile.',
-};
+import { getAiFeatureGateMessage } from './aiFeatureGateMessage';
 
 const AiFeatureDisabledCard: React.FC<{ reason: AiFeatureGateReason }> = ({ reason }) => {
-    const message = REASON_MESSAGES[reason];
+    const message = getAiFeatureGateMessage(reason);
     const history = useHistory();
 
     return (

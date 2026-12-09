@@ -1,6 +1,9 @@
 {
     "name": "@learncard/render-method-plugin",
-    "version": "16.0.0",
+    "version": "19.0.0",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "LearnCard plugin for attaching W3C renderMethod to Verifiable Credentials",
     "type": "module",
     "main": "./dist/index.cjs",
@@ -42,7 +45,7 @@
         "@learncard/core": "workspace:*",
         "@learncard/helpers": "workspace:*",
         "@learncard/types": "workspace:*",
-        "@types/node": "^17.0.31",
+        "@types/node": "^24.0.0",
         "esbuild": "^0.25.0",
         "esbuild-plugin-copy": "^1.3.0",
         "rimraf": "^3.0.2",

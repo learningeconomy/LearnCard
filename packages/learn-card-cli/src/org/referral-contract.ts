@@ -2,7 +2,7 @@ import type { LCALearnCard } from '@learncard/lca-api-plugin';
 import {
     buildReferralConsentContract,
     prepareReferralContract,
-    REFERRAL_RECIPIENTS_FROZEN_MESSAGE,
+    referralFrozenChangeMessage,
     ReferralContractPlanError,
     type ConsentFlowContract,
     type ReferralContractPlan,
@@ -42,10 +42,20 @@ export const describeReferralScopes = (contract: ConsentFlowContract): string =>
             .map(([key, scope]) => key + (scope.required ? ' (required)' : ''))
             .join(', ');
     return [
-        'read ' + list({ ...contract.read.personal, ...contract.read.credentials.categories }),
-        'write ' + list(contract.write.credentials.categories),
+        'read ' +
+            (list({ ...contract.read.personal, ...contract.read.credentials.categories }) ||
+                'none'),
+        'write ' + (list(contract.write.credentials.categories) || 'none'),
+        ...(contract.expectedIssuers
+            ? ['expected issuers ' + (contract.expectedIssuers.join(', ') || 'none')]
+            : []),
     ].join('; ');
 };
+
+export const describeReferralWriters = ({ outcomes }: ReferralProgram): string =>
+    outcomes.mode === 'learner-uploaded'
+        ? 'learner-selected uploads, no additional writer'
+        : `writers ${outcomes.issuer}`;
 
 type CliReferralContractPlan = {
     uri?: string;
@@ -62,7 +72,7 @@ export const planReferralContract = async (
     allowReconsent: boolean
 ): Promise<CliReferralContractPlan> => {
     const { name, partner, referrers } = program;
-    const writer = program.outcomes.issuer;
+    const outcomeDetail = describeReferralWriters(program);
     let plan: ReferralContractPlan;
     try {
         plan = await prepareReferralContract(owner, program, contract);
@@ -81,7 +91,7 @@ export const planReferralContract = async (
                 record(
                     changes,
                     dryRun ? 'would-create' : 'created',
-                    `owner ${partner}, writers ${writer}, recipients ${referrers.join(', ')} (fixed after first consent); ${describeReferralScopes(contract)}`,
+                    `owner ${partner}, ${outcomeDetail}, recipients ${referrers.join(', ')} (fixed after first consent); ${describeReferralScopes(contract)}`,
                     createdUri
                 );
                 return createdUri;
@@ -89,12 +99,13 @@ export const planReferralContract = async (
         };
 
     if (plan.kind === 'frozen') {
-        if (!dryRun) throw new ReferralConfigurationError(REFERRAL_RECIPIENTS_FROZEN_MESSAGE);
+        const detail = referralFrozenChangeMessage(plan.frozenChange ?? 'recipients');
+        if (!dryRun) throw new ReferralConfigurationError(detail);
         return {
             uri,
             current,
             apply: async changes => {
-                record(changes, 'drifted', REFERRAL_RECIPIENTS_FROZEN_MESSAGE);
+                record(changes, 'drifted', detail);
                 return uri;
             },
         };
@@ -102,7 +113,7 @@ export const planReferralContract = async (
 
     const detail = [
         plan.changesAudience && 'change recipients before first consent',
-        plan.changesTerms && `writers ${writer}; ${describeReferralScopes(contract)}`,
+        plan.changesTerms && `${outcomeDetail}; ${describeReferralScopes(contract)}`,
         plan.requiresConsent &&
             `requires re-consent for ${plan.affectedUsers} users (--allow-reconsent)`,
     ]

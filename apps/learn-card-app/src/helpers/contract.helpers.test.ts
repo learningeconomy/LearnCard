@@ -61,3 +61,28 @@ describe('initial write terms (LC-2423)', () => {
         ).toBeUndefined();
     });
 });
+
+describe('initial HCP terms (LC-2421)', () => {
+    const withHcp = {
+        ...contract,
+        hcp: {
+            agents: ['did:key:z6MkAgent'],
+            categories: ['goals_and_constraints', 'health_context'],
+            actions: ['read'],
+            purposes: [{ code: 'https://purpose.example/x', description: 'Tutoring' }],
+            duration: 'ongoing',
+        },
+    } as ConsentFlowContract;
+
+    it('starts with every category the contract offers on, as its own copy', () => {
+        const minimum = getMinimumTermsForContract(withHcp);
+        expect(minimum.hcp).toEqual({ categories: ['goals_and_constraints', 'health_context'] });
+        expect(getFullTermsForContract(withHcp).hcp).toEqual(minimum.hcp);
+        expect(minimum.hcp?.categories).not.toBe(withHcp.hcp?.categories);
+    });
+
+    it('leaves terms without hcp for contracts that have none', () => {
+        expect(getMinimumTermsForContract(contract).hcp).toBeUndefined();
+        expect(getFullTermsForContract(contract).hcp).toBeUndefined();
+    });
+});

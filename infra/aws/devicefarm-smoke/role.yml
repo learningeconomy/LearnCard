@@ -82,24 +82,29 @@ Resources:
                             Resource:
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:project:${PilotProjectId}
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:run:${PilotProjectId}/*
+                          # Device Farm can authorize job artifact lookups against the parent run.
                           - Sid: ReadPilotArtifacts
                             Effect: Allow
                             Action: devicefarm:ListArtifacts
                             Resource:
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:project:${PilotProjectId}
+                                - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:run:${PilotProjectId}/*
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:job:${PilotProjectId}/*
+                                - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:suite:${PilotProjectId}/*
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:test:${PilotProjectId}/*
                           - Sid: ReadPilotSuites
                             Effect: Allow
                             Action: devicefarm:ListSuites
                             Resource:
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:project:${PilotProjectId}
+                                - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:run:${PilotProjectId}/*
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:job:${PilotProjectId}/*
                           - Sid: ReadPilotTests
                             Effect: Allow
                             Action: devicefarm:ListTests
                             Resource:
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:project:${PilotProjectId}
+                                - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:run:${PilotProjectId}/*
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:suite:${PilotProjectId}/*
 Outputs:
     RoleArn:

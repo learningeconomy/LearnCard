@@ -13,6 +13,8 @@ import {
     ACT_AS_HEADER,
     AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX,
     CONTRACT_APPROVAL_REQUIRED,
+    RECOGNITION_AUTHOR_GRANT_HEADER,
+    RECOGNITION_DRAFT_GRANT_HEADER,
 } from '@learncard/types';
 import { ContactMethodType } from '@learncard/types';
 import { MAX_SHARE_LINK_REQUEST_BYTES, utf8ByteLength } from '@learncard/types';
@@ -32,11 +34,31 @@ import { invalidateChallengeForDid, isChallengeValidForDid } from '@cache/challe
 import { ProfileType } from 'types/profile';
 import { getProfileManagerById } from '@accesslayer/profile-manager/read';
 import { isAuthGrantChallengeValidForDID } from '@accesslayer/auth-grant/read';
+import {
+    completeDelegateGrantAudit,
+    createDelegateGrantAudit,
+} from '@accesslayer/delegate-grant-audit/create';
 import { AUTH_GRANT_FULL_ACCESS_SCOPE, AUTH_GRANT_NO_ACCESS_SCOPE } from 'src/constants/auth-grant';
 import { userHasRequiredScopes } from '@helpers/auth-grant.helpers';
 import { getContactMethodById } from '@accesslayer/contact-method/read';
 import { VC } from '@learncard/types';
 import { CONTACT_METHOD_SESSION_PREFIX } from '@helpers/contact-method.helpers';
+import {
+    readDelegatePresentation,
+    type DelegatePresentation,
+} from '@helpers/delegate-auth-presentation.helpers';
+import {
+    delegateAuditRecord,
+    delegateResultRef,
+    isDelegateUser,
+    resolveDelegateRequest,
+} from '@helpers/delegate-auth-request.helpers';
+import {
+    getRecognitionDraftTemplateIds,
+    isRecognitionAuthorScope,
+    RECOGNITION_AUTHOR_GRANT_PREFIX,
+    RECOGNITION_DRAFT_GRANT_PREFIX,
+} from 'src/recognition/grants';
 
 export type DidAuthVP = {
     iss: string;
@@ -53,13 +75,31 @@ export type Context = {
     user?: {
         did: string;
         isChallengeValid: boolean;
+        /** The VP holder equals the signing identity after JWS verification. */
+        isHolderVerified?: boolean;
         scope?: string;
         isAuthGrant?: boolean;
         actAsPolicy?: string;
         onBehalfOf?: string;
+        /**
+         * Set only by the delegate boundary: the request is made by `actorDid` under the grant
+         * `grantId` and runs as that grant's owner profile.
+         */
+        delegate?: { actorDid: string; grantId: string; ownerProfileId: string };
     };
+    recognitionDraftGrant?: {
+        id: string;
+        profileId: string;
+        templateIds: ReadonlySet<string>;
+    };
+    recognitionAuthorGrant?: { id: string; profileId: string };
     actAs?: string;
     contactMethod?: ContactMethodType;
+    /**
+     * Set only for a bearer token that carries the delegate challenge prefix, with the
+     * presentation only when the token verifies. Such a request never has `user`.
+     */
+    delegateRequest?: { presentation?: DelegatePresentation };
     domain: string;
     tenant: ResolvedTenant;
     _guardianApprovalToken?: string;
@@ -164,6 +204,20 @@ export const createContext = async (
         const [scheme, jwt] = authHeader.split(' ');
 
         if (scheme === 'Bearer' && jwt) {
+            // First on purpose: the delegate prefix decides, valid or not. A delegate token is
+            // never resolved through the legacy grant check or the cached-challenge check below,
+            // a refused one has nothing to fall back to, and no per-user input is carried along.
+            const delegate = await readDelegatePresentation(jwt);
+
+            if (delegate.isDelegateToken) {
+                return {
+                    delegateRequest: { presentation: delegate.presentation },
+                    domain,
+                    tenant,
+                    sourceIp,
+                };
+            }
+
             const learnCard = await getEmptyLearnCard();
 
             const result = await learnCard.invoke.verifyPresentation(jwt, { proofFormat: 'jwt' });
@@ -175,8 +229,12 @@ export const createContext = async (
             ) {
                 const decodedJwt = jwtDecode<DidAuthVP>(jwt);
 
-                const did = decodedJwt.vp.holder;
+                const did = decodedJwt.vp?.holder;
                 const challenge = decodedJwt.nonce;
+                if (typeof did !== 'string' || !did) return { domain, tenant, sourceIp };
+
+                // DIDKit verifies the JWT issuer and can replace the embedded VP holder with it.
+                const isHolderVerified = decodedJwt.iss === did;
 
                 if (!challenge)
                     return {
@@ -191,6 +249,57 @@ export const createContext = async (
                 let scope = AUTH_GRANT_FULL_ACCESS_SCOPE;
                 let isAuthGrant = false;
                 let actAsPolicy: string | undefined;
+
+                if (typeof challenge !== 'string') return { domain, tenant, sourceIp };
+
+                // A Recognition nonce stays on this path even if its grant was revoked or expired.
+                const isRecognitionAuthor = challenge.startsWith(RECOGNITION_AUTHOR_GRANT_PREFIX);
+                if (isRecognitionAuthor || challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)) {
+                    const context = { domain, tenant, sourceIp };
+                    if (!isHolderVerified || actAs) return context;
+
+                    const grant = await isAuthGrantChallengeValidForDID(challenge, did);
+                    const grantHeader = isRecognitionAuthor
+                        ? RECOGNITION_AUTHOR_GRANT_HEADER
+                        : RECOGNITION_DRAFT_GRANT_HEADER;
+                    // Recognition MCP sets this header. Direct Brain clients may use the grant token alone.
+                    const expectedGrantId = headerEntries.find(
+                        ([name]) => name.toLowerCase() === grantHeader.toLowerCase()
+                    )?.[1];
+                    if (
+                        !grant.isChallengeValid ||
+                        !grant.id ||
+                        !grant.profileId ||
+                        (expectedGrantId !== undefined && expectedGrantId !== grant.id) ||
+                        grant.actAs ||
+                        did !== getDidWeb(domain, grant.profileId)
+                    ) {
+                        return context;
+                    }
+
+                    // Legacy procedures require ctx.user. Recognition grants use a separate context.
+                    if (isRecognitionAuthor) {
+                        return isRecognitionAuthorScope(grant.scope)
+                            ? {
+                                  ...context,
+                                  recognitionAuthorGrant: {
+                                      id: grant.id,
+                                      profileId: grant.profileId,
+                                  },
+                              }
+                            : context;
+                    }
+                    const templateIds = getRecognitionDraftTemplateIds(grant.scope);
+                    if (!templateIds) return context;
+                    return {
+                        ...context,
+                        recognitionDraftGrant: {
+                            id: grant.id,
+                            profileId: grant.profileId,
+                            templateIds,
+                        },
+                    };
+                }
 
                 // If the user is using a provisional auth token for a contact method:
                 if (challenge?.includes(CONTACT_METHOD_SESSION_PREFIX)) {
@@ -231,7 +340,14 @@ export const createContext = async (
                 Sentry.setUser({ id: did });
 
                 return {
-                    user: { did, isChallengeValid, scope, isAuthGrant, actAsPolicy },
+                    user: {
+                        did,
+                        isChallengeValid,
+                        isHolderVerified,
+                        scope,
+                        isAuthGrant,
+                        actAsPolicy,
+                    },
                     actAs,
                     domain,
                     tenant,
@@ -301,8 +417,78 @@ const enforceShareLinkRequestByteBound = t.middleware(async ({ ctx, next, getRaw
     return next({ ctx });
 });
 
-export const openRoute = t.procedure
+/** The one answer to every refused delegate request: a caller must not learn why. */
+export const DELEGATE_REQUEST_REFUSED_MESSAGE = 'Delegate token not accepted';
+
+/**
+ * A request that carries a delegate token is refused on every procedure, except that a valid
+ * delegate reaches the routes of `DELEGATE_ROUTE_ALLOWLIST` as the owner profile of its grant.
+ * Composed into the one base every procedure starts from, so it runs before input parsing and
+ * before any handler, and a route added later is closed to delegates by default.
+ */
+const enforceDelegateBoundary = t.middleware(async ({ ctx, next, path, meta }) => {
+    if (!ctx.delegateRequest) return next();
+
+    const requiredScope: unknown = meta?.requiredScope;
+    const resolution = await resolveDelegateRequest({
+        presentation: ctx.delegateRequest.presentation,
+        path,
+        requiredScope,
+    });
+
+    if (!resolution.allowed) {
+        // Recorded only when a stored grant was found and its own delegate key signed the token.
+        // Best effort: the refusal is the same fixed answer whether or not its record could be
+        // written.
+        if (resolution.attribution) {
+            try {
+                await createDelegateGrantAudit(
+                    delegateAuditRecord({ ...resolution.attribution, path, requiredScope })
+                );
+            } catch (error) {
+                console.error('A refused delegate request was not recorded', error);
+            }
+        }
+
+        throw new TRPCError({ code: 'UNAUTHORIZED', message: DELEGATE_REQUEST_REFUSED_MESSAGE });
+    }
+
+    const { user } = resolution;
+
+    // No delegated issuance without its record: written before the handler runs, and an error
+    // here propagates, so the handler does not run.
+    const auditId = await createDelegateGrantAudit(
+        delegateAuditRecord({ ...user.delegate, path, requiredScope })
+    );
+
+    // Typed as the plain context: `user` stays optional for every procedure built on this base.
+    const delegated: Context = { ...ctx, user, delegateRequest: undefined };
+
+    const result = await next({ ctx: delegated });
+
+    // Best effort: the handler has answered, and a record without an outcome reads "not known".
+    try {
+        await completeDelegateGrantAudit(
+            auditId,
+            result.ok ? 'succeeded' : 'failed',
+            result.ok ? delegateResultRef(path, result.data) : undefined
+        );
+    } catch (error) {
+        console.error('The outcome of a delegated request was not recorded', error);
+    }
+
+    return result;
+});
+
+/** Every procedure chain starts here, never from `t.procedure`. */
+const baseProcedure = t.procedure.use(enforceDelegateBoundary);
+
+export const openRoute = baseProcedure
     .use(t.middleware(sentryInputCaptureMiddleware))
+    .use(sentryTransactionNameMiddleware);
+
+const openRouteWithPrivateInput = baseProcedure
+    .use(t.middleware(sentryNoInputCaptureMiddleware))
     .use(sentryTransactionNameMiddleware);
 
 /**
@@ -333,10 +519,9 @@ export const publicShareLinkCacheControlHeaders = (
  * unauthenticated or failing — can capture the payload, and it enforces the
  * complete-request byte bound before input parsing.
  */
-export const openRouteWithoutInputCapture = t.procedure
-    .use(t.middleware(sentryNoInputCaptureMiddleware))
-    .use(sentryTransactionNameMiddleware)
-    .use(enforceShareLinkRequestByteBound);
+export const openRouteWithoutInputCapture = openRouteWithPrivateInput.use(
+    enforceShareLinkRequestByteBound
+);
 
 export const resolveProfileFromContextDid = async (
     didFromContext: string | undefined,
@@ -434,6 +619,10 @@ const withDid = (base: typeof openRoute) =>
             throw new TRPCError({ code: 'UNAUTHORIZED' });
         }
 
+        // The owner comes from the stored grant, never from a lookup by DID or from the act-as
+        // header, and no manager relationship is consulted.
+        if (isDelegateUser(ctx.user)) return next({ ctx: { ...ctx, user: ctx.user } });
+
         const profile = await resolveProfileFromContextDid(ctx.user.did, ctx.domain);
 
         if (profile) Sentry.setUser({ id: profile.profileId, username: profile.displayName });
@@ -530,13 +719,19 @@ export const profileRouteWithoutInputCapture = withProfile(didAndChallengeRouteW
  * DID + challenge auth on a base that never attaches RPC input to Sentry, without the
  * share-link byte bound. For private payloads whose callers may have no profile.
  */
-const privateDidAndChallengeRoute = withChallenge(
-    withDid(
-        t.procedure
-            .use(t.middleware(sentryNoInputCaptureMiddleware))
-            .use(sentryTransactionNameMiddleware)
-    )
-);
+const privateDidAndChallengeRoute = withChallenge(withDid(openRouteWithPrivateInput));
+
+export const recognitionDraftRoute = openRouteWithPrivateInput.use(async ({ ctx, next }) => {
+    if (!ctx.recognitionDraftGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
+
+    return next({ ctx: { recognitionDraftGrant: ctx.recognitionDraftGrant } });
+});
+
+export const recognitionAuthorRoute = openRouteWithPrivateInput.use(async ({ ctx, next }) => {
+    if (!ctx.recognitionAuthorGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
+
+    return next({ ctx: { recognitionAuthorGrant: ctx.recognitionAuthorGrant } });
+});
 
 /** `privateDidAndChallengeRoute` that also enforces `meta.requiredScope` for API tokens. */
 export const privateScopedRoute = privateDidAndChallengeRoute.use(requireMetaScope);

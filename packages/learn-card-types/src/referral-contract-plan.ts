@@ -45,7 +45,11 @@ export interface ReferralContractPlan {
     uri?: string;
     current?: ConsentFlowContractDetails;
     recipientsFrozen: boolean;
+    outcomeIssuerFrozen: boolean;
+    currentOutcomeIssuer?: string;
+    frozenChange?: ReferralFrozenChange;
     changesAudience: boolean;
+    changesOutcomeIssuer: boolean;
     changesTerms: boolean;
     requiresConsent: boolean;
     affectedUsers?: number;
@@ -53,6 +57,17 @@ export interface ReferralContractPlan {
 }
 
 export class ReferralContractPlanError extends Error {}
+
+export type ReferralFrozenChange =
+    'recipients' | 'outcome-issuer' | 'recipients-and-outcome-issuer';
+
+export interface ReferralProgramLocks {
+    uri?: string;
+    recipients: string[];
+    recipientsFrozen: boolean;
+    outcomeIssuerFrozen: boolean;
+    currentOutcomeIssuer?: string;
+}
 
 type Scope = ConsentFlowContractWriteCategory;
 type Scopes = Record<string, Scope>;
@@ -107,20 +122,85 @@ const findProgramContract = async (
 export const REFERRAL_RECIPIENTS_FROZEN_MESSAGE =
     'Recipients are frozen after first consent. This needs a new contract.';
 
+export const REFERRAL_OUTCOME_ISSUER_FROZEN_MESSAGE =
+    'The outcome issuer is frozen after first consent. This needs a new contract.';
+
+export const referralFrozenChangeMessage = (change: ReferralFrozenChange): string => {
+    if (change === 'recipients-and-outcome-issuer')
+        return 'Recipients and the outcome issuer are frozen after first consent. This needs a new contract.';
+    return change === 'recipients'
+        ? REFERRAL_RECIPIENTS_FROZEN_MESSAGE
+        : REFERRAL_OUTCOME_ISSUER_FROZEN_MESSAGE;
+};
+
+const getOwnedReferralContract = async (
+    owner: ReferralContractActor,
+    partner: string,
+    name: string
+): Promise<ConsentFlowContractDetails | undefined> => {
+    const uri = await findProgramContract(owner, name);
+    if (!uri) return;
+
+    const current = await owner.getContract(uri);
+    if (current.owner.profileId !== partner || current.status !== 'active')
+        throw new ReferralContractPlanError(`Expected an active contract owned by ${partner}.`);
+    if (current.referralProgram !== name)
+        throw new ReferralContractPlanError(
+            `An existing contract named "${name}" was not created for this referral program. Choose a unique program name.`
+        );
+    return current;
+};
+
+const getOutcomeIssuer = (owner: string, writers: string[]): string | undefined => {
+    const delegated = [...new Set(writers.filter(writer => writer !== owner))];
+    if (delegated.length > 1) return;
+    return delegated[0] ?? owner;
+};
+
+/** Inspect the saved program's first-consent locks without compiling or changing its terms. */
+export const inspectReferralProgramLocks = async (
+    owner: ReferralContractActor,
+    partner: string,
+    name: string
+): Promise<ReferralProgramLocks> => {
+    const current = await getOwnedReferralContract(owner, partner, name);
+    if (!current) return { recipients: [], recipientsFrozen: false, outcomeIssuerFrozen: false };
+    const recipients = current.recipients?.map(recipient => recipient.profileId) ?? [];
+    const audience = await owner.reconcileReferralAudience({
+        contractUri: current.uri,
+        recipients,
+        expectedRecipients: recipients,
+        dryRun: true,
+    });
+    const currentOutcomeIssuer = Object.keys(current.contract.write.credentials.categories).length
+        ? getOutcomeIssuer(partner, audience.writers)
+        : undefined;
+    return {
+        uri: current.uri,
+        recipients,
+        recipientsFrozen: audience.frozen,
+        outcomeIssuerFrozen: audience.frozen,
+        ...(currentOutcomeIssuer !== undefined && { currentOutcomeIssuer }),
+    };
+};
+
 /** Inspect one referral program, then publish with the reviewed contract version and audience. */
 export const prepareReferralContract = async (
     owner: ReferralContractActor,
     program: ReferralProgram,
     contract: ConsentFlowContract
 ): Promise<ReferralContractPlan> => {
-    const { name, partner, referrers: recipients } = program;
-    const writers = program.outcomes.issuer === partner ? [] : [program.outcomes.issuer];
-    const uri = await findProgramContract(owner, name);
-    if (!uri)
+    const { name, partner, referrers: recipients, outcomes } = program;
+    const direct = outcomes.mode !== 'learner-uploaded';
+    const writers = direct && outcomes.issuer !== partner ? [outcomes.issuer] : [];
+    const current = await getOwnedReferralContract(owner, partner, name);
+    if (!current)
         return {
             kind: 'create',
             recipientsFrozen: false,
+            outcomeIssuerFrozen: false,
             changesAudience: true,
+            changesOutcomeIssuer: true,
             changesTerms: true,
             requiresConsent: false,
             publish: (publisher = owner) =>
@@ -133,14 +213,7 @@ export const prepareReferralContract = async (
                 }),
         };
 
-    const current = await owner.getContract(uri);
-    if (current.owner.profileId !== partner || current.status !== 'active')
-        throw new ReferralContractPlanError(`Expected an active contract owned by ${partner}.`);
-    if (current.referralProgram !== name)
-        throw new ReferralContractPlanError(
-            `An existing contract named "${name}" was not created for this referral program. Choose a unique program name.`
-        );
-
+    const { uri } = current;
     // Readable-delivery setup can change disclosure without changing membership.
     const audienceInput = {
         contractUri: uri,
@@ -148,22 +221,60 @@ export const prepareReferralContract = async (
         expectedRecipients: current.recipients?.map(recipient => recipient.profileId) ?? [],
     };
     const audience = await owner.reconcileReferralAudience({ ...audienceInput, dryRun: true });
+    const currentDirect =
+        Object.keys(current.contract.write.credentials.categories).length > 0 ||
+        audience.writers.length > 0;
+    if (direct !== currentDirect)
+        throw new ReferralContractPlanError(
+            'Changing the outcome mode of an existing program is unsupported. Use a new program name and a dedicated recipient.'
+        );
+    const currentOutcomeIssuer = currentDirect
+        ? getOutcomeIssuer(partner, audience.writers)
+        : undefined;
+    const changesOutcomeIssuer = direct && currentOutcomeIssuer !== outcomes.issuer;
     const base = {
         uri,
         current,
         recipientsFrozen: audience.frozen,
+        outcomeIssuerFrozen: audience.frozen,
+        ...(currentOutcomeIssuer !== undefined && { currentOutcomeIssuer }),
         changesAudience: audience.changed,
+        changesOutcomeIssuer,
     };
-    if (audience.changed && audience.frozen)
+    if (audience.frozen && (audience.changed || changesOutcomeIssuer)) {
+        const frozenChange: ReferralFrozenChange = audience.changed
+            ? changesOutcomeIssuer
+                ? 'recipients-and-outcome-issuer'
+                : 'recipients'
+            : 'outcome-issuer';
         return {
             ...base,
             kind: 'frozen',
+            frozenChange,
             changesTerms: false,
             requiresConsent: false,
             publish: async () => {
-                throw new ReferralContractPlanError(REFERRAL_RECIPIENTS_FROZEN_MESSAGE);
+                throw new ReferralContractPlanError(referralFrozenChangeMessage(frozenChange));
             },
         };
+    }
+
+    if (
+        !direct &&
+        audience.frozen &&
+        recipients.some(
+            id =>
+                !current.readableDeliveryRecipients?.some(
+                    recipient =>
+                        recipient.profileId === id &&
+                        recipient.enabled &&
+                        recipient.disclosureVersion === '2'
+                )
+        )
+    )
+        throw new ReferralContractPlanError(
+            'This referral has already received consent without the required v2 delegation. Use a new contract and a v2 recipient.'
+        );
 
     const read = patchScopes(
         current.contract.read.credentials.categories,
@@ -175,20 +286,24 @@ export const prepareReferralContract = async (
         contract.write.credentials.categories
     );
     const writePersonal = patchScopes(current.contract.write.personal, contract.write.personal);
-    const currentWriters = [...audience.writers].sort();
-    const nextWriters = [...writers].sort();
-    const writersChanged =
-        currentWriters.length !== nextWriters.length ||
-        currentWriters.some((id, index) => id !== nextWriters[index]);
+    // An omitted list preserves the existing trust policy. An explicit empty list clears it.
+    const wantedIssuers = contract.expectedIssuers && new Set(contract.expectedIssuers);
+    const currentIssuers = new Set(current.contract.expectedIssuers);
+    const changesExpectedIssuers =
+        wantedIssuers !== undefined &&
+        (wantedIssuers.size !== currentIssuers.size ||
+            [...wantedIssuers].some(issuer => !currentIssuers.has(issuer)));
     const changesTerms =
         current.name !== name ||
-        writersChanged ||
+        changesOutcomeIssuer ||
+        changesExpectedIssuers ||
         [read, personal, write, writePersonal].some(part => Object.keys(part).length > 0);
     const delta: ContractChanges = {
         ...(current.name !== name && { name }),
         read: { personal, credentials: { categories: read } },
         write: { personal: writePersonal, credentials: { categories: write } },
-        ...(writersChanged && { writers }),
+        ...(changesOutcomeIssuer && { writers }),
+        ...(changesExpectedIssuers && { contract: { expectedIssuers: contract.expectedIssuers } }),
     };
     const options = {
         reason:

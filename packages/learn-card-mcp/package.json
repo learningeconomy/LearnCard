@@ -1,6 +1,9 @@
 {
     "name": "@learncard/mcp",
-    "version": "0.1.0",
+    "version": "1.1.0",
+    "engines": {
+        "node": ">=24"
+    },
     "repository": {
         "type": "git",
         "url": "https://github.com/learningeconomy/LearnCard",
@@ -42,7 +45,7 @@
     },
     "devDependencies": {
         "@types/express": "^4.17.21",
-        "@types/node": "^18.19.64",
+        "@types/node": "^24.0.0",
         "rollup": "^2.80.0",
         "rollup-plugin-dts": "^4.2.2",
         "rollup-plugin-esbuild": "^4.9.1",

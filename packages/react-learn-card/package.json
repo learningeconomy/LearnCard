@@ -1,6 +1,9 @@
 {
     "name": "@learncard/react",
-    "version": "4.0.1",
+    "version": "5.0.2",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "",
     "main": "dist/cjs",
     "module": "dist/esm",
@@ -46,7 +49,7 @@
         "css-loader": "^6.7.1",
         "dts-bundle-generator": "^6.10.0",
         "esbuild": "^0.27.1",
-        "glob": "^8.0.3",
+        "glob": "^15.0.2",
         "happy-dom": "^21.0.4",
         "postcss": "^8.5.10",
         "postcss-loader": "^6.2.1",

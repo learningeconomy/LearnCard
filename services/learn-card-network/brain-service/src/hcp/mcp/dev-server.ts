@@ -13,7 +13,7 @@
  *    Default: an in-memory harness seeded with one grant and one entry.
  *  - HCP_OAUTH_CONSENT_APP_URL: the LearnCard app that takes consent
  *    (default http://localhost:3000).
- *  - HCP_OAUTH_TOKEN_SECRET: HS256 secret; the brain must use the same one to verify
+ *  - HCP_OAUTH_TOKEN_SECRET: derives the dev ES256 key; the brain must use the same one to verify
  *    request tickets and sign consent assertions (default: a local-dev constant).
  *  - HCP_OAUTH_ISSUER_URL: the AS's public base URL (issuer, PRM resource, client DID
  *    host); must equal the brain's HCP_OAUTH_ISSUER_URL. Default http://127.0.0.1:<port>.
@@ -35,6 +35,7 @@ import {
     subject,
 } from '../v1/service/test-harness';
 import { devIssuerUrl, hcpOAuthEnvironment } from '../oauth/environment';
+import { localSignerFromSecret } from '../oauth/signer';
 import { createHcpMcpApp, HCP_MCP_PATH } from './app';
 
 const DEFAULT_PORT = 8766;
@@ -88,7 +89,7 @@ const main = async () => {
         hcp: deps,
         issuerUrl: baseUrl,
         resourceUrl: baseUrl,
-        tokenSecret: env.HCP_OAUTH_TOKEN_SECRET ?? LOCAL_DEV_TOKEN_SECRET,
+        signer: localSignerFromSecret(env.HCP_OAUTH_TOKEN_SECRET ?? LOCAL_DEV_TOKEN_SECRET),
         now: deps.now,
         consentAppUrl,
         devTypedConsent,
@@ -106,7 +107,7 @@ const main = async () => {
                 baseUrl,
                 listen: `http://127.0.0.1:${port}`,
                 store: mode,
-                consent: devTypedConsent ? 'dev typed form' : `${consentAppUrl}/hcp/connect`,
+                consent: devTypedConsent ? 'dev typed form' : `${consentAppUrl}/connect-app`,
                 prm: `${baseUrl}/.well-known/oauth-protected-resource`,
                 as: `${baseUrl}/.well-known/oauth-authorization-server`,
                 mcp: `${baseUrl}${HCP_MCP_PATH}`,

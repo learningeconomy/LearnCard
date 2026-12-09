@@ -17,13 +17,13 @@ export const buildReferralConsentContract = (
     tenants: ReferralTenantSchemas,
     onMissingTenant: (tenant: string, key: string) => never = missingTenant
 ): ConsentFlowContract => {
+    const { outcomes } = program;
+    const categories: ConsentFlowContract['write']['credentials']['categories'] = {};
+    if (outcomes.mode !== 'learner-uploaded')
+        categories[outcomes.category] = { required: !!outcomes.required };
     const read: ConsentFlowContract['read'] = {
         personal: {},
-        credentials: {
-            categories: {
-                [program.outcomes.category]: { required: !!program.outcomes.required },
-            },
-        },
+        credentials: { categories: { ...categories } },
     };
     for (const ask of program.asks?.personal ?? []) {
         const { key, required } = typeof ask === 'string' ? { key: ask, required: false } : ask;
@@ -46,14 +46,12 @@ export const buildReferralConsentContract = (
         );
     }
     return {
+        ...(outcomes.mode === 'learner-uploaded' &&
+            outcomes.expectedIssuers && { expectedIssuers: outcomes.expectedIssuers }),
         read,
         write: {
             personal: {},
-            credentials: {
-                categories: {
-                    [program.outcomes.category]: { required: !!program.outcomes.required },
-                },
-            },
+            credentials: { categories },
         },
     };
 };

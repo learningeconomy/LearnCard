@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+    ConsentFlowContractValidator,
     ConsentRequestPersonalFieldValidator,
     ConsentRequestWalletCategoryValidator,
     IntegrationWebhookUrlValidator,
@@ -126,13 +127,22 @@ export const ReferralProgramValidator = z
         partner: OrgProfileIdValidator,
         // Profile IDs registered as consent contract recipients so they can receive shared referral outcomes.
         referrers: z.array(OrgProfileIdValidator).min(1).max(50),
-        outcomes: z
-            .object({
-                issuer: OrgProfileIdValidator,
-                category: ConsentRequestWalletCategoryValidator,
-                required: z.boolean().optional(),
-            })
-            .strict(),
+        outcomes: z.discriminatedUnion('mode', [
+            z
+                .object({
+                    mode: z.literal('direct').optional(),
+                    issuer: OrgProfileIdValidator,
+                    category: ConsentRequestWalletCategoryValidator,
+                    required: z.boolean().optional(),
+                })
+                .strict(),
+            z
+                .object({
+                    mode: z.literal('learner-uploaded'),
+                    expectedIssuers: ConsentFlowContractValidator.shape.expectedIssuers,
+                })
+                .strict(),
+        ]),
         asks: z
             .object({
                 personal: z.array(fieldRequest(ConsentRequestPersonalFieldValidator)).optional(),
@@ -161,6 +171,12 @@ export const ReferralProgramValidator = z
     })
     .strict()
     .superRefine((program, ctx) => {
+        if (program.outcomes.mode === 'learner-uploaded' && program.delivery?.readable === false)
+            ctx.addIssue({
+                code: 'custom',
+                path: ['delivery', 'readable'],
+                message: 'Learner-uploaded outcomes require readable delivery v2.',
+            });
         if (
             program.referrers.includes(program.partner) ||
             new Set(program.referrers).size !== program.referrers.length
@@ -172,6 +188,13 @@ export const ReferralProgramValidator = z
             });
     });
 export type ReferralProgram = z.infer<typeof ReferralProgramValidator>;
+export type DirectReferralProgram = ReferralProgram & {
+    outcomes: Exclude<ReferralProgram['outcomes'], { mode: 'learner-uploaded' }>;
+};
+
+export const isDirectReferralProgram = (
+    program: ReferralProgram
+): program is DirectReferralProgram => program.outcomes.mode !== 'learner-uploaded';
 
 /**
  * Referral setup fields shared by the Developer Portal and the CLI org spec.
@@ -205,7 +228,25 @@ export const ReferralOrgSpecValidator = z
                 });
             recipients.add(recipient.profileId);
         }
+        // Readable delivery delegates a recipient profile across its contracts.
+        const uploadRecipients = new Set(
+            spec.referralPrograms
+                ?.filter(program => !isDirectReferralProgram(program))
+                .flatMap(program => program.referrers)
+        );
         for (const program of spec.referralPrograms ?? []) {
+            const writer = isDirectReferralProgram(program) ? program.outcomes.issuer : undefined;
+            if (
+                writer &&
+                !program.delivery?.readable &&
+                program.referrers.some(id => uploadRecipients.has(id))
+            )
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['referralPrograms'],
+                    message:
+                        'Use a separate recipient for programs that do not delegate readable delivery.',
+                });
             if (programs.has(program.name))
                 ctx.addIssue({
                     code: 'custom',
@@ -213,7 +254,7 @@ export const ReferralOrgSpecValidator = z
                     message: 'Use unique program names.',
                 });
             programs.add(program.name);
-            for (const id of [program.partner, program.outcomes.issuer]) {
+            for (const id of writer ? [program.partner, writer] : [program.partner]) {
                 if (id !== spec.issuer.profileId && !managedIds.has(id))
                     ctx.addIssue({
                         code: 'custom',
@@ -222,7 +263,8 @@ export const ReferralOrgSpecValidator = z
                     });
             }
             if (
-                program.outcomes.issuer !== spec.issuer.profileId &&
+                writer &&
+                writer !== spec.issuer.profileId &&
                 spec.issuer.signingAuthority.type !== 'learncard-hosted'
             )
                 ctx.addIssue({
