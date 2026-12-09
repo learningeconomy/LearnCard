@@ -39,7 +39,7 @@ import { DEFAULT_CONSENT_PATH } from './tenants';
 import { createHcpHttpRateLimiter, type HcpHttpRateLimitOptions } from './rate-limit';
 import { extractBearer, resolveBearerToGrant } from './rs';
 import { createMemoryOAuthSessionStore, type HcpOAuthSessionStore } from './session-store';
-import type { TokenSignerConfig } from './tokens';
+import { DEFAULT_ACCESS_TOKEN_TTL_SECONDS, type TokenSignerConfig } from './tokens';
 
 export type CreateHcpOAuthAppOptions = {
     store: HcpV1Store;
@@ -144,6 +144,11 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
             ? `${options.consentAppUrl.replace(/\/$/, '')}${DEFAULT_CONSENT_PATH}`
             : null);
     if (!consentUrl && !typedConsent) throw new Error('createHcpOAuthApp needs consentUrl');
+    const accessTokenTtlSeconds = options.accessTokenTtlSeconds ?? DEFAULT_ACCESS_TOKEN_TTL_SECONDS;
+    if (accessTokenTtlSeconds > options.signer.maxTokenLifetimeSeconds)
+        throw new Error(
+            `createHcpOAuthApp: accessTokenTtlSeconds (${accessTokenTtlSeconds}) exceeds the signer's maxTokenLifetimeSeconds (${options.signer.maxTokenLifetimeSeconds}); build the signer with hcpMaxTokenLifetimeSeconds(accessTokenTtlSeconds)`
+        );
     const tokenConfig: TokenSignerConfig = {
         signer: options.signer,
         issuerUrl,

@@ -132,19 +132,24 @@ refuses to start rather than sign locally.
 - Signing key rotation: the signer resolves the alias with GetPublicKey, caches
   `{key ARN, kid, public key}`, and calls Sign with that key ARN, so a token's `kid`
   always names the key that signed it. Each instance re-resolves the alias every 5
-  minutes, and the first unknown `kid` forces a lookup (then at most one per 30 seconds).
-  Rotation is staged. When a lookup sees the alias moved, the new key is published in the
-  JWKS as `next` but does not sign yet. It starts signing 10 minutes later (refresh
-  interval + the JWKS `max-age`), by which time every healthy instance publishes it and
-  any JWKS response cached without it has expired. The old key then stays published and
-  accepted for 25 minutes (refresh interval + 5 minute stale allowance + 15 minute access
-  token). If lookups fail, the instance retries every 30 seconds and keeps signing only
-  while each token still expires within 25 minutes of its last successful lookup; past
-  that it refuses to sign. To rotate, create the new key, grant the Lambda role
-  `kms:Sign` and `kms:GetPublicKey` on it, then repoint the alias. Keep the old key
-  enabled for at least 35 minutes (switch delay + retirement window). An instance that
-  cold-starts after the repoint only knows the new key and signs with it at once, so
-  during the first 10 minutes its tokens rely on peers' unknown-`kid` lookup, and it
+  minutes, and the first unknown `kid` forces a lookup (then at most one per 30 seconds,
+  and never during the 30 second retry backoff after a failed lookup). Rotation is
+  staged. When a lookup sees the alias moved, the new key is published in the JWKS as
+  `next` but does not sign yet. It starts signing 10 minutes later (refresh interval +
+  the JWKS `max-age`), by which time every healthy instance publishes it and any JWKS
+  response cached without it has expired. Each key records when a lookup last saw it as
+  the alias target. A key only signs tokens that expire within the signing window of
+  that sighting: refresh interval + switch delay + the longest token the signer is built
+  for (`hcpMaxTokenLifetimeSeconds`, 15 minutes by default, so 30 minutes). If the
+  current key can no longer sign a full-length token, `next` takes over early. A key
+  that leaves the alias stays published and accepted for that same window. If lookups
+  fail, the instance retries every 30 seconds and refuses to sign once a token would
+  outlive the window. `createHcpOAuthApp` refuses an `accessTokenTtlSeconds` longer than
+  its signer's `maxTokenLifetimeSeconds`. To rotate, create the new key, grant the
+  Lambda role `kms:Sign` and `kms:GetPublicKey` on it, then repoint the alias. Keep the
+  old key enabled for at least 40 minutes (switch delay + signing window). An instance
+  that cold-starts after the repoint only knows the new key and signs with it at once,
+  so during the first 10 minutes its tokens rely on peers' unknown-`kid` lookup, and it
   rejects old tokens until they expire (at most 15 minutes); clients recover with a
   refresh.
 - CIMD (draft-03): `https` URL with a path, no fragment, credentials or dot segments;

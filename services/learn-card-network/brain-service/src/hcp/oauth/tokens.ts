@@ -5,16 +5,13 @@
 import { randomUUID } from 'node:crypto';
 import { errors as JoseErrors } from 'jose';
 
+import { DEFAULT_ACCESS_TOKEN_TTL_SECONDS } from '../v1/service/oauth-consent';
 import { verifyWithSigner, type HcpTokenSigner } from './signer';
 import type { HcpAccessTokenClaims } from './types';
 
 /** RFC 9068 §2.1: the JOSE `typ` of an OAuth 2.0 JWT access token. */
 export const ACCESS_TOKEN_TYP = 'at+jwt';
-/**
- * 15 minutes. Short enough that refresh (and its live grant re-read) does real work even
- * on a 1 h grant; HCP Draft 3 §13.4 caps access tokens at 24 h.
- */
-export const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
+export { DEFAULT_ACCESS_TOKEN_TTL_SECONDS } from '../v1/service/oauth-consent';
 
 export type TokenSignerConfig = {
     signer: HcpTokenSigner;
