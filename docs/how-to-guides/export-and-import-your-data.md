@@ -123,7 +123,7 @@ Restore only reruns `initLearnCard({ seed })`, and enabling Ethereum does not br
 
 1. Record the old identifiers: `learnCard.id.did('ethr')` and `learnCard.invoke.getEthereumAddress()`.
 2. Move any funds off the old address, for example with `learnCard.invoke.transferTokens(...)`, and re-point anything that references the old `did:ethr` / `did:pkh` DID.
-3. Optionally keep the old key. Before upgrading, save `learnCard.id.keypair('secp256k1')`. After upgrading, you can rebuild the same key from your seed with the hazmat primitive `learnCard.invoke.generateSecp256k1KeyFromBytes(seedBytes)`, where `seedBytes` is the bytes of `learnCard.invoke.getKey()`, and get its DID with `learnCard.invoke.keyToDid('ethr', key)`. This only reproduces the old key for signing or sweeping funds. The wallet itself will not use it.
+3. Keep your encrypted wallet backup (the export bundle from section 2) and run any migration from the trusted pre-upgrade wallet. Never export or copy raw key material, such as a secp256k1 private key: on a pre-upgrade seed wallet that key is the wallet's master seed, so exposing it exposes the whole wallet.
 
 Ethereum is now opt-in. Pass `ethereumConfig` to `initLearnCard` (or `--chain <name>` in the CLI) to turn it on; the address then comes from the new HKDF secp256k1 key.
 
