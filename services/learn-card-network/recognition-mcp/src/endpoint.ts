@@ -19,5 +19,7 @@ export const parseRecognitionEndpoint = (value: string, label: string): URL => {
 };
 
 /** Preserve the destination of a request carrying credentials or private evidence. */
-export const fetchRecognitionEndpoint: typeof fetch = (input, init) =>
-    fetch(input, { ...init, redirect: 'error' });
+export const fetchRecognitionEndpoint = (
+    input: Parameters<typeof fetch>[0],
+    init?: Parameters<typeof fetch>[1]
+): Promise<Response> => fetch(input, { ...init, redirect: 'error' });

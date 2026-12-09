@@ -9,11 +9,15 @@
             "development": "./src/index.ts",
             "types": "./src/index.ts",
             "default": "./dist/index.js"
+        },
+        "./staging": {
+            "development": "./src/staging.ts",
+            "types": "./src/staging.ts",
+            "default": "./dist/staging.js"
         }
     },
     "scripts": {
-        "build": "bun build src/index.ts --target=node --packages=external --outfile=dist/index.js",
-        "start:staging": "bun --conditions=development src/staging-main.ts",
+        "build": "bun build src/index.ts src/staging.ts --target=node --packages=external --outdir=dist",
         "test": "vitest run",
         "test:integration": "vitest run --config vitest.integration.config.ts",
         "demo:codex": "LEARNCARD_RECOGNITION_CODEX_DEMO=1 vitest run --config vitest.integration.config.ts",

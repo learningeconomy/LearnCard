@@ -1,6 +1,6 @@
 # Recognition MCP staging pilot
 
-The staging host serves one published badge from one LearnCard organization to one pre-registered OAuth client. It can list the badge, draft a nomination, and return a link to the signed-in LearnCard batch review page. Use disposable staging accounts and sample evidence for the pilot.
+The existing `mcp-learncard-staging` Fly app can serve Recognition on a second HTTPS hostname. The Recognition endpoint serves one published badge from one LearnCard organization to one pre-registered OAuth client. It can list the badge, draft a nomination, and return a link to the signed-in LearnCard batch review page. Use disposable staging accounts and sample evidence for the pilot.
 
 ## Prepare the enrollment
 
@@ -12,7 +12,7 @@ The current AI Passport OAuth flow issues Passport scopes and uses the client ID
 
 The MCP host checks the token against the configured signing keys and enrollment. Before each authorized MCP request it rechecks the Brain grant and confirms that the grant exposes only the enrolled badge. This catches a revoked, replaced, or broadened grant while the OAuth token is still valid.
 
-## Configure and deploy the host
+## Enable Recognition on the existing staging app
 
 | Setting                          | Value                                                                                  |
 | -------------------------------- | -------------------------------------------------------------------------------------- |
@@ -26,24 +26,15 @@ The MCP host checks the token against the configured signing keys and enrollment
 | `RECOGNITION_PILOT_BRAIN_TOKEN`  | The private credential for that grant, injected as a Fly secret                        |
 | `RECOGNITION_PILOT_BOOST_ID`     | UUID of the published badge template                                                   |
 
-The stage entrypoint pins Brain to `https://staging.network.learncard.com/trpc` and review links to `https://staging.learncard.ai`. Fly uses port 8080. An operator with access to the staging organization supplies the issuer, Fly app, and enrollment settings before deploying. Use Fly secrets for the private token and keep the enrollment values out of Git.
+Recognition uses `https://staging.network.learncard.com/trpc` for Brain and `https://staging.learncard.ai` for review links. The shared listener on port 3000 routes each configured hostname to its own MCP app. The existing Fly hostname continues serving AI Passport with its own OAuth issuer and scopes. Fly staging without Recognition settings still serves AI Passport on its configured hostname.
 
-Build the image or deploy to the assigned Fly app from the repository root.
-
-```sh
-docker build -f services/learn-card-network/recognition-mcp/Dockerfile.staging \
-    -t learncard-recognition-mcp:staging .
-```
-
-```sh
-fly deploy . --app "$RECOGNITION_STAGING_FLY_APP" \
-    --config services/learn-card-network/recognition-mcp/fly.staging.toml \
-    --dockerfile services/learn-card-network/recognition-mcp/Dockerfile.staging
-```
+1. Add the approved Recognition hostname to the existing staging app with `fly certs add "$RECOGNITION_HOST" --app mcp-learncard-staging`. Apply the [DNS records Fly requests](https://docs.fly.io/networking/custom-domain) and wait for its TLS certificate. Set `RECOGNITION_RESOURCE_URL` to that hostname's HTTPS root URL.
+2. Stage all Recognition settings together on that app. Use an operator-managed secrets file outside the repository with only the settings listed above, then run `fly secrets import --stage --app mcp-learncard-staging < "$RECOGNITION_SECRETS_FILE"`.
+3. Deploy through the existing [AI Passport MCP staging process](../../ai-passport-backend/MCP-STAGING.md). Its health check uses the original AI Passport hostname.
 
 ## Run the staging check
 
-1. With the enrolled host and issuer online, fetch `/.well-known/oauth-protected-resource` on the MCP origin. Check that the resource exactly matches the configured audience, the authorization server matches the configured issuer, and the supported scope is `recognition:draft`. Fetch authorization metadata at the advertised issuer and confirm its issuer identity and PKCE support.
+1. Fetch `/.well-known/oauth-protected-resource` on both hostnames. Confirm that AI Passport still advertises `mcp:read` and `mcp:write`. Recognition should advertise its own exact resource, configured issuer, and `recognition:draft` scope. Fetch authorization metadata at the Recognition issuer and confirm its issuer identity and PKCE support.
 2. From a separate working directory, launch the [MCP Inspector CLI](https://github.com/modelcontextprotocol/inspector/blob/main/clients/cli/README.md) with the pre-registered client. With a fresh client session, sign in as the enrolled LearnCard account and consent when prompted.
 
     ```sh

@@ -19,7 +19,6 @@ export type RecognitionStagingConfig = {
     grantId: string;
     brainToken: string;
     boostId: string;
-    port: number;
 };
 
 export const readRecognitionStagingConfig = (env: NodeJS.ProcessEnv): RecognitionStagingConfig => {
@@ -63,11 +62,6 @@ export const readRecognitionStagingConfig = (env: NodeJS.ProcessEnv): Recognitio
         throw new TypeError('Set a badge template UUID in RECOGNITION_PILOT_BOOST_ID');
     }
 
-    const port = Number(env.PORT ?? '8080');
-    if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-        throw new TypeError('Set PORT to a valid TCP port');
-    }
-
     return {
         resourceUrl: resource.href,
         issuerUrl,
@@ -80,7 +74,6 @@ export const readRecognitionStagingConfig = (env: NodeJS.ProcessEnv): Recognitio
         grantId: requireValue('RECOGNITION_PILOT_GRANT_ID'),
         brainToken: requireValue('RECOGNITION_PILOT_BRAIN_TOKEN'),
         boostId,
-        port,
     };
 };
 

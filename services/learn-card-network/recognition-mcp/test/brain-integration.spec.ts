@@ -706,7 +706,6 @@ it('serves staging discovery and checks the exact live Brain grant over MCP HTTP
                 grantId,
                 brainToken,
                 boostId,
-                port,
             })
         );
 

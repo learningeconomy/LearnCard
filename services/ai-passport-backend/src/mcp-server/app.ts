@@ -11,6 +11,7 @@ import {
 import { JWT_SECRET } from '../constants/env';
 import { BACKEND_URL, MCP_SERVER_URL, OAUTH_ENDPOINTS } from './constants';
 import { getRegisteredClient } from './oauth/clients';
+import { createStagingMcpApp } from './staging-hosts';
 import { aiPassportMcpTools } from './tools';
 import { logSafeEvent } from '../logging';
 
@@ -90,5 +91,6 @@ export const startMcpServer = () => {
         logSafeEvent('warn', 'auth_verification_warning');
     }
 
-    return listenMcpApp(app, { onEvent: (level, event) => logSafeEvent(level, event) });
+    const hostedApp = createStagingMcpApp(app, MCP_SERVER_URL, process.env);
+    return listenMcpApp(hostedApp, { onEvent: (level, event) => logSafeEvent(level, event) });
 };

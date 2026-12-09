@@ -48,6 +48,10 @@ primary_region = 'sjc'
   timeout = "2s"
   path = "/.well-known/oauth-protected-resource"
 
+  # Fly checks the Machine directly. Use the Passport hostname for host routing.
+  [http_service.checks.headers]
+    Host = "mcp-learncard-staging.fly.dev"
+
 [[vm]]
   memory = '2gb'
   cpu_kind = 'shared'

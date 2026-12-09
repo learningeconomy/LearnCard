@@ -34,7 +34,6 @@ describe('Recognition staging settings', () => {
             grantId: pilot.RECOGNITION_PILOT_GRANT_ID,
             brainToken: pilot.RECOGNITION_PILOT_BRAIN_TOKEN,
             boostId: pilot.RECOGNITION_PILOT_BOOST_ID,
-            port: 8080,
         });
     });
 
@@ -47,7 +46,6 @@ describe('Recognition staging settings', () => {
         { RECOGNITION_PILOT_SUBJECT: 'pilot@example.test' },
         { RECOGNITION_PILOT_BRAIN_TOKEN: undefined },
         { RECOGNITION_PILOT_BOOST_ID: 'a badge name' },
-        { PORT: '65536' },
     ])('refuses an invalid staging combination %j', changes => {
         expect(() => readRecognitionStagingConfig({ ...pilot, ...changes })).toThrow();
     });
