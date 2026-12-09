@@ -58,7 +58,7 @@ startNativeSQLiteInit();
     registerExternalUrlOpener();
 
     // Resolve and bootstrap TenantConfig before anything else.
-    // This sets up Firebase, auth config, network store, Sentry, and Userflow.
+    // This sets up Firebase, auth config, network store, and Sentry.
     const tenantConfig = await bootstrapTenantConfig();
     markStartupPhase('tenant');
 

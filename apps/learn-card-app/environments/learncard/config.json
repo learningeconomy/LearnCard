@@ -81,6 +81,7 @@
     },
     "features": {
         "aiFeatures": true,
+        "classlinkSso": true,
         "appStore": true,
         "analytics": true,
         "themeSwitching": true,
@@ -105,7 +106,6 @@
         "sentryEnv": "production",
         "sentryTraceDomains": ["network.learncard.com", "api.learncard.app", "cloud.learncard.com"],
         "launchDarklyClientId": "63dabf3982caed12cac3e55c",
-        "userflowToken": "ct_qq6z63mixbhyzbzsgmivgrftda",
         "analyticsProvider": "posthog",
         "posthogHost": "https://us.i.posthog.com",
         "posthogKey": "phc_GnoH7LTUUjRQXHr3D5KIa3fTsyvYsgWVAKxpV9fWvgV",

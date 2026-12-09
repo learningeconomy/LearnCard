@@ -14,8 +14,11 @@ const RESUMABLE_PATHS = new Set([
 ]);
 
 /** Where a signed-out visitor to a private path goes. Most paths don't come back after login. */
-export const loginRedirectFor = (pathname: string, search = ''): string => {
+export const loginRedirectFor = (pathname: string, search = '', hash = ''): string => {
     const path = (pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname).toLowerCase();
+    // Recognition review links carry the selected grants in the fragment.
+    if (/^\/recognition\/review\/[^/]+$/.test(path))
+        return `/login?redirectTo=${encodeURIComponent(pathname + hash)}`;
     // In-app message links keep their original (case-preserved, still-encoded) message ID.
     if (/^\/m\/[^/]+$/.test(path))
         return `/login?redirectTo=${encodeURIComponent(getInAppMessageEntryPath(pathname) + search)}`;
@@ -31,6 +34,9 @@ export default function PrivateRoutes() {
     return isLoggedIn ? (
         <Outlet />
     ) : (
-        <Navigate replace to={loginRedirectFor(location.pathname, location.search)} />
+        <Navigate
+            replace
+            to={loginRedirectFor(location.pathname, location.search, location.hash)}
+        />
     );
 }

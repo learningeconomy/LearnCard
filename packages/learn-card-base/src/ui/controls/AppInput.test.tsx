@@ -123,16 +123,18 @@ describe('AppInput', () => {
         const onValueChange = vi.fn();
         render(<AppInput onValueChange={onValueChange} />);
 
+        // Leaving the field makes the browser dispatch the native `change`, then blur: one report.
         await userEvent.type(input(), 'Hi');
-        fireEvent(input(), new Event('change', { bubbles: true }));
+        expect(onValueChange).not.toHaveBeenCalled();
+        await userEvent.tab();
         expect(onValueChange.mock.calls).toEqual([['Hi']]);
 
-        // Already reported: blurring without a further edit does not fire again.
+        // Already reported: a blur without a further edit does not fire again.
         fireEvent.blur(input());
         expect(onValueChange).toHaveBeenCalledTimes(1);
 
         await userEvent.type(input(), '!');
-        fireEvent.blur(input());
+        await userEvent.tab();
         expect(onValueChange.mock.calls).toEqual([['Hi'], ['Hi!']]);
     });
 

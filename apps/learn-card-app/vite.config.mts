@@ -27,7 +27,7 @@ import { cssModulesInEvaluationOrder, orderEntryCss } from './src/buildPlugins/e
 import { serveStaticDevHtml } from './scripts/serve-static-dev-html';
 import { warmDevServer } from './scripts/warm-dev-server';
 import { documentBrandingFor } from './src/config/documentBranding';
-import { createManualChunks } from './src/buildPlugins/vendorChunks';
+import { createCodeSplitting } from './src/buildPlugins/vendorChunks';
 import { parseLearnCardAppEnvironment } from './src/config/buildEnvironment';
 import { registryProxyDevServer } from '../../packages/learn-card-base/src/registry-proxy/registryProxyDevServer';
 
@@ -367,6 +367,29 @@ const browserStdlibAliases = Object.fromEntries(
     Object.entries(stdlibbrowser).filter(([name]) => name !== 'module' && name !== 'node:module')
 );
 
+// Lazy modules every launch loads right after the entry: the app shell and the pages AppRouter
+// preloads (dashboard, wallet). Their static graphs share one chunk. The route table is React
+// Router's route config (src/routes.ts), so there is no route-table module to group here.
+// LoginPage is not here: it has no ROUTE_PRELOAD entry, so a signed-in launch must not load it.
+const BOOT_ROOTS = [
+    'src/FullApp.tsx',
+    'src/pages/dashboard/DashboardPage.tsx',
+    'src/pages/wallet/WalletPage.tsx',
+];
+
+// The native first-launch intro renders before FullApp loads, so what it shares with the boot
+// graph goes in its own chunk. LoginPage and what it pulls in load only on /login.
+const INTRO_ROOTS = ['src/components/intro-slides/IntroSlides.tsx'];
+const LOGIN_ROOTS = ['src/pages/login/LoginPage.tsx'];
+
+// React Router's client build sets preserveEntrySignatures: "exports-only", which Rolldown rejects
+// together with a group's includeDependenciesRecursively: false (the capacitor-device group). Without
+// it that group also takes the plugin's static imports, but the entry graph already holds
+// @capacitor/core, so they stay in app-initial.
+const forReactRouterBuild = ({ groups }: ReturnType<typeof createCodeSplitting>) => ({
+    groups: groups.map(({ includeDependenciesRecursively: _recursive, ...group }) => group),
+});
+
 const paraglideBaseLocale = (
     JSON.parse(readFileSync(path.join(__dirname, 'project.inlang/settings.json'), 'utf8')) as {
         baseLocale: string;
@@ -465,8 +488,19 @@ export const learnCardViteConfig = async (
             rollupOptions: {
                 onwarn: paraglideMissingKeyOnWarn,
                 output: {
-                    // Rolldown (Vite 8) only takes the function form. See vendorChunks.ts.
-                    manualChunks: createManualChunks({ paraglideBaseLocale }),
+                    // Vendor groups plus one initial, one boot, one login and one intro-shared chunk. See vendorChunks.ts.
+                    codeSplitting: forReactRouterBuild(
+                        createCodeSplitting({
+                            paraglideBaseLocale,
+                            // The static graphs of the entry and of the root route module, which every load fetches.
+                            entryRoots: ['src/entry.client.tsx', 'src/root.tsx'].map(file =>
+                                path.resolve(__dirname, file)
+                            ),
+                            bootRoots: BOOT_ROOTS.map(file => path.resolve(__dirname, file)),
+                            introRoots: INTRO_ROOTS.map(file => path.resolve(__dirname, file)),
+                            loginRoots: LOGIN_ROOTS.map(file => path.resolve(__dirname, file)),
+                        })
+                    ),
                 },
             },
         },

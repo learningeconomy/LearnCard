@@ -24,6 +24,13 @@ describe('loginRedirectFor', () => {
         );
     });
 
+    it('keeps the selected grants in a recognition review link', () => {
+        const batch = `/recognition/review/${'a'.repeat(64)}`;
+        expect(redirectTarget(loginRedirectFor(batch, '', '#selected=one,two'))).toBe(
+            `${batch}#selected=one,two`
+        );
+    });
+
     it('sends other private paths to plain /login', () => {
         expect(loginRedirectFor('/Wallet', '?x=1')).toBe('/login');
         expect(loginRedirectFor('/m/a/b')).toBe('/login');

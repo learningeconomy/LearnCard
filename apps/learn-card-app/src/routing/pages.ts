@@ -77,6 +77,7 @@ export const PAGES = {
     contractUpdateReview: lazyPage(() => import('../pages/consentFlow/ContractUpdateReviewRoute')),
     walletServiceWorker: lazyPage(() => import('../pages/walletServiceWorker/WalletServiceWorker')),
     claimBoost: lazyPage(() => import('../pages/claimBoost/ClaimBoost')),
+    recognitionReview: lazyPage(() => import('../pages/recognition/RecognitionBatchReviewPage')),
     approveAccount: lazyPage(() => import('../pages/approveAccount/ApproveAccount')),
     socialBadges: lazyPage(() => import('../pages/socialBadgesPage/SocialBadgesPage')),
     accomplishments: lazyPage(() => import('../pages/accomplishments/AccomplishmentsPage')),

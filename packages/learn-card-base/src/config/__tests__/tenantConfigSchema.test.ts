@@ -118,7 +118,6 @@ describe('tenantConfigSchema', () => {
             features: {},
             observability: {
                 launchDarklyClientId: 'test-ld-id',
-                userflowToken: 'test-uf-token',
             },
             links: {},
             native: {
@@ -331,6 +330,29 @@ describe('tenantConfigSchema', () => {
         expect(result.branding.desktopLoginBgUrl).toBeUndefined();
         expect(result.branding.desktopLoginBgAltUrl).toBeUndefined();
     });
+
+    it.each([{}, { userflowToken: 'retired-test-token' }])(
+        'accepts observability configuration with retired properties: %j',
+        legacyProperties => {
+            const result = tenantConfigSchema.parse({
+                ...DEFAULT_LEARNCARD_TENANT_CONFIG,
+                features: { ...DEFAULT_LEARNCARD_TENANT_CONFIG.features, analytics: false },
+                observability: {
+                    ...DEFAULT_LEARNCARD_TENANT_CONFIG.observability,
+                    ...legacyProperties,
+                    analyticsProvider: 'firebase',
+                },
+            });
+
+            expect(result.features.analytics).toBe(false);
+            expect(result.observability.analyticsProvider).toBe('firebase');
+            expect(result.observability).toEqual({
+                ...DEFAULT_LEARNCARD_TENANT_CONFIG.observability,
+                ...legacyProperties,
+                analyticsProvider: 'firebase',
+            });
+        }
+    );
 
     it('preserves extra fields via .passthrough()', () => {
         const withExtra = {

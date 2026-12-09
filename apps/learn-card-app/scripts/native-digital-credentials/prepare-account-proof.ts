@@ -105,7 +105,6 @@ if (values['after-sync']) {
         sentryEnv: 'native-local-proof',
         sentryTraceDomains: [],
         launchDarklyClientId: '',
-        userflowToken: '',
         analyticsProvider: 'noop',
         posthogKey: '',
         googleMapsApiKey: '',

@@ -85,6 +85,7 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     priv('/m/:messageId', 'inAppMessage'),
     priv('/app-store/admin', 'appStoreAdmin'),
     priv('/notifications', 'notifications'),
+    priv('/recognition/review/:batchId', 'recognitionReview'),
     priv('/account/secure', 'secureAccount'),
     priv('/contacts', 'addressBook'),
     priv('/contacts/pending', 'addressBook', 'contacts-pending'),

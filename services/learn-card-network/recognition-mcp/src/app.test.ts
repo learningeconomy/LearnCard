@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createRecognitionMcpApp } from './app';
 import {
     createRecognitionMcpAuth,
+    RECOGNITION_AUTHOR_SCOPE,
     RECOGNITION_DRAFT_SCOPE,
     type RecognitionOAuthClaims,
 } from './auth';
@@ -16,6 +17,8 @@ const issuerUrl = 'https://auth.recognition.example.test';
 const resourceUrl = 'https://recognition.example.test/';
 const identity = { subject: 'subject-1', clientId: 'client-1' };
 const grantId = 'grant-1';
+const replacementGrantId = 'grant-2';
+const grantBinding = { ...identity, grantId };
 const redirectUri = 'https://client.example.test/oauth/callback';
 const draftInput = {
     boostId: '5e916240-95e0-418b-a429-a87924caf28a',
@@ -38,7 +41,7 @@ const mintFixture = (overrides: Partial<RecognitionOAuthClaims> = {}, signingKey
     const claims = encode({
         issuer: issuerUrl,
         audience: resourceUrl,
-        ...identity,
+        ...grantBinding,
         scopes: [RECOGNITION_DRAFT_SCOPE],
         expiresAt: Math.floor(Date.now() / 1000) + 300,
         ...overrides,
@@ -64,7 +67,7 @@ const verifyFixture = async (token: string): Promise<RecognitionOAuthClaims | nu
 };
 
 const verifyOAuthAccessToken = vi.fn(verifyFixture);
-const resolveGrant = vi.fn<(subject: typeof identity) => Promise<string | null>>();
+const resolveGrant = vi.fn<(binding: typeof grantBinding) => Promise<string | null>>();
 const listRecognitionTemplates = vi.fn<RecognitionBrain['listRecognitionTemplates']>();
 const draftRecognition = vi.fn<RecognitionBrain['draftRecognition']>();
 const onEvent = vi.fn();
@@ -111,9 +114,10 @@ const rpc = (
     token: string | undefined,
     method = 'tools/list',
     params: unknown = {},
-    { signal, origin }: { signal?: AbortSignal; origin?: string } = {}
+    { signal, origin }: { signal?: AbortSignal; origin?: string } = {},
+    endpoint = loopback
 ) =>
-    fetch(`${loopback}/`, {
+    fetch(endpoint + '/', {
         method: 'POST',
         headers: {
             ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -174,6 +178,9 @@ describe('Recognition MCP HTTP authentication', () => {
         { issuer: `${issuerUrl}/` },
         { subject: '' },
         { clientId: '' },
+        { grantId: undefined },
+        { grantId: '' },
+        { grantId: ' grant-1' },
         { expiresAt: 0 },
         { expiresAt: Number.POSITIVE_INFINITY },
     ])('rejects verified claims outside the Recognition contract %o', async overrides => {
@@ -207,14 +214,182 @@ describe('Recognition MCP HTTP authentication', () => {
         }
     );
 
+    it('requests only the missing scope from its own metadata after verifying the other scope', async () => {
+        const authorGrantId = 'author-grant';
+        const publishRecognitionTemplate = vi.fn();
+        const app = createRecognitionMcpApp({
+            auth: {
+                ...auth,
+                resolveAuthorGrant: async ({ grantId }) =>
+                    grantId === authorGrantId ? grantId : null,
+            },
+            brain,
+            authorBrain: { draftRecognitionTemplate: vi.fn(), publishRecognitionTemplate },
+        });
+        const scopedServer = await new Promise<Server>(resolve => {
+            const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+        });
+        try {
+            const endpoint = 'http://127.0.0.1:' + (scopedServer.address() as AddressInfo).port;
+            const draftOnly = mintFixture();
+            const authorOnly = mintFixture({ authorGrantId, scopes: [RECOGNITION_AUTHOR_SCOPE] });
+            const cases = [
+                {
+                    token: draftOnly,
+                    tool: {
+                        name: 'publish_recognition_template',
+                        arguments: { boostId: draftInput.boostId },
+                    },
+                    scope: RECOGNITION_AUTHOR_SCOPE,
+                },
+                {
+                    token: authorOnly,
+                    tool: { name: 'list_recognition_templates', arguments: {} },
+                    scope: RECOGNITION_DRAFT_SCOPE,
+                },
+            ];
+            const metadata = new URL('.well-known/oauth-protected-resource', resourceUrl).href;
+            for (const { token, tool, scope } of cases) {
+                const result = await rpc(token, 'tools/call', tool, undefined, endpoint);
+                expect(result.status).toBe(200);
+                const response = await result.json();
+                expect(response).toMatchObject({
+                    result: {
+                        structuredContent: { error: { code: 'unauthorized' } },
+                        _meta: {
+                            'mcp/www_authenticate': [
+                                'Bearer resource_metadata="' +
+                                    metadata +
+                                    '", error="insufficient_scope", ' +
+                                    'error_description="Authorize this Recognition action", scope="' +
+                                    scope +
+                                    '"',
+                            ],
+                        },
+                        isError: true,
+                    },
+                });
+                expect(JSON.stringify(response)).not.toContain(token);
+            }
+            expect(publishRecognitionTemplate).not.toHaveBeenCalled();
+            expect(listRecognitionTemplates).not.toHaveBeenCalled();
+
+            const unverified = await rpc(
+                mintFixture({ audience: 'https://other.example.test/' }),
+                'tools/call',
+                cases[0]?.tool,
+                undefined,
+                endpoint
+            );
+            expect(unverified.status).toBe(401);
+            expect(await unverified.json()).toMatchObject({ error: 'invalid_token' });
+
+            const published = {
+                boostId: draftInput.boostId,
+                boostUri: 'lc:network:example.test/trpc:boost:' + draftInput.boostId,
+                name: 'Reviewed badge',
+                status: 'PROVISIONAL',
+            };
+            publishRecognitionTemplate.mockResolvedValueOnce(published);
+            const publish = (lock?: boolean) =>
+                rpc(
+                    authorOnly,
+                    'tools/call',
+                    {
+                        name: 'publish_recognition_template',
+                        arguments: {
+                            boostId: draftInput.boostId,
+                            ...(lock === undefined ? {} : { lock }),
+                        },
+                    },
+                    undefined,
+                    endpoint
+                );
+            await expect((await publish()).json()).resolves.toMatchObject({
+                result: { structuredContent: published },
+            });
+            publishRecognitionTemplate.mockResolvedValueOnce({ ...published, status: 'LIVE' });
+            await expect((await publish(true)).json()).resolves.toMatchObject({
+                result: { structuredContent: { ...published, status: 'LIVE' } },
+            });
+            expect(
+                publishRecognitionTemplate.mock.calls.map(([, arguments_]) => arguments_)
+            ).toEqual([
+                { boostId: draftInput.boostId },
+                { boostId: draftInput.boostId, lock: true },
+            ]);
+        } finally {
+            await new Promise<void>(resolve => scopedServer.close(() => resolve()));
+        }
+    });
+
     it('requires a live grant before returning the MCP tool catalog', async () => {
         resolveGrant.mockResolvedValue(null);
 
         const response = await rpc(mintFixture());
 
         expect(response.status).toBe(401);
-        expect(resolveGrant).toHaveBeenCalledExactlyOnceWith(identity);
+        expect(resolveGrant).toHaveBeenCalledExactlyOnceWith(grantBinding);
         expect(listRecognitionTemplates).not.toHaveBeenCalled();
+        expect(draftRecognition).not.toHaveBeenCalled();
+    });
+
+    it('keeps two live grants for the same OAuth identity separate', async () => {
+        resolveGrant.mockImplementation(async ({ grantId: requested }) =>
+            requested === grantId || requested === replacementGrantId ? requested : null
+        );
+        const params = { name: 'draft_recognition', arguments: draftInput };
+        const results = await Promise.all([
+            rpc(mintFixture(), 'tools/call', params),
+            rpc(mintFixture({ grantId: replacementGrantId }), 'tools/call', params),
+        ]);
+
+        expect(results.map(result => result.status)).toEqual([200, 200]);
+        expect(resolveGrant).toHaveBeenCalledWith(grantBinding);
+        expect(resolveGrant).toHaveBeenCalledWith({ ...identity, grantId: replacementGrantId });
+        expect(draftRecognition).toHaveBeenCalledTimes(2);
+        expect(draftRecognition).toHaveBeenCalledWith(
+            { grantId, clientId: identity.clientId },
+            draftInput,
+            expect.any(AbortSignal)
+        );
+        expect(draftRecognition).toHaveBeenCalledWith(
+            { grantId: replacementGrantId, clientId: identity.clientId },
+            draftInput,
+            expect.any(AbortSignal)
+        );
+    });
+
+    it('denies a revoked grant while a separate grant for the same identity remains live', async () => {
+        resolveGrant.mockImplementation(async ({ grantId: requested }) =>
+            requested === replacementGrantId ? replacementGrantId : null
+        );
+        const params = { name: 'draft_recognition', arguments: draftInput };
+
+        const revoked = await rpc(mintFixture(), 'tools/call', params);
+        expect(revoked.status).toBe(401);
+        expect(await revoked.json()).toMatchObject({ error: 'invalid_token' });
+
+        const live = await rpc(mintFixture({ grantId: replacementGrantId }), 'tools/call', params);
+        expect(live.status).toBe(200);
+        expect(draftRecognition).toHaveBeenCalledExactlyOnceWith(
+            { grantId: replacementGrantId, clientId: identity.clientId },
+            draftInput,
+            expect.any(AbortSignal)
+        );
+    });
+
+    it('denies a resolver response that remaps the token to a replacement grant', async () => {
+        resolveGrant.mockResolvedValue(replacementGrantId);
+
+        const response = await rpc(mintFixture(), 'tools/call', {
+            name: 'draft_recognition',
+            arguments: draftInput,
+        });
+
+        expect(response.status).toBe(401);
+        expect(await response.json()).toMatchObject({ error: 'invalid_token' });
+        expect(resolveGrant).toHaveBeenCalledExactlyOnceWith(grantBinding);
         expect(draftRecognition).not.toHaveBeenCalled();
     });
 
@@ -261,7 +436,7 @@ describe('Recognition MCP HTTP authentication', () => {
             draftInput,
             expect.any(AbortSignal)
         );
-        expect(resolveGrant.mock.calls).toEqual([[identity], [identity], [identity]]);
+        expect(resolveGrant.mock.calls).toEqual([[grantBinding], [grantBinding], [grantBinding]]);
     });
 
     it('proxies an authorization request with the Recognition resource and PKCE challenge', async () => {
@@ -435,5 +610,63 @@ describe('Recognition MCP tool responses', () => {
                 },
             },
         });
+    });
+
+    it('reports malformed template mutation receipts as upstream failures', async () => {
+        const authorGrantId = 'author-grant';
+        const malformedReceipt = vi.fn().mockResolvedValue({ boostId: 'invalid-template-id' });
+        const app = createRecognitionMcpApp({
+            auth: {
+                ...auth,
+                resolveAuthorGrant: async ({ grantId }) =>
+                    grantId === authorGrantId ? grantId : null,
+            },
+            brain,
+            authorBrain: {
+                draftRecognitionTemplate: malformedReceipt,
+                publishRecognitionTemplate: malformedReceipt,
+            },
+        });
+        const authorServer = await new Promise<Server>(resolve => {
+            const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+        });
+
+        try {
+            const endpoint = 'http://127.0.0.1:' + (authorServer.address() as AddressInfo).port;
+            const token = mintFixture({ authorGrantId, scopes: [RECOGNITION_AUTHOR_SCOPE] });
+            const tools = [
+                {
+                    name: 'draft_recognition_template',
+                    arguments: {
+                        template: {
+                            name: 'Reviewed badge',
+                            description: 'Recognizes mentoring',
+                            criteria: { narrative: 'Mentored a learner' },
+                        },
+                    },
+                },
+                {
+                    name: 'publish_recognition_template',
+                    arguments: { boostId: draftInput.boostId },
+                },
+            ];
+            for (const tool of tools) {
+                const response = await rpc(token, 'tools/call', tool, undefined, endpoint);
+                expect(response.status).toBe(200);
+                expect(await response.json()).toMatchObject({
+                    result: {
+                        isError: true,
+                        structuredContent: {
+                            error: {
+                                code: 'upstream_unavailable',
+                                message: 'The Recognition service returned an invalid response.',
+                            },
+                        },
+                    },
+                });
+            }
+        } finally {
+            await new Promise<void>(resolve => authorServer.close(() => resolve()));
+        }
     });
 });
