@@ -39,22 +39,6 @@ vi.mock('../../hooks/useAiConsentToggle', () => ({
     useAiConsentToggle: () => ({ handleAiToggle: state.toggle }),
 }));
 vi.mock('../../i18n', () => ({ useLocale: () => 'en' }));
-vi.mock('@ionic/react', () => ({
-    IonToggle: (props: {
-        checked: boolean;
-        disabled?: boolean;
-        'aria-label': string;
-        onIonChange: (e: { detail: { checked: boolean } }) => void;
-    }) => (
-        <input
-            type="checkbox"
-            aria-label={props['aria-label']}
-            checked={props.checked}
-            disabled={props.disabled}
-            onChange={e => props.onIonChange({ detail: { checked: e.target.checked } })}
-        />
-    ),
-}));
 
 afterEach(() => {
     cleanup();
@@ -76,9 +60,9 @@ describe('AI privacy policy', () => {
         expect(screen.getAllByText(m['launchpad.aiDisabledLocked']())).toHaveLength(2);
         expect(screen.queryByText(m['launchpad.aiDisabledPrivacy']())).toBeNull();
         expect(screen.queryByRole('alert')).toBeNull();
-        const toggle = screen.getByRole('checkbox', { name: m['settings.aiFeatures']() });
-        expect(toggle).toBeDisabled();
-        expect(toggle).not.toBeChecked();
+        const toggle = screen.getByRole('switch', { name: m['settings.aiFeatures']() });
+        expect(toggle).toHaveAttribute('aria-disabled', 'true');
+        expect(toggle).toHaveAttribute('aria-checked', 'false');
         fireEvent.click(toggle);
         expect(state.toggle).not.toHaveBeenCalled();
     });
@@ -113,6 +97,8 @@ describe('AI privacy policy', () => {
             </MemoryRouter>
         );
         expect(screen.getByText(m['launchpad.aiDisabledPrivacy']())).toBeInTheDocument();
-        expect(screen.getByRole('checkbox', { name: m['settings.aiFeatures']() })).toBeEnabled();
+        expect(
+            screen.getByRole('switch', { name: m['settings.aiFeatures']() })
+        ).not.toHaveAttribute('aria-disabled', 'true');
     });
 });
