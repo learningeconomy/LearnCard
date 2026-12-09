@@ -163,13 +163,26 @@ describe('LearnCloud hash helper', () => {
         expect(await hash(learnCard as never, MESSAGE)).toBe(IMPORTED_SECP256K1_DIGEST);
     });
 
+    it('uses the owning DIDKey seed when a later plugin overrides invoke.getKey', async () => {
+        const didkey = await seedLearnCard('a'.repeat(64));
+        const learnCard = await didkey.addPlugin({
+            name: 'Shadowing getKey',
+            methods: { getKey: () => 'bb'.repeat(32) },
+        } as never);
+
+        expect((learnCard.invoke as { getKey: () => string }).getKey()).toBe('bb'.repeat(32));
+        expect(await hash(learnCard as never, MESSAGE)).toBe(
+            'e3294d73449b03afb13cedf911bb0993b3a4669d58e0999dcd7914005c40f114'
+        );
+    });
+
     it('falls back to secp256k1.d for an ID plane without getKey', async () => {
         const { learnCard, keypair } = await customIdPlaneLearnCard(await importedKeys());
 
         expect(learnCard.invoke).not.toHaveProperty('getKey');
         expect(await hash(learnCard as never, MESSAGE)).toBe(IMPORTED_SECP256K1_DIGEST);
-        expect(keypair).toHaveBeenCalledTimes(1);
         expect(keypair).toHaveBeenCalledWith(expect.anything(), 'secp256k1');
+        expect(keypair.mock.calls.every(([, algorithm]) => algorithm === 'secp256k1')).toBe(true);
     });
 
     it('works for an ID plane with no ed25519 key', async () => {

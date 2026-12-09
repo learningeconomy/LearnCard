@@ -30,7 +30,9 @@ const hexSeedToBytes = (seed: string): Uint8Array => {
  * On main the DIDKey plugin used the raw seed as its secp256k1 key, so that `d` was
  * base64url(seed bytes). The DIDKey plugin now derives secp256k1 via labelled HKDF. We use the
  * seed from `getKey` only when the active secp256k1 key is exactly the key the DIDKey plugin
- * derives from that seed, which proves the seed belongs to the provider that owns the key.
+ * derives from that seed. The seed is read from the provider that owns the active key (see
+ * `activeSecp256k1Provider`), never from the global `invoke.getKey`, which a later plugin can
+ * override.
  * Then we feed base64url of the seed bytes (left-padded to 32 bytes the same way the DIDKey
  * plugin pads short seeds), i.e. main's raw-seed `d`. In every other case (no `getKey`, an
  * unrelated `getKey`, imported or custom keys) we read the active secp256k1.d exactly as main
@@ -39,9 +41,31 @@ const hexSeedToBytes = (seed: string): Uint8Array => {
  * Do not copy this pattern for new keys; use the labelled HKDF registry in
  * @learncard/didkey-plugin instead.
  */
+type IdPlugin = {
+    id?: { did?: unknown; keypair?: (learnCard: unknown, algorithm: string) => unknown };
+    methods?: { getKey?: (learnCard: unknown) => unknown };
+};
+
+/**
+ * The plugin that answers `learnCard.id.keypair('secp256k1')`, found the same way core routes
+ * the ID plane: the first plugin implementing `id` whose `keypair` returns without throwing.
+ * Invoke methods are last-plugin-wins, so `learnCard.invoke.getKey` may belong to a different
+ * plugin; reading the owner's own `methods.getKey` avoids that.
+ */
+const activeSecp256k1Provider = (learnCard: LearnCloudDependentLearnCard): IdPlugin | undefined =>
+    (learnCard.plugins as IdPlugin[]).find(plugin => {
+        if (!plugin.id || !('did' in plugin.id) || !plugin.id.keypair) return false;
+
+        try {
+            return plugin.id.keypair(learnCard, 'secp256k1') !== undefined;
+        } catch {
+            return false;
+        }
+    });
+
 const legacyIndexKeyInput = (learnCard: LearnCloudDependentLearnCard): string => {
     const secp256k1 = learnCard.id.keypair('secp256k1');
-    const seed = learnCard.invoke.getKey?.();
+    const seed = activeSecp256k1Provider(learnCard)?.methods?.getKey?.(learnCard);
 
     if (typeof seed !== 'string' || !HEX_SEED.test(seed)) return secp256k1.d;
 
