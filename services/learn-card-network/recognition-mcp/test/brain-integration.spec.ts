@@ -18,6 +18,7 @@ import {
     VCValidator,
 } from '@learncard/types';
 import Redis from 'ioredis';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
 
 import { appRouter, createContext } from '../../brain-service/src/app';
@@ -29,6 +30,7 @@ import { testUnsignedBoost } from '../../brain-service/test/helpers/send';
 import { createRecognitionBrain, createRecognitionMcpApp, RECOGNITION_DRAFT_SCOPE } from '../src';
 import { runFridayRecognition, type FridayRunnerOptions } from '../src/friday-nominations';
 import { createFridayFileStore } from '../src/friday-store';
+import { createRecognitionStagingApp } from '../src/staging';
 import { runCodexRecognitionDemo } from './codex-demo';
 import { startRecognitionClaimSigner } from './claim-signing-fixture';
 
@@ -628,5 +630,195 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
         }
     } finally {
         await client.close();
+    }
+});
+
+it('serves staging discovery and checks the exact live Brain grant over MCP HTTP', async () => {
+    const didkit = await readFile(
+        new URL(
+            '../../../../packages/plugins/didkit/src/didkit/pkg/didkit_wasm_bg.wasm',
+            import.meta.url
+        )
+    );
+    const initTestWallet = () =>
+        initLearnCard({ seed: randomBytes(32).toString('hex'), didkit, network: brainUrl });
+    const [issuer, recipient] = await Promise.all([initTestWallet(), initTestWallet()]);
+    const issuerProfileId = `staging-recognition-issuer-${randomUUID().slice(0, 8)}`;
+    const recipientProfileId = `staging-recognition-recipient-${randomUUID().slice(0, 8)}`;
+    const name = 'Recognition Staging Integration Badge';
+    const subject = issuer.id.did();
+    const issuerDid = await issuer.invoke.createServiceProfile({
+        profileId: issuerProfileId,
+        displayName: 'Recognition Staging Test Issuer',
+    });
+    await recipient.invoke.createProfile({ profileId: recipientProfileId });
+    const uri = await issuer.invoke.createBoost(
+        { ...testUnsignedBoost, issuer: issuerDid, name },
+        { name, status: 'LIVE' }
+    );
+    const boostId = uri.split(':').at(-1)!;
+    const grantId = await issuer.invoke.addAuthGrant({
+        name: 'Recognition staging test grant',
+        scope: `recognition:draft:${boostId}`,
+    });
+    const brainToken = await issuer.invoke.getAPITokenForAuthGrant(grantId);
+    const clientId = 'recognition-staging-test-client';
+    const siteOrigin = 'https://learncard.example.test';
+
+    const { privateKey, publicKey } = await generateKeyPair('ES256');
+    const kid = 'recognition-staging-test-key';
+    const jwk = { ...(await exportJWK(publicKey)), kid, alg: 'ES256', use: 'sig' };
+    const issuerServer = createServer((req, res) => {
+        if (req.url !== '/jwks') {
+            res.writeHead(404).end();
+            return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+            JSON.stringify({ keys: [jwk] })
+        );
+    });
+    const stagingServer = createServer();
+    const client = new Client({ name: 'recognition-staging-integration', version: '1.0.0' });
+
+    const loopbackPort = async (server: typeof stagingServer): Promise<number> => {
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        return (server.address() as AddressInfo).port;
+    };
+
+    try {
+        const [issuerPort, port] = await Promise.all([
+            loopbackPort(issuerServer),
+            loopbackPort(stagingServer),
+        ]);
+        const issuerUrl = `http://127.0.0.1:${issuerPort}`;
+        const resourceUrl = `http://127.0.0.1:${port}/`;
+        stagingServer.on(
+            'request',
+            createRecognitionStagingApp({
+                resourceUrl,
+                issuerUrl,
+                jwksUrl: `${issuerUrl}/jwks`,
+                brainUrl,
+                siteOrigin,
+                subject,
+                clientId,
+                redirectUri: 'https://chat.example.test/oauth/callback',
+                grantId,
+                brainToken,
+                boostId,
+                port,
+            })
+        );
+
+        const metadataUrl = new URL('.well-known/oauth-protected-resource', resourceUrl);
+        const discovery = await fetch(metadataUrl);
+        expect(discovery.status).toBe(200);
+        expect(await discovery.json()).toMatchObject({
+            resource: resourceUrl,
+            authorization_servers: [issuerUrl],
+            scopes_supported: [RECOGNITION_DRAFT_SCOPE],
+        });
+
+        const listTool = (token?: string) =>
+            fetch(resourceUrl, {
+                method: 'POST',
+                headers: {
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json, text/event-stream',
+                },
+                body: JSON.stringify({
+                    jsonrpc: '2.0',
+                    id: 1,
+                    method: 'tools/call',
+                    params: { name: 'list_recognition_templates' },
+                }),
+            });
+        const unauthenticated = await listTool();
+        expect(unauthenticated.status).toBe(401);
+        expect(unauthenticated.headers.get('www-authenticate')).toContain(
+            `resource_metadata="${metadataUrl.href}"`
+        );
+        await unauthenticated.text();
+
+        const issueToken = (
+            claims: { subject?: string; clientId?: string; grantId?: string; scope?: string } = {}
+        ) =>
+            new SignJWT({
+                client_id: claims.clientId ?? clientId,
+                grant_id: claims.grantId ?? grantId,
+                scope: claims.scope ?? RECOGNITION_DRAFT_SCOPE,
+            })
+                .setProtectedHeader({ alg: 'ES256', typ: 'at+jwt', kid })
+                .setIssuer(issuerUrl)
+                .setAudience(resourceUrl)
+                .setSubject(claims.subject ?? subject)
+                .setIssuedAt()
+                .setJti(randomUUID())
+                .setExpirationTime('5m')
+                .sign(privateKey);
+
+        for (const mismatch of [
+            { subject: recipient.id.did() },
+            { clientId: 'other-client' },
+            { grantId: randomUUID() },
+            { scope: `${RECOGNITION_DRAFT_SCOPE} recognition:author` },
+        ]) {
+            const rejected = await listTool(await issueToken(mismatch));
+            expect(rejected.status).toBe(401);
+            expect(await rejected.json()).toMatchObject({ error: 'invalid_token' });
+        }
+
+        const token = await issueToken();
+        await client.connect(
+            new StreamableHTTPClientTransport(new URL(resourceUrl), {
+                requestInit: { headers: { Authorization: `Bearer ${token}` } },
+            })
+        );
+
+        const tools = await client.listTools();
+        expect(tools.tools.map(tool => tool.name).sort()).toEqual([
+            'draft_recognition',
+            'get_recognition_batch_status',
+            'list_recognition_templates',
+            'prepare_recognition_batch',
+        ]);
+        expect(await client.callTool({ name: 'list_recognition_templates' })).toMatchObject({
+            structuredContent: { records: [{ boostId, name, status: 'LIVE' }] },
+        });
+        const input = {
+            boostId,
+            recipientProfileId,
+            evidenceRefs: ['https://example.test/recognition/staging-proof'],
+        };
+        const draft = await client.callTool({ name: 'draft_recognition', arguments: input });
+        const { draftId } = RecognitionDraftReceiptValidator.parse(draft.structuredContent);
+        expect(await getRecognitionDraft({ issuerProfileId, grantId }, draftId)).toMatchObject(
+            input
+        );
+
+        const card = await client.callTool({
+            name: 'prepare_recognition_batch',
+            arguments: { draftIds: [draftId] },
+        });
+        expect(card.structuredContent).toMatchObject({
+            draftCount: 1,
+            nominations: [{ draftId, recipientProfileId, status: 'pending' }],
+            reviewUrl: expect.stringMatching(
+                /^https:\/\/learncard\.example\.test\/recognition\/review\/[0-9a-f]{64}$/u
+            ),
+        });
+        expect(await recipient.invoke.getReceivedCredentials()).toEqual([]);
+
+        await issuer.invoke.revokeAuthGrant(grantId);
+        const denied = await listTool(token);
+        expect(denied.status).toBe(401);
+        expect(await denied.json()).toMatchObject({ error: 'invalid_token' });
+    } finally {
+        await client.close();
+        await Promise.all([
+            new Promise<void>(resolve => stagingServer.close(() => resolve())),
+            new Promise<void>(resolve => issuerServer.close(() => resolve())),
+        ]);
     }
 });

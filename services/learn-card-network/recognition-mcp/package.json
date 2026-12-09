@@ -13,6 +13,7 @@
     },
     "scripts": {
         "build": "bun build src/index.ts --target=node --packages=external --outfile=dist/index.js",
+        "start:staging": "bun --conditions=development src/staging-main.ts",
         "test": "vitest run",
         "test:integration": "vitest run --config vitest.integration.config.ts",
         "demo:codex": "LEARNCARD_RECOGNITION_CODEX_DEMO=1 vitest run --config vitest.integration.config.ts",
@@ -24,7 +25,8 @@
         "@learncard/mcp": "workspace:*",
         "@learncard/network-brain-client": "workspace:*",
         "@learncard/types": "workspace:*",
-        "@trpc/client": "11.8.0"
+        "@trpc/client": "11.8.0",
+        "jose": "^6.2.12"
     },
     "devDependencies": {
         "@learncard/init": "workspace:*",

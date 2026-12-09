@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1
+
+# Match the Bun pin in the monorepo's packageManager.
+ARG BUN_VERSION=1.4.5
+
+# A frozen Bun install validates the entire workspace inventory in bun.lock.
+# Copying just its inputs also keeps dependency installation cached across source edits.
+FROM oven/bun:${BUN_VERSION}-slim AS manifests
+
+WORKDIR /src
+RUN --mount=type=bind,target=/src \
+    mkdir -p /manifests \
+    && find . -name package.json -not -path '*/node_modules/*' -exec cp --parents {} /manifests \; \
+    && cp bun.lock bunfig.toml /manifests/ \
+    && cp -R patches /manifests/patches
+
+FROM oven/bun:${BUN_VERSION}-slim
+
+WORKDIR /app
+ENV NODE_ENV=production \
+    PORT=8080
+
+COPY --from=manifests /manifests ./
+# Select runtime workspaces explicitly. Bun's recursive workspace filter also selects
+# the test-only services listed in devDependencies.
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    bun install --frozen-lockfile --production \
+        --filter '!./' \
+        --filter '@learncard/recognition-mcp' \
+        --filter '@learncard/helpers' \
+        --filter '@learncard/mcp' \
+        --filter '@learncard/network-brain-client' \
+        --filter '@learncard/types'
+
+# The start script uses the workspace development exports to load these sources.
+COPY packages/learn-card-helpers/src ./packages/learn-card-helpers/src
+COPY packages/learn-card-mcp/src ./packages/learn-card-mcp/src
+COPY packages/learn-card-network/brain-client/src ./packages/learn-card-network/brain-client/src
+COPY packages/learn-card-types/src ./packages/learn-card-types/src
+COPY services/learn-card-network/recognition-mcp/src ./services/learn-card-network/recognition-mcp/src
+
+WORKDIR /app/services/learn-card-network/recognition-mcp
+USER bun
+EXPOSE 8080
+
+CMD ["bun", "run", "start:staging"]
