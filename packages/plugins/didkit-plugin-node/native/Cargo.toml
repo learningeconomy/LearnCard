@@ -19,20 +19,11 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 iref = "3.2"
 json-ld-core = "0.12"
 # Use the vendored DIDKit/SSI in the monorepo
-didkit = { path = "../../../../lib/didkit/lib", default-features = false, features = ["w3c", "ed25519", "secp256k1", "tezos", "eip", "ripemd-160", "http-did", "ring"] }
+didkit = { path = "../../../../lib/didkit/lib", default-features = false, features = ["w3c", "ed25519", "secp256k1", "tezos", "eip", "ripemd-160", "http-did", "ring", "jwe"] }
 ssi = { path = "../../../../lib/ssi" }
 ssi-contexts = { path = "../../../../lib/ssi/contexts" }
-# JWE dependencies
-chacha20poly1305 = "0.10"
-x25519-dalek = { version = "2", features = ["static_secrets"] }
-ed25519-dalek = "2.2"
-sha2 = "0.10"
-rand_chacha = "0.3"
-byteorder = "1"
-base64 = "0.21"
+# DAG-CBOR dependencies
 anyhow = "1"
-multibase = "0.9"
-bs58 = "0.5"
 libipld = { version = "0.16", features = ["serde-codec"] }
 unsigned-varint = "0.7.0"
 

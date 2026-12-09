@@ -357,9 +357,11 @@ export type LCAPluginDependentMethods = {
     getDidAuthVp: (options?: ProofOptions) => Promise<VP | string>;
     getProfile: () => Promise<LCNVisibleProfile | undefined>;
     generateEd25519KeyFromBytes: (bytes: Uint8Array) => JWKWithPrivateKey;
+    deriveXWingKeyFromJwk?: (keypair: JWKWithPrivateKey) => JWKWithPrivateKey;
     keyToDid: (type: 'key', keypair: JWKWithPrivateKey) => string;
     resolveDid: (did: string) => Promise<DidDocument>;
     addDidMetadata: (metadata: Partial<DidDocument>) => Promise<boolean>;
+    clearDidWebCache?: () => Promise<void>;
     decryptDagJwe: <T>(jwe: JWE, jwks?: JWKWithPrivateKey[]) => Promise<T>;
     crypto: () => Crypto;
 };

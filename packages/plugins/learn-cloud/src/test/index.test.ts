@@ -26,6 +26,7 @@ vi.mock('@learncard/learn-cloud-client', () => ({
     getClient: (...args: unknown[]) => mockGetClient(...args),
 }));
 
+import { LEGACY_X25519_JWE_ALG, XWING_JWE_ALG } from '@learncard/types';
 import { getLearnCloudPlugin } from '../';
 
 const makeW3cVc = () => ({
@@ -380,6 +381,104 @@ describe('LearnCloud Plugin', () => {
             issuer: 'did:web:issuer.example',
             type: ['VerifiableCredential', 'SdJwtVcCredential', 'Employment'],
             credentialSubject: { name: 'Ada' },
+        });
+    });
+
+    describe('LearnCloud index CAS lazy re-encryption (N-B2)', () => {
+        const makeRecordJwe = (alg: string, ciphertext: string) => ({
+            protected: 'p',
+            iv: 'iv',
+            ciphertext,
+            tag: 'tag',
+            recipients: [
+                {
+                    header: { alg, iv: 'riv', tag: 'rtag', kid: 'did:key:z6MkHolder#k' },
+                    encrypted_key: 'ek',
+                },
+            ],
+        });
+
+        it('respects enableXWingLazyReencryption flag, verifies before replaceIfCurrent CAS, handles CAS loss, and terminates', async () => {
+            const current = { id: 'rec-1', uri: 'lc:cred:1' };
+            const legacyJwe = makeRecordJwe(LEGACY_X25519_JWE_ALG, 'old-ct');
+            const xwingJwe = makeRecordJwe(XWING_JWE_ALG, 'new-xwing-ct');
+            const encryptedPage = { ciphertext: 'page' };
+            const getForUpdate = vi.fn().mockResolvedValue(encryptedPage);
+            const replaceIfCurrent = vi.fn().mockResolvedValue(true);
+
+            mockGetClient.mockResolvedValue({
+                ...mockClient,
+                index: {
+                    get: { query: vi.fn() },
+                    getForUpdate: { query: getForUpdate },
+                    replaceIfCurrent: { mutate: replaceIfCurrent },
+                },
+            });
+
+            // (a) Default flag OFF -> no replaceIfCurrent write
+            const lcOff = makeLearnCard();
+            lcOff.invoke.decryptDagJwe.mockImplementation(async value =>
+                value === encryptedPage ? { records: [{ encryptedRecord: legacyJwe }] } : current
+            );
+            const pluginOff = await getLearnCloudPlugin(lcOff as never, 'https://cloud.example');
+
+            await expect(
+                pluginOff.methods.learnCloudGetIndexRecordForUpdate(lcOff as never, 'rec-1')
+            ).resolves.toEqual([current]);
+            expect(replaceIfCurrent).not.toHaveBeenCalled();
+
+            // (b) Flag ON + legacy record -> verified CAS replaceIfCurrent called with expectedCiphertext
+            const lcOn = makeLearnCard();
+            lcOn.invoke.createDagJwe.mockResolvedValue(xwingJwe);
+            lcOn.invoke.decryptDagJwe.mockImplementation(async value =>
+                value === encryptedPage ? { records: [{ encryptedRecord: legacyJwe }] } : current
+            );
+            const pluginOn = await getLearnCloudPlugin(
+                lcOn as never,
+                'https://cloud.example',
+                [],
+                [],
+                true,
+                { enableXWingLazyReencryption: true }
+            );
+
+            await expect(
+                pluginOn.methods.learnCloudGetIndexRecordForUpdate(lcOn as never, 'rec-1')
+            ).resolves.toEqual([current]);
+            expect(replaceIfCurrent).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    id: 'hash:rec-1',
+                    expectedCiphertext: 'old-ct',
+                })
+            );
+
+            // (c) Concurrent CAS loses (replaceIfCurrent returns false) -> read still succeeds
+            replaceIfCurrent.mockResolvedValueOnce(false);
+            await expect(
+                pluginOn.methods.learnCloudGetIndexRecordForUpdate(lcOn as never, 'rec-1')
+            ).resolves.toEqual([current]);
+
+            // (d) Verification mismatch -> no replaceIfCurrent write, read still succeeds
+            replaceIfCurrent.mockClear();
+            lcOn.invoke.decryptDagJwe.mockImplementation(async value => {
+                if (value === encryptedPage) return { records: [{ encryptedRecord: legacyJwe }] };
+                if (value === xwingJwe) return { id: 'rec-1', uri: 'corrupted' };
+
+                return current;
+            });
+            await expect(
+                pluginOn.methods.learnCloudGetIndexRecordForUpdate(lcOn as never, 'rec-1')
+            ).resolves.toEqual([current]);
+            expect(replaceIfCurrent).not.toHaveBeenCalled();
+
+            // (e) Already X-Wing -> no replaceIfCurrent write (termination)
+            lcOn.invoke.decryptDagJwe.mockImplementation(async value =>
+                value === encryptedPage ? { records: [{ encryptedRecord: xwingJwe }] } : current
+            );
+            await expect(
+                pluginOn.methods.learnCloudGetIndexRecordForUpdate(lcOn as never, 'rec-1')
+            ).resolves.toEqual([current]);
+            expect(replaceIfCurrent).not.toHaveBeenCalled();
         });
     });
 });

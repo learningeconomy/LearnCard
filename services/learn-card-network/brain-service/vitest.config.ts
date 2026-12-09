@@ -41,6 +41,8 @@ export default createVitestConfig(brainServicePreset, {
             'src/campaign-unsubscribe.test.ts',
             'src/helpers/campaign-webhook.helpers.test.ts',
             'src/constants/integration-events.test.ts',
+            'src/dids.xwing.test.ts',
+            'src/accesslayer/integration/webhook.xwing.test.ts',
             'src/helpers/integration-webhook-secret.helpers.test.ts',
             'src/helpers/integrations.helpers.test.ts',
             'src/helpers/integration-event-cursor.helpers.test.ts',

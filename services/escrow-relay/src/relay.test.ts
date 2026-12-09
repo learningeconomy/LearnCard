@@ -1,8 +1,12 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
+    EMAIL_RELAY_V2_ALGORITHM,
+    EMAIL_RELAY_V2_ENVELOPE_VERSION,
     bufferToBase64,
     encryptEmailRelayPayload,
+    generateXWingKeyPair,
+    toArrayBuffer,
     type EmailRelayEnvelope,
 } from '@learncard/sss-key-manager';
 
@@ -162,5 +166,47 @@ describe('escrow relay', () => {
             })
         ).resolves.toMatchObject({ statusCode: 401, body: { accepted: false } });
         expect(sender.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('accepts v2 X-Wing encrypted envelopes alongside v1 P-256 keys (N9)', async () => {
+        const xwing = generateXWingKeyPair();
+        const xwingKeyId = 'relay-xwing-key-1';
+        const dualConfig: EscrowRelayConfig = {
+            ...config,
+            privateKeys: {
+                ...config.privateKeys,
+                [xwingKeyId]: bufferToBase64(toArrayBuffer(xwing.secretKey)),
+            },
+        };
+        const sendEmail = vi.fn<RelayPostmarkSender['sendEmail']>(async () => ({
+            messageId: 'postmark-xwing-message-id',
+            errorCode: 0,
+            message: 'OK',
+        }));
+        const payload = await encryptEmailRelayPayload(
+            {
+                targetEmail: 'pqc@example.com',
+                recoveryKey: `0002${'cd'.repeat(48)}`,
+                confirmationCode: '778899',
+                branding: { brandName: 'Relay Tenant', fromDomain: 'tenant.example' },
+            },
+            bufferToBase64(toArrayBuffer(xwing.publicKey)),
+            xwingKeyId
+        );
+
+        expect(payload.version).toBe(EMAIL_RELAY_V2_ENVELOPE_VERSION);
+        expect(payload.algorithm).toBe(EMAIL_RELAY_V2_ALGORITHM);
+
+        const response = await createEscrowRelayHandler(dualConfig, { sendEmail })({
+            authorization: AUTHORIZATION,
+            body: { payload, expectedRecipient: 'pqc@example.com' },
+        });
+
+        expect(response).toEqual({
+            statusCode: 200,
+            body: { accepted: true, messageId: 'postmark-xwing-message-id', error: '' },
+        });
+        expect(sendEmail).toHaveBeenCalledOnce();
+        expect(sendEmail.mock.calls[0]?.[0].TextBody).toContain(`0002${'cd'.repeat(48)}`);
     });
 });

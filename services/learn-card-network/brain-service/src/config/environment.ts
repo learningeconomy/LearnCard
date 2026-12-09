@@ -200,6 +200,10 @@ export const brainServiceEnvironmentShape = {
     TRACE_CONSOLE: optionalEnvironmentBoolean.default(true),
     TRACE_JSON: optionalEnvironmentBoolean.default(false),
     BITSTRING_STATUS_LIST_ALLOW_SMALL: optionalEnvironmentBoolean.default(false),
+    /** Phase B/C PQC X-Wing rollout flags (default false; see PR2 rollout plan). */
+    PQC_PUBLISH_XWING_KEYS: optionalEnvironmentBoolean.default(false),
+    PQC_WRITE_XWING: optionalEnvironmentBoolean.default(false),
+    PQC_LAZY_REENCRYPT_XWING: optionalEnvironmentBoolean.default(false),
 } satisfies z.ZodRawShape;
 
 type SkillEmbeddingEnvironment = {
@@ -513,5 +517,15 @@ export const parseBrainServiceEnvironment = (
         }
     );
 };
+
+/** Live readers for PQC X-Wing rollout flags (so flips and tests take effect without restart). */
+export const isPqcPublishXWingKeysEnabled = (): boolean =>
+    optionalEnvironmentBoolean.parse(process.env.PQC_PUBLISH_XWING_KEYS) ?? false;
+
+export const isPqcWriteXWingEnabled = (): boolean =>
+    optionalEnvironmentBoolean.parse(process.env.PQC_WRITE_XWING) ?? false;
+
+export const isPqcLazyReencryptXWingEnabled = (): boolean =>
+    optionalEnvironmentBoolean.parse(process.env.PQC_LAZY_REENCRYPT_XWING) ?? false;
 
 export const environment = parseBrainServiceEnvironment(process.env);

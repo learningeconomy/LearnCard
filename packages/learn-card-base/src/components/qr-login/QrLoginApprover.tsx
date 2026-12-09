@@ -87,7 +87,7 @@ export const QrLoginApprover: React.FC<QrLoginApproverProps> = ({
             const parsed = JSON.parse(rawData) as QrPayload;
 
             if (parsed.sessionId) {
-                await lookupSession(parsed.sessionId);
+                await lookupSession(parsed.sessionId, parsed.xwingPublicKeySha256);
             }
         } catch {
             // If QR data isn't valid JSON, treat it as a session ID / short code

@@ -64,6 +64,7 @@ interface SessionData {
     sessionId: string;
     shortCode: string;
     publicKey: string;
+    xwingPublicKey?: string;
     status: 'pending' | 'approved';
     encryptedPayload?: string;
     approverDid?: string;
@@ -108,6 +109,8 @@ export const qrLoginRouter = t.router({
             z.object({
                 /** Base64-encoded ephemeral X25519 public key from Device B */
                 publicKey: z.string().min(1),
+                /** Optional base64-encoded 1,216-byte ephemeral X-Wing public key from Device B (Phase B) */
+                xwingPublicKey: z.string().min(1).max(2_048).optional(),
             })
         )
         .output(
@@ -139,6 +142,7 @@ export const qrLoginRouter = t.router({
                 sessionId,
                 shortCode,
                 publicKey: input.publicKey,
+                ...(input.xwingPublicKey ? { xwingPublicKey: input.xwingPublicKey } : {}),
                 status: 'pending',
             };
 
@@ -182,6 +186,7 @@ export const qrLoginRouter = t.router({
             z.object({
                 sessionId: z.string(),
                 publicKey: z.string(),
+                xwingPublicKey: z.string().optional(),
                 status: z.enum(['pending', 'approved']),
                 encryptedPayload: z.string().optional(),
                 approverDid: z.string().optional(),
@@ -226,6 +231,7 @@ export const qrLoginRouter = t.router({
             return {
                 sessionId: session.sessionId,
                 publicKey: session.publicKey,
+                ...(session.xwingPublicKey ? { xwingPublicKey: session.xwingPublicKey } : {}),
                 status: session.status,
                 encryptedPayload: session.encryptedPayload,
                 approverDid: session.approverDid,
@@ -254,9 +260,9 @@ export const qrLoginRouter = t.router({
                 sessionId: z.string().min(1),
 
                 /**
-                 * Base64-encoded encrypted payload.
-                 * Contains the device share encrypted with the session's
-                 * ephemeral public key via X25519 + AES-GCM.
+                 * JSON-encoded encrypted payload.
+                 * Contains the device share encrypted with either v2 X-Wing + AES-GCM
+                 * or legacy v1 X25519 + AES-GCM.
                  */
                 encryptedPayload: z.string().min(1),
 

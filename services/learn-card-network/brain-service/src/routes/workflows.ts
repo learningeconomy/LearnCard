@@ -991,7 +991,7 @@ async function handleInboxClaimPresentation(
         throw new TRPCError({
             code: 'BAD_REQUEST',
             message:
-                'Unable to encrypt inbox delivery. The holder DID must resolve to a supported X25519 key-agreement method.',
+                'Unable to encrypt inbox delivery. The holder DID must resolve to a supported key-agreement method.',
         });
     }
     claimedCredentials.push(...inboxDeliveries.map(delivery => delivery.credential));

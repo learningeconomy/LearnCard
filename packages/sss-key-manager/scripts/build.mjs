@@ -10,6 +10,9 @@ const nodeResolveExternal = (bundleEsmOnly = false) =>
             const esmOnly = [
                 `${path.sep}cborg${path.sep}`,
                 `${path.sep}@noble${path.sep}ed25519${path.sep}`,
+                `${path.sep}@noble${path.sep}post-quantum${path.sep}`,
+                `${path.sep}@noble${path.sep}curves${path.sep}`,
+                `${path.sep}@noble${path.sep}hashes${path.sep}`,
             ];
             if (bundleEsmOnly && esmOnly.some(segment => resolved.includes(segment)))
                 return resolved;

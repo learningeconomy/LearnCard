@@ -1,4 +1,4 @@
-import type { JWE } from '@learncard/types';
+import { hasLegacyX25519Recipient, type JWE } from '@learncard/types';
 
 import type { AgentNetworkWallet } from '../helpers/learnCard.helpers';
 
@@ -20,6 +20,29 @@ export type EncryptionService = {
         value: T | EncryptedJsonEnvelopeV1,
         aad: string
     ) => Promise<{ value: T; legacyPlaintext: boolean }>;
+    reencryptEnvelopeToXWing?: <T>(
+        value: EncryptedJsonEnvelopeV1,
+        aad: string
+    ) => Promise<{ value: T; reencrypted?: EncryptedJsonEnvelopeV1 }>;
+};
+
+const shouldWriteXWing = (): boolean => process.env.PQC_WRITE_XWING === 'true';
+
+const shouldLazyReencryptXWing = (): boolean => process.env.PQC_LAZY_REENCRYPT_XWING === 'true';
+
+const canonicalize = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonicalize);
+
+    if (value !== null && typeof value === 'object') {
+        const source = value as Record<string, unknown>;
+        const sorted: Record<string, unknown> = {};
+
+        for (const key of Object.keys(source).sort()) sorted[key] = canonicalize(source[key]);
+
+        return sorted;
+    }
+
+    return value;
 };
 
 export const isEncryptedEnvelope = (value: unknown): value is EncryptedJsonEnvelopeV1 =>
@@ -41,6 +64,9 @@ export const isEncryptedEnvelope = (value: unknown): value is EncryptedJsonEnvel
         typeof value.jwe === 'object'
     );
 
+export const needsXWingEnvelopeReencryption = (value: unknown): value is EncryptedJsonEnvelopeV1 =>
+    shouldLazyReencryptXWing() && isEncryptedEnvelope(value) && hasLegacyX25519Recipient(value.jwe);
+
 export const createFieldAad = ({
     collectionName,
     ownerDid,
@@ -61,8 +87,48 @@ export const createLearnCardDagJweEncryptionService = ({
     keyId: string;
     getWallet: () => Promise<AgentNetworkWallet>;
 }): EncryptionService => {
+    const encryptToXWing = async <T>(
+        value: T,
+        aad: string
+    ): Promise<EncryptedJsonEnvelopeV1 | undefined> => {
+        const wallet = await getWallet();
+
+        if (
+            typeof wallet.invoke.deriveXWingKeyFromJwk !== 'function' ||
+            typeof wallet.invoke.createDagJweForKeys !== 'function'
+        ) {
+            return undefined;
+        }
+
+        const recipientDid = wallet.id.did('key');
+        const { d: _private, ...publicXWingJwk } = wallet.invoke.deriveXWingKeyFromJwk(
+            wallet.id.keypair()
+        );
+        const jwe = await wallet.invoke.createDagJweForKeys(
+            { aad, value },
+            [{ jwk: publicXWingJwk }],
+            [],
+            true
+        );
+
+        return {
+            __learnCardAiAgentEncrypted: true,
+            version: 1,
+            format: 'dag-jwe',
+            kid: keyId,
+            recipientDid,
+            jwe,
+        };
+    };
+
     const service: EncryptionService = {
         encryptJson: async (value, aad) => {
+            if (shouldWriteXWing()) {
+                const xwingEnvelope = await encryptToXWing(value, aad);
+
+                if (xwingEnvelope) return xwingEnvelope;
+            }
+
             const wallet = await getWallet();
             const recipientDid = wallet.id.did('key');
             const jwe = await wallet.invoke.createDagJwe({ aad, value }, [recipientDid]);
@@ -82,8 +148,9 @@ export const createLearnCardDagJweEncryptionService = ({
                 envelope.jwe
             );
 
-            if (decrypted.aad !== aad)
+            if (decrypted.aad !== aad) {
                 throw new Error('Encrypted AI Agent field metadata mismatch.');
+            }
 
             return decrypted.value;
         },
@@ -94,6 +161,26 @@ export const createLearnCardDagJweEncryptionService = ({
                 value: await service.decryptJson(value, aad),
                 legacyPlaintext: false,
             };
+        },
+        reencryptEnvelopeToXWing: async <T>(
+            envelope: EncryptedJsonEnvelopeV1,
+            aad: string
+        ): Promise<{ value: T; reencrypted?: EncryptedJsonEnvelopeV1 }> => {
+            const value = await service.decryptJson<T>(envelope, aad);
+
+            if (!needsXWingEnvelopeReencryption(envelope)) return { value };
+
+            const candidate = await encryptToXWing(value, aad);
+
+            if (!candidate || hasLegacyX25519Recipient(candidate.jwe)) return { value };
+
+            const verified = await service.decryptJson<T>(candidate, aad);
+
+            if (JSON.stringify(canonicalize(verified)) !== JSON.stringify(canonicalize(value))) {
+                throw new Error('AI Agent X-Wing re-encryption verification failed.');
+            }
+
+            return { value, reencrypted: candidate };
         },
     };
 
