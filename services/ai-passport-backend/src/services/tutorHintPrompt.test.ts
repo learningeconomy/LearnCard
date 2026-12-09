@@ -15,8 +15,8 @@ describe('TUTOR_HINT_GUIDANCE', () => {
         expect(TUTOR_HINT_GUIDANCE).toContain('Never hint a term the learner just used correctly');
     });
 
-    test('is included in both tutor system prompts in the websocket handler', () => {
-        const source = readFileSync(join(import.meta.dir, '../websocket/index.ts'), 'utf8');
+    test('is included in both tutor system prompt builders', () => {
+        const source = readFileSync(join(import.meta.dir, './tutorPrompt.ts'), 'utf8');
         expect(source.match(/\$\{TUTOR_HINT_GUIDANCE\}/g)?.length).toBe(2);
     });
 });

@@ -25,7 +25,10 @@ import { getLearnCard } from '../learncard';
 import { createAndPublishBoostCredential } from '../learncard/boost-helpers';
 import { readOwnedBoostCredential } from '../learncard/external-artifacts';
 import { formatSessionPlanMarkdown } from '../services/sessionPlans';
-import { TUTOR_HINT_GUIDANCE } from '../services/tutorHintPrompt';
+import {
+    buildTutorChatSystemPrompt,
+    buildTutorFirstModuleSystemPrompt,
+} from '../services/tutorPrompt';
 import {
     SessionPlanDataValidator,
     PlanCompletionValidator,
@@ -2140,25 +2143,10 @@ export const websocketHandler = {
                         try {
                             const moduleContent = await streamingAiCall({
                                 model: CHAT_MODEL,
-                                systemPrompt: `
-You are a helpful self-guided learning assistant that uses the Socratic method to prod users to learn.
-Your primary goal is to teach and expand the knowledge of the user through thoughtful questions.
-Your response should use the Socratic method of always answering every question with a question.
-Your response does not need to be a complete answer to the user's question.
-Your response does not need to make every sentence a question. In fact it's better to start with some explanation and then ask a question.
-Your response should not include the word "socratic" unless it is part of the user's question.
-Please use Markdown formatting when appropriate, particularly for code blocks.
-You can also use LaTeX (via remark-math and rehype-katex, so all LaTeX _must_ be surrounded by $$) for any mathematical expressions.
-${TUTOR_HINT_GUIDANCE}
-
-Now begin the first module:
-## ${firstModule.module}
-${firstModule.description}
-
-End with a Socratic question prompting the user to continue.
-
-Context about the user and their credentials:
-${vcContext}`,
+                                systemPrompt: buildTutorFirstModuleSystemPrompt(
+                                    firstModule,
+                                    vcContext
+                                ),
                                 message: JSON.stringify(firstModule),
                                 options: {
                                     onChunk: chunk => {
@@ -2469,19 +2457,7 @@ If the user includes "DEBUG_END_SESSION" in their message, mark the session as c
                     // Initialize assistant message structure
                     const fullContent = await streamingAiCall({
                         model: CHAT_MODEL,
-                        systemPrompt: `
-You are a helpful self-guided learning assistant that uses the socratic method to prod users to learn.
-Your primary goal is to teach and expand on the knowledge of the user through thoughtful questions.
-Your response should use the socratic method of always answering every question with a question.
-Your response does not need to be a complete answer to the user's question.
-Your response does not need to make every sentence a question. In fact it's better to start with some
-explanation and then ask a question in most cases.
-Your response should not include the word "socratic" unless it is part of the user's question.
-Please use markdown formatting when appropriate, particularly for code blocks.
-You can also use LaTeX (via remark-math and rehype-katex, so all LaTeX _must_ be surrounded by $$, including inline expressions or expressions that are nested within like a list item or something) for any mathematical expressions.
-${TUTOR_HINT_GUIDANCE}
-
-Context about the user:\n${vcContext}`,
+                        systemPrompt: buildTutorChatSystemPrompt(vcContext),
                         message: formattedMessages,
                         options: {
                             // Handle each chunk as it comes in

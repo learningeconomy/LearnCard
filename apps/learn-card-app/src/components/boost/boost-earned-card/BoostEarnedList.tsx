@@ -14,6 +14,7 @@ import {
     BoostPageViewModeType,
     CredentialListSkeleton,
     useCredentialCollection,
+    useTenantConfig,
 } from 'learn-card-base';
 import type { CredentialCategory } from 'learn-card-base/types/credentials';
 import {
@@ -21,6 +22,7 @@ import {
     SubheaderContentType,
 } from '../../main-subheader/MainSubHeader.types';
 import CategoryEmptyPlaceholder from '../../empty-placeholder/CategoryEmptyPlaceHolder';
+import { getStagingCapstoneOpenButtonAttributes } from '../../../native-smoke/capstoneFixture';
 
 type CategoryType = CredentialCategory | 'Hidden';
 
@@ -47,6 +49,9 @@ const BoostEarnedList: React.FC<BoostEarnedListProps> = ({
     const searchActive = credentialSearchStore.use.isSearchActive();
     const searchString = credentialSearchStore.use.searchString() || '';
     const searching = searchActive && searchString.trim().length > 0;
+    const { stage } = useTenantConfig();
+    const isStagingPortfolioSearch =
+        stage === 'staging' && category === CredentialCategoryEnum.accomplishment && searching;
     const {
         records,
         matches,
@@ -98,6 +103,9 @@ const BoostEarnedList: React.FC<BoostEarnedListProps> = ({
             boostPageViewMode={viewMode}
             loading={credentialsLoading}
             textColor={textColor}
+            getOpenButtonAttributes={
+                isStagingPortfolioSearch ? getStagingCapstoneOpenButtonAttributes : undefined
+            }
         />
     ));
 

@@ -1,5 +1,90 @@
 # learn-card-core
 
+## 4.0.2
+
+### Patch Changes
+
+- Updated dependencies [[`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713)]:
+    - @learncard/types@7.2.0
+    - @learncard/core@11.0.2
+    - @learncard/helpers@2.1.1
+    - @learncard/chapi-plugin@2.0.2
+    - @learncard/did-web-plugin@2.0.2
+    - @learncard/didkey-plugin@2.0.2
+    - @learncard/didkit-plugin@2.0.2
+    - @learncard/encryption-plugin@2.0.2
+    - @learncard/learn-card-plugin@2.0.2
+    - @learncard/network-plugin@5.1.1
+    - @learncard/learn-cloud-plugin@3.0.2
+    - @learncard/openid4vc-plugin@1.0.2
+    - @learncard/sd-jwt-vc-plugin@1.0.2
+    - @learncard/vc-plugin@2.0.2
+    - @learncard/vc-api-plugin@2.0.2
+    - @learncard/vc-templates-plugin@2.0.2
+    - @learncard/vpqr-plugin@2.0.2
+    - @learncard/crypto-plugin@3.0.2
+    - @learncard/dynamic-loader-plugin@2.0.2
+    - @learncard/ethereum-plugin@2.0.2
+    - @learncard/expiration-plugin@2.0.2
+
+## 4.0.1
+
+### Patch Changes
+
+- Updated dependencies [[`74311059e5ec0b0af00e8be09f5243c226b58dc8`](https://github.com/learningeconomy/LearnCard/commit/74311059e5ec0b0af00e8be09f5243c226b58dc8), [`36681c3113deabdba4c9544b1667dd20c5b06ac2`](https://github.com/learningeconomy/LearnCard/commit/36681c3113deabdba4c9544b1667dd20c5b06ac2), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`d8c27a75c3b049acb33937079cebb288cfc9b419`](https://github.com/learningeconomy/LearnCard/commit/d8c27a75c3b049acb33937079cebb288cfc9b419), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`119b802c54cb77dd6c66b08dc6de9aecdeaefcdf`](https://github.com/learningeconomy/LearnCard/commit/119b802c54cb77dd6c66b08dc6de9aecdeaefcdf), [`862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1`](https://github.com/learningeconomy/LearnCard/commit/862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1)]:
+    - @learncard/types@7.1.0
+    - @learncard/network-plugin@5.1.0
+    - @learncard/helpers@2.1.0
+    - @learncard/didkit-plugin@2.0.1
+    - @learncard/core@11.0.1
+    - @learncard/chapi-plugin@2.0.1
+    - @learncard/did-web-plugin@2.0.1
+    - @learncard/didkey-plugin@2.0.1
+    - @learncard/encryption-plugin@2.0.1
+    - @learncard/learn-card-plugin@2.0.1
+    - @learncard/learn-cloud-plugin@3.0.1
+    - @learncard/openid4vc-plugin@1.0.1
+    - @learncard/sd-jwt-vc-plugin@1.0.1
+    - @learncard/vc-plugin@2.0.1
+    - @learncard/vc-api-plugin@2.0.1
+    - @learncard/vc-templates-plugin@2.0.1
+    - @learncard/vpqr-plugin@2.0.1
+    - @learncard/crypto-plugin@3.0.1
+    - @learncard/dynamic-loader-plugin@2.0.1
+    - @learncard/ethereum-plugin@2.0.1
+    - @learncard/expiration-plugin@2.0.1
+
+## 4.0.0
+
+### Major Changes
+
+- [#2201](https://github.com/learningeconomy/LearnCard/pull/2201) [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7) Thanks [@goblincore](https://github.com/goblincore)! - Require Node.js 24 or later for npm installation and use in Node.js. The LearnCard CLI and the CommonJS bundles for the Brain, LearnCloud, and LCA API clients now target Node.js 24. Upgrade Node.js before installing these releases.
+
+### Patch Changes
+
+- Updated dependencies [[`3b63d99cda89b7f528cd7f76e60b48a824b03bd8`](https://github.com/learningeconomy/LearnCard/commit/3b63d99cda89b7f528cd7f76e60b48a824b03bd8), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5), [`4ed7c2118336bd3ab97faab700c6826160b6265f`](https://github.com/learningeconomy/LearnCard/commit/4ed7c2118336bd3ab97faab700c6826160b6265f), [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7), [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d)]:
+    - @learncard/types@7.0.0
+    - @learncard/network-plugin@5.0.0
+    - @learncard/helpers@2.0.0
+    - @learncard/chapi-plugin@2.0.0
+    - @learncard/core@11.0.0
+    - @learncard/crypto-plugin@3.0.0
+    - @learncard/did-web-plugin@2.0.0
+    - @learncard/didkey-plugin@2.0.0
+    - @learncard/didkit-plugin@2.0.0
+    - @learncard/dynamic-loader-plugin@2.0.0
+    - @learncard/encryption-plugin@2.0.0
+    - @learncard/ethereum-plugin@2.0.0
+    - @learncard/expiration-plugin@2.0.0
+    - @learncard/learn-card-plugin@2.0.0
+    - @learncard/learn-cloud-plugin@3.0.0
+    - @learncard/openid4vc-plugin@1.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.0
+    - @learncard/vc-api-plugin@2.0.0
+    - @learncard/vc-plugin@2.0.0
+    - @learncard/vc-templates-plugin@2.0.0
+    - @learncard/vpqr-plugin@2.0.0
+
 ## 3.0.1
 
 ### Patch Changes

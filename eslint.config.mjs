@@ -167,7 +167,6 @@ export default tseslint.config(
         files: [
             'apps/learn-card-app/src/analytics/**/*.{ts,tsx}',
             'apps/learn-card-app/src/constants/sentry.ts',
-            'apps/learn-card-app/src/constants/userflow.ts',
             'apps/learn-card-app/src/theme/store/themeStore.ts',
         ],
         rules: {

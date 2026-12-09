@@ -141,6 +141,9 @@ export const getMinimumTermsForContract = (
     });
     startWriteCategories(terms, writeMode);
 
+    // LC-2421: the HCP section starts with everything it offers on, as the consent link did.
+    if (contract.hcp) terms.hcp = { categories: [...contract.hcp.categories] };
+
     return terms;
 };
 
@@ -187,6 +190,8 @@ export const getFullTermsForContract = (
         terms.write.credentials.categories[key] = true;
     });
     startWriteCategories(terms, writeMode);
+
+    if (contract.hcp) terms.hcp = { categories: [...contract.hcp.categories] };
 
     return terms;
 };

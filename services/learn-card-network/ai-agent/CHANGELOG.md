@@ -1,5 +1,37 @@
 # @learncard/ai-agent-service
 
+## 0.0.23
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/network-brain-client@3.1.1
+    - @learncard/init@4.0.2
+    - @learncard/didkit-plugin@2.0.2
+    - @learncard/didkit-plugin-node@1.0.2
+
+## 0.0.22
+
+### Patch Changes
+
+- Updated dependencies [[`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`822f3d93f26eb7e53d34bdb9c068f140bd217d2c`](https://github.com/learningeconomy/LearnCard/commit/822f3d93f26eb7e53d34bdb9c068f140bd217d2c), [`862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1`](https://github.com/learningeconomy/LearnCard/commit/862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1)]:
+    - @learncard/network-brain-client@3.1.0
+    - @learncard/didkit-plugin@2.0.1
+    - @learncard/init@4.0.1
+    - @learncard/didkit-plugin-node@1.0.1
+
+## 0.0.21
+
+### Patch Changes
+
+- [#2211](https://github.com/learningeconomy/LearnCard/pull/2211) [`d1c00cfc560e86f9bf502309d79bc79f494ab1ae`](https://github.com/learningeconomy/LearnCard/commit/d1c00cfc560e86f9bf502309d79bc79f494ab1ae) Thanks [@dependabot](https://github.com/apps/dependabot)! - Pin Bun 1.4.5 across packageManager, CI, Docker images, and Netlify so those runtimes match the Dependabot oven/bun bump.
+
+- Updated dependencies [[`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7)]:
+    - @learncard/network-brain-client@3.0.0
+    - @learncard/didkit-plugin@2.0.0
+    - @learncard/didkit-plugin-node@1.0.0
+    - @learncard/init@4.0.0
+
 ## 0.0.20
 
 ### Patch Changes

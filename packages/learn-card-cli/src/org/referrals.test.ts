@@ -15,7 +15,7 @@ const program: ReferralProgram = {
 };
 const contract = referralContract(program, {});
 const uri = 'lc:network:localhost%3A4000/trpc:contract:example';
-const mockOwner = () => {
+const mockOwner = (storedProgram = program) => {
     const methods = {
         getContracts: vi
             .fn()
@@ -24,7 +24,7 @@ const mockOwner = () => {
             owner: { profileId: 'partner' },
             referralProgram: program.name,
             name: program.name,
-            contract,
+            contract: referralContract(storedProgram, {}),
             version: 2,
             status: 'active',
         }),
@@ -372,4 +372,134 @@ it('publishes changed recipients and terms together, with no separate audience w
         })
     );
     expect(methods.updateContract.mock.calls.at(-1)?.[2].dryRun).toBeUndefined();
+});
+
+describe('learner-uploaded referral contracts', () => {
+    const uploaded: ReferralProgram = { ...program, outcomes: { mode: 'learner-uploaded' } };
+    const expectedIssuer = 'did:web:issuer.example';
+
+    it('requests only explicit fields and keeps string asks optional', () => {
+        const selected = referralContract(
+            {
+                ...uploaded,
+                asks: { personal: ['email'], verifiableData: ['example:training:track'] },
+                outcomes: { mode: 'learner-uploaded', expectedIssuers: [expectedIssuer] },
+            },
+            { example: { training: { fields: { track: {}, unrelated: {} } } } }
+        );
+        expect(selected).toEqual({
+            expectedIssuers: [expectedIssuer],
+            read: {
+                personal: { email: { required: false } },
+                credentials: {
+                    categories: { 'VerifiableData:example:training:track': { required: false } },
+                },
+            },
+            write: { personal: {}, credentials: { categories: {} } },
+        });
+    });
+
+    it('retains the direct-issuance category and its required flag with or without a mode', () => {
+        for (const mode of [undefined, 'direct'] as const) {
+            const direct = referralContract(
+                {
+                    ...program,
+                    outcomes: { mode, issuer: 'writer', category: 'Work History', required: true },
+                },
+                {}
+            );
+            const credentials = { categories: { 'Work History': { required: true } } };
+            expect(direct).toEqual({
+                read: { personal: { email: { required: false } }, credentials },
+                write: { personal: {}, credentials },
+            });
+        }
+    });
+
+    it('previews a same-mode field change and honors server re-consent classification', async () => {
+        const { methods, apply } = mockOwner(uploaded);
+        methods.reconcileReferralAudience.mockResolvedValue({
+            writers: [],
+            changed: false,
+            frozen: false,
+        });
+        const changes: OrgChange[] = [];
+        const updated: ReferralProgram = {
+            ...uploaded,
+            asks: { personal: [{ key: 'email', required: true }] },
+        };
+        const delta = {
+            read: {
+                personal: { email: { required: true } },
+                credentials: { categories: {} },
+            },
+            write: { personal: {}, credentials: { categories: {} } },
+        };
+        await apply(updated, true, false, changes);
+        expect(changes).toContainEqual(
+            expect.objectContaining({
+                action: 'would-update',
+                detail: expect.stringContaining('--allow-reconsent'),
+            })
+        );
+        expect(methods.updateContract).toHaveBeenCalledExactlyOnceWith(
+            uri,
+            delta,
+            expect.objectContaining({ expectedVersion: 2, dryRun: true })
+        );
+        await expect(apply(updated)).rejects.toThrow(/allow-reconsent/);
+        expect(methods.updateContract.mock.calls.every(call => call[2].dryRun)).toBe(true);
+        await apply(updated, false, true);
+        expect(methods.updateContract).toHaveBeenLastCalledWith(uri, delta, {
+            expectedVersion: 2,
+            reason: expect.any(String),
+        });
+    });
+
+    it('blocks enabling v2 after first consent even when re-consent is allowed', async () => {
+        const { methods, apply } = mockOwner(uploaded);
+        methods.reconcileReferralAudience.mockResolvedValue({
+            writers: [],
+            changed: false,
+            frozen: true,
+        });
+        await expect(apply(uploaded, false, true)).rejects.toThrow(
+            /new contract and a v2 recipient/
+        );
+        expect(methods.updateContract).not.toHaveBeenCalled();
+    });
+
+    it('preserves an omitted or equivalent issuer policy and clears it only on explicit request', async () => {
+        const { methods, apply } = mockOwner();
+        const policy = [expectedIssuer, 'did:web:another.example'];
+        methods.getContract.mockResolvedValue({
+            owner: { profileId: program.partner },
+            referralProgram: program.name,
+            name: program.name,
+            contract: { ...referralContract(uploaded, {}), expectedIssuers: policy },
+            version: 3,
+            status: 'active',
+            readableDeliveryRecipients: [
+                { profileId: 'recipient', enabled: true, disclosureVersion: '2' },
+            ],
+        });
+        methods.reconcileReferralAudience.mockResolvedValue({
+            writers: [],
+            frozen: true,
+            changed: false,
+        });
+        await apply(uploaded);
+        const withIssuers = (expectedIssuers: string[]): ReferralProgram => ({
+            ...uploaded,
+            outcomes: { mode: 'learner-uploaded', expectedIssuers },
+        });
+        await apply(withIssuers([...policy].reverse()));
+        expect(methods.updateContract).not.toHaveBeenCalled();
+        await apply(withIssuers([]), true);
+        expect(methods.updateContract).toHaveBeenCalledExactlyOnceWith(
+            uri,
+            expect.objectContaining({ contract: { expectedIssuers: [] } }),
+            expect.objectContaining({ expectedVersion: 3, dryRun: true })
+        );
+    });
 });
