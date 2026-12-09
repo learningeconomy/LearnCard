@@ -51,6 +51,7 @@
         "@learncard/didkit-plugin": "workspace:*",
         "@learncard/init": "workspace:*",
         "@learncard/mcp": "workspace:*",
+        "@learncard/recognition-mcp": "workspace:*",
         "@learncard/types": "workspace:*",
         "@modelcontextprotocol/sdk": "^1.20.2",
         "@qdrant/js-client-rest": "1.17.0",
