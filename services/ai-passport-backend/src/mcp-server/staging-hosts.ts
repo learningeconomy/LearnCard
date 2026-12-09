@@ -1,19 +1,15 @@
 import express, { type Express } from 'express';
-import {
-    createRecognitionStagingApp,
-    readRecognitionStagingConfig,
-} from '@learncard/recognition-mcp/staging';
 
 import { logSafeEvent } from '../logging';
 
 const FLY_STAGING_APP = 'mcp-learncard-staging';
 
 /** On Fly staging each MCP owns its hostname, discovery endpoints, and verifier. */
-export const createStagingMcpApp = (
+export const createStagingMcpApp = async (
     passportApp: Express,
     passportResourceUrl: string,
     env: NodeJS.ProcessEnv
-): Express => {
+): Promise<Express> => {
     if (env.FLY_APP_NAME !== FLY_STAGING_APP) return passportApp;
 
     const passportUrl = new URL(passportResourceUrl);
@@ -30,6 +26,8 @@ export const createStagingMcpApp = (
 
     if (env.RECOGNITION_RESOURCE_URL) {
         try {
+            const { createRecognitionStagingApp, readRecognitionStagingConfig } =
+                await import('@learncard/recognition-mcp/staging');
             const recognitionConfig = readRecognitionStagingConfig(env);
             const recognitionUrl = new URL(recognitionConfig.resourceUrl);
             if (recognitionUrl.hostname === passportUrl.hostname) {
@@ -37,7 +35,7 @@ export const createStagingMcpApp = (
             }
             registerHost(recognitionUrl, createRecognitionStagingApp(recognitionConfig));
         } catch {
-            // A misconfigured pilot should not stop the shared Passport service.
+            // Keep Passport serving if the Recognition module fails to load or configure.
             logSafeEvent('warn', 'recognition_staging_disabled');
         }
     }

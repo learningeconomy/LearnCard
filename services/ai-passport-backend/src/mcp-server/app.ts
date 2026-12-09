@@ -86,11 +86,11 @@ export const app = createMcpApp({
     beforeErrorHandler: expressApp => Sentry.setupExpressErrorHandler(expressApp),
 });
 
-export const startMcpServer = () => {
+export const startMcpServer = async () => {
     if (!process.env.JWT_SECRET) {
         logSafeEvent('warn', 'auth_verification_warning');
     }
 
-    const hostedApp = createStagingMcpApp(app, MCP_SERVER_URL, process.env);
+    const hostedApp = await createStagingMcpApp(app, MCP_SERVER_URL, process.env);
     return listenMcpApp(hostedApp, { onEvent: (level, event) => logSafeEvent(level, event) });
 };

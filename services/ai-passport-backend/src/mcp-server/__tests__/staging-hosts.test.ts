@@ -151,7 +151,7 @@ test('the Fly health check uses the configured Passport resource host', async ()
 });
 
 test('advertises each staging host’s own resource, issuer, and scopes', async () => {
-    const app = createStagingMcpApp(createPassportApp(), passportResource, stageEnvironment);
+    const app = await createStagingMcpApp(createPassportApp(), passportResource, stageEnvironment);
     await withServer(app, async port => {
         const [passport, recognition, passportAuth, recognitionAuth] = await Promise.all([
             send(port, resourceMetadataPath, { host: passportHost }),
@@ -179,7 +179,7 @@ test('advertises each staging host’s own resource, issuer, and scopes', async 
 });
 
 test('serves separate HTTP auth challenges and keeps the bearer tokens on their own host', async () => {
-    const app = createStagingMcpApp(createPassportApp(), passportResource, stageEnvironment);
+    const app = await createStagingMcpApp(createPassportApp(), passportResource, stageEnvironment);
     const passportToken = jwt.sign({ sub: 'did:example:passport-user' }, passportSecret, {
         algorithm: 'HS256',
         issuer: passportIssuer,
@@ -290,7 +290,7 @@ test('serves separate HTTP auth challenges and keeps the bearer tokens on their 
 });
 
 test('does not select an MCP resource from unknown, malformed, or forwarded hosts', async () => {
-    const app = createStagingMcpApp(createPassportApp(), passportResource, stageEnvironment);
+    const app = await createStagingMcpApp(createPassportApp(), passportResource, stageEnvironment);
     await withServer(app, async port => {
         const forwarded = {
             'x-forwarded-host': recognitionHost,
@@ -322,7 +322,7 @@ test('does not select an MCP resource from unknown, malformed, or forwarded host
 });
 
 test('keeps unenrolled staging on the Passport hostname only', async () => {
-    const app = createStagingMcpApp(createPassportApp(), passportResource, {
+    const app = await createStagingMcpApp(createPassportApp(), passportResource, {
         FLY_APP_NAME: stageName,
     });
     await withServer(app, async port => {
@@ -334,16 +334,53 @@ test('keeps unenrolled staging on the Passport hostname only', async () => {
     });
 });
 
-test('leaves the production and local Passport app unchanged', () => {
-    const passport = createPassportApp();
-    for (const appName of ['mcp-learncard', undefined]) {
-        expect(
-            createStagingMcpApp(passport, passportResource, {
-                ...stageEnvironment,
-                FLY_APP_NAME: appName,
-            })
-        ).toBe(passport);
-    }
+test('loads Recognition only in configured staging and contains load-time failures', async () => {
+    // The process isolation keeps the broken module out of the other host tests.
+    const child = Bun.spawn(
+        [
+            process.execPath,
+            '--conditions=development',
+            '-e',
+            `
+            import assert from 'node:assert/strict';
+            import { mock } from 'bun:test';
+            import express from 'express';
+
+            let attempts = 0;
+            mock.module('@learncard/recognition-mcp/staging', () => {
+                attempts++;
+                throw new Error('synthetic module load failure');
+            });
+
+            const { createStagingMcpApp } = await import('../staging-hosts.ts');
+            const passport = express();
+            const passportResource = 'https://passport.example.test/';
+            const configured = { RECOGNITION_RESOURCE_URL: 'https://recognition.example.test/' };
+            for (const appName of ['mcp-learncard', undefined]) {
+                const app = await createStagingMcpApp(passport, passportResource, {
+                    ...configured,
+                    FLY_APP_NAME: appName,
+                });
+                assert.equal(app, passport);
+            }
+            const staging = { FLY_APP_NAME: 'mcp-learncard-staging' };
+            await createStagingMcpApp(passport, passportResource, staging);
+            assert.equal(attempts, 0);
+
+            const hosted = await createStagingMcpApp(passport, passportResource, {
+                ...configured,
+                ...staging,
+            });
+            assert.equal(attempts, 1);
+            assert.equal(typeof hosted.listen, 'function');
+            `,
+        ],
+        { cwd: import.meta.dir, stdout: 'ignore', stderr: 'pipe' }
+    );
+    const [exitCode, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+    expect(exitCode, stderr).toBe(0);
+    expect(stderr).toContain('recognition_staging_disabled');
+    expect(stderr).not.toContain('synthetic module load failure');
 });
 
 test.each([
@@ -363,7 +400,7 @@ test.each([
     async (_, override, disabledHost) => {
         const warning = spyOn(console, 'warn').mockImplementation(() => undefined);
         try {
-            const app = createStagingMcpApp(createPassportApp(), passportResource, {
+            const app = await createStagingMcpApp(createPassportApp(), passportResource, {
                 ...stageEnvironment,
                 ...override,
             });
