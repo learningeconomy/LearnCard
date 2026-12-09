@@ -99,6 +99,7 @@ jobs:
                   if [[ "$SERVERLESS_STAGE" != dev ]]; then echo '::error::Expected the dev staging stage'; exit 1; fi
                   if ! bun run serverless package --config serverless.yml --stage "$SERVERLESS_STAGE" --region "$SERVERLESS_REGION" >"$RUNNER_TEMP/package.log" 2>&1; then
                     # Do not print resolved configuration, generated templates, or archives.
+                    node ../../../scripts/lc-1986-package-failure.cjs "$RUNNER_TEMP/package.log"
                     echo '::error::Serverless package failed. The package log is deliberately not uploaded.'
                     exit 1
                   fi
@@ -107,6 +108,7 @@ jobs:
                   # a local domain lookup entry and never deploys that stage.
                   awk '/^    domains:$/ { print; print "        packagecheck:"; print "            domainName: ${env:SERVERLESS_DOMAIN_NAME}"; print "            certificateName: ${env:SERVERLESS_DOMAIN_NAME}"; next } { print }' serverless.yml > serverless.packagecheck.yml
                   if ! bun run serverless package --config serverless.packagecheck.yml --stage packagecheck --region "$SERVERLESS_REGION" --package "$RUNNER_TEMP/packagecheck" >"$RUNNER_TEMP/packagecheck.log" 2>&1; then
+                    node ../../../scripts/lc-1986-package-failure.cjs "$RUNNER_TEMP/packagecheck.log"
                     echo '::error::Synthetic non-default stage packaging failed. The package log is deliberately not uploaded.'
                     exit 1
                   fi
