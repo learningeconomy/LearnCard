@@ -1,6 +1,7 @@
 import { JWE, EncryptedRecord } from '@learncard/types';
 import stringify from 'json-stringify-deterministic';
 import pbkdf2Hmac from 'pbkdf2-hmac';
+import { deriveSecp256k1KeyBytesFromSeed } from '@learncard/didkey-plugin';
 
 import { LearnCloudDependentLearnCard } from './types';
 
@@ -12,32 +13,43 @@ const bytesToBase64Url = (bytes: Uint8Array): string =>
         .replace(/\//g, '_')
         .replace(/=+$/, '');
 
-/**
- * Frozen PBKDF2 input for LearnCloud index hashes. It must stay byte-identical to what
- * origin/main used, `id.keypair('secp256k1').d`, or existing index lookups stop matching.
- *
- * On main the DIDKey plugin built secp256k1 straight from the seed, so that `d` was
- * base64url(seed bytes). The DIDKey plugin now derives secp256k1 via labelled HKDF, so for
- * seed wallets we rebuild the same string from the raw seed (`getKey`, left-padded to 32 bytes
- * the same way the DIDKey plugin pads short seeds). ID planes without `getKey` (imported keys,
- * custom or hardware providers) keep reading secp256k1.d exactly as main did.
- *
- * Do not copy this pattern for new keys; use the labelled HKDF registry in
- * @learncard/didkey-plugin instead.
- */
-const legacyIndexKeyInput = (learnCard: LearnCloudDependentLearnCard): string => {
-    const seed = learnCard.invoke.getKey?.();
-
-    if (typeof seed !== 'string' || !HEX_SEED.test(seed)) {
-        return learnCard.id.keypair('secp256k1').d;
-    }
-
+const hexSeedToBytes = (seed: string): Uint8Array => {
     const hex = seed.padStart(64, '0');
     const bytes = new Uint8Array(32);
 
     for (let i = 0; i < 32; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
 
-    return bytesToBase64Url(bytes);
+    return bytes;
+};
+
+/**
+ * Frozen PBKDF2 input for LearnCloud index hashes. It must stay byte-identical to what
+ * origin/main used, the active `id.keypair('secp256k1').d`, or existing index lookups stop
+ * matching.
+ *
+ * On main the DIDKey plugin used the raw seed as its secp256k1 key, so that `d` was
+ * base64url(seed bytes). The DIDKey plugin now derives secp256k1 via labelled HKDF. We use the
+ * seed from `getKey` only when the active secp256k1 key is exactly the key the DIDKey plugin
+ * derives from that seed, which proves the seed belongs to the provider that owns the key.
+ * Then we feed base64url of the seed bytes (left-padded to 32 bytes the same way the DIDKey
+ * plugin pads short seeds), i.e. main's raw-seed `d`. In every other case (no `getKey`, an
+ * unrelated `getKey`, imported or custom keys) we read the active secp256k1.d exactly as main
+ * did.
+ *
+ * Do not copy this pattern for new keys; use the labelled HKDF registry in
+ * @learncard/didkey-plugin instead.
+ */
+const legacyIndexKeyInput = (learnCard: LearnCloudDependentLearnCard): string => {
+    const secp256k1 = learnCard.id.keypair('secp256k1');
+    const seed = learnCard.invoke.getKey?.();
+
+    if (typeof seed !== 'string' || !HEX_SEED.test(seed)) return secp256k1.d;
+
+    const seedBytes = hexSeedToBytes(seed);
+    const ownsActiveKey =
+        bytesToBase64Url(deriveSecp256k1KeyBytesFromSeed(seedBytes)) === secp256k1.d;
+
+    return ownsActiveKey ? bytesToBase64Url(seedBytes) : secp256k1.d;
 };
 
 export const hash = async (

@@ -81,8 +81,10 @@ const didWebSeedLearnCard = async (seed: string) => {
     return didkey.addPlugin(await getDidWebPlugin(didkey, 'did:web:example.com:users:golden'));
 };
 
-const customIdPlaneLearnCard = async (pairs: Partial<Record<string, JWKWithPrivateKey>>) => {
-    const didkit = await didkitLearnCard();
+const customIdPlanePlugin = (
+    pairs: Partial<Record<string, JWKWithPrivateKey>>,
+    methods: Record<string, () => unknown> = {}
+) => {
     const keypair = vi.fn((_learnCard: unknown, algorithm = 'ed25519') => {
         const pair = pairs[algorithm];
         if (!pair) throw new Error('Unsupported algorithm');
@@ -90,13 +92,24 @@ const customIdPlaneLearnCard = async (pairs: Partial<Record<string, JWKWithPriva
         return pair;
     });
 
-    const learnCard = await didkit.addPlugin({
-        name: 'Custom ID',
-        id: { did: () => 'did:example:custom', keypair },
-        methods: {},
-    } as never);
+    return {
+        keypair,
+        plugin: {
+            name: 'Custom ID',
+            id: { did: () => 'did:example:custom', keypair },
+            methods,
+        } as never,
+    };
+};
 
-    return { learnCard, keypair };
+const customIdPlaneLearnCard = async (
+    pairs: Partial<Record<string, JWKWithPrivateKey>>,
+    methods: Record<string, () => unknown> = {}
+) => {
+    const didkit = await didkitLearnCard();
+    const { keypair, plugin } = customIdPlanePlugin(pairs, methods);
+
+    return { learnCard: await didkit.addPlugin(plugin), keypair };
 };
 
 const importedKeys = async () => {
@@ -129,13 +142,25 @@ describe('LearnCloud hash helper', () => {
         }
     );
 
-    it('does not use the HKDF-derived secp256k1 key for seed wallets', async () => {
-        const learnCard = await seedLearnCard('a'.repeat(64));
-        const keypair = vi.spyOn(learnCard.id, 'keypair');
+    it('keeps the active secp256k1.d when getKey belongs to no key in use (unrelated 0xaa getKey)', async () => {
+        const { learnCard } = await customIdPlaneLearnCard(await importedKeys(), {
+            getKey: () => 'aa'.repeat(32),
+        });
 
-        await hash(learnCard as never, MESSAGE);
+        expect((learnCard.invoke as { getKey: () => string }).getKey()).toBe('aa'.repeat(32));
+        expect(await hash(learnCard as never, MESSAGE)).toBe(IMPORTED_SECP256K1_DIGEST);
+    });
 
-        expect(keypair).not.toHaveBeenCalled();
+    it('keeps the active secp256k1.d when a provider ahead of DIDKey owns secp256k1', async () => {
+        const { secp256k1 } = await importedKeys();
+        const didkit = await didkitLearnCard();
+        const custom = await didkit.addPlugin(customIdPlanePlugin({ secp256k1 }).plugin);
+        const learnCard = await custom.addPlugin(
+            await getDidKeyPlugin(custom as never, 'a'.repeat(64), 'key')
+        );
+
+        expect(learnCard.id.keypair('secp256k1')).toBe(secp256k1);
+        expect(await hash(learnCard as never, MESSAGE)).toBe(IMPORTED_SECP256K1_DIGEST);
     });
 
     it('falls back to secp256k1.d for an ID plane without getKey', async () => {
