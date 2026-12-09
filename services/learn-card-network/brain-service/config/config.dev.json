@@ -4,6 +4,8 @@
     "CREDENTIAL_REFRESH_ENABLED": "true",
     "CREDENTIAL_REFRESH_NOTIFICATION_WINDOW_HOURS": "12",
     "DOMAIN_NAME": "staging.network.learncard.com",
+    "HCP_OAUTH_KMS_KEY_ID": "alias/lcn-brain-service-dev-hcp-oauth-signing",
+    "HCP_OAUTH_TENANTS": "[{\"host\":\"auth.staging.network.learncard.com\",\"issuer\":\"https://auth.staging.network.learncard.com\",\"consentOrigin\":\"https://staging.learncard.ai\"}]",
     "INBOX_BATCH_ITEMS_PER_HOUR": "10000",
     "INBOX_DELETE_EXPIRED_RECORDS": "false",
     "MESSAGEBIRD_ORIGINATOR": "+12077447198",

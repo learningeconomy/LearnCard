@@ -189,3 +189,70 @@ describe('HCP_OAUTH_TENANTS', () => {
         expect(isProductionTenant({ issuer: 'http://127.0.0.1:18767' })).toBe(false);
     });
 });
+
+describe('checked-in stage config (config/*.json) and the serverless.yml auth domains', () => {
+    const readJson = (name: string): Record<string, string> =>
+        JSON.parse(readFileSync(new URL(`../../../config/${name}`, import.meta.url), 'utf8'));
+    const base = readJson('config.json');
+    const stage = (name: string) => ({ ...base, ...readJson(name) });
+    const manifest = parse(
+        readFileSync(new URL('../../../serverless.yml', import.meta.url), 'utf8')
+    );
+    const authDomains = (key: string): string[] =>
+        (manifest.custom.hcpAuthDomains[key] as { domainName: string }[]).map(
+            domain => domain.domainName
+        );
+
+    it('staging (config.dev.json) serves auth.staging.network.learncard.com, consent on staging.learncard.ai', () => {
+        const config = stage('config.dev.json');
+        expect(parseHcpOAuthTenants(config.HCP_OAUTH_TENANTS, { nodeEnv: 'production' })).toEqual([
+            {
+                host: 'auth.staging.network.learncard.com',
+                issuer: 'https://auth.staging.network.learncard.com',
+                resource: 'https://auth.staging.network.learncard.com/mcp',
+                consentOrigin: 'https://staging.learncard.ai',
+                consentPath: DEFAULT_CONSENT_PATH,
+            },
+        ]);
+        // The alias serverless.yml declares for service lcn-brain-service, stage dev.
+        expect(config.HCP_OAUTH_KMS_KEY_ID).toBe('alias/lcn-brain-service-dev-hcp-oauth-signing');
+        expect(manifest.resources.Resources.HcpOAuthSigningKeyAlias.Properties.AliasName).toBe(
+            'alias/${self:service}-${self:provider.stage}-hcp-oauth-signing'
+        );
+    });
+
+    it.each([
+        ['config.dev.json', 'learncard-dev'],
+        ['config.production.json', 'learncard-production'],
+        ['config.scouts.dev.json', 'scouts-dev'],
+        ['config.scouts.production.json', 'scouts-production'],
+    ])(
+        'every tenant host in %s has a custom domain on that deploy (%s), and no extras',
+        (file, key) => {
+            const hosts = parseHcpOAuthTenants(stage(file).HCP_OAUTH_TENANTS, {
+                nodeEnv: 'production',
+            }).map(tenant => tenant.host);
+            expect(authDomains(key).sort()).toEqual(hosts.sort());
+        }
+    );
+
+    it('the signing key is P-384 and its grants pin ECDSA_SHA_384', () => {
+        const resources = manifest.resources.Resources;
+        expect(resources.HcpOAuthSigningKey).toBeUndefined();
+        const key = resources.HcpOAuthSigningKeyP384;
+        expect(key.Properties).toMatchObject({ KeySpec: 'ECC_NIST_P384', KeyUsage: 'SIGN_VERIFY' });
+        expect(key.DeletionPolicy).toBe('Retain');
+        const signStatements = [
+            ...key.Properties.KeyPolicy.Statement,
+            ...resources.HcpOAuthSigningKeyPolicy.Properties.PolicyDocument.Statement,
+        ].filter((statement: { Action: string }) => statement.Action === 'kms:Sign');
+        expect(signStatements).toHaveLength(2);
+        for (const statement of signStatements)
+            expect(statement.Condition).toEqual({
+                StringEquals: { 'kms:SigningAlgorithm': 'ECDSA_SHA_384' },
+            });
+        expect(resources.HcpOAuthSigningKeyAlias.Properties.TargetKeyId).toEqual({
+            Ref: 'HcpOAuthSigningKeyP384',
+        });
+    });
+});

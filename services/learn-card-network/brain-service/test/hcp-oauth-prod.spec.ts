@@ -7,7 +7,7 @@
  * Real: TLS, the HCP_OAUTH_TENANTS parser, Neo4j (testcontainers), Redis (a container,
  * or HCP_TEST_REDIS_HOST), the AWS SDK KMSClient (pointed at a local KMS stand-in over
  * its JSON protocol, the signer seam), the MCP SDK's discovery, PKCE and refresh, and
- * an independent ES256 verify through the published JWKS.
+ * an independent ES384 verify through the published JWKS.
  */
 import http from 'node:http';
 import https from 'node:https';
@@ -80,7 +80,7 @@ const close = (server?: http.Server | https.Server) =>
 
 /** A local KMS endpoint speaking the AWS JSON 1.1 protocol the real KMSClient uses. */
 const startKmsEndpoint = async () => {
-    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-384' });
     const calls: string[] = [];
     const server = http.createServer((req, res) => {
         let raw = '';
@@ -98,20 +98,20 @@ const startKmsEndpoint = async () => {
             if (target === 'TrentService.GetPublicKey')
                 return reply(200, {
                     KeyId: KEY_ARN,
-                    KeySpec: 'ECC_NIST_P256',
+                    KeySpec: 'ECC_NIST_P384',
                     KeyUsage: 'SIGN_VERIFY',
-                    SigningAlgorithms: ['ECDSA_SHA_256'],
+                    SigningAlgorithms: ['ECDSA_SHA_384'],
                     PublicKey: createPublicKey(privateKey)
                         .export({ format: 'der', type: 'spki' })
                         .toString('base64'),
                 });
             if (target === 'TrentService.Sign') {
                 const digest = Buffer.from(body.Message, 'base64');
-                if (body.MessageType !== 'DIGEST' || digest.length !== 32)
+                if (body.MessageType !== 'DIGEST' || digest.length !== 48)
                     return reply(400, { __type: 'ValidationException', message: 'digest' });
                 return reply(200, {
                     KeyId: KEY_ARN,
-                    SigningAlgorithm: 'ECDSA_SHA_256',
+                    SigningAlgorithm: 'ECDSA_SHA_384',
                     Signature: signDigestDer(privateKey, digest).toString('base64'),
                 });
             }
@@ -360,13 +360,13 @@ describe('HCP OAuth in production shape (LC-2464)', () => {
         expect(`${callback.origin}${callback.pathname}`).toBe(redirectUri);
         expect(callback.searchParams.get('iss')).toBe(issuer); // RFC 9207 / CIMD -03 §7
 
-        // 4. Code exchange by the SDK; access token is an ES256 at+jwt from KMS.
+        // 4. Code exchange by the SDK; access token is an ES384 at+jwt from KMS.
         await first.transport.finishAuth(callback.searchParams.get('code')!);
         const issued = provider.tokens()!;
         expect(issued.refresh_token).toMatch(/^hcp_rt_/);
         expect(issued.expires_in).toBe(2);
         const header = decodeProtectedHeader(issued.access_token);
-        expect(header).toMatchObject({ alg: 'ES256', typ: 'at+jwt' });
+        expect(header).toMatchObject({ alg: 'ES384', typ: 'at+jwt' });
 
         // Independent verify through the published JWKS over TLS.
         const metadata = await (
@@ -383,7 +383,7 @@ describe('HCP OAuth in production shape (LC-2464)', () => {
         const { payload } = await jwtVerify(issued.access_token, jwks, {
             issuer,
             audience: resource,
-            algorithms: ['ES256'],
+            algorithms: ['ES384'],
             typ: 'at+jwt',
         });
         // sub is the per-tenant client DID (the HCP grantee), bound to this AS's host.

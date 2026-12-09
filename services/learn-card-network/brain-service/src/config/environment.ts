@@ -78,7 +78,7 @@ export const brainServiceEnvironmentShape = {
     CAMPAIGN_APP_ORIGINS: optionalEnvironmentString,
     /** Local dev only: the one HCP OAuth AS hcp.v1.oauth.approve completes sign-ins on. */
     HCP_OAUTH_ISSUER_URL: optionalEnvironmentUrl,
-    /** Local dev only: derives the ES256 dev signing key. Refused in production (LC-2464). */
+    /** Local dev only: derives the ES384 dev signing key. Refused in production (LC-2464). */
     HCP_OAUTH_TOKEN_SECRET: optionalEnvironmentString,
     /**
      * LC-2464: JSON array of `auth.<tenant>` AS records (checked-in stage config, `[]` by
@@ -86,7 +86,7 @@ export const brainServiceEnvironmentShape = {
      */
     HCP_OAUTH_TENANTS: optionalEnvironmentString,
     /**
-     * LC-2464: KMS key (ECC_NIST_P256, SIGN_VERIFY) that signs HCP OAuth JWTs. Set it in
+     * LC-2464: KMS key (ECC_NIST_P384, SIGN_VERIFY) that signs HCP OAuth JWTs. Set it in
      * stage config next to HCP_OAUTH_TENANTS, as the alias serverless.yml declares
      * (`alias/<service>-<stage>-hcp-oauth-signing`). Not in the provider env: that block is
      * at its size budget. With public tenants and no key, the AS refuses to start.
