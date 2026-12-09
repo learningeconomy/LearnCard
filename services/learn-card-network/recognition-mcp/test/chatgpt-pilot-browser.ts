@@ -51,6 +51,7 @@ export const createChatGptPilotBrowser = (options: {
         return undefined;
     };
     const router = express.Router();
+    const form = express.urlencoded({ extended: false, limit: '12kb', parameterLimit: 45 });
     const reviewLinks = (nominations: Review['nominations']) =>
         nominations
             .filter((item): item is Approval => item.status === 'approved')
@@ -78,43 +79,43 @@ export const createChatGptPilotBrowser = (options: {
                 .type('text')
                 .send('Opening this action from another site is disabled.');
         }
+        if (req.method === 'POST') {
+            return form(req, res, error => {
+                if (error) return next(error);
+                const key = req.body?.key;
+                if (key === undefined) {
+                    if (signedIn(req, actor)) return next();
+                    return res.status(403).type('text').send('Sign in first.');
+                }
+                if (
+                    typeof key !== 'string' ||
+                    !/^[A-Za-z0-9_-]{43}$/.test(key) ||
+                    !timingSafeEqual(Buffer.from(key), Buffer.from(access[actor]))
+                ) {
+                    return res.status(403).type('text').send('The test account could not sign in.');
+                }
+                res.cookie(cookie(actor), session[actor], {
+                    sameSite: 'lax',
+                    httpOnly: true,
+                    secure: options.origin.protocol === 'https:',
+                    maxAge: 3_600_000,
+                });
+                // A fragment-only redirect reloads this page and preserves its claim parameters.
+                return res.redirect(303, '#');
+            });
+        }
         if (signedIn(req, actor)) return next();
-        if (req.method === 'POST') return res.status(403).type('text').send('Sign in first.');
         return res.type('html').send(
             document(
                 'Sign in to the test account',
                 `
             <p>${actor === 'reviewer' ? 'The organization reviewer approves the exact nomination.' : 'Only the intended recipient can claim this badge.'}</p>
-            <form method="post" action="/pilot/sign-in/${actor}">
-                <input type="hidden" name="returnTo" value="${escape(req.originalUrl)}">
+            <form method="post">
                 <label>Test account access code <input type="password" name="key" autocomplete="off" required></label>
                 <button>Sign in as ${actor === 'reviewer' ? 'reviewer' : 'recipient'}</button>
             </form>`
             )
         );
-    });
-    const form = express.urlencoded({ extended: false, limit: '12kb', parameterLimit: 45 });
-    router.post('/pilot/sign-in/:actor', form, (req, res) => {
-        const actor = req.params.actor;
-        const { key, returnTo } = req.body;
-        if (
-            (actor !== 'reviewer' && actor !== 'recipient') ||
-            req.get('origin') !== options.origin.origin ||
-            typeof key !== 'string' ||
-            !/^[A-Za-z0-9_-]{43}$/.test(key) ||
-            !timingSafeEqual(Buffer.from(key), Buffer.from(access[actor])) ||
-            typeof returnTo !== 'string' ||
-            !returnTo.startsWith(actor === 'reviewer' ? '/recognition/review/' : '/claim/boost?')
-        ) {
-            return res.status(403).type('text').send('The test account could not sign in.');
-        }
-        res.cookie(cookie(actor), session[actor], {
-            sameSite: 'lax',
-            httpOnly: true,
-            secure: options.origin.protocol === 'https:',
-            maxAge: 3_600_000,
-        });
-        return res.redirect(303, returnTo);
     });
     const sendError = (res: Response) =>
         res
@@ -159,7 +160,7 @@ export const createChatGptPilotBrowser = (options: {
         }
     });
 
-    router.post('/recognition/review/:batchId', form, async (req, res) => {
+    router.post('/recognition/review/:batchId', async (req, res) => {
         const raw = Array.isArray(req.body.nominee) ? req.body.nominee : [req.body.nominee];
         const selected = raw
             .filter(item => typeof item === 'string')
@@ -177,7 +178,7 @@ export const createChatGptPilotBrowser = (options: {
                 batchId: req.params.batchId,
                 selected,
             });
-            return res.redirect(303, req.path);
+            return res.redirect(303, '#');
         } catch {
             return sendError(res);
         }
