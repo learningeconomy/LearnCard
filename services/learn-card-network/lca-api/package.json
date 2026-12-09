@@ -97,7 +97,7 @@
         "jwt-decode": "^3.1.2",
         "libsodium-wrappers": "^0.7.11",
         "lodash": "^4.17.21",
-        "mongodb": "^6.2.0",
+        "mongodb": "^7.10.0",
         "multiformats": "^11.0.1",
         "node-forge": "^1.4.0",
         "openai": "6.47.0",
