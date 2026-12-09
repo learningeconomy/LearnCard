@@ -10,7 +10,6 @@ import {
     SCHOOL_CONNECTION_QUERY_KEY,
 } from 'learn-card-base';
 import { useClassLinkConnect } from 'learn-card-base/react-query/mutations/firebase';
-import { LoadingPageDumb } from '../loadingPage/LoadingPage';
 import { useAppAuth } from '../../providers/AuthCoordinatorProvider';
 import { consumeClassLinkAttempt } from '../../auth/classlink/classlinkPkce';
 import {
@@ -134,7 +133,7 @@ const ClassLinkConnectCallback: React.FC = () => {
         void run().finally(release);
     }, [isReady]);
 
-    return <LoadingPageDumb />;
+    return null;
 };
 
 export default ClassLinkConnectCallback;

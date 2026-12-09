@@ -1733,6 +1733,7 @@
             }
         },
         "classlink": {
+            "signingIn": "Signing you in with ClassLink…",
             "cancelled": "ClassLink sign-in was cancelled.",
             "expired": "That sign-in link expired. Please try again.",
             "failed": "We couldn't sign you in with ClassLink. Please try again.",

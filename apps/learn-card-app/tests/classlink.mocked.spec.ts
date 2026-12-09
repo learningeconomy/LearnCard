@@ -1,8 +1,62 @@
 import { test, expect } from './fixtures/mocked-test';
 import { installNetwork } from './mocks/network';
 
+import { waitForAuthenticatedState } from './test.helpers';
+import { TEST_USER_PROFILE_ID } from './constants';
+
 const SIGN_IN_WITH_CUSTOM_TOKEN =
     /identitytoolkit\.googleapis\.com\/v1\/accounts:signInWithCustomToken/;
+
+test.describe('ClassLink full-screen progress @mocked', () => {
+    for (const scenario of [
+        { name: 'signed-out launch', width: 1280, previousSession: false, callback: false },
+        { name: 'desktop account switch', width: 1280, previousSession: true, callback: true },
+        { name: 'mobile account switch', width: 390, previousSession: true, callback: true },
+    ]) {
+        test(scenario.name, async ({ page }, testInfo) => {
+            await page.setViewportSize({ width: scenario.width, height: 800 });
+            await installNetwork(page);
+            if (scenario.previousSession) {
+                await waitForAuthenticatedState(page, { profileId: TEST_USER_PROFILE_ID });
+                await expect(
+                    page.locator(scenario.width === 390 ? 'ion-tab-bar' : 'ion-menu').first()
+                ).toBeVisible();
+            }
+
+            // Pause the lazy handler so we can inspect the mounted app layout before it redirects.
+            const handler = scenario.callback ? 'ClassLinkCallback' : 'ClassLinkStart';
+            const handlerUrl = new RegExp('/pages/auth/' + handler + '\\.tsx(?:\\?|$)');
+            const requested = page.waitForRequest(handlerUrl);
+            const release = Promise.withResolvers<void>();
+            await page.route(handlerUrl, async route => {
+                await release.promise;
+                await route.continue();
+            });
+            try {
+                const target = scenario.callback
+                    ? '/auth/classlink/callback?error=access_denied'
+                    : '/auth/classlink/start?code=launch';
+                await page.goto(target, { waitUntil: 'commit' });
+                await requested;
+                await expect(
+                    page.getByRole('status').filter({ hasText: 'Signing you in with ClassLink…' })
+                ).toBeVisible();
+                await expect(page.locator('ion-menu, ion-tab-bar')).toHaveCount(0);
+                await testInfo.attach('ClassLink sign-in progress', {
+                    body: await page.screenshot(),
+                    contentType: 'image/png',
+                });
+            } finally {
+                release.resolve();
+            }
+            if (scenario.callback) {
+                await page.waitForURL(/\/login/);
+                await expect(page.getByText(/ClassLink sign-in was cancelled/)).toBeVisible();
+                await expect(page.getByText('Signing you in with ClassLink…')).toHaveCount(0);
+            }
+        });
+    }
+});
 
 test.describe('ClassLink callback handling @mocked', () => {
     test.beforeEach(async ({ page }) => {

@@ -1569,6 +1569,7 @@
     },
     "login": {
         "classlink": {
+            "signingIn": "Iniciando sesión con ClassLink…",
             "cancelled": "El inicio de sesión con ClassLink fue cancelado.",
             "expired": "Ese enlace de inicio de sesión expiró. Por favor, inténtalo de nuevo.",
             "failed": "No pudimos iniciar sesión con ClassLink. Por favor, inténtalo de nuevo.",

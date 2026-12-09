@@ -9,19 +9,14 @@ import {
     redirectStore,
 } from 'learn-card-base';
 import { useClassLinkExchangeCode } from 'learn-card-base/react-query/mutations/firebase';
-import { LoadingPageDumb } from '../loadingPage/LoadingPage';
 import { useFirebase } from '../../hooks/useFirebase';
 import { useAuthCoordinator } from '../../providers/AuthCoordinatorProvider';
-import {
-    consumeClassLinkAttempt,
-    peekClassLinkAttemptIntent,
-} from '../../auth/classlink/classlinkPkce';
+import { consumeClassLinkAttempt, CLASSLINK_START_PATH } from '../../auth/classlink/classlinkPkce';
 import {
     claimClassLinkCallback,
     getClassLinkCallbackKey,
 } from '../../auth/classlink/classlinkCallbackGuard';
 import { CLASSLINK_TIMEOUT_ERROR } from '../../auth/classlink/startClassLinkLogin';
-import ClassLinkConnectCallback from './ClassLinkConnectCallback';
 import {
     setClassLinkDisplayName,
     clearClassLinkDisplayName,
@@ -92,7 +87,7 @@ const ClassLinkSignInCallback: React.FC = () => {
             }
 
             if (!state && shouldRestartLaunch(code)) {
-                history.replace('/auth/classlink/start');
+                history.replace(CLASSLINK_START_PATH);
                 return;
             }
 
@@ -107,7 +102,7 @@ const ClassLinkSignInCallback: React.FC = () => {
 
             const attempt = await consumeClassLinkAttempt(state);
             if (!attempt && shouldRestartLaunch(code)) {
-                history.replace('/auth/classlink/start');
+                history.replace(CLASSLINK_START_PATH);
                 return;
             }
             if (!attempt) {
@@ -190,13 +185,7 @@ const ClassLinkSignInCallback: React.FC = () => {
         currentAuthUser,
     ]);
 
-    return <LoadingPageDumb />;
+    return null;
 };
 
-const ClassLinkCallback: React.FC = () => {
-    const query = usePathQuery();
-    const [intent] = React.useState(() => peekClassLinkAttemptIntent(query.get('state')));
-    return intent === 'connect' ? <ClassLinkConnectCallback /> : <ClassLinkSignInCallback />;
-};
-
-export default ClassLinkCallback;
+export default ClassLinkSignInCallback;

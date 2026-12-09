@@ -6,7 +6,7 @@ LearnCard supports signing in with your district's ClassLink account. You can us
 
 ClassLink profiles start private with a random public handle; your name is used only as an editable onboarding prefill in app memory, not stored in Firebase or sign-in records.
 
-When you choose to sign in with ClassLink, LearnCard redirects you to your district's ClassLink login page. After you authenticate, ClassLink securely returns you to LearnCard.
+When you choose to sign in with ClassLink, LearnCard redirects you to your district's ClassLink login page. After you authenticate, ClassLink securely returns you to LearnCard. If you open LearnCard from the ClassLink Launchpad, you’ll see “Signing you in with ClassLink…” until your school account opens, even if someone else was signed in on the same device.
 
 ```mermaid
 sequenceDiagram

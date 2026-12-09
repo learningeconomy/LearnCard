@@ -1,3 +1,4 @@
+import { ClassLinkBootFallback } from './pages/auth/ClassLinkProgress';
 import React, { Suspense, useEffect } from 'react';
 import { InAppMessagesAnalyticsHost } from './analytics/InAppMessagesAnalyticsHost';
 import { SharedI18nProvider } from './i18n/SharedI18nProvider';
@@ -216,7 +217,9 @@ const FullApp: React.FC = () => {
                     <Suspense
                         fallback={
                             <FallbackMarker boundary="root">
-                                <LoadingPageDumb />
+                                <ClassLinkBootFallback>
+                                    <LoadingPageDumb />
+                                </ClassLinkBootFallback>
                             </FallbackMarker>
                         }
                     >

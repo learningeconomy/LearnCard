@@ -13,6 +13,8 @@ import ViewSharedBoost from './components/creds-bundle/ViewSharedBoost';
 import MobileNavBar from './components/mobile-nav-bar/MobileNavBar';
 import { preloadRoutes } from './components/mobile-nav-bar/RoutesOutlet';
 import { afterFirstScreen } from 'learn-card-base/helpers/firstScreen';
+import { ClassLinkHandoff } from './pages/auth/ClassLinkHandoff';
+import { getClassLinkPage } from './auth/classlink/classlinkPkce';
 import LoginLoadingPage from './pages/login/LoginPageLoader/LoginLoader';
 import GenericErrorBoundary from './components/generic/GenericErrorBoundary';
 import { ShareInsightsWithUserWrapper } from './pages/ai-insights/share-insights/ShareInsightsWithUser';
@@ -81,6 +83,12 @@ const log = getLogger('app-router');
 
 const AppRouter: React.FC = () => {
     const location = useLocation();
+    const { pathname, search } = location;
+    // The callback consumes the stored attempt. Keep its intent for this URL.
+    const classLinkPage = React.useMemo(
+        () => getClassLinkPage(pathname, search),
+        [pathname, search]
+    );
     const isShareViewer = isShareViewerPath(location.pathname);
     const { state: coordinatorState, walletReady } = useAppAuth();
 
@@ -565,6 +573,12 @@ const AppRouter: React.FC = () => {
                 <div id="app-router" style={{ display: `${showScanner ? 'none' : 'block'}` }}>
                     {showOfflineBootGate ? (
                         <OfflineBootGate />
+                    ) : classLinkPage ? (
+                        <ClassLinkHandoff
+                            key={location.key}
+                            page={classLinkPage}
+                            initializing={initLoading}
+                        />
                     ) : initLoading ? (
                         <LoginLoadingPage />
                     ) : (

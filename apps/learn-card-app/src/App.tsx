@@ -1,3 +1,4 @@
+import { ClassLinkBootFallback } from './pages/auth/ClassLinkProgress';
 import React, { useRef, lazy } from 'react';
 
 import { createBrowserHistory } from 'history';
@@ -86,7 +87,9 @@ const App: React.FC = () => {
             <React.Suspense
                 fallback={
                     <IonApp>
-                        <LoginLoadingPage />
+                        <ClassLinkBootFallback>
+                            <LoginLoadingPage />
+                        </ClassLinkBootFallback>
                     </IonApp>
                 }
             >

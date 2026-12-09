@@ -2,7 +2,6 @@ import React, { useEffect, useRef } from 'react';
 import { useHistory } from 'react-router-dom';
 import { useToast, ToastTypeEnum } from 'learn-card-base';
 import { useClassLinkAuthorizeUrl } from 'learn-card-base/react-query/mutations/firebase';
-import { LoadingPageDumb } from '../loadingPage/LoadingPage';
 import { runClassLinkLogin } from '../../auth/classlink/startClassLinkLogin';
 import * as m from '../../paraglide/messages.js';
 
@@ -31,7 +30,7 @@ const ClassLinkStart: React.FC = () => {
         });
     }, [getAuthorizeUrl, history, presentToast]);
 
-    return <LoadingPageDumb />;
+    return null;
 };
 
 export default ClassLinkStart;
