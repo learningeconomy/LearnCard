@@ -221,6 +221,14 @@ describe('checked-in stage config (config/*.json) and the serverless.yml auth do
         );
     });
 
+    it('production serves no tenant yet and selects no KMS key', () => {
+        const config = stage('config.production.json');
+        expect(parseHcpOAuthTenants(config.HCP_OAUTH_TENANTS, { nodeEnv: 'production' })).toEqual(
+            []
+        );
+        expect(config.HCP_OAUTH_KMS_KEY_ID).toBe('');
+    });
+
     it.each([
         ['config.dev.json', 'learncard-dev'],
         ['config.production.json', 'learncard-production'],
