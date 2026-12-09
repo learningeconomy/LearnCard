@@ -11,7 +11,7 @@
     "dependencies": {
         "fastify": "^5.12.8",
         "ioredis": "^5.2.2",
-        "mongodb": "^6.2.0",
+        "mongodb": "^7.10.0",
         "neo4j-driver": "^4.4.5"
     },
     "devDependencies": {
