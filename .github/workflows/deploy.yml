@@ -1955,7 +1955,7 @@ jobs:
 
             - name: Extract metadata for Brain Service
               id: brain-service-meta
-              uses: docker/metadata-action@v5
+              uses: docker/metadata-action@v6
               with:
                   images: welibrary/lcn-brain-service
                   tags: |
@@ -1979,7 +1979,7 @@ jobs:
 
             - name: Extract metadata for Cloud Service
               id: cloud-service-meta
-              uses: docker/metadata-action@v5
+              uses: docker/metadata-action@v6
               with:
                   images: welibrary/lcn-cloud-service
                   tags: |
