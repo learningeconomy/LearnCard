@@ -69,10 +69,8 @@ provider:
         OIDC_REDIRECT_URIS: ${env:OIDC_REDIRECT_URIS, ""}
         GOOGLE_OAUTH_CLIENT_IDS: ${env:GOOGLE_OAUTH_CLIENT_IDS, ""}
         APPLE_OAUTH_CLIENT_IDS: ${env:APPLE_OAUTH_CLIENT_IDS, ""}
-        REDIS_HOST:
-            'Fn::GetAtt': [ElasticCacheCluster, RedisEndpoint.Address]
-        REDIS_PORT:
-            'Fn::GetAtt': [ElasticCacheCluster, RedisEndpoint.Port]
+        REDIS_HOST: ${env:REDIS_HOST, ''}
+        REDIS_PORT: ${env:REDIS_PORT, ''}
     tracing:
         apiGateway: true
         lambda: true
