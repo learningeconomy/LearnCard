@@ -382,6 +382,14 @@ const BOOT_ROOTS = [
 const INTRO_ROOTS = ['src/components/intro-slides/IntroSlides.tsx'];
 const LOGIN_ROOTS = ['src/pages/login/LoginPage.tsx'];
 
+// React Router's client build sets preserveEntrySignatures: "exports-only", which Rolldown rejects
+// together with a group's includeDependenciesRecursively: false (the capacitor-device group). Without
+// it that group also takes the plugin's static imports, but the entry graph already holds
+// @capacitor/core, so they stay in app-initial.
+const forReactRouterBuild = ({ groups }: ReturnType<typeof createCodeSplitting>) => ({
+    groups: groups.map(({ includeDependenciesRecursively: _recursive, ...group }) => group),
+});
+
 const paraglideBaseLocale = (
     JSON.parse(readFileSync(path.join(__dirname, 'project.inlang/settings.json'), 'utf8')) as {
         baseLocale: string;
@@ -481,16 +489,18 @@ export const learnCardViteConfig = async (
                 onwarn: paraglideMissingKeyOnWarn,
                 output: {
                     // Vendor groups plus one initial, one boot, one login and one intro-shared chunk. See vendorChunks.ts.
-                    codeSplitting: createCodeSplitting({
-                        paraglideBaseLocale,
-                        // The static graphs of the entry and of the root route module, which every load fetches.
-                        entryRoots: ['src/entry.client.tsx', 'src/root.tsx'].map(file =>
-                            path.resolve(__dirname, file)
-                        ),
-                        bootRoots: BOOT_ROOTS.map(file => path.resolve(__dirname, file)),
-                        introRoots: INTRO_ROOTS.map(file => path.resolve(__dirname, file)),
-                        loginRoots: LOGIN_ROOTS.map(file => path.resolve(__dirname, file)),
-                    }),
+                    codeSplitting: forReactRouterBuild(
+                        createCodeSplitting({
+                            paraglideBaseLocale,
+                            // The static graphs of the entry and of the root route module, which every load fetches.
+                            entryRoots: ['src/entry.client.tsx', 'src/root.tsx'].map(file =>
+                                path.resolve(__dirname, file)
+                            ),
+                            bootRoots: BOOT_ROOTS.map(file => path.resolve(__dirname, file)),
+                            introRoots: INTRO_ROOTS.map(file => path.resolve(__dirname, file)),
+                            loginRoots: LOGIN_ROOTS.map(file => path.resolve(__dirname, file)),
+                        })
+                    ),
                 },
             },
         },
