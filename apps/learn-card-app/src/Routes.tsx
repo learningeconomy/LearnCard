@@ -62,6 +62,7 @@ const SkillsPage = lazyWithRetry(() => import('./pages/skills/SkillsPage'));
 const AiInsights = lazyWithRetry(() => import('./pages/ai-insights/AiInsights'));
 const HcpPage = lazyWithRetry(() => import('./pages/hcp/HcpPage'));
 const HcpConnectPage = lazyWithRetry(() => import('./pages/hcp/HcpConnectPage'));
+const ConnectAppPage = lazyWithRetry(() => import('./pages/hcp/ConnectAppPage'));
 const PrivacySettingsPage = lazyWithRetry(
     () => import('./pages/privacy-settings/PrivacySettingsPage')
 );
@@ -98,6 +99,9 @@ const WalletServiceWorker = lazyWithRetry(
     () => import('./pages/walletServiceWorker/WalletServiceWorker')
 );
 const ClaimBoost = lazyWithRetry(() => import('./pages/claimBoost/ClaimBoost'));
+const RecognitionBatchReviewPage = lazyWithRetry(
+    () => import('./pages/recognition/RecognitionBatchReviewPage')
+);
 const ApproveAccount = lazyWithRetry(() => import('./pages/approveAccount/ApproveAccount'));
 
 const SocialBadgesPage = lazyWithRetry(() => import('./pages/socialBadgesPage/SocialBadgesPage'));
@@ -209,11 +213,16 @@ const PrivateRoute = ({
                     ? `/login?redirectTo=${encodeURIComponent(getInAppMessageEntryPath(location.pathname))}`
                     : rest.path === '/notifications'
                       ? '/login?redirectTo=%2Fnotifications'
-                      : rest.path === '/account/secure'
-                        ? '/login?redirectTo=%2Faccount%2Fsecure'
-                        : rest.path === '/hcp' || rest.path === '/hcp/connect'
-                          ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
-                          : '/login'
+                      : rest.path === '/recognition/review/:batchId'
+                        ? '/login?redirectTo=' +
+                          encodeURIComponent(location.pathname + location.hash)
+                        : rest.path === '/account/secure'
+                          ? '/login?redirectTo=%2Faccount%2Fsecure'
+                          : rest.path === '/hcp' ||
+                              rest.path === '/hcp/connect' ||
+                              rest.path === '/connect-app'
+                            ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
+                            : '/login'
             }
         />
     );
@@ -368,6 +377,8 @@ export const Routes: React.FC = () => {
                         {hcpEnabled && (
                             <PrivateRoute exact path="/hcp/connect" component={HcpConnectPage} />
                         )}
+                        {/* LC-2464: production MCP sign-in consent; not behind enableHcp. */}
+                        <PrivateRoute exact path="/connect-app" component={ConnectAppPage} />
                         <PrivateRoute exact path="/resume-builder" component={ResumeBuilderPage} />
                         <PrivateRoute exact path="/ai/pathways" component={AiPathways} />
                         <Route
@@ -417,6 +428,11 @@ export const Routes: React.FC = () => {
                         <SentryRoute exact path="/connect/:profileId" component={ConnectPage} />
                         <SentryRoute exact path="/invite" component={InvitePage} />
                         <SentryRoute exact path="/claim/boost" component={ClaimBoost} />
+                        <PrivateRoute
+                            exact
+                            path="/recognition/review/:batchId"
+                            component={RecognitionBatchReviewPage}
+                        />
                         <SentryRoute exact path="/approve-account" component={ApproveAccount} />
                         <SentryRoute
                             exact

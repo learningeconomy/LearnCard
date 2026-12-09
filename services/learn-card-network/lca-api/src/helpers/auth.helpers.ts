@@ -14,6 +14,7 @@ const offlineFirebaseClaimsSchema = z.object({
     user_id: z.string().optional(),
     email: z.string().nullish(),
     phone_number: z.string().nullish(),
+    auth_time: z.number().optional(),
 });
 
 export interface VerifiedUser {
@@ -21,6 +22,8 @@ export interface VerifiedUser {
     email?: string;
     phone?: string;
     providerType: string;
+    /** Firebase only: when the user last signed in (`auth_time`, seconds since the epoch). */
+    authTime?: number;
 }
 
 export type AuthProviderType = 'firebase' | 'supertokens' | 'keycloak' | 'oidc';
@@ -56,6 +59,7 @@ export async function verifyFirebaseToken(
                 email: payload.email ?? undefined,
                 phone: payload.phone_number ?? undefined,
                 providerType: 'firebase',
+                ...(payload.auth_time !== undefined ? { authTime: payload.auth_time } : {}),
             };
         }
         throw new TRPCError({
@@ -72,6 +76,7 @@ export async function verifyFirebaseToken(
             email: decodedToken.email,
             phone: decodedToken.phone_number,
             providerType: 'firebase',
+            authTime: decodedToken.auth_time,
         };
     } catch (error) {
         console.warn('Firebase token verification failed:', error);

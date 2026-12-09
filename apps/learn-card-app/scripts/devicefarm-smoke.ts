@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -28,8 +28,9 @@ import {
 } from '../src/native-smoke/deviceFarmSmoke';
 import { patchSmokeCapacitorConfig } from '../src/native-smoke/patchSmokeNativeConfig';
 import {
-    automationFailureLines,
+    collectSmokeLogDiagnostics,
     safeSmokeText,
+    type SmokeLogDiagnostics,
     type SmokeResultFile,
 } from '../src/native-smoke/smokeResult';
 
@@ -319,20 +320,34 @@ const run = async (): Promise<void> => {
 };
 
 const summarize = async (root: string): Promise<void> => {
-    const { markdown, failed, failureReason } = summarizeDeviceFarm(
+    const { markdown, failed, platformAlerts } = summarizeDeviceFarm(
         await readJsonTree(root),
         undefined,
         {
             android: process.env.SMOKE_ANDROID_EVIDENCE_URL,
             ios: process.env.SMOKE_IOS_EVIDENCE_URL,
+        },
+        {
+            android: {
+                videoUrl: process.env.SMOKE_ANDROID_FAILURE_VIDEO_URL,
+                screenshotUrl: process.env.SMOKE_ANDROID_FAILURE_SCREENSHOT_URL,
+            },
+            ios: {
+                videoUrl: process.env.SMOKE_IOS_FAILURE_VIDEO_URL,
+                screenshotUrl: process.env.SMOKE_IOS_FAILURE_SCREENSHOT_URL,
+            },
         }
     );
     console.log(markdown);
     await writeSummary(markdown);
     if (process.env.GITHUB_OUTPUT) {
-        await writeFile(process.env.GITHUB_OUTPUT, `failure_reason=${failureReason}\n`, {
-            flag: 'a',
-        });
+        await writeFile(
+            process.env.GITHUB_OUTPUT,
+            `platform_alerts=${JSON.stringify(platformAlerts)}\n`,
+            {
+                flag: 'a',
+            }
+        );
     }
     if (failed) process.exitCode = 1;
 };
@@ -359,44 +374,65 @@ const downloadFailureSuffix = (error: unknown): string => {
     return error.name === 'TimeoutError' ? ' (timed out)' : '';
 };
 
-const readAutomationExcerpt = async (url: string): Promise<string[]> => {
+const readAutomationLog = async (url: string, diagnostics: SmokeLogDiagnostics): Promise<void> => {
     const response = await fetchEvidence(url, 15_000);
     const reader = response.body?.getReader();
-    if (!reader) return [];
-    const maxExcerptLines = 5;
+    if (!reader) return;
     const maxPendingLineLength = 64 * 1024;
     const decoder = new TextDecoder();
-    const failures = new Set<string>();
     // undefined means a long, unfinished line is being skipped until its newline.
     let pending: string | undefined = '';
-    const collect = (text: string) => {
-        for (const line of automationFailureLines(text)) {
-            failures.add(line);
-            if (failures.size === maxExcerptLines) break;
-        }
-    };
     try {
-        while (failures.size < maxExcerptLines) {
+        while (true) {
             const { value, done } = await reader.read();
             const chunk = decoder.decode(value, { stream: !done });
             const lastNewline = chunk.lastIndexOf('\n');
             if (lastNewline >= 0) {
                 const start = pending === undefined ? chunk.indexOf('\n') + 1 : 0;
-                collect((pending ?? '') + chunk.slice(start, lastNewline + 1));
+                collectSmokeLogDiagnostics(
+                    (pending ?? '') + chunk.slice(start, lastNewline + 1),
+                    diagnostics
+                );
                 pending = chunk.slice(lastNewline + 1);
             } else if (pending !== undefined) {
                 pending += chunk;
             }
             if (pending !== undefined && pending.length > maxPendingLineLength) pending = undefined;
             if (done) {
-                if (pending && failures.size < maxExcerptLines) collect(pending);
+                if (pending) collectSmokeLogDiagnostics(pending, diagnostics);
                 break;
             }
         }
-        return [...failures];
     } finally {
-        await reader.cancel();
+        await reader.cancel().catch(() => undefined);
     }
+};
+
+const saveFailureScreenshot = async (url: string, prefix: string): Promise<string> => {
+    const response = await fetchEvidence(url, 15_000);
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('Empty screenshot');
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > 8 * 1024 * 1024) throw new Error('Screenshot exceeded size limit');
+            chunks.push(value);
+        }
+    } finally {
+        await reader.cancel().catch(() => undefined);
+    }
+    const image = Buffer.concat(chunks);
+    const magic = image.subarray(0, 8).toString('hex');
+    const extension =
+        magic === '89504e470d0a1a0a' ? 'png' : magic.startsWith('ffd8ff') ? 'jpg' : '';
+    if (!extension) throw new Error('Unsupported screenshot format');
+    const path = `${prefix}-failure.${extension}`;
+    await writeFile(path, image);
+    return basename(path);
 };
 
 const saveEvidence = async (): Promise<void> => {
@@ -409,6 +445,9 @@ const saveEvidence = async (): Promise<void> => {
         return;
     }
     const result = JSON.parse(await readFile(outPath, 'utf8')) as SmokeResultFile;
+    const firstFailure = result.runs.find(sample => sample.status !== 'passed');
+    let failureVideo = '';
+    let failureScreenshot = '';
     await mkdir(directory, { recursive: true });
     for (const sample of result.runs) {
         const slug = sample.device.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
@@ -416,7 +455,9 @@ const saveEvidence = async (): Promise<void> => {
         if (sample.videoUrl) {
             try {
                 const response = await fetchEvidence(sample.videoUrl, 120_000);
-                await writeFile(`${prefix}.mp4`, Buffer.from(await response.arrayBuffer()));
+                const path = `${prefix}.mp4`;
+                await writeFile(path, Buffer.from(await response.arrayBuffer()));
+                if (sample === firstFailure) failureVideo = basename(path);
                 sample.videoStatus = 'Device Farm video downloaded';
             } catch (error) {
                 sample.videoStatus = `Device Farm video download failed${downloadFailureSuffix(error)}`;
@@ -431,25 +472,67 @@ const saveEvidence = async (): Promise<void> => {
             }
         }
         if (sample.automationLogUrl) {
+            const diagnostics: SmokeLogDiagnostics = { assertions: new Set() };
             try {
-                const lines = await readAutomationExcerpt(sample.automationLogUrl);
-                if (lines.length) {
-                    sample.assertion = lines[0];
-                    await writeFile(`${prefix}-failure.txt`, `${lines.join('\n')}\n`);
-                }
+                await readAutomationLog(sample.automationLogUrl, diagnostics);
             } catch (error) {
                 (sample.evidenceWarnings ??= []).push(
                     `Automation log download failed${downloadFailureSuffix(error)}`
                 );
             }
+            sample.lastCheckpoint = diagnostics.lastCheckpoint;
+            if (sample.status !== 'passed') {
+                sample.failedCheckpoint = diagnostics.failedCheckpoint;
+                sample.failureClass ??= diagnostics.failureClass;
+                const lines = [...diagnostics.assertions];
+                if (lines.length) {
+                    sample.assertion = lines[0];
+                    await writeFile(`${prefix}-failure.txt`, `${lines.join('\n')}\n`).catch(() => {
+                        (sample.evidenceWarnings ??= []).push(
+                            'Automation log excerpt write failed'
+                        );
+                    });
+                }
+            }
+        }
+        if (sample.status !== 'passed' && sample.screenshotUrl) {
+            try {
+                const screenshot = await saveFailureScreenshot(sample.screenshotUrl, prefix);
+                if (sample === firstFailure) failureScreenshot = screenshot;
+                sample.screenshotStatus = 'Failure screenshot downloaded';
+            } catch (error) {
+                sample.screenshotStatus = `Failure screenshot download failed${downloadFailureSuffix(error)}`;
+            }
+        } else if (sample.status !== 'passed' && sample.artifactLookupAttempted) {
+            sample.screenshotStatus = 'No named failure screenshot available';
         }
         delete sample.videoUrl;
         delete sample.automationLogUrl;
+        delete sample.screenshotUrl;
         if (sample.detail) sample.detail = safeSmokeText(sample.detail);
     }
     if (result.cleanup?.status === 'failed')
         result.cleanup.detail = safeSmokeText(result.cleanup.detail);
     await writeFile(reportPath, `${JSON.stringify(result, null, 2)}\n`);
+
+    const outputPath = process.env.GITHUB_OUTPUT;
+    if (outputPath) {
+        const entries = await readdir(directory, { withFileTypes: true });
+        const [video] = entries;
+        const singleVideo =
+            entries.length === 1 && video?.isFile() && video.name.endsWith('.mp4')
+                ? video.name
+                : '';
+        // Only generated filenames can become upload inputs.
+        const outputs = Object.entries({
+            single_video: singleVideo,
+            failure_video: failureVideo,
+            failure_screenshot: failureScreenshot,
+        })
+            .filter(([, filename]) => /^[a-z0-9-]+\.(mp4|png|jpg)$/i.test(filename))
+            .map(([key, filename]) => `${key}=${filename}\n`);
+        if (outputs.length) await writeFile(outputPath, outputs.join(''), { flag: 'a' });
+    }
 };
 
 const patchNativeConfig = async (platform: string | undefined): Promise<void> => {

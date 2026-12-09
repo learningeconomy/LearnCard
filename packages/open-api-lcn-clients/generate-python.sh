@@ -7,7 +7,7 @@ CLIENT_ROOT="$ROOT/packages/open-api-lcn-clients"
 OUTPUT="${1:-$CLIENT_ROOT/python-client}"
 OUTPUT="$(realpath -ms "$OUTPUT")"
 GENERATOR_IMAGE='openapitools/openapi-generator-cli@sha256:2ab0a9680222de65dc9d3baf861aa02b99e1b80c211d8221ebf3ae8f8a102524'
-BUN_IMAGE='oven/bun@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d'
+BUN_IMAGE='oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18'
 
 validate_output() {
     if [[ "$OUTPUT" != "$(realpath -m "$OUTPUT")" || -L "$OUTPUT" ]]; then

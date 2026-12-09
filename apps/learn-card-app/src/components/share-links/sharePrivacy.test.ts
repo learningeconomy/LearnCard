@@ -2,19 +2,10 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 const capture = vi.hoisted(() => ({
     stop: vi.fn(),
-    reset: vi.fn(),
-    disable: vi.fn(),
     analytics: vi.fn(async () => undefined),
     logger: vi.fn(),
 }));
 vi.mock('@sentry/react', () => ({ getReplay: () => ({ stop: capture.stop }) }));
-vi.mock('userflow.js', () => ({
-    default: {
-        setPageTrackingDisabled: capture.disable,
-        reset: capture.reset,
-        isIdentified: () => true,
-    },
-}));
 vi.mock('@capacitor-firebase/analytics', () => ({
     FirebaseAnalytics: { setEnabled: capture.analytics },
 }));
@@ -104,7 +95,6 @@ describe('share privacy', () => {
             enterSharePrivacy();
             enterSharePrivacy();
         });
-        expect(capture.reset).toHaveBeenCalledOnce();
         expect(capture.stop).toHaveBeenCalledOnce();
         expect(result.current).toBe(true);
         unmount();
@@ -123,8 +113,6 @@ describe('share privacy', () => {
             expect(privacy.isSharePrivateSession()).toBe(true);
             privacy.enterSharePrivacy();
             privacy.enterSharePrivacy();
-            expect(capture.disable).toHaveBeenCalledOnce();
-            expect(capture.reset).toHaveBeenCalledOnce();
             expect(capture.stop).toHaveBeenCalledOnce();
         } finally {
             window.history.replaceState(null, '', previous);
