@@ -548,7 +548,7 @@ export type LCAPluginMethods = {
     ) => Promise<{ success: boolean; error?: string; vp?: string }>;
     updatePreferences: (preferences: PreferencesType) => Promise<boolean>;
     createPreferences: (preferences: CreatePreferencesType) => Promise<boolean>;
-    getPreferencesForDid: () => Promise<PreferencesType>;
+    getPreferencesForDid: () => Promise<PreferencesType & { readonly locked?: boolean }>;
     sendEndorsementShareLink: (
         email: string,
         shareLink: string,

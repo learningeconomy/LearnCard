@@ -4,6 +4,11 @@ import type { UpdateFilter } from 'mongodb';
 import mongodb from '@mongo';
 import cache from '@cache';
 import { t } from '@routes';
+import { keysRouter } from '../src/routes/keys';
+import { classlinkRouter } from '../src/routes/classlink';
+import { firebaseRouter } from '../src/routes/firebase';
+import { exchangeClassLinkCode } from '../src/helpers/classlink.helpers';
+import { ClassLinkTokenInvalid } from '../src/helpers/classlink.errors';
 import { personalEmailProcedures } from '../src/routes/classlinkPersonalEmail';
 import { getClassLinkConfig } from '../src/helpers/classlink.config';
 import {
@@ -43,6 +48,13 @@ vi.mock('../src/helpers/classlink.config', async importOriginal => ({
     getClassLinkConfig: vi.fn(),
 }));
 vi.mock('../src/helpers/currentProfile', () => ({ getCurrentProfile: vi.fn() }));
+vi.mock('../src/helpers/classlink.helpers', async importOriginal => ({
+    ...(await importOriginal<typeof import('../src/helpers/classlink.helpers')>()),
+    exchangeClassLinkCode: vi.fn(),
+}));
+vi.mock('../src/helpers/locale.helpers', () => ({
+    resolveLocaleByEmail: vi.fn(async () => undefined),
+}));
 vi.mock('../src/services/escrow-enclave', async importOriginal => ({
     ...(await importOriginal<typeof import('../src/services/escrow-enclave')>()),
     isEscrowEnabled: vi.fn(() => true),
@@ -67,10 +79,16 @@ vi.mock('@cache', async () => {
             node,
             get: (key: string) => node.get(key),
             set: (key: string, value: string, ttl: number) => node.set(key, value, 'EX', ttl),
+            delete: (keys: string[]) => node.del(...keys),
         },
     };
 });
-const router = t.router(personalEmailProcedures);
+const router = t.router({
+    ...personalEmailProcedures,
+    keys: keysRouter,
+    classlink: classlinkRouter,
+    firebase: firebaseRouter,
+});
 const did = 'did:key:personal-email-test';
 const branding = { brandName: 'Example School' };
 const caller = () =>
@@ -626,6 +644,59 @@ describe('ClassLink personal email', () => {
                 prevFirebaseEmail: school,
                 prevContactMethod: { type: 'email', value: school },
             });
+            expect(await findAuthSubjectByIdentityKey(`email:${email}`)).toMatchObject({
+                subject: 'same-subject',
+            });
+        });
+
+        it('retains the original account when school access is lost and the linked personal email signs in', async () => {
+            await getClassLinkIdentitiesCollection().updateOne(
+                { firebaseUid: 'uid-test' },
+                { $set: { role: 'student', isMinorHint: true } }
+            );
+            setContinuity({ tenants: { 'tenant-test': { personalEmail: 'all' } } });
+            const original = await userKey();
+            expect(original).not.toBeNull();
+            expect(await verify(email)).toEqual(promoted);
+
+            // A district has disabled this synthetic student's school access. Only the
+            // upstream ClassLink provider is mocked; keep the account and Firebase user intact.
+            const redirectUri = 'https://app.example/auth/classlink/callback';
+            const config = getClassLinkConfig()!;
+            vi.mocked(getClassLinkConfig).mockReturnValue({
+                ...config,
+                redirectUris: [redirectUri],
+            });
+            vi.mocked(exchangeClassLinkCode).mockRejectedValueOnce(new ClassLinkTokenInvalid());
+            const fresh = router.createCaller({
+                clientIp: 'lost-school-access',
+                domain: 'api.example',
+                tenant: { id: 'learncard', resolvedVia: 'default', emailBranding: branding },
+            });
+            await expect(
+                fresh.classlink.exchangeCode({
+                    code: 'school-access-revoked',
+                    codeVerifier: 'v'.repeat(43),
+                    redirectUri,
+                    nonce: 'fresh-login',
+                })
+            ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+            // Use the ordinary email-code sign-in route and the code actually delivered
+            // to the test inbox, rather than seeding a signed-in session.
+            expect(await fresh.firebase.sendLoginVerificationCode({ email })).toEqual({
+                success: true,
+            });
+            const login = await fresh.firebase.verifyLoginCode({ email, code: getCode() });
+            expect(login).toEqual({ success: true, token: promoted.customToken });
+            expect(await userKey()).toMatchObject({
+                _id: original!._id,
+                primaryDid: did,
+                authProviders: original!.authProviders,
+                contactMethod: { type: 'email', value: email },
+                shareVersion: original!.shareVersion,
+            });
+            expect(await mongodb.collection('userkeys').countDocuments({})).toBe(1);
             expect(await findAuthSubjectByIdentityKey(`email:${email}`)).toMatchObject({
                 subject: 'same-subject',
             });
@@ -2544,6 +2615,35 @@ describe('ClassLink personal email', () => {
             await emailCaller().startPersonalEmail({ email: address });
             await emailCaller().verifyPersonalEmail({ email: address, code: getCode() });
         };
+
+        it('deletes a student account after its verified personal email becomes primary', async () => {
+            await makeStudent();
+            setContinuity({ defaultPolicy: { personalEmail: 'all', approval: 'none' } });
+            await verify(first);
+            expect(e2eAdminAuth.peek('uid-test')?.email).toBe(first);
+            const claims = {
+                sub: 'uid-test',
+                email: first,
+                email_verified: true,
+                firebase: { sign_in_provider: 'custom' },
+                auth_time: Math.floor(Date.now() / 1000),
+            };
+
+            await expect(
+                caller().keys.deleteUserKey({
+                    authToken: `header.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature`,
+                    providerType: 'firebase',
+                    challenge: 'challenge',
+                })
+            ).resolves.toEqual({ success: true, firebaseUserDeleted: true });
+
+            expect(await userKey()).toBeNull();
+            expect(e2eAdminAuth.peek('uid-test')).toBeUndefined();
+            expect(await findAuthSubjectByIdentityKey(`email:${first}`)).toBeNull();
+            expect(
+                await getClassLinkIdentitiesCollection().findOne({ firebaseUid: 'uid-test' })
+            ).toBeNull();
+        });
 
         it('releases the replaced address', async () => {
             await verify(first);

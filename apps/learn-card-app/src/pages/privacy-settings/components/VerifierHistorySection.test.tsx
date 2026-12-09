@@ -460,8 +460,11 @@ describe('verifier history controls', () => {
         await confirmClear();
         await dialog.findByText(/Some records could not be read or removed/);
         expect(dialog.getByText('No recorded disclosures.')).toBeInTheDocument();
-        expect(screen.getByRole('checkbox')).not.toBeChecked();
-        expect(screen.queryByRole('button', { name: 'View all 6' })).not.toBeInTheDocument();
+        // The modal and card render in separate roots; wait for the card's own update.
+        await waitFor(() => {
+            expect(screen.getByRole('checkbox')).not.toBeChecked();
+            expect(screen.queryByRole('button', { name: 'View all 6' })).not.toBeInTheDocument();
+        });
     });
     it('does not load or offer recording for managed/ineligible accounts', () => {
         mocks.allowed = false;

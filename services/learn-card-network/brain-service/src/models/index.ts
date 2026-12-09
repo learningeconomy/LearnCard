@@ -285,28 +285,38 @@ const runIndexQuery = async (query: string): Promise<void> => {
     }
 };
 
-if (shouldCreateIndices) {
-    (async function createIndices() {
-        // Constraints first, then indexes, one schema statement at a time. Running the two
-        // lists concurrently made every cold start contend with itself for schema locks.
-        // The readiness promise is memoized, so refresh routes awaiting it later reuse this run.
-        try {
-            await ensureCredentialRefreshConstraints();
-        } catch (err) {
-            console.error('Error creating credential refresh constraints:', err);
+const createIndices = async (): Promise<void> => {
+    // Constraints first, then indexes, one schema statement at a time. Running the two
+    // lists concurrently made every cold start contend with itself for schema locks.
+    // The credential refresh readiness promise is memoized for routes that need it later.
+    try {
+        await ensureCredentialRefreshConstraints();
+    } catch (err) {
+        console.error('Error creating credential refresh constraints:', err);
+    }
+
+    try {
+        for (const query of indexQueries) {
+            await runIndexQuery(query);
         }
 
-        try {
-            for (const query of indexQueries) {
-                await runIndexQuery(query);
-            }
+        if (environment.NODE_ENV !== 'test') console.log('Ensured indices!');
+    } catch (err) {
+        console.error('Error creating indices:', err);
+    }
+};
 
-            if (environment.NODE_ENV !== 'test') console.log('Ensured indices!');
-        } catch (err) {
-            console.error('Error creating indices:', err);
-        }
-    })();
-}
+// Preserve eager initialization for serverless consumers, while allowing Docker startup
+// to wait for the exact same attempt instead of compiling migration queries concurrently.
+export const modelSchemaInitialization: Promise<void> = shouldCreateIndices
+    ? createIndices()
+    : Promise.resolve();
+
+export const waitForModelIndexes = async (): Promise<void> => {
+    if (shouldCreateIndices) {
+        await neogma.queryRunner.run('CALL db.awaitIndexes(120)');
+    }
+};
 
 export * from './AuthGrant';
 export * from './DelegateAuthGrant';
