@@ -601,7 +601,7 @@
         "organization": "Organisation",
         "chooseOrganization": "Choisissez une organisation",
         "noOrganizations": "Aucune organisation n’est disponible pour ce compte.",
-        "badge": "Badge",
+        "badge": "Badge de reconnaissance",
         "chooseBadge": "Choisissez un badge",
         "loadingBadges": "Chargement des badges…",
         "badgesError": "Impossible de charger les badges de cette organisation. Réessayez.",
