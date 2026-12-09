@@ -1235,7 +1235,8 @@ export type LearnCardNetworkPluginMethods = {
     /**
      * Sets, replaces or removes (`null`) the webhook URL of an integration. The first time a URL
      * is set, the signing secret is created and returned once in `secret`; store it then, it
-     * cannot be read again. Setting a URL also enables contract events.
+     * cannot be read again. Setting a URL also enables contract events. Passing the reviewed
+     * URL and secret version in `expected` rejects a stale change with CONFLICT.
      */
     setIntegrationWebhook: (
         id: string,
@@ -1250,7 +1251,8 @@ export type LearnCardNetworkPluginMethods = {
     getIntegrationWebhook: (id: string) => Promise<IntegrationWebhookStatus>;
     /**
      * Replaces the webhook signing secret and returns the new one once. The secret it replaces
-     * stays valid for 24 hours. The first secret comes from setIntegrationWebhook.
+     * stays valid for 24 hours. The first secret comes from setIntegrationWebhook. Passing the
+     * reviewed `expected` configuration rejects a stale rotation with CONFLICT.
      */
     rotateIntegrationWebhookSecret: (
         id: string,

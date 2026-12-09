@@ -161,6 +161,27 @@ describe('integration webhook, feed and connections methods', () => {
         });
     });
 
+    it('forwards the reviewed webhook configuration with guarded writes', async () => {
+        const client = getMockClient();
+        vi.mocked(getBrainClient).mockResolvedValue(client as never);
+        const learnCard = getMockLearnCard();
+        const plugin = await getLearnCardNetworkPlugin(learnCard, URL);
+        const expected = { webhookUrl: STATUS.webhookUrl, secretVersion: STATUS.secretVersion };
+
+        await plugin.methods.setIntegrationWebhook(learnCard, INTEGRATION_ID, null, expected);
+        await plugin.methods.rotateIntegrationWebhookSecret(learnCard, INTEGRATION_ID, expected);
+
+        expect(client.integrations.setIntegrationWebhook.mutate).toHaveBeenCalledWith({
+            id: INTEGRATION_ID,
+            webhookUrl: null,
+            expected,
+        });
+        expect(client.integrations.rotateIntegrationWebhookSecret.mutate).toHaveBeenCalledWith({
+            id: INTEGRATION_ID,
+            expected,
+        });
+    });
+
     it('passes a feed error through so callers can detect CURSOR_EXPIRED', async () => {
         const client = getMockClient();
         client.integrations.getIntegrationEvents.query.mockRejectedValue(
