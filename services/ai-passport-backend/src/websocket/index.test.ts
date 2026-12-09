@@ -2427,6 +2427,51 @@ describe('WebSocket session startup', () => {
         expect(systemPrompt).not.toContain('always answering every question with a question');
     });
 
+    it('resumes a legacy empty roadmap as regular tutoring', async () => {
+        const did = 'did:example:empty-roadmap';
+        const threadId = 'thread-empty-roadmap';
+        const socket = new TestSocket(did);
+        const savedPlan = [
+            {
+                plan_data: JSON.stringify({ ...plan, roadmap: [] }),
+                created_at: new Date().toISOString(),
+            },
+        ];
+        db.getThreadPlans.mockResolvedValueOnce(savedPlan).mockResolvedValueOnce(savedPlan);
+        normalCredentialState = { title: 'Adding fractions' };
+
+        await websocketHandler.message(
+            asSocket(socket),
+            JSON.stringify({ action: 'continue_plan', threadId })
+        );
+
+        expect(db.startThreadPlan).toHaveBeenCalledWith(threadId, did);
+        expect(db.addMessage).toHaveBeenCalledWith(
+            did,
+            threadId,
+            expect.objectContaining({ role: 'assistant', content: 'Formatted plan' })
+        );
+        expect(streamingAiCall).toHaveBeenCalledWith(
+            expect.objectContaining({
+                message: 'Teach me about Adding fractions.',
+                systemPrompt: expect.stringContaining('open with a short, easy question'),
+            })
+        );
+        expect(socket.sent).toContainEqual({ done: true, threadId });
+        expect(db.resetThreadPlanStarted).not.toHaveBeenCalled();
+
+        await websocketHandler.message(
+            asSocket(socket),
+            JSON.stringify({
+                threadId,
+                message: { role: 'user', content: 'They have the same denominator.' },
+            })
+        );
+
+        expect(aiCall).not.toHaveBeenCalled();
+        expect(streamingAiCall).toHaveBeenCalledTimes(2);
+    });
+
     it('tutors a chat turn with short turns and no credit for vague answers', async () => {
         const socket = new TestSocket('did:example:tutor-chat');
 
