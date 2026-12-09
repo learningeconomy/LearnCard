@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import queryString from 'query-string';
 import { useHistory, useLocation } from 'react-router-dom';
 
+import { getAiFeatureGateMessage } from '../../components/ai-feature-gate/aiFeatureGateMessage';
 import * as m from '../../paraglide/messages.js';
 import { TransP } from '../../i18n/TransP';
 
@@ -327,9 +328,7 @@ const LaunchPad: React.FC = () => {
                                             AI Apps Unavailable
                                         </p>
                                         <p className="text-sm text-amber-800">
-                                            {reason === 'disabled_minor'
-                                                ? 'AI features are disabled for users under 18.'
-                                                : 'AI features are currently disabled. Adults can enable AI features in Privacy & Data settings.'}
+                                            {getAiFeatureGateMessage(reason)}
                                         </p>
                                     </div>
                                 </div>

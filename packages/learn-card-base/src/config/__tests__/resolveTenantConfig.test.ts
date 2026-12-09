@@ -59,6 +59,50 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('resolveTenantConfig – full boot path', () => {
+    it.each(['static', 'baked', 'endpoint', 'cache'] as const)(
+        'accepts a retired Userflow property from %s without changing analytics policy',
+        async source => {
+            const config = buildFullConfig({
+                features: { ...DEFAULT_LEARNCARD_TENANT_CONFIG.features, analytics: false },
+                observability: {
+                    ...DEFAULT_LEARNCARD_TENANT_CONFIG.observability,
+                    userflowToken: 'retired-test-token',
+                    analyticsProvider: 'firebase',
+                },
+            });
+            fetchMock.mockImplementation(async (url: string) => ({
+                ok:
+                    (source === 'baked' && url === '/tenant-config.json') ||
+                    (source === 'endpoint' && url === '/__tenant-config'),
+                status: 404,
+                json: async () =>
+                    source === 'endpoint'
+                        ? {
+                              tenantId: config.tenantId,
+                              domain: config.domain,
+                              features: { analytics: false },
+                              observability: config.observability,
+                          }
+                        : config,
+            }));
+            if (source === 'cache') {
+                localStorageMock['tenant-config-cache'] = JSON.stringify({
+                    config,
+                    cachedAt: Date.now(),
+                    schemaVersion: TENANT_CONFIG_SCHEMA_VERSION,
+                });
+            }
+
+            const result = await resolveTenantConfig(
+                source === 'static' ? { staticConfig: config } : {}
+            );
+
+            expect(result.tenantId).toBe(config.tenantId);
+            expect(result.features.analytics).toBe(false);
+            expect(result.observability).toEqual(config.observability);
+        }
+    );
+
     it('returns static config when provided (test/dev shortcut)', async () => {
         const staticConfig = buildFullConfig({ tenantId: 'static-test' });
 

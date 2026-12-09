@@ -48,6 +48,11 @@ import { getConfigCapabilities } from 'learn-card-base/config/authConfig';
 
 import { AppGrid, AppRow } from 'learn-card-base/ui/layout';
 import EmailForm from './forms/EmailForm';
+import {
+    consumePersonalEmailSignIn,
+    shouldShowPersonalEmailHint,
+    subscribePersonalEmailSignIn,
+} from './personalEmailSignIn';
 import PhoneForm from './forms/PhoneForm';
 import LoginFooter from './LoginFooter';
 import { LanguagePickerCompact } from '../../components/sidemenu/LanguagePicker';
@@ -100,6 +105,9 @@ export const LoginContent: React.FC = () => {
             : LoginTypesEnum.phone
     );
     const [showQrLogin, setShowQrLogin] = useState(false);
+    // LC-2409: the ClassLink hint asks for the email form's field to take focus once shown.
+    const emailFormRef = useRef<HTMLDivElement>(null);
+    const [focusEmailField, setFocusEmailField] = useState(false);
     const [qrApproved, setQrApproved] = useState(false);
     const [showLinkedBanner, setShowLinkedBanner] = useState(false);
     const [accountHint, setAccountHint] = useState<string | null>(null);
@@ -355,6 +363,43 @@ export const LoginContent: React.FC = () => {
         }
         return outcome === 'started';
     };
+
+    // A ClassLink user who left school signs in with the personal email they added (only
+    // where the keep-account flags let them add one). Only next to the ClassLink button: not
+    // while the email or phone form asks for its code.
+    const canUseEmailForm = adapter.capabilities.emailOtp || adapter.capabilities.emailLink;
+    const showPersonalEmailHint = shouldShowPersonalEmailHint({
+        features,
+        coordinatorStatus: coordinatorState.status,
+        showSocialLogins,
+        canUseEmailForm,
+    });
+    const usePersonalEmail = (): void => {
+        setShowSocialLogins(true);
+        setActiveLoginType(LoginTypesEnum.email);
+        setFocusEmailField(true);
+    };
+    // The lost-login modal's "Sign in with Email" does the same (`requestPersonalEmailSignIn`).
+    useEffect(() => {
+        if (!canUseEmailForm) return;
+        const apply = (): void => {
+            if (!consumePersonalEmailSignIn()) return;
+            setShowSocialLogins(true);
+            setActiveLoginType(LoginTypesEnum.email);
+            setFocusEmailField(true);
+        };
+        apply();
+        return subscribePersonalEmailSignIn(apply);
+    }, [canUseEmailForm]);
+    useEffect(() => {
+        if (!focusEmailField || coordinatorState.status !== 'idle') return;
+        // Wait until the recovery overlay has unmounted and restored its previous focus.
+        const frame = window.requestAnimationFrame(() => {
+            emailFormRef.current?.querySelector<HTMLInputElement>('input[type="email"]')?.focus();
+            setFocusEmailField(false);
+        });
+        return () => window.cancelAnimationFrame(frame);
+    }, [focusEmailField, coordinatorState.status]);
 
     // custom logins associated with the app
     const extraSocialLogins = [
@@ -647,25 +692,39 @@ export const LoginContent: React.FC = () => {
                                 />
                             )}
                         </GenericErrorBoundary>
+                        {showPersonalEmailHint && (
+                            <AppRow className="w-full max-w-[500px] flex items-center justify-center px-4 mt-1">
+                                <button
+                                    type="button"
+                                    data-testid="login-classlink-personal-email-hint"
+                                    onClick={usePersonalEmail}
+                                    className="min-h-[44px] px-2 text-center text-sm text-white underline underline-offset-2 hover:opacity-90"
+                                >
+                                    {m['login.classlink.personalEmailHint']()}
+                                </button>
+                            </AppRow>
+                        )}
                         <AppRow className="w-full max-w-[500px] flex items-center justify-center">
-                            <GenericErrorBoundary hideGoHome>
-                                {activeLoginType === LoginTypesEnum.email &&
-                                    (adapter.capabilities.emailOtp ||
-                                        adapter.capabilities.emailLink) && (
-                                        <EmailForm
-                                            suppressRedirect
-                                            setShowSocialLogins={setShowSocialLogins}
-                                            showSocialLogins={showSocialLogins}
-                                        />
-                                    )}
-                                {activeLoginType === LoginTypesEnum.phone &&
-                                    adapter.capabilities.phoneOtp && (
-                                        <PhoneForm
-                                            setShowSocialLogins={setShowSocialLogins}
-                                            showSocialLogins={showSocialLogins}
-                                        />
-                                    )}
-                            </GenericErrorBoundary>
+                            <div ref={emailFormRef} className="contents">
+                                <GenericErrorBoundary hideGoHome>
+                                    {activeLoginType === LoginTypesEnum.email &&
+                                        (adapter.capabilities.emailOtp ||
+                                            adapter.capabilities.emailLink) && (
+                                            <EmailForm
+                                                suppressRedirect
+                                                setShowSocialLogins={setShowSocialLogins}
+                                                showSocialLogins={showSocialLogins}
+                                            />
+                                        )}
+                                    {activeLoginType === LoginTypesEnum.phone &&
+                                        adapter.capabilities.phoneOtp && (
+                                            <PhoneForm
+                                                setShowSocialLogins={setShowSocialLogins}
+                                                showSocialLogins={showSocialLogins}
+                                            />
+                                        )}
+                                </GenericErrorBoundary>
+                            </div>
                         </AppRow>
                     </AppRow>
 

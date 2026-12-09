@@ -16,6 +16,14 @@ export interface MongoAuthSubjectType extends AuthSubjectAttributes {
     identityKey: string;
     createdAt: Date;
     lastLoginAt: Date;
+    /** A fresh generation for each verified school-email association, separate from login time. */
+    schoolLinkVersion?: string;
+    /**
+     * Set only while a ClassLink personal-email verify that inserted this `email:` subject has
+     * not finished (LC-2409): its token, so only that call (or the demote of its pending
+     * record) can release the reservation. Removed when the verify commits.
+     */
+    reservedBy?: string;
 }
 
 export const getAuthSubjectsCollection = (): Collection<MongoAuthSubjectType> =>
@@ -140,6 +148,47 @@ export const getOrCreateAuthSubjectLinkedTo = (
     subject: string,
     attrs: AuthSubjectAttributes
 ): Promise<MongoAuthSubjectType> => upsertAuthSubject(identityKey, subject, attrs);
+
+/**
+ * Publish a verified school-email association without changing the subject or
+ * login freshness of an existing record. The generation is atomic with the
+ * mapping write, so cleanup of an older captured generation cannot remove it.
+ * A conflicting or unverified existing record is deliberately left untouched.
+ */
+export const claimVerifiedSchoolEmailSubject = async (
+    email: string,
+    subject: string,
+    exactVerified: boolean
+): Promise<boolean> => {
+    await ensureAuthSubjectIndexes();
+    const identityKey = `email:${email}`;
+    const now = new Date();
+    const filter = { identityKey, subject, emailVerified: true };
+    const update = {
+        $set: { schoolLinkVersion: randomUUID() },
+        $setOnInsert: { email, createdAt: now, lastLoginAt: now },
+        // Only an exact verified school assertion makes a tentative personal
+        // reservation independently committed; do not widen the trust rule.
+        ...(exactVerified ? { $unset: { reservedBy: '' as const } } : {}),
+    };
+    try {
+        return Boolean(
+            await getAuthSubjectsCollection().findOneAndUpdate(filter, update, {
+                upsert: true,
+                returnDocument: 'after',
+            })
+        );
+    } catch (error) {
+        if (!isDuplicateKeyError(error)) throw error;
+        // A concurrent insert may already have committed this same mapping.
+        // Retry without upsert; conflicting/unverified subjects stay untouched.
+        return Boolean(
+            await getAuthSubjectsCollection().findOneAndUpdate(filter, update, {
+                returnDocument: 'after',
+            })
+        );
+    }
+};
 
 /** Read-only lookup used to find an existing identity to link a new one to. */
 export const findAuthSubjectByIdentityKey = (

@@ -559,7 +559,7 @@ notice is a switch prerequisite (ROLLOUT.md, "100% launch").
 
 ## P-d — Userflow gating fix
 
-**What was found.** [`apps/learn-card-app/src/constants/userflow.ts`](../../apps/learn-card-app/src/constants/userflow.ts)
+**What was found.** [`apps/learn-card-app/src/constants/userflow.ts`](https://github.com/learningeconomy/LearnCard/blob/930fd98004eaa978d71f417817a2d18bc84cc1a2/apps/learn-card-app/src/constants/userflow.ts)
 has **no escrow-specific logic**, and no escrow doc mentions Userflow. Gating today
 covers the tenant token and private share sessions (`:32`, `:41`, `:46`). Neither
 the code nor git history confirms what "gating fix" refers to (**unverified**).

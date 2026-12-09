@@ -1,6 +1,6 @@
 {
     "name": "learn-card-app",
-    "version": "1.102.0",
+    "version": "1.104.0",
     "private": true,
     "engines": {
         "node": ">=24.12 <25"
@@ -133,7 +133,6 @@
         "typewriter-effect": "^2.21.0",
         "unique-names-generator": "^4.7.1",
         "use-immer": "^0.11.0",
-        "userflow.js": "^2.12.1",
         "uuid": "^14.0.0",
         "web-vitals": "^0.2.4",
         "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",

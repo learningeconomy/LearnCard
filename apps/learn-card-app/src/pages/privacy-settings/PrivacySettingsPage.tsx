@@ -231,25 +231,20 @@ const PrivacySettingsPage: React.FC = () => {
             isMinor,
             contracts,
             onContractsUpdate: refetch,
-            ai: isMinor
-                ? {
-                      checked: false,
-                      disabled: true,
-                      showConsentWarning: false,
-                      lockedNote: m['dataShareCenter.aiLockedNote'](),
-                      onToggle: handleAiToggle,
-                      onRetryConsent: () => handleAiToggle(true),
-                  }
-                : {
-                      checked: isAiEnabled,
-                      disabled: aiReason === 'disabled_minor',
-                      showConsentWarning:
-                          !!preferences?.aiEnabled &&
-                          !hasAiConsent &&
-                          aiReason !== 'disabled_minor',
-                      onToggle: handleAiToggle,
-                      onRetryConsent: () => handleAiToggle(true),
-                  },
+            ai: {
+                checked: !isMinor && isAiEnabled,
+                disabled: isMinor || (!isAiEnabled && aiReason !== 'disabled_by_user'),
+                lockedNote:
+                    aiReason === 'locked'
+                        ? m['launchpad.aiDisabledLocked']()
+                        : isMinor
+                          ? m['dataShareCenter.aiLockedNote']()
+                          : undefined,
+                showConsentWarning:
+                    !isMinor && aiReason === 'enabled' && !!preferences?.aiEnabled && !hasAiConsent,
+                onToggle: handleAiToggle,
+                onRetryConsent: () => handleAiToggle(true),
+            },
             profile: {
                 brandName,
                 visibility,

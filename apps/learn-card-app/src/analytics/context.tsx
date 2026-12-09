@@ -19,7 +19,6 @@ import { getSharedEventContext, shouldDropEvents } from './sharedContext';
 import { getResolvedTenantConfig, isTenantAnalyticsEnabled } from '../config/tenantConfigState';
 import { setAnalyticsProvider as setSendCredentialFlowProvider } from '../helpers/sendCredentialFlow.helpers';
 import { usePrivacyConsent } from 'learn-card-base/hooks/usePrivacyGate';
-import { UserflowConsentLifecycle } from '../constants/userflow';
 
 /**
  * Lazily load and instantiate the analytics provider from the already validated TenantConfig.
@@ -209,12 +208,7 @@ export function AnalyticsContextProvider({ children }: AnalyticsProviderProps) {
     }, [permitted, consent.identityKey]);
 
     const value = useMemo(() => ({ provider, isReady }), [provider, isReady]);
-    return (
-        <AnalyticsContext.Provider value={value}>
-            <UserflowConsentLifecycle />
-            {children}
-        </AnalyticsContext.Provider>
-    );
+    return <AnalyticsContext.Provider value={value}>{children}</AnalyticsContext.Provider>;
 }
 
 /**

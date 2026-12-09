@@ -69,6 +69,8 @@ export const brainServiceEnvironmentShape = {
     CLIENT_APP_PORT: optionalEnvironmentPort,
     LOGIN_PROVIDER_DID: optionalEnvironmentString,
     SIGNING_AUTHORITY_ENDPOINT: optionalEnvironmentUrl,
+    /** Pilot delegation as JSON mapping each issuer controller DID to its named delegate controller DID. */
+    RECOGNITION_APPROVAL_DELEGATES: optionalEnvironmentString,
     APP_STORE_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_QUEUE_URL: optionalEnvironmentUrl,

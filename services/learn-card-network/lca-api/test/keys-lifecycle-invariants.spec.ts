@@ -18,6 +18,12 @@ import {
     type MongoUserKeyType,
 } from '@models';
 
+import {
+    claimDeletionReceipt,
+    completeDeletionReceipt,
+    deletionReceiptId,
+} from '../src/models/AccountDeletion';
+
 import { getClient, getUser } from './helpers/getClient';
 
 const makeMockToken = (email: string, uid: string): string => {
@@ -120,6 +126,83 @@ describe('P0-6 immutable provider identity', () => {
             await collection.deleteMany({ 'contactMethod.value': email });
         }
     });
+});
+
+describe('account enrollment lifecycle policy', () => {
+    it.each([
+        { pendingDeletion: false, existingAccount: false },
+        { pendingDeletion: false, existingAccount: true },
+        { pendingDeletion: true, existingAccount: false },
+        { pendingDeletion: true, existingAccount: true },
+    ])(
+        'applies enrollment policy (pending deletion: $pendingDeletion, existing account: $existingAccount)',
+        async ({ pendingDeletion, existingAccount }) => {
+            const uid = randomUUID();
+            const email = `lifecycle-${uid}@example.com`;
+            const { learnCard } = await getUser(randomBytes(32).toString('hex'));
+            const primaryDid = learnCard.id.did();
+            const caller = getClient({ did: primaryDid, isChallengeValid: true });
+            const collection = getUserKeysCollection();
+            const provider = { type: 'firebase' as const, id: uid };
+            const receiptId = deletionReceiptId('learncard', primaryDid, randomUUID());
+            const startedAt = new Date();
+            const record = existingAccount ? makeUserKey(email, uid, primaryDid) : undefined;
+            const input = {
+                authToken: makeMockToken(email, uid),
+                providerType: 'firebase' as const,
+                primaryDid,
+                authShare: { encryptedData: 'updated-auth-share', encryptedDek: 'dek', iv: 'iv' },
+                expectedShareVersion: existingAccount ? 1 : 0,
+            };
+
+            try {
+                if (record) await collection.insertOne(record);
+                if (pendingDeletion) {
+                    // Fixture represents a previously authorized account deletion awaiting completion.
+                    expect(
+                        await claimDeletionReceipt(receiptId, {
+                            startedAt,
+                            provider,
+                            account: {
+                                primaryDid,
+                                authProviders: [provider],
+                                linkedDids: [],
+                            },
+                        })
+                    ).toBe(true);
+                    await expect(caller.keys.storeAuthShare(input)).rejects.toMatchObject({
+                        code: 'CONFLICT',
+                        message: 'Account deletion is in progress',
+                    });
+                    const unchanged = await collection.findOne({ 'authProviders.id': uid });
+                    if (record) {
+                        expect(unchanged?.shareVersion).toBe(record.shareVersion);
+                        expect(unchanged?.authShare).toEqual(record.authShare);
+                    } else {
+                        expect(unchanged).toBeNull();
+                    }
+                } else {
+                    expect(await caller.keys.storeAuthShare(input)).toMatchObject({
+                        success: true,
+                        shareVersion: input.expectedShareVersion + 1,
+                        expectedShareVersionChecked: true,
+                    });
+                    expect(await collection.findOne({ 'authProviders.id': uid })).toMatchObject({
+                        primaryDid,
+                        shareVersion: input.expectedShareVersion + 1,
+                    });
+                }
+            } finally {
+                if (pendingDeletion) {
+                    await completeDeletionReceipt(receiptId, startedAt, {
+                        success: false,
+                        firebaseUserDeleted: false,
+                    });
+                }
+                await collection.deleteMany({ 'authProviders.id': uid });
+            }
+        }
+    );
 });
 
 describe('share version concurrency', () => {

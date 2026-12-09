@@ -13,6 +13,7 @@ import {
 import { metadataHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/metadata.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import type { ProxyOAuthServerProvider } from '@modelcontextprotocol/sdk/server/auth/providers/proxyProvider.js';
+import { isJSONRPCRequest } from '@modelcontextprotocol/sdk/types.js';
 
 import { httpErrorBody } from './errors';
 import { createSkillsRouter, type McpSkill } from './skills';
@@ -25,6 +26,15 @@ export type McpEvent =
     'auth_verification_failed' | 'request_failed' | 'service_started' | 'service_start_failed';
 
 export type McpServerInfo = { name: string; version: string };
+
+const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
+
+/** Static HTML served to MCP Apps-capable clients through resources/read. */
+export type McpUiResource = {
+    uri: `ui://${string}`;
+    name: string;
+    html: string;
+};
 
 export type McpAuthOptions = {
     provider: ProxyOAuthServerProvider;
@@ -44,6 +54,7 @@ export type CreateMcpAppOptions = {
     serverInfo: McpServerInfo;
     /** Tools registered on every per-request server. A function is re-run per request. */
     tools: readonly McpToolDefinition[] | (() => readonly McpToolDefinition[]);
+    uiResources?: readonly McpUiResource[];
     auth: McpAuthOptions;
     /** Path the StreamableHTTP endpoint is mounted on. Defaults to `/`. */
     mcpPath?: string;
@@ -60,6 +71,20 @@ export type CreateMcpAppOptions = {
 const resolveTools = (tools: CreateMcpAppOptions['tools']) =>
     typeof tools === 'function' ? tools() : tools;
 
+const withToolArguments = (message: unknown): unknown => {
+    if (
+        !isJSONRPCRequest(message) ||
+        message.method !== 'tools/call' ||
+        !message.params ||
+        message.params.arguments !== undefined
+    ) {
+        return message;
+    }
+
+    // The request permits omitted arguments, while tool schemas validate an object.
+    return { ...message, params: { ...message.params, arguments: {} } };
+};
+
 /**
  * A fresh server and tool registry. McpServer.connect() owns exactly one transport,
  * so a shared server across stateless per-request transports breaks overlapping calls.
@@ -67,9 +92,26 @@ const resolveTools = (tools: CreateMcpAppOptions['tools']) =>
 export const createMcpServer = (
     serverInfo: McpServerInfo,
     tools: readonly McpToolDefinition[],
-    onToolError?: () => void
+    onToolError?: () => void,
+    uiResources: readonly McpUiResource[] = []
 ): McpServer => {
     const server = new McpServer(serverInfo);
+    const uiResourceUris = new Set<string>();
+    for (const { uri, name, html } of uiResources) {
+        if (!uri.startsWith('ui://') || !URL.parse(uri)?.hostname) {
+            throw new Error('MCP Apps resource needs a ui:// URI with a host');
+        }
+        if (uiResourceUris.has(uri)) throw new Error(`Duplicate MCP Apps resource ${uri}`);
+        uiResourceUris.add(uri);
+        server.registerResource(name, uri, { mimeType: MCP_APP_MIME_TYPE }, async () => ({
+            contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text: html }],
+        }));
+    }
+    for (const tool of tools) {
+        if (tool.uiResourceUri && !uiResourceUris.has(tool.uiResourceUri)) {
+            throw new Error(`MCP tool ${tool.name} references an unregistered UI resource`);
+        }
+    }
     registerMcpTools(server, tools, onToolError);
     return server;
 };
@@ -79,10 +121,17 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
     const emit = options.onEvent ?? (() => undefined);
     const mcpPath = options.mcpPath ?? '/';
     const { auth } = options;
+    const buildServer = (onToolError?: () => void) =>
+        createMcpServer(
+            options.serverInfo,
+            resolveTools(options.tools),
+            onToolError,
+            options.uiResources
+        );
 
-    // Fail at startup, not on the first request, when a tool is missing annotations.
+    // Report invalid tool and UI definitions at startup.
     // This validation-only server never connects, so it owns no transport to close.
-    createMcpServer(options.serverInfo, resolveTools(options.tools));
+    buildServer();
 
     const app = express();
     if (options.allowedOrigins) {
@@ -171,11 +220,7 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
                     sessionIdGenerator: undefined,
                     enableJsonResponse: true,
                 });
-                const server = createMcpServer(
-                    options.serverInfo,
-                    resolveTools(options.tools),
-                    () => emit('error', 'request_failed')
-                );
+                const server = buildServer(() => emit('error', 'request_failed'));
 
                 res.on('close', () => {
                     // Closing the server closes its transport; close the transport too in
@@ -185,7 +230,11 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
                 });
 
                 await server.connect(transport);
-                await transport.handleRequest(req, res, req.body);
+                const body: unknown = req.body;
+                const messages = Array.isArray(body)
+                    ? body.map(withToolArguments)
+                    : withToolArguments(body);
+                await transport.handleRequest(req, res, messages);
             } catch {
                 emit('error', 'request_failed');
                 if (!res.headersSent) {
