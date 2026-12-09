@@ -193,7 +193,24 @@ describe('getDidKeyPlugin with real DIDKit WASM', () => {
         }
     );
 
-    it.each(['0'.repeat(64), '0', '00'])('rejects all-zero seed %j', async seed => {
-        await expect(buildPlugin(seed)).rejects.toThrow('Key must not be all zeroes!');
-    });
+    // Pinned from origin/main: an existing all-zero seed must keep its ed25519 key and did:key.
+    it.each(['0'.repeat(64), '0', '00'])(
+        'keeps deriving the existing all-zero seed %j exactly as main did',
+        async seed => {
+            const { plugin, learnCard } = await buildPlugin(seed);
+
+            expect(plugin.id.keypair(learnCard, 'ed25519')).toEqual({
+                kty: 'OKP',
+                crv: 'Ed25519',
+                x: 'O2onvM62pC1io6jQKm8Nc2UyFXcd4kOmOsBIoYtZ2ik',
+                d: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+            });
+            expect(plugin.id.did(learnCard, 'key')).toBe(
+                'did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp'
+            );
+            expect(plugin.id.keypair(learnCard, 'secp256k1').d).toBe(
+                toBase64Url(deriveSecp256k1KeyBytesFromSeed(new Uint8Array(32)))
+            );
+        }
+    );
 });

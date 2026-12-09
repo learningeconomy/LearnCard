@@ -98,13 +98,15 @@ describe('LearnCard SDK', () => {
             await expect(initLearnCard({ seed: '' })).rejects.toThrow();
         });
 
-        it('should not allow an all-zero seed', async () => {
-            await expect(initLearnCard({ seed: '0'.repeat(64) })).rejects.toThrow(
-                'Key must not be all zeroes!'
-            );
-            await expect(initLearnCard({ seed: '0' })).rejects.toThrow(
-                'Key must not be all zeroes!'
-            );
+        it('keeps deriving an existing all-zero seed exactly as main did', async () => {
+            // Pinned from origin/main: existing weak seeds must still open the same identity.
+            const mainDid = 'did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp';
+
+            for (const seed of ['0'.repeat(64), '0']) {
+                const learnCard = await initLearnCard({ seed, didkit });
+
+                expect(learnCard.id.did()).toBe(mainDid);
+            }
         });
 
         it('should only allow hex strings for a seed', async () => {

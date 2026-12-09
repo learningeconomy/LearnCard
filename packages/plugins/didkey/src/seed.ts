@@ -12,10 +12,6 @@ export const didKeySeedToBytes = (key: string): { seed: string; seedBytes: Uint8
     if (!isHex(key)) throw new Error('Key must be a hexadecimal string!');
     if (key.length > 64) throw new Error('Key must be less than 64 characters');
 
-    const seed = key.padStart(64, '0');
-
-    if (/^0+$/.test(seed)) throw new Error('Key must not be all zeroes!');
-
     if (key.length < 64 && !_shortSeedWarned) {
         _shortSeedWarned = true;
 
@@ -30,5 +26,23 @@ export const didKeySeedToBytes = (key: string): { seed: string; seedBytes: Uint8
         );
     }
 
+    const seed = key.padStart(64, '0');
+
     return { seed, seedBytes: toUint8Array(seed) };
+};
+
+/**
+ * Rejects weak seeds when a new account or seed is being created.
+ *
+ * Deriving keys from an existing seed (`didKeySeedToBytes`, `getDidKeyPlugin`,
+ * `getEd25519DidKeyFromSeed`) deliberately accepts every well-formed hex seed, including the
+ * all-zero seed, so identities created before this check keep deriving the same keys and DIDs.
+ * Call this only where a brand-new seed is minted or accepted for a brand-new account.
+ */
+export const assertNewSeedIsStrong = (key: string): void => {
+    const { seedBytes } = didKeySeedToBytes(key);
+
+    if (seedBytes.every(byte => byte === 0)) {
+        throw new Error('New seeds must not be all zeroes!');
+    }
 };

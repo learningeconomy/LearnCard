@@ -9,6 +9,7 @@ import { DidKeyPlugin, DependentMethods, Algorithm } from './types';
 
 export * from './types';
 export { getEd25519DidKeyFromSeed } from './didKeyFromSeed';
+export { assertNewSeedIsStrong } from './seed';
 export {
     SEED_KDF_SALT,
     SEED_KDF_REGISTRY,
