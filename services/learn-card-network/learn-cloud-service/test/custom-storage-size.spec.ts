@@ -35,7 +35,9 @@ describe('custom storage size accounting', () => {
     };
 
     it.each(Object.entries(documents))('matches the driver for %s', (_name, document) => {
-        expect(calculateObjectSize(document as BSON.Document)).toBe(sizeSerializedByDriver(document));
+        expect(calculateObjectSize(document as BSON.Document)).toBe(
+            sizeSerializedByDriver(document)
+        );
     });
 
     it('matches the driver for the array shapes the batch routes measure', () => {
