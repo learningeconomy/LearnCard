@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.90.56
+
+### Patch Changes
+
+- [#2253](https://github.com/learningeconomy/LearnCard/pull/2253) [`122e2a09614769421d7c82af782523b672391e72`](https://github.com/learningeconomy/LearnCard/commit/122e2a09614769421d7c82af782523b672391e72) Thanks [@rhen92](https://github.com/rhen92)! - chore: [LC-2452] Remove Userflow from LearnCard entirely
+
+- Updated dependencies [[`119b802c54cb77dd6c66b08dc6de9aecdeaefcdf`](https://github.com/learningeconomy/LearnCard/commit/119b802c54cb77dd6c66b08dc6de9aecdeaefcdf)]:
+    - @learncard/helpers@2.1.0
+    - @learncard/didkey-plugin@2.0.1
+    - @learncard/lca-api-plugin@4.0.1
+    - @learncard/react@5.0.1
+    - @learncard/sss-key-manager@1.0.1
+
 ## 1.90.55
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # learn-card-core
 
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies [[`119b802c54cb77dd6c66b08dc6de9aecdeaefcdf`](https://github.com/learningeconomy/LearnCard/commit/119b802c54cb77dd6c66b08dc6de9aecdeaefcdf)]:
+    - @learncard/helpers@2.1.0
+    - @learncard/core@11.0.1
+
 ## 2.0.0
 
 ### Major Changes
