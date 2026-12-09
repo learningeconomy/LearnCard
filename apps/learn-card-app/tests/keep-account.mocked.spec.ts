@@ -243,7 +243,7 @@ test.describe('Keep your account @mocked', () => {
             page.getByText(/s\*\*\*@example\.org\u2069? · School email also works/)
         ).toBeVisible();
         await page.getByTestId('keep-account-remove').click();
-        const alert = page.locator('ion-alert');
+        const alert = page.locator('[data-app-overlay="alert"]');
         await expect(alert).toContainText(
             /Stop signing in with \u2068?s\*\*\*@example\.org\u2069?\? You'll sign in with your school login instead/
         );
