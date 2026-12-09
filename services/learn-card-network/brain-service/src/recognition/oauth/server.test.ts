@@ -1,12 +1,12 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CimdError, validateCimdDocument } from '../../hcp/oauth/cimd';
-import { createMemoryKv, type HcpOAuthKv } from '../../hcp/oauth/kv';
-import { createCodeChallenge, createCodeVerifier } from '../../hcp/oauth/pkce';
-import { generateLocalSigner } from '../../hcp/oauth/signer';
+import { CimdError, validateCimdDocument } from '../../oauth/cimd';
+import { createMemoryKv, type OAuthKv } from '../../oauth/kv';
+import { createCodeChallenge, createCodeVerifier } from '../../oauth/pkce';
 import {
     RECOGNITION_OAUTH_AUTHORIZE_PATH,
     RECOGNITION_OAUTH_JWKS_PATH,
@@ -15,6 +15,7 @@ import {
     RECOGNITION_OAUTH_TOKEN_PATH,
 } from './config';
 import { createRecognitionOAuthServer, type RecognitionOAuthServer } from './server';
+import { createRecognitionSigner } from './signer';
 
 const issuerUrl = 'https://brain.example/recognition/oauth';
 const resourceUrl = 'https://recognition.example/';
@@ -39,8 +40,12 @@ describe('Recognition CIMD OAuth server', () => {
     let http: Server;
     let origin: string;
     let issuer: RecognitionOAuthServer;
-    let kv: HcpOAuthKv;
+    let kv: OAuthKv;
     let now: number;
+    const privateKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+        format: 'pem',
+        type: 'pkcs8',
+    });
     const resolve = vi.fn(async () => fixtureClient);
     const prepareApproval = async () => ({
         approve: async () => approval,
@@ -55,7 +60,7 @@ describe('Recognition CIMD OAuth server', () => {
             issuerUrl,
             resourceUrl,
             consentUrl,
-            signer: generateLocalSigner(),
+            signer: createRecognitionSigner(privateKey.toString()),
             kv,
             cimd: { resolve },
             now: () => new Date(now),

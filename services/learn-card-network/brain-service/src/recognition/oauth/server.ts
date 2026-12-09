@@ -9,11 +9,10 @@ import {
     isLoopbackRedirect,
     type CimdClient,
     type CimdResolver,
-} from '../../hcp/oauth/cimd';
-import type { HcpOAuthKv } from '../../hcp/oauth/kv';
-import { createCodeVerifier, verifyPkceS256 } from '../../hcp/oauth/pkce';
-import { createHcpHttpRateLimiter } from '../../hcp/oauth/rate-limit';
-import type { HcpTokenSigner } from '../../hcp/oauth/signer';
+} from '../../oauth/cimd';
+import type { OAuthKv } from '../../oauth/kv';
+import { createCodeVerifier, verifyPkceS256 } from '../../oauth/pkce';
+import { createOAuthHttpRateLimiter } from '../../oauth/rate-limit';
 import {
     DEFAULT_RECOGNITION_CIMD_ORIGINS,
     RECOGNITION_OAUTH_AUTHORIZE_PATH,
@@ -25,6 +24,7 @@ import {
     validateRecognitionOAuthUrls,
     type RecognitionOAuthUrls,
 } from './config';
+import type { RecognitionOAuthSigner } from './signer';
 
 const REQUEST_TTL_SECONDS = 10 * 60;
 const CODE_TTL_SECONDS = 2 * 60;
@@ -75,8 +75,8 @@ export class RecognitionConsentRestartError extends Error {
 }
 
 export type RecognitionOAuthServerOptions = RecognitionOAuthUrls & {
-    signer: Pick<HcpTokenSigner, 'signJwt' | 'jwks'>;
-    kv: HcpOAuthKv;
+    signer: RecognitionOAuthSigner;
+    kv: OAuthKv;
     cimd: CimdResolver;
     clientMetadataOrigins?: readonly string[];
     now?: () => Date;
@@ -381,7 +381,7 @@ export const createRecognitionOAuthServer = (
 
     const app = express();
     app.disable('x-powered-by');
-    const rateLimit = createHcpHttpRateLimiter();
+    const rateLimit = createOAuthHttpRateLimiter();
     const noStore: RequestHandler = (_req, res, next) => {
         res.set({
             'Cache-Control': 'no-store',

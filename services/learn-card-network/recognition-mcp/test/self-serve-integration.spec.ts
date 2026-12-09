@@ -21,7 +21,7 @@ import { appRouter, createContext } from '../../brain-service/src/app';
 import cache from '../../brain-service/src/cache';
 import { environment } from '../../brain-service/src/config/environment';
 import { app as brainServer } from '../../brain-service/src/dids';
-import { createCodeChallenge } from '../../brain-service/src/hcp/oauth/pkce';
+import { createCodeChallenge } from '../../brain-service/src/oauth/pkce';
 import { getRecognitionDraft } from '../../brain-service/src/recognition/drafts';
 import { getRecognitionOAuthServer } from '../../brain-service/src/recognition/oauth/runtime';
 import { testUnsignedBoost } from '../../brain-service/test/helpers/send';
@@ -31,8 +31,8 @@ const MANUAL_PROOF = process.env.LEARNCARD_RECOGNITION_CIMD_PROOF_DIR;
 const CLIENT_ID = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
 
-vi.mock('../../brain-service/src/hcp/oauth/cimd', async importOriginal => {
-    const actual = await importOriginal<typeof import('../../brain-service/src/hcp/oauth/cimd')>();
+vi.mock('../../brain-service/src/oauth/cimd', async importOriginal => {
+    const actual = await importOriginal<typeof import('../../brain-service/src/oauth/cimd')>();
     if (process.env.LEARNCARD_RECOGNITION_CIMD_PROOF_DIR) return actual;
     return {
         ...actual,

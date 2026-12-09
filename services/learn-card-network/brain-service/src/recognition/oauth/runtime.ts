@@ -1,10 +1,10 @@
 import cache from '@cache';
 import { environment, getRecognitionOAuthRuntimeEnvironment } from '@environment';
 
-import { createCimdResolver } from '../../hcp/oauth/cimd';
-import { createRedisKv, type HcpOAuthKv } from '../../hcp/oauth/kv';
-import { localSignerFromPem } from '../../hcp/oauth/signer';
+import { createCimdResolver } from '../../oauth/cimd';
+import { createRedisKv, type OAuthKv } from '../../oauth/kv';
 import { createRecognitionOAuthServer, type RecognitionOAuthServer } from './server';
+import { createRecognitionSigner } from './signer';
 
 export const readRecognitionBrokerKey = (
     settings = getRecognitionOAuthRuntimeEnvironment()
@@ -23,7 +23,7 @@ export const readRecognitionBrokerKey = (
     return decoded;
 };
 
-export const getRecognitionOAuthKv = (): HcpOAuthKv => {
+export const getRecognitionOAuthKv = (): OAuthKv => {
     if (!cache.redis) throw new Error('Recognition OAuth needs shared Redis');
     return createRedisKv(cache.redis, 'recognition-oauth:');
 };
@@ -50,7 +50,7 @@ export const getRecognitionOAuthServer = (): RecognitionOAuthServer | undefined 
         resourceUrl,
         consentUrl: new URL('/recognition/connect', siteUrl).href,
         allowLoopbackConsent: !environment.LAMBDA_STAGE && environment.NODE_ENV !== 'production',
-        signer: localSignerFromPem(Buffer.from(signingKey, 'base64').toString('utf8')),
+        signer: createRecognitionSigner(Buffer.from(signingKey, 'base64').toString('utf8')),
         kv,
         cimd: createCimdResolver({ cache: kv, reservedIds: [issuerUrl, resourceUrl] }),
     });
