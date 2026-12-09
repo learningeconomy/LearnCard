@@ -25,6 +25,7 @@ const hex = (bytes: Uint8Array) =>
 const cachedKey = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 
 const SEEDS: string[] = [
+    '0'.repeat(64),
     'f'.repeat(64),
     'F'.repeat(64),
     `${'0'.repeat(63)}1`,
@@ -56,7 +57,8 @@ describe('Scouts deriveDidKeyFromPrivateKey', () => {
         }
         expect(mismatches).toEqual([]);
         // Ethereum/secp256k1 is off by default (and secp256k1 now derives valid scalars via HKDF),
-        // so all valid non-zero hex seeds including >= n build a signing wallet cleanly.
+        // so every valid hex seed, including existing all-zero and >= n seeds, builds a signing
+        // wallet cleanly.
         expect(walletRejected).toEqual([]);
         expect(SEEDS.length - walletRejected.length).toBeGreaterThanOrEqual(60);
     }, 120_000);
@@ -66,12 +68,13 @@ describe('Scouts deriveDidKeyFromPrivateKey', () => {
     it.each([
         ['1'.repeat(64), 'did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S'],
         ['a', 'did:key:z6Mkk16aKmGEVkeFu83FsP5bwELFWNf6hqRQhJxxSjrndyFv'],
+        ['0'.repeat(64), 'did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp'],
     ])('derives the pinned DIDKit did:key for %s', async (key, did) => {
         await expect(deriveDidKeyFromPrivateKey(key)).resolves.toBe(did);
     });
 
-    it('rejects malformed and all-zero keys with the signing wallet error', async () => {
-        for (const bad of ['', '0', '0'.repeat(64), 'not-hex', 'a'.repeat(65)]) {
+    it('rejects malformed keys with the signing wallet error', async () => {
+        for (const bad of ['', 'not-hex', 'a'.repeat(65)]) {
             const js = await deriveDidKeyFromPrivateKey(bad).catch((e: Error) => e.message);
             const didkit = await getSigningLearnCard(bad).then(
                 () => 'resolved',
