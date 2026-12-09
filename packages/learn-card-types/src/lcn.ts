@@ -2644,6 +2644,25 @@ export const IntegrationEventsResponseValidator = z.object({
 });
 export type IntegrationEventsResponse = z.infer<typeof IntegrationEventsResponseValidator>;
 
+export const IntegrationEventDeliveryValidator = IntegrationEventValidator.pick({
+    deliveryKey: true,
+    type: true,
+    contractUri: true,
+    termsUri: true,
+    requestId: true,
+}).extend({
+    state: z.enum(['none', 'pending', 'delivered', 'rejected', 'failed']),
+});
+
+/** Compare the reviewed configuration atomically before changing the URL or signing secret. */
+export const IntegrationWebhookExpectedConfigValidator = z.strictObject({
+    webhookUrl: z.string().max(2048).nullable(),
+    secretVersion: z.number().int().nonnegative(),
+});
+export type IntegrationWebhookExpectedConfig = z.infer<
+    typeof IntegrationWebhookExpectedConfigValidator
+>;
+
 /**
  * Result of setting, replacing or removing an Integration's webhook URL. `secret` is the
  * plaintext signing secret and is only present when this call created the Integration's first

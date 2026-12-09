@@ -20,6 +20,7 @@ import { environment } from './config/environment';
 import * as Sentry from '@sentry/react';
 
 import GenericErrorBoundary from './components/generic/GenericErrorBoundary';
+import { REFERRALS_GUIDE_PATH } from './pages/appStoreDeveloper/guides/useCases/referrals/referralPromotionLink';
 
 const CampaignsPage = lazyWithRetry(() => import('./pages/campaigns/CampaignsPage'));
 const WalletPage = lazyWithRetry(() => import('./pages/wallet/WalletPage'));
@@ -209,20 +210,22 @@ const PrivateRoute = ({
     ) : (
         <Redirect
             to={
-                rest.path === '/m/:messageId'
-                    ? `/login?redirectTo=${encodeURIComponent(getInAppMessageEntryPath(location.pathname))}`
-                    : rest.path === '/notifications'
-                      ? '/login?redirectTo=%2Fnotifications'
-                      : rest.path === '/recognition/review/:batchId'
-                        ? '/login?redirectTo=' +
-                          encodeURIComponent(location.pathname + location.hash)
-                        : rest.path === '/account/secure'
-                          ? '/login?redirectTo=%2Faccount%2Fsecure'
-                          : rest.path === '/hcp' ||
-                              rest.path === '/hcp/connect' ||
-                              rest.path === '/connect-app'
-                            ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
-                            : '/login'
+                location.pathname === REFERRALS_GUIDE_PATH
+                    ? `/login?redirectTo=${encodeURIComponent(REFERRALS_GUIDE_PATH)}`
+                    : rest.path === '/m/:messageId'
+                      ? `/login?redirectTo=${encodeURIComponent(getInAppMessageEntryPath(location.pathname))}`
+                      : rest.path === '/notifications'
+                        ? '/login?redirectTo=%2Fnotifications'
+                        : rest.path === '/recognition/review/:batchId'
+                          ? '/login?redirectTo=' +
+                            encodeURIComponent(location.pathname + location.hash)
+                          : rest.path === '/account/secure'
+                            ? '/login?redirectTo=%2Faccount%2Fsecure'
+                            : rest.path === '/hcp' ||
+                                rest.path === '/hcp/connect' ||
+                                rest.path === '/connect-app'
+                              ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
+                              : '/login'
             }
         />
     );

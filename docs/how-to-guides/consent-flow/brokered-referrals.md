@@ -8,11 +8,12 @@ This workflow uses an existing LearnCard network profile for each partner, refer
 
 ## Set up and preview a referral in the Developer Portal
 
-In **Developer Portal → Build**, choose **Set up a referral**. Add the partner and referring organizations, then choose the data to request and the outcome issuer. Switch between **Invite**, **Consent**, and **Outcome** in the learner preview as you edit.
+1. In staging, open **Developer Portal → Build → Set up a referral** as the partner. Add each managed referring organization, choose the data to request, and pick the outcome issuer. Switch between **Invite**, **Consent**, and **Outcome** in the learner preview as you edit. The first consent locks both the recipients and outcome issuer, even if the learner later withdraws. Review any request for fresh consent before you apply changes to a published contract.
+2. In **Go live**, select **Check setup**, review the plan, and apply it. Check the individual readiness items for the contract, signing, readable delivery, webhook, and test access. If readable delivery is needed, authorize it before the first consent. Set up each receiver in **Integration handoff**, then use **Send test event** and confirm the webhook item is ready.
+3. Choose a published outcome template and select **Send me a test referral**. On your personal profile, open **Privacy & Data** and accept the referral. Return to the guide and check test progress to issue the outcome. Share the issued outcome for that referral and check progress again. The test confirms the outcome event for each configured webhook.
+4. Open **Review production changes** after the staging test confirms every receiver. Sign in as the production partner, compare the contract in production with the staging proposal, and select **Promote to production**. The production partner and managed referrers must already exist. Set up production signing and delivery with production credentials.
 
-In **Go live**, check the contract and delivery settings in your staging environment. The portal can apply the consent contract for the active partner profile and its existing managed referrers. It shows when recipient changes are locked or learners need to consent again. With a matching staging setup and testers enabled, you can send a test invitation to your personal profile.
-
-Use **Download YAML** to run the same spec with `org apply`. The CLI provisions missing resources, prepares the private token and webhook handoff, and applies the spec in a separate production project. [Configure a referral program with the CLI](../bootstrap-an-issuer-org.md#configure-a-referral-program)
+Use **Integration handoff** to copy or download a contract URI, environment, recipient-scoped token, webhook signing secret when issued, and the integration docs link. Save newly issued credentials in your secret manager before closing the handoff. Use **Download YAML** or **Import setup** to move the program between the guide and `org apply`. [Configure a referral program with the CLI](../bootstrap-an-issuer-org.md#configure-a-referral-program)
 
 ## Try the flow in the local demo
 

@@ -26,7 +26,10 @@ import {
 } from '@helpers/integration-events.helpers';
 import { enforceRateLimits } from '@helpers/rateLimit.helpers';
 import { constructUri } from '@helpers/uri.helpers';
-import { readIntegrationEventPage } from '@accesslayer/integration-event/read';
+import {
+    readIntegrationEventDelivery,
+    readIntegrationEventPage,
+} from '@accesslayer/integration-event/read';
 import {
     IntegrationEventCursorMismatchError,
     decodeIntegrationEventCursor,
@@ -39,10 +42,12 @@ import {
     LCNIntegrationUpdateValidator,
     LCNIntegrationQueryValidator,
     PaginatedLCNIntegrationsValidator,
+    IntegrationWebhookExpectedConfigValidator,
     IntegrationWebhookRegistrationValidator,
     IntegrationWebhookSecretRotationValidator,
     IntegrationWebhookStatusValidator,
     IntegrationWebhookUrlValidator,
+    IntegrationEventDeliveryValidator,
     IntegrationEventsResponseValidator,
     IntegrationTestEventResultValidator,
     type IntegrationEvent,
@@ -241,7 +246,13 @@ export const integrationsRouter = t.router({
             },
             requiredScope: 'integrations:write',
         })
-        .input(z.object({ id: z.string(), webhookUrl: IntegrationWebhookUrlValidator.nullable() }))
+        .input(
+            z.object({
+                id: z.string(),
+                webhookUrl: IntegrationWebhookUrlValidator.nullable(),
+                expected: IntegrationWebhookExpectedConfigValidator.optional(),
+            })
+        )
         .output(IntegrationWebhookRegistrationValidator)
         .mutation(async ({ input, ctx }) => {
             const associated = await isIntegrationAssociatedWithProfile(
@@ -259,6 +270,7 @@ export const integrationsRouter = t.router({
             const registration = await setIntegrationWebhookConfig({
                 integrationId: input.id,
                 webhookUrl: input.webhookUrl,
+                ...(input.expected && { expected: input.expected }),
             });
 
             if (!registration) {
@@ -318,7 +330,12 @@ export const integrationsRouter = t.router({
             },
             requiredScope: 'integrations:write',
         })
-        .input(z.object({ id: z.string() }))
+        .input(
+            z.object({
+                id: z.string(),
+                expected: IntegrationWebhookExpectedConfigValidator.optional(),
+            })
+        )
         .output(IntegrationWebhookSecretRotationValidator)
         .mutation(async ({ input, ctx }) => {
             const associated = await isIntegrationAssociatedWithProfile(
@@ -333,7 +350,7 @@ export const integrationsRouter = t.router({
                 });
             }
 
-            const rotation = await rotateWebhookSecretForIntegration(input.id);
+            const rotation = await rotateWebhookSecretForIntegration(input.id, input.expected);
 
             if (!rotation) {
                 throw new TRPCError({ code: 'NOT_FOUND', message: 'Integration not found' });
@@ -423,6 +440,24 @@ export const integrationsRouter = t.router({
                 ...(result.error === 'invalid_webhook' ? {} : { latencyMs: result.latencyMs }),
                 ...(result.error ? { error: result.error } : {}),
             };
+        }),
+
+    getIntegrationEventDelivery: profileRoute
+        .meta({ requiredScope: 'integrations:read' })
+        .input(z.object({ id: z.string().min(1).max(200), eventId: z.string().min(1).max(200) }))
+        .output(IntegrationEventDeliveryValidator.nullable())
+        .query(async ({ input, ctx }) => {
+            const associated = await isIntegrationAssociatedWithProfile(
+                input.id,
+                ctx.user.profile.profileId
+            );
+            if (!associated) {
+                throw new TRPCError({
+                    code: 'UNAUTHORIZED',
+                    message: 'This Integration is not associated with you!',
+                });
+            }
+            return readIntegrationEventDelivery(input.id, input.eventId);
         }),
 
     getIntegrationEvents: profileRoute

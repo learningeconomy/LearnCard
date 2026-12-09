@@ -63,7 +63,9 @@ describe('referral program draft', () => {
         const { data: spec } = validateReferralProgramDraft(draft);
         expect(spec?.profileManager).toBeUndefined();
         expect(spec?.referralRecipients?.[0]?.displayName).toBe('career-referrer');
-        expect(spec?.referralPrograms?.[0]?.outcomes.issuer).toBe(draft.partner.profileId);
+        expect(spec?.referralPrograms?.[0]?.outcomes).toMatchObject({
+            issuer: draft.partner.profileId,
+        });
         expect(
             validateReferralProgramDraft({ ...draft, outcomeCategory: 'WorkHistory' }).success
         ).toBe(false);

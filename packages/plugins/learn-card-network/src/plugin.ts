@@ -3743,20 +3743,27 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.integrations.deleteIntegration.mutate({ id });
             },
-            setIntegrationWebhook: async (_learnCard, id, webhookUrl) => {
+            setIntegrationWebhook: async (_learnCard, id, webhookUrl, expected) => {
                 await ensureUser();
 
-                return client.integrations.setIntegrationWebhook.mutate({ id, webhookUrl });
+                return client.integrations.setIntegrationWebhook.mutate({
+                    id,
+                    webhookUrl,
+                    ...(expected && { expected }),
+                });
             },
             getIntegrationWebhook: async (_learnCard, id) => {
                 await ensureUser();
 
                 return client.integrations.getIntegrationWebhook.query({ id });
             },
-            rotateIntegrationWebhookSecret: async (_learnCard, id) => {
+            rotateIntegrationWebhookSecret: async (_learnCard, id, expected) => {
                 await ensureUser();
 
-                return client.integrations.rotateIntegrationWebhookSecret.mutate({ id });
+                return client.integrations.rotateIntegrationWebhookSecret.mutate({
+                    id,
+                    ...(expected && { expected }),
+                });
             },
             sendIntegrationTestEvent: async (_learnCard, id) => {
                 await ensureUser();

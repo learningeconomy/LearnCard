@@ -1,9 +1,15 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { IonIcon } from '@ionic/react';
 import { chevronForwardOutline, eyeOutline } from 'ionicons/icons';
-import { OrgProfileIdValidator } from '@learncard/types';
+import { isDirectReferralProgram, OrgProfileIdValidator } from '@learncard/types';
 import { useTenantConfig } from 'learn-card-base/config/TenantConfigProvider';
+import { currentUserStore } from 'learn-card-base/stores/currentUserStore';
+import { networkStore } from 'learn-card-base/stores/NetworkStore';
+import {
+    LEARNCARD_NETWORK_STAGING_URL,
+    LEARNCARD_NETWORK_URL,
+} from 'learn-card-base/constants/Networks';
 
 import * as m from '../../../../paraglide/messages.js';
 import {
@@ -23,6 +29,12 @@ import {
     validateReferralProgramDraft,
 } from './referrals/referralProgramDraft';
 import { useReferralProgramSetup } from './referrals/useReferralProgramSetup';
+import { useReferralSelfTest } from './referrals/useReferralSelfTest';
+import {
+    clearReferralPromotion,
+    makeReferralPromotionLink,
+    readReferralPromotion,
+} from './referrals/referralPromotionLink';
 
 const displayName = (organization: { displayName: string; profileId: string }): string =>
     organization.displayName.trim() || organization.profileId.trim();
@@ -42,9 +54,63 @@ const getSteps = () => [
     },
 ];
 
+const readSavedDraft = (key: string) => {
+    try {
+        const item = sessionStorage.getItem(key);
+        if (!item) return;
+        const { spec, contractUri } = JSON.parse(item);
+        if (typeof spec === 'string' && typeof contractUri === 'string')
+            return { draft: importReferralProgramYaml(spec), contractUri };
+    } catch {
+        // A missing or obsolete draft can be rebuilt in the guide.
+    }
+};
+
+const readPromotionDraft = () => {
+    try {
+        const spec = readReferralPromotion();
+        if (spec) return importReferralProgramYaml(spec);
+    } catch {
+        // The transfer is subject to the same validation as a YAML import.
+    }
+};
+
 export const ReferralsGuide = () => {
-    const [draft, setDraft] = useState(createReferralProgramDraft);
-    const [step, setStep] = useState(0);
+    const tenant = useTenantConfig();
+    const network = networkStore.use.networkUrl().replace(/\/$/, '');
+    const uid = currentUserStore.use.currentUser()?.uid;
+    const draftKey =
+        uid && tenant.stage === 'staging' && network === LEARNCARD_NETWORK_STAGING_URL
+            ? `learncard.referral-test-draft:${JSON.stringify([tenant.tenantId, uid])}`
+            : undefined;
+    return (
+        <ReferralWizard
+            key={JSON.stringify([tenant.tenantId, network, uid])}
+            draftKey={draftKey}
+            allowProductionReview={
+                tenant.stage === 'production' && network === LEARNCARD_NETWORK_URL
+            }
+        />
+    );
+};
+
+const ReferralWizard = ({
+    draftKey,
+    allowProductionReview,
+}: {
+    draftKey: string | undefined;
+    allowProductionReview: boolean;
+}) => {
+    const [restored, setRestored] = useState(() =>
+        draftKey ? readSavedDraft(draftKey) : undefined
+    );
+    const [promotion, setPromotion] = useState(() =>
+        allowProductionReview ? readPromotionDraft() : undefined
+    );
+    const [draft, setDraft] = useState(
+        () => restored?.draft ?? promotion ?? createReferralProgramDraft()
+    );
+    const [step, setStep] = useState(restored || promotion ? 2 : 0);
     const [showStepError, setShowStepError] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
     const [importing, setImporting] = useState(false);
@@ -57,11 +123,78 @@ export const ReferralsGuide = () => {
     const personalFields = getReferralPersonalFields();
     const parsed = validateReferralProgramDraft(draft);
     const spec = parsed.success ? parsed.data : undefined;
-    const program = spec?.referralPrograms?.[0];
-    const setup = useReferralProgramSetup(program);
+    const validatedProgram = spec?.referralPrograms?.[0];
+    const program =
+        validatedProgram && isDirectReferralProgram(validatedProgram)
+            ? validatedProgram
+            : undefined;
     const steps = getSteps();
     const referrerIds = draft.referrers.map(referrer => referrer.profileId.trim());
     const partnerId = draft.partner.profileId.trim();
+    const setup = useReferralProgramSetup(
+        program,
+        OrgProfileIdValidator.safeParse(partnerId).success
+            ? { partner: partnerId, programName: draft.name }
+            : undefined
+    );
+    const { locks } = setup;
+    const contractUri = setup.preview?.kind === 'unchanged' ? setup.preview.uri : undefined;
+    const currentSpec = spec && JSON.stringify(spec);
+    const savedSpec = restored && validateReferralProgramDraft(restored.draft);
+    const promotionSpec = promotion && validateReferralProgramDraft(promotion);
+    const matchesStaging = !!(
+        promotionSpec?.success && currentSpec === JSON.stringify(promotionSpec.data)
+    );
+    const preflight = useRef(setup.preflight);
+    preflight.current = setup.preflight;
+    useEffect(() => {
+        if (matchesStaging) void preflight.current();
+    }, [matchesStaging]);
+
+    const resuming = savedSpec?.success && currentSpec === JSON.stringify(savedSpec.data);
+    const test = useReferralSelfTest({
+        program,
+        contractUri: contractUri ?? (resuming ? restored?.contractUri : undefined),
+        enabled: setup.canSendTestReferral || Boolean(resuming),
+    });
+    const promotionUrl =
+        draftKey && currentSpec && test.webhooksVerified
+            ? makeReferralPromotionLink(tenant.tenantId, currentSpec)
+            : undefined;
+
+    useEffect(() => {
+        if (promotion || (!locks?.recipientsFrozen && !locks?.outcomeIssuerFrozen)) return;
+        setDraft(current => {
+            const existing = new Map(
+                current.referrers.map(profile => [profile.profileId, profile])
+            );
+            const referrers = locks.recipientsFrozen
+                ? locks.recipients.map(id => existing.get(id) ?? { profileId: id, displayName: '' })
+                : current.referrers;
+            const issuerId = locks.outcomeIssuerFrozen ? locks.currentOutcomeIssuer : undefined;
+            const outcomeIssuer =
+                issuerId && issuerId !== current.outcomeIssuer.profileId
+                    ? { profileId: issuerId === partnerId ? '' : issuerId, displayName: '' }
+                    : current.outcomeIssuer;
+            if (
+                outcomeIssuer.profileId === current.outcomeIssuer.profileId &&
+                referrers.length === current.referrers.length &&
+                referrers.every((profile, index) => profile === current.referrers[index])
+            )
+                return current;
+            return { ...current, referrers, outcomeIssuer };
+        });
+    }, [locks, partnerId, promotion]);
+
+    const rememberTestDraft = () => {
+        if (!draftKey || !currentSpec || !contractUri) return;
+        setRestored({ draft, contractUri });
+        try {
+            sessionStorage.setItem(draftKey, JSON.stringify({ spec: currentSpec, contractUri }));
+        } catch {
+            // The current wizard can still run the staging test.
+        }
+    };
     const participantsReady =
         Boolean(draft.name.trim()) &&
         OrgProfileIdValidator.safeParse(partnerId).success &&
@@ -107,6 +240,8 @@ export const ReferralsGuide = () => {
         try {
             if (file.size > 128 * 1024) throw new Error();
             setDraft(importReferralProgramYaml(await file.text()));
+            clearReferralPromotion();
+            setPromotion(undefined);
             changeStep(0);
         } catch {
             setImportError(true);
@@ -194,12 +329,20 @@ export const ReferralsGuide = () => {
                         </h2>
                         <p className="mt-1 leading-relaxed text-grayscale-600">{stage.hint}</p>
                     </div>
-                    {step === 0 && <ReferralParticipants draft={draft} onChange={setDraft} />}
+                    {step === 0 && (
+                        <ReferralParticipants
+                            draft={draft}
+                            onChange={setDraft}
+                            recipientsLocked={Boolean(locks?.recipientsFrozen)}
+                        />
+                    )}
                     {step === 1 && (
                         <ReferralSharing
                             draft={draft}
                             onChange={setDraft}
                             profileFields={profileFields}
+                            outcomeIssuerLocked={Boolean(locks?.outcomeIssuerFrozen)}
+                            existingContract={Boolean(locks?.uri)}
                         />
                     )}
                     {step === 2 && (
@@ -207,9 +350,13 @@ export const ReferralsGuide = () => {
                             draft={draft}
                             onChange={setDraft}
                             stage={tenant.stage}
-                            valid={Boolean(program)}
+                            program={program}
                             setup={setup}
                             download={download}
+                            test={test}
+                            onStartTest={rememberTestDraft}
+                            promotionUrl={promotionUrl}
+                            productionReview={matchesStaging}
                         />
                     )}
                     {showStepError && (

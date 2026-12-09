@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { LCALearnCard } from '@learncard/lca-api-plugin';
-import { IntegrationWebhookUrlValidator, type ConsentFlowContract } from '@learncard/types';
+import {
+    getReferralReadableDeliveryRequestId,
+    IntegrationWebhookUrlValidator,
+    type ConsentFlowContract,
+} from '@learncard/types';
 import type { GrantCard, OrgChange, OrgApplyResult } from './apply';
 import type { OrgServiceAccountSpec, OrgSpec, ReferralProgram } from './schema';
 import {
@@ -74,13 +78,8 @@ export const planNewReferral = (
     }
 };
 
-// Stable across retries and independent of the program when enabling the same recipient.
 const digest = (...parts: string[]) =>
     createHash('sha256').update(JSON.stringify(parts)).digest('hex');
-const requestId = (network: string, recipient: string) => {
-    const hex = digest('readable-delivery-v2', network, recipient);
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-};
 
 const inspectWebhook = async (
     card: ReferralCard,
@@ -329,7 +328,7 @@ export const applyReferrals = async (
                     await ctx.provisionReadable(
                         id,
                         profile.displayName,
-                        requestId(ctx.network, id)
+                        await getReferralReadableDeliveryRequestId(ctx.network, id)
                     );
                 provisioned.add(id);
                 changes.push({

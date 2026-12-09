@@ -1,4 +1,5 @@
 import {
+    isDirectReferralProgram,
     ReferralOrgSpecValidator,
     ReferralVerifiableDataReferenceValidator,
     type ReferralOrgSpec,
@@ -158,8 +159,9 @@ export const importReferralProgramYaml = (text: string): ReferralProgramDraft =>
         );
     const spec = result.data;
     const program = spec.referralPrograms?.[0];
-    if (!program || spec.referralPrograms?.length !== 1)
+    if (!program || spec.referralPrograms?.length !== 1 || !isDirectReferralProgram(program))
         throw new ReferralProgramImportError('unsupported_spec');
+    const { outcomes } = program;
 
     const draft = createReferralProgramDraft();
     draft.name = program.name;
@@ -171,15 +173,15 @@ export const importReferralProgramYaml = (text: string): ReferralProgramDraft =>
         if (!declared) throw new ReferralProgramImportError('unsupported_spec');
         return declared;
     });
-    if (program.outcomes.issuer !== spec.issuer.profileId) {
+    if (outcomes.issuer !== spec.issuer.profileId) {
         const declared = spec.profileManager?.managed.find(
-            profile => profile.profileId === program.outcomes.issuer
+            profile => profile.profileId === outcomes.issuer
         );
         if (!declared) throw new ReferralProgramImportError('unsupported_spec');
         draft.outcomeIssuer = { profileId: declared.profileId, displayName: declared.displayName };
     }
-    draft.outcomeCategory = program.outcomes.category;
-    draft.outcomeRequired = program.outcomes.required ?? false;
+    draft.outcomeCategory = outcomes.category;
+    draft.outcomeRequired = outcomes.required ?? false;
     draft.personalFields = (program.asks?.personal ?? []).map(parseField);
     draft.verifiableDataFields = (program.asks?.verifiableData ?? []).map(parseField);
     if (draft.verifiableDataFields.some(({ key }) => key.split(':').length !== 3))
@@ -188,7 +190,9 @@ export const importReferralProgramYaml = (text: string): ReferralProgramDraft =>
     draft.webhookEnv = program.delivery?.webhookEnv ?? '';
 
     const canonical = validateReferralProgramDraft(draft);
-    if (!canonical.success || JSON.stringify(canonical.data) !== JSON.stringify(spec))
+    const { mode: _mode, ...directOutcome } = outcomes;
+    const normalized = { ...spec, referralPrograms: [{ ...program, outcomes: directOutcome }] };
+    if (!canonical.success || JSON.stringify(canonical.data) !== JSON.stringify(normalized))
         throw new ReferralProgramImportError('unsupported_spec');
     return draft;
 };

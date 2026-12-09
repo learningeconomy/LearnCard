@@ -137,7 +137,7 @@ const getOwnedReferralContract = async (
     owner: ReferralContractActor,
     partner: string,
     name: string
-): Promise<ConsentFlowContractDetails | undefined> => {
+): Promise<{ uri: string; current: ConsentFlowContractDetails } | undefined> => {
     const uri = await findProgramContract(owner, name);
     if (!uri) return;
 
@@ -148,7 +148,7 @@ const getOwnedReferralContract = async (
         throw new ReferralContractPlanError(
             `An existing contract named "${name}" was not created for this referral program. Choose a unique program name.`
         );
-    return current;
+    return { uri, current };
 };
 
 const getOutcomeIssuer = (owner: string, writers: string[]): string | undefined => {
@@ -163,11 +163,12 @@ export const inspectReferralProgramLocks = async (
     partner: string,
     name: string
 ): Promise<ReferralProgramLocks> => {
-    const current = await getOwnedReferralContract(owner, partner, name);
-    if (!current) return { recipients: [], recipientsFrozen: false, outcomeIssuerFrozen: false };
+    const existing = await getOwnedReferralContract(owner, partner, name);
+    if (!existing) return { recipients: [], recipientsFrozen: false, outcomeIssuerFrozen: false };
+    const { uri, current } = existing;
     const recipients = current.recipients?.map(recipient => recipient.profileId) ?? [];
     const audience = await owner.reconcileReferralAudience({
-        contractUri: current.uri,
+        contractUri: uri,
         recipients,
         expectedRecipients: recipients,
         dryRun: true,
@@ -176,7 +177,7 @@ export const inspectReferralProgramLocks = async (
         ? getOutcomeIssuer(partner, audience.writers)
         : undefined;
     return {
-        uri: current.uri,
+        uri,
         recipients,
         recipientsFrozen: audience.frozen,
         outcomeIssuerFrozen: audience.frozen,
@@ -193,8 +194,8 @@ export const prepareReferralContract = async (
     const { name, partner, referrers: recipients, outcomes } = program;
     const direct = outcomes.mode !== 'learner-uploaded';
     const writers = direct && outcomes.issuer !== partner ? [outcomes.issuer] : [];
-    const current = await getOwnedReferralContract(owner, partner, name);
-    if (!current)
+    const existing = await getOwnedReferralContract(owner, partner, name);
+    if (!existing)
         return {
             kind: 'create',
             recipientsFrozen: false,
@@ -213,7 +214,7 @@ export const prepareReferralContract = async (
                 }),
         };
 
-    const { uri } = current;
+    const { uri, current } = existing;
     // Readable-delivery setup can change disclosure without changing membership.
     const audienceInput = {
         contractUri: uri,
@@ -226,7 +227,9 @@ export const prepareReferralContract = async (
         audience.writers.length > 0;
     if (direct !== currentDirect)
         throw new ReferralContractPlanError(
-            'Changing the outcome mode of an existing program is unsupported. Use a new program name and a dedicated recipient.'
+            direct
+                ? 'Changing a learner-uploaded referral to direct issuance is unsupported. Use a new program name and a dedicated recipient.'
+                : 'Changing a direct-issuance referral to learner uploads is unsupported. Use a new program name and a dedicated recipient.'
         );
     const currentOutcomeIssuer = currentDirect
         ? getOutcomeIssuer(partner, audience.writers)

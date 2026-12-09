@@ -29,9 +29,11 @@ import reportWebVitals from './reportWebVitals';
 import firstStartupStore from 'learn-card-base/stores/firstStartupStore';
 import { installInsetSimulator } from 'learn-card-base/dev/simulateInsets';
 import * as Sentry from '@sentry/browser';
+import { captureReferralPromotionLink } from './pages/appStoreDeveloper/guides/useCases/referrals/referralPromotionLink';
 
 const browserGlobals = window as Window & { Buffer: typeof Buffer };
 browserGlobals.Buffer = Buffer;
+captureReferralPromotionLink();
 
 applyNativeViewportRestrictions(Capacitor.isNativePlatform());
 

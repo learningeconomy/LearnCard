@@ -19,7 +19,7 @@ export const REFERRAL_PRIMARY =
     'rounded-[20px] bg-grayscale-900 px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40';
 
 export const REFERRAL_SECONDARY =
-    'rounded-[20px] border border-grayscale-300 px-4 py-2.5 text-sm font-medium text-grayscale-700 transition-colors hover:bg-grayscale-10 disabled:cursor-not-allowed disabled:opacity-40';
+    'rounded-[20px] border border-solid border-grayscale-300 px-4 py-2.5 text-sm font-medium text-grayscale-700 transition-colors hover:bg-grayscale-10 disabled:cursor-not-allowed disabled:opacity-40';
 
 const Field = ({
     label,
@@ -43,16 +43,19 @@ const OrganizationField = ({
     profile,
     onChange,
     placeholder,
+    disabled,
 }: {
     label: string;
     profile: Organization;
     onChange: (profile: Organization) => void;
     placeholder?: string;
+    disabled?: boolean;
 }) => {
     const id = useId();
     const [focused, setFocused] = useState(false);
     const [search, setSearch] = useState('');
-    const pendingSearch = focused && !profile.displayName ? profile.profileId.trim() : '';
+    const pendingSearch =
+        !disabled && focused && !profile.displayName ? profile.profileId.trim() : '';
 
     useEffect(() => {
         const timer = setTimeout(() => setSearch(pendingSearch), 250);
@@ -75,13 +78,14 @@ const OrganizationField = ({
                     id={id}
                     type="text"
                     value={profile.profileId}
+                    disabled={disabled}
                     maxLength={40}
                     autoComplete="off"
                     autoCapitalize="none"
                     spellCheck={false}
                     placeholder={placeholder ?? m['developerPortal.guides.referrals.form.search']()}
                     onChange={event => onChange({ profileId: event.target.value, displayName: '' })}
-                    className={REFERRAL_INPUT}
+                    className={`${REFERRAL_INPUT} disabled:bg-grayscale-100`}
                 />
                 {profile.displayName && (
                     <p className="text-xs text-grayscale-600">{profile.displayName}</p>
@@ -136,7 +140,11 @@ type FormProps = {
 
 const emptyOrganization: Organization = { profileId: '', displayName: '' };
 
-export const ReferralParticipants = ({ draft, onChange }: FormProps) => {
+export const ReferralParticipants = ({
+    draft,
+    onChange,
+    recipientsLocked,
+}: FormProps & { recipientsLocked: boolean }) => {
     const nameId = useId();
     const { data: ownProfile } = useGetProfile();
     const referrers = draft.referrers.length ? draft.referrers : [emptyOrganization];
@@ -190,6 +198,11 @@ export const ReferralParticipants = ({ draft, onChange }: FormProps) => {
                 <p className="text-xs text-grayscale-600">
                     {m['developerPortal.guides.referrals.form.referrersHint']()}
                 </p>
+                <LockNote>
+                    {recipientsLocked
+                        ? m['developerPortal.guides.referrals.locks.locked']()
+                        : m['developerPortal.guides.referrals.locks.afterConsent']()}
+                </LockNote>
                 {referrers.map((profile, index) => (
                     <div key={index} className="flex items-start gap-2">
                         <div className="min-w-0 flex-1">
@@ -198,6 +211,7 @@ export const ReferralParticipants = ({ draft, onChange }: FormProps) => {
                                     number: index + 1,
                                 })}
                                 profile={profile}
+                                disabled={recipientsLocked}
                                 onChange={value =>
                                     onChange({
                                         ...draft,
@@ -208,7 +222,7 @@ export const ReferralParticipants = ({ draft, onChange }: FormProps) => {
                                 }
                             />
                         </div>
-                        {referrers.length > 1 && (
+                        {!recipientsLocked && referrers.length > 1 && (
                             <button
                                 type="button"
                                 aria-label={m[
@@ -231,19 +245,20 @@ export const ReferralParticipants = ({ draft, onChange }: FormProps) => {
                         )}
                     </div>
                 ))}
-                <button
-                    type="button"
-                    onClick={() =>
-                        onChange({ ...draft, referrers: [...referrers, emptyOrganization] })
-                    }
-                    disabled={referrers.length >= 50}
-                    className={`inline-flex items-center gap-2 ${REFERRAL_SECONDARY}`}
-                >
-                    <IonIcon icon={addOutline} aria-hidden="true" />
-                    {m['developerPortal.guides.referrals.form.addReferrer']()}
-                </button>
+                {!recipientsLocked && (
+                    <button
+                        type="button"
+                        onClick={() =>
+                            onChange({ ...draft, referrers: [...referrers, emptyOrganization] })
+                        }
+                        disabled={referrers.length >= 50}
+                        className={`inline-flex items-center gap-2 ${REFERRAL_SECONDARY}`}
+                    >
+                        <IonIcon icon={addOutline} aria-hidden="true" />
+                        {m['developerPortal.guides.referrals.form.addReferrer']()}
+                    </button>
+                )}
             </fieldset>
-            <LockNote>{m['developerPortal.guides.referrals.participants.lock']()}</LockNote>
         </div>
     );
 };
@@ -337,11 +352,22 @@ export const ReferralSharing = ({
     draft,
     onChange,
     profileFields,
-}: FormProps & { profileFields: readonly FieldOption[] }) => {
+    outcomeIssuerLocked,
+    existingContract,
+}: FormProps & {
+    profileFields: readonly FieldOption[];
+    outcomeIssuerLocked: boolean;
+    existingContract: boolean;
+}) => {
     const categoryId = useId();
 
     return (
         <div className="space-y-5">
+            {existingContract && (
+                <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+                    {m['developerPortal.guides.referrals.locks.reconsentHint']()}
+                </p>
+            )}
             <FieldChoices
                 title={m['developerPortal.guides.referrals.form.personalData']()}
                 fields={getReferralPersonalFields()}
@@ -384,7 +410,13 @@ export const ReferralSharing = ({
                     profile={draft.outcomeIssuer}
                     placeholder={m['developerPortal.guides.referrals.form.partnerDefault']()}
                     onChange={outcomeIssuer => onChange({ ...draft, outcomeIssuer })}
+                    disabled={outcomeIssuerLocked}
                 />
+                <LockNote>
+                    {outcomeIssuerLocked
+                        ? m['developerPortal.guides.referrals.locks.locked']()
+                        : m['developerPortal.guides.referrals.locks.afterConsent']()}
+                </LockNote>
                 <label className="flex items-center gap-2 text-sm">
                     <input
                         type="checkbox"
@@ -396,7 +428,6 @@ export const ReferralSharing = ({
                     />
                     {m['developerPortal.guides.referrals.form.outcomeRequired']()}
                 </label>
-                <LockNote>{m['developerPortal.guides.referrals.form.outcomeLock']()}</LockNote>
             </div>
         </div>
     );
@@ -419,6 +450,23 @@ export const ReferralDelivery = ({ draft, onChange }: FormProps) => {
                     />
                     {m['developerPortal.guides.referrals.form.readable']()}
                 </label>
+                <label className="flex items-center gap-2 text-sm text-grayscale-900">
+                    <input
+                        type="checkbox"
+                        checked={Boolean(draft.webhookEnv.trim())}
+                        className="size-4 accent-emerald-600"
+                        onChange={event =>
+                            onChange({
+                                ...draft,
+                                webhookEnv: event.target.checked ? 'REFERRAL_WEBHOOK_URL' : '',
+                            })
+                        }
+                    />
+                    {m['developerPortal.guides.referrals.readiness.enableWebhook']()}
+                </label>
+                <p className="text-xs text-grayscale-600">
+                    {m['developerPortal.guides.referrals.readiness.webhookHint']()}
+                </p>
                 <Field
                     label={m['developerPortal.guides.referrals.form.webhookEnv']()}
                     htmlFor={webhookId}

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     updateIntegration: vi.fn(),
     selectGuide: vi.fn(),
     preflight: vi.fn(),
+    locked: false,
 }));
 
 vi.mock('@ionic/react', () => ({
@@ -27,11 +28,30 @@ vi.mock('learn-card-base', () => ({
 vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
     useTenantConfig: () => ({ tenantId: 'learncard', stage: 'staging', branding: {} }),
 }));
+vi.mock('learn-card-base/stores/NetworkStore', () => ({
+    networkStore: { use: { networkUrl: () => 'https://staging.network.learncard.com/trpc' } },
+}));
+vi.mock('learn-card-base/stores/currentUserStore', () => ({
+    currentUserStore: { use: { currentUser: () => ({ uid: 'fake-account' }) } },
+}));
+vi.mock('./guides/useCases/referrals/useReferralSelfTest', () => ({
+    useReferralSelfTest: () => ({ canStart: false }),
+}));
 vi.mock('./guides/useCases/referrals/useReferralProgramSetup', () => ({
-    useReferralProgramSetup: (program: unknown) => ({
+    useReferralProgramSetup: (program: unknown, target?: { programName: string }) => ({
         status: 'idle',
         busy: false,
         preflight: () => mocks.preflight(program),
+        ...(mocks.locked &&
+            target?.programName === 'Locked referral' && {
+                locks: {
+                    uri: 'contract-locked',
+                    recipients: ['original-referrer'],
+                    recipientsFrozen: true,
+                    outcomeIssuerFrozen: true,
+                    currentOutcomeIssuer: 'original-issuer',
+                },
+            }),
     }),
 }));
 vi.mock('@learncard/react', () => ({ BoostGenericCard: () => null }));
@@ -99,6 +119,7 @@ const renderPortal = (path: string) => {
 describe('Referrals guide navigation', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.locked = false;
     });
 
     it('opens from Build when the user has no projects', () => {
@@ -158,6 +179,8 @@ describe('Referrals guide navigation', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
         expect(screen.getByRole('heading', { name: 'Go live' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Readiness checklist' })).toBeInTheDocument();
+        expect(screen.getAllByText('Not checked')).toHaveLength(4);
         fireEvent.click(screen.getByRole('button', { name: 'Check setup' }));
         expect(mocks.preflight).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -167,5 +190,25 @@ describe('Referrals guide navigation', () => {
                 asks: { personal: [{ key: 'email', required: true }] },
             })
         );
+    });
+
+    it('displays and disables the saved recipients and outcome issuer after first consent', () => {
+        mocks.locked = true;
+        renderPortal(REFERRALS_PATH);
+
+        fireEvent.change(screen.getByLabelText('Program name'), {
+            target: { value: 'Locked referral' },
+        });
+        fireEvent.change(screen.getByLabelText('Partner organization'), {
+            target: { value: 'northstar' },
+        });
+        expect(screen.getByLabelText('Referrer 1')).toBeDisabled();
+        expect(screen.getByLabelText('Referrer 1')).toHaveValue('original-referrer');
+        expect(screen.queryByRole('button', { name: 'Add referrer' })).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+        expect(screen.getByLabelText('Outcome issuer')).toBeDisabled();
+        expect(screen.getByLabelText('Outcome issuer')).toHaveValue('original-issuer');
+        expect(screen.getByText(/can require people to consent again/i)).toBeInTheDocument();
     });
 });

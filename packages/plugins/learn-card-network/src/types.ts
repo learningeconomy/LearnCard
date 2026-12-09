@@ -18,6 +18,7 @@ import type {
 } from '@learncard/types';
 import type {
     SendContractRequest,
+    IntegrationWebhookExpectedConfig,
     IntegrationWebhookRegistration,
     IntegrationWebhookSecretRotation,
     IntegrationWebhookStatus,
@@ -1238,7 +1239,8 @@ export type LearnCardNetworkPluginMethods = {
      */
     setIntegrationWebhook: (
         id: string,
-        webhookUrl: string | null
+        webhookUrl: string | null,
+        expected?: IntegrationWebhookExpectedConfig
     ) => Promise<IntegrationWebhookRegistration>;
     /**
      * Reads the webhook configuration and delivery health of an integration: URL, state
@@ -1250,7 +1252,10 @@ export type LearnCardNetworkPluginMethods = {
      * Replaces the webhook signing secret and returns the new one once. The secret it replaces
      * stays valid for 24 hours. The first secret comes from setIntegrationWebhook.
      */
-    rotateIntegrationWebhookSecret: (id: string) => Promise<IntegrationWebhookSecretRotation>;
+    rotateIntegrationWebhookSecret: (
+        id: string,
+        expected?: IntegrationWebhookExpectedConfig
+    ) => Promise<IntegrationWebhookSecretRotation>;
     /**
      * Sends one signed `integration.test` event to the integration's webhook URL right away
      * and returns `{ delivered, httpStatus, latencyMs, error }`. Limited to 10 per integration
