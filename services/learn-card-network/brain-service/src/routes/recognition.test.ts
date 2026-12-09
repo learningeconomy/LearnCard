@@ -1,5 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACT_AS_HEADER, RECOGNITION_DRAFT_GRANT_HEADER } from '@learncard/types';
+import {
+    ACT_AS_HEADER,
+    RECOGNITION_AUTHOR_GRANT_HEADER,
+    RECOGNITION_DRAFT_GRANT_HEADER,
+} from '@learncard/types';
 
 const mocks = vi.hoisted(() => ({
     verifyPresentation: vi.fn(),
@@ -7,12 +12,14 @@ const mocks = vi.hoisted(() => ({
     findGrantById: vi.fn(),
     ownsGrant: vi.fn(),
     findSigningAuthority: vi.fn(),
+    findPrimarySigningAuthority: vi.fn(),
     readApproval: vi.fn(),
     saveApproval: vi.fn(),
     findProfileByDid: vi.fn(),
     findProfileById: vi.fn(),
     findBoost: vi.fn(),
     findBoosts: vi.fn(),
+    createBoost: vi.fn(),
     findBoostOwner: vi.fn(),
     canIssueBoost: vi.fn(),
     countDraft: vi.fn(),
@@ -32,6 +39,10 @@ vi.mock('@accesslayer/profile/read', async importOriginal => ({
     getProfileByDid: mocks.findProfileByDid,
     getProfileByProfileId: mocks.findProfileById,
 }));
+vi.mock('@accesslayer/boost/create', async importOriginal => ({
+    ...(await importOriginal<typeof import('@accesslayer/boost/create')>()),
+    createBoost: mocks.createBoost,
+}));
 vi.mock('@accesslayer/boost/read', () => ({
     getBoostById: mocks.findBoost,
     getBoostsByIds: mocks.findBoosts,
@@ -44,6 +55,7 @@ vi.mock('@accesslayer/boost/relationships/read', () => ({
 vi.mock('@accesslayer/signing-authority/relationships/read', async importOriginal => ({
     ...(await importOriginal<typeof import('@accesslayer/signing-authority/relationships/read')>()),
     getSigningAuthorityForUserByName: mocks.findSigningAuthority,
+    getPrimarySigningAuthorityForUser: mocks.findPrimarySigningAuthority,
 }));
 vi.mock('src/recognition/approvals', async importOriginal => ({
     ...(await importOriginal<typeof import('src/recognition/approvals')>()),
@@ -370,6 +382,53 @@ describe('recognition draft authorization', () => {
     });
 });
 
+describe('recognition template authoring', () => {
+    it('limits new templates independently for each author grant before writing a Boost', async () => {
+        const author = async (id: string) => {
+            mocks.findGrant.mockResolvedValue({ ...grant, id, scope: 'recognition:author' });
+            return recognitionRouter.createCaller(
+                await requestContext({
+                    nonce: `auth-grant:recognition:author:${id}`,
+                    grantHeaderName: RECOGNITION_AUTHOR_GRANT_HEADER,
+                    expectedGrantId: id,
+                })
+            );
+        };
+        const firstGrantId = randomUUID();
+        const secondGrantId = randomUUID();
+        const firstAuthor = await author(firstGrantId);
+        const request = {
+            template: {
+                name: 'Teamwork',
+                description: 'Recognizes a shared contribution.',
+                criteria: { narrative: 'Help a team complete one milestone.' },
+            },
+        };
+        mocks.createBoost.mockResolvedValue({ id: boostId });
+        mocks.countDraft.mockResolvedValueOnce(100).mockResolvedValueOnce(101);
+
+        await expect(firstAuthor.draftRecognitionTemplate(request)).resolves.toMatchObject({
+            boostId,
+            status: 'DRAFT',
+        });
+        await expect(firstAuthor.draftRecognitionTemplate(request)).rejects.toMatchObject({
+            code: 'TOO_MANY_REQUESTS',
+        });
+        expect(mocks.createBoost).toHaveBeenCalledTimes(1);
+
+        const secondAuthor = await author(secondGrantId);
+        await expect(secondAuthor.draftRecognitionTemplate(request)).resolves.toMatchObject({
+            status: 'DRAFT',
+        });
+        expect(mocks.countDraft.mock.calls).toEqual([
+            [`recognitionAuthorTemplateLimit|${firstGrantId}`, 86400],
+            [`recognitionAuthorTemplateLimit|${firstGrantId}`, 86400],
+            [`recognitionAuthorTemplateLimit|${secondGrantId}`, 86400],
+        ]);
+        expect(mocks.createBoost).toHaveBeenCalledTimes(2);
+    });
+});
+
 describe('recognition template eligibility', () => {
     it.each([
         {
@@ -583,6 +642,160 @@ describe('recognition approval identity', () => {
 
     afterEach(() => {
         environment.RECOGNITION_APPROVAL_DELEGATES = originalDelegates;
+    });
+
+    const setBatchFixture = (
+        draftIds = [reviewInput.draftId],
+        {
+            batchExpiresAt = new Date(Date.now() + 120_000).toISOString(),
+            draftExpiresAt = batchExpiresAt,
+        }: { batchExpiresAt?: string; draftExpiresAt?: string } = {}
+    ) => {
+        const batchId = 'a'.repeat(64);
+        vi.mocked(cache.node.get).mockResolvedValueOnce(
+            JSON.stringify({
+                batchId,
+                issuerProfileId: issuer.profileId,
+                grantId,
+                expiresAt: batchExpiresAt,
+                drafts: draftIds.map(draftId => ({
+                    ...input,
+                    draftId,
+                    issuerProfileId: issuer.profileId,
+                    grantId,
+                    expiresAt: draftExpiresAt,
+                })),
+            })
+        );
+        return batchId;
+    };
+
+    it('denies access before disclosing a batch if the issuer no longer owns its grant', async () => {
+        const owner = await signedIn();
+        mocks.ownsGrant.mockResolvedValue(false);
+        const batchId = setBatchFixture();
+        await expect(owner.reviewBatch({ batchId })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        setBatchFixture();
+        await expect(
+            owner.approveBatch({
+                batchId,
+                selected: [{ draftId: reviewInput.draftId, reviewDigest: 'd'.repeat(64) }],
+            })
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        expect(mocks.findPrimarySigningAuthority).not.toHaveBeenCalled();
+        expect(mocks.readApproval).not.toHaveBeenCalled();
+    });
+
+    it('allows the owner to review and approve a live batch after its standalone draft expires', async () => {
+        const owner = await signedIn();
+        const draftExpiresAt = new Date(Date.now() - 1_000).toISOString();
+        mocks.findPrimarySigningAuthority.mockResolvedValue({
+            signingAuthority: { endpoint: reviewInput.signingAuthority.endpoint },
+            relationship: { name: reviewInput.signingAuthority.name },
+        });
+        vi.mocked(cache.node.get).mockResolvedValue(
+            JSON.stringify({
+                ...input,
+                issuerProfileId: issuer.profileId,
+                grantId,
+                expiresAt: draftExpiresAt,
+            })
+        );
+        await expect(owner.reviewDraft(reviewInput)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+        const batchId = setBatchFixture(undefined, { draftExpiresAt });
+        const { nominations } = await owner.reviewBatch({ batchId });
+        const nomination = nominations[0];
+        if (nomination?.status !== 'pending') throw new Error('Expected a pending nomination');
+        const { draftId, reviewDigest } = nomination;
+
+        setBatchFixture(undefined, { draftExpiresAt });
+        await expect(
+            owner.approveBatch({ batchId, selected: [{ draftId, reviewDigest }] })
+        ).resolves.toEqual({
+            results: [{ draftId, status: 'approved', claim: savedReceipt }],
+        });
+        expect(mocks.saveApproval).toHaveBeenCalledOnce();
+    });
+
+    it('rejects review and approval when the batch window has expired', async () => {
+        const owner = await signedIn();
+        const batchExpiresAt = new Date(Date.now() - 1_000).toISOString();
+        const batchId = setBatchFixture(undefined, { batchExpiresAt });
+        await expect(owner.reviewBatch({ batchId })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        setBatchFixture(undefined, { batchExpiresAt });
+        await expect(
+            owner.approveBatch({
+                batchId,
+                selected: [{ draftId: reviewInput.draftId, reviewDigest: 'd'.repeat(64) }],
+            })
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        expect(mocks.saveApproval).not.toHaveBeenCalled();
+    });
+
+    it('preserves approved history without a primary signer or a current template name', async () => {
+        const owner = await signedIn();
+        mocks.findGrantById.mockResolvedValue({ ...grant, challenge, status: 'revoked' });
+        mocks.findPrimarySigningAuthority.mockResolvedValue(null);
+        mocks.findBoosts.mockResolvedValue([]);
+        mocks.readApproval.mockResolvedValue({
+            ...savedReceipt,
+            issuerProfileId: issuer.profileId,
+            issuerDid: issuer.did,
+            recipientProfileId: recipient.profileId,
+            recipientDid: recipient.did,
+            grantId,
+        });
+        const batchId = setBatchFixture();
+        const review = await owner.reviewBatch({ batchId });
+        expect(review.nominations).toMatchObject([{ status: 'approved', claim: savedReceipt }]);
+        expect(review.nominations[0]).not.toHaveProperty('badgeName', expect.any(String));
+        expect(mocks.ownsGrant).toHaveBeenCalledWith(grantId, issuer.profileId);
+        expect(mocks.findPrimarySigningAuthority).not.toHaveBeenCalled();
+    });
+
+    it('looks up shared approved badge names once and keeps only unsigned nominations unavailable', async () => {
+        const owner = await signedIn();
+        const approvedDraftIds = [reviewInput.draftId, randomUUID()];
+        const pendingDraftIds = [randomUUID(), randomUUID()];
+        mocks.readApproval.mockImplementation(async (draftId: string) =>
+            approvedDraftIds.includes(draftId)
+                ? {
+                      ...savedReceipt,
+                      issuerProfileId: issuer.profileId,
+                      issuerDid: issuer.did,
+                      recipientProfileId: recipient.profileId,
+                      recipientDid: recipient.did,
+                      grantId,
+                  }
+                : null
+        );
+        mocks.findPrimarySigningAuthority.mockResolvedValue(null);
+        mocks.findBoosts.mockResolvedValue([
+            {
+                id: boostId,
+                name: 'Teamwork',
+                status: 'PROVISIONAL',
+                boost: badgeTemplateJson,
+            },
+        ]);
+        const batchId = setBatchFixture([...approvedDraftIds, ...pendingDraftIds]);
+
+        await expect(owner.reviewBatch({ batchId })).resolves.toMatchObject({
+            nominations: [
+                ...approvedDraftIds.map(draftId => ({
+                    draftId,
+                    status: 'approved',
+                    badgeName: 'Teamwork',
+                    claim: savedReceipt,
+                })),
+                ...pendingDraftIds.map(draftId => ({ draftId, status: 'unavailable' })),
+            ],
+        });
+        expect(mocks.findPrimarySigningAuthority).toHaveBeenCalledTimes(1);
+        expect(mocks.findBoosts.mock.calls).toEqual([[[boostId]]]);
+        expect(mocks.findBoostOwner).toHaveBeenCalledTimes(1);
+        expect(mocks.findBoost).not.toHaveBeenCalled();
     });
 
     it('approves a provisional template and keeps controller DIDs internal', async () => {

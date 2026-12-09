@@ -2,7 +2,7 @@
     "name": "@learncard/recognition-mcp",
     "version": "0.0.2",
     "private": true,
-    "description": "Draft-only LearnCard Recognition MCP service",
+    "description": "LearnCard Recognition MCP service for badge templates and nominations",
     "type": "module",
     "exports": {
         ".": {
@@ -20,17 +20,19 @@
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
+        "@learncard/helpers": "workspace:*",
         "@learncard/mcp": "workspace:*",
         "@learncard/network-brain-client": "workspace:*",
         "@learncard/types": "workspace:*",
         "@trpc/client": "11.8.0"
     },
     "devDependencies": {
-        "@learncard/helpers": "workspace:*",
         "@learncard/init": "workspace:*",
         "@learncard/network-brain-service": "workspace:*",
         "@modelcontextprotocol/sdk": "^1.20.2",
         "@trpc/server": "11.8.0",
+        "@types/express": "^4.17.21",
+        "express": "^4.21.1",
         "ioredis": "^5.2.2",
         "testcontainers": "^9.1.1",
         "typescript": "5.9.3",

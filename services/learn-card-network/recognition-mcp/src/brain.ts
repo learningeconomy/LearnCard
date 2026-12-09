@@ -1,9 +1,15 @@
 import { McpToolError } from '@learncard/mcp';
-import { RECOGNITION_DRAFT_GRANT_HEADER } from '@learncard/types';
+import { RECOGNITION_AUTHOR_GRANT_HEADER, RECOGNITION_DRAFT_GRANT_HEADER } from '@learncard/types';
 import { getApiTokenClient, type LCNClient } from '@learncard/network-brain-client';
 import type {
+    RecognitionBatchId,
+    RecognitionBatchInput,
+    RecognitionBatchStatus,
     RecognitionDraftInput,
     RecognitionDraftReceipt,
+    RecognitionPublishTemplateInput,
+    RecognitionAuthorTemplateInput,
+    RecognitionAuthorTemplateReceipt,
     RecognitionTemplateListInput,
     RecognitionTemplateList,
 } from '@learncard/types';
@@ -28,9 +34,30 @@ export type RecognitionBrain = {
     ) => Promise<RecognitionDraftReceipt>;
 };
 
-export type RecognitionBrainClient = RecognitionBrain & {
-    /** Returns the exact live grant ID, or null if the binding no longer has a matching grant. */
-    resolveGrant: (binding: RecognitionBinding) => Promise<string | null>;
+export type RecognitionAuthorBrain = {
+    draftRecognitionTemplate: (
+        binding: RecognitionBinding,
+        input: RecognitionAuthorTemplateInput,
+        signal?: AbortSignal
+    ) => Promise<RecognitionAuthorTemplateReceipt>;
+    publishRecognitionTemplate: (
+        binding: RecognitionBinding,
+        input: RecognitionPublishTemplateInput,
+        signal?: AbortSignal
+    ) => Promise<RecognitionAuthorTemplateReceipt>;
+};
+
+export type RecognitionBatchBrain = {
+    assembleBatch: (
+        binding: RecognitionBinding,
+        input: RecognitionBatchInput,
+        signal?: AbortSignal
+    ) => Promise<RecognitionBatchStatus>;
+    getBatchStatus: (
+        binding: RecognitionBinding,
+        input: RecognitionBatchId,
+        signal?: AbortSignal
+    ) => Promise<RecognitionBatchStatus>;
 };
 
 export type RecognitionBrainOptions = {
@@ -42,14 +69,18 @@ export type RecognitionBrainOptions = {
 const revokedGrant = () =>
     new McpToolError('unauthorized', 'This Recognition grant is no longer available.');
 
-const toToolError = (error: unknown): McpToolError => {
+const toToolError = (
+    error: unknown,
+    unavailableMessage = 'This badge template is unavailable.'
+): McpToolError => {
     const code = error instanceof TRPCClientError ? error.data?.code : undefined;
 
     switch (code) {
         case 'UNAUTHORIZED':
             return revokedGrant();
         case 'FORBIDDEN':
-            return new McpToolError('forbidden', 'This badge template is unavailable.');
+        case 'NOT_FOUND':
+            return new McpToolError('forbidden', unavailableMessage);
         case 'BAD_REQUEST':
             return new McpToolError('invalid_request', 'Check the Recognition request.');
         case 'TOO_MANY_REQUESTS':
@@ -62,21 +93,21 @@ const toToolError = (error: unknown): McpToolError => {
     }
 };
 
-/** Connects the MCP tools to Brain using a server-owned token for the authenticated binding. */
-export const createRecognitionBrain = ({
-    brainUrl,
-    getBrainCredential,
-}: RecognitionBrainOptions): RecognitionBrainClient => {
+const createBrainCaller = (
+    { brainUrl, getBrainCredential }: RecognitionBrainOptions,
+    grantHeader: string
+) => {
     const endpoint = parseRecognitionEndpoint(brainUrl, 'Recognition Brain endpoint').href;
     const call = async <T>(
         binding: RecognitionBinding,
-        action: (client: LCNClient) => Promise<T>
+        action: (client: LCNClient) => Promise<T>,
+        unavailableMessage?: string
     ): Promise<T> => {
         let token: string | null;
         try {
             token = await getBrainCredential(binding);
         } catch (error) {
-            throw toToolError(error);
+            throw toToolError(error, unavailableMessage);
         }
         if (!token) throw revokedGrant();
 
@@ -85,28 +116,62 @@ export const createRecognitionBrain = ({
                 endpoint,
                 token,
                 undefined,
-                { [RECOGNITION_DRAFT_GRANT_HEADER]: binding.grantId },
+                { [grantHeader]: binding.grantId },
                 fetchRecognitionEndpoint
             );
             return await action(client);
         } catch (error) {
-            throw toToolError(error);
+            throw toToolError(error, unavailableMessage);
         }
     };
 
+    const resolveGrant = async (
+        binding: RecognitionBinding,
+        query: (client: LCNClient) => Promise<{ grantId: string }>
+    ): Promise<string | null> => {
+        try {
+            const { grantId } = await call(binding, query);
+            // Confirm the response names the requested grant as well as sending it in the request.
+            return grantId === binding.grantId ? grantId : null;
+        } catch (error) {
+            if (error instanceof McpToolError && error.code === 'unauthorized') return null;
+            throw error;
+        }
+    };
+
+    return { call, resolveGrant };
+};
+
+type GrantResolver = {
+    /** Returns the exact live grant ID, or null if the binding no longer has a matching grant. */
+    resolveGrant: (binding: RecognitionBinding) => Promise<string | null>;
+};
+
+export type RecognitionBrainClient = RecognitionBrain & RecognitionBatchBrain & GrantResolver;
+
+/** Connects nomination tools to Brain using only the scheduled draft grant. */
+export const createRecognitionBrain = (
+    options: RecognitionBrainOptions
+): RecognitionBrainClient => {
+    const { call, resolveGrant } = createBrainCaller(options, RECOGNITION_DRAFT_GRANT_HEADER);
+
     return {
-        resolveGrant: async binding => {
-            try {
-                const { grantId } = await call(binding, client =>
-                    client.recognition.getDraftGrantBinding.query()
-                );
-                // Confirm the response names the requested grant as well as sending it in the request.
-                return grantId === binding.grantId ? grantId : null;
-            } catch (error) {
-                if (error instanceof McpToolError && error.code === 'unauthorized') return null;
-                throw error;
-            }
-        },
+        resolveGrant: binding =>
+            resolveGrant(binding, client => client.recognition.getDraftGrantBinding.query()),
+
+        assembleBatch: (binding, input, signal) =>
+            call(
+                binding,
+                client => client.recognition.assembleBatch.mutate(input, { signal }),
+                'One or more badge nominations in this batch are unavailable.'
+            ),
+
+        getBatchStatus: (binding, input, signal) =>
+            call(
+                binding,
+                client => client.recognition.getBatchStatus.query(input, { signal }),
+                'This Recognition batch is unavailable.'
+            ),
 
         listRecognitionTemplates: (binding, input, signal) =>
             call(binding, client =>
@@ -114,5 +179,25 @@ export const createRecognitionBrain = ({
             ),
         draftRecognition: (binding, input, signal) =>
             call(binding, client => client.recognition.draftRecognition.mutate(input, { signal })),
+    };
+};
+
+/** Connects authoring tools to Brain using the separately consented author grant. */
+export const createRecognitionAuthorBrain = (
+    options: RecognitionBrainOptions
+): RecognitionAuthorBrain & GrantResolver => {
+    const { call, resolveGrant } = createBrainCaller(options, RECOGNITION_AUTHOR_GRANT_HEADER);
+
+    return {
+        resolveGrant: binding =>
+            resolveGrant(binding, client => client.recognition.getAuthorGrantBinding.query()),
+        draftRecognitionTemplate: (binding, input, signal) =>
+            call(binding, client =>
+                client.recognition.draftRecognitionTemplate.mutate(input, { signal })
+            ),
+        publishRecognitionTemplate: (binding, input, signal) =>
+            call(binding, client =>
+                client.recognition.publishRecognitionTemplate.mutate(input, { signal })
+            ),
     };
 };

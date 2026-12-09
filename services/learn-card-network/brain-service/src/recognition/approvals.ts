@@ -7,6 +7,7 @@ import { getClaimLinkCacheKey, getClaimLinkOutcomeKey } from '@cache/claim-links
 import type { BoostInstance } from '@models';
 import { BoostStatus, type BoostClaimLinkCacheValueType } from 'types/boost';
 import type { ProfileType } from 'types/profile';
+import { getRecognitionApprovalKey } from './keys';
 
 const CHALLENGE_PREFIX = 'recognition-v1.';
 const LINK_TTL_SECONDS = 24 * 60 * 60;
@@ -74,7 +75,6 @@ export const matchesApprovedRecognitionTemplate = (
     isPublishedRecognitionTemplate(boost.status) &&
     getRecognitionTemplateDigest(boost.boost) === approval.templateDigest;
 
-const draftKey = (draftId: string): string => `recognitionApproval:v1:draft|${draftId}`;
 const bindingKey = (challenge: string): string => `recognitionApproval:v1:challenge|${challenge}`;
 
 export const isRecognitionClaimChallenge = (challenge: string): boolean =>
@@ -120,7 +120,7 @@ export const getApprovedRecognitionClaim = async (
 
 export const getRecognitionApproval = async (
     draftId: string
-): Promise<RecognitionApproval | null> => readApproval(draftKey(draftId));
+): Promise<RecognitionApproval | null> => readApproval(getRecognitionApprovalKey(draftId));
 
 // Record the receipt, recipient binding, live link and expiry evidence together.
 // A prior receipt takes precedence over collisions on a freshly generated challenge.
@@ -167,7 +167,7 @@ export const saveRecognitionApproval = async (
             result = await redis.eval(
                 SAVE_APPROVAL,
                 4,
-                draftKey(approval.draftId),
+                getRecognitionApprovalKey(approval.draftId),
                 bindingKey(challenge),
                 getClaimLinkCacheKey(approval.boostUri, challenge),
                 getClaimLinkOutcomeKey(approval.boostUri, challenge),
