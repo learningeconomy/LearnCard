@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { usePersonalEmailSession } from './usePersonalEmailSession';
 import { walletStore } from '../../stores/walletStore';
 
 /**
@@ -21,22 +22,30 @@ export const useClassLinkPersonalEmail = (options: { enabled?: boolean } = {}) =
 };
 
 export const useStartPersonalEmail = () => {
+    const getSession = usePersonalEmailSession();
     const learnCard = walletStore.use.wallet();
     return useMutation({
         mutationFn: async (input: { email: string }) => {
             if (!learnCard) throw new Error('Account is not ready');
-            return learnCard.invoke.classlinkStartPersonalEmail(input);
+            return learnCard.invoke.classlinkStartPersonalEmail({
+                ...input,
+                session: await getSession(),
+            });
         },
     });
 };
 
 export const useVerifyPersonalEmail = () => {
+    const getSession = usePersonalEmailSession();
     const learnCard = walletStore.use.wallet();
     const queryClient = useQueryClient();
     return useMutation({
         mutationFn: async (input: { email: string; code: string }) => {
             if (!learnCard) throw new Error('Account is not ready');
-            return learnCard.invoke.classlinkVerifyPersonalEmail(input);
+            return learnCard.invoke.classlinkVerifyPersonalEmail({
+                ...input,
+                session: await getSession(),
+            });
         },
         onSuccess: (result, input) => {
             if (result.success) {
