@@ -1,5 +1,29 @@
 # @learncard/network-brain-service
 
+## 5.5.1
+
+### Patch Changes
+
+- [#2083](https://github.com/learningeconomy/LearnCard/pull/2083) [`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713) Thanks [@Custard7](https://github.com/Custard7)! - Wait for Neo4j schema initialization and index population before the Docker startup migration, with a bounded retry for transient schema compilation contention.
+
+- Updated dependencies [[`e5c660c32b04275f25975a2a350176fd395d93fb`](https://github.com/learningeconomy/LearnCard/commit/e5c660c32b04275f25975a2a350176fd395d93fb), [`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713)]:
+    - @learncard/email-templates@2.1.0
+    - @learncard/types@7.2.0
+    - @learncard/credential-library@3.0.2
+    - @learncard/core@11.0.2
+    - @learncard/helpers@2.1.1
+    - @learncard/did-web-plugin@2.0.2
+    - @learncard/didkey-plugin@2.0.2
+    - @learncard/didkit-plugin@2.0.2
+    - @learncard/didkit-plugin-node@1.0.2
+    - @learncard/encryption-plugin@2.0.2
+    - @learncard/learn-card-plugin@2.0.2
+    - @learncard/vc-plugin@2.0.2
+    - @learncard/vc-templates-plugin@2.0.2
+    - @learncard/crypto-plugin@3.0.2
+    - @learncard/dynamic-loader-plugin@2.0.2
+    - @learncard/expiration-plugin@2.0.2
+
 ## 5.5.0
 
 ### Minor Changes

@@ -1,5 +1,23 @@
 # @learncard/cli
 
+## 5.1.1
+
+### Patch Changes
+
+- Updated dependencies [[`e5c660c32b04275f25975a2a350176fd395d93fb`](https://github.com/learningeconomy/LearnCard/commit/e5c660c32b04275f25975a2a350176fd395d93fb), [`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713)]:
+    - @learncard/lca-api-plugin@5.0.0
+    - @learncard/types@7.2.0
+    - @learncard/network-brain-client@3.1.1
+    - @learncard/holder-continuity@2.0.2
+    - @learncard/core@11.0.2
+    - @learncard/init@4.0.2
+    - @learncard/didkit-plugin@2.0.2
+    - @learncard/learn-cloud-plugin@3.0.2
+    - @learncard/ler-rs-plugin@1.0.2
+    - @learncard/linked-claims-plugin@1.0.2
+    - @learncard/open-badge-v2-plugin@2.0.2
+    - @learncard/render-method-plugin@19.0.0
+
 ## 5.1.0
 
 ### Minor Changes
