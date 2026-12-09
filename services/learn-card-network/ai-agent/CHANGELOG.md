@@ -1,5 +1,15 @@
 # @learncard/ai-agent-service
 
+## 0.0.23
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/network-brain-client@3.1.1
+    - @learncard/init@4.0.2
+    - @learncard/didkit-plugin@2.0.2
+    - @learncard/didkit-plugin-node@1.0.2
+
 ## 0.0.22
 
 ### Patch Changes

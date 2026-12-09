@@ -1,5 +1,12 @@
 # learn-card-core
 
+## 11.0.2
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/helpers@2.1.1
+
 ## 11.0.1
 
 ### Patch Changes

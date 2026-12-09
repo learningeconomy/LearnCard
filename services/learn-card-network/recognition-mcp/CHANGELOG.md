@@ -1,5 +1,13 @@
 # @learncard/recognition-mcp
 
+## 0.0.2
+
+### Patch Changes
+
+- Updated dependencies [[`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713)]:
+    - @learncard/types@7.2.0
+    - @learncard/network-brain-client@3.1.1
+
 ## 0.0.1
 
 ### Patch Changes

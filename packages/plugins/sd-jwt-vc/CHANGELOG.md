@@ -1,5 +1,14 @@
 # @learncard/sd-jwt-vc-plugin
 
+## 1.0.2
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.2
+    - @learncard/didkit-plugin@2.0.2
+    - @learncard/vc-plugin@2.0.2
+
 ## 1.0.1
 
 ### Patch Changes

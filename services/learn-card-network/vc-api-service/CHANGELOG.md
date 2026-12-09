@@ -1,5 +1,22 @@
 # @learncard/vc-api-service
 
+## 1.0.22
+
+### Patch Changes
+
+- Updated dependencies [[`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713)]:
+    - @learncard/types@7.2.0
+    - @learncard/core@11.0.2
+    - @learncard/didkey-plugin@2.0.2
+    - @learncard/didkit-plugin@2.0.2
+    - @learncard/encryption-plugin@2.0.2
+    - @learncard/learn-card-plugin@2.0.2
+    - @learncard/vc-plugin@2.0.2
+    - @learncard/vc-templates-plugin@2.0.2
+    - @learncard/crypto-plugin@3.0.2
+    - @learncard/dynamic-loader-plugin@2.0.2
+    - @learncard/expiration-plugin@2.0.2
+
 ## 1.0.21
 
 ### Patch Changes
