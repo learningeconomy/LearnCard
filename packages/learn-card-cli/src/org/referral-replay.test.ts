@@ -6,7 +6,7 @@ import { applyOrg, type OrgLearnCard } from './apply';
 import { applyReferrals, type ReferralContext } from './referrals';
 import { referralContract } from './referral-contract';
 import { ReferralApplyError } from './referral-safety';
-import { OrgSpecValidator } from './schema';
+import { OrgSpecValidator, type ReferralProgram } from './schema';
 import { loadProject, parseEnv } from '../project';
 import { errorEnvelope, humanErrorLines } from '../errors';
 import * as secrets from './secrets';
@@ -24,7 +24,9 @@ afterEach(async () => {
     );
 });
 
-const setup = async () => {
+const setup = async (
+    outcomes: ReferralProgram['outcomes'] = { issuer: 'partner', category: 'Work History' }
+) => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lc-referral-replay-'));
     directories.push(directory);
     const file = path.join(directory, 'handoff.env');
@@ -40,7 +42,7 @@ const setup = async () => {
                 name: 'Referral',
                 partner: 'partner',
                 referrers: ['recipient'],
-                outcomes: { issuer: 'partner', category: 'Work History' },
+                outcomes,
                 delivery: { readable: true, webhook: endpoint },
             },
         ],
@@ -142,7 +144,7 @@ const setup = async () => {
                 return uri;
             }),
             reconcileReferralAudience: vi.fn(async () => ({
-                writers: [],
+                writers: [] as string[],
                 changed: false,
                 frozen: false,
             })),
@@ -217,6 +219,77 @@ const incomplete = async (action: () => Promise<unknown>) => {
 };
 
 describe('referral dependency preflight', () => {
+    it.each(['category', 'writer'])(
+        'rejects an upload spec with an existing direct %s before recipient or contract writes',
+        async marker => {
+            const f = await setup({ mode: 'learner-uploaded' });
+            f.state.contract = true;
+            if (marker === 'category') {
+                const stored = await f.root.invoke.getContract();
+                f.root.invoke.getContract.mockResolvedValue({
+                    ...stored,
+                    contract: referralContract(
+                        {
+                            ...f.spec.referralPrograms![0]!,
+                            outcomes: { issuer: 'partner', category: 'Work History' },
+                        },
+                        {}
+                    ),
+                });
+            } else {
+                f.root.invoke.reconcileReferralAudience.mockResolvedValue({
+                    writers: ['external-writer'],
+                    frozen: false,
+                    changed: false,
+                });
+            }
+            for (const dryRun of [true, false]) {
+                await expect(
+                    applyReferrals(f.spec, f.ctx, dryRun, true, f.file, [], [], vi.fn())
+                ).rejects.toThrow(/direct-issuance referral to learner uploads is unsupported/);
+            }
+            expectNoContractWrites(f.root);
+            expect(f.root.invoke.updateContract).not.toHaveBeenCalled();
+            expect(f.root.invoke.createManagedServiceProfile).not.toHaveBeenCalled();
+            expect(f.ctx.asProfile).not.toHaveBeenCalled();
+            expect(f.provision).not.toHaveBeenCalled();
+            expect(f.recipient.invoke.addIntegration).not.toHaveBeenCalled();
+            expect(f.recipient.invoke.addAuthGrant).not.toHaveBeenCalled();
+            await expect(fs.stat(f.file)).rejects.toMatchObject({ code: 'ENOENT' });
+        }
+    );
+
+    it('rejects an existing learner-uploaded referral changing to direct issuance before writes', async () => {
+        const f = await setup();
+        f.state.contract = true;
+        const stored = await f.root.invoke.getContract();
+        f.root.invoke.getContract.mockResolvedValue({
+            ...stored,
+            contract: referralContract(
+                {
+                    ...f.spec.referralPrograms![0]!,
+                    outcomes: { mode: 'learner-uploaded' },
+                },
+                {}
+            ),
+        });
+        for (const dryRun of [true, false]) {
+            for (const allowReconsent of [true, false]) {
+                await expect(
+                    applyReferrals(f.spec, f.ctx, dryRun, allowReconsent, f.file, [], [], vi.fn())
+                ).rejects.toThrow(/learner-uploaded referral to direct issuance is unsupported/);
+            }
+        }
+        expectNoContractWrites(f.root);
+        expect(f.root.invoke.updateContract).not.toHaveBeenCalled();
+        expect(f.root.invoke.createManagedServiceProfile).not.toHaveBeenCalled();
+        expect(f.ctx.asProfile).not.toHaveBeenCalled();
+        expect(f.provision).not.toHaveBeenCalled();
+        expect(f.recipient.invoke.addIntegration).not.toHaveBeenCalled();
+        expect(f.recipient.invoke.addAuthGrant).not.toHaveBeenCalled();
+        await expect(fs.stat(f.file)).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
     it.each([
         'undeclared recipient',
         'recipient mismatch',
@@ -310,6 +383,44 @@ describe('referral dependency preflight', () => {
 });
 
 describe('referral partial progress and replay', () => {
+    it.each(['contract creation', 'token handoff'])(
+        'completes the same upload spec after a failed %s',
+        async stage => {
+            const f = await setup({ mode: 'learner-uploaded' });
+            if (stage === 'contract creation')
+                f.root.invoke.createContract.mockRejectedValueOnce(new Error('unavailable'));
+            else
+                f.recipient.invoke.getAPITokenForAuthGrant.mockRejectedValueOnce(
+                    new Error('unavailable')
+                );
+            await incomplete(f.apply);
+            const result = await f.apply();
+            const entry = result.outputs.referrals![0]!;
+            expect(entry.contractUri).toBe(uri);
+            expect(parseEnv(await fs.readFile(f.file, 'utf8'))[entry.tokenKey]).toBe(fakeToken);
+            expect(f.root.invoke.createManagedServiceProfile).toHaveBeenCalledTimes(1);
+            expect(f.root.invoke.updateContract).not.toHaveBeenCalled();
+            expect(f.recipient.invoke.addAuthGrant).toHaveBeenCalledExactlyOnceWith({
+                name: entry.tokenKey,
+                scope: 'contracts:read contracts:write contracts-data:read contracts-data:decrypt integrations:read',
+            });
+            if (stage === 'contract creation') {
+                expect(f.provision).toHaveBeenCalledTimes(2);
+                expect(f.provision.mock.calls[1]).toEqual(f.provision.mock.calls[0]);
+            } else {
+                expect(f.provision).toHaveBeenCalledTimes(1);
+                expect(f.root.invoke.createContract).toHaveBeenCalledTimes(1);
+                expect(result.changes).toContainEqual(
+                    expect.objectContaining({
+                        resource: 'readableDelivery',
+                        name: 'recipient',
+                        action: 'unchanged',
+                    })
+                );
+            }
+        }
+    );
+
     it.each(['contract handoff', 'webhook registration', 'token mint', 'token handoff'])(
         'reuses all confirmed identities after a late %s failure',
         async stage => {

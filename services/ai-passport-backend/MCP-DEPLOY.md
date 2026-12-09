@@ -21,22 +21,25 @@ and the matching `tesseract-ocr-*` package in `privacy/install.sh`.
 
 ## When it runs
 
-| Trigger                                                                         | Leg                                                    | Gate                               |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------- |
-| Every push to `main`                                                            | `ai-passport-mcp-staging`                              | repo var `MCP_DEPLOY_ENABLED=true` |
-| Every release                                                                   | `ai-passport-mcp-production` (`mcp-learncard`, pinned) | repo var `MCP_DEPLOY_ENABLED=true` |
-| Manual dispatch with `deploy-ai-passport-mcp`, target `staging` or `production` | same as above                                          | none (manual)                      |
+| Trigger                                                            | Leg                                                    | Gate                               |
+| ------------------------------------------------------------------ | ------------------------------------------------------ | ---------------------------------- |
+| Every release                                                      | `ai-passport-mcp-production` (`mcp-learncard`, pinned) | repo var `MCP_DEPLOY_ENABLED=true` |
+| Manual dispatch with `deploy-ai-passport-mcp`, target `production` | same as above                                          | none (manual)                      |
+
+Staging is a separate job, `deploy-ai-passport-mcp-staging`, with its own switch
+(`MCP_STAGING_DEPLOY_ENABLED`) and Environment. It never selects, and is never selected by, the
+production leg. See [MCP-STAGING.md](./MCP-STAGING.md#ci-deploy).
 
 With `MCP_DEPLOY_ENABLED` unset the job never runs on its own, so merging this doesn't race
 whatever deploys `mcp-learncard` today.
 
 MCP deliberately does not use the general Deploy run's affected/version baseline. Once explicitly
-enabled, **every** main push deploys staging and every release deploys production. This conservative
+enabled, every release deploys production. This conservative
 catch-up policy trades extra deploys for correctness: successful flag-off runs cannot consume MCP
 changes. No extra baseline state or force input is needed; after a disabled interval, the next
 eligible event deploys the current snapshot (or use the existing manual input after approval).
 
-When Nx reports an empty affected list, `test-affected` is skipped. The MCP staging leg still runs
+When Nx reports an empty affected list, `test-affected` is skipped. The MCP leg still runs
 in that case (skipped tests are allowed only when affected is empty); a real test failure still
 blocks deploy.
 
@@ -143,13 +146,11 @@ every smoke step passes and an MCP client can sign in and list tools.
 
 ### Optional
 
-- Staging: a staging Fly app and `ai-passport-mcp-staging` Environment (`FLY_APP_NAME`,
-  `FLY_API_TOKEN`, `MCP_DOMAIN`, `MCP_SERVER_URL`).
+- Staging: `mcp-learncard-staging` has its own CI job, Environment and switch. See [MCP-STAGING.md](./MCP-STAGING.md#ci-deploy).
 - The `mcp.learncloud.ai` alias: its Fly cert is "Not verified"; fix DNS or drop it.
 - `MCP_SMOKE_TOKEN` secret to enable the authorized `tools/list` and `get_user_context` checks.
 - Later, separately from cutover and only if Taylor decides: set repo var `MCP_DEPLOY_ENABLED=true`
-  for automatic deploys after the first manual run passes. Without a staging Environment, pushes
-  to main would then select a staging leg that fails on missing config.
+  for automatic production deploys after the first manual run passes.
 - VM size: `fly.mcp.toml` asks for 2 shared CPUs; live machines run 1, so the first deploy resizes them.
 
 ## Rollback
