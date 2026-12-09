@@ -26,15 +26,15 @@ const secondary = `inline-flex items-center justify-center gap-2 border-solid bg
 
 const DataRow = ({ label, children }: { label: string; children: ReactNode }) => (
     <div className="flex min-w-0 flex-col gap-1.5">
-        <dt className="text-xs font-medium text-grayscale-700">{label}</dt>
-        <dd className="m-0 break-all rounded-xl bg-grayscale-100 px-3 py-2.5 text-xs text-grayscale-900">
+        <dt className="text-xs font-medium leading-5 text-grayscale-700">{label}</dt>
+        <dd className="m-0 rounded-xl bg-grayscale-100 px-3 py-2.5 text-xs leading-5 text-grayscale-900 [overflow-wrap:anywhere]">
             {children}
         </dd>
     </div>
 );
 
 const Value = ({ value }: { value: string }) => (
-    <code className="block text-start font-mono" dir="ltr">
+    <code className="block text-start font-mono leading-5" dir="ltr">
         {value}
     </code>
 );
@@ -123,7 +123,7 @@ export const ReferralHandoff = ({
             <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <h3
                     id={`${id}-heading`}
-                    className="flex min-w-0 items-center gap-2.5 font-semibold text-grayscale-900"
+                    className="flex min-w-0 items-center gap-2.5 text-base font-semibold leading-6 text-grayscale-900"
                 >
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-grayscale-100 text-grayscale-800">
                         <IonIcon icon={keyOutline} aria-hidden="true" className="size-5" />
@@ -482,7 +482,7 @@ export const ReferralHandoff = ({
                         className="size-4 shrink-0 text-grayscale-600 group-open:rotate-180"
                     />
                 </summary>
-                <dl className="m-0 flex min-w-0 flex-col gap-3 px-3 pb-3 pt-1">
+                <dl className="m-0 flex min-w-0 flex-col gap-4 px-3 pb-4 pt-2">
                     <DataRow label={m['developerPortal.guides.referrals.live.handoff']()}>
                         <Value value={contractUri} />
                     </DataRow>

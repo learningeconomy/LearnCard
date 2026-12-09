@@ -55,8 +55,8 @@ export const ReferralSelfTest = ({
     };
 
     return (
-        <section className="flex min-w-0 flex-col gap-4 rounded-[20px] border border-solid border-grayscale-200 bg-white p-4 sm:p-5">
-            <h3 className="flex min-w-0 items-center gap-2.5 font-semibold text-grayscale-900">
+        <section className="flex min-w-0 flex-col gap-5 rounded-[20px] border border-solid border-grayscale-200 bg-white p-4 sm:p-5">
+            <h3 className="flex min-w-0 items-center gap-2.5 text-base font-semibold leading-6 text-grayscale-900">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-grayscale-100 text-grayscale-800">
                     <IonIcon icon={flaskOutline} aria-hidden="true" className="size-5" />
                 </span>
@@ -65,28 +65,28 @@ export const ReferralSelfTest = ({
             {phase ? (
                 <p
                     role="status"
-                    className={`flex items-start gap-2.5 rounded-xl p-3 text-sm leading-relaxed ${phase === 'complete' ? 'bg-emerald-50 text-emerald-900' : 'bg-grayscale-100 text-grayscale-800'}`}
+                    className={`flex items-start gap-3 rounded-xl px-4 py-3 text-sm leading-6 ${phase === 'complete' ? 'bg-emerald-50 text-emerald-900' : 'bg-grayscale-100 text-grayscale-800'}`}
                 >
                     <IonIcon
                         icon={phase === 'complete' ? checkmarkCircleOutline : timeOutline}
-                        className="mt-0.5 size-4 shrink-0"
+                        className="mt-1 size-4 shrink-0"
                         aria-hidden="true"
                     />
                     {phaseText()[phase]}
                 </p>
             ) : (
-                <p className="text-sm leading-relaxed text-grayscale-700">
+                <p className="text-sm leading-6 text-grayscale-700">
                     {m['developerPortal.guides.referrals.selfTest.intro']()}
                 </p>
             )}
             {test.webhooksVerified && (
                 <p
-                    className="flex items-start gap-2 text-sm leading-relaxed text-emerald-800"
+                    className="flex items-start gap-3 text-sm leading-6 text-emerald-800"
                     role="status"
                 >
                     <IonIcon
                         icon={checkmarkCircleOutline}
-                        className="mt-0.5 size-4 shrink-0"
+                        className="mt-1 size-4 shrink-0"
                         aria-hidden="true"
                     />
                     {m['developerPortal.guides.referrals.selfTest.webhooksVerified']()}
@@ -238,10 +238,21 @@ export const ReferralSelfTest = ({
                 </div>
             )}
             {(phase === 'ended' || phase === 'outcome-unconfirmed' || phase === 'complete') && (
-                <button type="button" className={secondary} disabled={busy} onClick={test.reset}>
-                    <IonIcon icon={refreshOutline} className="size-4 shrink-0" aria-hidden="true" />
-                    {m['developerPortal.guides.referrals.selfTest.reset']()}
-                </button>
+                <div className="border-t border-solid border-grayscale-200 pt-4">
+                    <button
+                        type="button"
+                        className={secondary}
+                        disabled={busy}
+                        onClick={test.reset}
+                    >
+                        <IonIcon
+                            icon={refreshOutline}
+                            className="size-4 shrink-0"
+                            aria-hidden="true"
+                        />
+                        {m['developerPortal.guides.referrals.selfTest.reset']()}
+                    </button>
+                </div>
             )}
             {error && (
                 <p

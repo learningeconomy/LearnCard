@@ -31,12 +31,12 @@ const CLI_DOCS = `${DEVELOPER_DOCS}build/send-credentials/bootstrap-an-issuer-or
 const INTEGRATION_DOCS = `${DEVELOPER_DOCS}understand/consentflow-overview/brokered-referrals`;
 
 const panel =
-    'flex min-w-0 flex-col gap-4 rounded-[20px] border border-solid border-grayscale-200 bg-white p-4 sm:p-5';
+    'flex min-w-0 flex-col gap-5 rounded-[20px] border border-solid border-grayscale-200 bg-white p-4 sm:p-5';
 const primary = `inline-flex max-w-full items-center justify-center gap-2 text-start ${REFERRAL_PRIMARY}`;
 const secondary = `inline-flex max-w-full items-center justify-center gap-2 bg-white text-start ${REFERRAL_SECONDARY}`;
 
 const PanelHeading = ({ icon, children }: { icon: string; children: string }) => (
-    <h3 className="flex min-w-0 items-center gap-2.5 font-semibold text-grayscale-900">
+    <h3 className="flex min-w-0 items-center gap-2.5 text-base font-semibold leading-6 text-grayscale-900">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-grayscale-100 text-grayscale-800">
             <IonIcon icon={icon} className="size-5" aria-hidden="true" />
         </span>
@@ -141,11 +141,11 @@ const ProductionReview = ({
             <PanelHeading icon={gitCompareOutline}>
                 {m['developerPortal.guides.referrals.promotion.reviewProduction']()}
             </PanelHeading>
-            <p className="text-sm leading-relaxed text-grayscale-700">
+            <p className="text-sm leading-6 text-grayscale-700">
                 {m['developerPortal.guides.referrals.promotion.productionHint']()}
             </p>
             <div className="min-w-0 overflow-hidden rounded-xl border border-solid border-grayscale-200">
-                <table className="w-full table-fixed text-xs leading-relaxed [overflow-wrap:anywhere]">
+                <table className="w-full table-fixed text-xs leading-5 [overflow-wrap:anywhere]">
                     <thead className="bg-grayscale-100 text-grayscale-900">
                         <tr>
                             <th
@@ -404,7 +404,7 @@ export const ReferralLaunch = ({
                         {environment}
                     </span>
                 </div>
-                <p className="text-sm leading-relaxed text-grayscale-700">
+                <p className="text-sm leading-6 text-grayscale-700">
                     {m['developerPortal.guides.referrals.live.checkHint']()}
                 </p>
                 {!program && (
@@ -464,7 +464,7 @@ export const ReferralLaunch = ({
                 {preview && (
                     <div
                         role="status"
-                        className={`rounded-xl p-3 text-sm ${preview.kind === 'frozen' ? 'bg-amber-50 text-amber-900' : 'bg-grayscale-100 text-grayscale-800'}`}
+                        className={`rounded-xl px-4 py-3 text-sm leading-6 ${preview.kind === 'frozen' ? 'bg-amber-50 text-amber-900' : 'bg-grayscale-100 text-grayscale-800'}`}
                     >
                         {getPlanText(preview)}
                     </div>
@@ -477,12 +477,12 @@ export const ReferralLaunch = ({
                         </p>
                     )}
                 {canApply && (
-                    <div className="flex min-w-0 flex-col items-start gap-4 border-t border-solid border-grayscale-200 pt-4">
+                    <div className="flex min-w-0 flex-col items-start gap-5 border-t border-solid border-grayscale-200 pt-5">
                         {preview.requiresConsent && (
-                            <label className="flex w-full items-start gap-2.5 rounded-xl bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
+                            <label className="flex w-full items-start gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">
                                 <input
                                     type="checkbox"
-                                    className="mt-0.5 size-4 shrink-0 accent-emerald-600"
+                                    className="mt-1 size-4 shrink-0 accent-emerald-600"
                                     checked={confirmedPlan === preview}
                                     onChange={e =>
                                         setConfirmedPlan(e.target.checked ? preview : undefined)
@@ -494,7 +494,7 @@ export const ReferralLaunch = ({
                             </label>
                         )}
                         {stage === 'production' && (
-                            <p className="text-xs leading-relaxed text-amber-900">
+                            <p className="text-sm leading-6 text-amber-900">
                                 {m['developerPortal.guides.referrals.live.productionReview']()}
                             </p>
                         )}
@@ -553,12 +553,12 @@ export const ReferralLaunch = ({
                     <PanelHeading icon={rocketOutline}>
                         {m['developerPortal.guides.referrals.promotion.promote']()}
                     </PanelHeading>
-                    <p className="text-sm leading-relaxed text-grayscale-700">
+                    <p className="text-sm leading-6 text-grayscale-700">
                         {m['developerPortal.guides.referrals.promotion.stagingHint']()}
                     </p>
                     {promotionUrl && (
                         <a
-                            className={`self-start ${secondary}`}
+                            className={`mt-1 self-start ${secondary}`}
                             href={promotionUrl}
                             target="_blank"
                             rel="noopener noreferrer"
