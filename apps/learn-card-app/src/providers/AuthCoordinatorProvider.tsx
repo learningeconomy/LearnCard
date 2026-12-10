@@ -131,6 +131,8 @@ import {
     countUserConfiguredRecoveryMethods,
     mergeAuthUserIntoCurrentUser,
     shouldResetWalletOnStatus,
+    isWalletReadyForAccount,
+    clearSwitchedProfileSelection,
     decidePinPromptAfterReady,
     settleEscrowRecoveryMarker,
     secureFlowOffersPin,
@@ -546,11 +548,17 @@ const AuthSessionManager: React.FC<{
     const authConfig = getAuthConfig();
 
     // --- Enriched state ---
-    const [wallet, setWallet] = useState<BespokeLearnCard | null>(null);
-    // An ordinary same-account auth reinitialization can keep its wallet. An explicit
-    // school sign-in is different: wait for the destination coordinator's own wallet.
-    const classLinkWalletReady =
-        coordinator.state.status === 'ready' && wallet?.id.did() === coordinator.state.did;
+    const [walletSession, setWalletSession] = useState<{
+        wallet: BespokeLearnCard;
+        accountDid: string;
+    } | null>(null);
+    const wallet = walletSession?.wallet ?? null;
+    // Bind readiness to the account that constructed the wallet, not the active
+    // profile DID (a managed profile has its own DID).
+    const classLinkWalletReady = isWalletReadyForAccount(
+        coordinator.state,
+        walletSession?.accountDid
+    );
     const classLinkInitializing =
         !classLinkWalletReady &&
         coordinator.state.status !== 'idle' &&
@@ -570,7 +578,7 @@ const AuthSessionManager: React.FC<{
     const [lcnProfile, setLcnProfile] = useState<LCNProfile | null>(null);
     const [lcnProfileLoading, setLcnProfileLoading] = useState(false);
 
-    const walletInitRef = useRef(false);
+    const walletInitAccountRef = useRef<string | null>(null);
     // Monotonic token guarding against a slow/stale wallet init resolving late
     // and clobbering a newer attempt (e.g. after logout or a profile switch).
     const walletInitGenerationRef = useRef(0);
@@ -1217,14 +1225,13 @@ const AuthSessionManager: React.FC<{
         // explicit "reconnect" tap) while running the offline fallback — never
         // spin doomed rebuilds on unrelated re-renders or while still offline.
         const shouldUpgrade = inOfflineMode && !isOffline && (justReconnected || upgradeRequested);
-        if (walletInitRef.current && !shouldUpgrade) return;
+        const { privateKey, did } = coordinator.state;
+        if (walletInitAccountRef.current === did && !shouldUpgrade) return;
 
         // Block wallet init until phone-only user has linked an email
         if (showEmailLinkGate) return;
 
-        const { privateKey, did } = coordinator.state;
-
-        walletInitRef.current = true;
+        walletInitAccountRef.current = did;
         const generation = ++walletInitGenerationRef.current;
         const isStale = () => walletInitGenerationRef.current !== generation;
 
@@ -1259,7 +1266,7 @@ const AuthSessionManager: React.FC<{
                     mode = 'offline';
                 } catch (e2) {
                     log.error('Offline wallet init also failed', e2);
-                    if (!isStale()) walletInitRef.current = false;
+                    if (!isStale()) walletInitAccountRef.current = null;
                     return;
                 }
             }
@@ -1269,7 +1276,7 @@ const AuthSessionManager: React.FC<{
 
             if (!newWallet) {
                 log.error('Failed to initialize wallet from private key');
-                walletInitRef.current = false;
+                walletInitAccountRef.current = null;
                 return;
             }
 
@@ -1277,7 +1284,7 @@ const AuthSessionManager: React.FC<{
             // methods) must never gate the app shell, or a stalled call offline
             // would leave the user stuck on the loader with a valid wallet.
             walletStore.set.wallet(newWallet);
-            setWallet(newWallet);
+            setWalletSession({ wallet: newWallet, accountDid: did });
             walletModeRef.current = mode;
             walletModeStore.set.mode(mode);
 
@@ -1374,12 +1381,16 @@ const AuthSessionManager: React.FC<{
     // flash the full-screen loader over the already-rendered app and rebuild an
     // identical wallet.
     useEffect(() => {
-        if (shouldResetWalletOnStatus(coordinator.state.status) && wallet) {
-            setWallet(null);
+        if (
+            shouldResetWalletOnStatus(coordinator.state.status) &&
+            (wallet || walletInitAccountRef.current)
+        ) {
+            walletInitGenerationRef.current += 1;
+            setWalletSession(null);
             setLcnProfile(null);
             setRecoveryMethodCount(null);
             recoveryMethodReadRef.current += 1;
-            walletInitRef.current = false;
+            walletInitAccountRef.current = null;
             walletModeRef.current = null;
             walletModeStore.set.mode(null);
             recoveredViaEscrowRef.current = null;
@@ -1465,6 +1476,7 @@ const AuthSessionManager: React.FC<{
         [signInAdapter]
     );
     const clearCachedAccount = useCallback(() => {
+        clearSwitchedProfileSelection();
         authUserStore.set.setUser(null);
         authStore.set.typeOfLogin(null);
         currentUserStore.set.currentUser(null);
@@ -2616,6 +2628,7 @@ const AuthCoordinatorSessionProvider: React.FC<AppAuthCoordinatorProviderProps> 
     // Consolidates all app-specific store/DB/storage clearing in one place.
     const handleAppLogout = useCallback(async () => {
         clearClassLinkDisplayName();
+        clearSwitchedProfileSelection();
         try {
             await queryClient.clear();
         } catch (e) {
