@@ -350,6 +350,7 @@ const ViewSharedBoost: React.FC<{
                 credential={childLearnerDid ? signedCredential : _boost}
                 targetCredential={endorsementTargetCredential}
                 childLearnerDid={childLearnerDid}
+                childParentTitle={childParentTitle}
                 categoryType={category}
                 autoSend
             />

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import EndorsementForm from '../EndorsementForm/EndorsementForm';
 import EndorsementBadge from '../../../assets/images/endorsement-badge.png';
@@ -17,15 +17,14 @@ import {
     useIsLoggedIn,
     useDeviceTypeByWidth,
     UserProfilePicture,
-    useWallet,
     useGetCurrentLCNUser,
     getLogger,
 } from 'learn-card-base';
 import { getDefaultCategoryForCredential } from 'learn-card-base/helpers/credentialHelpers';
+import { walletStore } from 'learn-card-base/stores/walletStore';
 import { endorsementsRequestStore } from '../../../stores/endorsementsRequestStore';
 import { EndorsementState } from '../EndorsementForm/endorsement-state.helpers';
-import { BoostEndorsement, BoostEndorsementStatusEnum } from '../boost-endorsement.helpers';
-import { VC } from '@learncard/types';
+import type { SentCredentialInfo, VC } from '@learncard/types';
 import * as m from '../../../paraglide/messages.js';
 import { TransP } from '../../../i18n/TransP';
 import {
@@ -35,6 +34,11 @@ import {
 import { ClrChildReviewEvidence } from '../EndorsementForm/ClrChildReviewEvidence';
 
 const log = getLogger('endorsement-request-modal');
+
+type LookupResult = {
+    key: string;
+    result: { credential: VC; delivery: SentCredentialInfo } | 'not-sent' | 'error';
+};
 
 export const EndorsementRequestModal: React.FC<{
     credential: VC;
@@ -52,8 +56,8 @@ export const EndorsementRequestModal: React.FC<{
     childParentTitle,
 }) => {
     const { desktopLoginBgAlt } = useTenantBrandingAssets();
-    const { currentLCNUser } = useGetCurrentLCNUser();
-    const { initWallet } = useWallet();
+    const { currentLCNUser, currentLCNUserLoading } = useGetCurrentLCNUser();
+    const activeWallet = walletStore.use.wallet();
     const isLoggedIn = useIsLoggedIn();
     const { isDesktop } = useDeviceTypeByWidth();
     const categoryType = getDefaultCategoryForCredential(credential);
@@ -62,73 +66,66 @@ export const EndorsementRequestModal: React.FC<{
     const endorsementRequestStore = endorsementsRequestStore;
 
     const [showSuccess, setShowSuccess] = useState<boolean>(false);
-    const [pendingEndorsement, setPendingEndorsement] = useState<BoostEndorsement | null>(null);
-    const initWalletRef = useRef(initWallet);
-    const currentLCNUserRef = useRef(currentLCNUser);
+    const [lookup, setLookup] = useState<LookupResult>();
+    const [lookupAttempt, setLookupAttempt] = useState(0);
+
+    const {
+        issueeProfile,
+        issueeName,
+        subjectProfileImageElement,
+        title,
+        loading: recipientLoading,
+    } = useGetVCInfo(credential, categoryType);
+
+    const recipientId = issueeProfile?.profileId;
+    const senderId = currentLCNUser?.profileId;
+    const lookupKey =
+        isLoggedIn && activeWallet && senderId && recipientId && shareLinkInfo
+            ? JSON.stringify([senderId, recipientId, shareLinkInfo, lookupAttempt])
+            : undefined;
+    const result = lookupKey && lookup?.key === lookupKey ? lookup.result : undefined;
+    const checkingSent =
+        isLoggedIn &&
+        Boolean(shareLinkInfo) &&
+        (!activeWallet ||
+            currentLCNUserLoading ||
+            recipientLoading ||
+            Boolean(lookupKey && !result));
 
     useEffect(() => {
-        initWalletRef.current = initWallet;
-        currentLCNUserRef.current = currentLCNUser;
-    });
-
-    const { issueeProfile, issueeName, subjectProfileImageElement, title } = useGetVCInfo(
-        credential,
-        categoryType
-    );
-
-    useEffect(() => {
+        if (!lookupKey || !activeWallet || !recipientId || !shareLinkInfo) return;
         let cancelled = false;
-        const profileId = issueeProfile?.profileId;
 
-        setPendingEndorsement(null);
-
-        if (!profileId || !shareLinkInfo) {
-            return () => {
-                cancelled = true;
-            };
-        }
-
-        const getPendingEndorsement = async () => {
+        const loadEndorsement = async () => {
             try {
-                const wallet = await initWalletRef.current();
-                const sentCredentials = await wallet.invoke.getSentCredentials(profileId);
-                const matchingEndorsement = findEndorsementForRequest(
-                    sentCredentials,
+                const delivery = findEndorsementForRequest(
+                    await activeWallet.invoke.getSentCredentials(recipientId),
                     shareLinkInfo
                 );
-
-                if (!matchingEndorsement || cancelled) return;
-
-                const pendingEndorsementRequest = await wallet.read.get(matchingEndorsement.uri);
-
                 if (cancelled) return;
-
-                setPendingEndorsement({
-                    user: {
-                        name: currentLCNUserRef.current?.displayName || matchingEndorsement.from,
-                        image: currentLCNUserRef.current?.image,
-                    },
-                    description: pendingEndorsementRequest?.description,
-                    qualification: pendingEndorsementRequest?.credentialSubject?.endorsementComment,
-                    mediaAttachments: pendingEndorsementRequest?.credentialSubject?.evidence,
-                    relationship: matchingEndorsement.metadata?.relationship,
-                    status: matchingEndorsement.received
-                        ? BoostEndorsementStatusEnum.Approved
-                        : BoostEndorsementStatusEnum.Pending,
-                    date: matchingEndorsement.sent,
-                    deleted: false,
+                if (!delivery) {
+                    setLookup({ key: lookupKey, result: 'not-sent' });
+                    return;
+                }
+                const sentCredential = await activeWallet.read.get(delivery.uri);
+                if (cancelled) return;
+                if (!sentCredential) throw new Error('Sent endorsement could not be read');
+                setLookup({
+                    key: lookupKey,
+                    result: { credential: sentCredential, delivery },
                 });
             } catch (error) {
-                if (!cancelled) log.warn('Unable to load an existing endorsement', error);
+                if (cancelled) return;
+                log.warn('Unable to load an existing endorsement', error);
+                setLookup({ key: lookupKey, result: 'error' });
             }
         };
 
-        void getPendingEndorsement();
-
+        void loadEndorsement();
         return () => {
             cancelled = true;
         };
-    }, [credential?.id, targetCredential?.id, issueeProfile?.profileId, shareLinkInfo]);
+    }, [activeWallet, lookupKey, recipientId, shareLinkInfo]);
 
     const handleOnSuccess = (endorsementRequest: EndorsementState) => {
         endorsementRequestStore.set.draftChildRequestId(
@@ -174,18 +171,17 @@ export const EndorsementRequestModal: React.FC<{
               backgroundPosition: 'center',
           };
 
-    // Only show success view if there's a valid pending endorsement with actual content
-    const hasValidPendingEndorsement =
-        pendingEndorsement?.description || pendingEndorsement?.relationship?.type;
-
-    if (pendingEndorsement && hasValidPendingEndorsement) {
+    if (result && typeof result !== 'string') {
         return (
             <EndorsementDraftRequestSuccess
                 credential={credential}
                 targetCredential={targetCredential}
+                childLearnerDid={childLearnerDid}
+                childParentTitle={childParentTitle}
+                categoryType={categoryType}
                 closeModal={closeModal}
                 autoSend={false}
-                endorsementState={pendingEndorsement}
+                sentEndorsement={result}
             />
         );
     }
@@ -201,7 +197,18 @@ export const EndorsementRequestModal: React.FC<{
         >
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4">
                 <div className="mx-auto my-auto flex w-full max-w-[375px] shrink-0 flex-col items-center gap-2 pt-12">
-                    {credential && targetCredential ? (
+                    {result === 'error' ? (
+                        <div className="flex flex-col items-center gap-3 rounded-[20px] bg-white p-4">
+                            <p role="alert">{m['endorsement.viewRequest.errorOpening']()}</p>
+                            <button
+                                type="button"
+                                className="rounded-full bg-grayscale-900 px-4 py-2 text-white"
+                                onClick={() => setLookupAttempt(attempt => attempt + 1)}
+                            >
+                                {m['endorsement.request.draft.tryAgain']()}
+                            </button>
+                        </div>
+                    ) : !checkingSent && credential && targetCredential ? (
                         <div className="relative flex w-full flex-col items-center rounded-[20px] bg-white pt-4">
                             {/* endorsement badge */}
                             <img
@@ -283,7 +290,10 @@ export const EndorsementRequestModal: React.FC<{
             </div>
 
             {isLoggedIn && credential && targetCredential && (
-                <EndorsementRequestModalFooter handleOnClick={handleOpenEndorsementRequestForm} />
+                <EndorsementRequestModalFooter
+                    isDisabled={checkingSent || result === 'error'}
+                    handleOnClick={handleOpenEndorsementRequestForm}
+                />
             )}
         </div>
     );

@@ -146,6 +146,8 @@ export const EndorsementForm: React.FC<{
                         closeModal={closeModal}
                         credential={credential}
                         targetCredential={targetCredential}
+                        childLearnerDid={childLearnerDid}
+                        childParentTitle={childParentTitle}
                         categoryType={categoryType}
                         autoSend={false}
                         endorsementState={endorsement}

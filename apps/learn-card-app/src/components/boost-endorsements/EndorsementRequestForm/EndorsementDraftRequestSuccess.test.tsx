@@ -192,6 +192,24 @@ describe('EndorsementDraftRequestSuccess', () => {
         expect(screen.queryByText('Endorsement Not Sent')).not.toBeInTheDocument();
     });
 
+    it('does not show the standalone endorsement as sent before delivery completes', async () => {
+        mocks.setCredentialInfo({ uri: 'credential:test', seed: 'seed', pin: '1234' });
+        const send = Promise.withResolvers<string>();
+        mocks.sendCredential.mockReturnValueOnce(send.promise);
+        render(
+            <EndorsementDraftRequestSuccess
+                credential={{ id: 'credential:test', name: 'Credential' } as never}
+                closeModal={vi.fn()}
+                autoSend
+            />
+        );
+        await waitFor(() => expect(mocks.sendCredential).toHaveBeenCalledOnce());
+        expect(screen.getByRole('heading', { name: 'Sending endorsement' })).toBeInTheDocument();
+        expect(screen.queryByText('Waiting for review')).not.toBeInTheDocument();
+        send.resolve('credential:sent');
+        expect(await screen.findByText('Waiting for review')).toBeInTheDocument();
+    });
+
     it('resumes a draft only for the exact verified learner and signed child', async () => {
         const credentialId = `urn:learncard:clr-child:sha256:${'a'.repeat(64)}`;
         const learnerDid = 'did:web:network.example.test:users:recipient';
