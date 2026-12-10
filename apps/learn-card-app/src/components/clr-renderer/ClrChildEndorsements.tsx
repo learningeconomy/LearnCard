@@ -181,14 +181,16 @@ const OwnedEndorsements = ({
 
     return (
         <section className="flex flex-col gap-4 rounded-[20px] border border-grayscale-200 bg-white p-4">
-            <h3 className="text-base font-semibold text-grayscale-900">
-                {m['endorsement.child.title']()}
-            </h3>
-            <EndorsementCard
-                credential={target.credential}
-                categoryType={categoryType}
-                clrChild={{ targetId: target.id, parentTitle }}
-            />
+            <div className="flex flex-col gap-2.5">
+                <h3 className="text-base font-semibold text-grayscale-900">
+                    {m['endorsement.child.title']()}
+                </h3>
+                <EndorsementCard
+                    credential={target.credential}
+                    categoryType={categoryType}
+                    clrChild={{ targetId: target.id, parentTitle }}
+                />
+            </div>
             {status === 'loading' && (
                 <p role="status" className="text-sm text-grayscale-600">
                     {m['common.loading']()}
