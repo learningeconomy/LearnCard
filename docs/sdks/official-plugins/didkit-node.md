@@ -109,12 +109,20 @@ The native plugin exposes the same API as the WASM DIDKit plugin:
 ### Key Generation
 
 ```typescript
+import { deriveSecp256k1KeyBytesFromSeed } from '@learncard/didkey-plugin';
+
 // Generate Ed25519 keypair from seed bytes
 const ed25519Key = learnCard.invoke.generateEd25519KeyFromBytes(seedBytes);
 
-// Generate secp256k1 keypair from seed bytes
-const secp256k1Key = learnCard.invoke.generateSecp256k1KeyFromBytes(seedBytes);
+// Generate secp256k1 keypair from a labelled HKDF scalar derived from the seed.
+// Never pass the seed itself: generateSecp256k1KeyFromBytes uses its input as the raw
+// private key, so a broken secp256k1 key would expose the seed and every key derived from it.
+const secp256k1Key = learnCard.invoke.generateSecp256k1KeyFromBytes(
+    deriveSecp256k1KeyBytesFromSeed(seedBytes)
+);
 ```
+
+If you already use `@learncard/didkey-plugin`, prefer `learnCard.id.keypair('secp256k1')`, which does this derivation for you.
 
 ### DID Operations
 
