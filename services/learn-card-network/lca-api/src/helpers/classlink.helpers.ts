@@ -225,6 +225,29 @@ export const verifyClassLinkIdToken = async (
         const parsed = claimsValidator.safeParse(payload);
         if (!parsed.success) {
             logVerifyFailure('verify', parsed.error);
+            // TEMPORARY diagnostic: claim shapes only (never values) to see what ClassLink sends.
+            const shape = (value: unknown): string =>
+                value === undefined
+                    ? 'missing'
+                    : value === null
+                      ? 'null'
+                      : typeof value === 'string'
+                        ? value.trim()
+                            ? `string(len ${value.length})`
+                            : 'empty string'
+                        : Array.isArray(value)
+                          ? `array(len ${value.length})`
+                          : typeof value;
+            console.warn('classlink.diag.claims', {
+                tenantId:
+                    typeof payload.classLink_tenant_id === 'string' ||
+                    typeof payload.classLink_tenant_id === 'number'
+                        ? String(payload.classLink_tenant_id)
+                        : shape(payload.classLink_tenant_id),
+                sourcedId: shape(payload.classLink_sourcedId),
+                role: shape(payload.classLink_role),
+                claimNames: Object.keys(payload).sort(),
+            });
             const onlySourcedId = parsed.error.issues.every(
                 issue => issue.path[0] === 'classLink_sourcedId'
             );
