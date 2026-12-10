@@ -8,21 +8,22 @@ workflow on `main`. The allowlist is `core:build`, `helpers:build` and
 
 1. After the consumer changes are on `main`, manually dispatch
    `nx-artifact-producer.yml` there and wait for a successful run. The artifact
-   expires after seven days. Redispatch on `main` when the artifact expires or
-   when a change to the build inputs or cache implementation makes it
-   incompatible.
+   expires after seven days. Redispatch on `main` when it expires or after
+   changes to build inputs, `run.mjs`, `observe.cjs`, or `transport.mjs` land
+   there. The manifest records the implementation files' digests. A producer
+   run from before those implementation changes yields an incompatible artifact.
 2. Run Test on a same-repository PR targeting `main` with an affected graph
-   that includes an eligible build. Set the repository variable
-   `LC_NX_PR_BUILD_CACHE` to `false` to disable consumption for PRs. Merge
-   queue runs use their own opt-in and require `LC_NX_ARTIFACT_PILOT` set to
-   `true`. Fork PRs, PRs targeting other branches, and manually dispatched
+   that includes an eligible build. Consumption is on by default for eligible
+   PRs. Merge queue runs use their own opt-in and require `LC_NX_ARTIFACT_PILOT`
+   set to `true`. Fork PRs, PRs targeting other branches, and manually dispatched
    Test jobs use the ordinary affected command.
-3. Inspect `nx-pilot-pr-evidence` or `nx-pilot-queue-evidence` and the Test
-   step summary. Check the event, tested base and head, producer run and
-   attempt, artifact ID, matching task hashes, HTTP cache hits and fresh
-   successful test targets. A report with `liveConsumed: true` records a
-   verified build hit and successful fresh tests. Check the retry reports and
-   complete required workflow for the overall result.
+3. Inspect `nx-pilot-pr-evidence-<attempt>` or
+   `nx-pilot-queue-evidence-<attempt>` and the Test step summary. The artifact
+   suffix is the Test workflow run attempt. In `result.json`, check the event,
+   tested base and head, producer run and attempt, artifact ID, matching task
+   hashes, HTTP cache hits and fresh successful test targets. A report with
+   `liveConsumed: true` records a verified build hit and successful fresh tests.
+   Check the retry reports and complete required workflow for the overall result.
 
 Producer selection checks successful same-repository manual runs of the
 producer workflow on `main`, up to seven days old. The producer commit must
@@ -66,11 +67,34 @@ checked-out head must match the PR head or merge group SHA for its event. The
 cache changes which eligible build tasks Nx can restore. It leaves the
 affected test selection and merge-queue proof intact.
 
-Record complete producer and consumer job time, lookup/download/graph/command
-cost, actual runner CPU/image, fresh-test counts, and enqueue-to-merge latency.
-One successful live hit demonstrates consumption, not a dependable speedup.
-Compare repeated complete jobs before claiming savings, and keep producer cost
-and the independent E2E critical path visible.
+## Diagnose a cache result
+
+- `producer-not-ancestor` means the selected producer commit is outside the
+  frozen PR test base's history. The consumer runs without the artifact. Check
+  `producer.headSha`, `prBaseSha` and `baseSha` in `result.json`.
+  `producer-ancestry-unavailable` means Git could not complete that check and
+  the consumer runs the same fallback.
+- `unavailable-or-incompatible` covers missing payloads or a failed manifest
+  check. Compare the recorded producer and the runtime identity. Refresh the
+  trusted producer on `main` when its implementation or build inputs differ.
+- `invalid-task-results` fails Test when Nx returns success but the recorded
+  task IDs, statuses, or exit codes contradict the planned execution. Inspect
+  `tasks` in that attempt's report and the assertion in the **Run tests** log.
+  Every planned test must run successfully, and only allowlisted builds can
+  report a remote hit. Keep that validation enabled. To isolate the cache
+  path, a repository maintainer can temporarily set `LC_NX_PR_BUILD_CACHE`
+  to `false` and rerun the PR's Test workflow with the ordinary affected
+  command. Restore the variable after troubleshooting.
+
+## Measure workflow performance
+
+Measure this separately from verifying a live cache hit. Record complete
+producer and consumer job time, lookup and download cost, runner CPU and image,
+fresh-test counts, and enqueue-to-merge latency. Use `timings.planMs` in
+`result.json` to see planning cost against its 30-second budget. Use
+`timings.verifyMs`, `timings.ancestryMs`, and `timings.commandMs` for the other
+phases. Compare repeated complete jobs to estimate savings, including producer
+time and the independent E2E critical path.
 
 ## Local checks
 

@@ -201,7 +201,8 @@ jobs:
               continue-on-error: true
               uses: actions/upload-artifact@v4
               with:
-                  name: ${{ github.event_name == 'pull_request' && 'nx-pilot-pr-evidence' || 'nx-pilot-queue-evidence' }}
+                  name: >-
+                      ${{ format('{0}-{1}', github.event_name == 'pull_request' && 'nx-pilot-pr-evidence' || 'nx-pilot-queue-evidence', github.run_attempt) }}
                   path: ${{ runner.temp }}/nx-pilot/result.json
                   retention-days: 7
 

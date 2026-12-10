@@ -122,6 +122,7 @@ test(
                 breakObservation = false,
                 frozenRange = false,
                 pullRequest = false,
+                frozenPrBase = base,
             } = {}
         ) => {
             const runnerTemp = path.join(root, `runner-${++attempt}`);
@@ -197,7 +198,7 @@ test(
                     GITHUB_REF: 'refs/pull/7/merge',
                     GITHUB_REPOSITORY: repository.full_name,
                     GITHUB_SHA: mergeSha,
-                    NX_BASE: base,
+                    NX_BASE: frozenPrBase,
                     NX_HEAD: sourceSha,
                 });
             } else if (frozenRange) {
@@ -290,6 +291,39 @@ test(
         assert.equal(coldPR.report.liveConsumed, false);
         assert.ok(coldPR.tasks.every(task => task.status === 'success'));
         assert.equal(await readFile(path.join(counts, 'core-test'), 'utf8'), '4');
+
+        // Keep the same inputs and PR event base while simulating a rewritten main.
+        const unrelatedBase = git(
+            '-c',
+            'user.name=Fixture',
+            '-c',
+            'user.email=fixture@example.invalid',
+            '-c',
+            'commit.gpgsign=false',
+            'commit-tree',
+            `${base}^{tree}`,
+            '-m',
+            'unrelated frozen PR base'
+        );
+        await removeBuildOutputs();
+        const stalePR = await run('consume', {
+            artifact: produced.artifact,
+            pullRequest: true,
+            frozenPrBase: unrelatedBase,
+        });
+        assert.equal(stalePR.code, 0, stalePR.output);
+        assert.equal(stalePR.report.prBaseSha, base);
+        assert.equal(stalePR.report.baseSha, unrelatedBase);
+        assert.equal(stalePR.report.cacheState, 'producer-not-ancestor');
+        assert.equal(stalePR.report.liveConsumed, false);
+        assert.deepEqual(stalePR.report.transport, []);
+        for (const task of produced.tasks) {
+            const rebuilt = stalePR.tasks.find(row => row.id === task.id);
+            assert.equal(rebuilt?.status, 'success', task.id);
+            assert.equal(rebuilt.hash, task.hash, task.id);
+        }
+        assert.equal(stalePR.tasks.find(row => row.id === 'core:test')?.status, 'success');
+        assert.equal(await readFile(path.join(counts, 'core-test'), 'utf8'), '5');
 
         const unobserved = await run('consume', {
             artifact: produced.artifact,

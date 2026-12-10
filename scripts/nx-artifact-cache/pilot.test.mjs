@@ -430,8 +430,13 @@ test('workflow uses trusted build artifacts and retains required fresh test exec
         run,
         /steps\.nx-pilot\.outputs\.active == 'true' &&\s*\(github\.event_name == 'merge_group' \|\| steps\.nx-pilot-download\.outcome == 'success'\)/
     );
-    assert.match(testJob, /nx-pilot-pr-evidence/);
-    assert.match(testJob, /nx-pilot-queue-evidence/);
+    const evidence = testJob
+        .split('- name: Upload numeric build cache evidence')[1]
+        .split('- name: Summarize test retries')[0];
+    assert.match(
+        evidence,
+        /format\('\{0\}-\{1\}', github.event_name == 'pull_request' && 'nx-pilot-pr-evidence' \|\| 'nx-pilot-queue-evidence', github.run_attempt\)/
+    );
     const producer = await readFile('.github/workflows/nx-artifact-producer.yml', 'utf8');
     assert.match(producer, /if: github.ref == 'refs\/heads\/main'/);
     assert.match(producer, /workflow_dispatch:/);

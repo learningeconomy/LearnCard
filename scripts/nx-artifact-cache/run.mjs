@@ -251,24 +251,28 @@ export async function runPilot(mode) {
         if (mode === 'consume' && policyValid) {
             try {
                 producer = await json(path.join(process.env.RUNNER_TEMP, 'nx-pilot-producer.json'));
-                manifest = await phase('verifyMs', async () => {
-                    const verified = await verifyCache(cache, identity, producer);
-                    if (pullRequest) {
-                        // The lookup uses the event base. Check the frozen execution base as
-                        // well, since main may have advanced before the job started.
-                        execFileSync(
-                            'git',
-                            ['merge-base', '--is-ancestor', verified.sourceSha, baseSha],
-                            {
-                                stdio: 'ignore',
-                            }
-                        );
-                    }
-                    return verified;
-                });
+                manifest = await phase('verifyMs', () => verifyCache(cache, identity, producer));
                 cacheState = 'verified';
             } catch {
                 cacheState = 'unavailable-or-incompatible';
+            }
+            if (manifest && pullRequest) {
+                // Producer selection checks the event base. Main can move before the job
+                // freezes its affected range, so check the verified SHA against that base too.
+                try {
+                    await phase('ancestryMs', () =>
+                        execFileSync(
+                            'git',
+                            ['merge-base', '--is-ancestor', manifest.sourceSha, baseSha],
+                            { stdio: 'ignore' }
+                        )
+                    );
+                } catch (error) {
+                    cacheState =
+                        error.status === 1
+                            ? 'producer-not-ancestor'
+                            : 'producer-ancestry-unavailable';
+                }
             }
         }
         if (mode === 'produce' || cacheState === 'verified') {
