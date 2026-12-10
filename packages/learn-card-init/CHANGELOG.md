@@ -1,5 +1,32 @@
 # learn-card-core
 
+## 4.0.3
+
+### Patch Changes
+
+- Updated dependencies [[`ea337166057bed7ebee4e1e1312b89d3031ce467`](https://github.com/learningeconomy/LearnCard/commit/ea337166057bed7ebee4e1e1312b89d3031ce467)]:
+    - @learncard/types@7.3.0
+    - @learncard/core@11.0.3
+    - @learncard/helpers@2.1.2
+    - @learncard/chapi-plugin@2.0.3
+    - @learncard/did-web-plugin@2.0.3
+    - @learncard/didkey-plugin@2.0.3
+    - @learncard/didkit-plugin@2.0.3
+    - @learncard/encryption-plugin@2.0.3
+    - @learncard/learn-card-plugin@2.0.3
+    - @learncard/network-plugin@5.1.2
+    - @learncard/learn-cloud-plugin@3.0.3
+    - @learncard/openid4vc-plugin@1.0.3
+    - @learncard/sd-jwt-vc-plugin@1.0.3
+    - @learncard/vc-plugin@2.0.3
+    - @learncard/vc-api-plugin@2.0.3
+    - @learncard/vc-templates-plugin@2.0.3
+    - @learncard/vpqr-plugin@2.0.3
+    - @learncard/crypto-plugin@3.0.3
+    - @learncard/dynamic-loader-plugin@2.0.3
+    - @learncard/ethereum-plugin@2.0.3
+    - @learncard/expiration-plugin@2.0.3
+
 ## 4.0.2
 
 ### Patch Changes

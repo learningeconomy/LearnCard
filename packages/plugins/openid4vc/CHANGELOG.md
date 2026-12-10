@@ -1,5 +1,14 @@
 # @learncard/openid4vc-plugin
 
+## 1.0.3
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.3
+    - @learncard/didkit-plugin@2.0.3
+    - @learncard/vc-plugin@2.0.3
+
 ## 1.0.2
 
 ### Patch Changes

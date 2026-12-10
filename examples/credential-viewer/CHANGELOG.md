@@ -1,5 +1,16 @@
 # @learncard/credential-viewer
 
+## 0.0.46
+
+### Patch Changes
+
+- Updated dependencies [[`ea337166057bed7ebee4e1e1312b89d3031ce467`](https://github.com/learningeconomy/LearnCard/commit/ea337166057bed7ebee4e1e1312b89d3031ce467)]:
+    - @learncard/types@7.3.0
+    - @learncard/credential-library@3.0.3
+    - @learncard/init@4.0.3
+    - @learncard/lca-api-plugin@5.0.1
+    - @learncard/sd-jwt-vc-plugin@1.0.3
+
 ## 0.0.45
 
 ### Patch Changes
