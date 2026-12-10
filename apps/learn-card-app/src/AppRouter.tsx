@@ -15,9 +15,7 @@ import { preloadRoutes } from './components/mobile-nav-bar/RoutesOutlet';
 import { afterFirstScreen } from 'learn-card-base/helpers/firstScreen';
 import { ClassLinkHandoff } from './pages/auth/ClassLinkHandoff';
 import { ClassLinkProgress } from './pages/auth/ClassLinkProgress';
-import { useClassLinkDestinationProgress } from './pages/auth/useClassLinkDestinationProgress';
 import { ClassLinkAwareModals } from './pages/auth/ClassLinkAwareModals';
-import { getClassLinkPage } from './auth/classlink/classlinkPkce';
 import LoginLoadingPage from './pages/login/LoginPageLoader/LoginLoader';
 import GenericErrorBoundary from './components/generic/GenericErrorBoundary';
 import { ShareInsightsWithUserWrapper } from './pages/ai-insights/share-insights/ShareInsightsWithUser';
@@ -86,14 +84,16 @@ const log = getLogger('app-router');
 
 const AppRouter: React.FC = () => {
     const location = useLocation();
-    const { pathname, search } = location;
-    // The callback consumes the stored attempt. Keep its intent for this URL.
-    const classLinkPage = React.useMemo(
-        () => getClassLinkPage(pathname, search),
-        [pathname, search]
-    );
     const isShareViewer = isShareViewerPath(location.pathname);
-    const { state: coordinatorState, walletReady } = useAppAuth();
+    const {
+        state: coordinatorState,
+        walletReady,
+        classLinkPage,
+        classLinkSignInHandoff: signInHandoff,
+        classLinkDestinationProgress,
+        onClassLinkSignInComplete,
+    } = useAppAuth();
+    const showDestinationProgress = classLinkDestinationProgress && !isShareViewer;
 
     // Initial-load gate: when true, render the loader instead of <Routes>.
     //
@@ -133,13 +133,6 @@ const AppRouter: React.FC = () => {
             coordinatorState.status === 'needs_recovery' ||
             coordinatorState.status === 'error'
         );
-    const { onSignInComplete, showDestinationProgress } = useClassLinkDestinationProgress(
-        classLinkPage,
-        initLoading,
-        coordinatorState.status === 'idle'
-    );
-    const signInHandoff =
-        classLinkPage === 'start' || classLinkPage === 'signIn' || showDestinationProgress;
     useDashboardPathMark(
         'shell_commit',
         !showOfflineBootGate && !initLoading && !showDestinationProgress
@@ -593,7 +586,7 @@ const AppRouter: React.FC = () => {
                             key={location.key}
                             page={classLinkPage}
                             initializing={initLoading}
-                            onSignInComplete={onSignInComplete}
+                            onSignInComplete={onClassLinkSignInComplete}
                         />
                     ) : showDestinationProgress ? (
                         <ClassLinkProgress page="signIn" />

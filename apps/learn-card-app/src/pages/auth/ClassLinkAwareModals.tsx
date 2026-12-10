@@ -9,11 +9,18 @@ export const ClassLinkAwareModals: React.FC<{ suspended: boolean }> = ({ suspend
     const [dismissedIds, setDismissedIds] = useState<Set<number>>(() => new Set());
 
     useLayoutEffect(() => {
-        if (!suspended) return;
+        // Modal IDs increase monotonically within their provider. Retain just the
+        // still-present closing instances, so the handoff state cannot grow forever.
         setDismissedIds(previous => {
-            if (modals.every(modal => previous.has(modal.id))) return previous;
-            return new Set([...previous, ...modals.map(modal => modal.id)]);
+            const retained = new Set(
+                modals.filter(modal => suspended || previous.has(modal.id)).map(modal => modal.id)
+            );
+            if (retained.size === previous.size && [...retained].every(id => previous.has(id))) {
+                return previous;
+            }
+            return retained;
         });
+        if (!suspended) return;
         modals.forEach(modal => {
             if (modal.open) forceCloseModalByToken({ id: modal.id, generation: modal.generation });
         });

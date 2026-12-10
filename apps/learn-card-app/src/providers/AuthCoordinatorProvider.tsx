@@ -22,13 +22,15 @@ import React, {
     useContext,
     useState,
     useEffect,
+    useLayoutEffect,
     useMemo,
     useCallback,
     useRef,
 } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { useLocation } from 'react-router-dom';
-import { getClassLinkPage } from '../auth/classlink/classlinkPkce';
+import { getClassLinkPage, type ClassLinkPage } from '../auth/classlink/classlinkPkce';
+import { useClassLinkDestinationProgress } from '../pages/auth/useClassLinkDestinationProgress';
 import { clearClassLinkDisplayName } from '../auth/classlink/classlinkDisplayName';
 
 import type { LCNProfile } from '@learncard/types';
@@ -419,6 +421,12 @@ export interface AppAuthContextValue extends AuthCoordinatorContextValue {
     /** Whether the wallet has been initialized */
     walletReady: boolean;
 
+    /** Shared presentation state for the ClassLink account handoff. */
+    classLinkPage: ClassLinkPage | null;
+    classLinkSignInHandoff: boolean;
+    classLinkDestinationProgress: boolean;
+    onClassLinkSignInComplete: () => void;
+
     /** Whether the user is fully logged in (has a wallet) */
     isLoggedIn: boolean;
 
@@ -531,7 +539,7 @@ const AuthSessionManager: React.FC<{
     const { pathname, search } = useLocation();
     // Keep the callback intent stable even after its stored attempt is consumed.
     const classLinkPage = useMemo(() => getClassLinkPage(pathname, search), [pathname, search]);
-    const classLinkSignIn = classLinkPage === 'start' || classLinkPage === 'signIn';
+    const classLinkSignInRoute = classLinkPage === 'start' || classLinkPage === 'signIn';
     const { presentToast } = useToast();
     const signInAdapter = useSignInAdapter();
     const queryClient = useQueryClient();
@@ -539,6 +547,26 @@ const AuthSessionManager: React.FC<{
 
     // --- Enriched state ---
     const [wallet, setWallet] = useState<BespokeLearnCard | null>(null);
+    // An ordinary same-account auth reinitialization can keep its wallet. An explicit
+    // school sign-in is different: wait for the destination coordinator's own wallet.
+    const classLinkWalletReady =
+        coordinator.state.status === 'ready' && wallet?.id.did() === coordinator.state.did;
+    const classLinkInitializing =
+        !classLinkWalletReady &&
+        coordinator.state.status !== 'idle' &&
+        coordinator.state.status !== 'needs_setup' &&
+        coordinator.state.status !== 'needs_recovery' &&
+        coordinator.state.status !== 'error';
+    const {
+        onSignInComplete: onClassLinkSignInComplete,
+        showDestinationProgress: classLinkDestinationProgress,
+    } = useClassLinkDestinationProgress(
+        classLinkPage,
+        classLinkInitializing,
+        coordinator.state.status === 'idle'
+    );
+    const classLinkSignIn = classLinkSignInRoute || classLinkDestinationProgress;
+
     const [lcnProfile, setLcnProfile] = useState<LCNProfile | null>(null);
     const [lcnProfileLoading, setLcnProfileLoading] = useState(false);
 
@@ -727,15 +755,23 @@ const AuthSessionManager: React.FC<{
     const [showRecoveryPinReset, setShowRecoveryPinReset] = useState(false);
     const readyDid = coordinator.state.status === 'ready' ? coordinator.state.did : undefined;
     const previousReadyDid = useRef(readyDid);
-    useEffect(() => {
+    const previousClassLinkHandoff = useRef(classLinkSignIn);
+    useLayoutEffect(() => {
         const previous = previousReadyDid.current;
+        const wasHandoff = previousClassLinkHandoff.current;
         previousReadyDid.current = readyDid;
-        if (!classLinkSignIn || !previous || previous === readyDid) return;
+        previousClassLinkHandoff.current = classLinkSignIn;
+        if ((!classLinkSignIn && !wasHandoff) || !previous || previous === readyDid) return;
         // The previous account has actually left. Discard prompt-owned callbacks;
         // never carry them into the school account after the handoff.
         setDeviceLinkVisible(false);
+        setSecureAccountOpen(false);
         setRecoveryPinSetupReason(null);
+        recoveryPinSetupReasonRef.current = null;
         pinSetupCallbacksRef.current = {};
+        recoveredViaEscrowRef.current = null;
+        wasNewUserRef.current = false;
+        sawNeedsSetupRef.current = false;
         setShowRecoveryPinReset(false);
         setShowRecoverySetup(false);
         recoverySetupOptionsRef.current = {};
@@ -1609,6 +1645,10 @@ const AuthSessionManager: React.FC<{
             // Layer 0: Wallet
             wallet,
             walletReady,
+            classLinkPage,
+            classLinkSignInHandoff: classLinkSignIn,
+            classLinkDestinationProgress,
+            onClassLinkSignInComplete,
             isLoggedIn,
 
             // Layer 2: LCN Profile
@@ -1643,6 +1683,10 @@ const AuthSessionManager: React.FC<{
             coordinator,
             wallet,
             walletReady,
+            classLinkPage,
+            classLinkSignIn,
+            classLinkDestinationProgress,
+            onClassLinkSignInComplete,
             isLoggedIn,
             lcnProfile,
             lcnProfileLoading,
@@ -1695,7 +1739,7 @@ const AuthSessionManager: React.FC<{
             )}
 
             {/* ── Recovery overlay ─────────────────────────────── */}
-            {showRecovery && (!classLinkSignIn || status !== 'needs_recovery') && (
+            {showRecovery && (!classLinkSignInRoute || status !== 'needs_recovery') && (
                 <RecoveryFlowModal
                     escrowRecovery={{
                         // PIN sign-in is offered with a bound login and, for a lost login,

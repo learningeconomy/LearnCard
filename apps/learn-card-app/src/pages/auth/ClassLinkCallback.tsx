@@ -53,12 +53,20 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
 }) => {
     const query = usePathQuery();
     const history = useHistory();
-    const { logout: coordinatorLogout } = useAuthCoordinator();
+    const { logout: coordinatorLogout, state, walletReady } = useAuthCoordinator();
     const { signInWithCustomFirebaseToken } = useFirebase();
     const { mutateAsync: exchangeCode } = useClassLinkExchangeCode();
     const { presentToast } = useToast();
     const hasRun = useRef(false);
     const currentAuthUser = authUserStore.get.currentUser();
+    // Seeded/local-key startup can have a ready wallet before the auth-user store is
+    // populated. The explicit account switch still needs the normal logout cleanup.
+    const hasPreviousSession = Boolean(
+        currentAuthUser ||
+        walletReady ||
+        state.status === 'ready' ||
+        ('authUser' in state && state.authUser)
+    );
 
     useEffect(() => {
         if (hasRun.current) return;
@@ -125,7 +133,7 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
                 });
 
                 if (response?.token) {
-                    if (currentAuthUser) {
+                    if (hasPreviousSession) {
                         await coordinatorLogout();
                     }
                     // Throws on failure so the catch below shows the error and returns to
@@ -185,7 +193,7 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
         signInWithCustomFirebaseToken,
         exchangeCode,
         presentToast,
-        currentAuthUser,
+        hasPreviousSession,
         onSignInComplete,
     ]);
 

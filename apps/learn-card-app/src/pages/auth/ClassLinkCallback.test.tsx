@@ -55,7 +55,11 @@ vi.mock('../../hooks/useFirebase', () => ({
     useFirebase: () => ({ signInWithCustomFirebaseToken: mocks.signIn }),
 }));
 vi.mock('../../providers/AuthCoordinatorProvider', () => ({
-    useAuthCoordinator: () => ({ logout: mocks.logout }),
+    useAuthCoordinator: () => ({
+        logout: mocks.logout,
+        state: { status: mocks.authStatus },
+        walletReady: mocks.walletReady,
+    }),
     useAppAuth: () => ({ state: { status: mocks.authStatus }, walletReady: mocks.walletReady }),
 }));
 vi.mock('../../auth/classlink/classlinkPkce', () => ({
@@ -106,8 +110,8 @@ describe('ClassLinkCallback (sign-in)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         resetClassLinkCallbackClaims();
-        mocks.authStatus = 'ready';
-        mocks.walletReady = true;
+        mocks.authStatus = 'idle';
+        mocks.walletReady = false;
         sessionStorage.clear();
         mocks.search = '?code=code-1&state=state-1';
         // Real single-use behaviour: the second consume finds nothing.
@@ -139,6 +143,8 @@ describe('ClassLinkCallback (sign-in)', () => {
 
     it('waits for the previous session to sign out before signing in and leaving the callback', async () => {
         mocks.currentUser = { id: 'previous-user' };
+        mocks.authStatus = 'ready';
+        mocks.walletReady = true;
         const logout = Promise.withResolvers<void>();
         const signIn = Promise.withResolvers<void>();
         mocks.logout.mockReturnValueOnce(logout.promise);
