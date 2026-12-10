@@ -343,6 +343,50 @@ describe('percentile tooltip and disclosure interaction', () => {
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     });
 
+    it.each(['move', 'reenter'])('preserves a pin on same-marker pointer %s', interaction => {
+        const { container } = draw();
+        const button = marker(container, 50);
+        fireEvent.click(button);
+        if (interaction === 'reenter') fireEvent.pointerLeave(button);
+        const pointer = { pointerType: 'mouse', clientX: 200, clientY: 200 };
+        if (interaction === 'move') fireEvent.pointerMove(button, pointer);
+        else fireEvent.pointerEnter(button, pointer);
+        expect(screen.getByRole('tooltip')).toHaveTextContent('Median');
+        fireEvent.click(button);
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    });
+
+    it('dismisses a clipped marker head and disconnects its visibility observer', () => {
+        let notify: (ratio: number) => void = () => {};
+        const observe = vi.fn();
+        const disconnect = vi.fn();
+        vi.stubGlobal(
+            'IntersectionObserver',
+            class {
+                constructor(callback: IntersectionObserverCallback) {
+                    notify = ratio =>
+                        callback(
+                            [{ intersectionRatio: ratio } as IntersectionObserverEntry],
+                            this as unknown as IntersectionObserver
+                        );
+                }
+                observe = observe;
+                disconnect = disconnect;
+            }
+        );
+        const { container } = draw();
+        const button = marker(container, 50);
+        fireEvent.click(button);
+        expect(observe).toHaveBeenCalledWith(button.lastElementChild);
+        act(() => notify(0.5));
+        expect(screen.getByRole('tooltip')).toBeInTheDocument();
+        act(() => notify(0));
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+        expect(disconnect).toHaveBeenCalledOnce();
+        fireEvent.click(button);
+        expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    });
+
     it('keeps reported values directly expanded when no plot can be drawn', () => {
         const { container } = draw({ Pct25: '150' });
         expect(container.querySelector('details')).toHaveAttribute('open');

@@ -98,9 +98,24 @@ export const AiPathwayWagePercentileChart: React.FC<{
             );
         };
         updatePosition();
+        // A body portal does not inherit drawer clipping. Observe the visible head,
+        // not its larger hit area, including clipping by Ionic's shadow scrollport.
+        const head = buttons.current.get(activePercentile)?.lastElementChild;
+        const visibilityObserver =
+            head && typeof IntersectionObserver !== 'undefined'
+                ? new IntersectionObserver(entries => {
+                      if (entries.some(entry => entry.intersectionRatio === 0)) {
+                          setActive(current =>
+                              current?.percentile === activePercentile ? null : current
+                          );
+                      }
+                  })
+                : undefined;
+        if (head) visibilityObserver?.observe(head);
         window.addEventListener('resize', updatePosition);
         document.addEventListener('scroll', updatePosition, true);
         return () => {
+            visibilityObserver?.disconnect();
             window.removeEventListener('resize', updatePosition);
             document.removeEventListener('scroll', updatePosition, true);
         };
@@ -269,8 +284,7 @@ export const AiPathwayWagePercentileChart: React.FC<{
                                                 marker.percentile
                                             );
                                             setActive(current =>
-                                                current?.percentile === percentile &&
-                                                !current.pinned
+                                                current?.percentile === percentile
                                                     ? current
                                                     : { percentile, pinned: false }
                                             );
@@ -279,14 +293,16 @@ export const AiPathwayWagePercentileChart: React.FC<{
                                     onPointerEnter={event => {
                                         if (event.pointerType !== 'touch') {
                                             cancelClose();
-                                            setActive({
-                                                percentile: pointerPercentile(
-                                                    event.clientX,
-                                                    event.clientY,
-                                                    marker.percentile
-                                                ),
-                                                pinned: false,
-                                            });
+                                            const percentile = pointerPercentile(
+                                                event.clientX,
+                                                event.clientY,
+                                                marker.percentile
+                                            );
+                                            setActive(current =>
+                                                current?.percentile === percentile
+                                                    ? current
+                                                    : { percentile, pinned: false }
+                                            );
                                         }
                                     }}
                                     onPointerLeave={scheduleClose}

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 // Render the real chart against entirely invented synthetic wages, without
 // signing in, requesting provider data, or starting any backend services.
@@ -8,6 +9,14 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
     test(`percentile touch/focus/layout sequence: ${scenario} @mocked`, async ({ page }) => {
         const errors: string[] = [];
         page.on('pageerror', error => errors.push(error.message));
+        await page.route('**/node_modules/@ionic/react/css/*.css', async route => {
+            const file = new URL(route.request().url()).pathname.split('/').pop();
+            const css = await readFile(require.resolve(`@ionic/react/css/${file}`), 'utf8');
+            await route.fulfill({
+                contentType: 'application/javascript',
+                body: `const style = document.createElement('style'); style.textContent = ${JSON.stringify(css)}; document.head.append(style);`,
+            });
+        });
         await page.route('**/src/i18n/index.tsx', route =>
             route.fulfill({
                 contentType: 'application/javascript',
@@ -31,6 +40,9 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
                     <script type="module">
                         import React from '/node_modules/.vite/deps/react.js';
                         import ReactDOM from '/node_modules/.vite/deps/react-dom_client.js';
+                        import * as Ionic from '/node_modules/.vite/deps/@ionic_react.js';
+                        import '/node_modules/@ionic/react/css/core.css';
+                        import '/node_modules/@ionic/react/css/structure.css';
                         import '/src/tailwind.css';
                         import { AiPathwayWagePercentileChart } from '/src/pages/ai-pathways/ai-pathway-careers/AiPathwayWagePercentileChart.tsx';
                         import { buildWagePresentation } from '/src/pages/ai-pathways/ai-pathway-careers/wage-presentation.helpers.ts';
@@ -39,7 +51,16 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
                         if ('${scenario}' === 'tied') source.Pct25 = source.Pct75 = source.Median;
                         if ('${scenario}' === 'partial') delete source.Pct10;
                         const presentation = buildWagePresentation({ origin: 'supplied', source, referenceYear: fixture.Wages.WageYear });
-                        ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(AiPathwayWagePercentileChart, { presentation, occupation: fixture.OnetTitle }));
+                        const ionic = Ionic.default ?? Ionic; ionic.setupIonicReact();
+                        ReactDOM.createRoot(document.getElementById('root')).render(
+                            React.createElement(ionic.IonApp, null,
+                                React.createElement(ionic.IonContent, null,
+                                    React.createElement('main', {style:{padding:'140px 20px 20px'}},
+                                        React.createElement('div', {'data-testid':'chart-scroller', style:{height:220,overflow:'auto'}},
+                                            React.createElement(AiPathwayWagePercentileChart, { presentation, occupation: fixture.OnetTitle }),
+                                            React.createElement('div', {style:{height:600}})),
+                                        React.createElement('div', {style:{height:1200}}))))
+                        );
                     </script>
                 </body></html>`,
             })
@@ -98,6 +119,55 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
         await page.touchscreen.tap(2, 2);
         await expect(tooltip).toHaveCount(0);
         const median = page.locator('[data-percentile="50"]');
+        const medianHead = median.locator('span').nth(1);
+        // The head is still inside the viewport, but a nested scrollport clips it.
+        await tapHead(50);
+        const scroller = page.getByTestId('chart-scroller');
+        await scroller.evaluate(element => {
+            element.scrollTop = 100;
+        });
+        await expect
+            .poll(async () => {
+                const markerRect = await medianHead.boundingBox();
+                const scrollRect = await scroller.boundingBox();
+                return markerRect!.y + markerRect!.height < scrollRect!.y;
+            })
+            .toBe(true);
+        expect((await medianHead.boundingBox())!.y).toBeGreaterThan(0);
+        await expect(tooltip).toHaveCount(0);
+        await scroller.evaluate(element => {
+            element.scrollTop = 0;
+        });
+        await tapHead(50);
+        await expect(tooltip).toBeVisible();
+
+        // Ionic's actual shadow-DOM scroll container must dismiss the portal too.
+        await page.locator('ion-content').evaluate(async element => {
+            const scroll = await (
+                element as HTMLElement & { getScrollElement(): Promise<HTMLElement> }
+            ).getScrollElement();
+            scroll.scrollTop = 500;
+        });
+        await expect(tooltip).toHaveCount(0);
+        await page.locator('ion-content').evaluate(async element => {
+            const scroll = await (
+                element as HTMLElement & { getScrollElement(): Promise<HTMLElement> }
+            ).getScrollElement();
+            scroll.scrollTop = 0;
+        });
+        await medianHead.click();
+        const head = await medianHead.boundingBox();
+        await page.mouse.move(head!.x + head!.width / 2 + 1, head!.y + head!.height / 2);
+        await medianHead.click();
+        await expect(tooltip).toHaveCount(0);
+        await medianHead.click();
+        await page.mouse.move(2, 2);
+        await medianHead.hover();
+        await medianHead.click();
+        await expect(tooltip).toHaveCount(0);
+
+        // End the focused/pinned sequence before testing standalone mouse hover.
+        await page.touchscreen.tap(2, 2);
         await median.locator('span').nth(1).hover();
         await expect(tooltip).toContainText('Median');
         if (scenario !== 'tied') {
