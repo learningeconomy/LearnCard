@@ -267,7 +267,8 @@ jobs:
             - name: Determine Deployment Environments
               id: set-env
               run: |
-                  LC_STAGING='{"name":"LearnCard Staging","brain_env":"learn-cloud-network-api-staging","cloud_env":"learn-cloud-storage-api-staging","lca_api_env":"learn-card-app-api-staging"}'
+                  # hcp_oauth turns on the brain's HCP OAuth AS (HCP_OAUTH_DEPLOYMENT). Official LearnCard staging only.
+                  LC_STAGING='{"name":"LearnCard Staging","brain_env":"learn-cloud-network-api-staging","cloud_env":"learn-cloud-storage-api-staging","lca_api_env":"learn-card-app-api-staging","hcp_oauth":"learncard-staging"}'
                   LC_PRODUCTION='{"name":"LearnCard Production","brain_env":"learn-cloud-network-api-production","cloud_env":"learn-cloud-storage-api-production","lca_api_env":"learn-card-app-api-production"}'
                   # tenant selects the services' config.<tenant>.<stage>.json; LearnCard is the default.
                   SCOUTS_STAGING='{"tenant":"scouts","name":"ScoutPass Staging","brain_env":"scout-network-api-staging","cloud_env":"scout-storage-api-staging","lca_api_env":"scout-app-api-staging"}'
@@ -900,6 +901,8 @@ jobs:
                   # role (SigV4); the Google key below serves the legacy read path (LC-2206).
                   RUNTIME_SECRETS_ID: ${{ vars.RUNTIME_SECRETS_ID }}
                   CONFIG_TENANT: ${{ matrix.tenant || 'learncard' }}
+                  # LC-2464: HCP OAuth AS opt-in (auth host + tenant/KMS config). Empty on every other leg.
+                  HCP_OAUTH_DEPLOYMENT: ${{ matrix.hcp_oauth || '' }}
                   # Credential fallbacks: used only when RUNTIME_SECRETS_ID is unset.
                   CREDENTIAL_REFRESH_DIGEST_SECRET: ${{ secrets.CREDENTIAL_REFRESH_DIGEST_SECRET }}
                   # LC-2189: private request fingerprint key, stable across Brain deploys.

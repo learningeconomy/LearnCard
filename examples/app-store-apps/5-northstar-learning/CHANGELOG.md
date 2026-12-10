@@ -1,5 +1,13 @@
 # @learncard/app-store-demo-northstar-learning
 
+## 0.0.40
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@4.0.3
+    - @learncard/partner-connect@1.0.3
+
 ## 0.0.39
 
 ### Patch Changes

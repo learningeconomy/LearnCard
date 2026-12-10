@@ -1,5 +1,14 @@
 # @learncard/holder-continuity
 
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [[`ea337166057bed7ebee4e1e1312b89d3031ce467`](https://github.com/learningeconomy/LearnCard/commit/ea337166057bed7ebee4e1e1312b89d3031ce467)]:
+    - @learncard/types@7.3.0
+    - @learncard/init@4.0.3
+    - @learncard/sss-key-manager@1.1.1
+
 ## 2.0.2
 
 ### Patch Changes

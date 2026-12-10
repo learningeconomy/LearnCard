@@ -78,6 +78,7 @@ const SAFE_EVENT_CODES = [
     'ai_local_processing_failed',
     'auth_verification_failed',
     'auth_verification_warning',
+    'recognition_staging_disabled',
     'request_failed',
     'credential_ingestion_started',
     'credential_ingestion_completed',

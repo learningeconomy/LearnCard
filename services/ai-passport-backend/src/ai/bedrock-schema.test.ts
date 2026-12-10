@@ -68,6 +68,12 @@ describe('production Bedrock schema behavior', () => {
         ).rejects.toBeInstanceOf(z.ZodError);
     });
 
+    it('rejects plans without a first roadmap module', async () => {
+        await expect(
+            parseBedrockOutput({ ...plan, roadmap: [] }, SessionPlanDataValidator)
+        ).rejects.toBeInstanceOf(z.ZodError);
+    });
+
     it('preserves both credential choices and applies the original achievement ID transform', async () => {
         const schemas = CredentialIssuanceSchemas.map(schema =>
             compileBedrockSchema(schema, 'us.openai.gpt-6-luna')
