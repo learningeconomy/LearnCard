@@ -1,18 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
     CredentialCategoryEnum,
-    ModalTypes,
     ToastTypeEnum,
     getLogger,
     useGetCurrentLCNUser,
-    useModal,
     useToast,
     useWallet,
 } from 'learn-card-base';
 import { getDefaultCategoryForCredential } from 'learn-card-base/helpers/credentialHelpers';
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import type { ClrNormalizedRecord } from 'learn-card-base/helpers/credentials/clr/types';
-import EndorsementRequestForm from '../boost-endorsements/EndorsementRequestForm/EndorsementRequestForm';
+import EndorsementCard from '../boost-endorsements/EndorsementCard';
 import EndorsementFullView from '../boost-endorsements/EndorsementsList/EndorsementFullView';
 import {
     getClrRecordEndorsementTarget,
@@ -102,7 +100,6 @@ const OwnedEndorsements = ({
 }) => {
     const { initWallet } = useWallet();
     const { presentToast } = useToast();
-    const { newModal } = useModal({ mobile: ModalTypes.Right, desktop: ModalTypes.Right });
     const [entries, setEntries] = useState<OwnerEntry[]>([]);
     const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
     const [attempt, setAttempt] = useState(0);
@@ -187,21 +184,11 @@ const OwnedEndorsements = ({
             <h3 className="text-base font-semibold text-grayscale-900">
                 {m['endorsement.child.title']()}
             </h3>
-            <button
-                type="button"
-                className="self-start rounded-[20px] bg-grayscale-900 px-4 py-3 text-sm font-medium text-white hover:opacity-90"
-                onClick={() =>
-                    newModal(
-                        <EndorsementRequestForm
-                            credential={target.credential}
-                            categoryType={categoryType}
-                            clrChild={{ targetId: target.id, parentTitle }}
-                        />
-                    )
-                }
-            >
-                {m['endorsement.button.request']()}
-            </button>
+            <EndorsementCard
+                credential={target.credential}
+                categoryType={categoryType}
+                clrChild={{ targetId: target.id, parentTitle }}
+            />
             {status === 'loading' && (
                 <p role="status" className="text-sm text-grayscale-600">
                     {m['common.loading']()}
