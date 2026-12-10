@@ -288,7 +288,12 @@ await exportLearnCardBundle(learnCard, {
     password,
 });
 
-const freshWallet = await initLearnCard({ seed: '0'.repeat(64), network: true });
+// Generate a random 32-byte hex seed and store it safely — you need it to access this wallet again.
+const seed = Array.from(crypto.getRandomValues(new Uint8Array(32)), b =>
+    b.toString(16).padStart(2, '0')
+).join('');
+
+const freshWallet = await initLearnCard({ seed, network: true });
 await importLearnCardBundle('./learncard-export.zip', {
     password,
     wallet: freshWallet,
