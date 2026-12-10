@@ -8,9 +8,12 @@ import {
 } from '../events';
 import { getSharedEventContext, shouldDropEvents } from '../sharedContext';
 import { getLogger } from 'learn-card-base';
+import { scrubShareTelemetry } from '../../components/share-links/sharePrivacy';
+import { scrubRecognitionConsentText } from '../../hooks/sanitize';
 const log = getLogger('posthog');
 
 type CaptureLike = {
+    event?: string;
     properties?: Record<string, unknown>;
     $set?: Record<string, unknown>;
     $set_once?: Record<string, unknown>;
@@ -75,7 +78,7 @@ export const scrubUrl = (value: unknown): unknown => {
     try {
         url = new URL(value);
     } catch {
-        return value;
+        return scrubRecognitionConsentText(value);
     }
 
     for (const key of [...url.searchParams.keys()]) {
@@ -124,7 +127,7 @@ export const applyPostHogHygiene = <T extends CaptureLike>(event: T): T | null =
     scrubUrlBag(event.$set);
     scrubUrlBag(event.$set_once);
 
-    return event;
+    return event.event === '$exception' ? scrubShareTelemetry(event) : event;
 };
 
 /**

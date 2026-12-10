@@ -1,10 +1,31 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
+import { isSyntheticEmail } from '@helpers/syntheticEmail.helpers';
 
 import { getClassLinkConfig, getClassLinkTenant } from '@helpers/classlink.config';
 import { exchangeClassLinkCode, verifyClassLinkIdToken } from '@helpers/classlink.helpers';
 import { classLinkSubjectDigest } from '@helpers/classlinkPii.helpers';
+import { classifyClassLinkRole } from '@helpers/classlinkRole.helpers';
 import type { ClassLinkClaims, ClassLinkConfig, ClassLinkTenantConfig } from 'types/classlink';
+
+/** Only an explicit verification of the primary email claim can renew the school alias. */
+export const getSchoolEmailClaim = (claims: ClassLinkClaims, tenant: ClassLinkTenantConfig) => {
+    const claimed = (claims.email?.trim() || claims.or_email?.trim())?.toLowerCase();
+    const email =
+        claimed && z.string().email().safeParse(claimed).success && !isSyntheticEmail(claimed)
+            ? claimed
+            : undefined;
+    const emailTrusted = Boolean(
+        email &&
+        claims.email_verified !== false &&
+        tenant.allowedEmailDomains.some(domain => domain.toLowerCase() === email.split('@')[1])
+    );
+    const exactVerified =
+        emailTrusted &&
+        claims.email_verified === true &&
+        claims.email?.trim().toLowerCase() === email;
+    return { email, emailTrusted, exactVerified };
+};
 
 export const classLinkRedirectUri = z.string().min(1).max(2048);
 export const classLinkNonce = z.string().min(1).max(512);
@@ -83,4 +104,13 @@ export const verifyClassLinkExchange = async (
 };
 
 export const isClassLinkStudent = (claims: ClassLinkClaims): boolean =>
-    claims.classLink_role?.toLowerCase() === 'student';
+    classifyClassLinkRole(claims.classLink_role) === 'student';
+
+/**
+ * Whether the verified id_token carries a recognized role (`student` or a known non-student
+ * role; `classifyClassLinkRole`). The claim is optional, and an unrecognized value (`guest`, a
+ * typo) is not a role we can rely on: `isClassLinkStudent` is false but the person may still be
+ * a student.
+ */
+export const hasRecognizedClassLinkRole = (claims: ClassLinkClaims): boolean =>
+    classifyClassLinkRole(claims.classLink_role) !== 'unknown';

@@ -26,6 +26,10 @@ import { createAndPublishBoostCredential } from '../learncard/boost-helpers';
 import { readOwnedBoostCredential } from '../learncard/external-artifacts';
 import { formatSessionPlanMarkdown } from '../services/sessionPlans';
 import {
+    buildTutorChatSystemPrompt,
+    buildTutorFirstModuleSystemPrompt,
+} from '../services/tutorPrompt';
+import {
     SessionPlanDataValidator,
     PlanCompletionValidator,
     type SessionPlanData,
@@ -2087,8 +2091,8 @@ export const websocketHandler = {
                             ws.send(JSON.stringify({ error: 'Session plan not found' }));
                             return;
                         }
-                        const plan = JSON.parse(planRec[0].plan_data);
-                        const firstModule = plan.roadmap[0];
+                        const plan = JSON.parse(planRec[0].plan_data) as SessionPlanData;
+                        const firstModule = plan.roadmap.at(0);
 
                         if (!(await db.startThreadPlan(data.threadId, did))) {
                             safeSend(ws, {
@@ -2139,25 +2143,13 @@ export const websocketHandler = {
                         try {
                             const moduleContent = await streamingAiCall({
                                 model: CHAT_MODEL,
-                                systemPrompt: `
-You are a helpful self-guided learning assistant that uses the Socratic method to prod users to learn.
-Your primary goal is to teach and expand the knowledge of the user through thoughtful questions.
-Your response should use the Socratic method of always answering every question with a question.
-Your response does not need to be a complete answer to the user's question.
-Your response does not need to make every sentence a question. In fact it's better to start with some explanation and then ask a question.
-Your response should not include the word "socratic" unless it is part of the user's question.
-Please use Markdown formatting when appropriate, particularly for code blocks.
-You can also use LaTeX (via remark-math and rehype-katex, so all LaTeX _must_ be surrounded by $$) for any mathematical expressions.
-
-Now begin the first module:
-## ${firstModule.module}
-${firstModule.description}
-
-End with a Socratic question prompting the user to continue.
-
-Context about the user and their credentials:
-${vcContext}`,
-                                message: JSON.stringify(firstModule),
+                                // Saved plans from before roadmap validation may have no modules.
+                                systemPrompt: firstModule
+                                    ? buildTutorFirstModuleSystemPrompt(firstModule, vcContext)
+                                    : buildTutorChatSystemPrompt(vcContext),
+                                message: firstModule
+                                    ? JSON.stringify(firstModule)
+                                    : `Teach me about ${credentialState.title}.`,
                                 options: {
                                     onChunk: chunk => {
                                         if (chunk) ws.send(JSON.stringify(chunk));
@@ -2308,9 +2300,11 @@ ${vcContext}`,
                     // Awarding disabled for now
                     // awardVc(ws, messages, topicCredentialUri);
                     const plans = await db.getThreadPlans(did, threadId);
+                    const plan = plans[0]
+                        ? (JSON.parse(plans[0].plan_data) as SessionPlanData)
+                        : undefined;
                     let planComplete = false;
-                    if (plans.length > 0) {
-                        const plan = JSON.parse(plans[0].plan_data);
+                    if (plan?.roadmap.length) {
                         formattedForAI = messages.map(msg => {
                             const m: any = { role: msg.role, content: msg.content };
                             if (msg.tool_calls) {
@@ -2467,18 +2461,7 @@ If the user includes "DEBUG_END_SESSION" in their message, mark the session as c
                     // Initialize assistant message structure
                     const fullContent = await streamingAiCall({
                         model: CHAT_MODEL,
-                        systemPrompt: `
-You are a helpful self-guided learning assistant that uses the socratic method to prod users to learn.
-Your primary goal is to teach and expand on the knowledge of the user through thoughtful questions.
-Your response should use the socratic method of always answering every question with a question.
-Your response does not need to be a complete answer to the user's question.
-Your response does not need to make every sentence a question. In fact it's better to start with some
-explanation and then ask a question in most cases.
-Your response should not include the word "socratic" unless it is part of the user's question.
-Please use markdown formatting when appropriate, particularly for code blocks.
-You can also use LaTeX (via remark-math and rehype-katex, so all LaTeX _must_ be surrounded by $$, including inline expressions or expressions that are nested within like a list item or something) for any mathematical expressions.
-
-Context about the user:\n${vcContext}`,
+                        systemPrompt: buildTutorChatSystemPrompt(vcContext),
                         message: formattedMessages,
                         options: {
                             // Handle each chunk as it comes in

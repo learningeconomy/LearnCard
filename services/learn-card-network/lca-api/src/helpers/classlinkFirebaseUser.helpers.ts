@@ -2,6 +2,11 @@ import type admin from 'firebase-admin';
 
 import { classLinkFirebaseUid } from '@helpers/classlinkPii.helpers';
 import { isSyntheticEmail, syntheticEmailForUid } from '@helpers/syntheticEmail.helpers';
+import { findUserKeyByAuthProvider } from '../models/UserKey';
+import {
+    findClassLinkIdentityByFirebaseUid,
+    type MongoClassLinkIdentityType,
+} from '../models/ClassLinkIdentity';
 
 type FirebaseAuth = admin.auth.Auth;
 
@@ -42,6 +47,9 @@ const getUserOrUndefined = (
  *   no other Firebase user holds it.
  *
  * `isNew` skips the initial lookup; pass it only when the user is not known to exist.
+ * `personalEmailPrimary` (the identity has a promoted personal email) skips every email
+ * write, as defence in depth: a real email is never overwritten anyway. The upgrade re-reads
+ * the user right before writing, so a personal email promoted concurrently is not replaced.
  */
 export const ensureClassLinkFirebaseUser = async (
     auth: FirebaseAuth,
@@ -50,7 +58,13 @@ export const ensureClassLinkFirebaseUser = async (
         identityKey,
         trustedEmail,
         isNew,
-    }: { identityKey: string; trustedEmail?: string; isNew: boolean }
+        personalEmailPrimary,
+    }: {
+        identityKey: string;
+        trustedEmail?: string;
+        isNew: boolean;
+        personalEmailPrimary?: boolean;
+    }
 ): Promise<void> => {
     const contact = trustedEmail
         ? { email: trustedEmail, emailVerified: true }
@@ -72,8 +86,13 @@ export const ensureClassLinkFirebaseUser = async (
             if (!user) throw error;
         }
     }
-    if (uid !== classLinkFirebaseUid(identityKey)) return;
+    if (uid !== classLinkFirebaseUid(identityKey) || personalEmailPrimary) return;
     const upgrade = Boolean(trustedEmail) && isSyntheticEmail(user.email);
+    if (upgrade) {
+        // Close the race with a concurrent personal-email promotion (drift repair is the backstop).
+        const fresh = await getUserOrUndefined(auth, uid);
+        if (!fresh || !isSyntheticEmail(fresh.email)) return;
+    }
     if (!user.email || upgrade) {
         await auth.updateUser(uid, contact);
         console.info(
@@ -93,12 +112,29 @@ export const ensureClassLinkFirebaseUser = async (
  */
 export const releaseClassLinkFirebaseEmail = async (
     auth: FirebaseAuth,
-    identityKey: string
+    identity: MongoClassLinkIdentityType
 ): Promise<void> => {
-    const uid = classLinkFirebaseUid(identityKey);
+    const uid = classLinkFirebaseUid(identity.identityKey);
     try {
         const user = await getUserOrUndefined(auth, uid);
         if (!user?.email || isSyntheticEmail(user.email)) return;
+        // Never rewrite an address belonging to a current account. Only release a
+        // recorded school or promoted address from an unused former deterministic UID.
+        if (user.phoneNumber || user.providerData?.length) return;
+        if (await findUserKeyByAuthProvider('firebase', uid)) return;
+        if (await findClassLinkIdentityByFirebaseUid(uid)) return;
+        const known = [
+            identity.email,
+            ...(identity.primaryEmail?.uid === uid
+                ? [identity.primaryEmail.email, identity.primaryEmail.replacedEmail]
+                : []),
+            ...(identity.demotedPrimaryEmail?.uid === uid
+                ? identity.demotedPrimaryEmail.emails
+                : []),
+        ]
+            .filter(Boolean)
+            .map(email => email!.trim().toLowerCase());
+        if (!known.includes(user.email.trim().toLowerCase())) return;
         await auth.updateUser(uid, { email: syntheticEmailForUid(uid), emailVerified: false });
         console.info('classlink.firebase_user.email_released');
     } catch (error) {

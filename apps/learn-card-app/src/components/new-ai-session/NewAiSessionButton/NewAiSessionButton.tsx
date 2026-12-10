@@ -54,11 +54,9 @@ export const NewAiSessionButton: React.FC<{
     const { data: topics, isLoading: topicsLoading } = useGetCredentialList('AI Topic');
     const existingTopics = topics?.pages?.[0]?.records || [];
 
-    // const chatBotSelected = chatBotStore.useTracked.chatBotSelected();
-
     const handleNewSession = async (
         showAiAppSelector?: boolean,
-        chatBotSelectedType?: NewAiSessionStepEnum
+        initialStep?: NewAiSessionStepEnum
     ) => {
         const { prompted } = await gate();
         if (prompted) return;
@@ -66,17 +64,11 @@ export const NewAiSessionButton: React.FC<{
         // Reset the chatbot store when opening a new session
         chatBotStore.set.resetStore();
 
-        // ! This keeps the state of the chatbot selected in sync with the desktop
-        if (chatBotSelectedType) {
-            chatBotStore.set.chatBotSelected(chatBotSelectedType);
-        }
-        const chatBotSelected = chatBotStore.get.chatBotSelected();
-
         newModal(
             <NewAiSessionContainer
                 existingTopics={existingTopics}
                 showAiAppSelector={showAiAppSelector}
-                shortCircuitStep={shortCircuitStep || chatBotSelected}
+                shortCircuitStep={shortCircuitStep ?? initialStep}
                 shortCircuitStepDesktop={isDesktop}
                 selectedApp={selectedApp}
             />,
@@ -146,6 +138,7 @@ export const NewAiSessionButton: React.FC<{
     } else if (type === NewAiSessionButtonEnum.mini) {
         return (
             <button
+                aria-label={m['sidemenu.newAiSession']()}
                 onClick={
                     onClick
                         ? async () => {
@@ -163,6 +156,7 @@ export const NewAiSessionButton: React.FC<{
     } else if (type === NewAiSessionButtonEnum.icon) {
         return (
             <button
+                aria-label={m['sidemenu.newAiSession']()}
                 onClick={
                     onClick
                         ? async e => {

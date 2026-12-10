@@ -1,5 +1,34 @@
 # @learncard/escrow-relay-service
 
+## 0.1.18
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/sss-key-manager@1.1.2
+
+## 0.1.17
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/sss-key-manager@1.1.1
+
+## 0.1.16
+
+### Patch Changes
+
+- Updated dependencies [[`e5c660c32b04275f25975a2a350176fd395d93fb`](https://github.com/learningeconomy/LearnCard/commit/e5c660c32b04275f25975a2a350176fd395d93fb), [`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713)]:
+    - @learncard/email-templates@2.1.0
+    - @learncard/sss-key-manager@1.1.0
+
+## 0.1.15
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/sss-key-manager@1.0.1
+
 ## 0.1.14
 
 ### Patch Changes

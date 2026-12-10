@@ -5,7 +5,7 @@
  * a signed *request ticket*; the signed-in person allows it there, the brain issues a
  * grant to the OAuth client, and returns a signed *consent assertion* naming the
  * grant and the authenticated subject. The AS completes the authorization only from
- * that assertion. Both are ES256 JWTs from the same signer as access tokens (KMS in
+ * that assertion. Both are ES384 JWTs from the same signer as access tokens (KMS in
  * production, LC-2464), verified against its public keys; `typ` and `aud` keep the
  * three token kinds apart. One brain serves several `auth.<tenant>` issuers: the
  * ticket's `iss` must be one of them, and the assertion goes back to that issuer.
