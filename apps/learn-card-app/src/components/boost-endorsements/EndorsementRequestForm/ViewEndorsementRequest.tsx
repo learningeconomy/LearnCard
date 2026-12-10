@@ -20,7 +20,7 @@ import { EndorsementModeEnum } from '../boost-endorsement.helpers';
 import { LCNNotification } from '@learncard/types';
 import * as m from '../../../paraglide/messages.js';
 import { verifyClrChildInvitation } from './clrChildInvitation';
-import { ClrChildReviewContext } from '../EndorsementForm/ClrChildReviewContext';
+import { ClrChildReviewEvidence } from '../EndorsementForm/ClrChildReviewEvidence';
 import {
     isClrChildEndorsementTargetId,
     type ClrChildEndorsementTarget,
@@ -75,11 +75,11 @@ const ViewEndorsementRequest: React.FC<{
 
     const [presentAlert] = useIonAlert();
 
-    const [boost, setBoost] = useState<VC[] | undefined>();
+    const [boost, setBoost] = useState<VC>();
     const [category, setCategory] = useState<string>('');
 
     const { credentialWithEdits } = useGetCredentialWithEdits(boost);
-    const displayCredential = markedChild ? boost?.[0] : (credentialWithEdits ?? boost);
+    const displayCredential = markedChild ? boost : (credentialWithEdits ?? boost);
 
     // Get credential from ceramic
     const fetchCredential = async (uri: string, generation: number) => {
@@ -119,7 +119,7 @@ const ViewEndorsementRequest: React.FC<{
                 }
                 if (generation !== requestGeneration.current) return;
                 setVC(resolvedVc);
-                setBoost([target.credential]);
+                setBoost(target.credential);
                 setCategory(getDefaultCategoryForCredential(target.credential));
                 setChildParentTitle(target.parentTitle);
                 setChildVerified(true);
@@ -215,16 +215,16 @@ const ViewEndorsementRequest: React.FC<{
             )}
 
             <div className={`px-4 w-full ${isClaimed ? 'mt-2' : ''}`}>
-                {childParentTitle && displayCredential && (
-                    <ClrChildReviewContext
-                        credential={displayCredential}
-                        parentTitle={childParentTitle}
-                    />
+                {displayCredential && (
+                    <>
+                        <EndorsementFormBoostPreviewCard
+                            credential={displayCredential}
+                            categoryType={category}
+                            clrChild={childVerified ? { parentTitle: childParentTitle } : undefined}
+                        />
+                        {childVerified && <ClrChildReviewEvidence credential={displayCredential} />}
+                    </>
                 )}
-                <EndorsementFormBoostPreviewCard
-                    credential={displayCredential}
-                    categoryType={category}
-                />
                 <div className="w-full h-[1px] bg-grayscale-300 mt-4 mb-4" />
                 <EndorsementFullView
                     credential={displayCredential}

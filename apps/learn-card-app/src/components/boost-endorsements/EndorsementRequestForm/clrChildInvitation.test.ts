@@ -62,6 +62,14 @@ describe('child endorsement invitation', () => {
         ).toBeUndefined();
     });
 
+    it('preserves the verified child when the holder did not supply a parent title', async () => {
+        const untitled = { ...presentation, lcClrParentTitle: undefined } as VP;
+        const result = await verifyClrChildInvitation(wallet(), untitled, id);
+        expect(result).toMatchObject({ id, learnerDid: learner });
+        expect(result?.parentTitle).toBeUndefined();
+        expect(await verifyClrChildInvitation(wallet(false), untitled, id)).toBeUndefined();
+    });
+
     it('rejects unverified or missing presentation proofs and extra credentials', async () => {
         expect(await verifyClrChildInvitation(wallet(false), presentation, id)).toBeUndefined();
         expect(

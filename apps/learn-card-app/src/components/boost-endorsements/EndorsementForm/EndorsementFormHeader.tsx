@@ -13,8 +13,9 @@ export const EndorsementFormHeader: React.FC<{
     endorsementVC?: VC;
     categoryType: CredentialCategoryEnum;
     isRequest?: boolean;
+    isClrChild?: boolean;
     mode?: EndorsementFormModeEnum;
-}> = ({ credential, endorsementVC, categoryType, isRequest, mode }) => {
+}> = ({ credential, endorsementVC, categoryType, isRequest, isClrChild, mode }) => {
     const {
         issueeProfile,
         issueeName,
@@ -54,7 +55,11 @@ export const EndorsementFormHeader: React.FC<{
         <p className="text-sm text-grayscale-600 font-poppins text-left">
             {isRequest ? (
                 <TransP
-                    m={m['endorsement.form.header.requestText']}
+                    m={
+                        isClrChild
+                            ? m['endorsement.child.requested']
+                            : m['endorsement.form.header.requestText']
+                    }
                     values={{ name: subjectName, title: credentialTitle }}
                     components={[boldSpan, boldSpan]}
                 />

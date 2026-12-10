@@ -4669,7 +4669,10 @@
         "child": {
             "title": "Endorsements of this item",
             "wholeRecordTitle": "Endorsements of the entire learning record",
-            "fromRecord": "From {{title}}. This endorsement is for this item only.",
+            "requested": "<0>{{name}}</0> has requested your endorsement for one item in their learning record.",
+            "partOf": "Part of {{title}}",
+            "issuedBy": "Issued by {{issuer}}",
+            "supportingEvidence": "Supporting evidence",
             "unavailable": "You can’t request an endorsement for this item.",
             "view": "View Endorsement",
             "saveFailed": "Couldn’t update this endorsement. Try again.",

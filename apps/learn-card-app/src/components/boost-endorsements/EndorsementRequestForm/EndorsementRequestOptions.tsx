@@ -122,11 +122,7 @@ export const EndorsementRequestOptions: React.FC<{
                 try {
                     const owner = await initWallet();
                     const target = await getClrChildEndorsementTarget(credential, owner.id.did());
-                    if (
-                        !target ||
-                        target.id !== clrChild.targetId ||
-                        !clrChild.parentTitle.trim()
-                    ) {
+                    if (!target || target.id !== clrChild.targetId) {
                         throw new Error('Invalid child endorsement target');
                     }
                     if (!credential.proof) throw new Error('Unsigned child credential');
@@ -140,6 +136,7 @@ export const EndorsementRequestOptions: React.FC<{
                     ).join('');
                     const seed = secret.slice(0, 60);
                     const pin = secret.slice(60);
+                    const parentTitle = clrChild.parentTitle.trim();
                     const reader = await getBespokeLearnCard(secret);
                     const context = Array.isArray(credential['@context'])
                         ? credential['@context']
@@ -156,10 +153,10 @@ export const EndorsementRequestOptions: React.FC<{
                             holder: owner.id.did(),
                             verifiableCredential: [credential],
                             lcClrChildTarget: target.id,
-                            lcClrParentTitle: clrChild.parentTitle,
+                            ...(parentTitle && { lcClrParentTitle: parentTitle }),
                         } satisfies UnsignedVP & {
                             lcClrChildTarget: string;
-                            lcClrParentTitle: string;
+                            lcClrParentTitle?: string;
                         },
                         { proofPurpose: 'authentication' }
                     );

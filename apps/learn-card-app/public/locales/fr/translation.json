@@ -4616,7 +4616,10 @@
         "child": {
             "title": "Recommandations pour cet élément",
             "wholeRecordTitle": "Recommandations pour l’ensemble du dossier d’apprentissage",
-            "fromRecord": "Extrait de {{title}}. Cette recommandation concerne uniquement cet élément.",
+            "requested": "<0>{{name}}</0> vous a demandé de recommander un seul élément de son dossier d’apprentissage.",
+            "partOf": "Fait partie de {{title}}",
+            "issuedBy": "Délivré par {{issuer}}",
+            "supportingEvidence": "Justificatifs",
             "unavailable": "Vous ne pouvez pas demander de recommandation pour cet élément.",
             "view": "Voir la recommandation",
             "saveFailed": "Impossible de mettre à jour cette recommandation. Réessayez.",

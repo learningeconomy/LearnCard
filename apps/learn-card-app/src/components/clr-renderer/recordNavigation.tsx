@@ -89,7 +89,7 @@ export const createClrRecordNavigator = ({
                         view={endorsementView}
                         learnerDid={model.canonical.collection.subjectId?.value}
                         record={model.canonical.records.find(record => record.id === recordId)}
-                        parentTitle={model.header.title.value}
+                        parentTitle={model.canonical.collection.name?.value ?? ''}
                     />
                 </Suspense>
             ) : undefined;

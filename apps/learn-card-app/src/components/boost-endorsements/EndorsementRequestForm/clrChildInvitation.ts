@@ -17,14 +17,14 @@ export const verifyClrChildInvitation = async (
     wallet: BespokeLearnCard,
     presentation: VP,
     expectedId: unknown
-): Promise<(ClrChildEndorsementTarget & { parentTitle: string }) | undefined> => {
+): Promise<(ClrChildEndorsementTarget & { parentTitle?: string }) | undefined> => {
     const invitation = presentation as ChildInvitation;
     const credentials = invitation?.verifiableCredential;
     if (
         !isClrChildEndorsementTargetId(expectedId) ||
         invitation.lcClrChildTarget !== expectedId ||
-        typeof invitation.lcClrParentTitle !== 'string' ||
-        !invitation.lcClrParentTitle.trim() ||
+        (invitation.lcClrParentTitle !== undefined &&
+            typeof invitation.lcClrParentTitle !== 'string') ||
         typeof invitation.holder !== 'string' ||
         !invitation.proof ||
         !Array.isArray(credentials) ||
@@ -45,5 +45,5 @@ export const verifyClrChildInvitation = async (
         !vcCheck.checks?.includes('proof')
     )
         return undefined;
-    return { ...target, parentTitle: invitation.lcClrParentTitle };
+    return { ...target, parentTitle: invitation.lcClrParentTitle?.trim() || undefined };
 };

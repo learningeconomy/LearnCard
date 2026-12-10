@@ -4616,7 +4616,10 @@
         "child": {
             "title": "Avales de este elemento",
             "wholeRecordTitle": "Avales de todo el historial de aprendizaje",
-            "fromRecord": "De {{title}}. Este aval es solo para este elemento.",
+            "requested": "<0>{{name}}</0> te ha pedido que avales un solo elemento de su historial de aprendizaje.",
+            "partOf": "Parte de {{title}}",
+            "issuedBy": "Emitido por {{issuer}}",
+            "supportingEvidence": "Evidencia de respaldo",
             "unavailable": "No puedes solicitar un aval para este elemento.",
             "view": "Ver aval",
             "saveFailed": "No pudimos actualizar este aval. Inténtalo de nuevo.",

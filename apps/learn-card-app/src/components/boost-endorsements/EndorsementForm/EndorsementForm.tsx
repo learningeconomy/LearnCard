@@ -9,7 +9,7 @@ import EndorsementFormBoostPreviewCard from './EndorsementFormBoostPreviewCard';
 import EndorsementQualificationsTextForm from './EndorsementQualificationsTextForm';
 import EndorsementMediaForm from '../EndorsementMediaAttachments/EndorsementMediaForm';
 import EndorsementDraftRequestSuccess from '../EndorsementRequestForm/EndorsementDraftRequestSuccess';
-import { ClrChildReviewContext } from './ClrChildReviewContext';
+import { ClrChildReviewEvidence } from './ClrChildReviewEvidence';
 
 import { VC } from '@learncard/types';
 import {
@@ -168,24 +168,21 @@ export const EndorsementForm: React.FC<{
     const description = endorsement.description;
 
     return (
-        <section className="relative h-full w-full flex items-start justify-center overflow-hidden pt-4">
-            <section className="bg-white max-w-[800px] w-full h-full overflow-y-auto rounded-[20px]">
+        <section className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-white">
+            <section className="mx-auto min-h-0 w-full max-w-[800px] flex-1 overflow-y-auto rounded-[20px] pt-4">
                 <EndorsementFormHeader
                     credential={credential}
                     categoryType={categoryType}
                     isRequest={isRequest}
+                    isClrChild={Boolean(childLearnerDid)}
                 />
-                <div className="w-full flex flex-col items-center justify-center px-4 pt-4 pb-[200px] bg-grayscale-100 h-full">
+                <div className="flex w-full flex-col items-center bg-grayscale-100 px-4 py-4">
                     <EndorsementFormBoostPreviewCard
                         credential={credential}
                         categoryType={categoryType}
+                        clrChild={childLearnerDid ? { parentTitle: childParentTitle } : undefined}
                     />
-                    {childParentTitle && (
-                        <ClrChildReviewContext
-                            credential={credential}
-                            parentTitle={childParentTitle}
-                        />
-                    )}
+                    {childLearnerDid && <ClrChildReviewEvidence credential={credential} />}
                     <div className="w-full h-[1px] bg-grayscale-300 mt-4 mb-2" />
                     <EndorsementRelationshipForm
                         credential={credential}

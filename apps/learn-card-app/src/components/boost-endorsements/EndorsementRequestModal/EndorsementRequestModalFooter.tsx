@@ -1,7 +1,6 @@
 import React from 'react';
 
 import { IonFooter } from '@ionic/react';
-import X from 'learn-card-base/svgs/X';
 import { EndorsmentThumbWithCircle } from 'learn-card-base/svgs/EndorsementThumb';
 
 import { useModal } from 'learn-card-base';
@@ -22,12 +21,9 @@ const EndorsementRequestModalFooter: React.FC<{
     return (
         <IonFooter
             mode="ios"
-            className={`lc-content-owns-bottom w-full flex justify-center items-center ion-no-border  backdrop-blur-[10px] py-4 absolute bottom-0 left-0 bg-white/60 ${className}`}
+            className={`lc-content-owns-bottom ion-no-border flex w-full shrink-0 items-center justify-center bg-white/60 pt-4 backdrop-blur-[10px] ${className ?? ''}`}
             style={{
-                bottom: 0,
                 paddingBottom: 'var(--lc-overlay-inset-bottom, var(--ion-safe-area-bottom, 0px))',
-                maxHeight:
-                    'calc(100px + var(--lc-overlay-inset-bottom, var(--ion-safe-area-bottom, 0px)))',
             }}
         >
             <div className="w-full flex items-center justify-center">
