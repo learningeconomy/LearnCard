@@ -177,6 +177,10 @@ export const createChatGptPilotBrowser = (options: {
     router.get('/pilot/notifications/:actor', async (req, res) => {
         const { actor } = req.params;
         if (actor !== 'reviewer' && actor !== 'recipient') return sendError(res);
+        const inboxDescription =
+            actor === 'reviewer'
+                ? '<p>Test inbox for the reviewer.</p>'
+                : '<p>Test inbox for the recipient.</p>';
         const notifications = await options.readNotifications(actor);
         const entries = notifications.flatMap(notification => {
             const metadata = notification.data?.metadata;
@@ -187,7 +191,7 @@ export const createChatGptPilotBrowser = (options: {
                 if (batch.success)
                     return [
                         `<article><h2>Badge nominations are ready</h2>
-                    <a href="/recognition/review/${batch.data.batchId}">Review nominations</a></article>`,
+                    <a href="/recognition/review/${encodeURIComponent(batch.data.batchId)}">Review nominations</a></article>`,
                     ];
             }
             if (actor === 'recipient' && notification.type === 'RECOGNITION_CLAIM_READY') {
@@ -197,7 +201,7 @@ export const createChatGptPilotBrowser = (options: {
                 if (draft.success)
                     return [
                         `<article><h2>Your badge is ready to claim</h2>
-                    <a href="/recognition/claim/${draft.data}">Claim badge</a></article>`,
+                    <a href="/recognition/claim/${encodeURIComponent(draft.data)}">Claim badge</a></article>`,
                     ];
             }
             return [];
@@ -207,7 +211,7 @@ export const createChatGptPilotBrowser = (options: {
             .send(
                 document(
                     'Notifications',
-                    `<p>Test inbox for the ${actor}.</p>${entries.join('') || '<p>No notifications yet.</p>'}`
+                    inboxDescription + (entries.join('') || '<p>No notifications yet.</p>')
                 )
             );
     });
