@@ -24,16 +24,32 @@ export const createStagingMcpApp = async (
     };
     registerHost(passportUrl, passportApp);
 
-    if (env.RECOGNITION_RESOURCE_URL) {
-        try {
-            const { createRecognitionStagingApp, readRecognitionStagingConfig } =
-                await import('@learncard/recognition-mcp/staging');
-            const recognitionConfig = readRecognitionStagingConfig(env);
-            const recognitionUrl = new URL(recognitionConfig.resourceUrl);
+    const selfServe = env.RECOGNITION_SELF_SERVE === 'true';
+    if (env.RECOGNITION_RESOURCE_URL || selfServe) {
+        const registerRecognitionHost = (resourceUrl: string, createApp: () => Express): void => {
+            const recognitionUrl = new URL(resourceUrl);
             if (recognitionUrl.hostname === passportUrl.hostname) {
                 throw new TypeError('Recognition and Passport staging require distinct hostnames');
             }
-            registerHost(recognitionUrl, createRecognitionStagingApp(recognitionConfig));
+            registerHost(recognitionUrl, createApp());
+        };
+
+        try {
+            if (selfServe) {
+                const { createRecognitionSelfServeApp, readRecognitionSelfServeConfig } =
+                    await import('@learncard/recognition-mcp/self-serve');
+                const config = readRecognitionSelfServeConfig(env);
+                registerRecognitionHost(config.resourceUrl, () =>
+                    createRecognitionSelfServeApp(config)
+                );
+            } else {
+                const { createRecognitionStagingApp, readRecognitionStagingConfig } =
+                    await import('@learncard/recognition-mcp/staging');
+                const config = readRecognitionStagingConfig(env);
+                registerRecognitionHost(config.resourceUrl, () =>
+                    createRecognitionStagingApp(config)
+                );
+            }
         } catch {
             // Keep Passport serving if the Recognition module fails to load or configure.
             logSafeEvent('warn', 'recognition_staging_disabled');

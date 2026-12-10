@@ -2,6 +2,7 @@ import { isSharePrivateSession, scrubShareTelemetry } from '../components/share-
 import * as Sentry from '@sentry/react';
 import { configureSentryTransport } from 'learn-card-base';
 import { getResolvedTenantConfig, isTenantAnalyticsEnabled } from '../config/tenantConfigState';
+import { scrubRecognitionConsentText } from '../hooks/sanitize';
 let optionalTelemetryEnabled = false;
 const OPTIONAL_SENTRY_ENVELOPE_ITEMS: Record<string, true> = {
     replay_event: true,
@@ -61,7 +62,9 @@ export const initSentryFromTenant = (): void => {
                 maskAllText: true,
                 blockAllMedia: true,
                 beforeAddRecordingEvent: event =>
-                    optionalTelemetryEnabled && !isSharePrivateSession() ? event : null,
+                    optionalTelemetryEnabled && !isSharePrivateSession()
+                        ? scrubShareTelemetry(event)
+                        : null,
             }),
             // captureConsoleIntegration removed: logger is now the only path to Sentry,
             // ensuring PII scrubbing and bugReportsEnabled gate are always applied.
@@ -79,12 +82,31 @@ export const initSentryFromTenant = (): void => {
             const transport = Sentry.makeFetchTransport(options);
             return {
                 send: envelope => {
-                    if (optionalTelemetryEnabled && !isSharePrivateSession()) {
-                        return transport.send(envelope);
-                    }
                     const [headers, items] = envelope;
-                    const retainedItems = items.filter(
-                        ([itemHeaders]) => !OPTIONAL_SENTRY_ENVELOPE_ITEMS[itemHeaders.type]
+                    const optionalAllowed = optionalTelemetryEnabled && !isSharePrivateSession();
+                    // Replay also embeds navigation URLs in its compressed recording, outside
+                    // the breadcrumb scrubbing callbacks. Drop such segments as a unit.
+                    const privateReplay =
+                        optionalAllowed &&
+                        items.some(
+                            ([itemHeaders, payload]) =>
+                                itemHeaders.type === 'replay_event' &&
+                                typeof payload === 'object' &&
+                                payload !== null &&
+                                'urls' in payload &&
+                                Array.isArray(payload.urls) &&
+                                payload.urls.some(
+                                    url =>
+                                        typeof url === 'string' &&
+                                        scrubRecognitionConsentText(url) !== url
+                                )
+                        );
+                    if (optionalAllowed && !privateReplay) return transport.send(envelope);
+                    const retainedItems = items.filter(([itemHeaders]) =>
+                        optionalAllowed
+                            ? itemHeaders.type !== 'replay_event' &&
+                              itemHeaders.type !== 'replay_recording'
+                            : !OPTIONAL_SENTRY_ENVELOPE_ITEMS[itemHeaders.type]
                     );
                     if (retainedItems.length === items.length) return transport.send(envelope);
                     if (retainedItems.length === 0) return Promise.resolve({ statusCode: 200 });

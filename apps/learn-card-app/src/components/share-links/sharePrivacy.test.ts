@@ -43,6 +43,28 @@ describe('share privacy', () => {
         expect(event.request.url).toContain('#secret');
         expect(window.location.href).toBe(before);
     });
+    it('scrubs Recognition consent links, encoded login returns, and RPC error URLs', () => {
+        const ticket = 'a'.repeat(43);
+        const consentUrl = `/recognition/connect?request=${ticket}`;
+        const loginReturn = `/login?redirectTo=${encodeURIComponent(consentUrl)}`;
+        const event = {
+            request: {
+                url: consentUrl,
+                query_string: `request=${ticket}`,
+                data: { request: ticket },
+            },
+            breadcrumbs: [{ data: { from: consentUrl, to: loginReturn } }],
+            exception: {
+                message: `Failed /trpc/recognitionOAuth.getConsent,profile.getProfile?input=${encodeURIComponent(JSON.stringify({ request: ticket }))}`,
+            },
+        };
+
+        const safeEvent = scrubShareTelemetry(event);
+        expect(JSON.stringify(safeEvent)).not.toContain(ticket);
+        expect(safeEvent.request.url).toBe('/recognition/connect?[redacted]');
+        expect(safeEvent.breadcrumbs[0]?.data.to).toContain('/login?redirectTo=');
+        expect(event.breadcrumbs[0]?.data.to).toBe(loginReturn);
+    });
     it('scrubs cyclic telemetry without overflowing the stack', () => {
         const event: Record<string, unknown> = { message: 'Failed /s/abc#secret' };
         event.self = event;
