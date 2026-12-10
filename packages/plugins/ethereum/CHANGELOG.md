@@ -1,5 +1,12 @@
 # learn-card-core
 
+## 2.0.4
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.4
+
 ## 2.0.3
 
 ### Patch Changes
