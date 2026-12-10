@@ -9,6 +9,8 @@ import BoostPreview from '../../boost/boostCMS/BoostPreview/BoostPreview';
 import NonBoostPreview from '../../boost/boostCMS/BoostPreview/NonBoostPreview';
 import CredentialBadgeNew from 'learn-card-base/components/CredentialBadge/CredentialBadgeNew';
 import BoostLinkedCredentialsBox from '../../boost/boostLinkedCredentials/BoostLinkedCredentialsBox';
+import { createClrRecordNavigator } from '../../clr-renderer/recordNavigation';
+import { normalizeClrTranscriptDisplayModel } from 'learn-card-base/helpers/credentials/clr/renderer';
 
 import CredentialVerificationDisplay from 'learn-card-base/components/CredentialBadge/CredentialVerificationDisplay';
 
@@ -124,6 +126,27 @@ export const EndorsementFormBoostPreviewCard: React.FC<{
         ) : undefined;
 
     const previewCredential = () => {
+        if (clrChild) {
+            // Normalize the disclosed child by itself. The enclosing CLR and its other
+            // items are deliberately not included in a child endorsement request.
+            const model = normalizeClrTranscriptDisplayModel({
+                name: clrChild.parentTitle,
+                credentialSubject: { verifiableCredential: [credential] },
+            });
+            const navigator = createClrRecordNavigator({
+                model,
+                boost: credential,
+                adminMode: false,
+                openPanel: panel =>
+                    newModal(panel, undefined, {
+                        desktop: ModalTypes.Right,
+                        mobile: ModalTypes.Right,
+                    }),
+            });
+            navigator.selectRecord(model.records[0]!.id);
+            return;
+        }
+
         const earnedBoostIdCardProps = {
             credential: credential,
             categoryType: categoryType,
