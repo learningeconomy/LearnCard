@@ -1,5 +1,35 @@
 # learn-card-core
 
+## 3.0.3
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.3
+    - @learncard/helpers@2.1.2
+    - @learncard/learn-cloud-client@2.0.0
+    - @learncard/didkit-plugin@2.0.3
+
+## 3.0.2
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/learn-cloud-client@2.0.0
+    - @learncard/core@11.0.2
+    - @learncard/helpers@2.1.1
+    - @learncard/didkit-plugin@2.0.2
+
+## 3.0.1
+
+### Patch Changes
+
+- Updated dependencies [[`119b802c54cb77dd6c66b08dc6de9aecdeaefcdf`](https://github.com/learningeconomy/LearnCard/commit/119b802c54cb77dd6c66b08dc6de9aecdeaefcdf), [`862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1`](https://github.com/learningeconomy/LearnCard/commit/862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1)]:
+    - @learncard/helpers@2.1.0
+    - @learncard/didkit-plugin@2.0.1
+    - @learncard/core@11.0.1
+    - @learncard/learn-cloud-client@2.0.0
+
 ## 3.0.0
 
 ### Major Changes

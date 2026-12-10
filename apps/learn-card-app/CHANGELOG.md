@@ -1,5 +1,75 @@
 # Changelog
 
+## 1.104.1
+
+### Patch Changes
+
+- [#2246](https://github.com/learningeconomy/LearnCard/pull/2246) [`6f913b00be600f4d28d3db1f78ebd1ac5bad64c8`](https://github.com/learningeconomy/LearnCard/commit/6f913b00be600f4d28d3db1f78ebd1ac5bad64c8) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Bump Capgo default channels after Capacitor plugin patches so OTA bundles do not land on older native builds (learn-card-app 1.0.13 → 1.0.14, scouts 1.0.8 → 1.0.9).
+
+- Updated dependencies []:
+    - @learncard/credential-library@3.0.3
+    - @learncard/helpers@2.1.2
+    - @learncard/network-brain-client@3.1.2
+    - @learncard/didkey-plugin@2.0.3
+    - @learncard/lca-api-plugin@5.0.1
+    - @learncard/ler-rs-plugin@1.0.3
+    - @learncard/open-badge-v2-plugin@2.0.3
+    - @learncard/openid4vc-plugin@1.0.3
+    - @learncard/render-method-plugin@20.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.3
+    - @learncard/react@5.0.3
+    - @learncard/sss-key-manager@1.1.1
+
+## 1.104.0
+
+### Minor Changes
+
+- [#2083](https://github.com/learningeconomy/LearnCard/pull/2083) [`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713) Thanks [@Custard7](https://github.com/Custard7)! - ClassLink account continuity (LC-2409), app side. A "Keep your LearnCard after school" step (personal email, code, then a passkey or recovery phrase) appears at transcript arrival, on School Connect and as a dashboard banner, behind the new `classlinkKeepAccount` feature flag (off by default). `PersonalEmailPrompt` now follows the server's account-continuity decision instead of client-only student and minor checks. `useClassLinkAccountContinuity` undoes a pending sign-in email change (`reconcilePending`) while loading, at most once a minute per account, and signs the device back in with its custom token (`applySignInToken`). A change refused for want of a recent sign-in says so and offers "Sign in again". The login page's personal-email hint shows only with the keep-account flags on.
+
+### Patch Changes
+
+- Updated dependencies [[`e5c660c32b04275f25975a2a350176fd395d93fb`](https://github.com/learningeconomy/LearnCard/commit/e5c660c32b04275f25975a2a350176fd395d93fb), [`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713)]:
+    - @learncard/lca-api-plugin@5.0.0
+    - @learncard/sss-key-manager@1.1.0
+    - @learncard/network-brain-client@3.1.1
+    - @learncard/credential-library@3.0.2
+    - @learncard/helpers@2.1.1
+    - @learncard/didkey-plugin@2.0.2
+    - @learncard/ler-rs-plugin@1.0.2
+    - @learncard/open-badge-v2-plugin@2.0.2
+    - @learncard/openid4vc-plugin@1.0.2
+    - @learncard/render-method-plugin@19.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.2
+    - @learncard/react@5.0.2
+
+## 1.103.0
+
+### Minor Changes
+
+- [#2176](https://github.com/learningeconomy/LearnCard/pull/2176) [`36681c3113deabdba4c9544b1667dd20c5b06ac2`](https://github.com/learningeconomy/LearnCard/commit/36681c3113deabdba4c9544b1667dd20c5b06ac2) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - HCP access is chosen in ConsentFlow terms. `terms.hcp.categories` is the person's pick from the contract's HCP section, and HCP grants made from a ConsentFlow contract follow it. The confirmation screen for a `?contract=` link has category toggles, and consenting issues the grant from those terms. Terms with no `hcp` keep the contract's access.
+
+- [#2193](https://github.com/learningeconomy/LearnCard/pull/2193) [`9b171e7fa5c5ee933c9b6b9f0465ae0bfbdc1f6f`](https://github.com/learningeconomy/LearnCard/commit/9b171e7fa5c5ee933c9b6b9f0465ae0bfbdc1f6f) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Let MCP hosts sign in to HCP in production (LC-2464). The brain gets an `hcpAuth` Lambda that serves an OAuth authorization server and the MCP endpoint on each `auth.<tenant>` host listed in `HCP_OAUTH_TENANTS` (none by default). Access tokens are ES256 `at+jwt` signed by a KMS key, with a JWKS published from its public key. Clients can identify themselves with a Client ID Metadata Document URL, or register dynamically while `HCP_OAUTH_DCR_ENABLED` is on. Pending sign-ins and codes live in Redis. Rotating refresh tokens are stored hashed in Neo4j: a new refresh token is handed out only once its rotation has committed, a retried refresh within 30 seconds gets the same answer while the grant is still live, other reuse revokes that token family, and refresh never outlives the grant. A retried refresh within that window only gets the cached pair when it asks for the same scope; otherwise it is `invalid_scope`. CIMD fetches refuse `client_id` URLs whose host is a special-use IP literal before connecting. A tenant record must be an `auth.<tenant>` host with its MCP endpoint at `/mcp` and an https consent origin. The app adds a `/connect-app` consent page where the person picks 1, 4 (the default) or 24 hours, or opts in separately to ongoing access.
+
+### Patch Changes
+
+- [#2194](https://github.com/learningeconomy/LearnCard/pull/2194) [`b1191573bbdb01992e330b814c64ec3627350297`](https://github.com/learningeconomy/LearnCard/commit/b1191573bbdb01992e330b814c64ec3627350297) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Group the app's startup code into fewer chunks. A logged-out page load now fetches about 20 JavaScript files instead of about 400, with the same amount of code.
+
+- [#2253](https://github.com/learningeconomy/LearnCard/pull/2253) [`122e2a09614769421d7c82af782523b672391e72`](https://github.com/learningeconomy/LearnCard/commit/122e2a09614769421d7c82af782523b672391e72) Thanks [@rhen92](https://github.com/rhen92)! - chore: [LC-2452] Remove Userflow from LearnCard entirely
+
+- Updated dependencies [[`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`119b802c54cb77dd6c66b08dc6de9aecdeaefcdf`](https://github.com/learningeconomy/LearnCard/commit/119b802c54cb77dd6c66b08dc6de9aecdeaefcdf), [`822f3d93f26eb7e53d34bdb9c068f140bd217d2c`](https://github.com/learningeconomy/LearnCard/commit/822f3d93f26eb7e53d34bdb9c068f140bd217d2c)]:
+    - @learncard/network-brain-client@3.1.0
+    - @learncard/helpers@2.1.0
+    - @learncard/credential-library@3.0.1
+    - @learncard/didkey-plugin@2.0.1
+    - @learncard/lca-api-plugin@4.0.1
+    - @learncard/ler-rs-plugin@1.0.1
+    - @learncard/open-badge-v2-plugin@2.0.1
+    - @learncard/openid4vc-plugin@1.0.1
+    - @learncard/render-method-plugin@18.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.1
+    - @learncard/react@5.0.1
+    - @learncard/sss-key-manager@1.0.1
+
 ## 1.102.0
 
 ### Minor Changes

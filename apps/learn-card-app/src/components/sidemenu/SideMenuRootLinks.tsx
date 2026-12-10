@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import numeral from 'numeral';
 import PreloadingLink from '../generic/PreloadingLink';
 
+import { getAiFeatureGateMessage } from '../ai-feature-gate/aiFeatureGateMessage';
 import * as m from '../../paraglide/messages.js';
 
 import { useFlags } from 'launchdarkly-react-client-sdk';
@@ -184,11 +185,7 @@ const SideMenuRootLinks: React.FC<SideMenuRootLinksProps> = ({ activeTab, setAct
                 type="button"
                 onClick={e => {
                     e.preventDefault();
-                    const msg =
-                        reason === 'disabled_minor'
-                            ? 'AI features are not available for users under 18.'
-                            : 'AI features are currently disabled. You can enable them in Privacy & Data from your profile.';
-                    presentToast(msg, { type: ToastTypeEnum.Error });
+                    presentToast(getAiFeatureGateMessage(reason), { type: ToastTypeEnum.Error });
                 }}
                 className={`learn-card-side-menu-secondary-list-item-link ${linkBackgroundStyles} ${textStyles} opacity-50`}
             >

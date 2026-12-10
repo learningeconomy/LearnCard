@@ -44,6 +44,8 @@ exports.provider = ({ options = {}, env = process.env } = {}) => ({
     LAMBDA_STAGE: options.stage || 'dev',
     // Non-secret product selector for the shared stage files (config.<tenant>.<stage>.json).
     CONFIG_TENANT: env.CONFIG_TENANT || 'learncard',
+    // LC-2464: HCP OAuth opt-in (src/config/hcpOAuthDeployment.ts), emitted only when set.
+    ...pickNonEmpty(['HCP_OAUTH_DEPLOYMENT'], env),
     PORT: String(options.httpPort || '3000'),
     READABLE_DELIVERY_KMS_KEY_ARN: { 'Fn::GetAtt': ['ReadableDeliveryKey', 'Arn'] },
     REDIS_HOST: { 'Fn::GetAtt': ['ElasticCacheCluster', 'RedisEndpoint.Address'] },

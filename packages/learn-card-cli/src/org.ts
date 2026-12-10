@@ -79,29 +79,7 @@ export const runOrgApply = async (file: string, options: OrgApplyOptions): Promi
                 ),
             network: resolveServices(project.env, options.network).network,
             provisionReadable: async (profileId, displayName, requestId) => {
-                // LC-2369 is deployed independently. Use its authenticated client route, and
-                // fail before issuing a token if the network cannot enable this disclosure.
-                const client = await learnCard.invoke.getLCNClient();
-                type Provision = {
-                    readableDelivery: {
-                        createRecipient: {
-                            mutate: (input: {
-                                profileId: string;
-                                displayName: string;
-                                requestId: string;
-                                disclosureVersion: '2';
-                                acceptDelegatedAuthority: true;
-                            }) => Promise<{
-                                profileId: string;
-                                enabled: boolean;
-                                disclosureVersion: string;
-                            }>;
-                        };
-                    };
-                };
-                const result = await (
-                    client as unknown as Provision
-                ).readableDelivery.createRecipient.mutate({
+                const result = await learnCard.invoke.createReadableDeliveryRecipient({
                     profileId,
                     displayName,
                     requestId,

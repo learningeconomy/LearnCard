@@ -1,5 +1,56 @@
 # @learncard/vc-api-service
 
+## 1.0.23
+
+### Patch Changes
+
+- Updated dependencies [[`ea337166057bed7ebee4e1e1312b89d3031ce467`](https://github.com/learningeconomy/LearnCard/commit/ea337166057bed7ebee4e1e1312b89d3031ce467)]:
+    - @learncard/types@7.3.0
+    - @learncard/core@11.0.3
+    - @learncard/didkey-plugin@2.0.3
+    - @learncard/didkit-plugin@2.0.3
+    - @learncard/encryption-plugin@2.0.3
+    - @learncard/learn-card-plugin@2.0.3
+    - @learncard/vc-plugin@2.0.3
+    - @learncard/vc-templates-plugin@2.0.3
+    - @learncard/crypto-plugin@3.0.3
+    - @learncard/dynamic-loader-plugin@2.0.3
+    - @learncard/expiration-plugin@2.0.3
+
+## 1.0.22
+
+### Patch Changes
+
+- Updated dependencies [[`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713)]:
+    - @learncard/types@7.2.0
+    - @learncard/core@11.0.2
+    - @learncard/didkey-plugin@2.0.2
+    - @learncard/didkit-plugin@2.0.2
+    - @learncard/encryption-plugin@2.0.2
+    - @learncard/learn-card-plugin@2.0.2
+    - @learncard/vc-plugin@2.0.2
+    - @learncard/vc-templates-plugin@2.0.2
+    - @learncard/crypto-plugin@3.0.2
+    - @learncard/dynamic-loader-plugin@2.0.2
+    - @learncard/expiration-plugin@2.0.2
+
+## 1.0.21
+
+### Patch Changes
+
+- Updated dependencies [[`74311059e5ec0b0af00e8be09f5243c226b58dc8`](https://github.com/learningeconomy/LearnCard/commit/74311059e5ec0b0af00e8be09f5243c226b58dc8), [`36681c3113deabdba4c9544b1667dd20c5b06ac2`](https://github.com/learningeconomy/LearnCard/commit/36681c3113deabdba4c9544b1667dd20c5b06ac2), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`d8c27a75c3b049acb33937079cebb288cfc9b419`](https://github.com/learningeconomy/LearnCard/commit/d8c27a75c3b049acb33937079cebb288cfc9b419), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`119b802c54cb77dd6c66b08dc6de9aecdeaefcdf`](https://github.com/learningeconomy/LearnCard/commit/119b802c54cb77dd6c66b08dc6de9aecdeaefcdf), [`862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1`](https://github.com/learningeconomy/LearnCard/commit/862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1)]:
+    - @learncard/types@7.1.0
+    - @learncard/didkit-plugin@2.0.1
+    - @learncard/core@11.0.1
+    - @learncard/didkey-plugin@2.0.1
+    - @learncard/encryption-plugin@2.0.1
+    - @learncard/learn-card-plugin@2.0.1
+    - @learncard/vc-plugin@2.0.1
+    - @learncard/vc-templates-plugin@2.0.1
+    - @learncard/crypto-plugin@3.0.1
+    - @learncard/dynamic-loader-plugin@2.0.1
+    - @learncard/expiration-plugin@2.0.1
+
 ## 1.0.20
 
 ### Patch Changes
