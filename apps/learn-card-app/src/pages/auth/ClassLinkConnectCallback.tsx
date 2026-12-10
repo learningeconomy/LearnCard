@@ -35,11 +35,12 @@ const ClassLinkConnectCallback: React.FC = () => {
     const history = useHistory();
     const queryClient = useQueryClient();
     const { presentToast } = useToast();
-    const { state: authState } = useAppAuth();
+    const { state: authState, walletReady } = useAppAuth();
     const { mutateAsync: connect } = useClassLinkConnect();
     const { initWallet } = useWallet();
     const hasRun = useRef(false);
-    const isReady = authState.status === 'ready';
+    // The coordinator can be ready before the app has constructed the wallet.
+    const isReady = authState.status === 'ready' && walletReady;
 
     const fail = (message: string, path = SCHOOL_CONNECT_PATH) => {
         presentToast(message, { type: ToastTypeEnum.Error, hasDismissButton: true });

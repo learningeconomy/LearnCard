@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     search: '',
     currentUser: null as { id: string } | null,
     authStatus: 'ready',
+    walletReady: true,
     replace: vi.fn(),
     presentToast: vi.fn(),
     exchangeCode: vi.fn(),
@@ -55,7 +56,7 @@ vi.mock('../../hooks/useFirebase', () => ({
 }));
 vi.mock('../../providers/AuthCoordinatorProvider', () => ({
     useAuthCoordinator: () => ({ logout: mocks.logout }),
-    useAppAuth: () => ({ state: { status: mocks.authStatus } }),
+    useAppAuth: () => ({ state: { status: mocks.authStatus }, walletReady: mocks.walletReady }),
 }));
 vi.mock('../../auth/classlink/classlinkPkce', () => ({
     CLASSLINK_START_PATH: '/auth/classlink/start',
@@ -106,6 +107,7 @@ describe('ClassLinkCallback (sign-in)', () => {
         vi.clearAllMocks();
         resetClassLinkCallbackClaims();
         mocks.authStatus = 'ready';
+        mocks.walletReady = true;
         sessionStorage.clear();
         mocks.search = '?code=code-1&state=state-1';
         // Real single-use behaviour: the second consume finds nothing.
@@ -241,6 +243,7 @@ describe('ClassLinkCallback (School Connect)', () => {
         vi.clearAllMocks();
         resetClassLinkCallbackClaims();
         mocks.authStatus = 'ready';
+        mocks.walletReady = true;
         mocks.search = '?code=code-2&state=state-1';
         let stored: (typeof ATTEMPT & { redirectTo?: string }) | null = {
             ...ATTEMPT,
@@ -266,6 +269,19 @@ describe('ClassLinkCallback (School Connect)', () => {
         expect(mocks.connect).toHaveBeenCalledTimes(1);
         expect(mocks.applyPrivate).toHaveBeenCalledWith(mocks.wallet);
         expect(mocks.presentToast).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for wallet initialization before starting School Connect', async () => {
+        mocks.walletReady = false;
+        mocks.connect.mockResolvedValue({ isStudent: false });
+        const { rerender } = render(<ClassLinkConnectCallback />);
+        expect(mocks.connect).not.toHaveBeenCalled();
+        expect(mocks.consume).not.toHaveBeenCalled();
+
+        mocks.walletReady = true;
+        rerender(<ClassLinkConnectCallback />);
+        await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/school-connect'));
+        expect(mocks.connect).toHaveBeenCalledTimes(1);
     });
 
     it('shows a translated outage message when ClassLink is unavailable', async () => {
