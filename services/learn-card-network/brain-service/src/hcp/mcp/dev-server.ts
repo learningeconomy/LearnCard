@@ -13,7 +13,7 @@
  *    Default: an in-memory harness seeded with one grant and one entry.
  *  - HCP_OAUTH_CONSENT_APP_URL: the LearnCard app that takes consent
  *    (default http://localhost:3000).
- *  - HCP_OAUTH_TOKEN_SECRET: derives the dev ES256 key; the brain must use the same one to verify
+ *  - HCP_OAUTH_TOKEN_SECRET: derives the dev ES384 key; the brain must use the same one to verify
  *    request tickets and sign consent assertions (default: a local-dev constant).
  *  - HCP_OAUTH_ISSUER_URL: the AS's public base URL (issuer, PRM resource, client DID
  *    host); must equal the brain's HCP_OAUTH_ISSUER_URL. Default http://127.0.0.1:<port>.

@@ -1,5 +1,14 @@
 # @learncard/didkit-plugin-node
 
+## 1.0.3
+
+### Patch Changes
+
+- Updated dependencies [[`ea337166057bed7ebee4e1e1312b89d3031ce467`](https://github.com/learningeconomy/LearnCard/commit/ea337166057bed7ebee4e1e1312b89d3031ce467)]:
+    - @learncard/types@7.3.0
+    - @learncard/core@11.0.3
+    - @learncard/didkit-plugin@2.0.3
+
 ## 1.0.2
 
 ### Patch Changes
