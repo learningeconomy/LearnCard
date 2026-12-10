@@ -21,7 +21,7 @@ export const hcpRouter = t.router({
 
 export type HcpRouter = typeof hcpRouter;
 
-export { createHcpLambdaHandler } from './lambda';
+export { fillRawHeaders as hcpLambdaRequest } from './lambda';
 
 /**
  * Deletes everything HCP holds for a Context Subject (their profile DID): entries,

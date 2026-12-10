@@ -6,6 +6,7 @@
  * Every request here is a v2 event through the Lambda handler, including the OAuth flow
  * that mints the token.
  */
+import serverlessHttp from 'serverless-http';
 import { describe, expect, it } from 'vitest';
 import type {
     APIGatewayProxyEventV2,
@@ -19,7 +20,7 @@ import { createGrant } from '../v1/service/grants';
 import { grantInput, makeHarness, subject, SUBJECT_DID } from '../v1/service/test-harness';
 import { createHcpMcpApp, HCP_MCP_PATH } from './app';
 import { HCP_MCP_TOOL_NAMES } from './tools';
-import { createHcpLambdaHandler } from '../lambda';
+import { fillRawHeaders } from '../lambda';
 
 const ISSUER = 'https://auth.stage.example';
 
@@ -81,7 +82,7 @@ describe('HCP MCP through the Lambda adapter (API Gateway HTTP API v2)', () => {
         consentAppUrl: 'http://app.test',
         devTypedConsent: true,
     });
-    const handler = createHcpLambdaHandler(app);
+    const handler = serverlessHttp(app, { request: fillRawHeaders });
 
     const mintToken = async (): Promise<string> => {
         const grant = await createGrant(harness.deps, subject, grantInput({ actions: ['read'] }));

@@ -1,5 +1,4 @@
 import type { IncomingMessage } from 'node:http';
-import serverlessHttp from 'serverless-http';
 
 /**
  * serverless-http builds an IncomingMessage with `headers` but an empty `rawHeaders`.
@@ -7,8 +6,12 @@ import serverlessHttp from 'serverless-http';
  * which reads `Content-Type` (and the other single-value headers) from `rawHeaders`, so
  * behind API Gateway the transport saw no Content-Type and answered 415. Real Node HTTP
  * servers always fill both; this fills the missing one from `headers`.
+ *
+ * Pass it as serverless-http's `request` option for the `hcpAuth` Lambda. It must not
+ * import serverless-http: that is a devDependency, and the hosted Docker image installs
+ * production dependencies only, while this module loads with the app.
  */
-const fillRawHeaders = (request: IncomingMessage): void => {
+export const fillRawHeaders = (request: IncomingMessage): void => {
     if (request.rawHeaders.length > 0) return;
     request.rawHeaders = Object.entries(request.headers).flatMap(([name, value]) =>
         Array.isArray(value)
@@ -18,7 +21,3 @@ const fillRawHeaders = (request: IncomingMessage): void => {
               : [name, value]
     );
 };
-
-/** The `hcpAuth` Lambda handler: an Express app behind API Gateway HTTP API v2. */
-export const createHcpLambdaHandler = (app: Parameters<typeof serverlessHttp>[0]) =>
-    serverlessHttp(app, { request: fillRawHeaders });
