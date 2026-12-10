@@ -116,6 +116,29 @@ describe('referral program draft', () => {
         });
     });
 
+    it('imports explicit defaults with the same meaning as the CLI', () => {
+        const draft = { ...makeDraft(), verifiableDataFields: [], readable: false, webhookEnv: '' };
+        const spec = validateReferralProgramDraft(draft).data!;
+        const program = spec.referralPrograms![0]!;
+        const yaml = exportReferralProgramYaml({
+            ...spec,
+            referralPrograms: [
+                {
+                    ...program,
+                    outcomes: {
+                        mode: 'direct',
+                        issuer: draft.outcomeIssuer.profileId,
+                        category: draft.outcomeCategory,
+                        required: false,
+                    },
+                    asks: { personal: [{ key: 'email', required: false }], verifiableData: [] },
+                    delivery: { readable: false },
+                },
+            ],
+        });
+        expect(importReferralProgramYaml(yaml)).toEqual(draft);
+    });
+
     it('rejects imported YAML that would lose unsupported settings', () => {
         const { data: spec } = validateReferralProgramDraft(makeDraft());
         const program = spec!.referralPrograms![0]!;

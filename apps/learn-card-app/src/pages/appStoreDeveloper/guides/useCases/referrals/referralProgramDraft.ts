@@ -153,7 +153,7 @@ export class ReferralProgramImportError extends Error {
 const parseField = (field: string | ReferralFieldDraft): ReferralFieldDraft =>
     typeof field === 'string' ? { key: field, required: false } : field;
 
-/** Restore one program exported by this guide without dropping settings it cannot edit. */
+/** Restore one direct program without dropping settings the guide cannot edit. */
 export const importReferralProgramYaml = (text: string): ReferralProgramDraft => {
     let input: unknown;
     try {
@@ -203,8 +203,33 @@ export const importReferralProgramYaml = (text: string): ReferralProgramDraft =>
     if (program.delivery?.webhook) draft.webhookUrl = program.delivery.webhook;
 
     const canonical = validateReferralProgramDraft(draft);
-    const { mode: _mode, ...directOutcome } = outcomes;
-    const normalized = { ...spec, referralPrograms: [{ ...program, outcomes: directOutcome }] };
+    const { mode: _mode, required, ...directOutcome } = outcomes;
+    const personal = serializeFields(draft.personalFields);
+    const verifiableData = serializeFields(draft.verifiableDataFields);
+    const normalized = {
+        ...spec,
+        referralPrograms: [
+            {
+                ...program,
+                outcomes: { ...directOutcome, ...(required && { required }) },
+                asks:
+                    personal.length || verifiableData.length
+                        ? {
+                              ...(personal.length && { personal }),
+                              ...(verifiableData.length && { verifiableData }),
+                          }
+                        : undefined,
+                delivery:
+                    draft.readable || draft.webhookUrl || draft.webhookEnv
+                        ? {
+                              ...(draft.readable && { readable: true }),
+                              ...(draft.webhookUrl && { webhook: draft.webhookUrl }),
+                              ...(draft.webhookEnv && { webhookEnv: draft.webhookEnv }),
+                          }
+                        : undefined,
+            },
+        ],
+    };
     if (!canonical.success || JSON.stringify(canonical.data) !== JSON.stringify(normalized))
         throw new ReferralProgramImportError('unsupported_spec');
     return draft;
