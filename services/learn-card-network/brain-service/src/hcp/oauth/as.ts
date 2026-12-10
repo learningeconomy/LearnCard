@@ -402,7 +402,12 @@ const bindPending = async (
     }
 
     const live = toGrant(grant);
-    const requested = parseScopeString(pending.scope);
+    // Contracts made for a sign-in are read only, so a write request there is a request
+    // to read that category.
+    const asked = parseScopeString(pending.scope);
+    const requested = fromTerms
+        ? [...new Set(asked.map(scope => scope.replace(/:write$/, ':read')))]
+        : asked;
     const grantedScopes = live.scopes;
     const allowed = requested.filter(scope => grantedScopes.includes(scope));
     const tooWide = fromTerms

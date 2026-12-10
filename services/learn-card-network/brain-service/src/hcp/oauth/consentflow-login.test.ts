@@ -276,6 +276,22 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
         expect(await dead.json()).toMatchObject({ error: 'invalid_grant' });
     });
 
+    it('reads a category for a host that asked only to write it', async () => {
+        const { clientId, verifier, ticket, clientDid } = await signIn(
+            'hcp:general_preferences:write'
+        );
+        const prepared = await prepareOAuthConsent(subject, { ticket }, config, ensure);
+        expect(ensured.at(-1)!.hcp.actions).toEqual(['read']);
+        await accept(prepared.contractUri, clientDid, ['general_preferences']);
+        const approval = await approveOAuthFromTerms(harness.deps, subject, { ticket }, config);
+        const { exchange } = await finish(approval.completeUrl, clientId);
+        const res = await exchange(verifier);
+        expect(res.status).toBe(200);
+        expect(((await res.json()) as { scope: string }).scope).toBe(
+            'hcp:general_preferences:read'
+        );
+    });
+
     it('keeps PKCE: a wrong code_verifier gets no token', async () => {
         const { clientId, ticket, clientDid } = await signIn();
         const prepared = await prepareOAuthConsent(subject, { ticket }, config, ensure);

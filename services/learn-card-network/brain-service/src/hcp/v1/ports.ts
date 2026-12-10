@@ -32,7 +32,6 @@ import {
 /** The HCP Provider identifier: this brain instance's did:web. */
 export const providerId = (): string => getServerDidWebDID();
 
-/** ConsentFlow contracts, read through the brain's contract access layer (LC-2421). */
 /**
  * ConsentFlow stores "no expiry" as a blank string as well as no value (the app's
  * Privacy & data edit sends `expiresAt: ''`), and treats both as open-ended
@@ -41,6 +40,7 @@ export const providerId = (): string => getServerDidWebDID();
 const expiryOrNull = (expiresAt: string | null | undefined): string | null =>
     expiresAt?.trim() ? expiresAt : null;
 
+/** ConsentFlow contracts, read through the brain's contract access layer (LC-2421). */
 export const contracts: HcpContracts = {
     current: async contractUri => {
         const isContract = (() => {
