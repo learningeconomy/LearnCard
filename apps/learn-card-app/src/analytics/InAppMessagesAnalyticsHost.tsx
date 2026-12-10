@@ -4,9 +4,10 @@ import { InAppMessageHost, useMyCampaigns } from 'learn-card-base';
 import { useAnalytics } from './context';
 import { AnalyticsEvents } from './events';
 import { useCampaignTestDelivery } from '../pages/campaigns/useCampaignTestDelivery';
+import { useAppAuth } from '../providers/AuthCoordinatorProvider';
 
 /** Mount below AnalyticsContextProvider so telemetry respects the app's consent settings. */
-export const InAppMessagesAnalyticsHost: React.FC = () => {
+const ActiveInAppMessagesAnalyticsHost: React.FC = () => {
     const campaigns = useMyCampaigns();
     const { track } = useAnalytics();
     const history = useHistory();
@@ -41,4 +42,11 @@ export const InAppMessagesAnalyticsHost: React.FC = () => {
             }}
         />
     );
+};
+
+/** Keep campaign queries, message presentation and impression tracking unmounted until
+ * the ClassLink account handoff has settled. School Connect keeps its existing behavior. */
+export const InAppMessagesAnalyticsHost: React.FC = () => {
+    const { classLinkSignInHandoff } = useAppAuth();
+    return classLinkSignInHandoff ? null : <ActiveInAppMessagesAnalyticsHost />;
 };
