@@ -14,6 +14,9 @@ import MobileNavBar from './components/mobile-nav-bar/MobileNavBar';
 import { preloadRoutes } from './components/mobile-nav-bar/RoutesOutlet';
 import { afterFirstScreen } from 'learn-card-base/helpers/firstScreen';
 import { ClassLinkHandoff } from './pages/auth/ClassLinkHandoff';
+import { ClassLinkProgress } from './pages/auth/ClassLinkProgress';
+import { useClassLinkDestinationProgress } from './pages/auth/useClassLinkDestinationProgress';
+import { ClassLinkAwareModals } from './pages/auth/ClassLinkAwareModals';
 import { getClassLinkPage } from './auth/classlink/classlinkPkce';
 import LoginLoadingPage from './pages/login/LoginPageLoader/LoginLoader';
 import GenericErrorBoundary from './components/generic/GenericErrorBoundary';
@@ -62,7 +65,7 @@ import MyLearnCardModal, {
 } from './components/learncard/MyLearnCardModal';
 import { useSentryIdentify } from './constants/useSentryIdentify';
 
-import { Modals, getLogger } from 'learn-card-base';
+import { getLogger } from 'learn-card-base';
 import { SharedI18nProvider } from './i18n/SharedI18nProvider';
 import { LocaleProfileSync } from './i18n/useSyncLocaleToProfile';
 import { useSetAnalyticsUserId, useAnalytics, useScreenView } from '@analytics';
@@ -130,7 +133,17 @@ const AppRouter: React.FC = () => {
             coordinatorState.status === 'needs_recovery' ||
             coordinatorState.status === 'error'
         );
-    useDashboardPathMark('shell_commit', !showOfflineBootGate && !initLoading);
+    const { onSignInComplete, showDestinationProgress } = useClassLinkDestinationProgress(
+        classLinkPage,
+        initLoading,
+        coordinatorState.status === 'idle'
+    );
+    const signInHandoff =
+        classLinkPage === 'start' || classLinkPage === 'signIn' || showDestinationProgress;
+    useDashboardPathMark(
+        'shell_commit',
+        !showOfflineBootGate && !initLoading && !showDestinationProgress
+    );
 
     // Native splash bridge. The Capacitor splash is configured with
     // launchAutoHide=false so it stays visible during the entire JS bootstrap
@@ -468,7 +481,7 @@ const AppRouter: React.FC = () => {
     useScreenView();
     useAutoVerifyContactMethodWithProofOfLogin();
     useFinalizeInboxCredentials();
-    useTranscriptPrompt();
+    useTranscriptPrompt(signInHandoff);
 
     const saved_email = window.localStorage.getItem('emailForSignIn');
 
@@ -559,6 +572,8 @@ const AppRouter: React.FC = () => {
     // recreated, resetting its internal step state (bouncing the user back to
     // the age gate). Keeping it as a persistent sibling of the loader/app
     // content preserves the live modal instance across the transition. It
+    // An explicit ClassLink account handoff is the exception: it discards prompt
+    // instances from the account being replaced. The ordinary modal host
     // must also survive error fallbacks: the LC-2086 feedback flow lets an
     // error boundary open a feedback composer through the modal host, so the
     // host cannot unmount when the guarded surface swaps to its fallback.
@@ -578,7 +593,10 @@ const AppRouter: React.FC = () => {
                             key={location.key}
                             page={classLinkPage}
                             initializing={initLoading}
+                            onSignInComplete={onSignInComplete}
                         />
+                    ) : showDestinationProgress ? (
+                        <ClassLinkProgress page="signIn" />
                     ) : initLoading ? (
                         <LoginLoadingPage />
                     ) : (
@@ -614,7 +632,7 @@ const AppRouter: React.FC = () => {
                     )}
                 </div>
             </GenericErrorBoundary>
-            <Modals />
+            <ClassLinkAwareModals suspended={signInHandoff} />
             <ReducedMotionManager />
         </SharedI18nProvider>
     );

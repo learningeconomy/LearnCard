@@ -9,10 +9,11 @@ const handlers = {
     connect: lazyWithRetry(() => import('./ClassLinkConnectCallback')),
 };
 
-export const ClassLinkHandoff: React.FC<{ page: ClassLinkPage; initializing: boolean }> = ({
-    page,
-    initializing,
-}) => {
+export const ClassLinkHandoff: React.FC<{
+    page: ClassLinkPage;
+    initializing: boolean;
+    onSignInComplete?: () => void;
+}> = ({ page, initializing, onSignInComplete }) => {
     // Wait for the existing session to settle once. Logging out and signing back in
     // can flip the boot gate again while this same callback is still running.
     const [started, setStarted] = useState(!initializing);
@@ -26,7 +27,11 @@ export const ClassLinkHandoff: React.FC<{ page: ClassLinkPage; initializing: boo
             <ClassLinkProgress page={page} />
             {started && (
                 <Suspense fallback={null}>
-                    <Handler />
+                    {page === 'signIn' ? (
+                        <handlers.signIn onSignInComplete={onSignInComplete} />
+                    ) : (
+                        <Handler />
+                    )}
                 </Suspense>
             )}
         </>

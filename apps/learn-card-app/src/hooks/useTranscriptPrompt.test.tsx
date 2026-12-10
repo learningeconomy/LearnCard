@@ -187,6 +187,18 @@ describe('useTranscriptPrompt', () => {
         expect(mocks.newModal).not.toHaveBeenCalled();
     });
 
+    it('defers the transcript prompt while an explicit handoff is active', async () => {
+        const { rerender } = renderHook(({ suspended }) => useTranscriptPrompt(suspended), {
+            initialProps: { suspended: true },
+        });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(mocks.newModal).not.toHaveBeenCalled();
+
+        rerender({ suspended: false });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(mocks.newModal).toHaveBeenCalledTimes(1);
+    });
+
     it('waits for a provider overlay (e.g. the first-time PIN prompt) instead of stacking', async () => {
         mocks.providerOverlayOpen = true;
         const { rerender } = renderHook(() => useTranscriptPrompt());

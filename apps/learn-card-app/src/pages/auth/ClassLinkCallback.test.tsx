@@ -126,8 +126,10 @@ describe('ClassLinkCallback (sign-in)', () => {
     afterEach(cleanup);
 
     it('signs in once and records the ClassLink login method', async () => {
-        render(<ClassLinkCallback />);
+        const onSignInComplete = vi.fn();
+        render(<ClassLinkCallback onSignInComplete={onSignInComplete} />);
         await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/wallet'));
+        expect(onSignInComplete).toHaveBeenCalledOnce();
         expect(getClassLinkDisplayName()).toBe('Example Learner');
         expect(mocks.signIn).toHaveBeenCalledWith('custom-token', {
             loginMethod: 'classlink',
@@ -173,9 +175,11 @@ describe('ClassLinkCallback (sign-in)', () => {
 
     it('shows the error and returns to /login when the Firebase sign-in fails', async () => {
         mocks.signIn.mockRejectedValue(Object.assign(new Error('x'), { code: 'auth/network' }));
-        render(<ClassLinkCallback />);
+        const onSignInComplete = vi.fn();
+        render(<ClassLinkCallback onSignInComplete={onSignInComplete} />);
         await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/login'));
         expect(getClassLinkDisplayName()).toBe('');
+        expect(onSignInComplete).not.toHaveBeenCalled();
         expect(mocks.replace).not.toHaveBeenCalledWith('/wallet');
         expect(mocks.presentToast).toHaveBeenCalledWith(
             m['login.classlink.failed'](),

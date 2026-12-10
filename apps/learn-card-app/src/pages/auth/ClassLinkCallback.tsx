@@ -48,7 +48,9 @@ const shouldRestartLaunch = (code: string | null): boolean => {
     return true;
 };
 
-const ClassLinkSignInCallback: React.FC = () => {
+const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
+    onSignInComplete,
+}) => {
     const query = usePathQuery();
     const history = useHistory();
     const { logout: coordinatorLogout } = useAuthCoordinator();
@@ -143,6 +145,7 @@ const ClassLinkSignInCallback: React.FC = () => {
                             : undefined;
                     if (requestRedirect && destination)
                         redirectStore.set.clearRequestRedirect(requestRedirect.requestId);
+                    onSignInComplete?.();
                     history.replace(destination || attempt.redirectTo || '/wallet');
                 } else {
                     throw new Error('No token returned');
@@ -183,6 +186,7 @@ const ClassLinkSignInCallback: React.FC = () => {
         exchangeCode,
         presentToast,
         currentAuthUser,
+        onSignInComplete,
     ]);
 
     return null;

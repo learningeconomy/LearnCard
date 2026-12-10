@@ -27,6 +27,8 @@ import React, {
     useRef,
 } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { useLocation } from 'react-router-dom';
+import { getClassLinkPage } from '../auth/classlink/classlinkPkce';
 import { clearClassLinkDisplayName } from '../auth/classlink/classlinkDisplayName';
 
 import type { LCNProfile } from '@learncard/types';
@@ -526,6 +528,10 @@ const AuthSessionManager: React.FC<{
     authProvider: AuthProvider | null;
 }> = ({ children, authProvider }) => {
     const coordinator = useBaseAuthCoordinator();
+    const { pathname, search } = useLocation();
+    // Keep the callback intent stable even after its stored attempt is consumed.
+    const classLinkPage = useMemo(() => getClassLinkPage(pathname, search), [pathname, search]);
+    const classLinkSignIn = classLinkPage === 'start' || classLinkPage === 'signIn';
     const { presentToast } = useToast();
     const signInAdapter = useSignInAdapter();
     const queryClient = useQueryClient();
@@ -720,6 +726,22 @@ const AuthSessionManager: React.FC<{
     }, []);
     const [showRecoveryPinReset, setShowRecoveryPinReset] = useState(false);
     const readyDid = coordinator.state.status === 'ready' ? coordinator.state.did : undefined;
+    const previousReadyDid = useRef(readyDid);
+    useEffect(() => {
+        const previous = previousReadyDid.current;
+        previousReadyDid.current = readyDid;
+        if (!classLinkSignIn || !previous || previous === readyDid) return;
+        // The previous account has actually left. Discard prompt-owned callbacks;
+        // never carry them into the school account after the handoff.
+        setDeviceLinkVisible(false);
+        setRecoveryPinSetupReason(null);
+        pinSetupCallbacksRef.current = {};
+        setShowRecoveryPinReset(false);
+        setShowRecoverySetup(false);
+        recoverySetupOptionsRef.current = {};
+        recoveryRequestCloseRef.current = null;
+    }, [classLinkSignIn, readyDid]);
+
     const readyPinEnabled =
         coordinator.state.status === 'ready' ? coordinator.state.escrowPin?.enabled : undefined;
     const readyEnrollment =
@@ -1643,7 +1665,7 @@ const AuthSessionManager: React.FC<{
     return (
         <AppAuthContext.Provider value={enrichedValue}>
             {children}
-            {coordinator.state.status === 'ready' && (
+            {!classLinkSignIn && coordinator.state.status === 'ready' && (
                 <div
                     className="fixed inset-x-4 z-[10000] max-w-md mx-auto space-y-v3-2"
                     style={{ top: 'calc(1.5rem + var(--ion-safe-area-top, 0px))' }}
@@ -1673,7 +1695,7 @@ const AuthSessionManager: React.FC<{
             )}
 
             {/* ── Recovery overlay ─────────────────────────────── */}
-            {showRecovery && (
+            {showRecovery && (!classLinkSignIn || status !== 'needs_recovery') && (
                 <RecoveryFlowModal
                     escrowRecovery={{
                         // PIN sign-in is offered with a bound login and, for a lost login,
@@ -2005,7 +2027,8 @@ const AuthSessionManager: React.FC<{
             )}
 
             {/* ── Post-PIN-sign-in review (once; before any PIN prompt) ── */}
-            {coordinator.state.status === 'ready' &&
+            {!classLinkSignIn &&
+                coordinator.state.status === 'ready' &&
                 coordinator.state.pinSignIn &&
                 !secureAccountOpen && (
                     <PinSignInReviewSheet
@@ -2031,7 +2054,8 @@ const AuthSessionManager: React.FC<{
                 )}
 
             {/* ── Secure my account / sign out of all other devices ── */}
-            {secureAccountOpen &&
+            {!classLinkSignIn &&
+                secureAccountOpen &&
                 authProvider &&
                 coordinator.state.status === 'ready' &&
                 (secureSessionValid === null ? (
@@ -2090,7 +2114,8 @@ const AuthSessionManager: React.FC<{
                 ))}
 
             {/* ── Choose a new PIN (wrong entries recorded against the current PIN) ── */}
-            {pinChangeOpen &&
+            {!classLinkSignIn &&
+                pinChangeOpen &&
                 !recoveryPinSetupReason &&
                 coordinator.state.status === 'ready' &&
                 !coordinator.state.pinSignIn &&
@@ -2107,7 +2132,8 @@ const AuthSessionManager: React.FC<{
                     />
                 )}
 
-            {recoveryPinSetupReason &&
+            {!classLinkSignIn &&
+                recoveryPinSetupReason &&
                 coordinator.state.status === 'ready' &&
                 !coordinator.state.pinSignIn &&
                 !secureAccountOpen && (
@@ -2170,7 +2196,7 @@ const AuthSessionManager: React.FC<{
             )}
 
             {/* ── Device link overlay (approver) ────────────── */}
-            {deviceLinkVisible && coordinator.state.status === 'ready' && (
+            {!classLinkSignIn && deviceLinkVisible && coordinator.state.status === 'ready' && (
                 <DeviceLinkOverlay
                     did={coordinator.state.did}
                     keyDerivation={keyDerivation}
@@ -2182,7 +2208,8 @@ const AuthSessionManager: React.FC<{
             )}
 
             {/* ── Recovery setup prompt (new users) ───────────── */}
-            {showRecoverySetup &&
+            {!classLinkSignIn &&
+                showRecoverySetup &&
                 authProvider &&
                 coordinator.state.status === 'ready' &&
                 keyDerivation.setupRecoveryMethod &&
