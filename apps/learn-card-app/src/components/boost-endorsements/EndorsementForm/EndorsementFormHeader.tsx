@@ -27,13 +27,9 @@ export const EndorsementFormHeader: React.FC<{
     const boldSpan = <span className="font-semibold" />;
     const subjectName = issueeProfile?.displayName || issueeName;
 
-    let headerImage = issueeProfile?.image ? (
+    let headerImage = issueeProfile ? (
         <UserProfilePicture
-            user={{
-                profileId: issueeProfile?.profileId,
-                name: issueeProfile?.displayName,
-                image: issueeProfile?.image,
-            }}
+            user={issueeProfile}
             customImageClass="w-full h-full object-cover"
             customContainerClass="flex items-center justify-center h-full w-full text-white font-medium text-4xl"
         />
@@ -90,7 +86,7 @@ export const EndorsementFormHeader: React.FC<{
         <div className="ion-padding bg-white mt-[var(--ion-safe-area-top,0px)] rounded-b-[30px] overflow-hidden shadow-md min-h-[110px] w-full">
             <div className="flex items-center justify-normal p-2">
                 <div className="flex items-start gap-4">
-                    <div className="w-[60px] h-[60px] min-w-[60px] min-h-[60px] flex items-center justify-center">
+                    <div className="flex size-[60px] shrink-0 items-center justify-center">
                         {headerImage}
                     </div>
                     <div className="flex flex-col items-start justify-center">
