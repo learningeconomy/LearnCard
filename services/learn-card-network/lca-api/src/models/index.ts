@@ -9,3 +9,4 @@ export * from './EscrowHold';
 export * from './AuthSubject';
 export * from './ClassLinkIdentity';
 export * from './TranscriptRequest';
+export * from './AccountDeletion';

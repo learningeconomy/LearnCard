@@ -70,7 +70,6 @@ const TENANT_UNIQUE_FIELDS: UniqueFieldCheck[] = [
     { path: 'native.deepLinkDomains', label: 'Deep Link Domains' },
     { path: 'observability.sentryDsn', label: 'Sentry DSN' },
     { path: 'observability.launchDarklyClientId', label: 'LaunchDarkly Client ID' },
-    { path: 'observability.userflowToken', label: 'Userflow Token' },
     { path: 'links.appStoreUrl', label: 'App Store URL' },
     { path: 'links.playStoreUrl', label: 'Play Store URL' },
     { path: 'storage.apiKey', label: 'Filestack API Key' },

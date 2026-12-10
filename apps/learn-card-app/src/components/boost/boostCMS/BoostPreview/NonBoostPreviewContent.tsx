@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { BoostPreviewTabsEnum } from '../../../boost-preview-tabs/boost-preview-tabs.helpers';
 import { boostPreviewStore } from 'learn-card-base';
 import { Capacitor } from '@capacitor/core';
@@ -126,6 +126,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
     isPreview = false,
 }) => {
     const { track } = useAnalytics();
+    const previewContentId = useId();
     // A preview flag must not hide verification of an already signed credential.
     const isUnsignedPreview =
         isPreview && !credential?.proof && !credential?.boostCredential?.proof;
@@ -155,7 +156,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
     const { isMobile } = useDeviceTypeByWidth();
 
     useEffect(() => {
-        if (isUnsignedPreview) return;
+        if (isUnsignedPreview || isClrCredential) return;
         let cancelled = false;
 
         const verify = async () => {
@@ -172,7 +173,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
         return () => {
             cancelled = true;
         };
-    }, [credential, isUnsignedPreview]);
+    }, [credential, isUnsignedPreview, isClrCredential]);
 
     useEffect(() => {
         if (!isEarnedBoost || isPreview) return;
@@ -218,6 +219,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
                 shareCredentialUri={boostUri ?? credentialUri}
                 categoryType={categoryType}
                 verificationItems={detailVerificationItems}
+                verificationCredential={credential}
                 customLinkedCredentialsComponent={customLinkedCredentialsComponent}
                 existingEndorsements={existingEndorsements}
                 isEarnedBoost={isEarnedBoost}
@@ -329,6 +331,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
         return (
             <BoostMediaPreview
                 credential={credential}
+                verificationCredential={credential}
                 openDetailsSideModal={openDetailsSideModal}
                 handleShareBoost={handleShareBoost}
                 onDotsClick={onDotsClick}
@@ -406,9 +409,9 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
             <ClrTranscriptFullPage
                 model={clrModel}
                 boost={clrCredential}
+                certifiedWrapper={credential !== clrCredential ? credential : undefined}
                 // boostUri comes from boost cards; credentialUri from direct credential views
                 boostUri={boostUri ?? credentialUri}
-                verificationItems={verifications}
                 options={{ viewer: 'student', surface: ClrTranscriptSurface.Full }}
             />
         );
@@ -447,7 +450,11 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
                 }}
             >
                 <div className="flex h-full">
-                    <section className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0">
+                    <section
+                        id={`credential-preview-content-${previewContentId}`}
+                        aria-label={m['nativeCredentials.credentialDetails']()}
+                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0"
+                    >
                         <div
                             className={`w-full ${previewWrapperPaddingClass} flex flex-col items-center justify-center overflow-x-auto ${boostPreviewWrapperCustomClass} ${
                                 isCertificate && !isStandaloneCourse
@@ -472,6 +479,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
                             shareCredentialUri={boostUri ?? credentialUri}
                             categoryType={categoryType}
                             verificationItems={detailVerificationItems}
+                            verificationCredential={credential}
                             customLinkedCredentialsComponent={customLinkedCredentialsComponent}
                             existingEndorsements={existingEndorsements}
                             isEarnedBoost={isEarnedBoost}

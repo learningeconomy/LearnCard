@@ -85,3 +85,10 @@ export const inboxMaintenanceHandler = async (
 export const campaignUnsubscribeHandler = async (
     ...args: Parameters<LambdaApp['campaignUnsubscribeHandler']>
 ) => (await getReadyApplication()).campaignUnsubscribeHandler(...args);
+
+export const hcpAuthHandler = async (...args: Parameters<LambdaApp['hcpAuthHandler']>) =>
+    (await getReadyApplication()).hcpAuthHandler(...args);
+
+export const recognitionOAuthHandler = async (
+    ...args: Parameters<LambdaApp['recognitionOAuthHandler']>
+) => (await getReadyApplication()).recognitionOAuthHandler(...args);

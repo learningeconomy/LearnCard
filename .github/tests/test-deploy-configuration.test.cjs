@@ -85,7 +85,7 @@ const lcaServerless = yaml.load(
     fs.readFileSync(path.join(root, 'services/learn-card-network/lca-api/serverless.yml'), 'utf8')
 );
 assert.equal(lcaServerless.provider.environment, '${file(./serverless.function-env.cjs):provider}');
-for (const name of ['trpc', 'api', 'swagger', 'didWeb', 'seedMigration']) {
+for (const name of ['trpc', 'api', 'swagger', 'didWeb', 'seedMigration', 'accountDeletionRetry']) {
     assert.equal(
         lcaServerless.functions[name].environment,
         '${file(./serverless.function-env.cjs):api}'
@@ -97,8 +97,9 @@ const functionsWithRole = role =>
         .map(([name]) => name)
         .sort();
 // Explicit roles replace, rather than inherit, the provider's generated default role.
-// Scheduled escrow jobs need the runtime bundle (Mongo/Postmark) but not signing-authority KMS.
+// Scheduled escrow and account deletion jobs need the runtime bundle but not signing-authority KMS.
 assert.deepEqual(functionsWithRole(undefined), [
+    'accountDeletionRetry',
     'didWeb',
     'escrowBlobRewrap',
     'escrowHoldReminders',
@@ -110,7 +111,13 @@ assert.deepEqual(functionsWithRole('SigningAuthorityExecutionRole'), [
     'trpc',
 ]);
 assert.deepEqual(functionsWithRole('OidcExecutionRole'), ['oidc']);
-for (const name of ['didWeb', 'swagger', 'escrowHoldReminders', 'escrowBlobRewrap']) {
+for (const name of [
+    'didWeb',
+    'swagger',
+    'escrowHoldReminders',
+    'escrowBlobRewrap',
+    'accountDeletionRetry',
+]) {
     const fn = lcaServerless.functions[name];
     assert.equal(Object.hasOwn(fn, 'role'), false, name);
     assert.equal(
@@ -132,6 +139,10 @@ assert.equal(
     '${file(./serverless.function-env.cjs):oidc}'
 );
 assert.equal(lcaServerless.functions.oidc.handler, 'oidcLambda.handler');
+const deletionRetry = lcaServerless.functions.accountDeletionRetry;
+assert.equal(deletionRetry.handler, 'lambda.accountDeletionRetryHandler');
+assert.equal(deletionRetry.timeout, 45);
+assert.deepEqual(deletionRetry.events, [{ schedule: 'rate(5 minutes)' }]);
 const runtimeStatement = {
     Effect: 'Allow',
     Action: 'secretsmanager:GetSecretValue',
@@ -437,6 +448,32 @@ const cloud = workflows
     .get('deploy.yml')
     .jobs['deploy-learn-cloud'].steps.find(step => step.name === 'Deploy LearnCloud Lambda');
 
+// GitHub Actions supplies an empty string for an unset environment variable.
+// Run the deploy step with a stand-in for bunx to inspect the child process's environment.
+for (const step of [brain, cloud]) {
+    assert.equal(
+        step.env.SERVERLESS_CACHE_INSTANCE_SIZE,
+        '${{ vars.SERVERLESS_CACHE_INSTANCE_SIZE }}'
+    );
+    const run = step.run
+        .replace('${{ vars.SERVERLESS_STAGE }}', 'dev')
+        .replace('${{ vars.SERVERLESS_REGION }}', 'us-east-1');
+
+    for (const [override, expected] of [
+        [undefined, '<unset>'],
+        ['', '<unset>'],
+        ['cache.t3.medium', 'cache.t3.medium'],
+    ]) {
+        const stub = `bunx() { node -p 'process.env.SERVERLESS_CACHE_INSTANCE_SIZE ?? "<unset>"'; }`;
+        const result = spawnSync('bash', ['-e', '-c', `${stub}\n${run}`], {
+            env: { ...process.env, SERVERLESS_CACHE_INSTANCE_SIZE: override },
+            encoding: 'utf8',
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stdout.trim(), expected, step.name);
+    }
+}
+
 // Both jobs gain the bundle pointer (passed through as a GitHub var, like lca-api).
 assert.equal(brain.env.RUNTIME_SECRETS_ID, '${{ vars.RUNTIME_SECRETS_ID }}');
 assert.equal(cloud.env.RUNTIME_SECRETS_ID, '${{ vars.RUNTIME_SECRETS_ID }}');
@@ -722,6 +759,7 @@ serviceConfigContract({
         'NOTIFICATIONS_QUEUE_URL',
         'INBOX_QUEUE_URL',
         'CAMPAIGN_QUEUE_URL',
+        'READABLE_DELIVERY_KMS_KEY_ARN',
         'GIT_SHA',
     ],
     fallback: [
@@ -753,6 +791,7 @@ serviceConfigContract({
         NOTIFICATIONS_QUEUE_URL: 120,
         INBOX_QUEUE_URL: 120,
         CAMPAIGN_QUEUE_URL: 120,
+        READABLE_DELIVERY_KMS_KEY_ARN: 120,
         RUNTIME_SECRETS_ID: 90,
         GIT_SHA: 40,
         SEED: 64,

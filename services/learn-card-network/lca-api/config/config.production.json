@@ -1,4 +1,5 @@
 {
+    "CLASSLINK_REDIRECT_URIS": "https://learncard.app/auth/classlink/callback,com.learncard.app://auth/classlink/callback",
     "DOMAIN_NAME": "api.learncard.app",
     "NETWORK_BRAIN_SERVICE_URL": "https://network.learncard.com/trpc",
     "POSTMARK_BRAND_NAME": "LearnCard",

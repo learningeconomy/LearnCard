@@ -253,6 +253,22 @@ describe('applyPostHogHygiene', () => {
         );
         expect(result?.$set_once?.$initial_referrer).toBe('https://learncard.app/request');
     });
+
+    it('scrubs Recognition consent URLs in navigation and exception properties', () => {
+        const ticket = 'a'.repeat(43);
+        const consentUrl = `/recognition/connect?request=${ticket}`;
+        const event = {
+            event: '$exception',
+            properties: {
+                $current_url: `https://learncard.app/login?redirectTo=${encodeURIComponent(consentUrl)}`,
+                $exception_list: [{ value: `Error opening ${consentUrl}` }],
+            },
+        };
+
+        const result = applyPostHogHygiene(event);
+        expect(JSON.stringify(result)).not.toContain(ticket);
+        expect(result?.properties?.$current_url).toBe('https://learncard.app/login');
+    });
 });
 
 describe('scrubUrl', () => {
