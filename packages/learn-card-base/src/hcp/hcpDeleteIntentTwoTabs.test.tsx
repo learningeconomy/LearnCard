@@ -19,6 +19,7 @@ const openTab = async () => {
     vi.resetModules();
     const forget = await import('./forgetHcpCredentials');
     const store = await import('./pendingHcpForgetStore');
+    (await import('./hcpHeldCredentialsGate')).setHcpHeldCredentialsEnabled(true);
     return { ...forget, ...store };
 };
 

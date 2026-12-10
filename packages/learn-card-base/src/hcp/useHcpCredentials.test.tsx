@@ -22,6 +22,7 @@ vi.mock('../stores/walletStore', () => ({
 }));
 
 import { forgetHcpCredentials } from './forgetHcpCredentials';
+import { setHcpHeldCredentialsEnabled } from './hcpHeldCredentialsGate';
 import {
     heldCredentialCountForMyInfo,
     holdCredentialForMyInfo,
@@ -116,6 +117,8 @@ const setup = () => {
     );
     return { hcp, wallet, wrapper, client };
 };
+
+setHcpHeldCredentialsEnabled(true);
 
 afterEach(() => {
     cleanup();

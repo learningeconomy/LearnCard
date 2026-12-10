@@ -12,6 +12,8 @@ import type { LCNClient } from '@learncard/network-brain-client';
 import { useWallet } from '../hooks/useWallet';
 import { switchedProfileStore } from '../stores/walletStore';
 import { activeHcpProfileDid, chunk, hcpProfileDidOf } from './forgetHcpCredentials';
+import { isHcpHeldCredentialsEnabled } from './hcpHeldCredentialsGate';
+import { markHcpEntriesFromCredentials } from './pendingHcpForgetStore';
 
 export { forgetHcpCredentials } from './forgetHcpCredentials';
 
@@ -301,6 +303,9 @@ const resolveHeldCredential = async (
     return credential as unknown as HeldCredential['credential'];
 };
 
+/** Thrown, with nothing sent, when adding held credentials to My info is turned off. */
+const heldCredentialsOff = () => new Error('Adding credentials to My info is not turned on.');
+
 /** Thrown, with nothing sent, when the profile changed since the action started. */
 const profileChanged = () => new Error('The profile changed before this was sent.');
 
@@ -315,6 +320,8 @@ export const useHcpCredentialChange = () => {
             // one that started the action, before and after the wallet is ready, and right
             // before anything is sent (the last check has no await between it and the send).
             const owner = change.profileDid;
+            // Turned off (or not loaded yet): nothing here may reach the brain.
+            if (!isHcpHeldCredentialsEnabled()) throw heldCredentialsOff();
             const wallet = await initWallet();
             const hcp = await wallet.invoke.getHcpClient();
             const sameProfile = () =>
@@ -347,6 +354,8 @@ export const useHcpCredentialChange = () => {
                 case 'add': {
                     const credential = await resolveHeldCredential(wallet, owner, change.uri);
                     if (!sameProfile()) throw profileChanged();
+                    // Before the request: the brain may commit even if the answer never comes.
+                    if (owner) markHcpEntriesFromCredentials(owner);
                     return {
                         kind: 'add' as const,
                         result: await hcp.credentials.add.mutate({

@@ -31,6 +31,7 @@ vi.mock('../../logging/logger', () => ({
 }));
 
 import { useDeleteCredentialRecord } from './mutations';
+import { setHcpHeldCredentialsEnabled } from '../../hcp/hcpHeldCredentialsGate';
 import {
     enqueuePendingHcpForget,
     getPendingHcpForget,
@@ -42,6 +43,8 @@ afterEach(() => {
     host.switchedDid = 'did:web:parent';
     resetPendingHcpForgetForTests();
 });
+
+setHcpHeldCredentialsEnabled(true);
 
 describe('useDeleteCredentialRecord My info withdrawal owner (LC-2419)', () => {
     it("withdraws under the profile that started the delete and leaves the switched-to profile's queue alone", async () => {

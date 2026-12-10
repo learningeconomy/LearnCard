@@ -22,6 +22,7 @@ import AiSessionAssessmentPreviewContainer from './components/ai-assessment/AiSe
 import { RequestInsightsFromUserModalWrapper } from './pages/ai-insights/request-insights/RequestInsightsFromUserModal';
 import useAutoConsentLearnCardAi from './hooks/useAutoConsentLearnCardAi';
 import { usePendingHcpForgetRetry } from 'learn-card-base/hcp/usePendingHcpForget';
+import { useSyncHcpHeldCredentialsGate } from './pages/hcp/useHcpHeldCredentialsEnabled';
 
 import {
     useIsLoggedIn,
@@ -413,6 +414,7 @@ const AppRouter: React.FC = () => {
     usePrefetchBoosts(enablePrefetch);
     useSyncConsentFlow(enablePrefetch);
     usePendingContractSync(enablePrefetch);
+    useSyncHcpHeldCredentialsGate();
     usePendingHcpForgetRetry(enablePrefetch);
 
     // Idle-prefetch route chunks once logged in so navigation from any page

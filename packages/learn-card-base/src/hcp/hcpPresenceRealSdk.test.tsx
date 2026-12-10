@@ -37,6 +37,7 @@ vi.mock('@learncard/learn-cloud-client', () => ({
 }));
 
 import { flushPendingHcpForget, beginHcpDeleteIntent } from './forgetHcpCredentials';
+import { setHcpHeldCredentialsEnabled } from './hcpHeldCredentialsGate';
 import { getPendingHcpForget, resetPendingHcpForgetForTests } from './pendingHcpForgetStore';
 
 const DID = 'did:key:zProfile';
@@ -75,6 +76,8 @@ const buildWallet = async (forget: (input: { uris: string[] }) => Promise<unknow
         };
     };
 };
+
+setHcpHeldCredentialsEnabled(true);
 
 beforeEach(() => {
     localStorage.clear();

@@ -1,7 +1,9 @@
 /** LC-2419 helpers with no React, for the credential delete flow. */
 
 import { switchedProfileStore, walletStore } from '../stores/walletStore';
+import { isHcpHeldCredentialsEnabled } from './hcpHeldCredentialsGate';
 import {
+    hasHcpEntriesFromCredentials,
     addHcpForgetIntent,
     confirmHcpForgetIntent,
     dropHcpForgetIntent,
@@ -196,7 +198,16 @@ export const beginHcpDeleteIntent = (
     profileDid: string | undefined = hcpProfileDidOf(wallet)
 ): HcpDeleteIntent => {
     const unique = [...new Set(withdrawUris.filter((uri): uri is string => Boolean(uri)))];
-    if (!recordUri || unique.length === 0 || !wallet?.invoke?.getHcpClient || !profileDid) {
+    if (
+        !recordUri ||
+        unique.length === 0 ||
+        !wallet?.invoke?.getHcpClient ||
+        !profileDid ||
+        // Feature off, and this profile never added a credential to My info: no entry can
+        // exist to withdraw, so a delete does what it did before HCP. Once it has, deletes
+        // keep queueing and withdrawing whatever the flag says, so nothing is left shared.
+        (!isHcpHeldCredentialsEnabled() && !hasHcpEntriesFromCredentials(profileDid))
+    ) {
         // Nothing HCP could withdraw for this delete: don't hold it up.
         return { profileDid, settle: async () => undefined };
     }

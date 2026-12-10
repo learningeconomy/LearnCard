@@ -37,6 +37,7 @@ import { useDeleteCredentialRecord } from '../react-query/mutations/mutations';
 import { beginHcpDeleteIntent } from './forgetHcpCredentials';
 import { getPendingHcpForget, resetPendingHcpForgetForTests } from './pendingHcpForgetStore';
 import { pendingOnDisk } from './testing/pendingOnDisk';
+import { setHcpHeldCredentialsEnabled } from './hcpHeldCredentialsGate';
 import { usePendingHcpForgetRetry } from './usePendingHcpForget';
 
 const DID = 'did:key:zProfile';
@@ -103,6 +104,8 @@ const restart = async () => {
 };
 
 const stored = () => pendingOnDisk(DID);
+
+setHcpHeldCredentialsEnabled(true);
 
 beforeEach(() => {
     localStorage.clear();

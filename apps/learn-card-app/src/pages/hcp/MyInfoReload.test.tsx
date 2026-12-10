@@ -26,6 +26,7 @@ import {
     useHcpCredentialSuggestions,
 } from 'learn-card-base/hcp/useHcpCredentials';
 import { createQueryPersister } from '../../helpers/createQueryPersister';
+import { setHcpHeldCredentialsEnabled } from 'learn-card-base/hcp/hcpHeldCredentialsGate';
 
 const ME = 'did:key:zMe';
 
@@ -123,6 +124,8 @@ const useMyInfoCredentialQueries = () => ({
     suggestions: useHcpCredentialSuggestions(),
     change: useHcpCredentialChange(),
 });
+
+setHcpHeldCredentialsEnabled(true);
 
 afterEach(() => {
     cleanup();

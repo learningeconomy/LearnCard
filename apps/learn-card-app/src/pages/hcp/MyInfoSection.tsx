@@ -17,6 +17,7 @@ import {
     REGISTERED_CATEGORY_IDS,
 } from './hcpModel';
 import { HcpEmpty, HcpError, HcpLoading, Spinner } from './HcpStates';
+import { useHcpHeldCredentialsEnabled } from './useHcpHeldCredentialsEnabled';
 
 const GENERAL_CONTEXT_PROFILE = 'https://hcp.example/spec/profiles/general-context/2.0';
 const HCP_ENTRY_SCHEMA = 'https://hcp.example/spec/entry/2.0';
@@ -202,7 +203,10 @@ const EntryRow: React.FC<{
     const expired = entry.record.status !== 'active';
     // Text is all this screen can edit; structured info from apps stays read-only here.
     const editable = typeof entry.content.value === 'string';
-    const fromCredential = entry.record.provenance?.source === CREDENTIAL_PROVENANCE_SOURCE;
+    // The "From your credential" label is part of the held-credentials feature: off hides it.
+    const heldCredentials = useHcpHeldCredentialsEnabled();
+    const fromCredential =
+        heldCredentials && entry.record.provenance?.source === CREDENTIAL_PROVENANCE_SOURCE;
 
     return (
         <li className="py-3 border-b border-grayscale-200 last:border-b-0">
@@ -364,7 +368,9 @@ const CredentialSuggestions: React.FC<{ suggestions: Suggestion[] }> = ({ sugges
                 className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-3"
             >
                 <p className="text-sm text-grayscale-900">
-                    {m['hcp.credentials.backfill']({ count: String(suggestions.length) })}
+                    {suggestions.length === 1
+                        ? m['hcp.credentials.backfillOne']()
+                        : m['hcp.credentials.backfill']({ count: String(suggestions.length) })}
                 </p>
                 <div className="flex gap-2">
                     <button
@@ -405,8 +411,10 @@ const CredentialSuggestions: React.FC<{ suggestions: Suggestion[] }> = ({ sugges
 const MyInfoSection: React.FC = () => {
     const entries = useHcpEntries();
     const loaded = entries.isSuccess;
-    const credentialStatus = useHcpCredentialStatus(loaded);
-    const fromCredentials = useHcpCredentialSuggestions(loaded);
+    // Off: no suggestions, labels or credential lookups, so nothing here reaches the brain.
+    const heldCredentials = useHcpHeldCredentialsEnabled();
+    const credentialStatus = useHcpCredentialStatus(loaded && heldCredentials);
+    const fromCredentials = useHcpCredentialSuggestions(loaded && heldCredentials);
     const [editing, setEditing] = useState<Editing>({ kind: 'closed' });
     const close = () => setEditing({ kind: 'closed' });
     const forgetNotice = useHcpForgetNotice();
@@ -435,12 +443,15 @@ const MyInfoSection: React.FC = () => {
         );
 
     const groups = groupEntries(entries.data.entries);
-    const suspended = credentialStatus.data?.suspended;
-    const addedFrom = fromCredentials.data?.addedFrom;
+    // A disabled query can still hold data restored from the saved cache, so off hides it too.
+    const suspended = heldCredentials ? credentialStatus.data?.suspended : undefined;
+    const addedFrom = heldCredentials ? fromCredentials.data?.addedFrom : undefined;
 
     return (
         <div className="space-y-5">
-            <CredentialSuggestions suggestions={fromCredentials.data?.suggestions ?? []} />
+            <CredentialSuggestions
+                suggestions={heldCredentials ? (fromCredentials.data?.suggestions ?? []) : []}
+            />
             {notice}
             {editing.kind === 'closed' ? (
                 <button

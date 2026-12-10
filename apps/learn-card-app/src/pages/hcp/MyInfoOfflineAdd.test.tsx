@@ -30,6 +30,7 @@ vi.mock('learn-card-base/stores/walletStore', () => ({
 }));
 
 import type { VC } from '@learncard/types';
+import { setHcpHeldCredentialsEnabled } from 'learn-card-base/hcp/hcpHeldCredentialsGate';
 import { useAddCredentialToMyInfo } from './useAddCredentialToMyInfo';
 import { createQueryPersister } from '../../helpers/createQueryPersister';
 
@@ -112,6 +113,8 @@ const expectNoClaims = (blob: string) => {
     }
     expect(blob).not.toContain('credentialSubject');
 };
+
+setHcpHeldCredentialsEnabled(true);
 
 afterEach(() => {
     cleanup();

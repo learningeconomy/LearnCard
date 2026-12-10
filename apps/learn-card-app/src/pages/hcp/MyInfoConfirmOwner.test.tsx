@@ -30,6 +30,7 @@ vi.mock('learn-card-base/stores/walletStore', () => ({
 }));
 
 import type { VC } from '@learncard/types';
+import { setHcpHeldCredentialsEnabled } from 'learn-card-base/hcp/hcpHeldCredentialsGate';
 import { heldCredentialCountForMyInfo } from 'learn-card-base/hcp/useHcpCredentials';
 import { useAddCredentialToMyInfo } from './useAddCredentialToMyInfo';
 
@@ -93,6 +94,8 @@ const openConfirmation = async (result: ReturnType<typeof setup>['result']) => {
     expect(heldCredentialCountForMyInfo()).toBe(1);
     return host.confirm.mock.calls[0]![0] as { onConfirm: () => void; onCancel?: () => void };
 };
+
+setHcpHeldCredentialsEnabled(true);
 
 afterEach(() => {
     cleanup();

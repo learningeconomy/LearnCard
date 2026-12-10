@@ -515,7 +515,7 @@ describe('HCP my info', () => {
         it('shows a backfill banner, then the staging list; nothing is added until Add', () => {
             state.suggestions = [suggestion];
             render(<MyInfoSection />);
-            expect(screen.getByText(/Some of your credentials could go in My info/)).toBeTruthy();
+            expect(screen.getByText('One of your credentials could go in My info.')).toBeTruthy();
             expect(screen.queryByText(suggestion.statement)).toBeNull();
             expect(state.credentialMutate).not.toHaveBeenCalled();
 
@@ -538,11 +538,24 @@ describe('HCP my info', () => {
             });
         });
 
+        it('says how many credentials, in plain words, with no raw label', () => {
+            state.suggestions = [
+                suggestion,
+                { ...suggestion, uri: 'lc:network:x:credential:2', sourceKey: 'urn:uuid:vc2' },
+                { ...suggestion, uri: 'lc:network:x:credential:3', sourceKey: 'urn:uuid:vc3' },
+                { ...suggestion, uri: 'lc:network:x:credential:4', sourceKey: 'urn:uuid:vc4' },
+            ];
+            render(<MyInfoSection />);
+            const banner = screen.getByRole('status');
+            expect(banner.textContent).toContain('4 of your credentials could go in My info.');
+            expect(banner.textContent).not.toMatch(/Count|\{\{/);
+        });
+
         it('hides the banner for the visit on Not now', () => {
             state.suggestions = [suggestion];
             render(<MyInfoSection />);
             fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
-            expect(screen.queryByText(/Some of your credentials could go in My info/)).toBeNull();
+            expect(screen.queryByText(/of your credentials could go in My info/)).toBeNull();
         });
 
         it('tags an entry from a credential and offers Remove when the credential is suspended', () => {

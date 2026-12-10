@@ -17,7 +17,7 @@ import { ModalTypes, useModal, useConfirmation, useGetRecordForUri } from 'learn
 import { VC, UnsignedVC } from '@learncard/types';
 import { BoostMenuType } from '../hooks/useBoostMenu';
 import { LCR } from 'learn-card-base/types/credential-records';
-import { useHcpEnabled } from '../../../pages/hcp/useHcpEnabled';
+import { useHcpHeldCredentialsEnabled } from '../../../pages/hcp/useHcpHeldCredentialsEnabled';
 import {
     canAddToMyInfo,
     useAddCredentialToMyInfo,
@@ -59,7 +59,7 @@ const BoostOptionsMenu: React.FC<BoostOptionsMenuProps> = ({
 }) => {
     const confirm = useConfirmation();
     const flags = useFlags();
-    const hcpEnabled = useHcpEnabled();
+    const heldCredentialsEnabled = useHcpHeldCredentialsEnabled();
     const addToMyInfo = useAddCredentialToMyInfo();
 
     const { newModal, closeModal, closeAllModals } = useModal({
@@ -170,7 +170,7 @@ const BoostOptionsMenu: React.FC<BoostOptionsMenuProps> = ({
 
         // LC-2419: a person can add a credential they hold to My info (HCP).
         const heldUri = record?.uri || boostUri;
-        if (hcpEnabled && heldUri && canAddToMyInfo(boost, heldUri)) {
+        if (heldCredentialsEnabled && heldUri && canAddToMyInfo(boost, heldUri)) {
             boostMenuOptions.push({
                 id: 5,
                 title: m['hcp.credentials.addToMyInfo'](),

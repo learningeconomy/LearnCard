@@ -326,6 +326,21 @@ export const isPendingHcpForgetDue = (pending: PendingHcpForget, now = Date.now(
 export const shouldShowForgetNotice = (pending: PendingHcpForget | undefined): boolean =>
     Boolean(pending && pending.uris.length > 0 && pending.attempts >= FORGET_NOTICE_AFTER_ATTEMPTS);
 
+/**
+ * Whether this profile has ever sent a credential to My info from this device. Set before the
+ * Add request goes out (the brain may commit even if the answer is lost) and never cleared.
+ * It keeps withdrawals running for entries that exist after the feature flag is turned off,
+ * while a profile that never added one has nothing to withdraw and queues nothing.
+ */
+const ENTRIES_PREFIX = 'learn-card-hcp-credential-entries:';
+
+export const markHcpEntriesFromCredentials = (profileDid: string): void => {
+    storage.set(`${ENTRIES_PREFIX}${profileDid}`, '1');
+};
+
+export const hasHcpEntriesFromCredentials = (profileDid: string): boolean =>
+    storage.get(`${ENTRIES_PREFIX}${profileDid}`) === '1';
+
 /** Test helper: what's on disk for the profile, ignoring this tab's memory. */
 export const readPendingHcpForgetFromDiskForTests = (
     profileDid: string
@@ -347,7 +362,9 @@ export const resetPendingHcpForgetForTests = (): void => {
     memory.clear();
     removedInMemory.clear();
     try {
-        for (const key of storage.keys().filter(k => k.startsWith(STORAGE_KEY)))
+        for (const key of storage
+            .keys()
+            .filter(k => k.startsWith(STORAGE_KEY) || k.startsWith(ENTRIES_PREFIX)))
             window.localStorage.removeItem(key);
     } catch {
         // ignore
