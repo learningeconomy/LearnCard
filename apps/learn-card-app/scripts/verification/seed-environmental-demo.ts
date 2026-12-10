@@ -2,7 +2,7 @@
  * Seed the managed local preview only (ports 3000/4000/4100/5100):
  * bun --conditions=development apps/learn-card-app/scripts/verification/seed-environmental-demo.ts
  * Sign in at /developer/sign-in using the owner-only handoff path printed on success.
- * Each run creates separate fictional accounts and leaves existing preview data untouched.
+ * Pass --learner-handoff /absolute/path/to/handoff.json to issue into an existing local test wallet.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -10,9 +10,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { prepareFixtureById } from '@learncard/credential-library';
+import { z } from 'zod';
 
 import { APP_ROOT, stackEndpoints } from './constants';
-import { getVerificationProfile } from './sdk';
+import { getVerificationLearnCard, getVerificationProfile } from './sdk';
 
 const stack = stackEndpoints({
     app: 3000,
@@ -23,6 +24,22 @@ const stack = stackEndpoints({
     mongo: 27017,
     partner: 5200,
 });
+const args = process.argv.slice(2);
+if (args.length && (args.length !== 2 || args[0] !== '--learner-handoff')) {
+    throw new Error('Usage: seed-environmental-demo.ts [--learner-handoff <path>]');
+}
+const existingLearner = args.length
+    ? z
+          .object({
+              learner: z.object({
+                  displayName: z.string(),
+                  profileId: z.string().min(1),
+                  seed: z.string().regex(/^[a-f0-9]{64}$/i),
+              }),
+          })
+          .parse(JSON.parse(await readFile(args[1]!, 'utf8'))).learner
+    : undefined;
+
 const tmp = join(homedir(), 'tmp');
 await mkdir(tmp, { recursive: true, mode: 0o700 });
 const directory = await mkdtemp(join(tmp, 'environmental-demo.'));
@@ -33,19 +50,19 @@ const actor = (name: string, role: string) => ({
     profileId: `environmental-${role}-${suffix}`,
     seed: randomBytes(32).toString('hex'),
 });
-const learner = actor('Maya Chen', 'learner');
+const learner = existingLearner ?? actor('Maya Chen', 'learner');
 const endorser = actor('Jordan Rivera', 'endorser');
 const issuer = actor('North Valley College', 'issuer');
 // Save the keys before any network mutation, so a partially completed run is recoverable.
 await writeFile(handoffPath, JSON.stringify({ learner, endorser, issuer }, null, 2), {
     mode: 0o600,
 });
-const learnerLc = await getVerificationProfile(
-    stack,
-    learner.profileId,
-    learner.displayName,
-    learner.seed
-);
+const learnerLc = existingLearner
+    ? await getVerificationLearnCard(stack, learner.seed)
+    : await getVerificationProfile(stack, learner.profileId, learner.displayName, learner.seed);
+if (existingLearner && (await learnerLc.invoke.getProfile())?.profileId !== learner.profileId) {
+    throw new Error('The learner handoff does not match a profile on this local preview');
+}
 await getVerificationProfile(stack, endorser.profileId, endorser.displayName, endorser.seed);
 const issuerLc = await getVerificationProfile(
     stack,
@@ -107,8 +124,9 @@ const children = await Promise.all([
         {
             type: ['Evidence'],
             name: 'Field observation checklist',
-            description:
-                'The lab instructor documented Maya’s sampling technique during three supervised field sessions.',
+            description: existingLearner
+                ? 'The lab instructor documented the learner’s sampling technique during three supervised field sessions.'
+                : 'The lab instructor documented Maya’s sampling technique during three supervised field sessions.',
         },
     ]),
     item(
@@ -126,13 +144,13 @@ const children = await Promise.all([
                 type: ['Evidence'],
                 name: 'Final report',
                 description:
-                    'Maya summarized the sampling methods, observations, and findings from the watershed monitoring project.',
+                    'The final report summarizes the sampling methods, observations, and findings from the watershed monitoring project.',
             },
             {
                 type: ['Evidence'],
                 name: 'Faculty evaluation',
                 description:
-                    'The faculty advisor assessed Maya’s interpretation of the data and communication of the project findings.',
+                    'The faculty advisor assessed the learner’s interpretation of the data and communication of the project findings.',
             },
         ]
     ),

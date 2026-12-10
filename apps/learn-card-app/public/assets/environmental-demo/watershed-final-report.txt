@@ -1,11 +1,11 @@
 Watershed Monitoring Capstone — Final Report
-Maya Chen · North Valley College · May 2026
+North Valley College · May 2026
 
 Project overview
-This fictional capstone documents three supervised visits to a local watershed. Maya observed stream conditions, recorded field measurements, and compared findings across the visits.
+This fictional capstone documents three supervised visits to a local watershed. The learner observed stream conditions, recorded field measurements, and compared findings across the visits.
 
 Methods
-At each visit, Maya recorded the date, weather, water clarity, and observations of the surrounding habitat. Sampling equipment was checked and cleaned between sites. The same observation procedure was used at each visit to make the notes comparable.
+At each visit, the learner recorded the date, weather, water clarity, and observations of the surrounding habitat. Sampling equipment was checked and cleaned between sites. The same observation procedure was used at each visit to make the notes comparable.
 
 Findings
 Water clarity was lower following rainfall than during the dry-weather visits. Field notes also identified vegetation along the stream bank and areas where runoff could enter the water. These observations are illustrative, not measurements from an actual watershed.
