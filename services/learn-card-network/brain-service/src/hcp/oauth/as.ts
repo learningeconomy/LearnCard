@@ -388,7 +388,15 @@ const bindPending = async (
         return fail(400, 'access_denied', 'grant was not issued to this client');
     }
 
-    const grant = await settleGrantExpiry(deps.hcp as HcpV1Deps, stored);
+    // LC-2461: a grant from ConsentFlow terms is read as it stands (the person's category
+    // choice, the contract, live terms), and the token gets the requested scopes those
+    // terms allow (RFC 6749 §3.3). A direct grant must cover every requested scope.
+    const fromTerms = stored.source.type === 'consentflow';
+    const full = deps.hcp as HcpV1Deps;
+    const grant = await settleGrantExpiry(
+        full,
+        fromTerms ? await effectiveGrant(full, stored) : stored
+    );
     if (grant.status !== 'active' || grant.access.length === 0) {
         return fail(400, 'access_denied', 'grant is not active');
     }
@@ -396,11 +404,13 @@ const bindPending = async (
     const live = toGrant(grant);
     const requested = parseScopeString(pending.scope);
     const grantedScopes = live.scopes;
-    if (requested.length > 0 && !requested.every(scope => grantedScopes.includes(scope))) {
-        return fail(400, 'invalid_scope', 'requested scope exceeds the selected grant');
-    }
+    const allowed = requested.filter(scope => grantedScopes.includes(scope));
+    const tooWide = fromTerms
+        ? requested.length > 0 && allowed.length === 0
+        : allowed.length < requested.length;
+    if (tooWide) return fail(400, 'invalid_scope', 'requested scope exceeds the selected grant');
 
-    const scope = (requested.length > 0 ? requested : grantedScopes).join(' ');
+    const scope = (requested.length > 0 ? allowed : grantedScopes).join(' ');
     const resource =
         pending.resource?.replace(/\/$/, '') || deps.tokens.resourceUrl.replace(/\/$/, '');
 

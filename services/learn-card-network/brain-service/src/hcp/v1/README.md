@@ -23,25 +23,27 @@ define, the schema comments say "LearnCard addition".
 
 Mounted once in `src/app.ts` as `hcp`; every procedure is `hcp.v1.<area>.<op>`.
 
-| tRPC                      | OpenAPI                           | Draft 3                         | Who may call                                                    |
-| ------------------------- | --------------------------------- | ------------------------------- | --------------------------------------------------------------- |
-| `hcp.v1.meta`             | `GET /hcp/v1/meta`                | §19 discovery (adapted)         | anyone, no auth                                                 |
-| `hcp.v1.entries.create`   | `POST /hcp/v1/entries`            | §5.2.3 Create                   | subject; client with `write` on every category                  |
-| `hcp.v1.entries.query`    | `POST /hcp/v1/entries/query`      | §5.2.1 Query                    | subject; client with `read` + purpose                           |
-| `hcp.v1.entries.get`      | `POST /hcp/v1/entries/get`        | §5.2.2 Get entry                | subject (by `entryId`); client (by `ref`) with `read` + purpose |
-| `hcp.v1.entries.revise`   | `POST /hcp/v1/entries/revisions`  | §5.2.4 Revise                   | subject; client with `write` on every category of the entry     |
-| `hcp.v1.entries.withdraw` | `POST /hcp/v1/entries/withdraw`   | §5.2.5 Withdraw                 | subject; client with `write` on every category of the entry     |
-| `hcp.v1.entries.accept`   | `POST /hcp/v1/entries/accept`     | none (LearnCard addition)       | subject only                                                    |
-| `hcp.v1.grants.create`    | `POST /hcp/v1/grants`             | §6.1.5 grant                    | subject only                                                    |
-| `hcp.v1.grants.offer`     | `GET /hcp/v1/contract-offer`      | none (LearnCard addition)       | subject only                                                    |
-| `hcp.v1.grants.list`      | `GET /hcp/v1/grants`              | §5.4 List grants                | subject only                                                    |
-| `hcp.v1.grants.get`       | `GET /hcp/v1/grants/{grantId}`    | §5.2.6 Read own grant           | subject, or the grant's client                                  |
-| `hcp.v1.grants.revoke`    | `DELETE /hcp/v1/grants/{grantId}` | §6.2 Revoke / §5.2.7 Relinquish | subject, or the grant's client                                  |
-| `hcp.v1.entries.list`     | `POST /hcp/v1/entries/list`       | none (LearnCard addition)       | subject only                                                    |
-| `hcp.v1.audit.list`       | `POST /hcp/v1/audit`              | §8.3 Read audit log             | subject only                                                    |
-| `hcp.v1.export`           | `POST /hcp/v1/export`             | §5.4.1 Export                   | subject only                                                    |
-| `hcp.v1.oauth.approve`    | `POST /hcp/v1/oauth/approve`      | none (LearnCard addition, §13)  | subject only                                                    |
-| `hcp.v1.oauth.deny`       | `POST /hcp/v1/oauth/deny`         | none (LearnCard addition, §13)  | subject only                                                    |
+| tRPC                            | OpenAPI                                 | Draft 3                         | Who may call                                                    |
+| ------------------------------- | --------------------------------------- | ------------------------------- | --------------------------------------------------------------- |
+| `hcp.v1.meta`                   | `GET /hcp/v1/meta`                      | §19 discovery (adapted)         | anyone, no auth                                                 |
+| `hcp.v1.entries.create`         | `POST /hcp/v1/entries`                  | §5.2.3 Create                   | subject; client with `write` on every category                  |
+| `hcp.v1.entries.query`          | `POST /hcp/v1/entries/query`            | §5.2.1 Query                    | subject; client with `read` + purpose                           |
+| `hcp.v1.entries.get`            | `POST /hcp/v1/entries/get`              | §5.2.2 Get entry                | subject (by `entryId`); client (by `ref`) with `read` + purpose |
+| `hcp.v1.entries.revise`         | `POST /hcp/v1/entries/revisions`        | §5.2.4 Revise                   | subject; client with `write` on every category of the entry     |
+| `hcp.v1.entries.withdraw`       | `POST /hcp/v1/entries/withdraw`         | §5.2.5 Withdraw                 | subject; client with `write` on every category of the entry     |
+| `hcp.v1.entries.accept`         | `POST /hcp/v1/entries/accept`           | none (LearnCard addition)       | subject only                                                    |
+| `hcp.v1.grants.create`          | `POST /hcp/v1/grants`                   | §6.1.5 grant                    | subject only                                                    |
+| `hcp.v1.grants.offer`           | `GET /hcp/v1/contract-offer`            | none (LearnCard addition)       | subject only                                                    |
+| `hcp.v1.grants.list`            | `GET /hcp/v1/grants`                    | §5.4 List grants                | subject only                                                    |
+| `hcp.v1.grants.get`             | `GET /hcp/v1/grants/{grantId}`          | §5.2.6 Read own grant           | subject, or the grant's client                                  |
+| `hcp.v1.grants.revoke`          | `DELETE /hcp/v1/grants/{grantId}`       | §6.2 Revoke / §5.2.7 Relinquish | subject, or the grant's client                                  |
+| `hcp.v1.entries.list`           | `POST /hcp/v1/entries/list`             | none (LearnCard addition)       | subject only                                                    |
+| `hcp.v1.audit.list`             | `POST /hcp/v1/audit`                    | §8.3 Read audit log             | subject only                                                    |
+| `hcp.v1.export`                 | `POST /hcp/v1/export`                   | §5.4.1 Export                   | subject only                                                    |
+| `hcp.v1.oauth.approve`          | `POST /hcp/v1/oauth/approve`            | none (LearnCard addition, §13)  | subject only                                                    |
+| `hcp.v1.oauth.deny`             | `POST /hcp/v1/oauth/deny`               | none (LearnCard addition, §13)  | subject only                                                    |
+| `hcp.v1.oauth.contract`         | `POST /hcp/v1/oauth/contract`           | none (LearnCard addition, §13)  | subject only                                                    |
+| `hcp.v1.oauth.approveFromTerms` | `POST /hcp/v1/oauth/approve-from-terms` | none (LearnCard addition, §13)  | subject only                                                    |
 
 Wire types live in `schemas.ts`; read it alongside this table.
 
@@ -55,6 +57,14 @@ answers the client `access_denied`. It needs a signer (`HCP_OAUTH_KMS_KEY_ID`, o
 and at least one issuer (`HCP_OAUTH_TENANTS`, or `HCP_OAUTH_ISSUER_URL` for a local AS);
 without them it fails with `PRECONDITION_FAILED`. See
 `service/oauth-consent.ts`.
+
+`oauth.contract` and `oauth.approveFromTerms` (LC-2461) are how the app signs in now:
+`contract` verifies the ticket and finds or creates the OAuth client's ConsentFlow
+contract (one per client DID and categories, owned by a reserved `hcp-oauth-*` service
+profile whose DID is the client's), so the person consents through the standard
+ConsentFlow screens. `approveFromTerms` verifies the ticket again and signs the sign-in
+for the caller's newest active ConsentFlow grant to that client under that contract,
+issued since the ticket; with no such grant it fails `malformed-request`.
 
 ### Who is calling
 

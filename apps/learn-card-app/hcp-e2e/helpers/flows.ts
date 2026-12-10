@@ -41,20 +41,28 @@ export const prepareOAuthSignIn = async (
     };
 };
 
-/** The browser opens the AS authorize URL and the AS hands it to the app's consent screen. */
+/**
+ * LC-2461: the client's ConsentFlow confirmation is open: the client's name in the
+ * header, and its HCP categories as toggles under "Your info".
+ */
+export const expectConsentFlow = async (page: Page, clientName: string) => {
+    await expect(page.locator('header').getByText(clientName, { exact: true })).toBeVisible({
+        timeout: 60_000,
+    });
+    await expect(page.getByRole('heading', { name: 'Your info', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Accept', exact: true })).toBeVisible();
+};
+
+/** The browser opens the AS authorize URL and the AS hands it to the app's ConsentFlow. */
 export const openConsent = async (page: Page, signIn: OAuthSignIn) => {
     await page.goto(signIn.authorizeUrl);
     await page.waitForURL(/\/connect-app\?oauth_request=/, { timeout: 30_000 });
-    await expect(
-        page.getByRole('heading', {
-            name: `${signIn.clientName} would like to see some of your info`,
-        })
-    ).toBeVisible({ timeout: 60_000 });
+    await expectConsentFlow(page, signIn.clientName);
 };
 
-/** Allow on the consent screen, then redeem the code the browser brings back. */
+/** Accept the ConsentFlow confirmation, then redeem the code the browser brings back. */
 export const allowAndRedeem = async (page: Page, signIn: OAuthSignIn) => {
-    await page.getByRole('button', { name: 'Allow', exact: true }).click();
+    await page.getByRole('button', { name: 'Accept', exact: true }).click();
     const hit = await signIn.callback.next();
     // Let the browser settle on the callback page so the next navigation is not cut short.
     await page.waitForURL(url => url.href.startsWith(signIn.redirectUri));

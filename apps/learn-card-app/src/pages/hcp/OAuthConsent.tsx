@@ -1,79 +1,144 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { useHistory } from 'react-router-dom';
 
-import { useHcpOAuthApprove, useHcpOAuthDeny } from 'learn-card-base/hcp/useHcp';
-import * as m from '../../paraglide/messages.js';
-import ConsentScreen from './ConsentScreen';
 import {
-    OAUTH_DEFAULT_DURATION,
-    OAUTH_ONGOING,
-    OAUTH_TEMPORARY_DURATIONS,
-    oauthApproveInput,
-    requestFromOAuth,
-    type OAuthSignIn,
-    type OAuthTemporaryDuration,
-} from './consentLink';
+    ModalTypes,
+    ToastTypeEnum,
+    useConsentedContracts,
+    useContract,
+    useModal,
+    useToast,
+} from 'learn-card-base';
+import {
+    useHcpOAuthApproveFromTerms,
+    useHcpOAuthContract,
+    useHcpOAuthDeny,
+} from 'learn-card-base/hcp/useHcp';
+import * as m from '../../paraglide/messages.js';
+import { lazyModalContent } from '../../components/generic/lazyModalContent';
+import type { OAuthSignIn } from './consentLink';
+import { HcpBadLink, HcpLoading, Spinner } from './HcpStates';
+
+const FullScreenConsentFlow = lazyModalContent(
+    () => import('../consentFlow/FullScreenConsentFlow')
+);
 
 /**
- * An MCP host (e.g. Claude Code) signing in through the HCP OAuth AS. Allow issues a
- * grant to the host's DID for the scopes shown, for the length picked (4h unless the
- * person changes it; ongoing only through its own checkbox). Either answer hands the
- * browser back to the AS (at the URL the brain returns), which tells the host, so it
- * never hangs. Only if the brain cannot answer Don't allow (e.g. a bad ticket) does it
- * go to `fallbackPath`.
- *
- * For a CIMD client the title uses the client_id host: the AS fetched the document
- * from it, while client_name is whatever the document says.
+ * LC-2461: an MCP host (e.g. Claude Code) signing in through the HCP OAuth AS goes
+ * through ConsentFlow. The brain checks the AS's ticket and names the client's own
+ * contract; the person accepts it like any other ConsentFlow contract (category toggles,
+ * purpose, duration), and the grant is issued from their terms. The brain then signs the
+ * sign-in for that grant and the browser goes back to the AS, which tells the host.
+ * Someone who already accepted gets Continue, which re-issues the grant from their saved
+ * terms. Don't allow hands back too, so the host never hangs; only if the brain cannot
+ * answer it (e.g. a bad ticket) does it go to `fallbackPath`.
  */
 const OAuthConsent: React.FC<{ signIn: OAuthSignIn; fallbackPath: string }> = ({
     signIn,
     fallbackPath,
 }) => {
     const history = useHistory();
-    const approve = useHcpOAuthApprove();
+    const { presentToast } = useToast();
+    const prepare = useHcpOAuthContract();
+    const approve = useHcpOAuthApproveFromTerms();
     const deny = useHcpOAuthDeny();
-    const [duration, setDuration] = useState<OAuthTemporaryDuration>(OAUTH_DEFAULT_DURATION);
-    const [ongoing, setOngoing] = useState(false);
-    const shownName = signIn.clientIdHost ?? signIn.clientName;
-    const request = requestFromOAuth(
-        { ...signIn, clientName: shownName },
-        m['hcp.connect.oauthPurpose']({ app: shownName }),
-        ongoing ? OAUTH_ONGOING : duration
+    const { newModal } = useModal({
+        desktop: ModalTypes.FullScreen,
+        mobile: ModalTypes.FullScreen,
+    });
+    const { ticket } = signIn;
+
+    const prepared = useRef<string | null>(null);
+    const { mutate: prepareContract } = prepare;
+    useEffect(() => {
+        if (prepared.current === ticket) return;
+        prepared.current = ticket;
+        prepareContract({ ticket });
+    }, [ticket, prepareContract]);
+
+    const contractUri = prepare.data?.contractUri;
+    const clientDid = prepare.data?.clientDid;
+    const { data: details, isPending: contractPending } = useContract(contractUri, !!contractUri);
+    const { data: consented, isLoading: consentLoading } = useConsentedContracts();
+    const accepted = !!consented?.some(
+        record => record?.contract?.uri === contractUri && record?.status === 'live'
     );
 
-    return (
-        <ConsentScreen
-            request={request}
-            oauth={{
-                scopes: signIn.scopes,
-                clientIdHost: signIn.clientIdHost,
-                redirectHost: signIn.redirectHost,
-                localhostOnly: signIn.localhostOnly,
-            }}
-            durationChoice={{
-                options: OAUTH_TEMPORARY_DURATIONS,
-                value: duration,
-                onChange: setDuration,
-                ongoing,
-                onOngoingChange: setOngoing,
-            }}
-            pending={approve.isPending || approve.isSuccess || deny.isPending || deny.isSuccess}
-            failed={approve.isError}
-            onAllow={() =>
-                approve.mutate(oauthApproveInput(signIn.ticket, { duration, ongoing }), {
+    const { mutate: approveFromTerms } = approve;
+    const finish = useCallback(
+        () =>
+            approveFromTerms(
+                { ticket },
+                {
                     onSuccess: ({ completeUrl }) => window.location.assign(completeUrl),
-                })
-            }
-            onDeny={() =>
-                deny.mutate(
-                    { ticket: signIn.ticket },
-                    {
-                        onSuccess: ({ completeUrl }) => window.location.assign(completeUrl),
-                        onError: () => history.replace(fallbackPath),
-                    }
-                )
-            }
-        />
+                    onError: () =>
+                        presentToast(m['hcp.error.allow'](), {
+                            type: ToastTypeEnum.Error,
+                            hasDismissButton: true,
+                        }),
+                }
+            ),
+        [approveFromTerms, ticket, presentToast]
+    );
+
+    const open = useCallback(() => {
+        if (!details || !clientDid) return;
+        newModal(
+            <FullScreenConsentFlow
+                contractDetails={details}
+                isPostConsent={accepted}
+                continueAfterConsent
+                hideProfileButton
+                disableRedirect
+                hcpClient={clientDid}
+                successCallback={finish}
+            />,
+            {},
+            { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
+        );
+    }, [details, clientDid, accepted, finish, newModal]);
+
+    const ready = !!details?.contract.hcp && !!clientDid && !consentLoading;
+    const opened = useRef(false);
+    useEffect(() => {
+        if (!ready || opened.current) return;
+        opened.current = true;
+        open();
+    }, [ready, open]);
+
+    if (prepare.isError) return <HcpBadLink />;
+    if (!contractUri || contractPending || consentLoading) return <HcpLoading />;
+    if (!details?.contract.hcp) return <HcpBadLink />;
+
+    const busy = approve.isPending || approve.isSuccess || deny.isPending || deny.isSuccess;
+    return (
+        <div className="flex flex-col gap-3 items-start">
+            <button
+                type="button"
+                onClick={open}
+                disabled={busy}
+                className="px-5 py-3 rounded-full bg-grayscale-900 text-white text-sm font-medium inline-flex items-center gap-2 disabled:opacity-60"
+            >
+                {busy && <Spinner />}
+                {m['hcp.access.review']()}
+            </button>
+            <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                    deny.mutate(
+                        { ticket },
+                        {
+                            onSuccess: ({ completeUrl }) => window.location.assign(completeUrl),
+                            onError: () => history.replace(fallbackPath),
+                        }
+                    )
+                }
+                className="px-5 py-3 rounded-full border border-grayscale-300 text-grayscale-900 text-sm font-medium disabled:opacity-60"
+            >
+                {m['hcp.connect.deny']()}
+            </button>
+        </div>
     );
 };
 

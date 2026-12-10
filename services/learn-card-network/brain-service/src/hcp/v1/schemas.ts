@@ -551,6 +551,12 @@ export const OAuthApproveResultSchema = z.object({
     completeUrl: z.string(),
     grantId: z.string(),
 });
+/** LC-2461: the OAuth client's ConsentFlow contract, for the app to open. */
+export const OAuthContractResultSchema = z.object({
+    contractUri: z.string(),
+    /** The client's HCP DID: the one agent the contract names. */
+    clientDid: z.string(),
+});
 export const OAuthDenyResultSchema = z.object({
     /** The AS URL that answers the client `access_denied`; open it to hand back. */
     completeUrl: z.string(),

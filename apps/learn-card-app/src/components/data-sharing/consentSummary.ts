@@ -24,7 +24,11 @@ export const summarizeContractPermissions = (
           }).length
         : 0;
 
-    return { read, write };
+    // LC-2461: HCP categories the person chose (e.g. an MCP host signed in through
+    // ConsentFlow) are read access too.
+    const hcp = contract.terms?.hcp?.categories.length ?? 0;
+
+    return { read: read + hcp, write };
 };
 
 /**

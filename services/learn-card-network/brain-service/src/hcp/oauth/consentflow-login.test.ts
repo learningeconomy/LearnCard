@@ -1,0 +1,369 @@
+/**
+ * LC-2461: MCP OAuth login through ConsentFlow. authorize -> app ticket -> the brain
+ * names the client's ConsentFlow contract -> the person's terms (with their category
+ * choice) -> grant from the terms (what allowHcpFromTerms does) -> approveFromTerms ->
+ * consent assertion -> complete -> code + PKCE -> token. The token follows the terms:
+ * narrowing them narrows it, withdrawing them stops it and its refresh.
+ */
+import { createServer, type Server } from 'node:http';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { CreateGrantInputSchema } from '../v1/schemas';
+import type { HcpTerms } from '../v1/service/deps';
+import { createGrant } from '../v1/service/grants';
+import {
+    OAUTH_CONTRACT_DURATION,
+    OAUTH_GRANT_PURPOSE_CODE,
+    approveOAuthFromTerms,
+    oauthClientContract,
+    prepareOAuthConsent,
+    type OAuthClientContract,
+    type OAuthConsentConfig,
+} from '../v1/service/oauth-consent';
+import { SUBJECT_DID, makeHarness, subject } from '../v1/service/test-harness';
+import { createHcpOAuthApp } from './app';
+import { deriveOAuthClientDid } from './client-did';
+import { createCodeChallenge, createCodeVerifier } from './pkce';
+import { resolveBearerToGrant } from './rs';
+import { generateLocalSigner } from './signer';
+import type { TokenSignerConfig } from './tokens';
+
+const SIGNER = generateLocalSigner();
+const APP_URL = 'http://app.test';
+const REDIRECT = 'http://127.0.0.1/cb';
+const SCOPE =
+    'hcp:general_preferences:read hcp:general_preferences:write hcp:health_context:read hcp:education_learner_profile:read';
+const form = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
+
+const freePort = async (): Promise<number> => {
+    const probe = createServer();
+    await new Promise<void>(resolve => probe.listen(0, '127.0.0.1', resolve));
+    const address = probe.address();
+    if (!address || typeof address === 'string') throw new Error('expected TCP port');
+    await new Promise<void>(resolve => probe.close(() => resolve()));
+    return address.port;
+};
+
+describe('oauthClientContract (LC-2461)', () => {
+    const ticket = {
+        clientDid: 'did:web:auth.example:hcp:oauth-clients:abc',
+        clientName: 'Claude Code',
+        clientIdHost: 'claude.ai' as string | null,
+        scope: SCOPE,
+    };
+
+    it("offers read of the requested categories to the client's DID, for the default length", () => {
+        const contract = oauthClientContract(ticket)!;
+        expect(contract.hcp).toEqual({
+            agents: [ticket.clientDid],
+            categories: ['general_preferences', 'health_context', 'education_learner_profile'],
+            actions: ['read'],
+            purposes: [
+                { code: OAUTH_GRANT_PURPOSE_CODE, description: 'Use your info in claude.ai' },
+            ],
+            duration: OAUTH_CONTRACT_DURATION,
+        });
+        expect(OAUTH_CONTRACT_DURATION).toBe('4h');
+        // The verified CIMD host names it, not the self-asserted client_name.
+        expect(contract.name).toBe('claude.ai');
+        expect(oauthClientContract({ ...ticket, clientIdHost: null })!.name).toBe('Claude Code');
+    });
+
+    it('is one contract per client and set of categories, owned by one profile per client', () => {
+        const a = oauthClientContract(ticket)!;
+        expect(oauthClientContract({ ...ticket, clientName: 'renamed' })!.contractId).toBe(
+            a.contractId
+        );
+        // Scope order and read vs write of a category do not matter.
+        expect(
+            oauthClientContract({
+                ...ticket,
+                scope: 'hcp:education_learner_profile:read hcp:health_context:read hcp:general_preferences:read',
+            })!.contractId
+        ).toBe(a.contractId);
+        const fewer = oauthClientContract({ ...ticket, scope: 'hcp:general_preferences:read' })!;
+        expect(fewer.contractId).not.toBe(a.contractId);
+        expect(fewer.owner.profileId).toBe(a.owner.profileId);
+        const other = oauthClientContract({ ...ticket, clientDid: `${ticket.clientDid}x` })!;
+        expect(other.contractId).not.toBe(a.contractId);
+        expect(other.owner.profileId).not.toBe(a.owner.profileId);
+        expect(a.contractId).toMatch(/^hcp-oauth-[0-9a-f]{32}$/);
+    });
+
+    it('is null when no scope names a registered category', () => {
+        expect(oauthClientContract({ ...ticket, scope: 'openid offline_access' })).toBeNull();
+    });
+});
+
+describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
+    const harness = makeHarness();
+    let server: Server;
+    let baseUrl = '';
+    let config: OAuthConsentConfig;
+    let tokens: TokenSignerConfig;
+    const ensured: OAuthClientContract[] = [];
+
+    const uriFor = (id: string) => `lc:network:brain.test/trpc:contract:${id}`;
+    const ensure = async (spec: OAuthClientContract) => {
+        ensured.push(spec);
+        const uri = uriFor(spec.contractId);
+        harness.contracts.set(uri, {
+            uri,
+            version: 1,
+            name: spec.name,
+            owner: spec.owner,
+            status: 'active',
+            expiresAt: null,
+            hcp: spec.hcp,
+        });
+        return uri;
+    };
+
+    beforeAll(async () => {
+        // The harness clock starts in the past; tickets are signed on the wall clock.
+        harness.advance(Date.now() - harness.deps.now().getTime());
+        const port = await freePort();
+        baseUrl = `http://127.0.0.1:${port}`;
+        config = { signer: SIGNER, issuers: [baseUrl] };
+        tokens = { signer: SIGNER, issuerUrl: baseUrl, resourceUrl: baseUrl };
+        server = createServer(
+            createHcpOAuthApp({
+                store: harness.store,
+                hcp: harness.deps,
+                issuerUrl: baseUrl,
+                resourceUrl: baseUrl,
+                signer: SIGNER,
+                now: harness.deps.now,
+                consentAppUrl: APP_URL,
+            })
+        );
+        await new Promise<void>(resolve => server.listen(port, '127.0.0.1', resolve));
+    });
+
+    afterAll(() => new Promise<void>(resolve => server.close(() => resolve())));
+
+    const signIn = async (scope = SCOPE) => {
+        const registered = await fetch(`${baseUrl}/oauth/register`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                redirect_uris: [REDIRECT],
+                client_name: 'Claude Code (test)',
+                grant_types: ['authorization_code', 'refresh_token'],
+            }),
+        });
+        expect(registered.status).toBe(201);
+        const { client_id: clientId } = (await registered.json()) as { client_id: string };
+        const verifier = createCodeVerifier();
+        const url = new URL(`${baseUrl}/oauth/authorize`);
+        for (const [key, value] of Object.entries({
+            response_type: 'code',
+            client_id: clientId,
+            redirect_uri: REDIRECT,
+            code_challenge: createCodeChallenge(verifier),
+            code_challenge_method: 'S256',
+            resource: baseUrl,
+            state: 'st',
+            scope,
+        }))
+            url.searchParams.set(key, value);
+        const res = await fetch(url, { redirect: 'manual' });
+        const ticket = new URL(res.headers.get('location')!).searchParams.get('oauth_request')!;
+        return { clientId, verifier, ticket, clientDid: deriveOAuthClientDid(baseUrl, clientId) };
+    };
+
+    /** The person accepts with these categories on; the app issues the grant from the terms. */
+    const accept = async (contractUri: string, clientDid: string, categories: string[]) => {
+        const termsUri = `lc:network:brain.test/trpc:terms:${clientDid.slice(-8)}`;
+        const terms: HcpTerms = {
+            uri: termsUri,
+            consenterDid: SUBJECT_DID,
+            contractId: contractUri.split(':').pop()!,
+            status: 'live',
+            expiresAt: null,
+            hcpCategories: categories,
+        };
+        harness.terms.set(termsUri, terms);
+        const grant = await createGrant(
+            harness.deps,
+            subject,
+            CreateGrantInputSchema.parse({
+                client: { id: clientDid },
+                source: { type: 'consentflow', contractUri, contractVersion: 1, termsUri },
+            })
+        );
+        return { terms, grant };
+    };
+
+    const finish = async (completeUrl: string, clientId: string) => {
+        const done = await fetch(completeUrl, { redirect: 'manual' });
+        expect(done.status).toBe(302);
+        const code = new URL(done.headers.get('location')!).searchParams.get('code')!;
+        const exchange = (codeVerifier: string) =>
+            fetch(`${baseUrl}/oauth/token`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/x-www-form-urlencoded' },
+                body: form({
+                    grant_type: 'authorization_code',
+                    code,
+                    redirect_uri: REDIRECT,
+                    client_id: clientId,
+                    code_verifier: codeVerifier,
+                    resource: baseUrl,
+                }),
+            });
+        return { exchange };
+    };
+
+    const refresh = (clientId: string, refreshToken: string) =>
+        fetch(`${baseUrl}/oauth/token`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            body: form({
+                grant_type: 'refresh_token',
+                refresh_token: refreshToken,
+                client_id: clientId,
+            }),
+        });
+
+    it('issues the token from the terms, and narrowing or withdrawing them applies over MCP', async () => {
+        const { clientId, verifier, ticket, clientDid } = await signIn();
+        const prepared = await prepareOAuthConsent(subject, { ticket }, config, ensure);
+        expect(prepared.clientDid).toBe(clientDid);
+        expect(prepared.contractUri).toBe(uriFor(ensured.at(-1)!.contractId));
+
+        // The person turns education_learner_profile off in the ConsentFlow confirmation.
+        const { terms } = await accept(prepared.contractUri, clientDid, [
+            'general_preferences',
+            'health_context',
+        ]);
+        const approval = await approveOAuthFromTerms(harness.deps, subject, { ticket }, config);
+        const { exchange } = await finish(approval.completeUrl, clientId);
+
+        const tokenRes = await exchange(verifier);
+        expect(tokenRes.status).toBe(200);
+        const token = (await tokenRes.json()) as {
+            access_token: string;
+            refresh_token: string;
+            scope: string;
+        };
+        // Write is not offered by a contract, and the category turned off is not granted.
+        expect(token.scope).toBe('hcp:general_preferences:read hcp:health_context:read');
+        expect(token.refresh_token).toMatch(/^hcp_rt_/);
+
+        const bearer = () => resolveBearerToGrant(harness.deps, tokens, token.access_token);
+        expect(await bearer()).toMatchObject({
+            ok: true,
+            auth: { scopes: ['hcp:general_preferences:read', 'hcp:health_context:read'] },
+        });
+
+        // Privacy & data: turn health_context off. The same token narrows at once.
+        harness.terms.set(terms.uri, { ...terms, hcpCategories: ['general_preferences'] });
+        expect(await bearer()).toMatchObject({
+            ok: true,
+            auth: { scopes: ['hcp:general_preferences:read'] },
+        });
+        const rotated = await refresh(clientId, token.refresh_token);
+        expect(rotated.status).toBe(200);
+        const next = (await rotated.json()) as { scope: string; refresh_token: string };
+        expect(next.scope).toBe('hcp:general_preferences:read');
+
+        // Withdraw consent: the token and its refresh stop.
+        harness.terms.set(terms.uri, { ...terms, status: 'withdrawn' });
+        expect(await bearer()).toEqual({ ok: false, status: 401, error: 'revoked_grant' });
+        const dead = await refresh(clientId, next.refresh_token);
+        expect(dead.status).toBe(400);
+        expect(await dead.json()).toMatchObject({ error: 'invalid_grant' });
+    });
+
+    it('keeps PKCE: a wrong code_verifier gets no token', async () => {
+        const { clientId, ticket, clientDid } = await signIn();
+        const prepared = await prepareOAuthConsent(subject, { ticket }, config, ensure);
+        await accept(prepared.contractUri, clientDid, ['general_preferences']);
+        const approval = await approveOAuthFromTerms(harness.deps, subject, { ticket }, config);
+        const { exchange } = await finish(approval.completeUrl, clientId);
+        const res = await exchange(createCodeVerifier());
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ error: 'invalid_grant' });
+    });
+
+    it('finds the same contract on the next sign-in by the same client and categories', async () => {
+        const first = await signIn();
+        const a = await prepareOAuthConsent(subject, { ticket: first.ticket }, config, ensure);
+        const again = await fetch(
+            (() => {
+                const url = new URL(`${baseUrl}/oauth/authorize`);
+                for (const [key, value] of Object.entries({
+                    response_type: 'code',
+                    client_id: first.clientId,
+                    redirect_uri: REDIRECT,
+                    code_challenge: createCodeChallenge(createCodeVerifier()),
+                    code_challenge_method: 'S256',
+                    resource: baseUrl,
+                    scope: SCOPE,
+                }))
+                    url.searchParams.set(key, value);
+                return url;
+            })(),
+            { redirect: 'manual' }
+        );
+        const ticket = new URL(again.headers.get('location')!).searchParams.get('oauth_request')!;
+        const b = await prepareOAuthConsent(subject, { ticket }, config, ensure);
+        expect(b.contractUri).toBe(a.contractUri);
+    });
+
+    it('approves only a grant from this sign-in, under this client contract', async () => {
+        const { ticket, clientDid } = await signIn();
+        const prepared = await prepareOAuthConsent(subject, { ticket }, config, ensure);
+        const refused = () =>
+            expect(
+                approveOAuthFromTerms(harness.deps, subject, { ticket }, config)
+            ).rejects.toMatchObject({ type: 'malformed-request' });
+
+        // Not accepted yet.
+        await refused();
+
+        // A grant issued before this sign-in started does not count.
+        harness.advance(-10 * 60 * 1000);
+        await accept(prepared.contractUri, clientDid, ['general_preferences']);
+        harness.advance(10 * 60 * 1000);
+        await refused();
+
+        // Another client's grant does not count either.
+        const other = await signIn();
+        const otherPrepared = await prepareOAuthConsent(
+            subject,
+            { ticket: other.ticket },
+            config,
+            ensure
+        );
+        await accept(otherPrepared.contractUri, other.clientDid, ['general_preferences']);
+        await refused();
+
+        // Accepting now does.
+        const { grant } = await accept(prepared.contractUri, clientDid, ['general_preferences']);
+        await expect(
+            approveOAuthFromTerms(harness.deps, subject, { ticket }, config)
+        ).resolves.toMatchObject({ grantId: grant.grantId });
+    });
+
+    it("refuses another person's approval and a bad ticket", async () => {
+        const { ticket, clientDid } = await signIn();
+        const prepared = await prepareOAuthConsent(subject, { ticket }, config, ensure);
+        await accept(prepared.contractUri, clientDid, ['general_preferences']);
+        const someoneElse = {
+            did: 'did:key:z6MkSomeoneElse',
+            subjectDid: 'did:key:z6MkSomeoneElse',
+        };
+        await expect(
+            approveOAuthFromTerms(harness.deps, someoneElse, { ticket }, config)
+        ).rejects.toMatchObject({ type: 'malformed-request' });
+        const forged = `${ticket.slice(0, -8)}${ticket.endsWith('AAAAAAAA') ? 'BBBBBBBB' : 'AAAAAAAA'}`;
+        await expect(
+            prepareOAuthConsent(subject, { ticket: forged }, config, ensure)
+        ).rejects.toMatchObject({ type: 'malformed-request' });
+        await expect(
+            approveOAuthFromTerms(harness.deps, subject, { ticket: forged }, config)
+        ).rejects.toMatchObject({ type: 'malformed-request' });
+    });
+});

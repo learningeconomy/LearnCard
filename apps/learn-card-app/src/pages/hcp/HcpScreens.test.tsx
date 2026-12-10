@@ -30,8 +30,10 @@ const state = vi.hoisted(() => ({
     newModal: vi.fn(),
     approve: vi.fn(),
     deny: vi.fn(),
-    approvePending: false,
-    approveFailed: false,
+    prepare: vi.fn(),
+    prepared: undefined as { contractUri: string; clientDid: string } | undefined,
+    prepareFailed: false,
+    toast: vi.fn(),
 }));
 
 vi.mock('learn-card-base', async () => {
@@ -48,7 +50,9 @@ vi.mock('learn-card-base', async () => {
             data: state.consented,
         }),
         useModal: () => ({ newModal: state.newModal }),
+        useToast: () => ({ presentToast: state.toast }),
         ModalTypes: { FullScreen: 'fullscreen' },
+        ToastTypeEnum: { Error: 'error' },
     };
 });
 
@@ -62,11 +66,15 @@ vi.mock('../consentFlow/FullScreenConsentFlow', () => ({
 
 vi.mock('learn-card-base/hcp/useHcp', () => ({
     useHcpChange: () => ({ mutate: state.mutate, isPending: false, isError: state.changeFailed }),
-    useHcpOAuthApprove: () => ({
+    useHcpOAuthContract: () => ({
+        mutate: state.prepare,
+        data: state.prepared,
+        isError: state.prepareFailed,
+    }),
+    useHcpOAuthApproveFromTerms: () => ({
         mutate: state.approve,
-        isPending: state.approvePending,
+        isPending: false,
         isSuccess: false,
-        isError: state.approveFailed,
     }),
     useHcpOAuthDeny: () => ({
         mutate: state.deny,
@@ -143,8 +151,10 @@ beforeEach(() => {
     state.newModal.mockReset();
     state.approve.mockReset();
     state.deny.mockReset();
-    state.approvePending = false;
-    state.approveFailed = false;
+    state.prepare.mockReset();
+    state.prepared = undefined;
+    state.prepareFailed = false;
+    state.toast.mockReset();
 });
 
 describe('HCP consent screen', () => {
@@ -536,35 +546,97 @@ const oauthClaims = {
     exp: Math.floor(Date.now() / 1000) + 600,
 };
 
-describe('HCP OAuth sign-in (MCP host)', () => {
-    it('shows the app name, its DID and the scopes it asked for', () => {
-        renderAt(`/hcp/connect?oauth_request=${ticketFor(oauthClaims)}`);
-        expect(screen.getByText('Claude Code would like to see some of your info')).toBeTruthy();
-        expect(screen.getByText(OAUTH_DID)).toBeTruthy();
-        expect(screen.getByText('hcp:general_preferences:read')).toBeTruthy();
-        expect(screen.getByText('hcp:general_preferences:write')).toBeTruthy();
-        expect(screen.getByText('Use your info in Claude Code')).toBeTruthy();
-        expect(
-            screen.getByText(
-                'It can look, and suggest additions. Nothing is saved until you accept.'
-            )
-        ).toBeTruthy();
+const OAUTH_CONTRACT = 'lc:network:localhost%3A4324/trpc:contract:hcp-oauth-abc';
+const oauthContract = {
+    uri: OAUTH_CONTRACT,
+    name: 'Claude Code',
+    owner: { did: 'did:example:hcp-oauth-owner' },
+    contract: {
+        hcp: {
+            agents: [OAUTH_DID],
+            categories: ['general_preferences'],
+            actions: ['read'],
+            purposes: [
+                {
+                    code: 'https://learncard.com/hcp/purposes/app-access',
+                    description: 'Use your info in Claude Code',
+                },
+            ],
+            duration: '4h',
+        },
+    },
+};
+
+/** Runs `body` with window.location.assign spied on. */
+const withAssign = (body: (assign: ReturnType<typeof vi.fn>) => void) => {
+    const assign = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: { ...original, assign },
+    });
+    try {
+        body(assign);
+    } finally {
+        Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
+};
+
+describe('HCP OAuth sign-in through ConsentFlow (LC-2461)', () => {
+    const prepared = () => {
+        state.prepared = { contractUri: OAUTH_CONTRACT, clientDid: OAUTH_DID };
+        state.contract = oauthContract;
+    };
+
+    it.each(['/hcp/connect', '/connect-app'])(
+        "asks the brain for the client's contract, then opens its ConsentFlow confirmation (%s)",
+        path => {
+            prepared();
+            const ticket = ticketFor(oauthClaims);
+            renderAt(`${path}?oauth_request=${ticket}`);
+            expect(state.prepare).toHaveBeenCalledWith({ ticket });
+            expect(state.newModal).toHaveBeenCalledOnce();
+            const [flow] = state.newModal.mock.calls[0];
+            expect(flow.props).toMatchObject({
+                contractDetails: oauthContract,
+                hcpClient: OAUTH_DID,
+                isPostConsent: false,
+                continueAfterConsent: true,
+                disableRedirect: true,
+            });
+            // No bespoke picker, and no grant from this page: it comes from the terms.
+            expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+            expect(screen.queryByLabelText('4 hours')).toBeNull();
+            expect(state.mutate).not.toHaveBeenCalled();
+            expect(state.approve).not.toHaveBeenCalled();
+        }
+    );
+
+    it('waits for the contract before opening anything', () => {
+        renderAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
+        expect(screen.getByRole('status')).toBeTruthy();
+        expect(state.newModal).not.toHaveBeenCalled();
     });
 
-    it('Allow approves the ticket, then hands the browser back to the AS', () => {
-        const assign = vi.fn();
-        const original = window.location;
-        Object.defineProperty(window, 'location', {
-            configurable: true,
-            value: { ...original, assign },
+    it('opens as already consented, with Continue, when the person has live terms', () => {
+        prepared();
+        state.consented = [{ contract: { uri: OAUTH_CONTRACT }, status: 'live' }];
+        renderAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
+        expect(state.newModal.mock.calls[0][0].props).toMatchObject({
+            isPostConsent: true,
+            continueAfterConsent: true,
         });
-        try {
+    });
+
+    it('after consent, approves from the terms and hands the browser back to the AS', () => {
+        prepared();
+        withAssign(assign => {
             const ticket = ticketFor(oauthClaims);
-            renderAt(`/hcp/connect?oauth_request=${ticket}`);
-            fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+            renderAt(`/connect-app?oauth_request=${ticket}`);
+            act(() => state.newModal.mock.calls[0][0].props.successCallback());
             expect(state.approve).toHaveBeenCalledTimes(1);
             const [input, callbacks] = state.approve.mock.calls[0];
-            expect(input).toEqual({ ticket, duration: '4h' });
+            expect(input).toEqual({ ticket });
             expect(assign).not.toHaveBeenCalled();
             callbacks.onSuccess({
                 completeUrl: 'http://as.test/oauth/consent/complete?assertion=a',
@@ -572,25 +644,29 @@ describe('HCP OAuth sign-in (MCP host)', () => {
             expect(assign).toHaveBeenCalledWith(
                 'http://as.test/oauth/consent/complete?assertion=a'
             );
-            expect(state.mutate).not.toHaveBeenCalled();
-        } finally {
-            Object.defineProperty(window, 'location', { configurable: true, value: original });
-        }
+        });
+    });
+
+    it('says so and stays on the page when approving fails', () => {
+        prepared();
+        renderAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
+        act(() => state.newModal.mock.calls[0][0].props.successCallback());
+        act(() => state.approve.mock.calls[0][1].onError(new Error('no grant')));
+        expect(state.toast).toHaveBeenCalledWith("Couldn't allow access. Please try again.", {
+            type: 'error',
+            hasDismissButton: true,
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Review and allow' }));
+        expect(state.newModal).toHaveBeenCalledTimes(2);
     });
 
     it("Don't Allow asks the brain to deny, then hands the browser back to the AS", () => {
-        const assign = vi.fn();
-        const original = window.location;
-        Object.defineProperty(window, 'location', {
-            configurable: true,
-            value: { ...original, assign },
-        });
-        try {
+        prepared();
+        withAssign(assign => {
             const ticket = ticketFor(oauthClaims);
             renderAt(`/hcp/connect?oauth_request=${ticket}`);
             fireEvent.click(screen.getByRole('button', { name: "Don't Allow" }));
             expect(state.approve).not.toHaveBeenCalled();
-            expect(state.deny).toHaveBeenCalledTimes(1);
             const [input, callbacks] = state.deny.mock.calls[0];
             expect(input).toEqual({ ticket });
             callbacks.onSuccess({
@@ -599,115 +675,41 @@ describe('HCP OAuth sign-in (MCP host)', () => {
             expect(assign).toHaveBeenCalledWith(
                 'http://as.test/oauth/consent/complete?assertion=d'
             );
-        } finally {
-            Object.defineProperty(window, 'location', { configurable: true, value: original });
-        }
+        });
     });
 
-    it("Don't Allow falls back to /hcp when the brain cannot deny", () => {
-        const { location } = renderAt(`/hcp/connect?oauth_request=${ticketFor(oauthClaims)}`);
+    it.each([
+        ['/hcp/connect', '/hcp'],
+        ['/connect-app', '/'],
+    ])("Don't Allow on %s falls back to %s when the brain cannot deny", (path, fallback) => {
+        prepared();
+        const { location } = renderAt(`${path}?oauth_request=${ticketFor(oauthClaims)}`);
         fireEvent.click(screen.getByRole('button', { name: "Don't Allow" }));
         const [, callbacks] = state.deny.mock.calls[0];
         act(() => callbacks.onError(new Error('bad ticket')));
-        expect(state.approve).not.toHaveBeenCalled();
-        expect(location()).toBe('/hcp');
+        expect(location()).toBe(fallback);
     });
 
-    it('shows the failure and stays retryable when approve fails', () => {
-        state.approveFailed = true;
-        renderAt(`/hcp/connect?oauth_request=${ticketFor(oauthClaims)}`);
-        expect(screen.getByRole('alert')).toBeTruthy();
-        expect(screen.getByRole('button', { name: 'Allow' })).toBeTruthy();
+    it('shows the bad-link state when the brain refuses the ticket', () => {
+        state.prepareFailed = true;
+        renderAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
+        expect(screen.getByText("This link doesn't work")).toBeTruthy();
+        expect(state.newModal).not.toHaveBeenCalled();
     });
 
     it.each([
         ['an expired ticket', { ...oauthClaims, exp: Math.floor(Date.now() / 1000) - 1 }],
         ['a ticket of another kind', { ...oauthClaims, typ: 'hcp-consent' }],
         ['an unknown scope', { ...oauthClaims, scope: 'hcp:not_a_category:read' }],
-    ])('shows the bad-link state for %s', (_label, claims) => {
+    ])('shows the bad-link state for %s without asking the brain', (_label, claims) => {
         renderAt(`/hcp/connect?oauth_request=${ticketFor(claims)}`);
         expect(screen.getByText("This link doesn't work")).toBeTruthy();
-        expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
-    });
-});
-
-describe('LC-2464 /connect-app (production MCP sign-in)', () => {
-    const cimdClaims = {
-        ...oauthClaims,
-        client_id: 'https://claude.ai/oauth/mcp-client.json',
-        client_name: 'Totally Claude',
-        client_id_host: 'claude.ai',
-        redirect_host: '127.0.0.1',
-        localhost_only: true,
-        scope: 'hcp:general_preferences:read',
-    };
-    const at = (claims: Record<string, unknown> = cimdClaims) =>
-        renderAt(`/connect-app?oauth_request=${ticketFor(claims)}`);
-    const allowWith = () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
-        return state.approve.mock.calls.at(-1)?.[0];
-    };
-
-    beforeEach(() => {
-        state.approve.mockReset();
-        state.approveFailed = false;
+        expect(state.prepare).not.toHaveBeenCalled();
     });
 
-    it('titles a CIMD client by its client_id host and shows where it sends you back', () => {
-        at();
-        expect(screen.getByText('claude.ai would like to see some of your info')).toBeTruthy();
-        expect(screen.queryByText('Totally Claude would like to see some of your info')).toBeNull();
-        expect(screen.getByText("App's website")).toBeTruthy();
-        expect(screen.getByText('127.0.0.1')).toBeTruthy();
-        expect(screen.getByRole('note').textContent).toContain('runs on this device');
-    });
-
-    it('starts at 4 hours, with ongoing unchecked', () => {
-        at();
-        expect((screen.getByLabelText('4 hours') as HTMLInputElement).checked).toBe(true);
-        expect((screen.getByLabelText('1 hour') as HTMLInputElement).checked).toBe(false);
-        expect((screen.getByLabelText('24 hours') as HTMLInputElement).checked).toBe(false);
-        expect(
-            (screen.getByLabelText('Keep access until I stop it') as HTMLInputElement).checked
-        ).toBe(false);
-        expect(screen.queryByLabelText('Until you stop sharing')).toBeNull();
-        expect(allowWith()).toEqual({ ticket: ticketFor(cimdClaims), duration: '4h' });
-    });
-
-    it.each([
-        ['1 hour', '1h'],
-        ['24 hours', '24h'],
-    ])('sends %s when picked', (label, duration) => {
-        at();
-        fireEvent.click(screen.getByLabelText(label));
-        expect(allowWith()).toEqual({ ticket: ticketFor(cimdClaims), duration });
-    });
-
-    it('sends ongoing only with its own confirmation, and says what it means', () => {
-        at();
-        fireEvent.click(screen.getByLabelText('Keep access until I stop it'));
-        expect(
-            screen.getByText('claude.ai keeps access until you stop it in Apps with access.')
-        ).toBeTruthy();
-        expect((screen.getByLabelText('4 hours') as HTMLInputElement).checked).toBe(false);
-        expect(allowWith()).toEqual({
-            ticket: ticketFor(cimdClaims),
-            duration: 'ongoing',
-            confirmOngoing: true,
-        });
-    });
-
-    it('takes only an OAuth ticket', () => {
+    it('/connect-app takes only an OAuth ticket', () => {
         renderAt(consentUrl.replace('/hcp/connect', '/connect-app'));
         expect(screen.getByText("This link doesn't work")).toBeTruthy();
-        expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
-    });
-
-    it("Don't Allow falls back to home when the brain cannot deny", () => {
-        const { location } = at();
-        fireEvent.click(screen.getByRole('button', { name: "Don't Allow" }));
-        const [, callbacks] = state.deny.mock.calls.at(-1)!;
-        act(() => callbacks.onError(new Error('bad ticket')));
-        expect(location()).toBe('/');
+        expect(state.prepare).not.toHaveBeenCalled();
     });
 });

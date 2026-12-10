@@ -87,25 +87,30 @@ export const useHcpActivity = () => {
 };
 
 /**
- * What hcp.v1.oauth.approve takes (LC-2464): the AS's ticket and how long to allow.
- * Omitted duration = the brain's default (4h). Ongoing needs `confirmOngoing: true`.
+ * LC-2461: the first step of an HCP OAuth sign-in (an MCP host such as Claude Code,
+ * from `/connect-app?oauth_request=`). The brain checks the AS's ticket and returns the
+ * client's ConsentFlow contract, which the app opens like any other.
  */
-export type HcpOAuthApproveInput =
-    | { ticket: string; duration?: '1h' | '4h' | '24h' }
-    | { ticket: string; duration: 'ongoing'; confirmOngoing: true };
+export const useHcpOAuthContract = () => {
+    const client = useHcpClient();
+    return useMutation({
+        mutationFn: async (input: { ticket: string }) =>
+            (await client()).oauth.contract.mutate(input),
+    });
+};
 
 /**
- * Allows an HCP OAuth client (an MCP host such as Claude Code) from its signed request
- * ticket (`/connect-app?oauth_request=`). The brain issues a fresh grant for the length
- * picked and returns the AS URL that finishes signing in; the caller navigates there.
+ * LC-2461: after the person accepts the client's contract and the grant is issued from
+ * their terms, the brain returns the AS URL that finishes signing in; the caller
+ * navigates there.
  */
-export const useHcpOAuthApprove = () => {
+export const useHcpOAuthApproveFromTerms = () => {
     const client = useHcpClient();
     const queryClient = useQueryClient();
     const key = useHcpKey();
     return useMutation({
-        mutationFn: async (input: HcpOAuthApproveInput) =>
-            (await client()).oauth.approve.mutate(input),
+        mutationFn: async (input: { ticket: string }) =>
+            (await client()).oauth.approveFromTerms.mutate(input),
         onMutate: () => ({ key }),
         onSuccess: (_result, _input, pinned) =>
             queryClient.invalidateQueries({ queryKey: pinned?.key ?? key }),

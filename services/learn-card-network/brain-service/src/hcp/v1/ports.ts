@@ -5,15 +5,18 @@
  */
 import { GetPublicKeyCommand, KMSClient, SignCommand } from '@aws-sdk/client-kms';
 import { environment } from '@environment';
+import { neogma } from '@instance';
+import { createConsentFlowContract } from '@accesslayer/consentflowcontract/create';
 import {
+    getContractDetailsById,
     getContractDetailsByUri,
     getContractTermsByUri,
 } from '@accesslayer/consentflowcontract/relationships/read';
 import { getServerDidWebDID } from '@helpers/learnCard.helpers';
-import { getUriParts } from '@helpers/uri.helpers';
+import { constructUri, getUriParts } from '@helpers/uri.helpers';
 
 import type { HcpContracts } from './service/deps';
-import type { OAuthConsentConfig } from './service/oauth-consent';
+import type { OAuthClientContract, OAuthConsentConfig } from './service/oauth-consent';
 import {
     isProductionTenant,
     parseHcpOAuthTenants,
@@ -30,6 +33,14 @@ import {
 export const providerId = (): string => getServerDidWebDID();
 
 /** ConsentFlow contracts, read through the brain's contract access layer (LC-2421). */
+/**
+ * ConsentFlow stores "no expiry" as a blank string as well as no value (the app's
+ * Privacy & data edit sends `expiresAt: ''`), and treats both as open-ended
+ * (isConsentExpiryActive). HCP reads them the same way.
+ */
+const expiryOrNull = (expiresAt: string | null | undefined): string | null =>
+    expiresAt?.trim() ? expiresAt : null;
+
 export const contracts: HcpContracts = {
     current: async contractUri => {
         const isContract = (() => {
@@ -52,7 +63,7 @@ export const contracts: HcpContracts = {
                 displayName: contractOwner.displayName || contractOwner.profileId,
             },
             status: contract.status ?? 'active',
-            expiresAt: contract.expiresAt ?? null,
+            expiresAt: expiryOrNull(contract.expiresAt),
             hcp: contract.contract.hcp ?? null,
         };
     },
@@ -72,10 +83,60 @@ export const contracts: HcpContracts = {
             consenterDid: details.consenter.did,
             contractId: details.contract.id,
             status: details.terms.status,
-            expiresAt: details.terms.expiresAt ?? null,
+            expiresAt: expiryOrNull(details.terms.expiresAt),
             hcpCategories: details.terms.terms.hcp?.categories ?? null,
         };
     },
+};
+
+/**
+ * LC-2461: the OAuth client's ConsentFlow contract, created on first use. Its owner is a
+ * private service profile standing for the client (never searchable or connectable),
+ * created with it. The contract id is fixed, so concurrent first sign-ins create it
+ * once: the loser finds it already there.
+ */
+export const ensureOAuthClientContract = async (
+    spec: OAuthClientContract,
+    domain: string
+): Promise<string> => {
+    const uri = constructUri('contract', spec.contractId, domain);
+    if (await getContractDetailsById(spec.contractId)) return uri;
+    const { profileId, displayName } = spec.owner;
+    const did = spec.hcp.agents[0];
+    const owner = await neogma.queryRunner.run(
+        `MERGE (owner:Profile {profileId: $profileId})
+        ON CREATE SET owner.did = $did, owner.displayName = $displayName,
+            owner.displayNameLower = toLower($displayName), owner.shortBio = '', owner.bio = '',
+            owner.isServiceProfile = true, owner.profileVisibility = 'private',
+            owner.allowConnectionRequests = 'invite_only'
+        RETURN owner.did AS did`,
+        // The client's keyless HCP DID: nobody can sign as it, so nobody can sign in as
+        // this profile.
+        { profileId, displayName, did }
+    );
+    // The profile id is reserved (PublicProfileIdValidator); this also refuses any
+    // profile that got it some other way, so no person ever owns a client's contract.
+    if (owner.records[0]?.get('did') !== did) {
+        throw new Error(`Profile ${profileId} does not stand for ${did}`);
+    }
+    try {
+        await createConsentFlowContract({
+            id: spec.contractId,
+            ownerProfileId: profileId,
+            name: spec.name,
+            description: spec.description,
+            reasonForAccessing: spec.description,
+            contract: {
+                read: { credentials: { categories: {} }, personal: {} },
+                write: { credentials: { categories: {} }, personal: {} },
+                hcp: spec.hcp,
+            },
+        });
+    } catch (error) {
+        // A concurrent sign-in created it first.
+        if (!(await getContractDetailsById(spec.contractId))) throw error;
+    }
+    return uri;
 };
 
 /** The `auth.<tenant>` AS records this deployment serves (HCP_OAUTH_TENANTS). */

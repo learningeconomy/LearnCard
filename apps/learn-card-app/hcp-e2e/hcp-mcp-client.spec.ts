@@ -113,6 +113,70 @@ test.describe('HCP MCP client with a token from app consent', () => {
         }
     });
 
+    test('narrowing the ConsentFlow terms narrows the host at once, and withdrawing cuts it off (LC-2461)', async ({
+        page,
+    }) => {
+        const person = await newPerson();
+        await addEntry(person, 'general_preferences', 'Likes dark mode');
+        await addEntry(person, 'health_context', 'Allergic to peanuts');
+        await signIn(page, person);
+        const oauth = await prepareOAuthSignIn(
+            'E2E Terms Host',
+            'hcp:general_preferences:read hcp:health_context:read'
+        );
+        try {
+            await openConsent(page, oauth);
+            const { accessToken } = await allowAndRedeem(page, oauth);
+            const query = async () => {
+                const client = await connectMcp(accessToken);
+                try {
+                    return JSON.stringify(
+                        await client.callTool({
+                            name: 'hcp_queryContext',
+                            arguments: {
+                                query: 'everything about me',
+                                purpose: APP_ACCESS_PURPOSE,
+                            },
+                        })
+                    );
+                } finally {
+                    await client.close();
+                }
+            };
+            const before = await query();
+            expect(before).toContain('Likes dark mode');
+            expect(before).toContain('Allergic to peanuts');
+
+            // What Privacy & data saves when Health is turned off.
+            const consented = await person.wallet.invoke.getConsentedContracts();
+            const record = consented.records.find(
+                item => item.contract.name === 'E2E Terms Host' && item.status === 'live'
+            )!;
+            expect(record.terms.hcp?.categories.sort()).toEqual([
+                'general_preferences',
+                'health_context',
+            ]);
+            // As Privacy & data saves it: a blank expiresAt means no expiry.
+            await person.wallet.invoke.updateContractTerms(record.uri, {
+                terms: { ...record.terms, hcp: { categories: ['general_preferences'] } },
+                expiresAt: '',
+                oneTime: false,
+            });
+            const narrowed = await query();
+            expect(narrowed).toContain('Likes dark mode');
+            expect(narrowed).not.toContain('Allergic to peanuts');
+
+            await person.wallet.invoke.withdrawConsent(record.uri);
+            const after = await postMcp(toolsListRequest, {
+                Authorization: `Bearer ${accessToken}`,
+            });
+            expect(after.status).toBe(401);
+            expect(after.headers.get('www-authenticate') ?? '').toContain('revoked_grant');
+        } finally {
+            await oauth.callback.close();
+        }
+    });
+
     test('Stop sharing in the app cuts the host off at the MCP endpoint', async ({ page }) => {
         const person = await newPerson();
         await signIn(page, person);

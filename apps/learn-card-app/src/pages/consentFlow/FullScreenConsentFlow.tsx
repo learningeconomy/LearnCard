@@ -78,6 +78,11 @@ type FullScreenConsentFlowProps = {
      * offer Connect to the named app when it has no active grant.
      */
     hcpConnect?: boolean;
+    /**
+     * LC-2461: an MCP sign-in for a contract the person already accepted. Continue issues
+     * the grant from their saved terms (to `hcpClient`), then calls successCallback.
+     */
+    continueAfterConsent?: boolean;
     onCloseCallback?: () => void;
     onBackCallback?: () => void;
 };
@@ -100,6 +105,7 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
     expectedRequestId,
     hcpClient,
     hcpConnect = false,
+    continueAfterConsent = false,
     onCloseCallback,
     onBackCallback,
 }) => {
@@ -381,6 +387,22 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
             return result;
         });
 
+    const handleContinue = async () => {
+        setStep(ConsentFlowStep.connecting);
+        try {
+            await allowHcp();
+        } catch {
+            presentToast(m['hcp.error.allow'](), {
+                type: ToastTypeEnum.Error,
+                hasDismissButton: true,
+            });
+            setStep(ConsentFlowStep.confirmation);
+            return;
+        }
+        successCallback?.();
+        if (shouldCloseAllModals) closeAllModals();
+    };
+
     const handleNextStep = async () => {
         if (step === ConsentFlowStep.getAnAdult) {
             try {
@@ -411,6 +433,7 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
                 contractDetails={contractDetails}
                 app={app}
                 handleAccept={handleAccept}
+                onContinue={continueAfterConsent ? () => void handleContinue() : undefined}
                 isPreview={isPreview}
                 isPostConsent={isPostConsent || isPostConsentLocal}
                 hcpConnectClient={

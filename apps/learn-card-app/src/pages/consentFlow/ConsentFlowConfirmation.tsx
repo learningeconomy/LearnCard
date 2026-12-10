@@ -58,6 +58,8 @@ type ConsentFlowConfirmationProps = {
      * existing-terms view, Connect is offered for it when it has no active grant.
      */
     hcpConnectClient?: string | null;
+    /** LC-2461: the existing-terms view's main action, e.g. finishing an MCP sign-in. */
+    onContinue?: () => void;
     hideProfileButton?: boolean;
     insightsProfile?: LCNProfile;
     childInsightsProfile?: LCNProfile;
@@ -79,6 +81,7 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
     isPreview,
     isPostConsent,
     hcpConnectClient,
+    onContinue,
     hideProfileButton,
     insightsProfile,
     isInlineInsightsRequest,
@@ -256,6 +259,9 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
     if (!isPostConsent) {
         mainFooterButtonText = m['common.accept']();
         mainFooterButtonAction = () => handleAccept(terms, shareDuration);
+    } else if (onContinue) {
+        mainFooterButtonText = m['common.continue']();
+        mainFooterButtonAction = onContinue;
     } else if (
         isPostConsent &&
         contractDetails.needsGuardianConsent &&

@@ -956,6 +956,8 @@ describe('HCP v1 router (hcp.v1.*)', () => {
             '/hcp/v1/grants/{grantId}',
             '/hcp/v1/meta',
             '/hcp/v1/oauth/approve',
+            '/hcp/v1/oauth/approve-from-terms',
+            '/hcp/v1/oauth/contract',
             '/hcp/v1/oauth/deny',
         ]);
     });
@@ -1425,6 +1427,221 @@ describe('HCP v1 OAuth consent (hcp.v1.oauth.approve)', () => {
         ).rejects.toMatchObject({
             code: 'PRECONDITION_FAILED',
             message: expect.stringContaining('HCP_OAUTH_TENANTS'),
+        });
+    });
+});
+
+describe('HCP v1 OAuth sign-in through ConsentFlow (LC-2461)', () => {
+    const ISSUER = 'http://127.0.0.1:18799';
+    const SECRET = 'integration-test-hcp-oauth-secret-32b!';
+    const CONFIG = { issuerUrl: ISSUER, signer: localSignerFromSecret(SECRET) };
+    const CLIENT_ID = 'https://claude.example/oauth/mcp-client.json';
+    const CLIENT_DID =
+        'did:web:127.0.0.1%3A18799:hcp:oauth-clients:https%3A%2F%2Fclaude.example%2Foauth%2Fmcp-client.json';
+    const ORIGINAL = {
+        HCP_OAUTH_ISSUER_URL: environment.HCP_OAUTH_ISSUER_URL,
+        HCP_OAUTH_TOKEN_SECRET: environment.HCP_OAUTH_TOKEN_SECRET,
+    };
+
+    const ticket = (overrides: Partial<Parameters<typeof signOAuthRequestTicket>[1]> = {}) =>
+        signOAuthRequestTicket(CONFIG, {
+            requestId: randomUUID(),
+            clientId: CLIENT_ID,
+            clientName: 'Totally Claude',
+            clientDid: CLIENT_DID,
+            scope: 'hcp:general_preferences:read hcp:health_context:read',
+            clientKind: 'cimd',
+            clientIdHost: 'claude.example',
+            redirectHost: '127.0.0.1',
+            localhostOnly: true,
+            resource: ISSUER,
+            ...overrides,
+        });
+
+    const consent = async (contractUri: string, categories: string[]) =>
+        subject.clients.fullAuth.contracts.consentToContract({
+            contractUri,
+            terms: {
+                read: {
+                    personal: {},
+                    credentials: { shareAll: false, sharing: false, categories: {} },
+                },
+                write: { personal: {}, credentials: { categories: {} } },
+                hcp: { categories },
+            },
+        });
+
+    const allowFromTerms = async (contractUri: string, termsUri: string) => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const offer = await own.grants.offer({ contractUri });
+        expect(offer.agents).toEqual([CLIENT_DID]);
+        return own.grants.create({
+            client: { id: CLIENT_DID },
+            source: { type: 'consentflow', contractUri, contractVersion: offer.version, termsUri },
+        });
+    };
+
+    beforeAll(async () => {
+        subject = await getUser('a'.repeat(64));
+    });
+
+    beforeEach(async () => {
+        Object.assign(environment, {
+            HCP_OAUTH_ISSUER_URL: ISSUER,
+            HCP_OAUTH_TOKEN_SECRET: SECRET,
+        });
+        await resetHcp();
+        await neogma.queryRunner.run(
+            'MATCH (n) WHERE n:ConsentFlowContract OR n:ConsentFlowContractVersion OR n:ConsentFlowTerms DETACH DELETE n'
+        );
+        await Profile.delete({ detach: true, where: {} });
+        await subject.clients.fullAuth.profile.createProfile({ profileId: 'hcp-subject' });
+    });
+
+    afterEach(() => {
+        Object.assign(environment, ORIGINAL);
+    });
+
+    it('names one contract per client and categories, owned by a keyless service profile', async () => {
+        const own = subject.clients.fullAuth.hcp.v1.oauth;
+        const first = await own.contract({ ticket: await ticket() });
+        expect(first.clientDid).toBe(CLIENT_DID);
+
+        // Same client again (and two at once): the same contract, created once.
+        const again = await Promise.all([
+            own.contract({ ticket: await ticket() }),
+            own.contract({ ticket: await ticket() }),
+        ]);
+        expect(again.map(r => r.contractUri)).toEqual([first.contractUri, first.contractUri]);
+        const count = await neogma.queryRunner.run(
+            'MATCH (c:ConsentFlowContract) RETURN count(c) AS n'
+        );
+        expect(Number(count.records[0]?.get('n'))).toBe(1);
+
+        const details = await subject.clients.fullAuth.contracts.getConsentFlowContract({
+            uri: first.contractUri,
+        });
+        expect(details).toMatchObject({
+            name: 'claude.example',
+            owner: { displayName: 'claude.example', isServiceProfile: true },
+            contract: {
+                hcp: {
+                    agents: [CLIENT_DID],
+                    categories: ['general_preferences', 'health_context'],
+                    actions: ['read'],
+                    duration: '4h',
+                },
+            },
+        });
+
+        // The owner stands for the client: its DID is the client's keyless one, and nobody
+        // can take its profile id.
+        const owner = await getProfileByProfileId(details.owner.profileId);
+        expect(owner?.did).toBe(CLIENT_DID);
+        expect(details.owner.profileId).toMatch(/^hcp-oauth-[0-9a-f]{24}$/);
+        const squatter = await getUser('c'.repeat(64));
+        await expect(
+            squatter.clients.fullAuth.profile.createProfile({
+                profileId: 'hcp-oauth-0123456789abcdef01234567',
+            })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+        // Another client, or other categories: another contract.
+        const other = await own.contract({
+            ticket: await ticket({ clientDid: `${CLIENT_DID}x`, clientId: `${CLIENT_ID}x` }),
+        });
+        const fewer = await own.contract({
+            ticket: await ticket({ scope: 'hcp:general_preferences:read' }),
+        });
+        expect(new Set([first.contractUri, other.contractUri, fewer.contractUri]).size).toBe(3);
+
+        await expect(
+            getClient().hcp.v1.oauth.contract({ ticket: await ticket() })
+        ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+        await expect(own.contract({ ticket: 'not-a-jwt' })).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
+        });
+    });
+
+    it('signs the sign-in for the grant issued from the terms, and nothing without one', async () => {
+        const signIn = await ticket();
+        const own = subject.clients.fullAuth.hcp.v1;
+        const { contractUri } = await own.oauth.contract({ ticket: signIn });
+
+        // No terms, no grant: nothing to sign.
+        await expect(own.oauth.approveFromTerms({ ticket: signIn })).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
+        });
+
+        // The person turned one category off.
+        const { termsUri } = await consent(contractUri, ['general_preferences']);
+        const grant = await allowFromTerms(contractUri, termsUri);
+        const result = await own.oauth.approveFromTerms({ ticket: signIn });
+        expect(result.grantId).toBe(grant.grantId);
+
+        const completeUrl = new URL(result.completeUrl);
+        expect(`${completeUrl.origin}${completeUrl.pathname}`).toBe(
+            `${ISSUER}/oauth/consent/complete`
+        );
+        expect(
+            await verifyConsentAssertion(CONFIG, completeUrl.searchParams.get('assertion')!)
+        ).toMatchObject({
+            ok: true,
+            claims: { grantId: grant.grantId, subjectDid: subject.learnCard.id.did() },
+        });
+
+        const stored = await own.grants.get({ grantId: grant.grantId });
+        expect(stored).toMatchObject({
+            client: { id: CLIENT_DID },
+            source: { type: 'consentflow', contractUri, termsUri },
+            grantType: 'temporary',
+            status: 'active',
+        });
+
+        // The terms are the source of truth: a token for this grant reads only what they allow.
+        const deps = createNeo4jHcpV1DepsFactory()();
+        const tokens = {
+            signer: generateLocalSigner(),
+            issuerUrl: ISSUER,
+            resourceUrl: `${ISSUER}/mcp`,
+        };
+        const bearer = async () => {
+            const { accessToken } = await mintAccessToken(tokens, {
+                grantId: grant.grantId,
+                clientDid: CLIENT_DID,
+                oauthClientId: CLIENT_ID,
+                scope: 'hcp:general_preferences:read hcp:health_context:read',
+            });
+            return resolveBearerToGrant(deps, tokens, accessToken);
+        };
+        const live = await bearer();
+        expect(live).toMatchObject({ ok: true });
+        if (live.ok) expect(live.auth.scopes).toEqual(['hcp:general_preferences:read']);
+
+        // Privacy & data saves edited terms with a blank expiresAt ("no expiry"): the
+        // host keeps what is still allowed instead of being cut off.
+        await subject.clients.fullAuth.contracts.updateConsentedContractTerms({
+            uri: termsUri,
+            terms: {
+                read: {
+                    personal: {},
+                    credentials: { shareAll: false, sharing: false, categories: {} },
+                },
+                write: { personal: {}, credentials: { categories: {} } },
+                hcp: { categories: ['general_preferences'] },
+            },
+            expiresAt: '',
+            oneTime: false,
+        });
+        const edited = await bearer();
+        expect(edited).toMatchObject({ ok: true });
+        if (edited.ok) expect(edited.auth.scopes).toEqual(['hcp:general_preferences:read']);
+
+        // Withdrawn terms: the grant no longer signs a sign-in.
+        await subject.clients.fullAuth.contracts.withdrawConsent({ uri: termsUri });
+        expect(await bearer()).toEqual({ ok: false, status: 401, error: 'revoked_grant' });
+        await expect(own.oauth.approveFromTerms({ ticket: await ticket() })).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
         });
     });
 });
