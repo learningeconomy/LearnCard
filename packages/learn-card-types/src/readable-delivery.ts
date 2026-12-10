@@ -28,7 +28,10 @@ export type CreateReadableDeliveryRecipient = z.infer<
     typeof CreateReadableDeliveryRecipientValidator
 >;
 
-/** Reuse the same provisioning request across retries, programs, the CLI and the portal. */
+/**
+ * Reuse the same provisioning request across retries, programs, the CLI and the portal.
+ * Requires Web Crypto (`globalThis.crypto.subtle`), which may need a polyfill in React Native.
+ */
 export const getReferralReadableDeliveryRequestId = async (
     network: string,
     profileId: string

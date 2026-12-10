@@ -43,6 +43,8 @@ export const ReferralSelfTest = ({
     const phase = state?.phase;
     const needsLearner = phase === 'awaiting-consent' || phase === 'awaiting-outcome-share';
     const canContinue = needsLearner || phase === 'awaiting-webhook';
+    const issuingOutcome = phase === 'outcome-unconfirmed' && activity === 'advancing';
+    const showPrivacyLink = needsLearner || (phase === 'outcome-unconfirmed' && !issuingOutcome);
     const canStart = test.canStart && allowStart;
     const errorText = {
         'not-available': m['developerPortal.guides.referrals.selfTest.unavailable'](),
@@ -72,7 +74,9 @@ export const ReferralSelfTest = ({
                         className="mt-1 size-4 shrink-0"
                         aria-hidden="true"
                     />
-                    {phaseText()[phase]}
+                    {issuingOutcome
+                        ? m['developerPortal.guides.referrals.live.checking']()
+                        : phaseText()[phase]}
                 </p>
             ) : (
                 <p className="text-sm leading-6 text-grayscale-700">
@@ -197,9 +201,9 @@ export const ReferralSelfTest = ({
                     )}
                 </>
             )}
-            {canContinue && (
+            {(canContinue || showPrivacyLink) && (
                 <div className="flex flex-wrap items-center gap-3">
-                    {needsLearner && (
+                    {showPrivacyLink && (
                         <Link to="/privacy-and-data" className={secondary}>
                             <IonIcon
                                 icon={shieldCheckmarkOutline}
@@ -209,32 +213,34 @@ export const ReferralSelfTest = ({
                             {m['developerPortal.guides.referrals.selfTest.openPrivacy']()}
                         </Link>
                     )}
-                    <button
-                        type="button"
-                        className={secondary}
-                        disabled={busy}
-                        onClick={() => void test.advance()}
-                    >
-                        {activity === 'advancing' ? (
-                            <>
-                                <IonSpinner
-                                    name="crescent"
-                                    className="size-4 shrink-0"
-                                    aria-hidden="true"
-                                />
-                                {m['developerPortal.guides.referrals.live.checking']()}
-                            </>
-                        ) : (
-                            <>
-                                <IonIcon
-                                    icon={refreshOutline}
-                                    className="size-4 shrink-0"
-                                    aria-hidden="true"
-                                />
-                                {m['developerPortal.guides.referrals.selfTest.checkProgress']()}
-                            </>
-                        )}
-                    </button>
+                    {canContinue && (
+                        <button
+                            type="button"
+                            className={secondary}
+                            disabled={busy}
+                            onClick={() => void test.advance()}
+                        >
+                            {activity === 'advancing' ? (
+                                <>
+                                    <IonSpinner
+                                        name="crescent"
+                                        className="size-4 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    {m['developerPortal.guides.referrals.live.checking']()}
+                                </>
+                            ) : (
+                                <>
+                                    <IonIcon
+                                        icon={refreshOutline}
+                                        className="size-4 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    {m['developerPortal.guides.referrals.selfTest.checkProgress']()}
+                                </>
+                            )}
+                        </button>
+                    )}
                 </div>
             )}
             {(phase === 'ended' || phase === 'outcome-unconfirmed' || phase === 'complete') && (

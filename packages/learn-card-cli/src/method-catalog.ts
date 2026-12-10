@@ -220,6 +220,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'getIncomingPresentations',
     'getInstalledApps',
     'getIntegration',
+    'getIntegrationEventDelivery',
     'getIntegrationEvents',
     'getIntegrationForListing',
     'getIntegrationWebhook',

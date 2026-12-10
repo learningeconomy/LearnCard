@@ -23,6 +23,7 @@ import type {
     IntegrationWebhookSecretRotation,
     IntegrationWebhookStatus,
     IntegrationTestEventResult,
+    IntegrationEventDelivery,
     IntegrationEventsResponse,
     PaginatedContractConnections,
     SendContractRequestResult,
@@ -1264,6 +1265,15 @@ export type LearnCardNetworkPluginMethods = {
      * per minute.
      */
     sendIntegrationTestEvent: (id: string) => Promise<IntegrationTestEventResult>;
+    /**
+     * Reads webhook delivery state for one retained event from an integration associated with the
+     * caller. Requires `integrations:read` for API tokens. Returns `null` if the event is missing or
+     * expired.
+     */
+    getIntegrationEventDelivery: (
+        id: string,
+        eventId: string
+    ) => Promise<IntegrationEventDelivery | null>;
     /**
      * Reads the ordered change feed of contract events for an integration. Pass the returned
      * cursor as `since` to continue. A cursor older than the 30-day retention window is

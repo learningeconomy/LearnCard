@@ -321,12 +321,15 @@ describe('staged referral self-test', () => {
         f.acceptThroughLearnerApp();
         f.issue.mockRejectedValueOnce(new Error('connection lost'));
         const persist = vi.fn();
-        await expect(advanceReferralSelfTest(f.ctx, f.input, invited, persist)).rejects.toThrow(
-            'connection lost'
-        );
+        const outcome = await advanceReferralSelfTest(f.ctx, f.input, invited, persist);
         const pending = persist.mock.calls[0]![0];
         expect(pending.phase).toBe('outcome-unconfirmed');
+        expect(outcome).toEqual(pending);
         expect(await advanceReferralSelfTest(f.ctx, f.input, pending, vi.fn())).toEqual(pending);
+        await expect(
+            startReferralSelfTest(f.ctx, f.input, templateUri, 'next-test')
+        ).rejects.toMatchObject({ code: 'existing-consent' });
+        expect(f.first.invoke.sendContractRequest).toHaveBeenCalledTimes(1);
         expect(f.issue).toHaveBeenCalledTimes(1);
     });
 });

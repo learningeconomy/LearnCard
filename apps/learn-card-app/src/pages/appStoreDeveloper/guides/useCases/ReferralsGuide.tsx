@@ -151,14 +151,14 @@ const ReferralWizard = ({
     const currentSpec = spec && JSON.stringify(spec);
     const savedSpec = restored && validateReferralProgramDraft(restored.draft);
     const promotionSpec = promotion && validateReferralProgramDraft(promotion);
-    const matchesStaging = !!(
+    const matchesLinkedDraft = !!(
         promotionSpec?.success && currentSpec === JSON.stringify(promotionSpec.data)
     );
     const preflight = useRef(setup.preflight);
     preflight.current = setup.preflight;
     useEffect(() => {
-        if (matchesStaging) void preflight.current();
-    }, [matchesStaging]);
+        if (matchesLinkedDraft) void preflight.current();
+    }, [matchesLinkedDraft]);
 
     const resuming = savedSpec?.success && currentSpec === JSON.stringify(savedSpec.data);
     const test = useReferralSelfTest({
@@ -370,7 +370,7 @@ const ReferralWizard = ({
                             test={test}
                             onStartTest={rememberTestDraft}
                             promotionUrl={promotionUrl}
-                            productionReview={matchesStaging}
+                            productionReview={matchesLinkedDraft}
                         />
                     )}
                     {showStepError && (

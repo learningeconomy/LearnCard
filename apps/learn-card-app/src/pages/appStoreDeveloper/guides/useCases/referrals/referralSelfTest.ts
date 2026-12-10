@@ -417,17 +417,23 @@ export const advanceReferralSelfTest = async (
         const signingAuthority = await getSigningAuthority(issuer);
         ctx.assertCurrent();
         // A lost acknowledgement must not issue the same outcome twice.
-        saveBeforeIssuing({ ...state, phase: 'outcome-unconfirmed' });
-        const outcomeUri = await issuer.invoke
-            .getLCNClient()
-            .contracts.writeCredentialToContractViaSigningAuthority.mutate({
-                contractUri,
-                did: state.learnerDid,
-                boostUri: state.templateUri,
-                signingAuthority,
-                mode: 'suggest',
-            });
-        return { ...state, phase: 'awaiting-outcome-share', outcomeUri };
+        const unconfirmed = { ...state, phase: 'outcome-unconfirmed' as const };
+        saveBeforeIssuing(unconfirmed);
+        try {
+            const outcomeUri = await issuer.invoke
+                .getLCNClient()
+                .contracts.writeCredentialToContractViaSigningAuthority.mutate({
+                    contractUri,
+                    did: state.learnerDid,
+                    boostUri: state.templateUri,
+                    signingAuthority,
+                    mode: 'suggest',
+                });
+            return { ...state, phase: 'awaiting-outcome-share', outcomeUri };
+        } catch {
+            // The response is the only way to identify this specific issuance.
+            return unconfirmed;
+        }
     }
 
     if (!state.outcomeUri) throw new ReferralSelfTestError('test-failed');

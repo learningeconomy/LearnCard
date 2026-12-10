@@ -113,9 +113,7 @@ export const useReferralSelfTest = ({
                     initWallet,
                     assertCurrent,
                     getWebhookDelivery: (recipient, id, eventId) =>
-                        recipient.invoke
-                            .getLCNClient()
-                            .integrations.getIntegrationEventDelivery.query({ id, eventId }),
+                        recipient.invoke.getIntegrationEventDelivery(id, eventId),
                 },
                 { program, contractUri },
                 key

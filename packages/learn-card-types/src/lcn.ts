@@ -2644,6 +2644,7 @@ export const IntegrationEventsResponseValidator = z.object({
 });
 export type IntegrationEventsResponse = z.infer<typeof IntegrationEventsResponseValidator>;
 
+/** Webhook delivery state and correlation identifiers for one retained Integration event. */
 export const IntegrationEventDeliveryValidator = IntegrationEventValidator.pick({
     deliveryKey: true,
     type: true,
@@ -2653,6 +2654,7 @@ export const IntegrationEventDeliveryValidator = IntegrationEventValidator.pick(
 }).extend({
     state: z.enum(['none', 'pending', 'delivered', 'rejected', 'failed']),
 });
+export type IntegrationEventDelivery = z.infer<typeof IntegrationEventDeliveryValidator>;
 
 /** Compare the reviewed configuration atomically before changing the URL or signing secret. */
 export const IntegrationWebhookExpectedConfigValidator = z.strictObject({

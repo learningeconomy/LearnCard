@@ -14,10 +14,20 @@ import {
 import { buildReferralConsentContract } from '@learncard/types';
 import type { ConsentFlowContract, DirectReferralProgram } from '@learncard/types';
 import { useTenantConfig } from 'learn-card-base/config/TenantConfigProvider';
+import { contractCategoryNameToCategoryMetadata } from 'learn-card-base/types/boostAndCredentialMetadata';
 
 import * as m from '../../../../../paraglide/messages.js';
+import { getLocale } from '../../../../../paraglide/runtime.js';
 import { DEVELOPER_DOCS } from '../../../../../helpers/externalLinkHelpers';
-import { REFERRAL_PRIMARY, REFERRAL_SECONDARY, ReferralDelivery } from './ReferralGuideFields';
+import { useContractProfileFieldLabel } from '../../../../../hooks/useContractProfileFieldLabel';
+import { localizeCategoryTitle } from '../../../../../i18n/categoryTitle';
+import { localizeContractPersonalField } from '../../../../../i18n/contractPersonalField';
+import {
+    getReferralPersonalFields,
+    REFERRAL_PRIMARY,
+    REFERRAL_SECONDARY,
+    ReferralDelivery,
+} from './ReferralGuideFields';
 import { ReferralHandoff } from './ReferralHandoff';
 import { ReferralSelfTest } from './ReferralSelfTestPanel';
 import type { ReferralProgramDraft } from './referralProgramDraft';
@@ -76,14 +86,23 @@ const getPlanText = (plan: NonNullable<Setup['preview']>): string => {
     }
 };
 
-const permissionLabels = (contract: ConsentFlowContract): string[] => [
-    ...Object.entries(contract.read.personal).map(([key, value]) =>
-        value.required ? `${key} (${m['developerPortal.guides.referrals.form.required']()})` : key
-    ),
-    ...Object.entries(contract.read.credentials.categories).map(([key, value]) =>
-        value.required ? `${key} (${m['developerPortal.guides.referrals.form.required']()})` : key
-    ),
-];
+const readPermissions = (contract: ConsentFlowContract | undefined) =>
+    contract && [
+        ...Object.keys(contract.read.personal)
+            .sort()
+            .map(key => ({
+                kind: 'personal',
+                key,
+                required: !!contract.read.personal[key]?.required,
+            })),
+        ...Object.keys(contract.read.credentials.categories)
+            .sort()
+            .map(key => ({
+                kind: 'category',
+                key,
+                required: !!contract.read.credentials.categories[key]?.required,
+            })),
+    ];
 
 const ProductionReview = ({
     preview,
@@ -93,6 +112,25 @@ const ProductionReview = ({
     program: DirectReferralProgram;
 }) => {
     const tenant = useTenantConfig();
+    const getProfileFieldLabel = useContractProfileFieldLabel();
+    const list = new Intl.ListFormat(getLocale());
+    const personalFields = getReferralPersonalFields();
+    const categoryLabel = (key: string) =>
+        getProfileFieldLabel(key) ??
+        localizeCategoryTitle(contractCategoryNameToCategoryMetadata(key)?.title ?? key);
+    const permissionLabels = (permissions: NonNullable<ReturnType<typeof readPermissions>>) =>
+        list.format(
+            permissions.map(({ kind, key, required }) => {
+                const label =
+                    kind === 'personal'
+                        ? (personalFields.find(field => field.key === key)?.label ??
+                          localizeContractPersonalField(key))
+                        : categoryLabel(key);
+                return required
+                    ? `${label} (${m['developerPortal.guides.referrals.form.required']()})`
+                    : label;
+            })
+        );
     let proposed: ConsentFlowContract | undefined;
     try {
         proposed = buildReferralConsentContract(program, {
@@ -102,6 +140,14 @@ const ProductionReview = ({
         // Check setup reports missing production field schemas.
     }
     const current = preview?.current;
+    const currentReferrers =
+        current?.recipients?.map(recipient => recipient.profileId).sort() ?? [];
+    const draftReferrers = [...program.referrers].sort();
+    const currentCategories = current
+        ? Object.keys(current.contract.write.credentials.categories).sort()
+        : [];
+    const currentPermissions = readPermissions(current?.contract);
+    const proposedPermissions = readPermissions(proposed);
     const pending = m['developerPortal.guides.referrals.readiness.unchecked']();
     const missing = m['developerPortal.guides.referrals.promotion.none']();
     const rows = [
@@ -109,30 +155,35 @@ const ProductionReview = ({
             label: m['developerPortal.guides.referrals.form.partner'](),
             current: current?.owner.profileId,
             draft: program.partner,
+            changed: current?.owner.profileId !== program.partner,
         },
         {
             label: m['developerPortal.guides.referrals.form.referrers'](),
-            current: current?.recipients
-                ?.map(recipient => recipient.profileId)
-                .sort()
-                .join(', '),
-            draft: [...program.referrers].sort().join(', '),
+            current: list.format(currentReferrers),
+            draft: list.format(draftReferrers),
+            changed: JSON.stringify(currentReferrers) !== JSON.stringify(draftReferrers),
         },
         {
             label: m['developerPortal.guides.referrals.form.outcomeIssuer'](),
             current: preview?.currentOutcomeIssuer,
             draft: program.outcomes.issuer,
+            changed: preview?.currentOutcomeIssuer !== program.outcomes.issuer,
         },
         {
             label: m['developerPortal.guides.referrals.form.outcomeCategory'](),
-            current:
-                current && Object.keys(current.contract.write.credentials.categories).join(', '),
-            draft: program.outcomes.category,
+            current: list.format(currentCategories.map(categoryLabel)),
+            draft: categoryLabel(program.outcomes.category),
+            changed:
+                currentCategories.length !== 1 ||
+                currentCategories[0] !== program.outcomes.category,
         },
         {
             label: m['developerPortal.guides.referrals.promotion.permissions'](),
-            current: current && permissionLabels(current.contract).sort().join(', '),
-            draft: proposed ? permissionLabels(proposed).sort().join(', ') : pending,
+            current: currentPermissions && permissionLabels(currentPermissions),
+            draft: proposedPermissions && permissionLabels(proposedPermissions),
+            changed:
+                proposedPermissions !== undefined &&
+                JSON.stringify(currentPermissions ?? []) !== JSON.stringify(proposedPermissions),
         },
     ];
 
@@ -141,6 +192,9 @@ const ProductionReview = ({
             <PanelHeading icon={gitCompareOutline}>
                 {m['developerPortal.guides.referrals.promotion.reviewProduction']()}
             </PanelHeading>
+            <p className="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
+                {m['developerPortal.guides.referrals.promotion.linkedDraft']()}
+            </p>
             <p className="text-sm leading-6 text-grayscale-700">
                 {m['developerPortal.guides.referrals.promotion.productionHint']()}
             </p>
@@ -184,9 +238,9 @@ const ProductionReview = ({
                                     {preview ? row.current || missing : pending}
                                 </td>
                                 <td
-                                    className={`px-2 py-2.5 text-start align-top sm:px-3 ${preview && row.draft !== pending && (row.current || missing) !== (row.draft || missing) ? 'bg-emerald-50 font-semibold text-emerald-900' : 'bg-grayscale-10 text-grayscale-900'}`}
+                                    className={`px-2 py-2.5 text-start align-top sm:px-3 ${preview && row.changed ? 'bg-emerald-50 font-semibold text-emerald-900' : 'bg-grayscale-10 text-grayscale-900'}`}
                                 >
-                                    {row.draft || missing}
+                                    {(row.draft ?? pending) || missing}
                                 </td>
                             </tr>
                         ))}

@@ -443,7 +443,18 @@ export const integrationsRouter = t.router({
         }),
 
     getIntegrationEventDelivery: profileRoute
-        .meta({ requiredScope: 'integrations:read' })
+        .meta({
+            openapi: {
+                protect: true,
+                method: 'GET',
+                path: '/integration/{id}/events/{eventId}/delivery',
+                tags: ['Integrations'],
+                summary: 'Get Integration Event Delivery',
+                description:
+                    'Read the webhook delivery state of one retained event for an Integration associated with the caller. Returns null if the event is missing or expired.',
+            },
+            requiredScope: 'integrations:read',
+        })
         .input(z.object({ id: z.string().min(1).max(200), eventId: z.string().min(1).max(200) }))
         .output(IntegrationEventDeliveryValidator.nullable())
         .query(async ({ input, ctx }) => {

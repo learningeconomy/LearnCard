@@ -3770,6 +3770,11 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.integrations.sendIntegrationTestEvent.mutate({ id });
             },
+            getIntegrationEventDelivery: async (_learnCard, id, eventId) => {
+                await ensureUser();
+
+                return client.integrations.getIntegrationEventDelivery.query({ id, eventId });
+            },
             getIntegrationEvents: async (_learnCard, id, options = {}) => {
                 await ensureUser();
 

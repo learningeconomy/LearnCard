@@ -1,16 +1,24 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryHistory } from 'history';
 import { Router, useLocation } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setLocale } from '../../paraglide/runtime.js';
 import DeveloperPortalRoutes from './DeveloperPortalRoutes';
+import { clearReferralPromotion } from './guides/useCases/referrals/referralPromotionLink';
+import {
+    createReferralProgramDraft,
+    validateReferralProgramDraft,
+} from './guides/useCases/referrals/referralProgramDraft';
 
 const mocks = vi.hoisted(() => ({
     updateIntegration: vi.fn(),
     selectGuide: vi.fn(),
     preflight: vi.fn(),
+    apply: vi.fn(),
     locked: false,
+    production: false,
 }));
 
 vi.mock('@ionic/react', () => ({
@@ -25,11 +33,23 @@ vi.mock('learn-card-base', () => ({
     useGetProfile: () => ({ data: null }),
     useGetSearchProfiles: () => ({ data: [], isFetching: false }),
 }));
-vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
-    useTenantConfig: () => ({ tenantId: 'learncard', stage: 'staging', branding: {} }),
-}));
+vi.mock('learn-card-base/config/TenantConfigProvider', () => {
+    const tenant = () => ({
+        tenantId: 'learncard',
+        stage: mocks.production ? 'production' : 'staging',
+        branding: {},
+    });
+    return { useTenantConfig: tenant, useOptionalTenantConfig: tenant };
+});
 vi.mock('learn-card-base/stores/NetworkStore', () => ({
-    networkStore: { use: { networkUrl: () => 'https://staging.network.learncard.com/trpc' } },
+    networkStore: {
+        use: {
+            networkUrl: () =>
+                mocks.production
+                    ? 'https://network.learncard.com/trpc'
+                    : 'https://staging.network.learncard.com/trpc',
+        },
+    },
 }));
 vi.mock('learn-card-base/stores/currentUserStore', () => ({
     currentUserStore: { use: { currentUser: () => ({ uid: 'fake-account' }) } },
@@ -42,6 +62,24 @@ vi.mock('./guides/useCases/referrals/useReferralProgramSetup', () => ({
         status: 'idle',
         busy: false,
         preflight: () => mocks.preflight(program),
+        apply: mocks.apply,
+        ...(mocks.production && {
+            preview: {
+                kind: 'update',
+                currentOutcomeIssuer: 'northstar',
+                current: {
+                    owner: { profileId: 'northstar' },
+                    recipients: [{ profileId: 'previous-referrer' }],
+                    contract: {
+                        read: {
+                            personal: { name: { required: false } },
+                            credentials: { categories: {} },
+                        },
+                        write: { credentials: { categories: { Achievement: {} } } },
+                    },
+                },
+            },
+        }),
         ...(mocks.locked &&
             target?.programName === 'Locked referral' && {
                 locks: {
@@ -120,6 +158,12 @@ describe('Referrals guide navigation', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.locked = false;
+        mocks.production = false;
+    });
+
+    afterEach(() => {
+        clearReferralPromotion();
+        setLocale('en', { reload: false });
     });
 
     it('opens from Build when the user has no projects', () => {
@@ -210,5 +254,41 @@ describe('Referrals guide navigation', () => {
         expect(screen.getByLabelText('Outcome issuer')).toBeDisabled();
         expect(screen.getByLabelText('Outcome issuer')).toHaveValue('original-issuer');
         expect(screen.getByText(/can require people to consent again/i)).toBeInTheDocument();
+    });
+
+    it('identifies a linked draft and shows localized permissions before applying in production', () => {
+        mocks.production = true;
+        setLocale('es', { reload: false });
+        const { data: spec } = validateReferralProgramDraft({
+            ...createReferralProgramDraft(),
+            name: 'Career support',
+            partner: { profileId: 'northstar', displayName: 'Northstar' },
+            referrers: [{ profileId: 'bridge-team', displayName: 'Bridge Team' }],
+            personalFields: [
+                { key: 'email', required: true },
+                { key: 'birthDate', required: false },
+            ],
+        });
+        expect(spec).toBeDefined();
+        sessionStorage.setItem(
+            'learncard.referral-promotion',
+            JSON.stringify({ expires: Date.now() + 60_000, spec: JSON.stringify(spec) })
+        );
+
+        renderPortal(REFERRALS_PATH);
+
+        expect(screen.getByText(/Este borrador se cargó desde un enlace/)).toBeVisible();
+        const table = within(screen.getByRole('table'));
+        expect(table.getByRole('cell', { name: 'bridge-team' })).toHaveClass('bg-emerald-50');
+        expect(table.getAllByRole('cell', { name: 'Logros' })).toHaveLength(2);
+        const permissions = within(table.getByRole('row', { name: /Permisos solicitados/ }));
+        expect(permissions.getByRole('cell', { name: 'Nombre completo' })).toBeVisible();
+        expect(
+            permissions.getByRole('cell', {
+                name: /Fecha de nacimiento.*Correo electrónico.*Obligatorio.*Logros/,
+            })
+        ).toBeVisible();
+        expect(mocks.preflight).toHaveBeenCalledOnce();
+        expect(mocks.apply).not.toHaveBeenCalled();
     });
 });

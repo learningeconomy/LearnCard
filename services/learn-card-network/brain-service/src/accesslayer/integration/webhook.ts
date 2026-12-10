@@ -36,6 +36,7 @@ export type IntegrationWebhookConfigResult = {
 
 // The dummy property takes a write lock until the statement finishes, without
 // changing the persisted configuration or updatedAt if the guard rejects the write.
+// Keep webhookConfigWriteLock private to this statement. It is never read or indexed.
 const LOCK_WEBHOOK_CONFIG = `
     SET integration.webhookConfigWriteLock = true
     REMOVE integration.webhookConfigWriteLock`;
