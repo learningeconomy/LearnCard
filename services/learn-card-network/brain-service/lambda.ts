@@ -88,3 +88,7 @@ export const campaignUnsubscribeHandler = async (
 
 export const hcpAuthHandler = async (...args: Parameters<LambdaApp['hcpAuthHandler']>) =>
     (await getReadyApplication()).hcpAuthHandler(...args);
+
+export const recognitionOAuthHandler = async (
+    ...args: Parameters<LambdaApp['recognitionOAuthHandler']>
+) => (await getReadyApplication()).recognitionOAuthHandler(...args);

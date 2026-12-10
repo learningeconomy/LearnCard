@@ -592,6 +592,33 @@
         "enterDisplayName": "Saisissez au moins un nom d’affichage.",
         "webhookUrl": "URL du webhook"
     },
+    "recognitionConnect": {
+        "heading": "Connecter Recognition",
+        "primaryProfileRequired": "Utilisez votre profil LearnCard principal pour connecter une organisation.",
+        "switchToPrimaryProfile": "Passer au profil principal",
+        "switchingProfile": "Changement de profil…",
+        "switchProfileError": "Impossible de changer de profil. Réessayez.",
+        "profileRequired": "Configurez votre profil LearnCard avant de connecter une organisation.",
+        "loadMoreOrganizations": "Afficher plus d’organisations",
+        "loadMoreBadges": "Afficher plus de badges",
+        "description": "{{app}} peut préparer des nominations pour le badge que vous choisissez. Une personne examine et approuve chaque nomination avant que son destinataire puisse accepter le badge.",
+        "invalidRequest": "Ce lien de connexion est invalide ou a expiré. Recommencez depuis votre application de chat.",
+        "loading": "Chargement de la demande de connexion…",
+        "loadError": "Impossible de charger cette demande. Réessayez ou lancez une nouvelle demande depuis votre application de chat.",
+        "organization": "Organisation",
+        "chooseOrganization": "Choisissez une organisation",
+        "noOrganizations": "Aucune organisation n’est disponible pour ce compte.",
+        "badge": "Badge de reconnaissance",
+        "chooseBadge": "Choisissez un badge",
+        "loadingBadges": "Chargement des badges…",
+        "badgesError": "Impossible de charger les badges de cette organisation. Réessayez.",
+        "noBadges": "Cette organisation n’a aucun badge publié disponible pour Recognition.",
+        "decisionError": "Impossible de terminer la connexion. Réessayez ou lancez une nouvelle demande depuis votre application de chat.",
+        "allow": "Autoriser",
+        "deny": "Ne pas autoriser",
+        "connecting": "Connexion…",
+        "returning": "Retour…"
+    },
     "common": {
         "tryAgain": "Réessayer",
         "share": "Partager",
@@ -1570,6 +1597,9 @@
     },
     "login": {
         "classlink": {
+            "signingIn": "Connexion avec ClassLink en cours…",
+            "signingInWaiting": "Encore un instant, la connexion est en cours…",
+            "signingInLongWait": "Cela prend un peu plus de temps que d’habitude. Merci de votre patience !",
             "cancelled": "La connexion avec ClassLink a été annulée.",
             "expired": "Ce lien de connexion a expiré. Veuillez réessayer.",
             "failed": "Nous n'avons pas pu vous connecter avec ClassLink. Veuillez réessayer.",
@@ -2994,6 +3024,16 @@
             "updatesShared": "Si vous utilisez aussi {{sender}} avec ce compte, certains e-mails concernant cette demande peuvent provenir de {{sender}} au lieu de {{brand}}."
         }
     },
+    "recognition": {
+        "backToNotifications": "Retour aux notifications",
+        "claimBadge": "Récupérer le badge",
+        "claimError": "Impossible d’ouvrir la demande de badge. Réessayez.",
+        "claimReady": "Votre badge est prêt",
+        "claimUnavailable": "Vous ne pouvez pas récupérer ce badge.",
+        "openingClaim": "Ouverture de la demande de badge…",
+        "reviewNomination": "Examiner la nomination",
+        "reviewPending": "Une nomination de badge est prête pour validation"
+    },
     "alerts": {
         "announcement": "Annonce",
         "newAlert": "Nouveau",
@@ -4333,6 +4373,19 @@
             "topicSelectionQuestion": "Sur quoi aimeriez-vous apprendre ?"
         },
         "checkingActiveSession": "Vérification des sessions...",
+        "skillCheck": {
+            "awaitingReview": "Vous avez réussi. Votre badge est en attente de validation.",
+            "notificationHint": "Vous recevrez une notification LearnCard quand il sera prêt.",
+            "numericAnswer": "Saisissez un nombre",
+            "checking": "Vérification de la disponibilité…",
+            "loadError": "Impossible de charger la vérification de la compétence.",
+            "send": "Envoyer pour validation du badge",
+            "sending": "Vérification de votre réponse…",
+            "sharing": "Si votre réponse démontre la compétence, la personne chargée de valider le badge recevra le résultat.",
+            "submitError": "Impossible d’envoyer votre réponse. Réessayez.",
+            "title": "Vérification facultative de la compétence",
+            "tryAgain": "Relisez votre réponse et réessayez."
+        },
         "finish": "Terminer",
         "finishSession": "Terminer la session",
         "hasCompleted": "a terminé avec succès",

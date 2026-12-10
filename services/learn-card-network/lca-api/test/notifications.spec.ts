@@ -172,6 +172,37 @@ describe('Notifications', () => {
             ).rejects.toThrow();
         });
 
+        it('logs only the notice type and reason when Recognition authorization is rejected', async () => {
+            const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            try {
+                await expect(
+                    userA.clients.authorizedDidAuth.notifications.sendNotification({
+                        type: 'RECOGNITION_CLAIM_READY',
+                        from: { did: 'did:web:network.example:users:issuer', profileId: 'issuer' },
+                        to: {
+                            did: 'did:web:network.example:users:recipient',
+                            profileId: 'recipient',
+                        },
+                        message: { body: 'Synthetic private message' },
+                        data: {
+                            metadata: {
+                                recognitionDraftId: '0803e27a-656e-49cf-910d-cd2dbca74fe3',
+                            },
+                        },
+                    })
+                ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+                expect(warning.mock.calls).toEqual([
+                    [
+                        'recognition.notification.rejected',
+                        { type: 'RECOGNITION_CLAIM_READY', reason: 'invalid_authorization' },
+                    ],
+                ]);
+                await expect(Notifications.countDocuments({})).resolves.toBe(0);
+            } finally {
+                warning.mockRestore();
+            }
+        });
+
         it('reports a definitive failure when durable notification storage fails', async () => {
             const notification = getTestNotification(
                 userA.learnCard.id.did(),

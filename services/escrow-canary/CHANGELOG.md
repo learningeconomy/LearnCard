@@ -1,5 +1,13 @@
 # @learncard/escrow-canary
 
+## 0.3.10
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@4.0.3
+    - @learncard/sss-key-manager@1.1.1
+
 ## 0.3.9
 
 ### Patch Changes

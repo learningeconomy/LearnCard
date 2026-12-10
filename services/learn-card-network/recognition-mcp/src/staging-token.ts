@@ -1,0 +1,94 @@
+import { createRemoteJWKSet, customFetch, errors, jwtVerify } from 'jose';
+
+import type { RecognitionOAuthClaims } from './auth';
+import { fetchRecognitionEndpoint, parseRecognitionEndpoint } from './endpoint';
+
+type StagingTokenOptions = {
+    issuerUrl: string;
+    resourceUrl: string;
+    jwksUrl: string;
+};
+
+// RFC 6749 scope token characters exclude a space, double quote, and backslash.
+const INVALID_OAUTH_SCOPE_CHARACTER = /[^!#-\x5B\x5D-~]/;
+
+const isIdentifier = (value: unknown): value is string =>
+    typeof value === 'string' && value.length > 0 && value === value.trim();
+
+const isTimestamp = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isFinite(value);
+
+/** Verify the issuer's RFC 9068 access token before the host checks live enrollment. */
+export const createStagingTokenVerifier = ({
+    issuerUrl,
+    resourceUrl,
+    jwksUrl,
+}: StagingTokenOptions): ((token: string) => Promise<RecognitionOAuthClaims | null>) => {
+    const jwks = createRemoteJWKSet(parseRecognitionEndpoint(jwksUrl, 'Recognition signing keys'), {
+        timeoutDuration: 3_000,
+        [customFetch]: (input, init) =>
+            fetchRecognitionEndpoint(input, { ...init, credentials: 'omit' }),
+    });
+
+    return async token => {
+        try {
+            const { payload } = await jwtVerify(token, jwks, {
+                algorithms: ['RS256', 'PS256', 'ES256'],
+                issuer: issuerUrl,
+                audience: resourceUrl,
+                typ: 'at+jwt',
+                requiredClaims: ['sub', 'client_id', 'grant_id', 'scope', 'exp', 'iat', 'jti'],
+            });
+            const {
+                sub: subject,
+                client_id: clientId,
+                grant_id: grantId,
+                exp: expiresAt,
+                iat,
+                jti,
+                scope,
+            } = payload;
+
+            // jose accepts audience arrays. Recognition accepts one exact resource.
+            if (
+                payload.aud !== resourceUrl ||
+                !isIdentifier(subject) ||
+                !isIdentifier(clientId) ||
+                !isIdentifier(grantId) ||
+                !isIdentifier(jti) ||
+                !isTimestamp(expiresAt) ||
+                !isTimestamp(iat) ||
+                typeof scope !== 'string'
+            ) {
+                return null;
+            }
+
+            const scopes = scope.split(' ');
+            if (scopes.some(value => !value || INVALID_OAUTH_SCOPE_CHARACTER.test(value))) {
+                return null;
+            }
+
+            return {
+                issuer: issuerUrl,
+                audience: resourceUrl,
+                subject,
+                clientId,
+                grantId,
+                scopes,
+                expiresAt,
+            };
+        } catch (error) {
+            if (
+                error instanceof errors.JWKSTimeout ||
+                error instanceof errors.JWKSInvalid ||
+                !(error instanceof errors.JOSEError) ||
+                error.code === 'ERR_JOSE_GENERIC'
+            ) {
+                // eslint-disable-next-line preserve-caught-error -- Keep upstream errors and token data private.
+                throw new Error('Recognition signing keys are unavailable');
+            }
+
+            return null;
+        }
+    };
+};

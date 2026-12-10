@@ -17,7 +17,7 @@ primary_region = 'sjc'
   AWS_REGION = "us-east-1"
   # OAuth issuer: the staging AI Passport API (apps/learn-card-app/environments/learncard/config.staging.json, apis.aiService).
   DOMAIN = "https://staging-lca-backend.fly.dev/"
-  # Protected resource URL clients connect to. Fly hostname only; no custom domain or DNS yet.
+  # Protected resource URL clients connect to. Keep the health check Host below in sync.
   MCP_SERVER_URL = "https://mcp-learncard-staging.fly.dev/"
   # Staging LearnCard app. save_session_summary returns a sessions link on this host.
   # apps/learn-card-app/environments/learncard/config.staging.json, `domain`.
@@ -47,6 +47,10 @@ primary_region = 'sjc'
   method = "GET"
   timeout = "2s"
   path = "/.well-known/oauth-protected-resource"
+
+  # Fly checks the Machine directly. Match the host (including any port) in MCP_SERVER_URL above.
+  [http_service.checks.headers]
+    Host = "mcp-learncard-staging.fly.dev"
 
 [[vm]]
   memory = '2gb'

@@ -102,7 +102,14 @@ const ClaimBoost = lazyWithRetry(() => import('./pages/claimBoost/ClaimBoost'));
 const RecognitionBatchReviewPage = lazyWithRetry(
     () => import('./pages/recognition/RecognitionBatchReviewPage')
 );
+const RecognitionConnectPage = lazyWithRetry(
+    () => import('./pages/recognition/RecognitionConnectPage')
+);
 const ApproveAccount = lazyWithRetry(() => import('./pages/approveAccount/ApproveAccount'));
+
+const RecognitionClaimPage = lazyWithRetry(
+    () => import('./pages/recognition/RecognitionClaimPage')
+);
 
 const SocialBadgesPage = lazyWithRetry(() => import('./pages/socialBadgesPage/SocialBadgesPage'));
 
@@ -142,8 +149,6 @@ const PublishSignInGate = lazyWithRetry(
 const FamilyPage = lazyWithRetry(() => import('./pages/familyPage/FamilyPage'));
 const SchoolConnectPage = lazyWithRetry(() => import('./pages/schoolConnect/SchoolConnectPage'));
 const AuthHandoff = lazyWithRetry(() => import('./pages/auth/AuthHandoff'));
-const ClassLinkCallback = lazyWithRetry(() => import('./pages/auth/ClassLinkCallback'));
-const ClassLinkStart = lazyWithRetry(() => import('./pages/auth/ClassLinkStart'));
 
 // App Store Developer Portal
 const DeveloperPortalRoutes = lazyWithRetry(
@@ -213,14 +218,16 @@ const PrivateRoute = ({
                     ? `/login?redirectTo=${encodeURIComponent(getInAppMessageEntryPath(location.pathname))}`
                     : rest.path === '/notifications'
                       ? '/login?redirectTo=%2Fnotifications'
-                      : rest.path === '/recognition/review/:batchId'
+                      : rest.path === '/recognition/review/:batchId' ||
+                          rest.path === '/recognition/claim/:draftId'
                         ? '/login?redirectTo=' +
                           encodeURIComponent(location.pathname + location.hash)
                         : rest.path === '/account/secure'
                           ? '/login?redirectTo=%2Faccount%2Fsecure'
                           : rest.path === '/hcp' ||
                               rest.path === '/hcp/connect' ||
-                              rest.path === '/connect-app'
+                              rest.path === '/connect-app' ||
+                              rest.path === '/recognition/connect'
                             ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
                             : '/login'
             }
@@ -288,16 +295,6 @@ export const Routes: React.FC = () => {
                             component={ViewCredsBundle}
                         />
                         <SentryRoute exact path="/auth/handoff" component={AuthHandoff} />
-                        <SentryRoute
-                            exact
-                            path="/auth/classlink/callback"
-                            component={ClassLinkCallback}
-                        />
-                        <SentryRoute
-                            exact
-                            path="/auth/classlink/start"
-                            component={ClassLinkStart}
-                        />
                         <SentryRoute exact path="/share-boost" component={ViewSharedBoost} />
                         <SentryRoute exact path="/verify/resume" component={VerifySharedResume} />
                         <SentryRoute path="/waitingsofa" children={<LoadingPage2 />} />
@@ -430,8 +427,18 @@ export const Routes: React.FC = () => {
                         <SentryRoute exact path="/claim/boost" component={ClaimBoost} />
                         <PrivateRoute
                             exact
+                            path="/recognition/connect"
+                            component={RecognitionConnectPage}
+                        />
+                        <PrivateRoute
+                            exact
                             path="/recognition/review/:batchId"
                             component={RecognitionBatchReviewPage}
+                        />
+                        <PrivateRoute
+                            exact
+                            path="/recognition/claim/:draftId"
+                            component={RecognitionClaimPage}
                         />
                         <SentryRoute exact path="/approve-account" component={ApproveAccount} />
                         <SentryRoute
