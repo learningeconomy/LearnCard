@@ -29,6 +29,7 @@ export const EndorsementRequestForm: React.FC<{
                     <EndorsementRequestFormHeader
                         credential={credential}
                         categoryType={categoryType}
+                        isClrChild={Boolean(clrChild)}
                     />
                     <div className="w-full flex flex-col items-center justify-center px-4 pt-4 pb-[150px] bg-grayscale-100 h-full">
                         <EndorsementRequestOptions

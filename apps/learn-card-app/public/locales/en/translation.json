@@ -4736,7 +4736,8 @@
         "request": {
             "header": {
                 "title": "Endorsement Request",
-                "text": "Send a request to someone who can vouch for your {{categoryType}}, <0>{{title}}</0>."
+                "text": "Send a request to someone who can vouch for your {{categoryType}}, <0>{{title}}</0>.",
+                "childText": "Send a request to someone who can vouch for <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "How do you want to send it?",

@@ -30,8 +30,6 @@ export const EndorsementCard: React.FC<{
     const { title, badgeThumbnail, achievementType, displayType, isCurrentUserSubject } =
         useGetVCInfo(credential, categoryType);
 
-    const categoryTypeString = categoryType as CredentialCategoryEnum;
-
     const hasEndorsed =
         currentLCNUser?.did && existingEndorsements?.length > 0
             ? hasEndorsedCredential(existingEndorsements, currentLCNUser?.did)
@@ -118,15 +116,16 @@ export const EndorsementCard: React.FC<{
             }`}
         >
             <div className="flex items-center w-full">
-                <div className={`mr-3 shrink-0 ${clrChild ? '' : 'ml-2'}`}>
-                    {renderCredentialBadge()}
-                </div>
-
+                {!clrChild && <div className="ml-2 mr-3 shrink-0">{renderCredentialBadge()}</div>}
                 <div className="flex items-start">
                     <p className="text-sm text-grayscale-900 text-left">
                         <TransP
-                            m={m['endorsement.request.header.text']}
-                            values={{ categoryType: categoryTypeString, title }}
+                            m={
+                                clrChild
+                                    ? m['endorsement.request.header.childText']
+                                    : m['endorsement.request.header.text']
+                            }
+                            values={{ categoryType, title }}
                             components={[<span key="title" className="font-semibold" />]}
                         />
                     </p>

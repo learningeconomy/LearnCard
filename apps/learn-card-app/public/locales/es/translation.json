@@ -4684,7 +4684,8 @@
         "request": {
             "header": {
                 "title": "Solicitud de aval",
-                "text": "Envía una solicitud a alguien que pueda dar fe de tu {{categoryType}}, <0>{{title}}</0>."
+                "text": "Envía una solicitud a alguien que pueda dar fe de tu {{categoryType}}, <0>{{title}}</0>.",
+                "childText": "Envía una solicitud a alguien que pueda dar fe de <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "¿Cómo quieres enviarlo?",

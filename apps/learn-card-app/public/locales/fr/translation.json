@@ -4684,7 +4684,8 @@
         "request": {
             "header": {
                 "title": "Demande de recommandation",
-                "text": "Envoyez une demande à quelqu'un qui peut se porter garant de votre {{categoryType}}, <0>{{title}}</0>."
+                "text": "Envoyez une demande à quelqu'un qui peut se porter garant de votre {{categoryType}}, <0>{{title}}</0>.",
+                "childText": "Envoyez une demande à quelqu’un qui peut attester de <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "Comment souhaitez-vous l'envoyer ?",
