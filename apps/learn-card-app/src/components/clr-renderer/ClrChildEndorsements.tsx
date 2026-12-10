@@ -183,13 +183,13 @@ const OwnedEndorsements = ({
     };
 
     return (
-        <section className="space-y-3 rounded-[20px] border border-grayscale-200 bg-white p-4">
+        <section className="flex flex-col gap-4 rounded-[20px] border border-grayscale-200 bg-white p-4">
             <h3 className="text-base font-semibold text-grayscale-900">
                 {m['endorsement.child.title']()}
             </h3>
             <button
                 type="button"
-                className="rounded-[20px] bg-grayscale-900 px-4 py-3 text-sm font-medium text-white hover:opacity-90"
+                className="self-start rounded-[20px] bg-grayscale-900 px-4 py-3 text-sm font-medium text-white hover:opacity-90"
                 onClick={() =>
                     newModal(
                         <EndorsementRequestForm
@@ -210,7 +210,7 @@ const OwnedEndorsements = ({
             {status === 'error' && (
                 <button
                     type="button"
-                    className="text-sm text-grayscale-900 underline"
+                    className="self-start text-sm text-grayscale-900 underline"
                     onClick={() => {
                         setStatus('loading');
                         setAttempt(value => value + 1);
