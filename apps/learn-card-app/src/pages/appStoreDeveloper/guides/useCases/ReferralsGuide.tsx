@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { IonIcon } from '@ionic/react';
 import {
@@ -126,6 +126,7 @@ const ReferralWizard = ({
     const [importError, setImportError] = useState(false);
     const importInput = useRef<HTMLInputElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
+    const previewPanel = useRef<HTMLDivElement>(null);
     const previewHeading = useRef<HTMLHeadingElement>(null);
     const previewToggle = useRef<HTMLButtonElement>(null);
     const previewId = useId();
@@ -276,13 +277,26 @@ const ReferralWizard = ({
         }
     };
 
-    const changePreview = (open: boolean) => {
+    const changePreview = useCallback((open: boolean) => {
         setShowPreview(open);
         requestAnimationFrame(() => {
             const target = open ? previewHeading.current : previewToggle.current;
             target?.focus();
         });
-    };
+    }, []);
+
+    useEffect(() => {
+        const panel = previewPanel.current;
+        if (!showPreview || !panel) return;
+
+        const dismissOnEscape = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape') return;
+            event.stopPropagation();
+            changePreview(false);
+        };
+        panel.addEventListener('keydown', dismissOnEscape);
+        return () => panel.removeEventListener('keydown', dismissOnEscape);
+    }, [changePreview, showPreview]);
 
     return (
         <article className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6 text-start font-poppins text-sm text-grayscale-700 sm:gap-7 sm:px-6 sm:py-8">
@@ -359,14 +373,9 @@ const ReferralWizard = ({
             </nav>
             <div className="grid items-start gap-5 min-[1024px]:grid-cols-[minmax(0,1fr)_minmax(0,.83fr)]">
                 <div
+                    ref={previewPanel}
                     id={previewId}
                     className={`min-w-0 min-[1024px]:sticky min-[1024px]:top-6 min-[1024px]:order-last min-[1024px]:block ${showPreview ? 'block' : 'hidden'}`}
-                    onKeyDown={event => {
-                        if (showPreview && event.key === 'Escape') {
-                            event.stopPropagation();
-                            changePreview(false);
-                        }
-                    }}
                 >
                     <ReferralLearnerPreview
                         programName={draft.name}

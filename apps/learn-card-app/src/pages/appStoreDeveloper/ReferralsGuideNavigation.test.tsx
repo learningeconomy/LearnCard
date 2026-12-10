@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryHistory } from 'history';
 import { Router, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -199,6 +199,21 @@ describe('Referrals guide navigation', () => {
 
         expect(history.location.pathname).toBe(REFERRALS_PATH);
         expect(screen.getByRole('heading', { name: 'Set up a referral' })).toBeInTheDocument();
+    });
+
+    it('closes the mobile preview with Escape and restores focus to its toggle', async () => {
+        renderPortal(REFERRALS_PATH);
+        const toggle = screen.getByRole('button', { name: 'Learner preview' });
+        fireEvent.click(toggle);
+        await waitFor(() =>
+            expect(screen.getByRole('heading', { name: 'Learner preview' })).toHaveFocus()
+        );
+
+        const tab = screen.getByRole('tab', { name: 'Outcome' });
+        tab.focus();
+        fireEvent.keyDown(tab, { key: 'Escape' });
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await waitFor(() => expect(toggle).toHaveFocus());
     });
 
     it('updates the learner preview and carries the same draft through the three steps', () => {
