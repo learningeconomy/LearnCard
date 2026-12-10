@@ -102,10 +102,11 @@ const ClaimBoost = lazyWithRetry(() => import('./pages/claimBoost/ClaimBoost'));
 const RecognitionBatchReviewPage = lazyWithRetry(
     () => import('./pages/recognition/RecognitionBatchReviewPage')
 );
+const ApproveAccount = lazyWithRetry(() => import('./pages/approveAccount/ApproveAccount'));
+
 const RecognitionClaimPage = lazyWithRetry(
     () => import('./pages/recognition/RecognitionClaimPage')
 );
-const ApproveAccount = lazyWithRetry(() => import('./pages/approveAccount/ApproveAccount'));
 
 const SocialBadgesPage = lazyWithRetry(() => import('./pages/socialBadgesPage/SocialBadgesPage'));
 
