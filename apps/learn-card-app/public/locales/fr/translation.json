@@ -1596,6 +1596,9 @@
     },
     "login": {
         "classlink": {
+            "signingIn": "Connexion avec ClassLink en cours…",
+            "signingInWaiting": "Encore un instant, la connexion est en cours…",
+            "signingInLongWait": "Cela prend un peu plus de temps que d’habitude. Merci de votre patience !",
             "cancelled": "La connexion avec ClassLink a été annulée.",
             "expired": "Ce lien de connexion a expiré. Veuillez réessayer.",
             "failed": "Nous n'avons pas pu vous connecter avec ClassLink. Veuillez réessayer.",

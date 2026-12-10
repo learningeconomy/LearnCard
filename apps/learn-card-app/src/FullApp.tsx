@@ -12,6 +12,7 @@ import {
     CONNECTIVITY_PROBE_PATH,
 } from 'learn-card-base';
 import { IonApp } from '@ionic/react';
+import { ClassLinkBootFallback } from './pages/auth/ClassLinkProgress';
 import { LoadingPageDumb } from './pages/loadingPage/LoadingPage';
 
 import AppRouter from './AppRouter';
@@ -216,7 +217,9 @@ const FullApp: React.FC = () => {
                     <Suspense
                         fallback={
                             <FallbackMarker boundary="root">
-                                <LoadingPageDumb />
+                                <ClassLinkBootFallback>
+                                    <LoadingPageDumb />
+                                </ClassLinkBootFallback>
                             </FallbackMarker>
                         }
                     >

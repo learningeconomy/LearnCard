@@ -145,8 +145,6 @@ const PublishSignInGate = lazyWithRetry(
 const FamilyPage = lazyWithRetry(() => import('./pages/familyPage/FamilyPage'));
 const SchoolConnectPage = lazyWithRetry(() => import('./pages/schoolConnect/SchoolConnectPage'));
 const AuthHandoff = lazyWithRetry(() => import('./pages/auth/AuthHandoff'));
-const ClassLinkCallback = lazyWithRetry(() => import('./pages/auth/ClassLinkCallback'));
-const ClassLinkStart = lazyWithRetry(() => import('./pages/auth/ClassLinkStart'));
 
 // App Store Developer Portal
 const DeveloperPortalRoutes = lazyWithRetry(
@@ -292,16 +290,6 @@ export const Routes: React.FC = () => {
                             component={ViewCredsBundle}
                         />
                         <SentryRoute exact path="/auth/handoff" component={AuthHandoff} />
-                        <SentryRoute
-                            exact
-                            path="/auth/classlink/callback"
-                            component={ClassLinkCallback}
-                        />
-                        <SentryRoute
-                            exact
-                            path="/auth/classlink/start"
-                            component={ClassLinkStart}
-                        />
                         <SentryRoute exact path="/share-boost" component={ViewSharedBoost} />
                         <SentryRoute exact path="/verify/resume" component={VerifySharedResume} />
                         <SentryRoute path="/waitingsofa" children={<LoadingPage2 />} />
