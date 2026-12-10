@@ -1,5 +1,19 @@
 # @welibraryos/lca-api-service
 
+## 1.10.2
+
+### Patch Changes
+
+- Updated dependencies [[`72b97d9018816575da590c4a320924ed2ef98b76`](https://github.com/learningeconomy/LearnCard/commit/72b97d9018816575da590c4a320924ed2ef98b76), [`6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7`](https://github.com/learningeconomy/LearnCard/commit/6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7), [`191e7788779a754810992232edd7c632013a1b57`](https://github.com/learningeconomy/LearnCard/commit/191e7788779a754810992232edd7c632013a1b57)]:
+    - @learncard/init@5.0.0
+    - @learncard/didkit-plugin@2.0.4
+    - @learncard/didkit-plugin-node@1.0.4
+    - @learncard/types@7.4.0
+    - @learncard/core@11.0.4
+    - @learncard/helpers@2.1.3
+    - @learncard/did-web-plugin@2.0.4
+    - @learncard/sss-key-manager@1.1.2
+
 ## 1.10.1
 
 ### Patch Changes
