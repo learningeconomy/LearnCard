@@ -1,36 +1,36 @@
-# Live queue artifact-cache pilot
+# Trusted Nx build artifacts in CI
 
-This opt-in pilot lets the required `Test` job consume native Nx build payloads
-from a successful main workflow. Only `core:build`, `helpers:build` and
-`types:build` can be restored. Test success is never cached. Existing E2E SDK
-snapshot transport and Deploy test-proof reuse are separate.
+The required `Test` job can restore native Nx build outputs from a successful
+workflow on `main`. The allowlist is `core:build`, `helpers:build` and
+`types:build`. The `Run tests` step has a 25-minute limit.
 
-## Operate the pilot
+## Publish and verify a cache
 
-1. Merge the pilot wiring through normal review and queue protections.
-2. Dispatch `nx-artifact-producer.yml` on `main`. Other branches cannot publish.
-   Wait for its complete run to succeed. This is manual; there is no recurring
-   producer workload or external cache service.
-3. Set repository variable `LC_NX_ARTIFACT_PILOT` to `true` for the observation
-   window. It is off when absent or any other value. No secret is needed.
-4. Put a normally approved PR through the queue. Its real affected test graph
-   must include an eligible build to demonstrate consumption; an empty graph
-   or a cache miss is not evidence of a hit. No additional test selection is
-   injected merely to produce a favorable result.
-5. Inspect `nx-pilot-queue-evidence` and the Test step summary. Confirm a genuine
-   `merge_group` event, the actual queue SHA/base, the producer run/attempt and
-   artifact ID, matching task hashes, HTTP hit events, and fresh successful test
-   targets. `liveConsumed: true` requires those conditions and successful Nx
-   execution. Also inspect retry reports and the complete required workflow.
-6. Restore/remove the repository variable after the observation. Retire this
-   integration after the pilot decision; artifacts expire after seven days.
+1. After the consumer changes are on `main`, manually dispatch
+   `nx-artifact-producer.yml` there and wait for a successful run. The artifact
+   expires after seven days. Redispatch on `main` when the artifact expires or
+   when a change to the build inputs or cache implementation makes it
+   incompatible.
+2. Run Test on a same-repository PR targeting `main` with an affected graph
+   that includes an eligible build. Set the repository variable
+   `LC_NX_PR_BUILD_CACHE` to `false` to disable consumption for PRs. Merge
+   queue runs use their own opt-in and require `LC_NX_ARTIFACT_PILOT` set to
+   `true`. Fork PRs, PRs targeting other branches, and manually dispatched
+   Test jobs use the ordinary affected command.
+3. Inspect `nx-pilot-pr-evidence` or `nx-pilot-queue-evidence` and the Test
+   step summary. Check the event, tested base and head, producer run and
+   attempt, artifact ID, matching task hashes, HTTP cache hits and fresh
+   successful test targets. A report with `liveConsumed: true` records a
+   verified build hit and successful fresh tests. Check the retry reports and
+   complete required workflow for the overall result.
 
-Only the real merge-group Test job uses the switch. Ordinary PR/manual Test
-runs keep their existing command. Producer selection considers successful,
-same-repository manual runs of this specific workflow on main, younger than
-seven days, whose source is an ancestor of the queue base. API lookup is bounded
-to 20 seconds, with five-second request timeouts and no retries. Artifact
-download and diagnostic upload have one-minute step limits.
+Producer selection checks successful same-repository manual runs of the
+producer workflow on `main`, up to seven days old. The producer commit must
+equal or precede the PR event's base commit or the merge group's base commit.
+For a PR it must also equal or precede the frozen test base, which can differ
+from the event base when `main` moves before the job starts.
+Lookup has a 20-second total budget and a five-second limit per request.
+Artifact download and diagnostic upload each have a one-minute step limit.
 
 ## Correctness and evidence
 
@@ -41,10 +41,10 @@ with matching byte counts and SHA-256 digests. Only these native archives are
 transferred, including their native build terminal output. No local Nx database,
 cached test verdict, raw test/session logs or credentials are exported.
 
-Nx accesses them through an authenticated, runner-local HTTP adapter. Consumer
-writes are accepted and discarded; they cannot update the shared artifact.
-Missing, expired or incompatible artifacts, API/download failures and adapter
-startup failure fall back to uncached execution. Failed tests remain failures.
+Nx accesses them through an authenticated, runner-local HTTP adapter that
+discards consumer writes. A PR without a successful artifact download runs the
+ordinary affected command. An incompatible payload or adapter startup failure
+falls back to uncached execution. Failed tests remain failures.
 Planning is limited to 30 seconds; a failure restores the original configuration
 and executes the exact affected command once with caching disabled. A failed
 test command is never rerun as a cache fallback. Missing/malformed observation
@@ -61,10 +61,10 @@ of compatibility with old uninstrumented payloads. Both native cache files and
 the Nx workspace database use fresh directories; local metadata cannot masquerade
 as a remote hit. The original configuration is restored afterward.
 
-The pilot freezes affected selection to the merge event's base/head. If the
-caller supplies an already frozen `NX_BASE`/`NX_HEAD` (such as a queue test-proof
-publisher), that exact range is honored; the head must equal the checked-out
-queue SHA. Evidence records the effective base and queue base separately.
+Test uses the frozen `NX_BASE` and `NX_HEAD` for the affected command. The
+checked-out head must match the PR head or merge group SHA for its event. The
+cache changes which eligible build tasks Nx can restore. It leaves the
+affected test selection and merge-queue proof intact.
 
 Record complete producer and consumer job time, lookup/download/graph/command
 cost, actual runner CPU/image, fresh-test counts, and enqueue-to-merge latency.
@@ -79,7 +79,7 @@ node --test scripts/nx-artifact-cache/pilot.test.mjs
 node --test scripts/nx-artifact-cache/native.test.mjs
 ```
 
-The native fixture invokes the real producer/consumer wrapper and Nx against
-tiny build commands, including affected-test cache hits, fresh fallback, source
-invalidation, output restoration and a deliberately failing test. Its simulated
-GitHub environment is a local protocol check, not live queue evidence.
+The native fixture invokes the producer and consumer with Nx in a local
+workspace. It checks build cache hits, fresh tests, fallback, source
+invalidation, output restoration and a deliberately failing test. Use a
+hosted Test run to verify live cache consumption.
