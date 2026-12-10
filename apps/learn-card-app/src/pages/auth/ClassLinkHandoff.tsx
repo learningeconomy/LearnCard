@@ -9,7 +9,7 @@ const handlers = {
     connect: lazyWithRetry(() => import('./ClassLinkConnectCallback')),
 };
 
-export const ClassLinkHandoff: React.FC<{
+const ClassLinkHandler: React.FC<{
     page: ClassLinkPage;
     initializing: boolean;
     onSignInComplete?: () => void;
@@ -22,18 +22,34 @@ export const ClassLinkHandoff: React.FC<{
     }, [initializing]);
     const Handler = handlers[page];
 
-    return (
-        <>
-            <ClassLinkProgress page={page} />
-            {started && (
-                <Suspense fallback={null}>
-                    {page === 'signIn' ? (
-                        <handlers.signIn onSignInComplete={onSignInComplete} />
-                    ) : (
-                        <Handler />
-                    )}
-                </Suspense>
+    return started ? (
+        <Suspense fallback={null}>
+            {page === 'signIn' ? (
+                <handlers.signIn onSignInComplete={onSignInComplete} />
+            ) : (
+                <Handler />
             )}
-        </>
-    );
+        </Suspense>
+    ) : null;
 };
+
+/** Keep the visible progress screen mounted across the callback and destination boot.
+ * Only the handler gets a new key when the route changes. */
+export const ClassLinkHandoff: React.FC<{
+    page: ClassLinkPage | null;
+    initializing: boolean;
+    onSignInComplete?: () => void;
+    handlerKey?: string;
+}> = ({ page, initializing, onSignInComplete, handlerKey }) => (
+    <>
+        <ClassLinkProgress page={page ?? 'signIn'} />
+        {page && (
+            <ClassLinkHandler
+                key={handlerKey ?? page}
+                page={page}
+                initializing={initializing}
+                onSignInComplete={onSignInComplete}
+            />
+        )}
+    </>
+);

@@ -1734,6 +1734,8 @@
         },
         "classlink": {
             "signingIn": "Signing you in with ClassLink…",
+            "signingInWaiting": "Hang tight, we're still signing you in…",
+            "signingInLongWait": "This is taking a little longer than usual. Thanks for your patience!",
             "cancelled": "ClassLink sign-in was cancelled.",
             "expired": "That sign-in link expired. Please try again.",
             "failed": "We couldn't sign you in with ClassLink. Please try again.",

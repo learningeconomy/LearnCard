@@ -14,7 +14,6 @@ import MobileNavBar from './components/mobile-nav-bar/MobileNavBar';
 import { preloadRoutes } from './components/mobile-nav-bar/RoutesOutlet';
 import { afterFirstScreen } from 'learn-card-base/helpers/firstScreen';
 import { ClassLinkHandoff } from './pages/auth/ClassLinkHandoff';
-import { ClassLinkProgress } from './pages/auth/ClassLinkProgress';
 import { ClassLinkAwareModals } from './pages/auth/ClassLinkAwareModals';
 import LoginLoadingPage from './pages/login/LoginPageLoader/LoginLoader';
 import GenericErrorBoundary from './components/generic/GenericErrorBoundary';
@@ -581,15 +580,13 @@ const AppRouter: React.FC = () => {
                 <div id="app-router" style={{ display: `${showScanner ? 'none' : 'block'}` }}>
                     {showOfflineBootGate ? (
                         <OfflineBootGate />
-                    ) : classLinkPage ? (
+                    ) : classLinkPage || showDestinationProgress ? (
                         <ClassLinkHandoff
-                            key={location.key}
+                            handlerKey={location.key}
                             page={classLinkPage}
                             initializing={initLoading}
                             onSignInComplete={onClassLinkSignInComplete}
                         />
-                    ) : showDestinationProgress ? (
-                        <ClassLinkProgress page="signIn" />
                     ) : initLoading ? (
                         <LoginLoadingPage />
                     ) : (

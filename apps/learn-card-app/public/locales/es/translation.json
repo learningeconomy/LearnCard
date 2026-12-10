@@ -1570,6 +1570,8 @@
     "login": {
         "classlink": {
             "signingIn": "Iniciando sesión con ClassLink…",
+            "signingInWaiting": "Un momento, seguimos iniciando tu sesión…",
+            "signingInLongWait": "Esto está tardando un poco más de lo habitual. ¡Gracias por tu paciencia!",
             "cancelled": "El inicio de sesión con ClassLink fue cancelado.",
             "expired": "Ese enlace de inicio de sesión expiró. Por favor, inténtalo de nuevo.",
             "failed": "No pudimos iniciar sesión con ClassLink. Por favor, inténtalo de nuevo.",
