@@ -21,6 +21,8 @@ export const hcpRouter = t.router({
 
 export type HcpRouter = typeof hcpRouter;
 
+export { createHcpLambdaHandler } from './lambda';
+
 /**
  * Deletes everything HCP holds for a Context Subject (their profile DID): entries,
  * versions, grants, refs and audit events. Called when the profile is deleted.

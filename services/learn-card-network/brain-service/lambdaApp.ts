@@ -15,7 +15,7 @@ import statusListsApp from './src/status-lists';
 import credentialRefreshApp from './src/credential-refresh';
 import campaignUnsubscribeApp from './src/campaign-unsubscribe';
 import { appRouter, createContext } from './src/app';
-import { createHcpAuthApp } from './src/hcp';
+import { createHcpAuthApp, createHcpLambdaHandler } from './src/hcp';
 import { getRecognitionOAuthServer } from './src/recognition/oauth/runtime';
 import { publicShareLinkCacheControlHeaders } from './src/routes';
 import { deliverQueuedNotification } from './src/helpers/notificationQueue.helpers';
@@ -72,9 +72,9 @@ export const credentialRefreshHandler: typeof credentialRefreshProxy = async (ev
 
 // LC-2464: HCP OAuth AS + MCP for auth.<tenant> hosts. Built on first request so a bad
 // HCP config fails that function's requests, not every handler's cold start.
-let hcpAuthProxy: ReturnType<typeof serverlessHttp> | undefined;
-export const hcpAuthHandler: ReturnType<typeof serverlessHttp> = async (event, context) => {
-    hcpAuthProxy ??= serverlessHttp(createHcpAuthApp());
+let hcpAuthProxy: ReturnType<typeof createHcpLambdaHandler> | undefined;
+export const hcpAuthHandler: ReturnType<typeof createHcpLambdaHandler> = async (event, context) => {
+    hcpAuthProxy ??= createHcpLambdaHandler(createHcpAuthApp());
     return hcpAuthProxy(event, context);
 };
 
