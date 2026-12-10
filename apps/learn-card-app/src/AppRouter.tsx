@@ -13,7 +13,7 @@ import ViewSharedBoost from './components/creds-bundle/ViewSharedBoost';
 import MobileNavBar from './components/mobile-nav-bar/MobileNavBar';
 import { preloadRoutes } from './components/mobile-nav-bar/RoutesOutlet';
 import { afterFirstScreen } from 'learn-card-base/helpers/firstScreen';
-import { ClassLinkHandoff } from './pages/auth/ClassLinkHandoff';
+import { ClassLinkRouteGate } from './pages/auth/ClassLinkHandoff';
 import { ClassLinkAwareModals } from './pages/auth/ClassLinkAwareModals';
 import LoginLoadingPage from './pages/login/LoginPageLoader/LoginLoader';
 import GenericErrorBoundary from './components/generic/GenericErrorBoundary';
@@ -580,45 +580,48 @@ const AppRouter: React.FC = () => {
                 <div id="app-router" style={{ display: `${showScanner ? 'none' : 'block'}` }}>
                     {showOfflineBootGate ? (
                         <OfflineBootGate />
-                    ) : classLinkPage || showDestinationProgress ? (
-                        <ClassLinkHandoff
+                    ) : (
+                        <ClassLinkRouteGate
                             handlerKey={location.key}
                             page={classLinkPage}
+                            showDestinationProgress={showDestinationProgress}
                             initializing={initLoading}
                             onSignInComplete={onClassLinkSignInComplete}
-                        />
-                    ) : initLoading ? (
-                        <LoginLoadingPage />
-                    ) : (
-                        <>
-                            <a
-                                href="#main"
-                                onClick={event => {
-                                    event.preventDefault();
-                                    document.getElementById('main')?.focus();
-                                }}
-                                className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:left-4 focus-visible:top-4 focus-visible:z-[10000] focus-visible:rounded-[20px] focus-visible:bg-white focus-visible:px-4 focus-visible:py-3 focus-visible:text-sm focus-visible:font-medium focus-visible:text-grayscale-900 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
-                            >
-                                Skip to main content
-                            </a>
-                            <IonSplitPane
-                                contentId="main"
-                                className={
-                                    collapsed
-                                        ? 'side-menu-split-pane-container-collapsed'
-                                        : 'side-menu-split-pane-container-visible'
-                                }
-                            >
-                                <GenericErrorBoundary>
-                                    {isLoggedIn && !hideSideMenu && (
-                                        <SideMenu branding={BrandingEnum.learncard} />
-                                    )}
-                                    <div id="main" tabIndex={-1} className="w-full">
-                                        <MobileNavBar />
-                                    </div>
-                                </GenericErrorBoundary>
-                            </IonSplitPane>
-                        </>
+                        >
+                            {initLoading ? (
+                                <LoginLoadingPage />
+                            ) : (
+                                <>
+                                    <a
+                                        href="#main"
+                                        onClick={event => {
+                                            event.preventDefault();
+                                            document.getElementById('main')?.focus();
+                                        }}
+                                        className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:left-4 focus-visible:top-4 focus-visible:z-[10000] focus-visible:rounded-[20px] focus-visible:bg-white focus-visible:px-4 focus-visible:py-3 focus-visible:text-sm focus-visible:font-medium focus-visible:text-grayscale-900 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                    >
+                                        Skip to main content
+                                    </a>
+                                    <IonSplitPane
+                                        contentId="main"
+                                        className={
+                                            collapsed
+                                                ? 'side-menu-split-pane-container-collapsed'
+                                                : 'side-menu-split-pane-container-visible'
+                                        }
+                                    >
+                                        <GenericErrorBoundary>
+                                            {isLoggedIn && !hideSideMenu && (
+                                                <SideMenu branding={BrandingEnum.learncard} />
+                                            )}
+                                            <div id="main" tabIndex={-1} className="w-full">
+                                                <MobileNavBar />
+                                            </div>
+                                        </GenericErrorBoundary>
+                                    </IonSplitPane>
+                                </>
+                            )}
+                        </ClassLinkRouteGate>
                     )}
                 </div>
             </GenericErrorBoundary>

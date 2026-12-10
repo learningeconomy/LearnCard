@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { getClassLinkDisplayName } from '../../auth/classlink/classlinkDisplayName';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -74,7 +74,11 @@ vi.mock('../../auth/classlink/startClassLinkLogin', () => ({
 }));
 
 import ClassLinkCallback from './ClassLinkCallback';
-import { ClassLinkHandoff } from './ClassLinkHandoff';
+import { ClassLinkHandoff, ClassLinkRouteGate } from './ClassLinkHandoff';
+import { useClassLinkDestinationProgress } from './useClassLinkDestinationProgress';
+import type { ClassLinkPage } from '../../auth/classlink/classlinkPkce';
+import { isWalletReadyForAccount } from '../../providers/authCoordinator.helpers';
+import type { UnifiedAuthState } from 'learn-card-base';
 import ClassLinkConnectCallback from './ClassLinkConnectCallback';
 import { resetClassLinkCallbackClaims } from '../../auth/classlink/classlinkCallbackGuard';
 import * as m from '../../paraglide/messages.js';
@@ -109,6 +113,7 @@ describe('ClassLinkCallback (sign-in)', () => {
     });
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.replace.mockReset();
         resetClassLinkCallbackClaims();
         mocks.authStatus = 'idle';
         mocks.walletReady = false;
@@ -164,6 +169,72 @@ describe('ClassLinkCallback (sign-in)', () => {
         expect(mocks.replace).not.toHaveBeenCalled();
         signIn.resolve();
         await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/wallet'));
+    });
+
+    it('routes a successful account switch without mounting navigation until the replacement wallet is ready', async () => {
+        // Integrated presentation regression: the callback uses the existing test
+        // auth adapter; no Firebase network, real credentials or live ClassLink.
+        mocks.currentUser = { id: 'previous-user' };
+        mocks.authStatus = 'ready';
+        mocks.walletReady = true;
+        const logout = Promise.withResolvers<void>();
+        const signIn = Promise.withResolvers<void>();
+        mocks.logout.mockReturnValueOnce(logout.promise);
+        mocks.signIn.mockReturnValueOnce(signIn.promise);
+
+        const ready = (did: string): UnifiedAuthState => ({
+            status: 'ready',
+            did,
+            privateKey: 'test-only',
+            authSessionValid: true,
+        });
+        const previous = ready('did:example:previous-account');
+        const school = ready('did:example:school-account');
+        let transition: (state: UnifiedAuthState, ownerDid?: string) => void;
+        const Harness = () => {
+            const [page, setPage] = React.useState<ClassLinkPage | null>('signIn');
+            const [session, setSession] = React.useState({
+                state: previous,
+                ownerDid: 'did:example:previous-account' as string | undefined,
+            });
+            transition = (state, ownerDid) => setSession({ state, ownerDid });
+            mocks.replace.mockImplementation(() => setPage(null));
+            const initializing = !isWalletReadyForAccount(session.state, session.ownerDid);
+            const progress = useClassLinkDestinationProgress(
+                page,
+                initializing,
+                session.state.status === 'idle'
+            );
+            return (
+                <ClassLinkRouteGate
+                    page={page}
+                    initializing={false}
+                    showDestinationProgress={progress.showDestinationProgress}
+                    onSignInComplete={progress.onSignInComplete}
+                >
+                    <nav aria-label="Wallet navigation">{session.ownerDid}</nav>
+                </ClassLinkRouteGate>
+            );
+        };
+        render(<Harness />);
+        const visibleProgress = screen.getByRole('status');
+        expect(screen.queryByRole('navigation')).toBeNull();
+        await waitFor(() => expect(mocks.logout).toHaveBeenCalledOnce());
+        await act(async () => {
+            transition({ status: 'idle' });
+            logout.resolve();
+        });
+        await waitFor(() => expect(mocks.signIn).toHaveBeenCalledOnce());
+        await act(async () => signIn.resolve());
+        await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/wallet'));
+        expect(screen.getByRole('status')).toBe(visibleProgress);
+        expect(screen.queryByRole('navigation')).toBeNull();
+        act(() => transition(school));
+        expect(screen.getByRole('status')).toBe(visibleProgress);
+        expect(screen.queryByRole('navigation')).toBeNull();
+        act(() => transition(school, 'did:example:school-account'));
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.getByRole('navigation')).toHaveTextContent('did:example:school-account');
     });
 
     it('exchanges the code only once when the callback renders twice', async () => {

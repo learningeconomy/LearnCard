@@ -53,3 +53,25 @@ export const ClassLinkHandoff: React.FC<{
         )}
     </>
 );
+
+/** The same gate owns both the callback screen and the destination's wallet boot.
+ * An ordinary shell must not be mounted between them. */
+export const ClassLinkRouteGate: React.FC<
+    React.PropsWithChildren<{
+        page: ClassLinkPage | null;
+        showDestinationProgress: boolean;
+        initializing: boolean;
+        onSignInComplete?: () => void;
+        handlerKey?: string;
+    }>
+> = ({ children, showDestinationProgress, page, initializing, onSignInComplete, handlerKey }) =>
+    page || showDestinationProgress ? (
+        <ClassLinkHandoff
+            page={page}
+            initializing={initializing}
+            onSignInComplete={onSignInComplete}
+            handlerKey={handlerKey}
+        />
+    ) : (
+        <>{children}</>
+    );

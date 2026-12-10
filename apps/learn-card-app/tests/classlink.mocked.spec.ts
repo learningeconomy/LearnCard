@@ -39,9 +39,21 @@ test.describe('ClassLink full-screen progress @mocked', () => {
                 await page.goto(target, { waitUntil: 'commit' });
                 await requested;
                 await expect(
-                    page.getByRole('status').filter({ hasText: 'Signing you in with ClassLink…' })
+                    page.getByRole('status').filter({
+                        hasText:
+                            /Signing you in with ClassLink…|Hang tight, we're still signing you in…|This is taking a little longer than usual/,
+                    })
                 ).toBeVisible();
                 await expect(page.locator('ion-menu, ion-tab-bar')).toHaveCount(0);
+                // Keep the signed-in desktop case on the real handoff route while
+                // the wait copy advances; the ordinary application shell stays out.
+                if (scenario.name === 'desktop account switch') {
+                    await expect(page.getByRole('status')).toContainText(
+                        'This is taking a little longer than usual. Thanks for your patience!',
+                        { timeout: 10_000 }
+                    );
+                    await expect(page.locator('ion-menu, ion-tab-bar')).toHaveCount(0);
+                }
                 await testInfo.attach('ClassLink sign-in progress', {
                     body: await page.screenshot(),
                     contentType: 'image/png',
@@ -56,6 +68,47 @@ test.describe('ClassLink full-screen progress @mocked', () => {
             }
         });
     }
+});
+
+test.describe('ClassLink successful switch presentation @mocked', () => {
+    test('keeps the loader through a successful synthetic callback and delayed wallet boot', async ({
+        page,
+    }) => {
+        // Browser presentation only; no backend or provider is involved. The
+        // actual success callback ordering is tested with the unit-test adapter.
+        await page.route('**/*', route => {
+            const url = new URL(route.request().url());
+            return url.origin === `http://localhost:${process.env.PW_MOCK_PORT ?? 3010}`
+                ? route.fallback()
+                : route.abort();
+        });
+        await page.goto('/tests/fixtures/classlink-switch-harness.html', { waitUntil: 'commit' });
+        const navigation = page.getByRole('navigation', { name: 'Fixture wallet navigation' });
+        await expect(navigation).toContainText('Previous wallet', { timeout: 30_000 });
+        await page.getByRole('button', { name: 'Select managed profile' }).click();
+        await expect(navigation).toContainText('Managed profile selected');
+        await page.getByRole('button', { name: 'Begin test account switch' }).click();
+        await expect(page.getByRole('status')).toContainText('Signing you in with ClassLink…');
+        await expect(navigation).toHaveCount(0);
+        await page.getByRole('button', { name: 'Complete synthetic callback' }).click();
+        const finish = page.getByRole('button', { name: 'Complete synthetic wallet boot' });
+        await expect(finish).toBeVisible({ timeout: 30_000 });
+        await expect(navigation).toHaveCount(0);
+        await expect(page.getByRole('status')).toContainText(
+            "Hang tight, we're still signing you in…",
+            { timeout: 10_000 }
+        );
+        await expect(navigation).toHaveCount(0);
+        await expect(page.getByRole('status')).toContainText(
+            'This is taking a little longer than usual. Thanks for your patience!',
+            { timeout: 10_000 }
+        );
+        await expect(navigation).toHaveCount(0);
+        await finish.click();
+        await expect(navigation).toContainText('School wallet');
+        await expect(navigation).toContainText('Primary profile selected');
+        await expect(page.getByRole('status')).toHaveCount(0);
+    });
 });
 
 test.describe('ClassLink callback handling @mocked', () => {
