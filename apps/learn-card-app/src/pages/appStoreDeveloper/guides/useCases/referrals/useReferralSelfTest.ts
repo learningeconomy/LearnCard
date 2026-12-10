@@ -1,9 +1,15 @@
 import { useRef, useState } from 'react';
-import type { DirectReferralProgram } from '@learncard/types';
+import {
+    buildReferralConsentContract,
+    type ConsentFlowContractDetails,
+    type DirectReferralProgram,
+} from '@learncard/types';
 import { useWallet } from 'learn-card-base';
+import { useTenantConfig } from 'learn-card-base/config/TenantConfigProvider';
 import { LEARNCARD_NETWORK_STAGING_URL } from 'learn-card-base/constants/Networks';
 import { currentUserStore } from 'learn-card-base/stores/currentUserStore';
 import { networkStore } from 'learn-card-base/stores/NetworkStore';
+import { switchedProfileStore } from 'learn-card-base/stores/walletStore';
 
 import { useContractRequestsEnabled } from '../../../../../hooks/useContractRequestsEnabled';
 import {
@@ -16,6 +22,8 @@ import {
     startReferralSelfTest,
     type ReferralSelfTestContext,
     type ReferralSelfTestErrorCode,
+    type ReferralSelfTestEvidence,
+    type ReferralSelfTestInput,
     type ReferralSelfTestState,
 } from './referralSelfTest';
 
@@ -39,23 +47,28 @@ const loadSession = (key: string | undefined): ReferralSelfTestState | undefined
 export const useReferralSelfTest = ({
     program,
     contractUri,
+    reviewedContract,
     enabled,
 }: {
     program: DirectReferralProgram | undefined;
     contractUri: string | undefined;
+    reviewedContract?: ConsentFlowContractDetails | undefined;
     enabled: boolean;
 }) => {
     const testers = useContractRequestsEnabled();
     const { initWallet } = useWallet();
     const userId = currentUserStore.use.currentUser()?.uid;
+    const activeDid = switchedProfileStore.use.switchedDid();
     const network = networkStore.use.networkUrl();
+    const tenant = useTenantConfig();
     const key =
         userId &&
+        tenant.stage === 'staging' &&
         program &&
         contractUri &&
         isStaging(network) &&
         isStagingReferralContract(contractUri)
-            ? `learnCard.referralSelfTest:${JSON.stringify([userId, contractUri, program])}`
+            ? `learnCard.referralSelfTest:${JSON.stringify([tenant.tenantId, userId, contractUri, program])}`
             : undefined;
     const latest = useRef({ key, testers, enabled });
     latest.current = { key, testers, enabled };
@@ -70,6 +83,8 @@ export const useReferralSelfTest = ({
     const templates = available?.key === key ? available?.templates : undefined;
     const activity = operation?.key === key ? operation?.activity : undefined;
     const error = failed?.key === key ? failed?.error : undefined;
+    const webhooksConfigured = Boolean(program && referralSelfTestExpectsWebhooks(program));
+    const partnerSelected = !state || state.ownerDid === activeDid;
 
     const save = (sessionKey: string, next?: ReferralSelfTestState) => {
         setSaved({ key: sessionKey, ...(next && { state: next }) });
@@ -85,11 +100,20 @@ export const useReferralSelfTest = ({
         action: Activity,
         execute: (
             ctx: ReferralSelfTestContext,
-            input: { program: DirectReferralProgram; contractUri: string },
+            input: ReferralSelfTestInput,
             sessionKey: string
         ) => Promise<Result>
     ): Promise<Result | undefined> => {
-        if (!key || !program || !contractUri || !testers || !enabled || locked.current)
+        if (
+            !key ||
+            !program ||
+            !contractUri ||
+            !testers ||
+            !enabled ||
+            !webhooksConfigured ||
+            !partnerSelected ||
+            locked.current
+        )
             return undefined;
         const assertCurrent = () => {
             if (
@@ -97,6 +121,7 @@ export const useReferralSelfTest = ({
                 !latest.current.testers ||
                 !latest.current.enabled ||
                 currentUserStore.get.currentUser()?.uid !== userId ||
+                switchedProfileStore.get.switchedDid() !== activeDid ||
                 !isStaging(networkStore.get.networkUrl())
             )
                 throw new ReferralSelfTestError('not-available');
@@ -108,6 +133,9 @@ export const useReferralSelfTest = ({
 
         try {
             assertCurrent();
+            const compiledContract = buildReferralConsentContract(program, {
+                [tenant.tenantId]: tenant.verifiableDataSchemas ?? {},
+            });
             return await execute(
                 {
                     initWallet,
@@ -115,7 +143,7 @@ export const useReferralSelfTest = ({
                     getWebhookDelivery: (recipient, id, eventId) =>
                         recipient.invoke.getIntegrationEventDelivery(id, eventId),
                 },
-                { program, contractUri },
+                { program, contractUri, reviewedContract, compiledContract },
                 key
             );
         } catch (error) {
@@ -183,19 +211,48 @@ export const useReferralSelfTest = ({
         setFailed(undefined);
     };
 
+    const matchesReviewedVersion =
+        !reviewedContract ||
+        !state ||
+        (reviewedContract.uri === contractUri &&
+            reviewedContract.version === state.versions.contractVersion &&
+            (reviewedContract.audienceVersion ?? 0) === state.versions.audienceVersion);
+    const evidence: ReferralSelfTestEvidence | undefined =
+        webhooksConfigured &&
+        partnerSelected &&
+        testers &&
+        enabled &&
+        matchesReviewedVersion &&
+        state?.phase === 'complete' &&
+        contractUri &&
+        state.termsUri &&
+        state.outcomeUri &&
+        state.deliveries &&
+        state.deliveries.length === program?.referrers.length
+            ? {
+                  contractUri,
+                  ...state.versions,
+                  requestId: state.requestId,
+                  termsUri: state.termsUri,
+                  outcomeUri: state.outcomeUri,
+                  deliveries: state.deliveries,
+              }
+            : undefined;
     return {
         state,
         templates,
         activity,
         busy: Boolean(activity),
         error,
-        canStart: Boolean(key && testers && enabled && !state),
-        webhooksVerified: Boolean(
-            program &&
-            referralSelfTestExpectsWebhooks(program) &&
-            state?.phase === 'complete' &&
-            state.webhookDeliveryKeys?.length === program.referrers.length
+        canStart: Boolean(
+            key && testers && enabled && !state && webhooksConfigured && reviewedContract
         ),
+        canAdvance: Boolean(key && testers && enabled && state && partnerSelected),
+        webhooksConfigured,
+        partnerSelected,
+        testers,
+        evidence,
+        webhooksVerified: Boolean(evidence),
         loadTemplates,
         start,
         advance,

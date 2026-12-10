@@ -1303,6 +1303,15 @@ export type ConsentFlowExternalGrantExpectation = z.infer<
     typeof ConsentFlowExternalGrantExpectationValidator
 >;
 
+/** Bind a staged referral test suggestion to the accepted request and reviewed terms. */
+export const ReferralSelfTestIssuanceValidator = z.strictObject({
+    requestId: z.string().min(1).max(200),
+    termsUri: z.string().min(1).max(2048),
+    contractVersion: z.number().int().positive(),
+    audienceVersion: z.number().int().nonnegative(),
+});
+export type ReferralSelfTestIssuance = z.infer<typeof ReferralSelfTestIssuanceValidator>;
+
 /**
  * The person's choice among a contract's `hcp.categories` (LC-2421). Missing means the
  * terms say nothing about HCP; an empty list means the person chose none.
@@ -2660,6 +2669,7 @@ export type IntegrationEventDelivery = z.infer<typeof IntegrationEventDeliveryVa
 export const IntegrationWebhookExpectedConfigValidator = z.strictObject({
     webhookUrl: z.string().max(2048).nullable(),
     secretVersion: z.number().int().nonnegative(),
+    contractEventsEnabledAt: z.string().nullable().optional(),
 });
 export type IntegrationWebhookExpectedConfig = z.infer<
     typeof IntegrationWebhookExpectedConfigValidator

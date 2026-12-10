@@ -60,7 +60,9 @@ export const ReferralHandoff = ({
     program,
     contractUri,
     disabled = false,
-}: ReferralHandoffOptions & { disabled?: boolean }) => {
+    defaultWebhookUrl = '',
+    onWebhookChanged,
+}: ReferralHandoffOptions & { disabled?: boolean; defaultWebhookUrl?: string }) => {
     const id = useId();
     const [selection, setSelection] = useState('');
     const [confirmedRotation, setConfirmedRotation] = useState(false);
@@ -72,7 +74,7 @@ export const ReferralHandoff = ({
     const [invalidWebhook, setInvalidWebhook] = useState(false);
     const [copying, setCopying] = useState(false);
     const [copyStatus, setCopyStatus] = useState<'copied' | 'failed'>();
-    const handoff = useReferralHandoff({ program, contractUri });
+    const handoff = useReferralHandoff({ program, contractUri, onWebhookChanged });
     const credentials = handoff.credentials;
     const referrerId = program.referrers.includes(selection)
         ? selection
@@ -87,7 +89,11 @@ export const ReferralHandoff = ({
     const webhookUrl =
         webhookInput?.network === handoff.network && webhookInput.referrer === referrerId
             ? webhookInput.url
-            : '';
+            : defaultWebhookUrl;
+    const pausedWebhook =
+        handoff.webhook?.kind === 'configured' && !handoff.webhook.enabledAt
+            ? handoff.webhook
+            : undefined;
     const showWebhook = !!(
         credentials?.integrationId ||
         program.delivery?.webhook ||
@@ -288,9 +294,64 @@ export const ReferralHandoff = ({
                             </DataRow>
                         )}
                     </dl>
-                    {showWebhook && !credentials.webhookSecret && (
+                    {showWebhook && (pausedWebhook || !credentials.webhookSecret) && (
                         <div className="flex min-w-0 flex-col items-start gap-3 rounded-xl border border-solid border-grayscale-200 p-3 text-sm leading-relaxed text-grayscale-700">
-                            {handoff.webhook?.kind === 'configured' && handoff.webhook.hasSecret ? (
+                            {pausedWebhook ? (
+                                <>
+                                    <p>
+                                        {m[
+                                            'developerPortal.guides.referrals.handoff.webhookPaused'
+                                        ]()}
+                                    </p>
+                                    <details
+                                        className="ph-no-capture sentry-block w-full min-w-0 text-xs"
+                                        data-sentry-block
+                                    >
+                                        <summary className="cursor-pointer py-1 font-medium text-grayscale-900">
+                                            {m[
+                                                'developerPortal.guides.referrals.handoff.webhookReceiver'
+                                            ]()}
+                                        </summary>
+                                        <div className="rounded-lg bg-grayscale-100 p-2 [overflow-wrap:anywhere]">
+                                            <Value value={pausedWebhook.url} />
+                                        </div>
+                                    </details>
+                                    <button
+                                        type="button"
+                                        disabled={busy}
+                                        className={secondary}
+                                        onClick={() => {
+                                            setCopyStatus(undefined);
+                                            void handoff.enableWebhook();
+                                        }}
+                                    >
+                                        {handoff.operation === 'enable-webhook' ? (
+                                            <>
+                                                <IonSpinner
+                                                    name="crescent"
+                                                    className="size-4"
+                                                    aria-hidden="true"
+                                                />
+                                                {m[
+                                                    'developerPortal.guides.referrals.handoff.enablingWebhook'
+                                                ]()}
+                                            </>
+                                        ) : (
+                                            <>
+                                                <IonIcon
+                                                    icon={refreshOutline}
+                                                    aria-hidden="true"
+                                                    className="size-4 shrink-0"
+                                                />
+                                                {m[
+                                                    'developerPortal.guides.referrals.handoff.enableWebhook'
+                                                ]()}
+                                            </>
+                                        )}
+                                    </button>
+                                </>
+                            ) : handoff.webhook?.kind === 'configured' &&
+                              handoff.webhook.hasSecret ? (
                                 <>
                                     <p>
                                         {m[
@@ -395,6 +456,11 @@ export const ReferralHandoff = ({
                                 </p>
                             )}
                         </div>
+                    )}
+                    {handoff.error === 'enable-webhook' && (
+                        <p role="alert" className="text-sm text-red-700">
+                            {m['developerPortal.guides.referrals.handoff.enableWebhookFailed']()}
+                        </p>
                     )}
                     <div className="flex flex-wrap gap-2.5 border-t border-solid border-grayscale-200 pt-4">
                         <button

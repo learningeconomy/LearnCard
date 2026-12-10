@@ -6,4 +6,4 @@
 'learn-card-app': minor
 ---
 
-Add a guided referral setup with a learner preview, a staging self-test, and a production comparison. The portal and CLI share referral validation and contract planning. The LearnCard Network SDK and HTTP API can check the delivery of a specific integration event. Webhook configuration accepts an optional match condition so callers can detect concurrent edits.
+Add guided referral setup with a learner preview, safe staging self-test retries, and production review backed by a time-limited staging receipt. The portal and CLI share direct referral validation and contract planning. The LearnCard Network SDK and HTTP API can check delivery of a specific integration event. Webhook configuration can guard changes against the reviewed URL, secret version, and paused state.

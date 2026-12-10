@@ -77,8 +77,8 @@ const readSavedDraft = (key: string) => {
 
 const readPromotionDraft = () => {
     try {
-        const spec = readReferralPromotion();
-        if (spec) return importReferralProgramYaml(spec);
+        const link = readReferralPromotion();
+        if (link) return { draft: importReferralProgramYaml(link.spec), receipt: link.receipt };
     } catch {
         // The transfer is subject to the same validation as a YAML import.
     }
@@ -117,7 +117,7 @@ const ReferralWizard = ({
         allowProductionReview ? readPromotionDraft() : undefined
     );
     const [draft, setDraft] = useState(
-        () => restored?.draft ?? promotion ?? createReferralProgramDraft()
+        () => restored?.draft ?? promotion?.draft ?? createReferralProgramDraft()
     );
     const [step, setStep] = useState(restored || promotion ? 2 : 0);
     const [showStepError, setShowStepError] = useState(false);
@@ -126,6 +126,8 @@ const ReferralWizard = ({
     const [importError, setImportError] = useState(false);
     const importInput = useRef<HTMLInputElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
+    const previewHeading = useRef<HTMLHeadingElement>(null);
+    const previewToggle = useRef<HTMLButtonElement>(null);
     const previewId = useId();
     const tenant = useTenantConfig();
     const profileFields = listReferralProgramFields(tenant.tenantId, tenant.verifiableDataSchemas);
@@ -140,20 +142,21 @@ const ReferralWizard = ({
     const steps = getSteps();
     const referrerIds = draft.referrers.map(referrer => referrer.profileId.trim());
     const partnerId = draft.partner.profileId.trim();
+    const currentSpec = spec && JSON.stringify(spec);
+    const savedSpec = restored && validateReferralProgramDraft(restored.draft);
+    const promotionSpec = promotion && validateReferralProgramDraft(promotion.draft);
+    const matchesLinkedDraft = !!(
+        promotionSpec?.success && currentSpec === JSON.stringify(promotionSpec.data)
+    );
     const setup = useReferralProgramSetup(
         program,
         OrgProfileIdValidator.safeParse(partnerId).success
             ? { partner: partnerId, programName: draft.name }
-            : undefined
+            : undefined,
+        matchesLinkedDraft ? promotion?.receipt : undefined
     );
     const { locks } = setup;
     const contractUri = setup.preview?.kind === 'unchanged' ? setup.preview.uri : undefined;
-    const currentSpec = spec && JSON.stringify(spec);
-    const savedSpec = restored && validateReferralProgramDraft(restored.draft);
-    const promotionSpec = promotion && validateReferralProgramDraft(promotion);
-    const matchesLinkedDraft = !!(
-        promotionSpec?.success && currentSpec === JSON.stringify(promotionSpec.data)
-    );
     const preflight = useRef(setup.preflight);
     preflight.current = setup.preflight;
     useEffect(() => {
@@ -164,12 +167,26 @@ const ReferralWizard = ({
     const test = useReferralSelfTest({
         program,
         contractUri: contractUri ?? (resuming ? restored?.contractUri : undefined),
+        reviewedContract: setup.preview?.kind === 'unchanged' ? setup.preview.current : undefined,
         enabled: setup.canSendTestReferral || Boolean(resuming),
     });
-    const promotionUrl =
-        draftKey && currentSpec && test.webhooksVerified
-            ? makeReferralPromotionLink(tenant.tenantId, currentSpec)
-            : undefined;
+    const openProductionReview = async () => {
+        if (!draftKey || !test.evidence) return;
+        const portable = validateReferralProgramDraft({
+            ...draft,
+            webhookEnv: 'REFERRAL_WEBHOOK_URL',
+            webhookUrl: undefined,
+        });
+        if (!portable.success) return;
+        const receipt = await setup.issuePromotionReceipt(test.evidence);
+        if (!receipt) return;
+        const link = makeReferralPromotionLink(
+            tenant.tenantId,
+            JSON.stringify(portable.data),
+            receipt
+        );
+        if (link) window.location.assign(link);
+    };
 
     useEffect(() => {
         if (promotion || (!locks?.recipientsFrozen && !locks?.outcomeIssuerFrozen)) return;
@@ -259,6 +276,14 @@ const ReferralWizard = ({
         }
     };
 
+    const changePreview = (open: boolean) => {
+        setShowPreview(open);
+        requestAnimationFrame(() => {
+            const target = open ? previewHeading.current : previewToggle.current;
+            target?.focus();
+        });
+    };
+
     return (
         <article className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6 text-start font-poppins text-sm text-grayscale-700 sm:gap-7 sm:px-6 sm:py-8">
             <header className="flex flex-wrap items-start justify-between gap-3">
@@ -289,10 +314,11 @@ const ReferralWizard = ({
                         hidden
                     />
                     <button
+                        ref={previewToggle}
                         type="button"
                         aria-expanded={showPreview}
                         aria-controls={previewId}
-                        onClick={() => setShowPreview(open => !open)}
+                        onClick={() => changePreview(!showPreview)}
                         className={`inline-flex items-center gap-2 min-[1024px]:hidden ${REFERRAL_SECONDARY}`}
                     >
                         <IonIcon icon={eyeOutline} aria-hidden="true" />
@@ -332,6 +358,47 @@ const ReferralWizard = ({
                 </ol>
             </nav>
             <div className="grid items-start gap-5 min-[1024px]:grid-cols-[minmax(0,1fr)_minmax(0,.83fr)]">
+                <div
+                    id={previewId}
+                    className={`min-w-0 min-[1024px]:sticky min-[1024px]:top-6 min-[1024px]:order-last min-[1024px]:block ${showPreview ? 'block' : 'hidden'}`}
+                    onKeyDown={event => {
+                        if (showPreview && event.key === 'Escape') {
+                            event.stopPropagation();
+                            changePreview(false);
+                        }
+                    }}
+                >
+                    <ReferralLearnerPreview
+                        programName={draft.name}
+                        partner={
+                            partnerId
+                                ? { id: partnerId, label: displayName(draft.partner) }
+                                : undefined
+                        }
+                        referrers={draft.referrers.flatMap(referrer => {
+                            const id = referrer.profileId.trim();
+                            return id ? [{ id, label: displayName(referrer) }] : [];
+                        })}
+                        personalFields={draft.personalFields.map(field => ({
+                            label:
+                                personalFields.find(option => option.key === field.key)?.label ??
+                                field.key,
+                            required: field.required,
+                        }))}
+                        verifiableDataFields={draft.verifiableDataFields.map(field => ({
+                            label:
+                                profileFields.find(option => option.key === field.key)?.label ??
+                                field.key,
+                            required: field.required,
+                        }))}
+                        outcomeCategory={draft.outcomeCategory}
+                        outcomeRequired={draft.outcomeRequired}
+                        outcomeIssuer={displayName(draft.outcomeIssuer)}
+                        readableDelivery={draft.readable}
+                        invitationLabel={tenant.branding.contractRequestLabel}
+                        headingRef={previewHeading}
+                    />
+                </div>
                 <section className="min-w-0 rounded-[20px] border border-solid border-grayscale-200 bg-white p-4 sm:p-6">
                     <div className="mb-6 flex flex-col gap-2">
                         <h2
@@ -348,6 +415,9 @@ const ReferralWizard = ({
                             draft={draft}
                             onChange={setDraft}
                             recipientsLocked={Boolean(locks?.recipientsFrozen)}
+                            isOrganizationOwner={setup.isOrganizationOwner}
+                            createReferrer={setup.createReferrer}
+                            creatingReferrer={setup.creatingReferrer}
                         />
                     )}
                     {step === 1 && (
@@ -369,7 +439,9 @@ const ReferralWizard = ({
                             download={download}
                             test={test}
                             onStartTest={rememberTestDraft}
-                            promotionUrl={promotionUrl}
+                            onReviewProduction={
+                                draftKey && test.evidence ? openProductionReview : undefined
+                            }
                             productionReview={matchesLinkedDraft}
                         />
                     )}
@@ -409,30 +481,6 @@ const ReferralWizard = ({
                         )}
                     </div>
                 </section>
-                <aside
-                    id={previewId}
-                    className={`order-first min-w-0 min-[1024px]:sticky min-[1024px]:top-6 min-[1024px]:order-last min-[1024px]:block ${showPreview ? 'block' : 'hidden'}`}
-                >
-                    <ReferralLearnerPreview
-                        programName={draft.name}
-                        partner={displayName(draft.partner)}
-                        referrers={draft.referrers.map(displayName)}
-                        personalFields={draft.personalFields.map(
-                            field =>
-                                personalFields.find(option => option.key === field.key)?.label ??
-                                field.key
-                        )}
-                        verifiableDataFields={draft.verifiableDataFields.map(
-                            field =>
-                                profileFields.find(option => option.key === field.key)?.label ??
-                                field.key
-                        )}
-                        outcomeCategory={draft.outcomeCategory}
-                        outcomeIssuer={displayName(draft.outcomeIssuer)}
-                        readableDelivery={draft.readable}
-                        invitationLabel={tenant.branding.contractRequestLabel}
-                    />
-                </aside>
             </div>
         </article>
     );

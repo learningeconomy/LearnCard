@@ -10,6 +10,7 @@ const staging = 'https://staging.network.learncard.com/trpc';
 const production = 'https://network.learncard.com/trpc';
 const contractUri = 'lc:network:staging:contract:example';
 const webhookUrl = 'https://staging.receiver.example/referral';
+const enabledAt = '2026-12-10T12:00:00.000Z';
 const name = 'Career pathways';
 const program: ReferralProgram = {
     name,
@@ -104,8 +105,8 @@ beforeEach(() => {
     recipient.invoke.revokeAuthGrant.mockResolvedValue(true);
 });
 
-const renderHandoff = (draft = program) =>
-    renderHook(() => useReferralHandoff({ program: draft, contractUri }));
+const renderHandoff = (draft = program, onWebhookChanged?: () => void | Promise<void>) =>
+    renderHook(() => useReferralHandoff({ program: draft, contractUri, onWebhookChanged }));
 
 describe('useReferralHandoff', () => {
     it('creates a scoped token only on request and only for the selected referrer', async () => {
@@ -167,8 +168,10 @@ describe('useReferralHandoff', () => {
         recipient.invoke.setIntegrationWebhook.mockResolvedValue({
             secret: 'synthetic-first-secret',
             webhookUrl,
+            contractEventsEnabledAt: enabledAt,
         });
-        const { result } = renderHandoff();
+        const onWebhookChanged = vi.fn();
+        const { result } = renderHandoff(program, onWebhookChanged);
 
         await act(() => result.current.generate('referrer-two', 'http://receiver.example'));
         expect(mock.initWallet).not.toHaveBeenCalled();
@@ -194,6 +197,7 @@ describe('useReferralHandoff', () => {
             apiToken: 'synthetic-api-token',
             webhookSecret: 'synthetic-first-secret',
         });
+        expect(onWebhookChanged).toHaveBeenCalledOnce();
     });
 
     it('keeps configured endpoints and secrets and rotates only after explicit confirmation', async () => {
@@ -202,6 +206,7 @@ describe('useReferralHandoff', () => {
             webhookUrl,
             hasSecret: true,
             secretVersion: 4,
+            contractEventsEnabledAt: enabledAt,
         });
         recipient.invoke.rotateIntegrationWebhookSecret.mockResolvedValue({
             secret: 'synthetic-rotated-secret',
@@ -219,6 +224,7 @@ describe('useReferralHandoff', () => {
             webhookUrl,
             hasSecret: true,
             secretVersion: 5,
+            contractEventsEnabledAt: enabledAt,
         });
         await act(() => result.current.rotateWebhook(true));
         expect(result.current.error).toBe('rotation');
@@ -231,6 +237,62 @@ describe('useReferralHandoff', () => {
         expect(result.current.credentials?.webhookSecret).toBe('synthetic-rotated-secret');
     });
 
+    it('only re-enables a paused webhook on request and refreshes readiness without replacing the secret', async () => {
+        recipient.invoke.getIntegrations.mockResolvedValue(namedIntegration);
+        recipient.invoke.getIntegrationWebhook.mockResolvedValue({
+            webhookUrl,
+            hasSecret: true,
+            secretVersion: 4,
+        });
+        recipient.invoke.setIntegrationWebhook.mockResolvedValue({
+            webhookUrl,
+            contractEventsEnabledAt: enabledAt,
+        });
+        const onWebhookChanged = vi.fn().mockRejectedValue(new Error('refresh failed'));
+        const { result } = renderHandoff(program, onWebhookChanged);
+
+        await act(() => result.current.generate('referrer-two', 'https://different.example/hooks'));
+        expect(result.current.webhook).toMatchObject({ kind: 'configured', enabledAt: undefined });
+        expect(recipient.invoke.setIntegrationWebhook).not.toHaveBeenCalled();
+        expect(onWebhookChanged).not.toHaveBeenCalled();
+
+        await act(() => result.current.enableWebhook());
+        expect(recipient.invoke.setIntegrationWebhook).toHaveBeenCalledExactlyOnceWith(
+            'integration-two',
+            webhookUrl,
+            { webhookUrl, secretVersion: 4, contractEventsEnabledAt: null }
+        );
+        expect(recipient.invoke.rotateIntegrationWebhookSecret).not.toHaveBeenCalled();
+        expect(result.current.webhook).toMatchObject({ kind: 'configured', enabledAt, version: 4 });
+        expect(result.current.credentials?.webhookSecret).toBeUndefined();
+        expect(result.current.credentials?.apiToken).toBe('synthetic-api-token');
+        expect(onWebhookChanged).toHaveBeenCalledOnce();
+    });
+
+    it('requires another click after the reviewed webhook address changes', async () => {
+        recipient.invoke.getIntegrations.mockResolvedValue(namedIntegration);
+        recipient.invoke.getIntegrationWebhook.mockResolvedValue({
+            webhookUrl,
+            hasSecret: true,
+            secretVersion: 4,
+        });
+        const onWebhookChanged = vi.fn();
+        const { result } = renderHandoff(program, onWebhookChanged);
+        await act(() => result.current.generate('referrer-two'));
+
+        const updatedUrl = 'https://different.example/hooks';
+        recipient.invoke.getIntegrationWebhook.mockResolvedValue({
+            webhookUrl: updatedUrl,
+            hasSecret: true,
+            secretVersion: 4,
+        });
+        await act(() => result.current.enableWebhook());
+        expect(recipient.invoke.setIntegrationWebhook).not.toHaveBeenCalled();
+        expect(onWebhookChanged).not.toHaveBeenCalled();
+        expect(result.current.error).toBe('enable-webhook');
+        expect(result.current.webhook).toMatchObject({ kind: 'configured', url: updatedUrl });
+    });
+
     it('preserves the API token when webhook setup is interrupted and retries without a second grant', async () => {
         recipient.invoke.getIntegrations.mockResolvedValue(namedIntegration);
         recipient.invoke.getIntegrationWebhook.mockResolvedValue({
@@ -240,7 +302,11 @@ describe('useReferralHandoff', () => {
         });
         recipient.invoke.setIntegrationWebhook
             .mockRejectedValueOnce(new Error('Network interrupted'))
-            .mockResolvedValueOnce({ secret: 'synthetic-first-secret', webhookUrl });
+            .mockResolvedValueOnce({
+                secret: 'synthetic-first-secret',
+                webhookUrl,
+                contractEventsEnabledAt: enabledAt,
+            });
         const { result } = renderHandoff();
 
         await act(() => result.current.generate('referrer-two', webhookUrl));

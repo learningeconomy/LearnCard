@@ -58,10 +58,14 @@ vi.mock('./guides/useCases/referrals/useReferralSelfTest', () => ({
     useReferralSelfTest: () => ({ canStart: false }),
 }));
 vi.mock('./guides/useCases/referrals/useReferralProgramSetup', () => ({
-    useReferralProgramSetup: (program: unknown, target?: { programName: string }) => ({
+    useReferralProgramSetup: (
+        program: unknown,
+        target?: { programName: string },
+        receipt?: string
+    ) => ({
         status: 'idle',
         busy: false,
-        preflight: () => mocks.preflight(program),
+        preflight: () => mocks.preflight(program, receipt),
         apply: mocks.apply,
         ...(mocks.production && {
             preview: {
@@ -232,7 +236,8 @@ describe('Referrals guide navigation', () => {
                 partner: 'northstar',
                 referrers: ['bridge-team'],
                 asks: { personal: [{ key: 'email', required: true }] },
-            })
+            }),
+            undefined
         );
     });
 
@@ -272,7 +277,11 @@ describe('Referrals guide navigation', () => {
         expect(spec).toBeDefined();
         sessionStorage.setItem(
             'learncard.referral-promotion',
-            JSON.stringify({ expires: Date.now() + 60_000, spec: JSON.stringify(spec) })
+            JSON.stringify({
+                expires: Date.now() + 60_000,
+                spec: JSON.stringify(spec),
+                receipt: 'a'.repeat(64),
+            })
         );
 
         renderPortal(REFERRALS_PATH);
@@ -289,6 +298,8 @@ describe('Referrals guide navigation', () => {
             })
         ).toBeVisible();
         expect(mocks.preflight).toHaveBeenCalledOnce();
+        expect(mocks.preflight).toHaveBeenCalledWith(expect.anything(), 'a'.repeat(64));
+        expect(screen.queryByRole('button', { name: /promover a producción/i })).toBeNull();
         expect(mocks.apply).not.toHaveBeenCalled();
     });
 });

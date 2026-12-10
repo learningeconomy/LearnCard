@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
-import type { ReactNode } from 'react';
-import { IonIcon } from '@ionic/react';
+import type { Dispatch, ReactNode, SetStateAction } from 'react';
+import { IonIcon, IonSpinner } from '@ionic/react';
 import {
     addOutline,
     chevronDownOutline,
@@ -10,11 +10,10 @@ import {
     ribbonOutline,
     trashOutline,
 } from 'ionicons/icons';
-import { ConsentRequestWalletCategoryValidator } from '@learncard/types';
+import { ConsentRequestWalletCategoryValidator, OrgProfileIdValidator } from '@learncard/types';
 import { useGetProfile, useGetSearchProfiles } from 'learn-card-base';
 
 import * as m from '../../../../../paraglide/messages.js';
-import { localizeCategoryTitle } from '../../../../../i18n/categoryTitle';
 import type { ReferralProgramDraft } from './referralProgramDraft';
 
 type Organization = ReferralProgramDraft['partner'];
@@ -28,6 +27,26 @@ export const REFERRAL_PRIMARY =
 
 export const REFERRAL_SECONDARY =
     'rounded-[20px] border border-solid border-grayscale-300 px-4 py-2.5 text-sm font-medium text-grayscale-700 transition-colors hover:bg-grayscale-10 disabled:cursor-not-allowed disabled:opacity-40';
+
+const categoryLabels = {
+    Achievement: m['consentFlow.credentialType.achievement'],
+    Skill: m['consentFlow.credentialType.skill'],
+    ID: m['wallet.categoriesSingular.ids'],
+    'Learning History': m['consentFlow.credentialType.learningHistory'],
+    'Work History': m['consentFlow.credentialType.workHistory'],
+    'Social Badges': m['consentFlow.credentialType.socialBadgePlural'],
+    Membership: m['consentFlow.credentialType.membership'],
+    Accomplishment: m['boost.accomplishment'],
+    Experiences: m['wallet.categories.experiences'],
+    Accommodation:
+        m['developerPortal.credentialBuilder.achievement.walletCategories.accommodation'],
+    Family: m['wallet.categoriesSingular.families'],
+} satisfies Record<(typeof ConsentRequestWalletCategoryValidator.options)[number], () => string>;
+
+export const localizeReferralCategoryTitle = (category: string): string => {
+    const canonical = ConsentRequestWalletCategoryValidator.safeParse(category);
+    return canonical.success ? categoryLabels[canonical.data]() : category;
+};
 
 const Field = ({
     label,
@@ -148,11 +167,131 @@ type FormProps = {
 
 const emptyOrganization: Organization = { profileId: '', displayName: '' };
 
+type CreateReferrer = (profileId: string, displayName: string) => Promise<Organization | undefined>;
+
+const CreateReferrerForm = ({
+    createReferrer,
+    creating,
+    onCreated,
+}: {
+    createReferrer: CreateReferrer;
+    creating: boolean;
+    onCreated: (organization: Organization) => void;
+}) => {
+    const id = useId();
+    const [profileId, setProfileId] = useState('');
+    const [name, setName] = useState('');
+    const [failed, setFailed] = useState(false);
+    const canCreate =
+        Boolean(name.trim()) && OrgProfileIdValidator.safeParse(profileId.trim()).success;
+
+    return (
+        <details className="group rounded-2xl border border-solid border-grayscale-200">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2.5 px-3 py-2.5 text-sm font-medium text-grayscale-900 [&::-webkit-details-marker]:hidden">
+                <IonIcon icon={addOutline} className="size-4 shrink-0" aria-hidden="true" />
+                {m['developerPortal.guides.referrals.participants.createReferrer']()}
+                <IonIcon
+                    icon={chevronDownOutline}
+                    className="ms-auto size-4 shrink-0 group-open:rotate-180"
+                    aria-hidden="true"
+                />
+            </summary>
+            <form
+                className="flex min-w-0 flex-col gap-4 border-t border-solid border-grayscale-200 p-3"
+                onSubmit={async event => {
+                    event.preventDefault();
+                    if (creating || !canCreate) return;
+                    setFailed(false);
+                    const created = await createReferrer(profileId.trim(), name.trim()).catch(
+                        () => undefined
+                    );
+                    if (!created) {
+                        setFailed(true);
+                        return;
+                    }
+                    onCreated(created);
+                    setName('');
+                    setProfileId('');
+                }}
+            >
+                <p className="text-sm leading-relaxed text-grayscale-700">
+                    {m['developerPortal.guides.referrals.participants.createReferrerHint']()}
+                </p>
+                <Field
+                    label={m['developerPortal.components.accountSelector.organizationName']()}
+                    htmlFor={`${id}-name`}
+                >
+                    <input
+                        id={`${id}-name`}
+                        type="text"
+                        value={name}
+                        maxLength={100}
+                        required
+                        disabled={creating}
+                        onChange={event => setName(event.target.value)}
+                        className={REFERRAL_INPUT}
+                    />
+                </Field>
+                <Field
+                    label={m['developerPortal.components.accountSelector.profileId']()}
+                    htmlFor={`${id}-profile`}
+                >
+                    <input
+                        id={`${id}-profile`}
+                        type="text"
+                        dir="ltr"
+                        value={profileId}
+                        maxLength={40}
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        required
+                        disabled={creating}
+                        onChange={event => setProfileId(event.target.value)}
+                        className={REFERRAL_INPUT}
+                    />
+                </Field>
+                {failed && (
+                    <p role="alert" className="text-sm text-red-700">
+                        {m['developerPortal.guides.referrals.participants.createReferrerFailed']()}
+                    </p>
+                )}
+                <button
+                    type="submit"
+                    className={`inline-flex items-center gap-2 self-start ${REFERRAL_PRIMARY}`}
+                    disabled={creating || !canCreate}
+                >
+                    {creating && (
+                        <IonSpinner
+                            name="crescent"
+                            className="size-4 shrink-0"
+                            aria-hidden="true"
+                        />
+                    )}
+                    {creating
+                        ? m['developerPortal.guides.referrals.participants.creatingReferrer']()
+                        : m['developerPortal.guides.referrals.participants.createAndAddReferrer']()}
+                </button>
+            </form>
+        </details>
+    );
+};
+
 export const ReferralParticipants = ({
     draft,
     onChange,
     recipientsLocked,
-}: FormProps & { recipientsLocked: boolean }) => {
+    isOrganizationOwner,
+    createReferrer,
+    creatingReferrer = false,
+}: {
+    draft: ReferralProgramDraft;
+    onChange: Dispatch<SetStateAction<ReferralProgramDraft>>;
+    recipientsLocked: boolean;
+    isOrganizationOwner?: boolean;
+    createReferrer?: CreateReferrer;
+    creatingReferrer?: boolean;
+}) => {
     const nameId = useId();
     const { data: ownProfile } = useGetProfile();
     const referrers = draft.referrers.length ? draft.referrers : [emptyOrganization];
@@ -181,23 +320,30 @@ export const ReferralParticipants = ({
                 <p className="text-xs text-grayscale-600">
                     {m['developerPortal.guides.referrals.form.partnerHint']()}
                 </p>
-                {ownProfile && ownProfile.profileId !== draft.partner.profileId && (
-                    <button
-                        type="button"
-                        className="mt-1 self-start text-xs font-medium text-grayscale-900 underline underline-offset-4"
-                        onClick={() =>
-                            onChange({
-                                ...draft,
-                                partner: {
-                                    profileId: ownProfile.profileId,
-                                    displayName: ownProfile.displayName || ownProfile.profileId,
-                                },
-                            })
-                        }
-                    >
-                        {m['developerPortal.guides.referrals.form.useMyProfile']()}
-                    </button>
+                {isOrganizationOwner === false && (
+                    <p className="rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+                        {m['developerPortal.guides.referrals.participants.ownerRequired']()}
+                    </p>
                 )}
+                {isOrganizationOwner &&
+                    ownProfile &&
+                    ownProfile.profileId !== draft.partner.profileId && (
+                        <button
+                            type="button"
+                            className="mt-1 self-start text-xs font-medium text-grayscale-900 underline underline-offset-4"
+                            onClick={() =>
+                                onChange({
+                                    ...draft,
+                                    partner: {
+                                        profileId: ownProfile.profileId,
+                                        displayName: ownProfile.displayName || ownProfile.profileId,
+                                    },
+                                })
+                            }
+                        >
+                            {m['developerPortal.guides.referrals.form.useMyProfile']()}
+                        </button>
+                    )}
             </div>
             <fieldset className="min-w-0 border-t border-solid border-grayscale-200 pt-4">
                 <legend className="pe-3 text-sm font-semibold text-grayscale-900">
@@ -209,6 +355,9 @@ export const ReferralParticipants = ({
                 <div className="flex flex-col gap-4">
                     <p className="text-xs text-grayscale-600">
                         {m['developerPortal.guides.referrals.form.referrersHint']()}
+                    </p>
+                    <p className="text-xs leading-relaxed text-grayscale-600">
+                        {m['developerPortal.guides.referrals.participants.managedReferrerHint']()}
                     </p>
                     <LockNote>
                         {recipientsLocked
@@ -250,6 +399,7 @@ export const ReferralParticipants = ({
                                             ),
                                         })
                                     }
+                                    disabled={creatingReferrer}
                                     className="mt-5 flex h-10 w-10 shrink-0 items-center justify-center rounded-[20px] text-grayscale-600 hover:bg-grayscale-100"
                                 >
                                     <IonIcon icon={trashOutline} aria-hidden="true" />
@@ -263,13 +413,45 @@ export const ReferralParticipants = ({
                             onClick={() =>
                                 onChange({ ...draft, referrers: [...referrers, emptyOrganization] })
                             }
-                            disabled={referrers.length >= 50}
+                            disabled={creatingReferrer || referrers.length >= 50}
                             className={`mt-1 inline-flex items-center gap-2 self-start ${REFERRAL_SECONDARY}`}
                         >
                             <IonIcon icon={addOutline} aria-hidden="true" />
                             {m['developerPortal.guides.referrals.form.addReferrer']()}
                         </button>
                     )}
+                    {!recipientsLocked &&
+                        createReferrer &&
+                        (referrers.length < 50 ||
+                            referrers.some(profile => !profile.profileId.trim())) && (
+                            <CreateReferrerForm
+                                createReferrer={createReferrer}
+                                creating={creatingReferrer}
+                                onCreated={organization =>
+                                    onChange(current => {
+                                        if (
+                                            current.referrers.some(
+                                                profile =>
+                                                    profile.profileId === organization.profileId
+                                            )
+                                        )
+                                            return current;
+                                        const empty = current.referrers.findIndex(
+                                            profile => !profile.profileId.trim()
+                                        );
+                                        const referrers =
+                                            empty === -1
+                                                ? [...current.referrers, organization]
+                                                : current.referrers.map((profile, index) =>
+                                                      index === empty ? organization : profile
+                                                  );
+                                        return referrers.length > 50
+                                            ? current
+                                            : { ...current, referrers };
+                                    })
+                                }
+                            />
+                        )}
                 </div>
             </fieldset>
         </div>
@@ -445,7 +627,7 @@ export const ReferralSharing = ({
                         </option>
                         {ConsentRequestWalletCategoryValidator.options.map(category => (
                             <option key={category} value={category}>
-                                {localizeCategoryTitle(category)}
+                                {localizeReferralCategoryTitle(category)}
                             </option>
                         ))}
                     </select>
@@ -509,12 +691,13 @@ export const ReferralDelivery = ({ draft, onChange }: FormProps) => {
                     <label className="flex cursor-pointer items-center gap-2.5 text-sm text-grayscale-900">
                         <input
                             type="checkbox"
-                            checked={Boolean(draft.webhookEnv.trim())}
+                            checked={Boolean(draft.webhookEnv.trim() || draft.webhookUrl?.trim())}
                             className="size-4 accent-emerald-600"
                             onChange={event =>
                                 onChange({
                                     ...draft,
                                     webhookEnv: event.target.checked ? 'REFERRAL_WEBHOOK_URL' : '',
+                                    webhookUrl: undefined,
                                 })
                             }
                         />
@@ -524,6 +707,20 @@ export const ReferralDelivery = ({ draft, onChange }: FormProps) => {
                         {m['developerPortal.guides.referrals.readiness.webhookHint']()}
                     </p>
                 </div>
+                {draft.webhookUrl && (
+                    <details className="rounded-xl border border-solid border-grayscale-200 px-3 py-2.5">
+                        <summary className="cursor-pointer text-xs font-medium text-grayscale-700">
+                            {m['developerPortal.guides.referrals.handoff.webhookUrl']()}
+                        </summary>
+                        <code
+                            dir="ltr"
+                            className="ph-no-capture sentry-block mt-3 block text-xs text-grayscale-700 [overflow-wrap:anywhere]"
+                            data-sentry-block
+                        >
+                            {draft.webhookUrl}
+                        </code>
+                    </details>
+                )}
                 <details className="rounded-xl border border-solid border-grayscale-200 px-3 py-2.5">
                     <summary
                         id={webhookId}
@@ -531,6 +728,11 @@ export const ReferralDelivery = ({ draft, onChange }: FormProps) => {
                     >
                         {m['developerPortal.guides.referrals.form.webhookEnv']()}
                     </summary>
+                    {draft.webhookUrl && (
+                        <p className="mt-2 text-xs leading-relaxed text-grayscale-600">
+                            {m['developerPortal.guides.referrals.form.webhookEnvReplacesUrl']()}
+                        </p>
+                    )}
                     <input
                         aria-labelledby={webhookId}
                         dir="ltr"
@@ -538,7 +740,13 @@ export const ReferralDelivery = ({ draft, onChange }: FormProps) => {
                         autoComplete="off"
                         spellCheck={false}
                         value={draft.webhookEnv}
-                        onChange={event => onChange({ ...draft, webhookEnv: event.target.value })}
+                        onChange={event =>
+                            onChange({
+                                ...draft,
+                                webhookEnv: event.target.value,
+                                webhookUrl: undefined,
+                            })
+                        }
                         className={`mt-3 ${REFERRAL_INPUT}`}
                     />
                 </details>

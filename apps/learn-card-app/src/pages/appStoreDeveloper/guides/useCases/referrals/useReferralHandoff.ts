@@ -18,6 +18,7 @@ type Environment = 'local' | 'staging' | 'production' | 'custom';
 export interface ReferralHandoffOptions {
     program: ReferralProgram;
     contractUri: string;
+    onWebhookChanged?: () => void | Promise<void>;
 }
 
 export interface ReferralHandoffCredentials {
@@ -32,21 +33,38 @@ export interface ReferralHandoffCredentials {
     webhookSecret?: string;
 }
 
+type ConfiguredWebhook = {
+    kind: 'configured';
+    id: string;
+    url: string;
+    hasSecret: boolean;
+    version: number;
+    enabledAt?: string;
+};
+
 type Webhook =
-    | { kind: 'missing'; id?: string; version?: number }
-    | { kind: 'failed' }
-    | { kind: 'configured'; id: string; url: string; hasSecret: boolean; version: number };
+    { kind: 'missing'; id?: string; version?: number } | { kind: 'failed' } | ConfiguredWebhook;
 
 type HandoffState = {
     key: string;
     credentials?: ReferralHandoffCredentials;
     webhook?: Webhook;
-    error?: 'create' | 'rotation';
+    error?: 'create' | 'rotation' | 'enable-webhook';
     unresolvedGrant?: string;
     requestedWebhookUrl?: string;
 };
 
-type Operation = 'create' | 'check-webhook' | 'rotate';
+type Operation = 'create' | 'check-webhook' | 'enable-webhook' | 'rotate';
+type HandoffResult = Omit<HandoffState, 'key'> & { webhookChanged?: boolean };
+
+const sameWebhookConfig = (
+    webhook: Webhook,
+    expected: ConfiguredWebhook
+): webhook is ConfiguredWebhook =>
+    webhook.kind === 'configured' &&
+    webhook.id === expected.id &&
+    webhook.url === expected.url &&
+    webhook.version === expected.version;
 
 const DOCS_URL = `${DEVELOPER_DOCS}understand/consentflow-overview/brokered-referrals`;
 
@@ -166,6 +184,7 @@ const inspectWebhook = async (invoke: Card, programName: string): Promise<Webhoo
             url: status.webhookUrl,
             hasSecret: status.hasSecret,
             version: status.secretVersion,
+            enabledAt: status.contractEventsEnabledAt,
         };
     } catch {
         return { kind: 'failed' };
@@ -178,9 +197,14 @@ const completeWebhook = async (
     webhook: Webhook,
     requestedUrl: string | undefined,
     assertCurrent: () => void
-): Promise<{ webhook: Webhook; integrationId?: string; webhookSecret?: string }> => {
+): Promise<{
+    webhook: Webhook;
+    integrationId?: string;
+    webhookSecret?: string;
+    webhookChanged?: boolean;
+}> => {
     if (webhook.kind === 'failed') return { webhook };
-    if (webhook.kind === 'configured' && webhook.hasSecret)
+    if (webhook.kind === 'configured' && (webhook.hasSecret || !webhook.enabledAt))
         return { webhook, integrationId: webhook.id };
 
     const webhookUrl = webhook.kind === 'configured' ? webhook.url : requestedUrl;
@@ -199,7 +223,7 @@ const completeWebhook = async (
         const latest = await inspectWebhook(invoke, programName);
         if (latest.kind === 'failed' || latest.id !== integrationId)
             return { webhook: { kind: 'failed' }, integrationId };
-        if (latest.kind === 'configured' && latest.hasSecret)
+        if (latest.kind === 'configured' && (latest.hasSecret || !latest.enabledAt))
             return { webhook: latest, integrationId };
         if (latest.version === undefined) return { webhook: { kind: 'failed' }, integrationId };
 
@@ -211,13 +235,31 @@ const completeWebhook = async (
             {
                 webhookUrl: existingUrl,
                 secretVersion: latest.version,
+                ...(latest.kind === 'configured' && {
+                    contractEventsEnabledAt: latest.enabledAt ?? null,
+                }),
             }
         );
-        if (registration.secret)
-            return { webhook: latest, integrationId, webhookSecret: registration.secret };
+        if (!registration.webhookUrl)
+            return {
+                webhook: { kind: 'failed' },
+                integrationId,
+                webhookSecret: registration.secret,
+            };
 
-        // An earlier issuance can have committed while its response was lost.
-        return { webhook: await inspectWebhook(invoke, programName), integrationId };
+        return {
+            webhook: {
+                kind: 'configured',
+                id: integrationId,
+                url: registration.webhookUrl,
+                version: registration.secret ? 1 : latest.version,
+                hasSecret: Boolean(registration.secret || latest.version),
+                enabledAt: registration.contractEventsEnabledAt,
+            },
+            integrationId,
+            webhookSecret: registration.secret,
+            webhookChanged: true,
+        };
     } catch {
         return { webhook: { kind: 'failed' }, integrationId };
     }
@@ -280,7 +322,11 @@ const issueToken = async (
  * Retain credentials only for this mounted handoff and identity, with no query or storage writes.
  * Select a single referrer so an exported package can be handed to that organization alone.
  */
-export const useReferralHandoff = ({ program, contractUri }: ReferralHandoffOptions) => {
+export const useReferralHandoff = ({
+    program,
+    contractUri,
+    onWebhookChanged,
+}: ReferralHandoffOptions) => {
     const { initWallet } = useWallet();
     const network = networkStore.use.networkUrl();
     const userId = currentUserStore.use.currentUser()?.uid;
@@ -306,7 +352,7 @@ export const useReferralHandoff = ({ program, contractUri }: ReferralHandoffOpti
 
     const run = async (
         kind: Operation,
-        action: (assertCurrent: () => void) => Promise<Omit<HandoffState, 'key'>>
+        action: (assertCurrent: () => void) => Promise<HandoffResult>
     ): Promise<void> => {
         const isCurrent = () =>
             !!userId && !!networkUrl && current.current === key && activeAccount() === account;
@@ -317,8 +363,17 @@ export const useReferralHandoff = ({ program, contractUri }: ReferralHandoffOpti
         locked.current = true;
         setOperation(kind);
         try {
-            const next = await action(assertCurrent);
-            if (isCurrent()) setSaved({ ...next, key });
+            const { webhookChanged, ...next } = await action(assertCurrent);
+            if (isCurrent()) {
+                setSaved({ ...next, key });
+                if (webhookChanged) {
+                    void Promise.resolve()
+                        .then(() => {
+                            if (isCurrent()) return onWebhookChanged?.();
+                        })
+                        .catch(() => undefined);
+                }
+            }
         } catch (error) {
             if (isCurrent())
                 setSaved({
@@ -326,7 +381,7 @@ export const useReferralHandoff = ({ program, contractUri }: ReferralHandoffOpti
                     key,
                     ...(kind === 'check-webhook'
                         ? { webhook: { kind: 'failed' }, error: undefined }
-                        : { error: kind === 'rotate' ? 'rotation' : 'create' }),
+                        : { error: kind === 'rotate' ? 'rotation' : kind }),
                     ...(error instanceof GrantCleanupError && { unresolvedGrant: error.grant }),
                 });
         } finally {
@@ -371,6 +426,7 @@ export const useReferralHandoff = ({ program, contractUri }: ReferralHandoffOpti
                 assertCurrent();
                 return {
                     webhook: result.webhook,
+                    webhookChanged: result.webhookChanged,
                     requestedWebhookUrl,
                     credentials: {
                         environment,
@@ -412,12 +468,72 @@ export const useReferralHandoff = ({ program, contractUri }: ReferralHandoffOpti
             );
             return {
                 webhook: result.webhook,
+                webhookChanged:
+                    result.webhookChanged ||
+                    (result.webhook.kind === 'configured' && !!result.webhook.enabledAt),
                 requestedWebhookUrl: state?.requestedWebhookUrl,
                 credentials: {
                     ...credentials,
                     integrationId: result.integrationId,
                     webhookSecret: result.webhookSecret,
                 },
+            };
+        });
+    };
+
+    const enableWebhook = async (): Promise<void> => {
+        const credentials = state?.credentials;
+        const expected = state?.webhook;
+        if (!credentials || expected?.kind !== 'configured' || expected.enabledAt) return;
+
+        await run('enable-webhook', async assertCurrent => {
+            const { invoke } = await getRecipientAccess(
+                initWallet,
+                { program, contractUri },
+                credentials.referrerId,
+                assertCurrent
+            );
+            let webhook = await inspectWebhook(invoke, program.name);
+            if (sameWebhookConfig(webhook, expected) && !webhook.enabledAt) {
+                assertCurrent();
+                const registration = await invoke
+                    .setIntegrationWebhook(webhook.id, webhook.url, {
+                        webhookUrl: webhook.url,
+                        secretVersion: webhook.version,
+                        contractEventsEnabledAt: null,
+                    })
+                    .catch(() => undefined);
+                if (
+                    registration?.webhookUrl === expected.url &&
+                    registration.contractEventsEnabledAt
+                )
+                    return {
+                        credentials: {
+                            ...credentials,
+                            ...(registration.secret && { webhookSecret: registration.secret }),
+                        },
+                        webhook: {
+                            ...webhook,
+                            version: registration.secret ? 1 : webhook.version,
+                            hasSecret: Boolean(registration.secret || webhook.hasSecret),
+                            enabledAt: registration.contractEventsEnabledAt,
+                        },
+                        webhookChanged: true,
+                    };
+                webhook = await inspectWebhook(invoke, program.name);
+            }
+
+            const enabled = webhook.kind === 'configured' && !!webhook.enabledAt;
+            return {
+                credentials: {
+                    ...credentials,
+                    integrationId: webhook.kind === 'configured' ? webhook.id : undefined,
+                },
+                webhook,
+                webhookChanged: enabled,
+                ...(sameWebhookConfig(webhook, expected) && enabled
+                    ? {}
+                    : { error: 'enable-webhook' }),
             };
         });
     };
@@ -479,6 +595,7 @@ export const useReferralHandoff = ({ program, contractUri }: ReferralHandoffOpti
         unresolvedGrant: state?.unresolvedGrant,
         generate,
         checkWebhook,
+        enableWebhook,
         rotateWebhook,
         clear: () => {
             if (!locked.current) setSaved(undefined);

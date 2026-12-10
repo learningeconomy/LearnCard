@@ -9,18 +9,22 @@ import { useReferralProgramSetup } from './useReferralProgramSetup';
 const mock = vi.hoisted(() => ({
     initWallet: vi.fn(),
     network: 'https://staging.network.learncard.com/trpc',
+    stage: 'staging',
     testers: true,
 }));
 
 vi.mock('learn-card-base', () => ({ useWallet: () => ({ initWallet: mock.initWallet }) }));
 vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
-    useTenantConfig: () => ({ tenantId: 'learncard' }),
+    useTenantConfig: () => ({ tenantId: 'learncard', stage: mock.stage }),
 }));
 vi.mock('learn-card-base/stores/currentUserStore', () => ({
     currentUserStore: { use: { currentUser: () => ({ uid: 'learner-account' }) } },
 }));
 vi.mock('learn-card-base/stores/NetworkStore', () => ({
-    networkStore: { use: { networkUrl: () => mock.network } },
+    networkStore: {
+        use: { networkUrl: () => mock.network },
+        get: { networkUrl: () => mock.network },
+    },
 }));
 vi.mock('learn-card-base/stores/walletStore', () => ({
     switchedProfileStore: { use: { switchedDid: () => 'did:web:partner' } },
@@ -36,6 +40,7 @@ const program: DirectReferralProgram = {
     referrers: ['career-referrer'],
     asks: { personal: ['name'] },
     outcomes: { issuer: 'career-partner', category: 'Work History' },
+    delivery: { readable: true },
 };
 
 const outcomeScope = { 'Work History': { required: false } };
@@ -71,6 +76,7 @@ const owner = {
         getSigningAuthorities: vi.fn(),
         createSigningAuthority: vi.fn(),
         registerSigningAuthority: vi.fn(),
+        verifyReferralPromotionReceipt: vi.fn(),
     },
 };
 const administrator = {
@@ -95,6 +101,7 @@ const findExistingProgram = () => {
 beforeEach(() => {
     vi.resetAllMocks();
     mock.network = 'https://staging.network.learncard.com/trpc';
+    mock.stage = 'staging';
     mock.testers = true;
     mock.initWallet.mockImplementation(async (_seed, did) =>
         did === true ? administrator : did === 'did:web:referrer' ? recipient : owner
@@ -102,6 +109,7 @@ beforeEach(() => {
     owner.invoke.getProfile.mockResolvedValue({
         profileId: program.partner,
         did: 'did:web:partner',
+        type: 'organization',
     });
     owner.invoke.getContracts.mockResolvedValue({ hasMore: false, records: [] });
     owner.invoke.getRegisteredSigningAuthorities.mockResolvedValue([
@@ -191,6 +199,53 @@ describe('useReferralProgramSetup', () => {
             webhook: false,
             testers: true,
         });
+    });
+
+    it('keeps production review read-only without verification and rechecks before publishing', async () => {
+        mock.stage = 'production';
+        mock.network = 'https://network.learncard.com/trpc';
+        const productionProgram = {
+            ...program,
+            delivery: { readable: true, webhookEnv: 'REFERRAL_WEBHOOK_URL' },
+        };
+        const receipt = 'a'.repeat(64);
+        const { result, rerender } = renderHook(
+            ({ proof }) => useReferralProgramSetup(productionProgram, undefined, proof),
+            { initialProps: { proof: undefined as string | undefined } }
+        );
+
+        await act(async () => {
+            await result.current.preflight();
+        });
+        expect(result.current.preview?.kind).toBe('create');
+        expect(owner.invoke.verifyReferralPromotionReceipt).not.toHaveBeenCalled();
+        await act(async () => {
+            await result.current.apply();
+        });
+        expect(owner.invoke.createContract).not.toHaveBeenCalled();
+
+        owner.invoke.verifyReferralPromotionReceipt
+            .mockResolvedValueOnce(true)
+            .mockResolvedValueOnce(false);
+        rerender({ proof: receipt });
+        await act(async () => {
+            await result.current.preflight();
+        });
+        expect(result.current.productionVerified).toBe(true);
+        expect(owner.invoke.verifyReferralPromotionReceipt).toHaveBeenCalledWith({
+            receipt,
+            target: {
+                tenantId: 'learncard',
+                program: productionProgram,
+                contract: contract.contract,
+            },
+        });
+        await act(async () => {
+            await result.current.apply();
+        });
+        expect(owner.invoke.verifyReferralPromotionReceipt).toHaveBeenCalledTimes(2);
+        expect(result.current.error).toBe('promotion-unverified');
+        expect(owner.invoke.createContract).not.toHaveBeenCalled();
     });
 
     it('rejects a review from an earlier draft and an uncertain write until reviewed again', async () => {
@@ -490,6 +545,33 @@ describe('useReferralProgramSetup', () => {
         await act(async () => {
             await result.current.preflight();
         });
+        expect(result.current.canSendTestReferral).toBe(false);
+    });
+
+    it('blocks a staging action after the active network switches to production', async () => {
+        const { result } = renderHook(() => useReferralProgramSetup(program));
+        await act(async () => {
+            await result.current.preflight();
+        });
+        expect(result.current.preview?.kind).toBe('create');
+
+        mock.network = 'https://network.learncard.com/trpc';
+        await act(async () => {
+            await result.current.apply();
+        });
+        expect(owner.invoke.createContract).not.toHaveBeenCalled();
+    });
+
+    it('flags existing readable delivery when it is off in the draft', async () => {
+        findExistingProgram();
+        const { result } = renderHook(() =>
+            useReferralProgramSetup({ ...program, delivery: undefined })
+        );
+        await act(async () => {
+            await result.current.preflight();
+        });
+        expect(result.current.readiness?.readableDeliveryMismatch).toBe(true);
+        expect(result.current.error).toBe('readable-delivery-mismatch');
         expect(result.current.canSendTestReferral).toBe(false);
     });
 });

@@ -3,13 +3,16 @@ import {
     buildReferralConsentContract,
     getReferralReadableDeliveryRequestId,
     inspectReferralProgramLocks,
+    OrgProfileIdValidator,
     prepareReferralContract,
+    ReferralPromotionTargetValidator,
     type ConsentFlowContract,
     type DirectReferralProgram,
     type LCNProfile,
     type ReferralContractPlan,
     type ReferralProgramLocks,
     type IntegrationTestEventResult,
+    type ReferralPromotionEvidence,
 } from '@learncard/types';
 import { useWallet } from 'learn-card-base';
 import { useTenantConfig } from 'learn-card-base/config/TenantConfigProvider';
@@ -19,7 +22,8 @@ import { networkStore } from 'learn-card-base/stores/NetworkStore';
 import { switchedProfileStore } from 'learn-card-base/stores/walletStore';
 
 import { useContractRequestsEnabled } from '../../../../../hooks/useContractRequestsEnabled';
-import { REFERRAL_SIGNING_AUTHORITY } from './referralProgramDraft';
+import { matchesReferralEnvironment } from './referralEnvironment';
+import { REFERRAL_SIGNING_AUTHORITY, type ReferralProfileDraft } from './referralProgramDraft';
 
 type InitializeWallet = ReturnType<typeof useWallet>['initWallet'];
 type Wallet = Awaited<ReturnType<InitializeWallet>>;
@@ -28,6 +32,9 @@ type TenantConfig = ReturnType<typeof useTenantConfig>;
 type SetupError =
     | 'invalid-program'
     | 'wrong-owner'
+    | 'environment-mismatch'
+    | 'readable-delivery-mismatch'
+    | 'promotion-unverified'
     | 'unmanaged-referrer'
     | 'preflight-failed'
     | 'apply-failed'
@@ -43,7 +50,8 @@ type SetupStatus =
     | 'applied'
     | 'enabling-readable'
     | 'enabling-signing'
-    | 'sending-test';
+    | 'sending-test'
+    | 'preparing-promotion';
 
 export interface ReferralWebhookCheck {
     referrerId: string;
@@ -56,6 +64,7 @@ interface SetupReadiness {
     contract: boolean;
     signing: boolean;
     readableDelivery: boolean;
+    readableDeliveryMismatch?: boolean;
     readableDeliveryBlock?: 'first-consent' | 'replacement-required';
     webhook: boolean;
     webhooks: ReferralWebhookCheck[];
@@ -66,6 +75,7 @@ interface CheckedProgram {
     plan: ReferralContractPlan;
     readiness: SetupReadiness;
     signingSetupAvailable: boolean;
+    productionVerified?: boolean;
     referrers: Array<{ profileId: string; displayName: string; did: string }>;
 }
 
@@ -95,6 +105,13 @@ class ReferralSetupError extends Error {
 const getErrorCode = (error: unknown, fallback: SetupError): SetupError =>
     error instanceof ReferralSetupError ? error.code : fallback;
 
+const isOrganization = (profile: Awaited<ReturnType<Wallet['invoke']['getProfile']>>): boolean =>
+    Boolean(
+        profile &&
+        'did' in profile &&
+        (profile.type === 'organization' || (!profile.type && profile.isServiceProfile))
+    );
+
 const getIssuerWallet = async (
     initWallet: InitializeWallet,
     owner: Wallet,
@@ -108,9 +125,21 @@ const getIssuerWallet = async (
         query: { profileId: issuer },
         limit: 2,
     });
-    const found = available.records.find(
+    let found = available.records.find(
         (record: { profile: LCNProfile }) => record.profile.profileId === issuer
     )?.profile;
+    if (!found) {
+        const direct = await administrator.invoke.getManagedServiceProfiles({
+            id: issuer,
+            limit: 2,
+        });
+        if (
+            !direct.hasMore &&
+            direct.records.length === 1 &&
+            direct.records[0]?.profileId === issuer
+        )
+            found = direct.records[0];
+    }
     if (!found?.did) return;
 
     const wallet = await initWallet(undefined, found.did);
@@ -203,7 +232,12 @@ const checkReferralProgram = async (
 
     const wallet = await initWallet();
     const owner = await wallet.invoke.getProfile();
-    if (owner?.profileId !== program.partner || !('did' in owner) || !owner.did)
+    if (
+        owner?.profileId !== program.partner ||
+        !('did' in owner) ||
+        !owner.did ||
+        !isOrganization(owner)
+    )
         throw new ReferralSetupError('wrong-owner');
 
     const administrator = await initWallet(undefined, true);
@@ -263,6 +297,12 @@ const checkReferralProgram = async (
         ),
     ]);
     const optedInRecipients = plan.current?.readableDeliveryRecipients ?? [];
+    const readableDeliveryMismatch = optedInRecipients.some(
+        recipient =>
+            recipient.enabled &&
+            program.referrers.includes(recipient.profileId) &&
+            (!program.delivery?.readable || recipient.disclosureVersion !== '2')
+    );
     const readableDelivery = referrers.every(referrer =>
         optedInRecipients.some(
             disclosure =>
@@ -291,6 +331,7 @@ const checkReferralProgram = async (
             contract: plan.kind === 'unchanged' && Boolean(plan.uri),
             signing,
             readableDelivery,
+            ...(readableDeliveryMismatch && { readableDeliveryMismatch }),
             ...(readableDeliveryBlock && { readableDeliveryBlock }),
             webhook: webhooks.every(webhook => webhook.verified),
             webhooks,
@@ -301,29 +342,137 @@ const checkReferralProgram = async (
 /** Preflight and apply for contracts owned by the active profile, using existing managed recipients. */
 export const useReferralProgramSetup = (
     program: DirectReferralProgram | undefined,
-    lockTarget?: LockTarget
+    lockTarget?: LockTarget,
+    promotionReceipt?: string
 ) => {
     const { initWallet } = useWallet();
     const tenant = useTenantConfig();
     const network = networkStore.use.networkUrl();
+    const environmentMatches = matchesReferralEnvironment(tenant.stage, network);
     const userId = currentUserStore.use.currentUser()?.uid;
     const activeDid = switchedProfileStore.use.switchedDid();
     // The client knows only its evaluated rollout flag, not the cohort's targeting rules.
     const testers = useContractRequestsEnabled();
-    const key = JSON.stringify([network, userId, activeDid, tenant.tenantId, program]);
+    const key = JSON.stringify([
+        network,
+        userId,
+        activeDid,
+        tenant.tenantId,
+        program,
+        promotionReceipt,
+    ]);
     const latest = useRef(key);
     latest.current = key;
     const locked = useRef(false);
     const [saved, setSaved] = useState<SetupState>();
     const initialize = useRef(initWallet);
     initialize.current = initWallet;
+    const identityKey = JSON.stringify([tenant.stage, network, userId, activeDid]);
+    const identity = useRef(identityKey);
+    identity.current = identityKey;
+    const isCurrentEnvironment = () =>
+        identity.current === identityKey &&
+        networkStore.get.networkUrl() === network &&
+        matchesReferralEnvironment(tenant.stage, network);
+    const [ownerStatus, setOwnerStatus] = useState<{ key: string; organization: boolean }>();
+    const [creatingReferrer, setCreatingReferrer] = useState(false);
+    const provisioning = useRef(false);
+    useEffect(() => {
+        if (!userId || !environmentMatches) return;
+        let active = true;
+        void initialize
+            .current()
+            .then(wallet => wallet.invoke.getProfile())
+            .then(
+                profile => {
+                    if (active)
+                        setOwnerStatus({ key: identityKey, organization: isOrganization(profile) });
+                },
+                () => {
+                    if (active) setOwnerStatus({ key: identityKey, organization: false });
+                }
+            );
+        return () => {
+            active = false;
+        };
+    }, [userId, environmentMatches, identityKey]);
+    const isOrganizationOwner =
+        ownerStatus?.key === identityKey ? ownerStatus.organization : undefined;
+    const createReferrer = async (
+        profileId: string,
+        displayName: string
+    ): Promise<ReferralProfileDraft | undefined> => {
+        profileId = profileId.trim();
+        displayName = displayName.trim();
+        if (
+            provisioning.current ||
+            !userId ||
+            !isOrganizationOwner ||
+            tenant.stage === 'production' ||
+            !isCurrentEnvironment() ||
+            !OrgProfileIdValidator.safeParse(profileId).success ||
+            !displayName ||
+            displayName.length > 100
+        )
+            return;
+        provisioning.current = true;
+        setCreatingReferrer(true);
+        try {
+            const administrator = await initWallet(undefined, true);
+            const owner = await administrator.invoke.getProfile();
+            if (!owner || !('did' in owner) || owner.isServiceProfile || !isCurrentEnvironment())
+                return;
+            const findExisting = () =>
+                administrator.invoke.getManagedServiceProfiles({ id: profileId, limit: 2 });
+            const managedOrganization = ({
+                records,
+                hasMore,
+            }: Awaited<ReturnType<typeof findExisting>>) =>
+                !hasMore &&
+                records.length === 1 &&
+                records[0]?.profileId === profileId &&
+                records[0].type === 'organization'
+                    ? records[0]
+                    : undefined;
+            let referrer = managedOrganization(await findExisting());
+            if (!referrer) {
+                if (!isCurrentEnvironment()) return;
+                // Check again after an uncertain create response rather than creating a second profile.
+                await administrator.invoke
+                    .createManagedServiceProfile({
+                        profileId,
+                        displayName,
+                        type: 'organization',
+                        bio: '',
+                        shortBio: '',
+                    })
+                    .catch(() => undefined);
+                referrer = managedOrganization(await findExisting());
+            }
+            return isCurrentEnvironment() && referrer
+                ? { profileId, displayName: referrer.displayName }
+                : undefined;
+        } catch {
+            return undefined;
+        } finally {
+            provisioning.current = false;
+            setCreatingReferrer(false);
+        }
+    };
     const lockPartner = lockTarget?.partner.trim();
     const lockProgramName = lockTarget?.programName.trim();
     const lockKey = JSON.stringify([network, userId, activeDid, lockPartner, lockProgramName]);
     const [lockLookup, setLockLookup] = useState<LockLookup>();
 
     useEffect(() => {
-        if (!userId || !lockPartner || !lockProgramName || lockProgramName.length > 100) return;
+        if (
+            !environmentMatches ||
+            !userId ||
+            !lockPartner ||
+            !lockProgramName ||
+            lockProgramName.length > 100
+        )
+            return;
         let active = true;
         setLockLookup({ key: lockKey, status: 'checking' });
 
@@ -347,7 +496,7 @@ export const useReferralProgramSetup = (
         return () => {
             active = false;
         };
-    }, [lockKey, lockPartner, lockProgramName, userId]);
+    }, [environmentMatches, lockKey, lockPartner, lockProgramName, userId]);
 
     const state = saved?.key === key ? saved : undefined;
     const checked = state?.checked;
@@ -357,7 +506,8 @@ export const useReferralProgramSetup = (
         status === 'applying' ||
         status === 'enabling-readable' ||
         status === 'enabling-signing' ||
-        status === 'sending-test';
+        status === 'sending-test' ||
+        status === 'preparing-promotion';
     const isStaging = network.replace(/\/$/, '') === LEARNCARD_NETWORK_STAGING_URL;
     const deliverReadably = program?.delivery?.readable;
     const deliverWebhook = program?.delivery?.webhook || program?.delivery?.webhookEnv;
@@ -371,13 +521,16 @@ export const useReferralProgramSetup = (
         checked?.signingSetupAvailable && checked.plan.kind !== 'frozen'
     );
     const canSendTestReferral = Boolean(
+        environmentMatches &&
         isStaging &&
         testers &&
         checked?.plan.kind === 'unchanged' &&
         checked.plan.uri &&
         checked.readiness.signing &&
+        !checked.readiness.readableDeliveryMismatch &&
         (!deliverReadably || checked.readiness.readableDelivery) &&
-        (!deliverWebhook || checked.readiness.webhook)
+        deliverWebhook &&
+        checked.readiness.webhook
     );
 
     const run = async <T>(
@@ -387,7 +540,7 @@ export const useReferralProgramSetup = (
             activeProgram: DirectReferralProgram
         ) => Promise<{ value: T; next: Partial<SetupState> }>
     ): Promise<T | undefined> => {
-        if (!program || locked.current || latest.current !== key) return;
+        if (!program || locked.current || latest.current !== key || !isCurrentEnvironment()) return;
         locked.current = true;
         setSaved({ ...state, key, status: nextStatus, error: undefined });
 
@@ -410,17 +563,95 @@ export const useReferralProgramSetup = (
         }
     };
 
+    const promotionTarget = (activeProgram: DirectReferralProgram) =>
+        ReferralPromotionTargetValidator.parse({
+            tenantId: tenant.tenantId,
+            program: activeProgram,
+            contract: buildReferralConsentContract(activeProgram, {
+                [tenant.tenantId]: tenant.verifiableDataSchemas ?? {},
+            }),
+        });
+
+    const verifyPromotion = async (wallet: Wallet, activeProgram: DirectReferralProgram) => {
+        if (!promotionReceipt) return false;
+        try {
+            return await wallet.invoke.verifyReferralPromotionReceipt({
+                target: promotionTarget(activeProgram),
+                receipt: promotionReceipt,
+            });
+        } catch {
+            return false;
+        }
+    };
+
     const preflight = () =>
         run('checking', 'preflight-failed', async activeProgram => {
             const next = await checkReferralProgram(initWallet, tenant, activeProgram);
-            return { value: next.plan, next: { checked: next } };
+            if (tenant.stage === 'production' && promotionReceipt && isCurrentEnvironment())
+                next.productionVerified = await verifyPromotion(await initWallet(), activeProgram);
+            return {
+                value: next.plan,
+                next: {
+                    checked: next,
+                    ...(next.productionVerified === false && {
+                        error: 'promotion-unverified' as const,
+                    }),
+                    ...(next.readiness.readableDeliveryMismatch && {
+                        error: 'readable-delivery-mismatch' as const,
+                    }),
+                },
+            };
         });
+
+    const issuePromotionReceipt = (evidence: ReferralPromotionEvidence) =>
+        run('preparing-promotion', 'promotion-unverified', async activeProgram => {
+            if (tenant.stage !== 'staging' || !isCurrentEnvironment())
+                throw new ReferralSetupError('environment-mismatch');
+            const wallet = await initWallet();
+            if (latest.current !== key || !isCurrentEnvironment())
+                throw new ReferralSetupError('environment-mismatch');
+            const value = await wallet.invoke.issueReferralPromotionReceipt({
+                target: promotionTarget(activeProgram),
+                evidence,
+            });
+            return { value, next: {} };
+        });
+
+    const refreshWebhooks = async () => {
+        if (!program || !checked || latest.current !== key || !isCurrentEnvironment()) return;
+        const webhooks = await Promise.all(
+            checked.referrers.map(referrer =>
+                checkIntegrationWebhook(
+                    initWallet,
+                    program.name,
+                    referrer,
+                    program.delivery?.webhook
+                )
+            )
+        );
+        if (latest.current !== key || !isCurrentEnvironment()) return;
+        setSaved(previous => {
+            if (previous?.key !== key || previous.checked !== checked) return previous;
+            return {
+                ...previous,
+                checked: {
+                    ...checked,
+                    readiness: {
+                        ...checked.readiness,
+                        webhooks,
+                        webhook: webhooks.every(item => item.verified),
+                    },
+                },
+            };
+        });
+    };
 
     const apply = (allowReconsent = false) =>
         run('applying', 'apply-failed', async activeProgram => {
             if (
                 !checked ||
                 checked.plan.kind === 'frozen' ||
+                checked.readiness.readableDeliveryMismatch ||
                 (checked.plan.requiresConsent && !allowReconsent)
             )
                 throw new ReferralSetupError('apply-failed');
@@ -435,7 +666,15 @@ export const useReferralProgramSetup = (
                 owner.did !== checked.ownerDid
             )
                 throw new ReferralSetupError('wrong-owner');
-            if (latest.current !== key) throw new ReferralSetupError('apply-failed');
+            if (latest.current !== key || !isCurrentEnvironment())
+                throw new ReferralSetupError('apply-failed');
+            if (
+                tenant.stage === 'production' &&
+                (!checked.productionVerified || !(await verifyPromotion(wallet, activeProgram)))
+            )
+                throw new ReferralSetupError('promotion-unverified');
+            if (latest.current !== key || !isCurrentEnvironment())
+                throw new ReferralSetupError('apply-failed');
 
             const uri = await checked.plan.publish(wallet.invoke, allowReconsent);
             const next = await checkReferralProgram(initWallet, tenant, activeProgram).catch(
@@ -486,7 +725,7 @@ export const useReferralProgramSetup = (
                         network,
                         referrer.profileId
                     );
-                    if (latest.current !== key)
+                    if (latest.current !== key || !isCurrentEnvironment())
                         throw new ReferralSetupError('readable-delivery-failed');
                     const result = await administrator.invoke.createReadableDeliveryRecipient({
                         profileId: referrer.profileId,
@@ -539,7 +778,8 @@ export const useReferralProgramSetup = (
             const issuer = await getIssuerWallet(initWallet, owner, administrator, activeProgram);
             if (!issuer) throw new ReferralSetupError('signing-setup-failed');
             await ensureIssuerSigning(issuer, () => {
-                if (latest.current !== key) throw new ReferralSetupError('signing-setup-failed');
+                if (latest.current !== key || !isCurrentEnvironment())
+                    throw new ReferralSetupError('signing-setup-failed');
             });
 
             const refreshed = await checkReferralProgram(initWallet, tenant, activeProgram);
@@ -569,7 +809,8 @@ export const useReferralProgramSetup = (
                     throw new ReferralSetupError('webhook-test-failed');
 
                 const recipient = await initWallet(undefined, referrer.did);
-                if (latest.current !== key) throw new ReferralSetupError('webhook-test-failed');
+                if (latest.current !== key || !isCurrentEnvironment())
+                    throw new ReferralSetupError('webhook-test-failed');
                 const result = await recipient.invoke.sendIntegrationTestEvent(
                     webhook.integrationId
                 );
@@ -620,7 +861,14 @@ export const useReferralProgramSetup = (
     return {
         status,
         busy,
-        error: state?.error,
+        error: environmentMatches ? state?.error : 'environment-mismatch',
+        environmentMatches,
+        isOrganizationOwner,
+        creatingReferrer,
+        createReferrer:
+            environmentMatches && isOrganizationOwner && tenant.stage !== 'production'
+                ? createReferrer
+                : undefined,
         preview: checked?.plan,
         publishedUri: state?.publishedUri,
         locks,
@@ -629,6 +877,9 @@ export const useReferralProgramSetup = (
         canSendTestReferral,
         canEnableReadableDelivery,
         canEnableSigning,
+        productionVerified: checked?.productionVerified,
+        issuePromotionReceipt,
+        refreshWebhooks,
         preflight,
         apply,
         enableReadableDelivery,

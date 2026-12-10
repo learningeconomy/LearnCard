@@ -58,6 +58,12 @@ const getErrorText = (error: NonNullable<Setup['error']>): string => {
     switch (error) {
         case 'wrong-owner':
             return m['developerPortal.guides.referrals.live.wrongOwner']();
+        case 'environment-mismatch':
+            return m['developerPortal.guides.referrals.live.environmentMismatch']();
+        case 'readable-delivery-mismatch':
+            return m['developerPortal.guides.referrals.readiness.readableMismatch']();
+        case 'promotion-unverified':
+            return m['developerPortal.guides.referrals.promotion.unverified']();
         case 'unmanaged-referrer':
             return m['developerPortal.guides.referrals.live.unmanagedReferrer']();
         case 'invalid-program':
@@ -107,9 +113,11 @@ const readPermissions = (contract: ConsentFlowContract | undefined) =>
 const ProductionReview = ({
     preview,
     program,
+    readiness,
 }: {
     preview: Setup['preview'];
     program: DirectReferralProgram;
+    readiness: Setup['readiness'];
 }) => {
     const tenant = useTenantConfig();
     const getProfileFieldLabel = useContractProfileFieldLabel();
@@ -150,6 +158,18 @@ const ProductionReview = ({
     const proposedPermissions = readPermissions(proposed);
     const pending = m['developerPortal.guides.referrals.readiness.unchecked']();
     const missing = m['developerPortal.guides.referrals.promotion.none']();
+    const deliveryState = (enabled: boolean) =>
+        enabled
+            ? m['developerPortal.guides.referrals.promotion.enabled']()
+            : m['developerPortal.guides.referrals.promotion.disabled']();
+    const currentReadable =
+        current?.readableDeliveryRecipients?.filter(recipient => recipient.enabled) ?? [];
+    const stageDelivery = program.delivery?.readable === true;
+    const matchingDelivery = stageDelivery
+        ? currentReadable.length > 0 &&
+          currentReadable.length === currentReferrers.length &&
+          currentReadable.every(recipient => recipient.disclosureVersion === '2')
+        : currentReadable.length === 0;
     const rows = [
         {
             label: m['developerPortal.guides.referrals.form.partner'](),
@@ -184,6 +204,16 @@ const ProductionReview = ({
             changed:
                 proposedPermissions !== undefined &&
                 JSON.stringify(currentPermissions ?? []) !== JSON.stringify(proposedPermissions),
+        },
+        {
+            label: m['developerPortal.guides.referrals.live.readable'](),
+            current: current
+                ? currentReadable.length > 0 && !matchingDelivery
+                    ? list.format(currentReadable.map(recipient => recipient.profileId))
+                    : deliveryState(currentReadable.length > 0)
+                : undefined,
+            draft: deliveryState(stageDelivery),
+            changed: Boolean(readiness) && !matchingDelivery,
         },
     ];
 
@@ -310,6 +340,16 @@ const Readiness = ({ setup, draft }: { setup: Setup; draft: ReferralProgramDraft
                     </li>
                 ))}
             </ul>
+            {readiness?.testers === false && (
+                <a
+                    href={`${INTEGRATION_DOCS}#enable-and-verify-the-app-experience`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="self-start text-sm leading-6 underline underline-offset-4"
+                >
+                    {m['developerPortal.guides.referrals.readiness.enableTesters']()}
+                </a>
+            )}
             {setup.canEnableSigning && (
                 <button
                     type="button"
@@ -414,7 +454,7 @@ export const ReferralLaunch = ({
     download,
     test,
     onStartTest,
-    promotionUrl,
+    onReviewProduction,
     productionReview,
 }: {
     draft: ReferralProgramDraft;
@@ -425,7 +465,7 @@ export const ReferralLaunch = ({
     download: () => void;
     test: ReturnType<typeof useReferralSelfTest>;
     onStartTest: () => void;
-    promotionUrl: string | undefined;
+    onReviewProduction?: () => Promise<void>;
     productionReview: boolean;
 }) => {
     const [confirmedPlan, setConfirmedPlan] = useState<Setup['preview']>();
@@ -433,7 +473,9 @@ export const ReferralLaunch = ({
     const canApply =
         preview &&
         (preview.kind === 'update' || preview.kind === 'create') &&
-        (stage !== 'production' || productionReview);
+        setup.environmentMatches !== false &&
+        !setup.readiness?.readableDeliveryMismatch &&
+        (stage !== 'production' || (productionReview && setup.productionVerified));
     const environment = {
         local: m['developerPortal.guides.referrals.live.local'](),
         staging: m['developerPortal.guides.referrals.live.staging'](),
@@ -445,7 +487,7 @@ export const ReferralLaunch = ({
         <div className="flex min-w-0 flex-col gap-5 sm:gap-6">
             <ReferralDelivery draft={draft} onChange={onChange} />
             {productionReview && program && (
-                <ProductionReview preview={preview} program={program} />
+                <ProductionReview preview={preview} program={program} readiness={setup.readiness} />
             )}
             <section className={panel}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -470,7 +512,7 @@ export const ReferralLaunch = ({
                     <button
                         type="button"
                         className={primary}
-                        disabled={!program || setup.busy}
+                        disabled={!program || setup.busy || setup.environmentMatches === false}
                         onClick={() => void setup.preflight()}
                     >
                         {setup.status === 'checking' ? (
@@ -592,7 +634,9 @@ export const ReferralLaunch = ({
                 <ReferralHandoff
                     program={program}
                     contractUri={contractUri}
-                    disabled={setup.busy || test.busy}
+                    disabled={setup.busy || test.busy || setup.environmentMatches === false}
+                    defaultWebhookUrl={draft.webhookUrl}
+                    onWebhookChanged={setup.refreshWebhooks}
                 />
             )}
             {stage === 'staging' && (
@@ -610,20 +654,35 @@ export const ReferralLaunch = ({
                     <p className="text-sm leading-6 text-grayscale-700">
                         {m['developerPortal.guides.referrals.promotion.stagingHint']()}
                     </p>
-                    {promotionUrl && (
-                        <a
+                    {onReviewProduction && (
+                        <button
+                            type="button"
                             className={`mt-1 self-start ${secondary}`}
-                            href={promotionUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                            disabled={setup.busy || test.busy}
+                            onClick={() => void onReviewProduction()}
                         >
-                            {m['developerPortal.guides.referrals.promotion.reviewProduction']()}
-                            <IonIcon
-                                icon={openOutline}
-                                className="size-4 shrink-0"
-                                aria-hidden="true"
-                            />
-                        </a>
+                            {setup.status === 'preparing-promotion' ? (
+                                <>
+                                    <IonSpinner
+                                        name="crescent"
+                                        className="size-4 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    {m['developerPortal.guides.referrals.promotion.preparing']()}
+                                </>
+                            ) : (
+                                <>
+                                    {m[
+                                        'developerPortal.guides.referrals.promotion.reviewProduction'
+                                    ]()}
+                                    <IonIcon
+                                        icon={openOutline}
+                                        className="size-4 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                </>
+                            )}
+                        </button>
                     )}
                 </section>
             )}

@@ -1,12 +1,10 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import { IonIcon } from '@ionic/react';
 import { ribbonOutline } from 'ionicons/icons';
 import { BoostGenericCard } from '@learncard/react';
 
 import * as m from '../../../../../paraglide/messages.js';
 import { getLocale } from '../../../../../paraglide/runtime.js';
-import { localizeCategoryTitle } from '../../../../../i18n/categoryTitle';
-import { localizeContractPersonalField } from '../../../../../i18n/contractPersonalField';
 import { PrivacyAndDataHeader } from '../../../../consentFlow/PrivacyAndDataHeader';
 import { ContractAudienceList } from '../../../../../components/contract-requests/ContractAudience';
 import {
@@ -16,21 +14,30 @@ import {
     ContractRequestHeading,
     contractRequestTitle,
 } from '../../../../../components/contract-requests/ContractRequestPresentation';
+import { localizeReferralCategoryTitle } from './ReferralGuideFields';
+
+type PreviewOrganization = { id: string; label: string };
+type PreviewPermission = { label: string; required: boolean };
 
 export interface ReferralLearnerPreviewProps {
     programName: string;
-    partner: string;
-    referrers: readonly string[];
-    personalFields: readonly string[];
-    verifiableDataFields: readonly string[];
+    partner?: PreviewOrganization;
+    referrers: readonly PreviewOrganization[];
+    personalFields: readonly PreviewPermission[];
+    verifiableDataFields: readonly PreviewPermission[];
     outcomeCategory: string;
+    outcomeRequired: boolean;
     outcomeIssuer: string;
     readableDelivery?: boolean;
     invitationLabel?: string;
+    headingRef?: Ref<HTMLHeadingElement>;
 }
 
 const surface =
     'rounded-[20px] border border-solid border-grayscale-200 bg-white text-grayscale-900';
+
+const permissionLabel = ({ label, required }: PreviewPermission): string =>
+    required ? `${label} (${m['developerPortal.guides.referrals.form.required']()})` : label;
 
 /** Reuses the learner's card presentation with draft data and no submission handlers. */
 export const ReferralLearnerPreview = ({
@@ -40,25 +47,37 @@ export const ReferralLearnerPreview = ({
     personalFields,
     verifiableDataFields,
     outcomeCategory,
+    outcomeRequired,
     outcomeIssuer,
     readableDelivery,
     invitationLabel,
+    headingRef,
 }: ReferralLearnerPreviewProps) => {
     const id = useId();
     const [active, setActive] = useState(0);
     const tabButtons = useRef<(HTMLButtonElement | null)[]>([]);
 
-    const owner =
-        partner.trim() || m['developerPortal.guides.referrals.preview.partnerPlaceholder']();
-    const senders = Array.from(new Set(referrers.map(name => name.trim()).filter(Boolean)));
-    const referrer =
-        senders[0] ?? m['developerPortal.guides.referrals.preview.referrerPlaceholder']();
-    const audience = Array.from(new Set([owner, ...(senders.length ? senders : [referrer])]));
+    const owner = partner ?? {
+        id: 'preview:partner',
+        label: m['developerPortal.guides.referrals.preview.partnerPlaceholder'](),
+    };
+    const senders = referrers.length
+        ? referrers
+        : [
+              {
+                  id: 'preview:referrer',
+                  label: m['developerPortal.guides.referrals.preview.referrerPlaceholder'](),
+              },
+          ];
+    const audience = [
+        ...new Map([owner, ...senders].map(profile => [profile.id, profile])).values(),
+    ];
     const program = programName.trim();
-    const category = localizeCategoryTitle(outcomeCategory.trim());
+    const category = localizeReferralCategoryTitle(outcomeCategory.trim());
+    const outcome = category ? permissionLabel({ label: category, required: outcomeRequired }) : '';
     const issuer =
         outcomeIssuer.trim() ||
-        partner.trim() ||
+        partner?.label ||
         m['developerPortal.guides.referrals.preview.issuerPlaceholder']();
     const tabs = [
         {
@@ -67,7 +86,7 @@ export const ReferralLearnerPreview = ({
                 <article className={`${surface} p-4`}>
                     <ContractRequestHeader label={invitationLabel} />
                     <ContractRequestHeading>
-                        {contractRequestTitle(owner, referrer)}
+                        {contractRequestTitle(owner.label, senders[0]?.label)}
                     </ContractRequestHeading>
                     <div className="mt-5">
                         <ContractRequestActions />
@@ -79,24 +98,22 @@ export const ReferralLearnerPreview = ({
             label: m['developerPortal.guides.referrals.preview.consent'](),
             content: (
                 <section className={`${surface} overflow-hidden`}>
-                    <PrivacyAndDataHeader name={program || owner} image="" />
+                    <PrivacyAndDataHeader name={program || owner.label} image="" />
                     <div className="space-y-4 p-4">
-                        <ContractAudienceList
-                            profiles={audience.map(label => ({ id: label, label }))}
-                        />
+                        <ContractAudienceList profiles={audience} />
                         <ContractRequestDataSummary
                             requested={[
-                                ...personalFields.map(localizeContractPersonalField),
-                                ...verifiableDataFields,
-                                ...(category ? [category] : []),
+                                ...personalFields.map(permissionLabel),
+                                ...verifiableDataFields.map(permissionLabel),
+                                ...(outcome ? [outcome] : []),
                             ]}
-                            outcomes={category ? [category] : []}
+                            outcomes={outcome ? [outcome] : []}
                         />
                         {readableDelivery && (
                             <p className="text-sm leading-relaxed text-grayscale-600 wrap-break-word">
                                 {m['consentFlow.readableDeliveryDisclosure']({
                                     organizations: new Intl.ListFormat(getLocale()).format(
-                                        senders.length ? senders : [referrer]
+                                        senders.map(sender => sender.label)
                                     ),
                                 })}
                             </p>
@@ -130,6 +147,11 @@ export const ReferralLearnerPreview = ({
                             </div>
                         }
                     />
+                    {category && outcomeRequired && (
+                        <p className="mt-3 text-center text-sm font-medium text-grayscale-700">
+                            {m['developerPortal.guides.referrals.form.required']()}
+                        </p>
+                    )}
                 </section>
             ),
         },
@@ -167,7 +189,12 @@ export const ReferralLearnerPreview = ({
             className="min-w-0 space-y-4 rounded-[20px] border border-grayscale-200 bg-grayscale-10 p-4 font-poppins text-start sm:p-5"
         >
             <header>
-                <h2 id={`${id}-heading`} className="text-lg font-semibold text-grayscale-900">
+                <h2
+                    id={`${id}-heading`}
+                    ref={headingRef}
+                    tabIndex={-1}
+                    className="text-lg font-semibold text-grayscale-900 focus:outline-none"
+                >
                     {m['developerPortal.guides.referrals.preview.title']()}
                 </h2>
                 <p className="mt-1 text-sm leading-relaxed text-grayscale-600">

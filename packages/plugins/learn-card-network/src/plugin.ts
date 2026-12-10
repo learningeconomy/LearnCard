@@ -3775,6 +3775,14 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.integrations.getIntegrationEventDelivery.query({ id, eventId });
             },
+            issueReferralPromotionReceipt: async (_learnCard, input) => {
+                await ensureUser();
+                return client.referralPromotion.issue.mutate(input);
+            },
+            verifyReferralPromotionReceipt: async (_learnCard, input) => {
+                await ensureUser();
+                return client.referralPromotion.verify.mutate(input);
+            },
             getIntegrationEvents: async (_learnCard, id, options = {}) => {
                 await ensureUser();
 

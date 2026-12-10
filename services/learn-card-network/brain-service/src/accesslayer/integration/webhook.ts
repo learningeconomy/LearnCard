@@ -52,6 +52,8 @@ const EXPECTED_CONFIG_MATCHES = `
     ($expected IS NULL OR (
         coalesce(integration.webhookUrl, '') = coalesce($expected.webhookUrl, '')
         AND ${CURRENT_SECRET_VERSION} = $expected.secretVersion
+        AND (NOT $checkExpectedEventsEnabledAt
+             OR coalesce(integration.contractEventsEnabledAt, '') = coalesce($expected.contractEventsEnabledAt, ''))
     ))`;
 
 const assertExpectedConfigMatches = (matchesExpected: unknown): void => {
@@ -121,6 +123,7 @@ export const setIntegrationWebhookConfig = async ({
             newSecretEnc,
             contractEventsEnabled: contractEventsEnabled ?? null,
             expected: expected ?? null,
+            checkExpectedEventsEnabledAt: expected?.contractEventsEnabledAt !== undefined,
             now: new Date().toISOString(),
         }
     );
@@ -178,6 +181,7 @@ export const rotateWebhookSecretForIntegration = async (
             secretEnc,
             previousExpiresAt,
             expected: expected ?? null,
+            checkExpectedEventsEnabledAt: expected?.contractEventsEnabledAt !== undefined,
             now: now.toISOString(),
         }
     );

@@ -77,8 +77,13 @@ describe('referral program draft', () => {
         ).toBe(false);
     });
 
-    it('lists only matching tenant fields with valid reference keys', () => {
+    it('lists whole schemas and matching tenant fields with valid reference keys', () => {
         expect(listReferralProgramFields('vetpass', tenantSchemas)).toEqual([
+            {
+                key: 'vetpass:military-profile',
+                label: 'Military profile',
+                schemaLabel: 'Military profile',
+            },
             {
                 key: 'vetpass:military-profile:branch',
                 label: 'Service branch',
@@ -91,6 +96,24 @@ describe('referral program draft', () => {
             },
         ]);
         expect(listReferralProgramFields('invalid:tenant', tenantSchemas)).toEqual([]);
+    });
+
+    it('round-trips a CLI direct referral with whole-schema consent and an explicit receiver', () => {
+        const draft = {
+            ...makeDraft(),
+            verifiableDataFields: [{ key: 'vetpass:military-profile', required: true }],
+            webhookEnv: '',
+            webhookUrl: 'https://example.invalid/learncard/referrals',
+        };
+        const spec = validateReferralProgramDraft(draft).data!;
+        expect(importReferralProgramYaml(exportReferralProgramYaml(spec))).toEqual(draft);
+        const contract = buildReferralConsentContract(spec.referralPrograms![0]!, {
+            vetpass: tenantSchemas,
+        });
+        expect(contract.read.credentials.categories).toMatchObject({
+            'VerifiableData:vetpass:military-profile:branch': { required: true },
+            'VerifiableData:vetpass:military-profile:rank': { required: true },
+        });
     });
 
     it('rejects imported YAML that would lose unsupported settings', () => {

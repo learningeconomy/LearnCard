@@ -6,6 +6,7 @@ import {
     documentTextOutline,
     flaskOutline,
     lockClosedOutline,
+    notificationsOutline,
     refreshOutline,
     sendOutline,
     shieldCheckmarkOutline,
@@ -42,12 +43,16 @@ export const ReferralSelfTest = ({
     const { state, busy, templates, error, activity } = test;
     const phase = state?.phase;
     const needsLearner = phase === 'awaiting-consent' || phase === 'awaiting-outcome-share';
-    const canContinue = needsLearner || phase === 'awaiting-webhook';
+    const canContinue =
+        needsLearner || phase === 'awaiting-webhook' || phase === 'outcome-unconfirmed';
     const issuingOutcome = phase === 'outcome-unconfirmed' && activity === 'advancing';
     const showPrivacyLink = needsLearner || (phase === 'outcome-unconfirmed' && !issuingOutcome);
+    const showAlertsLink =
+        phase === 'awaiting-outcome-share' || (phase === 'outcome-unconfirmed' && !issuingOutcome);
     const canStart = test.canStart && allowStart;
     const errorText = {
         'not-available': m['developerPortal.guides.referrals.selfTest.unavailable'](),
+        'setup-changed': m['developerPortal.guides.referrals.selfTest.setupChanged'](),
         'existing-consent': m['developerPortal.guides.referrals.selfTest.existingConsent'](),
         'template-unavailable':
             m['developerPortal.guides.referrals.selfTest.templateUnavailable'](),
@@ -98,11 +103,18 @@ export const ReferralSelfTest = ({
             )}
             {!state && !canStart && (
                 <p className="rounded-xl bg-grayscale-100 p-3 text-sm leading-relaxed text-grayscale-700">
-                    {m['developerPortal.guides.referrals.selfTest.unavailable']()}
+                    {!test.webhooksConfigured
+                        ? m['developerPortal.guides.referrals.selfTest.webhooksRequired']()
+                        : !test.testers
+                          ? m['developerPortal.guides.referrals.selfTest.rollout']()
+                          : m['developerPortal.guides.referrals.selfTest.unavailable']()}
                 </p>
             )}
             {!state && canStart && (
                 <>
+                    <p className="text-sm leading-6 text-grayscale-700">
+                        {m['developerPortal.guides.referrals.selfTest.rollout']()}
+                    </p>
                     <p className="flex items-start gap-2.5 rounded-xl bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
                         <IonIcon
                             icon={lockClosedOutline}
@@ -203,6 +215,16 @@ export const ReferralSelfTest = ({
             )}
             {(canContinue || showPrivacyLink) && (
                 <div className="flex flex-wrap items-center gap-3">
+                    {showAlertsLink && (
+                        <Link to="/notifications" className={secondary}>
+                            <IonIcon
+                                icon={notificationsOutline}
+                                className="size-4 shrink-0"
+                                aria-hidden="true"
+                            />
+                            {m['developerPortal.guides.referrals.selfTest.openAlerts']()}
+                        </Link>
+                    )}
                     {showPrivacyLink && (
                         <Link to="/privacy-and-data" className={secondary}>
                             <IonIcon
@@ -217,7 +239,7 @@ export const ReferralSelfTest = ({
                         <button
                             type="button"
                             className={secondary}
-                            disabled={busy}
+                            disabled={busy || !test.canAdvance}
                             onClick={() => void test.advance()}
                         >
                             {activity === 'advancing' ? (
@@ -243,7 +265,20 @@ export const ReferralSelfTest = ({
                     )}
                 </div>
             )}
-            {(phase === 'ended' || phase === 'outcome-unconfirmed' || phase === 'complete') && (
+            {canContinue && !test.partnerSelected && (
+                <p className="text-sm leading-6 text-grayscale-700">
+                    {m['developerPortal.guides.referrals.selfTest.returnToPartner']()}
+                </p>
+            )}
+            {canContinue && test.partnerSelected && !test.testers && (
+                <p className="text-sm leading-6 text-grayscale-700">
+                    {m['developerPortal.guides.referrals.selfTest.rollout']()}
+                </p>
+            )}
+            {(phase === 'ended' ||
+                phase === 'outcome-unconfirmed' ||
+                phase === 'complete' ||
+                error === 'setup-changed') && (
                 <div className="border-t border-solid border-grayscale-200 pt-4">
                     <button
                         type="button"

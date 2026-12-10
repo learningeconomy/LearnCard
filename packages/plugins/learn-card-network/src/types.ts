@@ -56,6 +56,8 @@ import type {
     ConsentFlowContractVersion,
     ConsentFlowConsentStatus,
     ConsentFlowExternalGrantExpectation,
+    IssueReferralPromotion,
+    VerifyReferralPromotion,
 } from '@learncard/types';
 import {
     LCNProfile,
@@ -1274,6 +1276,10 @@ export type LearnCardNetworkPluginMethods = {
         id: string,
         eventId: string
     ) => Promise<IntegrationEventDelivery | null>;
+    /** Obtain a short-lived proof after the staging service verifies a complete referral test. */
+    issueReferralPromotionReceipt: (input: IssueReferralPromotion) => Promise<string>;
+    /** Check a production proposal against a receipt from the official staging service. */
+    verifyReferralPromotionReceipt: (input: VerifyReferralPromotion) => Promise<boolean>;
     /**
      * Reads the ordered change feed of contract events for an integration. Pass the returned
      * cursor as `since` to continue. A cursor older than the 30-day retention window is

@@ -29,6 +29,7 @@ export interface ReferralProgramDraft {
     verifiableDataFields: ReferralFieldDraft[];
     readable: boolean;
     webhookEnv: string;
+    webhookUrl?: string;
 }
 
 interface ReferralSchemaOption {
@@ -55,19 +56,30 @@ export const createReferralProgramDraft = (): ReferralProgramDraft => ({
     webhookEnv: '',
 });
 
-/** Offer individual profile fields defined by the tenant that will render consent. */
+/** Offer whole schemas and individual fields defined by the tenant that will render consent. */
 export const listReferralProgramFields = (
     tenantId: string,
     schemas: Record<string, ReferralSchemaOption> | undefined
-): ReferralFieldOption[] =>
-    Object.entries(schemas ?? {}).flatMap(([schemaKey, schema]) =>
-        Object.entries(schema.fields).flatMap(([fieldKey, field]) => {
-            const key = `${tenantId}:${schemaKey}:${fieldKey}`;
-            return ReferralVerifiableDataReferenceValidator.safeParse(key).success
-                ? [{ key, label: field.label, schemaLabel: schema.label }]
-                : [];
-        })
-    );
+): ReferralFieldOption[] => {
+    if (tenantId.includes(':')) return [];
+    return Object.entries(schemas ?? {}).flatMap(([schemaKey, schema]) => {
+        const key = `${tenantId}:${schemaKey}`;
+        if (
+            schemaKey.includes(':') ||
+            !ReferralVerifiableDataReferenceValidator.safeParse(key).success
+        )
+            return [];
+        return [
+            { key, label: schema.label, schemaLabel: schema.label },
+            ...Object.entries(schema.fields).flatMap(([fieldKey, field]) => {
+                const fieldReference = `${key}:${fieldKey}`;
+                return ReferralVerifiableDataReferenceValidator.safeParse(fieldReference).success
+                    ? [{ key: fieldReference, label: field.label, schemaLabel: schema.label }]
+                    : [];
+            }),
+        ];
+    });
+};
 
 const normalizeProfile = ({
     profileId,
@@ -90,6 +102,7 @@ export const validateReferralProgramDraft = (draft: ReferralProgramDraft) => {
     const personal = serializeFields(draft.personalFields);
     const verifiableData = serializeFields(draft.verifiableDataFields);
     const webhookEnv = draft.webhookEnv.trim();
+    const webhookUrl = draft.webhookUrl?.trim();
 
     return ReferralOrgSpecValidator.safeParse({
         issuer: {
@@ -116,10 +129,11 @@ export const validateReferralProgramDraft = (draft: ReferralProgramDraft) => {
                         ...(verifiableData.length > 0 && { verifiableData }),
                     },
                 }),
-                ...((draft.readable || webhookEnv) && {
+                ...((draft.readable || webhookEnv || webhookUrl) && {
                     delivery: {
                         ...(draft.readable && { readable: true }),
                         ...(webhookEnv && { webhookEnv }),
+                        ...(webhookUrl && { webhook: webhookUrl }),
                     },
                 }),
             },
@@ -184,10 +198,9 @@ export const importReferralProgramYaml = (text: string): ReferralProgramDraft =>
     draft.outcomeRequired = outcomes.required ?? false;
     draft.personalFields = (program.asks?.personal ?? []).map(parseField);
     draft.verifiableDataFields = (program.asks?.verifiableData ?? []).map(parseField);
-    if (draft.verifiableDataFields.some(({ key }) => key.split(':').length !== 3))
-        throw new ReferralProgramImportError('unsupported_spec');
     draft.readable = program.delivery?.readable ?? false;
     draft.webhookEnv = program.delivery?.webhookEnv ?? '';
+    if (program.delivery?.webhook) draft.webhookUrl = program.delivery.webhook;
 
     const canonical = validateReferralProgramDraft(draft);
     const { mode: _mode, ...directOutcome } = outcomes;

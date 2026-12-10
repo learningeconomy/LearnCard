@@ -1,8 +1,13 @@
 import { z } from 'zod';
 import {
+    ConsentFlowContractValidator,
+    ReferralPromotionEvidenceValidator,
     VCValidator,
+    type ConsentFlowContract,
+    type ConsentFlowContractDetails,
     type DirectReferralProgram,
-    type IntegrationEventType,
+    type IntegrationEventDelivery,
+    type ReferralPromotionEvidence,
 } from '@learncard/types';
 import { canonicalizeCredentialJson } from '@learncard/helpers';
 import { LEARNCARD_NETWORK_STAGING_URL } from 'learn-card-base/constants/Networks';
@@ -15,6 +20,18 @@ const NETWORK_HOST = new URL(LEARNCARD_NETWORK_STAGING_URL).host;
 const STAGING_DID_PREFIX = `did:web:${NETWORK_HOST}:users:`;
 const PAGE_LIMIT = 10;
 
+const ContractVersionValidator = ReferralPromotionEvidenceValidator.pick({
+    contractVersion: true,
+    audienceVersion: true,
+});
+const WebhookPinValidator = z.object({
+    referrerProfileId: z.string(),
+    integrationId: z.string(),
+    configFingerprint: z.string(),
+});
+const DeliveryReceiptValidator = ReferralPromotionEvidenceValidator.shape.deliveries.element;
+const SigningAuthorityPinValidator = z.object({ name: z.string(), fingerprint: z.string() });
+
 export const ReferralSelfTestStateValidator = z.object({
     phase: z.enum([
         'awaiting-consent',
@@ -25,19 +42,28 @@ export const ReferralSelfTestStateValidator = z.object({
         'ended',
     ]),
     ownerDid: z.string(),
+    versions: ContractVersionValidator,
+    webhooks: WebhookPinValidator.array().min(1),
     learnerProfileId: z.string(),
     learnerDid: z.string(),
     requestId: z.string(),
     externalReferenceId: z.string(),
     templateUri: z.string(),
+    termsUri: z.string().optional(),
+    signingAuthority: SigningAuthorityPinValidator.optional(),
     outcomeUri: z.string().optional(),
-    webhookDeliveryKeys: z.array(z.string()).optional(),
+    deliveries: DeliveryReceiptValidator.array().optional(),
 });
 
 export type ReferralSelfTestState = z.infer<typeof ReferralSelfTestStateValidator>;
+type DeliveryReceipt = z.infer<typeof DeliveryReceiptValidator>;
+
+/** Identifiers the staging network can verify independently of browser state. */
+export type ReferralSelfTestEvidence = ReferralPromotionEvidence;
 
 export type ReferralSelfTestErrorCode =
     | 'not-available'
+    | 'setup-changed'
     | 'existing-consent'
     | 'template-unavailable'
     | 'signer-unavailable'
@@ -50,15 +76,6 @@ export class ReferralSelfTestError extends Error {
     }
 }
 
-interface WebhookDelivery {
-    state: 'none' | 'pending' | 'delivered' | 'rejected' | 'failed';
-    deliveryKey: string;
-    requestId?: string | undefined;
-    contractUri: string;
-    termsUri?: string | undefined;
-    type: IntegrationEventType;
-}
-
 export interface ReferralSelfTestContext {
     initWallet: InitializeWallet;
     assertCurrent: () => void;
@@ -66,15 +83,17 @@ export interface ReferralSelfTestContext {
         recipient: Wallet,
         integrationId: string,
         eventId: string
-    ) => Promise<WebhookDelivery | null>;
+    ) => Promise<IntegrationEventDelivery | null>;
 }
 
-type ReferralSelfTestInput = {
+export type ReferralSelfTestInput = {
     program: DirectReferralProgram;
     contractUri: string;
+    compiledContract: ConsentFlowContract;
+    reviewedContract?: ConsentFlowContractDetails | undefined;
 };
 
-const isStagingResource = (uri: string, resource: 'contract' | 'boost'): boolean => {
+const isStagingResource = (uri: string, resource: 'contract' | 'boost' | 'credential'): boolean => {
     const [namespace, method, domain, type, id, extra] = uri.split(':');
     return (
         namespace === 'lc' &&
@@ -165,38 +184,96 @@ const getIssuer = async (
 
 const requireOwner = async (
     ctx: ReferralSelfTestContext,
-    { program, contractUri }: ReferralSelfTestInput,
-    ownerDid?: string
+    { program, contractUri, compiledContract, reviewedContract }: ReferralSelfTestInput,
+    state?: ReferralSelfTestState
 ) => {
     if (!isStagingReferralContract(contractUri)) throw new ReferralSelfTestError('not-available');
-    const owner = await initStagingWallet(ctx, ownerDid, program.partner);
+    const reviewed =
+        state?.versions ??
+        (reviewedContract?.uri === contractUri
+            ? {
+                  contractVersion: reviewedContract.version,
+                  audienceVersion: reviewedContract.audienceVersion ?? 0,
+              }
+            : undefined);
+    if (!reviewed || !referralSelfTestExpectsWebhooks(program))
+        throw new ReferralSelfTestError('not-available');
+    const owner = await initStagingWallet(ctx, undefined, program.partner);
+    const ownerDid = owner.id.did('web');
+    if (state && state.ownerDid !== ownerDid) throw new ReferralSelfTestError('not-available');
     const contract = await owner.invoke.getContract(contractUri);
-    const recipients = new Set(contract.recipients?.map(recipient => recipient.profileId));
+    const recipients = contract.recipients ?? [];
     if (
         contract.owner.profileId !== program.partner ||
+        contract.owner.did !== ownerDid ||
         contract.referralProgram !== program.name ||
         contract.status !== 'active' ||
         contract.uri !== contractUri ||
         (contract.expiresAt && !(Date.parse(contract.expiresAt) > Date.now())) ||
-        recipients.size !== program.referrers.length ||
-        !program.referrers.every(id => recipients.has(id)) ||
-        !contract.contract.write.credentials.categories[program.outcomes.category] ||
-        (program.outcomes.issuer !== program.partner &&
-            !contract.writers?.some(writer => writer.profileId === program.outcomes.issuer))
+        contract.version !== reviewed.contractVersion ||
+        (contract.audienceVersion ?? 0) !== reviewed.audienceVersion ||
+        recipients.length !== program.referrers.length ||
+        !program.referrers.every(id =>
+            recipients.some(
+                recipient => recipient.profileId === id && isStagingDid(recipient.did, id)
+            )
+        ) ||
+        (program.delivery?.readable &&
+            !program.referrers.every(id =>
+                contract.readableDeliveryRecipients?.some(
+                    disclosure =>
+                        disclosure.profileId === id &&
+                        disclosure.enabled &&
+                        disclosure.disclosureVersion === '2'
+                )
+            )) ||
+        canonicalizeCredentialJson(ConsentFlowContractValidator.parse(contract.contract)) !==
+            canonicalizeCredentialJson(ConsentFlowContractValidator.parse(compiledContract))
     )
-        throw new ReferralSelfTestError('not-available');
-    return owner;
+        throw new ReferralSelfTestError('setup-changed');
+
+    // The public contract lookup omits writers. Inspect the actual writer relationships as owner.
+    const audience = await owner.invoke.reconcileReferralAudience({
+        contractUri,
+        recipients: program.referrers,
+        expectedRecipients: program.referrers,
+        dryRun: true,
+    });
+    const delegatedWriters = new Set(audience.writers.filter(writer => writer !== program.partner));
+    const issuerMatches =
+        program.outcomes.issuer === program.partner
+            ? delegatedWriters.size === 0
+            : delegatedWriters.size === 1 && delegatedWriters.has(program.outcomes.issuer);
+    if (audience.changed || !issuerMatches) throw new ReferralSelfTestError('setup-changed');
+    return { owner, ownerDid, versions: reviewed };
 };
 
-const getSigningAuthority = async (issuer: Wallet) => {
+const fingerprint = async (values: Array<string | number | undefined>): Promise<string> => {
+    const input = new TextEncoder().encode(JSON.stringify(values));
+    const digest = await crypto.subtle.digest('SHA-256', input);
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+};
+
+const getSigningAuthority = async (
+    issuer: Wallet,
+    pinned?: ReferralSelfTestState['signingAuthority']
+) => {
     const authorities = await issuer.invoke.getRegisteredSigningAuthorities();
-    const registered =
-        authorities.find(authority => authority.relationship.isPrimary) ?? authorities[0];
-    if (!registered) throw new ReferralSelfTestError('signer-unavailable');
-    return {
-        name: registered.relationship.name,
-        endpoint: registered.signingAuthority.endpoint,
-    };
+    const candidates = pinned
+        ? authorities.filter(authority => authority.relationship.name === pinned.name)
+        : [authorities.find(authority => authority.relationship.isPrimary) ?? authorities[0]];
+    for (const registered of candidates) {
+        if (!registered) break;
+        const { endpoint } = registered.signingAuthority;
+        const { name, did } = registered.relationship;
+        const signerFingerprint = await fingerprint([endpoint, did]);
+        if (!pinned || pinned.fingerprint === signerFingerprint)
+            return {
+                authority: { name, endpoint },
+                pin: { name, fingerprint: signerFingerprint },
+            };
+    }
+    throw new ReferralSelfTestError(pinned ? 'setup-changed' : 'signer-unavailable');
 };
 
 const requireTemplate = async (issuer: Wallet, category: string, templateUri: string) => {
@@ -215,7 +292,7 @@ export const listReferralSelfTestTemplates = async (
     ctx: ReferralSelfTestContext,
     input: ReferralSelfTestInput
 ) => {
-    const owner = await requireOwner(ctx, input);
+    const { owner } = await requireOwner(ctx, input);
     const learner = await initStagingWallet(ctx, true);
     const issuer = await getIssuer(ctx, owner, learner, input.program);
     await getSigningAuthority(issuer);
@@ -236,6 +313,58 @@ export const listReferralSelfTestTemplates = async (
 export const referralSelfTestExpectsWebhooks = (program: DirectReferralProgram): boolean =>
     Boolean(program.delivery?.webhookEnv || program.delivery?.webhook);
 
+const inspectReferrerWebhooks = async (
+    ctx: ReferralSelfTestContext,
+    learner: Wallet,
+    program: DirectReferralProgram,
+    pinned?: ReferralSelfTestState['webhooks']
+) =>
+    Promise.all(
+        program.referrers.map(async referrerProfileId => {
+            const recipient = await getRecipient(ctx, learner, referrerProfileId);
+            const name = `Referral: ${program.name}`;
+            const integrations = await recipient.invoke.getIntegrations({
+                query: { name },
+                limit: 2,
+            });
+            const [integration] = integrations.records;
+            if (
+                integrations.hasMore ||
+                integrations.records.length !== 1 ||
+                integration?.name !== name
+            )
+                throw new ReferralSelfTestError('webhook-failed');
+            const status = await recipient.invoke.getIntegrationWebhook(integration.id);
+            if (
+                !status.webhookUrl ||
+                !status.hasSecret ||
+                !status.contractEventsEnabledAt ||
+                (program.delivery?.webhook && program.delivery.webhook !== status.webhookUrl) ||
+                (!pinned && (status.state !== 'active' || !status.lastSuccessAt))
+            )
+                throw new ReferralSelfTestError('webhook-failed');
+
+            // A webhook URL may contain credentials. Persist only a digest of its configuration.
+            const configFingerprint = await fingerprint([
+                status.webhookUrl,
+                status.contractEventsEnabledAt,
+                status.secretVersion,
+            ]);
+            const pin = { referrerProfileId, integrationId: integration.id, configFingerprint };
+            if (
+                pinned &&
+                !pinned.some(
+                    prior =>
+                        prior.referrerProfileId === pin.referrerProfileId &&
+                        prior.integrationId === pin.integrationId &&
+                        prior.configFingerprint === pin.configFingerprint
+                )
+            )
+                throw new ReferralSelfTestError('setup-changed');
+            return { recipient, pin };
+        })
+    );
+
 export const startReferralSelfTest = async (
     ctx: ReferralSelfTestContext,
     input: ReferralSelfTestInput,
@@ -243,7 +372,7 @@ export const startReferralSelfTest = async (
     externalReferenceId = `referral-self-test-${crypto.randomUUID()}`
 ): Promise<ReferralSelfTestState> => {
     const { program, contractUri } = input;
-    const owner = await requireOwner(ctx, input);
+    const { owner, ownerDid, versions } = await requireOwner(ctx, input);
     const learner = await initStagingWallet(ctx, true);
     const learnerProfile = await learner.invoke.getProfile();
     if (
@@ -258,26 +387,48 @@ export const startReferralSelfTest = async (
     const issuer = await getIssuer(ctx, owner, learner, program);
     await requireTemplate(issuer, program.outcomes.category, templateUri);
     await getSigningAuthority(issuer);
+    const referrers = await inspectReferrerWebhooks(ctx, learner, program);
+    const sender = referrers[0]?.recipient;
+    if (!sender) throw new ReferralSelfTestError('not-available');
     const consent = await owner.invoke.getConsentStatus(contractUri, learnerProfile.profileId);
-    if (consent.status !== 'not_consented' && consent.status !== 'withdrawn')
-        throw new ReferralSelfTestError('existing-consent');
+    if (consent.currentVersion !== versions.contractVersion)
+        throw new ReferralSelfTestError('setup-changed');
 
-    const referrerId = program.referrers[0];
-    if (!referrerId) throw new ReferralSelfTestError('not-available');
-    const sender = await getRecipient(ctx, learner, referrerId);
-    ctx.assertCurrent();
-    const request = await sender.invoke.sendContractRequest({
-        contractUri,
-        targetProfileId: learnerProfile.profileId,
-        externalReferenceId,
-    });
-    if (request.status !== 'pending') throw new ReferralSelfTestError('existing-consent');
+    let requestId: string;
+    if (consent.status === 'live') {
+        // A pending invitation can have been accepted while its response was lost.
+        const matching = await findRecord(
+            cursor =>
+                learner.invoke.getConsentedContracts({ limit: 25, ...(cursor && { cursor }) }),
+            terms =>
+                terms.contract.uri === contractUri &&
+                terms.status === 'live' &&
+                terms.consentedVersion === versions.contractVersion &&
+                terms.referral?.requestedBy === program.referrers[0] &&
+                terms.referral.externalReferenceId === externalReferenceId
+        );
+        if (!matching?.referral) throw new ReferralSelfTestError('existing-consent');
+        requestId = matching.referral.requestId;
+    } else {
+        if (consent.status !== 'not_consented' && consent.status !== 'withdrawn')
+            throw new ReferralSelfTestError('existing-consent');
+        ctx.assertCurrent();
+        const request = await sender.invoke.sendContractRequest({
+            contractUri,
+            targetProfileId: learnerProfile.profileId,
+            externalReferenceId,
+        });
+        if (request.status !== 'pending') throw new ReferralSelfTestError('existing-consent');
+        requestId = request.requestId;
+    }
     return {
         phase: 'awaiting-consent',
-        ownerDid: owner.id.did('web'),
+        ownerDid,
+        versions,
+        webhooks: referrers.map(({ pin }) => pin),
         learnerProfileId: learnerProfile.profileId,
         learnerDid: learner.id.did('web'),
-        requestId: request.requestId,
+        requestId,
         externalReferenceId,
         templateUri,
     };
@@ -285,7 +436,7 @@ export const startReferralSelfTest = async (
 
 const matchingCredential = (value: unknown, expected: string): boolean => {
     const parsed = VCValidator.safeParse(value);
-    return parsed.success && canonicalizeCredentialJson(parsed.data) === expected;
+    return parsed.success && canonicalizeCredentialJson(value) === expected;
 };
 
 const checkOutcomeVisibility = async (
@@ -336,30 +487,60 @@ const checkOutcomeVisibility = async (
 
 const confirmWebhook = async (
     ctx: ReferralSelfTestContext,
+    learner: Wallet,
     recipient: Wallet,
+    pin: ReferralSelfTestState['webhooks'][number],
     input: ReferralSelfTestInput,
     state: ReferralSelfTestState,
     termsUri: string,
-    eventId: string
-): Promise<string | undefined> => {
-    const name = `Referral: ${input.program.name}`;
-    const integrations = await recipient.invoke.getIntegrations({ query: { name }, limit: 2 });
-    const integration = integrations.records[0];
-    if (integrations.hasMore || integrations.records.length !== 1 || integration?.name !== name)
-        throw new ReferralSelfTestError('webhook-failed');
-    const delivery = await ctx.getWebhookDelivery(recipient, integration.id, eventId);
-    if (!delivery) return undefined;
-    if (
-        delivery.type !== 'credentials_synced' ||
-        delivery.requestId !== state.requestId ||
-        delivery.contractUri !== input.contractUri ||
-        delivery.termsUri !== termsUri ||
-        delivery.state === 'failed' ||
-        delivery.state === 'rejected' ||
-        delivery.state === 'none'
-    )
-        throw new ReferralSelfTestError('webhook-failed');
-    return delivery.state === 'delivered' ? delivery.deliveryKey : undefined;
+    sharedUri: string
+): Promise<DeliveryReceipt | undefined> => {
+    let receipt: DeliveryReceipt | undefined;
+    await findRecord(
+        cursor =>
+            learner.invoke.getConsentFlowTransactions(termsUri, {
+                query: { action: 'sync' },
+                limit: 25,
+                ...(cursor && { cursor }),
+            }),
+        async transaction => {
+            if (
+                !transaction.terms?.read?.credentials?.categories?.[
+                    input.program.outcomes.category
+                ]?.shared?.includes(sharedUri)
+            )
+                return false;
+
+            const delivery = await ctx.getWebhookDelivery(
+                recipient,
+                pin.integrationId,
+                transaction.id
+            );
+            // Some matching syncs never produced a deliverable event. Look for one that did.
+            if (!delivery || delivery.state === 'none') return false;
+            if (
+                delivery.type !== 'credentials_synced' ||
+                delivery.requestId !== state.requestId ||
+                delivery.contractUri !== input.contractUri ||
+                delivery.termsUri !== termsUri ||
+                delivery.state === 'failed' ||
+                delivery.state === 'rejected'
+            )
+                throw new ReferralSelfTestError('webhook-failed');
+
+            // Wait for a newer matching delivery instead of hiding it behind an older success.
+            if (delivery.state === 'delivered')
+                receipt = {
+                    referrerProfileId: pin.referrerProfileId,
+                    integrationId: pin.integrationId,
+                    eventId: transaction.id,
+                    deliveryKey: delivery.deliveryKey,
+                    sharedOutcomeUri: sharedUri,
+                };
+            return true;
+        }
+    );
+    return receipt;
 };
 
 export const advanceReferralSelfTest = async (
@@ -368,19 +549,20 @@ export const advanceReferralSelfTest = async (
     state: ReferralSelfTestState,
     saveBeforeIssuing: (state: ReferralSelfTestState) => void
 ): Promise<ReferralSelfTestState> => {
-    if (
-        state.phase === 'ended' ||
-        state.phase === 'outcome-unconfirmed' ||
-        state.phase === 'complete'
-    )
-        return state;
+    if (state.phase === 'ended') return state;
     const { program, contractUri } = input;
-    const owner = await requireOwner(ctx, input, state.ownerDid);
+    const { owner, versions } = await requireOwner(ctx, input, state);
     const learner = await initStagingWallet(ctx, true, state.learnerProfileId);
     if (learner.id.did('web') !== state.learnerDid)
         throw new ReferralSelfTestError('not-available');
+    const issuer = await getIssuer(ctx, owner, learner, program);
+    if (state.webhooks.length !== program.referrers.length)
+        throw new ReferralSelfTestError('setup-changed');
+    const referrers = await inspectReferrerWebhooks(ctx, learner, program, state.webhooks);
+    const sender = referrers[0]?.recipient;
+    if (!sender) throw new ReferralSelfTestError('setup-changed');
 
-    const request = await owner.invoke.getContractRequest(contractUri, state.requestId);
+    const request = await sender.invoke.getContractRequest(contractUri, state.requestId);
     if (
         !request ||
         request.externalReferenceId !== state.externalReferenceId ||
@@ -402,22 +584,30 @@ export const advanceReferralSelfTest = async (
     if (
         !consent ||
         consent.status !== 'live' ||
+        consent.consentedVersion !== versions.contractVersion ||
+        (state.termsUri && consent.uri !== state.termsUri) ||
         consentStatus.status !== 'live' ||
-        consentStatus.needsReconsent
+        consentStatus.needsReconsent ||
+        consentStatus.consentedVersion !== versions.contractVersion ||
+        consentStatus.currentVersion !== versions.contractVersion
     )
         return { ...state, phase: 'ended' };
 
-    if (state.phase === 'awaiting-consent') {
+    if (state.phase === 'awaiting-consent' || state.phase === 'outcome-unconfirmed') {
         const canSuggest =
             consent.terms.write.credentials.categories[program.outcomes.category] &&
             !consent.terms.deniedWriters?.includes(program.outcomes.issuer);
         if (!canSuggest) throw new ReferralSelfTestError('not-available');
-        const issuer = await getIssuer(ctx, owner, learner, program);
         await requireTemplate(issuer, program.outcomes.category, state.templateUri);
-        const signingAuthority = await getSigningAuthority(issuer);
+        const signer = await getSigningAuthority(issuer, state.signingAuthority);
         ctx.assertCurrent();
-        // A lost acknowledgement must not issue the same outcome twice.
-        const unconfirmed = { ...state, phase: 'outcome-unconfirmed' as const };
+        // Persist the exact input before sending so a lost response can safely reuse the attempt.
+        const unconfirmed = {
+            ...state,
+            phase: 'outcome-unconfirmed' as const,
+            termsUri: consent.uri,
+            signingAuthority: signer.pin,
+        };
         saveBeforeIssuing(unconfirmed);
         try {
             const outcomeUri = await issuer.invoke
@@ -426,59 +616,53 @@ export const advanceReferralSelfTest = async (
                     contractUri,
                     did: state.learnerDid,
                     boostUri: state.templateUri,
-                    signingAuthority,
+                    signingAuthority: signer.authority,
                     mode: 'suggest',
+                    referralSelfTest: {
+                        requestId: state.requestId,
+                        termsUri: consent.uri,
+                        ...versions,
+                    },
                 });
-            return { ...state, phase: 'awaiting-outcome-share', outcomeUri };
+            if (!isStagingResource(outcomeUri, 'credential'))
+                throw new ReferralSelfTestError('not-available');
+            return { ...unconfirmed, phase: 'awaiting-outcome-share', outcomeUri };
         } catch {
-            // The response is the only way to identify this specific issuance.
+            // Only replay through the server's durable per-request claim.
             return unconfirmed;
         }
     }
 
     if (!state.outcomeUri) throw new ReferralSelfTestError('test-failed');
-    const original = VCValidator.safeParse(await learner.read.get(state.outcomeUri));
-    if (!original.success) return state;
-    const expected = canonicalizeCredentialJson(original.data);
-    const webhookConfigured = referralSelfTestExpectsWebhooks(program);
-    const webhookDeliveryKeys = [];
-    for (const referrerId of program.referrers) {
-        const recipient = await getRecipient(ctx, learner, referrerId);
-        const visible = await checkOutcomeVisibility(
-            recipient,
-            input,
-            state,
-            consent.uri,
-            expected
-        );
-        if (!visible) return { ...state, phase: 'awaiting-outcome-share' };
-        if (webhookConfigured) {
-            const sync = await findRecord(
-                cursor =>
-                    learner.invoke.getConsentFlowTransactions(consent.uri, {
-                        query: { action: 'sync' },
-                        limit: 25,
-                        ...(cursor && { cursor }),
-                    }),
-                transaction =>
-                    Boolean(
-                        transaction.terms?.read?.credentials?.categories?.[
-                            program.outcomes.category
-                        ]?.shared?.includes(visible.uri)
-                    )
-            );
-            if (!sync) return { ...state, phase: 'awaiting-webhook' };
-            const deliveryKey = await confirmWebhook(
-                ctx,
+    const original = await learner.read.get(state.outcomeUri);
+    if (!VCValidator.safeParse(original).success) return state;
+    const expected = canonicalizeCredentialJson(original);
+    const deliveries = await Promise.all(
+        referrers.map(async ({ recipient, pin }) => {
+            const visible = await checkOutcomeVisibility(
                 recipient,
                 input,
                 state,
                 consent.uri,
-                sync.id
+                expected
             );
-            if (!deliveryKey) return { ...state, phase: 'awaiting-webhook' };
-            webhookDeliveryKeys.push(deliveryKey);
-        }
-    }
-    return { ...state, phase: 'complete', webhookDeliveryKeys };
+            return visible
+                ? confirmWebhook(
+                      ctx,
+                      learner,
+                      recipient,
+                      pin,
+                      input,
+                      state,
+                      consent.uri,
+                      visible.uri
+                  )
+                : null;
+        })
+    );
+    ctx.assertCurrent();
+    if (deliveries.includes(null)) return { ...state, phase: 'awaiting-outcome-share' };
+    if (!deliveries.every((receipt): receipt is DeliveryReceipt => Boolean(receipt)))
+        return { ...state, phase: 'awaiting-webhook' };
+    return { ...state, phase: 'complete', deliveries };
 };
