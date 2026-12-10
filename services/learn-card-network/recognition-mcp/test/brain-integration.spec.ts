@@ -879,11 +879,15 @@ it('serves staging discovery and checks the exact live Brain grant over MCP HTTP
 
         const tools = await client.listTools();
         expect(tools.tools.map(tool => tool.name).sort()).toEqual([
+            'approve_recognition_batch',
             'draft_recognition',
             'get_recognition_batch_status',
             'list_recognition_templates',
             'prepare_recognition_batch',
         ]);
+        expect(tools.tools.find(tool => tool.name === 'approve_recognition_batch')).toMatchObject({
+            _meta: { ui: { visibility: ['app'] } },
+        });
         expect(await client.callTool({ name: 'list_recognition_templates' })).toMatchObject({
             structuredContent: { records: [{ boostId, name, status: 'LIVE' }] },
         });
