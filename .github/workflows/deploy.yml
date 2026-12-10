@@ -905,6 +905,12 @@ jobs:
                   HCP_OAUTH_DEPLOYMENT: ${{ matrix.hcp_oauth || '' }}
                   # Credential fallbacks: used only when RUNTIME_SECRETS_ID is unset.
                   CREDENTIAL_REFRESH_DIGEST_SECRET: ${{ secrets.CREDENTIAL_REFRESH_DIGEST_SECRET }}
+                  # Optional Recognition issuer settings for LearnCard staging with no runtime bundle.
+                  RECOGNITION_OAUTH_ISSUER_URL: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_OAUTH_ISSUER_URL || '' }}
+                  RECOGNITION_RESOURCE_URL: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_RESOURCE_URL || '' }}
+                  RECOGNITION_SITE_URL: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_SITE_URL || '' }}
+                  RECOGNITION_OAUTH_BROKER_KEY: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && secrets.RECOGNITION_OAUTH_BROKER_KEY || '' }}
+                  RECOGNITION_OAUTH_SIGNING_KEY: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && secrets.RECOGNITION_OAUTH_SIGNING_KEY || '' }}
                   # LC-2189: private request fingerprint key, stable across Brain deploys.
                   SHARE_LINK_REQUEST_HASH_SECRET: ${{ secrets.SHARE_LINK_REQUEST_HASH_SECRET }}
                   SEED: ${{ secrets.SEED }}
