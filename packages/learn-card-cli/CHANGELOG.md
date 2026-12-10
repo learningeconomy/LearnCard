@@ -1,5 +1,127 @@
 # @learncard/cli
 
+## 5.1.2
+
+### Patch Changes
+
+- Updated dependencies [[`ea337166057bed7ebee4e1e1312b89d3031ce467`](https://github.com/learningeconomy/LearnCard/commit/ea337166057bed7ebee4e1e1312b89d3031ce467)]:
+    - @learncard/types@7.3.0
+    - @learncard/holder-continuity@2.0.3
+    - @learncard/core@11.0.3
+    - @learncard/init@4.0.3
+    - @learncard/network-brain-client@3.1.2
+    - @learncard/didkit-plugin@2.0.3
+    - @learncard/lca-api-plugin@5.0.1
+    - @learncard/learn-cloud-plugin@3.0.3
+    - @learncard/ler-rs-plugin@1.0.3
+    - @learncard/linked-claims-plugin@1.0.3
+    - @learncard/open-badge-v2-plugin@2.0.3
+    - @learncard/render-method-plugin@20.0.0
+
+## 5.1.1
+
+### Patch Changes
+
+- Updated dependencies [[`e5c660c32b04275f25975a2a350176fd395d93fb`](https://github.com/learningeconomy/LearnCard/commit/e5c660c32b04275f25975a2a350176fd395d93fb), [`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713)]:
+    - @learncard/lca-api-plugin@5.0.0
+    - @learncard/types@7.2.0
+    - @learncard/network-brain-client@3.1.1
+    - @learncard/holder-continuity@2.0.2
+    - @learncard/core@11.0.2
+    - @learncard/init@4.0.2
+    - @learncard/didkit-plugin@2.0.2
+    - @learncard/learn-cloud-plugin@3.0.2
+    - @learncard/ler-rs-plugin@1.0.2
+    - @learncard/linked-claims-plugin@1.0.2
+    - @learncard/open-badge-v2-plugin@2.0.2
+    - @learncard/render-method-plugin@19.0.0
+
+## 5.1.0
+
+### Minor Changes
+
+- [#2252](https://github.com/learningeconomy/LearnCard/pull/2252) [`cc1f234060255f2904e662b62a32d1894e6fc14c`](https://github.com/learningeconomy/LearnCard/commit/cc1f234060255f2904e662b62a32d1894e6fc14c) Thanks [@gerardopar](https://github.com/gerardopar)! - Support `outcomes.mode: learner-uploaded` in referral program specs. Provision readable delivery v2 for the referrer so a learner can select an outcome for that referral without granting category access or adding an outcome writer.
+
+### Patch Changes
+
+- Updated dependencies [[`74311059e5ec0b0af00e8be09f5243c226b58dc8`](https://github.com/learningeconomy/LearnCard/commit/74311059e5ec0b0af00e8be09f5243c226b58dc8), [`36681c3113deabdba4c9544b1667dd20c5b06ac2`](https://github.com/learningeconomy/LearnCard/commit/36681c3113deabdba4c9544b1667dd20c5b06ac2), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`d8c27a75c3b049acb33937079cebb288cfc9b419`](https://github.com/learningeconomy/LearnCard/commit/d8c27a75c3b049acb33937079cebb288cfc9b419), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`119b802c54cb77dd6c66b08dc6de9aecdeaefcdf`](https://github.com/learningeconomy/LearnCard/commit/119b802c54cb77dd6c66b08dc6de9aecdeaefcdf), [`822f3d93f26eb7e53d34bdb9c068f140bd217d2c`](https://github.com/learningeconomy/LearnCard/commit/822f3d93f26eb7e53d34bdb9c068f140bd217d2c), [`862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1`](https://github.com/learningeconomy/LearnCard/commit/862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1)]:
+    - @learncard/types@7.1.0
+    - @learncard/network-brain-client@3.1.0
+    - @learncard/didkit-plugin@2.0.1
+    - @learncard/holder-continuity@2.0.1
+    - @learncard/core@11.0.1
+    - @learncard/init@4.0.1
+    - @learncard/lca-api-plugin@4.0.1
+    - @learncard/learn-cloud-plugin@3.0.1
+    - @learncard/ler-rs-plugin@1.0.1
+    - @learncard/linked-claims-plugin@1.0.1
+    - @learncard/open-badge-v2-plugin@2.0.1
+    - @learncard/render-method-plugin@18.0.0
+
+## 5.0.0
+
+### Major Changes
+
+- [#2201](https://github.com/learningeconomy/LearnCard/pull/2201) [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7) Thanks [@goblincore](https://github.com/goblincore)! - Require Node.js 24 or later for npm installation and use in Node.js. The LearnCard CLI and the CommonJS bundles for the Brain, LearnCloud, and LCA API clients now target Node.js 24. Upgrade Node.js before installing these releases.
+
+### Patch Changes
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Let people choose whether an app adds credentials directly or only suggests them (LC-2423). A contract write category may set `canWrite: false` (missing means true); terms keep the per-category boolean and add `write.credentials.canWrite[category]`. A write lands directly only when the person allowed the category, their `canWrite` is not false, and the contract's is not false; otherwise it lands as a suggestion: a pending credential with a `suggest` transaction and a `CREDENTIAL_SUGGESTED` notification. This covers writes, auto-boosts and refreshes. Senders can force a suggestion with `writeCredentialToContract(..., { mode: 'suggest' })`. Holders accept with `acceptCredential` or dismiss with the new `dismissContractSuggestion(credentialUri)` (a `dismiss` transaction). `getConsentFlowCredentials` returns only direct writes unless `actions` asks for suggestions, so the app's sync never accepts a suggestion. `contractWriteMode` in `@learncard/helpers` gives the effective mode, and a `canWrite` change is classified (true to false is relaxed, false to true is expanded_optional, with existing holders kept at suggest). The consent screen shows Off / Suggest only / Add directly per write category and starts new consents at Suggest only; the contract builder adds write categories with `canWrite: false` and an "Add directly" setting.
+
+- [#2121](https://github.com/learningeconomy/LearnCard/pull/2121) [`4ed7c2118336bd3ab97faab700c6826160b6265f`](https://github.com/learningeconomy/LearnCard/commit/4ed7c2118336bd3ab97faab700c6826160b6265f) Thanks [@smurflo2](https://github.com/smurflo2)! - feat: [LC-2373] Attach referral-scoped outcomes with recipient-side verification. Add and remove selected outcomes from referral cards and Privacy & Data without changing category-wide sharing or sharing with other referrals. Expose outcome selections in consent data and derive proof, status, expected-issuer labels, and recognized issuer names independently of uploaded claims.
+
+    Bind positive recipient labels to the consenting learner and omit unproven registry names. Validate credential storage references, cap selections at 100, honor category filters, and record atomic audit deltas. Idempotent retries report unchanged state without duplicate events.
+
+    Use localized outcome-specific notifications and recheck queued attachment references against current selections. Omit issuer names for foreign or missing learner subjects, document current-DID attribution limits, and allow learners to remove legacy outcome references without admitting new unsupported attachments.
+
+    List the referral outcome attach and detach methods in the CLI's offline catalog. Both require `--write`.
+
+- Updated dependencies [[`3b63d99cda89b7f528cd7f76e60b48a824b03bd8`](https://github.com/learningeconomy/LearnCard/commit/3b63d99cda89b7f528cd7f76e60b48a824b03bd8), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`4ed7c2118336bd3ab97faab700c6826160b6265f`](https://github.com/learningeconomy/LearnCard/commit/4ed7c2118336bd3ab97faab700c6826160b6265f), [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7)]:
+    - @learncard/types@7.0.0
+    - @learncard/network-brain-client@3.0.0
+    - @learncard/core@11.0.0
+    - @learncard/didkit-plugin@2.0.0
+    - @learncard/holder-continuity@2.0.0
+    - @learncard/init@4.0.0
+    - @learncard/lca-api-plugin@4.0.0
+    - @learncard/learn-cloud-plugin@3.0.0
+    - @learncard/ler-rs-plugin@1.0.0
+    - @learncard/linked-claims-plugin@1.0.0
+    - @learncard/open-badge-v2-plugin@2.0.0
+    - @learncard/render-method-plugin@17.0.0
+
+## 4.2.0
+
+### Minor Changes
+
+- [#2108](https://github.com/learningeconomy/LearnCard/pull/2108) [`3f0df39d575604176fe5394eb738f5028531c7cc`](https://github.com/learningeconomy/LearnCard/commit/3f0df39d575604176fe5394eb738f5028531c7cc) Thanks [@gerardopar](https://github.com/gerardopar)! - Configure referral contracts, recipients, outcome writers and integration handoffs with `org apply`. Check all existing programs for blocked changes before creating recipients, enabling readable delivery or writing referral contracts. Before first consent, owners can publish audience and contract terms changes together atomically.
+
+### Patch Changes
+
+- [#2091](https://github.com/learningeconomy/LearnCard/pull/2091) [`e168ad0d0e550700733b28eee656e7e375f0871d`](https://github.com/learningeconomy/LearnCard/commit/e168ad0d0e550700733b28eee656e7e375f0871d) Thanks [@gerardopar](https://github.com/gerardopar)! - Add conditional writes to the encrypted LearnCloud index so concurrent profile field updates preserve the latest answer.
+
+- [#2136](https://github.com/learningeconomy/LearnCard/pull/2136) [`29d6949fd19a6179bd012932ee40fe4014b18941`](https://github.com/learningeconomy/LearnCard/commit/29d6949fd19a6179bd012932ee40fe4014b18941) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Upgrade `@sd-jwt/core` and `@sd-jwt/sd-jwt-vc` to 0.20 for [GHSA-f9j6-8p6x-r9j6](https://github.com/advisories/GHSA-f9j6-8p6x-r9j6). Version 0.19 silently dropped a disclosure whose digest didn't match the issuer-signed `_sd` array and returned the remaining claims.
+
+    - `@sd-jwt/decode` has no 0.20 release because it was merged into `@sd-jwt/core`. `@learncard/helpers` and `@learncard/sd-jwt-vc-plugin` now import `decodeSdJwt`, `getClaims` and the SD-JWT types from `@sd-jwt/core`.
+    - `parseSdJwtVc` and `verifySdJwtVc` now reject a tampered or unreferenced disclosure with `disclosure_hash_mismatch` before checking the signature.
+    - The credential display projection in `@learncard/helpers` drops every selectively disclosed claim when any disclosure is tampered, and keeps only the claims in the issuer payload. It previously kept the disclosures that still matched.
+    - Status-list verification still checks the issuer signature and credential status, including at OpenID4VCI receipt. The legacy `skipStatusCheck` option still suppresses the status warning without bypassing a declared status list.
+    - The bundled CLI now ships `@sd-jwt/core@0.20.1` and `@sd-jwt/sd-jwt-vc@0.20.1`.
+
+- Updated dependencies [[`afb25c9b840c75db9eccfe792428b0327a98afb6`](https://github.com/learningeconomy/LearnCard/commit/afb25c9b840c75db9eccfe792428b0327a98afb6), [`b113454e247a67c301dbd42427a979ba3d201eb7`](https://github.com/learningeconomy/LearnCard/commit/b113454e247a67c301dbd42427a979ba3d201eb7), [`e168ad0d0e550700733b28eee656e7e375f0871d`](https://github.com/learningeconomy/LearnCard/commit/e168ad0d0e550700733b28eee656e7e375f0871d), [`818979835a305dea973eac06f7b2fd5a6f100305`](https://github.com/learningeconomy/LearnCard/commit/818979835a305dea973eac06f7b2fd5a6f100305), [`ce5c1275dc9dcf0e8b5e64651fc999658478ff45`](https://github.com/learningeconomy/LearnCard/commit/ce5c1275dc9dcf0e8b5e64651fc999658478ff45), [`902aebe9ba82986c6be52c46bc16f22cc1822294`](https://github.com/learningeconomy/LearnCard/commit/902aebe9ba82986c6be52c46bc16f22cc1822294), [`e168ad0d0e550700733b28eee656e7e375f0871d`](https://github.com/learningeconomy/LearnCard/commit/e168ad0d0e550700733b28eee656e7e375f0871d), [`8439138165e4c7406a123693480d2ed54a557fe6`](https://github.com/learningeconomy/LearnCard/commit/8439138165e4c7406a123693480d2ed54a557fe6), [`3f0df39d575604176fe5394eb738f5028531c7cc`](https://github.com/learningeconomy/LearnCard/commit/3f0df39d575604176fe5394eb738f5028531c7cc), [`29d6949fd19a6179bd012932ee40fe4014b18941`](https://github.com/learningeconomy/LearnCard/commit/29d6949fd19a6179bd012932ee40fe4014b18941)]:
+    - @learncard/types@6.3.0
+    - @learncard/network-brain-client@2.9.0
+    - @learncard/lca-api-plugin@3.0.1
+    - @learncard/learn-cloud-plugin@2.6.0
+    - @learncard/init@3.0.1
+    - @learncard/holder-continuity@1.0.1
+    - @learncard/core@10.0.1
+    - @learncard/didkit-plugin@1.11.1
+    - @learncard/ler-rs-plugin@0.1.39
+    - @learncard/linked-claims-plugin@0.2.48
+    - @learncard/open-badge-v2-plugin@1.1.49
+    - @learncard/render-method-plugin@16.0.0
+
 ## 4.1.1
 
 ### Patch Changes

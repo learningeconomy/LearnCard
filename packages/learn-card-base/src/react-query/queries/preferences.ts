@@ -64,7 +64,7 @@ export const useGetPreferencesForDid = (enabled: boolean = true) => {
         };
     }, [identityKey, walletReady]);
 
-    const query = useQuery<PreferencesType>({
+    const query = useQuery<PreferencesType & { readonly locked?: boolean }>({
         queryKey: ['useGetPreferencesForDid', did],
         queryFn: async () => {
             const wallet = await initWallet();

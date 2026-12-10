@@ -4,7 +4,7 @@ description: Initialization, configuration, and troubleshooting for the LearnCar
 
 # LearnCard Wallet SDK
 
-The **LearnCard Wallet SDK**, installed as `@learncard/init`, runs in Node.js and browsers to create identities, issue and verify credentials, and connect to LearnCloud. `initLearnCard` returns the same LearnCard object used in the [Quickstart](../../quick-start/your-first-integration.md), with plugins supplying methods and standard control planes for identity, storage, and retrieval.
+The **LearnCard Wallet SDK**, installed as `@learncard/init`, runs in browsers and in Node.js 24 or later. Use it to create identities, issue and verify credentials, and connect to LearnCloud. `initLearnCard` returns the same LearnCard object used in the [Quickstart](../../quick-start/your-first-integration.md), with plugins supplying methods and standard control planes for identity, storage, and retrieval.
 
 ## Install the SDK
 

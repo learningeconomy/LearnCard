@@ -101,10 +101,10 @@ export const getLCAPlugin = async (
             .getProfile()
             .then(async profile => {
                 if (profile) await updateLearnCard(learnCard);
-                encryptionJwk = await getEncryptionJwk(
-                    await getNewClient(url, learnCard, extraHeaders),
-                    learnCard
-                );
+                // A profile's did:web already fetched the key in updateLearnCard. Reuse that, and
+                // the client it made, rather than signing in again for the same key: every hash
+                // (and so every LearnCloud index query) waits on this.
+                encryptionJwk ??= await getEncryptionJwk(client, learnCard);
             })
             .catch(error => {
                 // Continue without encryption JWK if initialization fails
@@ -430,6 +430,26 @@ export const getLCAPlugin = async (
                     await updateLearnCard(_learnCard);
                     return client.classlink.verifyPersonalEmail.mutate(args);
                 },
+                classlinkGetAccountContinuity: async _learnCard => {
+                    await initialized;
+                    await updateLearnCard(_learnCard);
+                    return client.classlink.getAccountContinuity.query();
+                },
+                classlinkRemovePersonalEmail: async (_learnCard, args) => {
+                    await initialized;
+                    await updateLearnCard(_learnCard);
+                    return client.classlink.removePersonalEmail.mutate(args);
+                },
+                classlinkReconcilePersonalEmail: async _learnCard => {
+                    await initialized;
+                    await updateLearnCard(_learnCard);
+                    return client.classlink.reconcilePersonalEmail.mutate();
+                },
+                classlinkRecordRecentSignIn: async (_learnCard, args) => {
+                    await initialized;
+                    await updateLearnCard(_learnCard);
+                    return client.classlink.recordRecentSignIn.mutate(args);
+                },
                 classlinkExchangeCode: async (_learnCard, args) => {
                     await initialized;
                     await updateLearnCard(_learnCard);
@@ -744,6 +764,18 @@ export const getLCAPlugin = async (
                     throw new Error('Unable to connect to LCA API.');
                 },
                 classlinkVerifyPersonalEmail: async () => {
+                    throw new Error('Unable to connect to LCA API.');
+                },
+                classlinkGetAccountContinuity: async () => {
+                    throw new Error('Unable to connect to LCA API.');
+                },
+                classlinkRemovePersonalEmail: async () => {
+                    throw new Error('Unable to connect to LCA API.');
+                },
+                classlinkReconcilePersonalEmail: async () => {
+                    throw new Error('Unable to connect to LCA API.');
+                },
+                classlinkRecordRecentSignIn: async () => {
                     throw new Error('Unable to connect to LCA API.');
                 },
                 classlinkExchangeCode: async () => {

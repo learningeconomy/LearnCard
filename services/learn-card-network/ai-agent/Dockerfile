@@ -3,7 +3,7 @@
 # both architecture-independent, so it runs on the builder's native platform.
 # Building it under QEMU for linux/arm64 made apt + `bun install` take ~4 min.
 # The arm64 runtime stage below still smoke-tests the bundle on the target arch.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.4 AS build
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS build
 
 ENV NODE_ENV=production \
     SKIP_DIDKIT_NAPI=1
@@ -27,7 +27,7 @@ RUN bun build services/learn-card-network/ai-agent/scripts/runtime-did-auth-smok
     --outfile=services/learn-card-network/ai-agent/dist/runtime-did-auth-smoke.js \
     --external='@learncard/didkit-plugin/dist/didkit_wasm_bg.wasm'
 
-FROM oven/bun:1.4.4-alpine
+FROM oven/bun:1.4.5-alpine
 
 RUN apk upgrade --no-cache
 

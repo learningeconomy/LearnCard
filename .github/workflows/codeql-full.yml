@@ -68,7 +68,7 @@ jobs:
                   # Use the workflow revision's comparison script, not target code.
                   ref: ${{ github.workflow_sha }}
                   persist-credentials: false
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@v8
               with:
                   pattern: codeql-full-*
                   path: results

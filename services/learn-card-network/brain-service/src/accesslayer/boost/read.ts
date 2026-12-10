@@ -29,10 +29,37 @@ export const getBoostByUri = async (uri: string): Promise<BoostInstance | null> 
     return Boost.findOne({ where: { id } });
 };
 
-export const getBoostsByUri = async (uris: string[]): Promise<BoostInstance[]> => {
-    const ids = uris.map(uri => getIdFromUri(uri));
+export const getBoostsByIds = async (ids: string[]): Promise<BoostInstance[]> =>
+    Boost.findMany({ where: { id: { [Op.in]: ids } } });
 
-    return Boost.findMany({ where: { id: { [Op.in]: ids } } });
+export const getBoostsByUri = async (uris: string[]): Promise<BoostInstance[]> =>
+    getBoostsByIds(uris.map(getIdFromUri));
+
+export const getOwnedBoostIds = async (
+    profileId: string,
+    {
+        limit,
+        cursor,
+        statuses,
+    }: { limit: number; cursor?: string; statuses: readonly NonNullable<BoostType['status']>[] }
+): Promise<string[]> => {
+    const result = await new QueryBuilder(
+        new BindParam({ cursor: cursor ?? null, statuses: [...statuses] })
+    )
+        .match({
+            related: [
+                { identifier: 'boost', model: Boost },
+                Boost.getRelationshipByAlias('createdBy'),
+                { model: Profile, where: { profileId } },
+            ],
+        })
+        .where('boost.status IN $statuses AND ($cursor IS NULL OR boost.id > $cursor)')
+        .return('DISTINCT boost.id AS id')
+        .orderBy('id')
+        .limit(limit)
+        .run();
+
+    return result.records.map(record => record.get('id'));
 };
 
 const convertBoostExclusions = (exclude: BoostExclusion) =>

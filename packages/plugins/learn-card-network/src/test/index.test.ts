@@ -298,6 +298,29 @@ describe('inbox batch method', () => {
     });
 });
 
+describe('ordinary inbox idempotency forwarding', () => {
+    beforeEach(() => vi.clearAllMocks());
+    it('forwards the existing key field without opting into managed refresh', async () => {
+        const receipt = { issuanceId: 'issue-1', status: 'PENDING' };
+        const mutate = vi.fn().mockResolvedValue(receipt);
+        vi.mocked(getBrainClient).mockResolvedValue({
+            ...getMockClient(),
+            inbox: { issue: { mutate } },
+        } as never);
+        const learnCard = getMockLearnCard();
+        const plugin = await getLearnCardNetworkPlugin(learnCard, 'https://network.example/trpc');
+        const request = {
+            recipient: { type: 'email' as const, value: 'holder@example.com' },
+            templateUri: 'urn:template',
+            idempotencyKey: 'request-1',
+        };
+        await expect(plugin.methods?.sendCredentialViaInbox(learnCard, request)).resolves.toEqual(
+            receipt
+        );
+        expect(mutate).toHaveBeenCalledExactlyOnceWith(request);
+    });
+});
+
 describe('external consent grant forwarding', () => {
     beforeEach(() => vi.clearAllMocks());
 
@@ -356,6 +379,22 @@ describe('external consent grant forwarding', () => {
             )
         ).rejects.toThrow();
         expect(mutate).not.toHaveBeenCalled();
+    });
+});
+
+describe('profile field revision reservation', () => {
+    beforeEach(() => vi.clearAllMocks());
+
+    it('reserves a revision through the authenticated profile without sending field data', async () => {
+        const mutate = vi.fn().mockResolvedValue(7);
+        vi.mocked(getBrainClient).mockResolvedValue({
+            ...getMockClient(),
+            contracts: { reserveProfileFieldRevision: { mutate } },
+        } as never);
+        const learnCard = getMockLearnCard();
+        const plugin = await getLearnCardNetworkPlugin(learnCard, 'https://network.example/trpc');
+        await expect(plugin.methods?.reserveProfileFieldRevision(learnCard)).resolves.toBe(7);
+        expect(mutate).toHaveBeenCalledExactlyOnceWith();
     });
 });
 

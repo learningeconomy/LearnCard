@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { describe, test, expect, beforeAll } from 'vitest';
 
 import { getLearnCard, type LearnCard } from './helpers/learncard.helpers';
@@ -203,11 +204,14 @@ describe('SSS Key Management via LearnCard Plugin', () => {
         const deleteUserId = `lc-delete-${Date.now()}`;
         const deleteEmail = `lc-delete-${Date.now()}@example.com`;
         let deleteToken: string;
+        let deleteWallet: LearnCard;
 
         beforeAll(async () => {
             deleteToken = createMockAuthToken(deleteUserId, deleteEmail);
+            // Do not share the signing identity with other surviving fixture accounts.
+            deleteWallet = await getLearnCard(randomBytes(32).toString('hex'));
 
-            await learnCard.invoke.storeAuthShare(
+            await deleteWallet.invoke.storeAuthShare(
                 deleteToken,
                 'firebase',
                 {
@@ -215,22 +219,22 @@ describe('SSS Key Management via LearnCard Plugin', () => {
                     encryptedDek: 'delete-dek',
                     iv: 'delete-iv',
                 },
-                vpDid
+                deleteWallet.id.did()
             );
         });
 
         test('should delete user key using invoke.deleteUserKey', async () => {
-            const result = await learnCard.invoke.deleteUserKey(
+            const result = await deleteWallet.invoke.deleteUserKey(
                 deleteToken,
                 'firebase',
                 crypto.randomUUID()
             );
 
-            expect(result.success).toBe(true);
+            expect(result).toMatchObject({ success: true, firebaseUserDeleted: true });
         });
 
         test('should return null after deletion', async () => {
-            const result = await learnCard.invoke.getAuthShare(deleteToken, 'firebase');
+            const result = await deleteWallet.invoke.getAuthShare(deleteToken, 'firebase');
 
             expect(result).toBeNull();
         });
@@ -297,13 +301,14 @@ describe('SSS Key Management via LearnCard Plugin', () => {
             expect(result?.primaryDid).toBe(vpDid);
         });
 
-        test('should return NOT_FOUND when deleting an already deleted record', async () => {
+        test('should replay the completed deletion outcome for the same request', async () => {
             const idempotentToken = createMockAuthToken(
                 `lc-idempotent-${Date.now()}`,
                 `lc-idempotent-${Date.now()}@example.com`
             );
 
-            await learnCard.invoke.storeAuthShare(
+            const wallet = await getLearnCard(randomBytes(32).toString('hex'));
+            await wallet.invoke.storeAuthShare(
                 idempotentToken,
                 'firebase',
                 {
@@ -311,22 +316,22 @@ describe('SSS Key Management via LearnCard Plugin', () => {
                     encryptedDek: 'idem-dek',
                     iv: 'idem-iv',
                 },
-                vpDid
+                wallet.id.did()
             );
 
-            expect(
-                await learnCard.invoke.deleteUserKey(
-                    idempotentToken,
-                    'firebase',
-                    crypto.randomUUID()
-                )
-            ).toEqual({ success: true });
+            const completed = await wallet.invoke.deleteUserKey(
+                idempotentToken,
+                'firebase',
+                crypto.randomUUID()
+            );
+            expect(completed).toMatchObject({ success: true, firebaseUserDeleted: true });
 
             await expect(
-                learnCard.invoke.deleteUserKey(idempotentToken, 'firebase', crypto.randomUUID())
-            ).rejects.toMatchObject({
-                data: { code: 'NOT_FOUND' },
-            });
+                wallet.invoke.deleteUserKey(idempotentToken, 'firebase', crypto.randomUUID())
+            ).resolves.toEqual(completed);
+            await expect(
+                wallet.invoke.getAuthShare(idempotentToken, 'firebase')
+            ).resolves.toBeNull();
         });
 
         test('should store and retrieve recovery share with salt', async () => {

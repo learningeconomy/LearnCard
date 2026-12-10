@@ -64,15 +64,42 @@ export const brainServiceEnvironmentShape = {
     NEO4J_USERNAME: requiredEnvironmentString,
     NEO4J_PASSWORD: requiredEnvironmentString,
     DOMAIN_NAME: optionalEnvironmentString,
+    CONTRACT_REQUEST_CAP_PER_30_DAYS: optionalPositiveInteger.transform(cap => cap ?? 3),
     CLIENT_APP_DOMAIN_NAME: optionalEnvironmentString,
     CLIENT_APP_PORT: optionalEnvironmentPort,
     LOGIN_PROVIDER_DID: optionalEnvironmentString,
     SIGNING_AUTHORITY_ENDPOINT: optionalEnvironmentUrl,
+    /** Pilot delegation as JSON mapping each issuer controller DID to its named delegate controller DID. */
+    RECOGNITION_APPROVAL_DELEGATES: optionalEnvironmentString,
     APP_STORE_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_QUEUE_URL: optionalEnvironmentUrl,
     CAMPAIGN_UNSUBSCRIBE_SECRET: optionalEnvironmentString,
     CAMPAIGN_APP_ORIGINS: optionalEnvironmentString,
+    /** Local dev only: the one HCP OAuth AS hcp.v1.oauth.approve completes sign-ins on. */
+    HCP_OAUTH_ISSUER_URL: optionalEnvironmentUrl,
+    /** Local dev only: derives the ES384 dev signing key. Refused in production (LC-2464). */
+    HCP_OAUTH_TOKEN_SECRET: optionalEnvironmentString,
+    /**
+     * LC-2464: JSON array of `auth.<tenant>` AS records (`[]` by default; the official
+     * deploy sets it through HCP_OAUTH_DEPLOYMENT). See src/hcp/v1/service/oauth-tenants.ts.
+     */
+    HCP_OAUTH_TENANTS: optionalEnvironmentString,
+    /**
+     * LC-2464: opt-in switch for the HCP OAuth AS on an official deploy, read before this
+     * schema by src/config/stageConfig.ts. Unset everywhere else. See hcpOAuthDeployment.ts.
+     */
+    HCP_OAUTH_DEPLOYMENT: optionalEnvironmentString,
+    /**
+     * LC-2464: KMS key (ECC_NIST_P384, SIGN_VERIFY) that signs HCP OAuth JWTs. The official
+     * deploy sets it next to HCP_OAUTH_TENANTS through HCP_OAUTH_DEPLOYMENT
+     * (src/config/hcpOAuthDeployment.ts), as the alias serverless.yml declares
+     * (`alias/<service>-<stage>-hcp-oauth-signing`). With public tenants and no key, the AS
+     * refuses to start.
+     */
+    HCP_OAUTH_KMS_KEY_ID: optionalEnvironmentString,
+    /** LC-2464: serve RFC 7591 registration on the AS ("false" turns it off). */
+    HCP_OAUTH_DCR_ENABLED: optionalEnvironmentString,
     POSTMARK_BROADCAST_STREAM: z.string().trim().min(1).default('broadcast'),
     CAMPAIGN_EMAIL_PAGE_SIZE: z.preprocess(
         value => (value === '' ? undefined : value),
@@ -93,6 +120,10 @@ export const brainServiceEnvironmentShape = {
     OIDC_TRUSTED_ISSUERS: optionalEnvironmentString,
     OIDC_EXPECTED_AUDIENCE: optionalEnvironmentString,
     AWS_REGION: optionalEnvironmentString,
+    READABLE_DELIVERY_KMS_KEY_ARN: optionalEnvironmentString,
+    READABLE_DELIVERY_LOCAL_KEY: optionalEnvironmentString,
+    READABLE_DELIVERY_CLOUD_URL: optionalEnvironmentUrl,
+    READABLE_DELIVERY_CLOUD_INTERNAL_URL: optionalEnvironmentUrl,
     NOTIFICATIONS_QUEUE_URL: optionalEnvironmentUrl,
     INBOX_QUEUE_URL: optionalEnvironmentUrl,
     INBOX_DEAD_LETTER_QUEUE_URL: optionalEnvironmentUrl,
@@ -142,6 +173,8 @@ export const brainServiceEnvironmentShape = {
     SKILL_EMBEDDING_CONCURRENCY: optionalPositiveInteger,
     // Read only to refuse ambient overrides in deployed runtimes; never used to authenticate.
     AWS_ENDPOINT_URL: optionalEnvironmentString,
+    AWS_ENDPOINT_URL_KMS: optionalEnvironmentString,
+    LAMBDA_STAGE: optionalEnvironmentString,
     AWS_ENDPOINT_URL_BEDROCK_RUNTIME: optionalEnvironmentString,
     AWS_BEARER_TOKEN_BEDROCK: optionalEnvironmentString,
     SKILL_EMBEDDING_CACHE_TTL_SECONDS: optionalEnvironmentPort,
@@ -461,6 +494,21 @@ export const getInboxBatchRuntimeEnvironment = (): InboxBatchRuntimeEnvironment 
     });
 
 export type BrainServiceEnvironment = z.output<typeof brainServiceEnvironmentSchema>;
+
+const recognitionOAuthRuntimeEnvironmentSchema = z.object({
+    RECOGNITION_OAUTH_ISSUER_URL: optionalEnvironmentUrl,
+    RECOGNITION_RESOURCE_URL: optionalEnvironmentUrl,
+    RECOGNITION_SITE_URL: optionalEnvironmentUrl,
+    RECOGNITION_OAUTH_BROKER_KEY: optionalEnvironmentString,
+    RECOGNITION_OAUTH_SIGNING_KEY: optionalEnvironmentString,
+});
+
+export const getRecognitionOAuthRuntimeEnvironment = () =>
+    parseEnvironment(recognitionOAuthRuntimeEnvironmentSchema, process.env, {
+        project: 'brain-service Recognition OAuth',
+        source: 'process environment',
+        examplePath: 'services/learn-card-network/recognition-mcp/STAGING.md',
+    });
 
 export const parseBrainServiceEnvironment = (
     raw: Record<string, unknown>,

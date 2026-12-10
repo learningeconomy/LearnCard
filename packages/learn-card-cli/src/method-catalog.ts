@@ -2,12 +2,14 @@
  * Static catalog of `learnCard.invoke.*` methods for `learncard call`, plus the read/write
  * classification `call` uses to gate writes.
  *
- * The method list mirrors the plugins `initLearnCard({ seed, network })` installs
+ * The method list mirrors the plugins `initLearnCard({ seed, network })` installs by default
  * (packages/plugins/learn-card-network, vc, didkit, didkey, encryption, learn-cloud,
- * vc-templates, vpqr, ethereum, chapi, sd-jwt-vc, openid4vc, crypto, learn-card). It is only the offline fallback for `call --list` and a
- * hint in `call --dry-run`: with an identity, `call --list` enumerates the live wallet,
- * and `call <method>` accepts any method the live wallet exposes. `call.test.ts` fails
- * if a name here no longer exists in those plugins' type definitions.
+ * vc-templates, vpqr, chapi, sd-jwt-vc, openid4vc, crypto, learn-card). The optional
+ * ethereum plugin is off by default and tracked separately in `ETHEREUM_METHODS`. It is only
+ * the offline fallback for `call --list` and a hint in `call --dry-run`: with an identity,
+ * `call --list` enumerates the live wallet, and `call <method>` accepts any method the live
+ * wallet exposes. `call.test.ts` fails if a name here no longer exists in those plugins' type
+ * definitions.
  */
 
 /** Every `learnCard.invoke` method a network wallet from a seed exposes (sorted). */
@@ -27,7 +29,6 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'addContactMethod',
     'addContractRecipient',
     'addDidMetadata',
-    'addInfuraProjectId',
     'addIntegration',
     'addSkillFrameworkAdmin',
     'addSkillTag',
@@ -46,6 +47,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'associateBoostWithListing',
     'associateListingWithSigningAuthority',
     'attachFrameworkToBoost',
+    'attachReferralOutcome',
     'beginCredentialOfferAuthCode',
     'blockProfile',
     'browseAppStore',
@@ -67,7 +69,6 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'cancelConnectionRequest',
     'cancelContractRequest',
     'categorizeSdJwtVct',
-    'changeNetwork',
     'claimBoostWithLink',
     'claimPendingGuardianLinks',
     'clearDidWebCache',
@@ -107,6 +108,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'createManagedSkillFrameworks',
     'createProfile',
     'createProfileManager',
+    'createReadableDeliveryRecipient',
     'createServiceProfile',
     'createShareLink',
     'createSkill',
@@ -133,10 +135,14 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'deleteSkillFramework',
     'denyContractRequest',
     'detachFrameworkFromBoost',
+    'detachReferralOutcome',
     'didResolver',
     'didToVerificationMethod',
+    'disableReadableDelivery',
     'discardAppStoreListingUpdate',
     'disconnectWith',
+    'dismissContractSuggestion',
+    'draftRecognition',
     'enrollInCampaign',
     'exchangeAuthCodeForToken',
     'exchangePreAuthCodeForToken',
@@ -160,8 +166,6 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'getAuthGrant',
     'getAuthGrants',
     'getAvailableProfiles',
-    'getBalance',
-    'getBalanceForAddress',
     'getBlockedProfiles',
     'getBoost',
     'getBoostAdmins',
@@ -196,16 +200,14 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'getCredentialRefreshHistory',
     'getCredentialRefreshReceipt',
     'getCredentialsForContract',
-    'getCurrentNetwork',
     'getDidAuthVp',
     'getDidMetadata',
-    'getEthereumAddress',
     'getFamilialBoosts',
     'getFrameworkSkillTree',
     'getFullSkillTree',
-    'getGasPrice',
     'getGuardianApprovalStatus',
     'getGuardianPendingCredential',
+    'getHcpClient',
     'getHolderExportMetadata',
     'getInboxCredential',
     'getInboxCredentialBatch',
@@ -248,6 +250,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'getProfileManagerProfile',
     'getPublicAppStoreListing',
     'getPublicAppStoreListingBySlug',
+    'getReadableDeliveryData',
     'getReceivedCredentials',
     'getReceivedPresentations',
     'getRegisteredSigningAuthorities',
@@ -285,15 +288,18 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'keyToDid',
     'keyToVerificationMethod',
     'learnCloudBatchResolve',
+    'learnCloudCompareAndSwapIndexRecord',
     'learnCloudCount',
     'learnCloudCreate',
     'learnCloudCreateMany',
     'learnCloudDelete',
+    'learnCloudGetIndexRecordForUpdate',
     'learnCloudRead',
     'learnCloudReadPage',
     'learnCloudUpdate',
     'listInvites',
     'listMySkillFrameworks',
+    'listRecognitionTemplates',
     'listShareLinks',
     'listSkillTags',
     'makeBoostParent',
@@ -311,6 +317,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'publishHolderEncryptedRefreshable',
     'putShareLinkAttachmentChunk',
     'receiveChapiEvent',
+    'reconcileReferralAudience',
     'recordCampaignEvent',
     'recoverInboxCredentials',
     'refreshCredential',
@@ -328,6 +335,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'replaceSkillFrameworkSkills',
     'requestCredentialsFromAuthCodeToken',
     'requestCredentialsFromPreAuthToken',
+    'reserveProfileFieldRevision',
     'resolveAuthorizationRequest',
     'resolveCredentialOffer',
     'resolveDid',
@@ -374,7 +382,6 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'syncCredentialsToContract',
     'syncFrameworkSkills',
     'toSdJwtDisplayViewModel',
-    'transferTokens',
     'unblockProfile',
     'uninstallApp',
     'unsubmitAppStoreListing',
@@ -450,10 +457,12 @@ export const READ_ALLOWLIST: ReadonlySet<string> = new Set([
 
 /**
  * Read-looking names that change state on the network: they are tRPC mutations
- * (claim reconciliation and public share-link views/chunks) or they consume a one-time code.
+ * (claim reconciliation, public share-link views/chunks, and audited delivery reads)
+ * or they consume a one-time code.
  */
 export const WRITE_OVERRIDES: ReadonlySet<string> = new Set([
     'getClaimBoostWithLinkStatus',
+    'getReadableDeliveryData',
     'getShareLinkAttachmentChunk',
     'getShareLinkContent',
     'resolveShareLink',
@@ -496,8 +505,26 @@ export const SECRET_METHODS: ReadonlySet<string> = new Set([
     'signPresentation',
 ]);
 
-/** The chain the Ethereum plugin uses unless told otherwise, independent of `--network`. */
+/**
+ * The chain the Ethereum plugin uses when opted in without an explicit network name,
+ * independent of `--network`. The plugin itself is disabled by default in `@learncard/init`.
+ */
 export const ETHEREUM_DEFAULT_CHAIN = 'mainnet';
+
+/**
+ * Methods provided by the optional `@learncard/ethereum-plugin`. Because the plugin is off by
+ * default in `@learncard/init`, `call` requires `--chain <name>` to enable it for any of these.
+ */
+export const ETHEREUM_METHODS: ReadonlySet<string> = new Set([
+    'addInfuraProjectId',
+    'changeNetwork',
+    'getBalance',
+    'getBalanceForAddress',
+    'getCurrentNetwork',
+    'getEthereumAddress',
+    'getGasPrice',
+    'transferTokens',
+]);
 
 /**
  * Methods that submit an on-chain transaction signed with this identity's key (the

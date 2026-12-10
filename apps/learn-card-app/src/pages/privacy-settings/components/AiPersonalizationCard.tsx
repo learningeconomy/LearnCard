@@ -27,7 +27,7 @@ const AiPersonalizationCard: React.FC<AiPersonalizationCardProps> = ({
     const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const clearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const aiToggleChecked = aiToggleOverride ?? checked;
+    const aiToggleChecked = disabled ? checked : (aiToggleOverride ?? checked);
     const showAiConnectionStatus = aiConnectionStatus !== 'idle';
     const shouldShowConsentWarning =
         showConsentWarning && !isSyncingAiConsent && !retryingAiConsent;

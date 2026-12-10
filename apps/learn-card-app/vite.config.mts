@@ -4,7 +4,6 @@ import { execSync } from 'child_process';
 import { createRequire } from 'module';
 import { readdirSync, readFileSync, existsSync } from 'fs';
 
-import { NodeGlobalsPolyfillPlugin as GlobalPolyfill } from '@esbuild-plugins/node-globals-polyfill';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react-swc';
 import svgr from 'vite-plugin-svgr';
@@ -12,7 +11,6 @@ import stdlibbrowser from 'node-stdlib-browser';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import { visualizer } from 'rollup-plugin-visualizer';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
-import type { Plugin as EsbuildPlugin } from 'esbuild';
 
 import { findDuplicateMessageImports } from './scripts/check-i18n-imports.mjs';
 import { paraglideMissingKeyOnWarn } from './paraglideOnWarn';
@@ -23,14 +21,9 @@ import {
     CHUNK_PREFETCH_ELEMENT_ID,
     type BundleChunk,
 } from './src/buildPlugins/chunkPrefetchList';
+import { createCodeSplitting } from './src/buildPlugins/vendorChunks';
 import { parseLearnCardAppEnvironment } from './src/config/buildEnvironment';
 import { registryProxyDevServer } from '../../packages/learn-card-base/src/registry-proxy/registryProxyDevServer';
-
-// The polyfill package ships against a different esbuild type instance than Vite.
-const globalPolyfillPlugin = GlobalPolyfill({
-    process: true,
-    buffer: true,
-}) as unknown as EsbuildPlugin;
 
 // Re-optimization can replace chunks without changing a dependency entry's URL version.
 // Revalidate dev responses instead of keeping Vite's year-long immutable browser cache.
@@ -242,6 +235,20 @@ const minifySvgPathData = (): Plugin => ({
     },
 });
 
+// Paraglide's messages.js only re-exports messages/_index.js, plus the `m` namespace object that
+// mDynamic reads by key. Rolldown keeps a bare `import "./messages-*.js"` in every chunk that
+// imports it, and that chunk holds the whole namespace (~100 KB gzip), so it landed on the startup
+// path. It has no side effects; saying so lets static `m.key()` calls skip that chunk.
+const PARAGLIDE_MESSAGES_BARREL = /[\\/]paraglide[\\/]messages\.js$/;
+const paraglideBarrelWithoutSideEffects = (): Plugin => ({
+    name: 'learncard-paraglide-barrel-no-side-effects',
+    apply: 'build',
+    transform(code, id) {
+        if (!PARAGLIDE_MESSAGES_BARREL.test(id)) return null;
+        return { code, map: null, moduleSideEffects: false };
+    },
+});
+
 // Lazy chunks the app warms ahead of time with plain fetch() (src/helpers/prefetchChunk.ts).
 // Writes each one's file URLs into index.html as JSON. Dev has no chunks, so it lists the
 // source module, which is what the dev server's import() requests.
@@ -287,6 +294,27 @@ const chunkPrefetchList = (): Plugin => {
     };
 };
 
+// Lazy modules every launch loads right after the entry: the app shell, the route table, and
+// the pages AppRouter preloads (dashboard, wallet). Their static graphs share one chunk.
+// LoginPage is not here: it has no ROUTE_PRELOAD entry, so a signed-in launch must not load it.
+const BOOT_ROOTS = [
+    'src/FullApp.tsx',
+    'src/Routes.tsx',
+    'src/pages/dashboard/DashboardPage.tsx',
+    'src/pages/wallet/WalletPage.tsx',
+];
+
+// The native first-launch intro renders before FullApp loads, so what it shares with the boot
+// graph goes in its own chunk. LoginPage and what it pulls in load only on /login.
+const INTRO_ROOTS = ['src/components/intro-slides/IntroSlides.tsx'];
+const LOGIN_ROOTS = ['src/pages/login/LoginPage.tsx'];
+
+const paraglideBaseLocale = (
+    JSON.parse(readFileSync(path.join(__dirname, 'project.inlang/settings.json'), 'utf8')) as {
+        baseLocale: string;
+    }
+).baseLocale;
+
 export default defineConfig(async ({ mode, command }) => {
     const loadedEnvironment = loadEnv(mode, __dirname, '');
     const environment = parseLearnCardAppEnvironment(
@@ -330,6 +358,7 @@ export default defineConfig(async ({ mode, command }) => {
             registryProxyDevServer(),
             i18nImportGuard(),
             chunkPrefetchList(),
+            paraglideBarrelWithoutSideEffects(),
             react(),
             svgr(),
             tsconfigPaths({ root: '../../' }),
@@ -340,9 +369,7 @@ export default defineConfig(async ({ mode, command }) => {
             }),
             // Only the active language's strings load at startup (production builds).
             paraglideLazyLocales(
-                JSON.parse(
-                    readFileSync(path.join(__dirname, 'project.inlang/settings.json'), 'utf8')
-                ).baseLocale,
+                paraglideBaseLocale,
                 path.join(__dirname, 'src/paraglide/messages')
             ),
             ...(environment.ANALYZE
@@ -363,18 +390,14 @@ export default defineConfig(async ({ mode, command }) => {
             rollupOptions: {
                 onwarn: paraglideMissingKeyOnWarn,
                 output: {
-                    manualChunks: {
-                        // Core framework
-                        'vendor-react': ['react', 'react-dom', 'react-router', 'react-router-dom'],
-                        'vendor-ionic': ['@ionic/react', '@ionic/react-router', '@ionic/core'],
-                        // Heavy deps in their own chunks
-                        'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/analytics'],
-                        'vendor-sentry': ['@sentry/react', '@sentry/browser'],
-                        'vendor-launchdarkly': ['launchdarkly-react-client-sdk'],
-                        'vendor-swiper': ['swiper'],
-                        'vendor-lottie': ['react-lottie-player'],
-                        'vendor-tanstack': ['@tanstack/react-query'],
-                    },
+                    // Vendor groups plus one initial, one boot, one login and one intro-shared chunk. See vendorChunks.ts.
+                    codeSplitting: createCodeSplitting({
+                        paraglideBaseLocale,
+                        entryRoots: [path.resolve(__dirname, 'src/index.tsx')],
+                        bootRoots: BOOT_ROOTS.map(file => path.resolve(__dirname, file)),
+                        introRoots: INTRO_ROOTS.map(file => path.resolve(__dirname, file)),
+                        loginRoots: LOGIN_ROOTS.map(file => path.resolve(__dirname, file)),
+                    }),
                 },
             },
         },
@@ -392,7 +415,7 @@ export default defineConfig(async ({ mode, command }) => {
                 'react-router-dom',
                 'crypto-browserify',
                 '@learncard/helpers > @noble/hashes/sha2',
-                '@learncard/helpers > @sd-jwt/decode',
+                '@learncard/helpers > @sd-jwt/core',
                 '@learncard/helpers > @trpc/server/observable',
                 'zod/v4',
                 '@learncard/sss-key-manager > shamir-secret-sharing',
@@ -438,10 +461,13 @@ export default defineConfig(async ({ mode, command }) => {
             ],
             // Exclude workspace packages from pre-bundling so Vite serves their TypeScript sources.
             exclude: workspacePackages,
-            esbuildOptions: {
-                target: 'esnext',
-                define: { global: 'globalThis' },
-                plugins: [globalPolyfillPlugin],
+            // Vite 8 pre-bundles with Rolldown, which can't run esbuild plugins. Oxc's inject and
+            // define do what NodeGlobalsPolyfillPlugin did: provide `process`, `Buffer` and `global`.
+            rolldownOptions: {
+                transform: {
+                    define: { global: 'globalThis' },
+                    inject: { process: 'process', Buffer: ['buffer', 'Buffer'] },
+                },
             },
         },
         define: {
@@ -464,6 +490,9 @@ export default defineConfig(async ({ mode, command }) => {
                 : {}),
             alias: {
                 ...stdlibbrowser,
+                // cbor-x (via @sd-jwt/sd-jwt-vc status lists) declares a top-level `Buffer` that
+                // collides with the injected Buffer polyfill in pre-bundled deps. Its UMD build keeps it scoped.
+                'cbor-x': 'cbor-x/index-no-eval',
                 '@web3auth/openlogin-adapter':
                     '@web3auth/openlogin-adapter/dist/openloginAdapter.umd.min.js',
                 'learn-card-base': path.resolve(__dirname, '../../packages/learn-card-base/src'),

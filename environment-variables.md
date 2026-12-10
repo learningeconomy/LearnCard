@@ -286,6 +286,47 @@ bun run env:compare-backup
 bun run env:compare-infisical
 ```
 
+### AI Passport backend
+
+`services/ai-passport-backend` is covered by `env:pull`, but its shared secrets are not in the
+"LearnCard" project. They live in the Infisical **secret-management** project
+(`d9fdd58f-d499-4644-8cb4-55faf414af68`, `dev` environment, root path). The `ai-passport` target
+has that project ID built in, so it ignores `.infisical.json`. You need access to that project and
+an `infisical login` session.
+
+```bash
+infisical login
+bun run env:pull --only=ai-passport
+```
+
+This starts from `services/ai-passport-backend/.env.example` (or your existing `.env`) and writes
+`services/ai-passport-backend/.env`. Only keys declared in `.env.example`, including commented-out
+ones such as `AWS_BEARER_TOKEN_BEDROCK` and `CAREER_ONE_STOP_CONFIG`, are copied from Infisical, and
+blank Infisical values are skipped. Unrelated secrets in the shared project never reach the file.
+If `CAREER_ONE_STOP_CONFIG` is absent but `CAREER_ONE_STOP_USER_ID` and `CAREER_ONE_STOP_API_KEY`
+are both set, the script writes `CAREER_ONE_STOP_CONFIG` as `USER_ID:API_KEY`. The backend only
+reads the combined variable. If Infisical has neither the combined key nor both parts, the script
+clears the `.env.example` placeholder (`CAREER_ONE_STOP_CONFIG=CAREER_ONE_STOP_CONFIG`) so the
+backend starts with CareerOneStop unconfigured instead of throwing at startup. A valid
+`USER_ID:API_KEY` you set by hand is kept.
+The container-only `AI_PRIVACY_PYTHON` and `AI_PRIVACY_ASSET_DIR` paths (`/opt/ai-privacy/...`, set by
+the Docker image) are never copied from Infisical or `.env.example`. A host override already in your
+`.env` is kept on the next pull. Prefer `.env.local` for host overrides; the backend README explains the
+Python and Tesseract setup that file extraction needs on a host.
+Local Bedrock setup stays a single variable (`AWS_BEARER_TOKEN_BEDROCK`): no MFA and no AWS profile.
+`bun run env:pull` without `--only` also pulls this target, so run `infisical login` first or use
+`--only` to pull a single service. `--projectId=<id>` overrides the project for every target.
+
+Host runs also need `MONGO_URI`, `REDIS_HOST` and `REDIS_PORT`, which `env:pull` does not write. The
+backend README shows how to set them for the Compose containers (`.env.local`), and
+`bun run --cwd services/ai-passport-backend scripts/check-env.ts` confirms the generated file passes
+the backend's startup validation once they are set.
+
+Non-dev pulls (for example `--env=prod --only=ai-passport`) write `.env.<env>` overlays next to each
+target's `.env`. `.gitignore` covers `.env.*` in every `env:pull` target directory (only `.env.example`
+stays tracked), and `env:pull` refuses to write a secret file that git would not ignore. If you add a
+target, add its directory to the ignore block in `.gitignore`.
+
 ### Backup and Compare Workflow
 
 Use the backup command when you want a quick snapshot of the current generated
@@ -304,7 +345,10 @@ between the current `.env` and `.env.backup` for each service.
 
 The compare-infisical command reports keys that are missing from Infisical,
 only present in Infisical, or have changed values compared to the current
-local `.env` file. It does not print full secret values.
+local `.env` file. It does not print full secret values. Both compare commands
+include the AI Passport backend; the Infisical comparison uses that target's
+project ID and applies the same `.env.example` allowlist, composed
+`CAREER_ONE_STOP_CONFIG`, and excluded container-only keys as `env:pull`.
 
 ## Service Targets
 
@@ -519,6 +563,10 @@ lca-api's bundle holds `GOOGLE_APPLICATION_CREDENTIAL`, `OPENAI_API_KEY`, `SEED`
 `TRANSCRIPT_ISSUERS` is the only transcript issuer source: a JSON object mapping an issuer key to `{ endpoint, audience, did, profileId?, recordType? }`, for example `{"example-records":{"endpoint":"https://records.example.org/transcript-requests","audience":"example-records","did":"did:web:records.example.org","profileId":"example-records"}}`. `did` is the DID the partner signs transcripts with (`vc.issuer`). `profileId` is the partner's LearnCard Network sender profile. Both are required to offer transcripts so the app can recognize delivery. The network rewrites every profile's DID to `did:web:<network>:users:<profileId>`, so the sender is matched by profile ID, never by DID. A `CLASSLINK_TENANTS` tenant selects an issuer with `transcriptIssuer`; tenants that omit it use the `"default"` registry entry. `recordType` is optional, `"official"` or `"unofficial"`: what the issuer sends, so the app can label it ("Get your unofficial transcript"). Leave it unset when unknown; the app then uses neutral wording. `transcripts.getStatus` exposes `issuerDid`, `issuerProfileId` and `recordType`. Unknown issuer keys disable transcripts for that tenant without disabling sign-in. Endpoints must use HTTPS; HTTP is allowed only to `localhost`, `127.0.0.1` or `::1` outside production. Each issuer requires a `did:` URI.
 
 Before deploying, run `bun run config:check` from `services/learn-card-network/lca-api` with the intended environment exported. This offline check shares the runtime tenant/issuer parsers and key decoder; it does not load AWS secrets or contact providers. It prints sanitized problems and exits 1 for malformed registries, unknown issuer references (including an enabled tenant's implicit `default`), missing delivery identity, unsafe endpoints, missing client credentials/redirect list, or invalid keys. PII keys and any supplied identity/previous key must be canonical base64 encoding exactly 32 bytes. An unset identity key retains the runtime PII-key fallback only before rotation; configure the permanent identity key before rotating PII keys.
+
+ClassLink personal email (account continuity, LC-2409) has two non-secret lca-api settings. `CLASSLINK_ACCOUNT_CONTINUITY_ENABLED` (boolean, default `false`) is the master switch: while false, `classlink.startPersonalEmail`/`verifyPersonalEmail` refuse everyone with reason `disabled`. It is `true` in `config/config.dev.json` (staging); set it in your local `.env` to test locally; production stays off until rollout. `CLASSLINK_ACCOUNT_CONTINUITY_DEFAULT` (optional JSON, for example `{"personalEmail":"all","minimumAge":13}`) is layered over the code default `{"personalEmail":"nonStudents","approval":"none"}`; it names no district, so it may live in the stage file. Keys: `personalEmail` (`off`, `nonStudents`, `all`), `minimumAge` (integer 13-21, students only), `approval` (`none`, or `guardian`, which refuses every student until guardian approval exists). Unknown keys are invalid. An invalid value is logged once and replaced by `{personalEmail:"off"}` over the code default; a district whose own `accountContinuity` sets `personalEmail` still uses its own value. ClassLink sign-in is unaffected. Per-district overrides go in the district's `CLASSLINK_TENANTS` entry as `accountContinuity` (any subset of the same keys), in the runtime bundle because they name districts; an invalid district value turns personal email off for that district only. Changes need a recycle like the other ClassLink settings. `bun run config:check` validates both strictly and warns (without failing) on `all` without `minimumAge` and on `guardian`.
+
+A district's `CLASSLINK_TENANTS` entry may also set `schoolEmailAliasMaxIdleDays` (a whole number of days, 0-3650; default 365). Once a student's personal email becomes their sign-in email, the school email keeps signing in by email code only while the student has signed in with ClassLink within this many days (and the domain is still in `allowedEmailDomains`). `0` turns the school-email alias off for that district. An invalid value makes `CLASSLINK_TENANTS` invalid, like any other tenant field; `bun run config:check` names the entry.
 
 When `CLASSLINK_TENANTS` is unset or blank, the check prints `ClassLink not configured` and exits 0 without checking other settings. This is the check's opt-out: runtime sign-in can still operate without tenant overrides. Use `{}` to check sign-in configuration without overrides. The existing lca-api integration CI job runs a public transcript-enabled fixture; it does not validate deployment secrets. Runtime warning/degradation behavior is unchanged, so run the check against the actual deployment environment separately.
 

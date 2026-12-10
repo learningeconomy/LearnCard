@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { cloneDeep, isEqual } from 'lodash-es';
+import { cloneDeep, isEqual, omit } from 'lodash-es';
 import { Updater, useImmer } from 'use-immer';
+import { useQueryClient } from '@tanstack/react-query';
 
 import {
     useModal,
@@ -22,7 +23,11 @@ import ConsentFlowWriteSharing from './ConsentFlowWriteSharing';
 import ContractPermissionsAndDetailsText from './ContractPermissionsAndDetailsText';
 import PrivacyAndDataHeader from './PrivacyAndDataHeader';
 import { ContractAudience } from '../../components/contract-requests/ContractAudience';
+import { AddReferralOutcomeButton } from '../../components/contract-requests/AddReferralOutcomeButton';
 import ConsentFlowVerifiableDataSharingItem from './ConsentFlowVerifiableDataSharingItem';
+import ConsentFlowHcpAccess from './ConsentFlowHcpAccess';
+import { allowHcpFromTerms } from 'learn-card-base/hcp/allowFromTerms';
+import { chosenHcpCategories, hasHcpSection, needsHcpChoice } from './hcpTerms';
 
 import { curriedStateSlice } from '@learncard/helpers';
 import * as m from '../../paraglide/messages.js';
@@ -76,6 +81,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
     const brandingConfig = useBrandingConfig();
     const { guardedAction } = useGuardianGate();
     const currentUser = useCurrentUser();
+    const queryClient = useQueryClient();
 
     // Use passed termsUri/ownerDid if provided (e.g., from ManageDataSharingModal)
     // Otherwise fall back to useConsentFlow lookup
@@ -119,9 +125,6 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
     const updateSlice = curriedStateSlice(setTerms);
 
     const updateRead = curriedStateSlice(updateSlice('read'));
-
-    const updateWrite = curriedStateSlice(updateSlice('write'));
-    const updateWriteCredentials = curriedStateSlice(updateWrite('credentials'));
 
     const { initWallet } = useWallet();
     const readTerms = {
@@ -241,7 +244,8 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
         }
     };
 
-    const isUpdated = !isEqual(initialTerms, terms);
+    // Outcomes are saved separately; refreshing them doesn't change the permission draft.
+    const isUpdated = !isEqual(omit(initialTerms, 'outcomes'), omit(terms, 'outcomes'));
 
     const handleToggleAnonymize = () => {
         const nextAnonymize = !readTerms.anonymize;
@@ -284,11 +288,25 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
     };
 
     const handleToggleAllWriteToggles = () => {
-        updateWriteCredentials('categories', oldCategories => {
-            Object.keys(oldCategories).forEach(key => {
-                oldCategories[key] =
+        updateSlice('write', oldWrite => {
+            const { categories } = oldWrite.credentials;
+            Object.keys(categories).forEach(key => {
+                const enabled = Boolean(
                     !allWriteToggle ||
-                    contractDetails?.contract.write.credentials.categories[key]?.required;
+                    contractDetails?.contract.write.credentials.categories[key]?.required
+                );
+                // LC-2423: a category turned on here starts as Suggest only.
+                if (
+                    enabled &&
+                    !categories[key] &&
+                    oldWrite.credentials.canWrite?.[key] === undefined
+                ) {
+                    oldWrite.credentials.canWrite = {
+                        ...(oldWrite.credentials.canWrite ?? {}),
+                        [key]: false,
+                    };
+                }
+                categories[key] = enabled;
             });
         });
     };
@@ -349,6 +367,12 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
 
             <div className="min-h-0 flex-1 w-full flex flex-col gap-4 overflow-y-auto bg-grayscale-10 px-6 py-5">
                 <ContractAudience contract={contractDetails} testId="consent-shared-with" />
+                {isPostConsent && (
+                    <AddReferralOutcomeButton
+                        contractUri={contractDetails.uri}
+                        disabled={updatingTerms || isUpdated}
+                    />
+                )}
                 <div className="text-sm leading-relaxed text-grayscale-600 rounded-2xl border border-grayscale-200 bg-white w-full p-4 flex flex-col gap-3">
                     <ContractPermissionsAndDetailsText
                         contractDetails={contractDetails}
@@ -483,6 +507,14 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                     </div>
                 )}
 
+                {hasHcpSection(contractDetails.contract) && (
+                    <ConsentFlowHcpAccess
+                        contractDetails={contractDetails}
+                        terms={terms}
+                        setTerms={setTerms}
+                    />
+                )}
+
                 <div className="text-sm leading-relaxed text-grayscale-600 rounded-2xl border border-grayscale-200 bg-white w-full p-4 flex flex-col gap-4">
                     <h4 className="text-grayscale-900 text-sm font-medium leading-relaxed">
                         {contractCategoryWriteDataExists
@@ -554,7 +586,12 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                 compact
                 actionButtonLoading={updatingTerms}
                 actionButtonText={isPostConsent ? saveWord : undefined}
-                actionButtonDisabled={updatingTerms || loadingShareAllCredentials || !isUpdated}
+                actionButtonDisabled={
+                    updatingTerms ||
+                    loadingShareAllCredentials ||
+                    !isUpdated ||
+                    needsHcpChoice(terms, contractDetails.contract)
+                }
                 actionButtonColorClass={embedded ? 'bg-emerald-600' : undefined}
                 onActionButtonClick={async () => {
                     if (isPostConsent && isUpdated) {
@@ -563,6 +600,25 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                 await updateTerms(terms, shareDuration, () =>
                                     guardedAction(() => {})
                                 );
+                                // LC-2421: a category switched on needs a grant; switching
+                                // one off already narrows the app's access.
+                                const before = chosenHcpCategories(
+                                    initialTerms,
+                                    contractDetails.contract
+                                );
+                                const added = chosenHcpCategories(
+                                    terms,
+                                    contractDetails.contract
+                                ).some(category => !before.includes(category));
+                                if (added) {
+                                    // Only agents the person already connected: editing terms
+                                    // here must not reach the contract's other agents.
+                                    await allowHcpFromTerms(await initWallet(), {
+                                        contractUri: contractDetails.uri,
+                                        existingOnly: true,
+                                    });
+                                    void queryClient.invalidateQueries({ queryKey: ['hcp'] });
+                                }
                             });
                             presentToast('Successfully updated!', {
                                 type: ToastTypeEnum.Success,

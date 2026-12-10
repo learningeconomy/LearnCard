@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { IonIcon, IonSpinner } from '@ionic/react';
 import { closeOutline } from 'ionicons/icons';
-import { useCredentialCollection } from 'learn-card-base';
+import { useCredentialCollection, useTenantConfig } from 'learn-card-base';
 import useOnScreen from 'learn-card-base/hooks/useOnScreen';
 import PassportCredentialCard from './PassportCredentialCard';
 import { groupByRelativeTime } from './activityFeed.helpers';
 import * as m from '../../../paraglide/messages.js';
+import { getStagingCapstoneOpenButtonAttributes } from '../../../native-smoke/capstoneFixture';
 
 export const AllCredentialsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+    const { stage } = useTenantConfig();
     const collection = useCredentialCollection();
     const {
         records,
@@ -53,6 +55,7 @@ export const AllCredentialsModal: React.FC<{ onClose: () => void }> = ({ onClose
             </div>
 
             <div
+                id="wallet-all-credentials"
                 role="region"
                 aria-label={m['passport.activity.allCreds']()}
                 // Keyboard users need a tab stop to scroll records outside the viewport.
@@ -89,12 +92,25 @@ export const AllCredentialsModal: React.FC<{ onClose: () => void }> = ({ onClose
                         </p>
                         <div className="flex flex-wrap gap-3 justify-center sm:justify-start">
                             {group.items.map(record => (
-                                <PassportCredentialCard key={record.uri} record={record} />
+                                <PassportCredentialCard
+                                    key={record.uri}
+                                    record={record}
+                                    getOpenButtonAttributes={
+                                        stage === 'staging'
+                                            ? getStagingCapstoneOpenButtonAttributes
+                                            : undefined
+                                    }
+                                />
                             ))}
                         </div>
                     </div>
                 ))}
-                <div role="presentation" ref={sentinelRef} />
+                <div
+                    id="wallet-credentials-end"
+                    role="presentation"
+                    className="h-px"
+                    ref={sentinelRef}
+                />
                 {isFetching && !isPending && !isError && (
                     <div
                         role="status"

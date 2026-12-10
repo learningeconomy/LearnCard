@@ -1,3 +1,4 @@
+import { useHcpEnabled } from './pages/hcp/useHcpEnabled';
 import UnsubscribePage from './pages/unsubscribe/UnsubscribePage';
 import React, { Suspense } from 'react';
 import { Redirect, Route, Switch, useLocation } from 'react-router-dom';
@@ -59,6 +60,9 @@ const IssueCredentialPage = lazyWithRetry(() => import('./pages/issue/IssueCrede
 const BoostAFriendPage = lazyWithRetry(() => import('./pages/boostAFriend/BoostAFriendPage'));
 const SkillsPage = lazyWithRetry(() => import('./pages/skills/SkillsPage'));
 const AiInsights = lazyWithRetry(() => import('./pages/ai-insights/AiInsights'));
+const HcpPage = lazyWithRetry(() => import('./pages/hcp/HcpPage'));
+const HcpConnectPage = lazyWithRetry(() => import('./pages/hcp/HcpConnectPage'));
+const ConnectAppPage = lazyWithRetry(() => import('./pages/hcp/ConnectAppPage'));
 const PrivacySettingsPage = lazyWithRetry(
     () => import('./pages/privacy-settings/PrivacySettingsPage')
 );
@@ -95,6 +99,12 @@ const WalletServiceWorker = lazyWithRetry(
     () => import('./pages/walletServiceWorker/WalletServiceWorker')
 );
 const ClaimBoost = lazyWithRetry(() => import('./pages/claimBoost/ClaimBoost'));
+const RecognitionBatchReviewPage = lazyWithRetry(
+    () => import('./pages/recognition/RecognitionBatchReviewPage')
+);
+const RecognitionConnectPage = lazyWithRetry(
+    () => import('./pages/recognition/RecognitionConnectPage')
+);
 const ApproveAccount = lazyWithRetry(() => import('./pages/approveAccount/ApproveAccount'));
 
 const SocialBadgesPage = lazyWithRetry(() => import('./pages/socialBadgesPage/SocialBadgesPage'));
@@ -206,9 +216,17 @@ const PrivateRoute = ({
                     ? `/login?redirectTo=${encodeURIComponent(getInAppMessageEntryPath(location.pathname))}`
                     : rest.path === '/notifications'
                       ? '/login?redirectTo=%2Fnotifications'
-                      : rest.path === '/account/secure'
-                        ? '/login?redirectTo=%2Faccount%2Fsecure'
-                        : '/login'
+                      : rest.path === '/recognition/review/:batchId'
+                        ? '/login?redirectTo=' +
+                          encodeURIComponent(location.pathname + location.hash)
+                        : rest.path === '/account/secure'
+                          ? '/login?redirectTo=%2Faccount%2Fsecure'
+                          : rest.path === '/hcp' ||
+                              rest.path === '/hcp/connect' ||
+                              rest.path === '/connect-app' ||
+                              rest.path === '/recognition/connect'
+                            ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
+                            : '/login'
             }
         />
     );
@@ -227,6 +245,7 @@ export const Routes: React.FC = () => {
     const isLoggedIn = useIsLoggedIn();
     const location = useLocation<{ background: any }>();
     const flags = useFlags();
+    const hcpEnabled = useHcpEnabled();
     const learnCardAssistantEnabled = environment.DEV || Boolean(flags.enableLearnCardAssistant);
     // Pathways v2 visibility — see `usePathwaysEnabled` for the
     // tenant + LaunchDarkly layering. Same hook is used by the side
@@ -358,6 +377,12 @@ export const Routes: React.FC = () => {
                             path="/privacy-and-data"
                             component={PrivacySettingsPage}
                         />
+                        {hcpEnabled && <PrivateRoute exact path="/hcp" component={HcpPage} />}
+                        {hcpEnabled && (
+                            <PrivateRoute exact path="/hcp/connect" component={HcpConnectPage} />
+                        )}
+                        {/* LC-2464: production MCP sign-in consent; not behind enableHcp. */}
+                        <PrivateRoute exact path="/connect-app" component={ConnectAppPage} />
                         <PrivateRoute exact path="/resume-builder" component={ResumeBuilderPage} />
                         <PrivateRoute exact path="/ai/pathways" component={AiPathways} />
                         <Route
@@ -407,6 +432,16 @@ export const Routes: React.FC = () => {
                         <SentryRoute exact path="/connect/:profileId" component={ConnectPage} />
                         <SentryRoute exact path="/invite" component={InvitePage} />
                         <SentryRoute exact path="/claim/boost" component={ClaimBoost} />
+                        <PrivateRoute
+                            exact
+                            path="/recognition/connect"
+                            component={RecognitionConnectPage}
+                        />
+                        <PrivateRoute
+                            exact
+                            path="/recognition/review/:batchId"
+                            component={RecognitionBatchReviewPage}
+                        />
                         <SentryRoute exact path="/approve-account" component={ApproveAccount} />
                         <SentryRoute
                             exact

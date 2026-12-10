@@ -68,6 +68,8 @@ export type DashboardHeaderViewModel = {
     onNotificationsClick: () => void;
     unreadCount: number;
     roleSwitcher?: React.ReactNode;
+    /** The signed-in user's profile hasn't loaded yet; name and avatar render as placeholders. */
+    profileLoading?: boolean;
 };
 
 export type DashboardActivityViewModel = {
@@ -146,6 +148,25 @@ export type DashboardRecoveryPromptViewModel = {
     }) => void;
 };
 
+/** The ClassLink "keep your account" banner; present only while it should show. */
+export type DashboardKeepAccountViewModel = {
+    /**
+     * What is left: a personal email; then a PIN (escrow accounts), the current PIN once so
+     * the backup follows the new sign-in email (`confirmPin`; `confirmEmail` without a PIN:
+     * type the sign-in email), or a passkey or recovery phrase (`method`: accounts that
+     * cannot have escrow here).
+     */
+    step: 'email' | 'pin' | 'confirmPin' | 'confirmEmail' | 'method';
+    /** `pin` only: the PIN is locked, so the ask is for a new one. */
+    pinLocked?: boolean;
+    /** `method` only: a recovery phrase, where this device cannot make a passkey. */
+    phrase?: boolean;
+    /** "Keep your account after school" for a student, else "Keep your account". */
+    title: string;
+    onStart: () => void;
+    onSnooze: () => void;
+};
+
 export type DashboardViewModel = {
     brandName: string;
     collection?: {
@@ -155,6 +176,11 @@ export type DashboardViewModel = {
     };
     header: DashboardHeaderViewModel;
     heroSlot: DashboardHeroSlot;
+    /**
+     * What the hero shows depends on data that hasn't loaded yet (the profile, the credential
+     * count, or the saved goals), so neither card is right yet. It renders a skeleton instead.
+     */
+    heroLoading?: boolean;
     checklistItems: DashboardChecklistItem[];
     onDismissGetStarted: () => void;
     goalSummary: DashboardGoalSummary;
@@ -167,6 +193,10 @@ export type DashboardViewModel = {
     recoveryPrompt: DashboardRecoveryPromptViewModel;
     /** When true, the guardian approval banner replaces the recovery banner. */
     pendingGuardianApproval?: boolean;
+    /** When set (and no guardian approval is pending), replaces the recovery banner. */
+    keepAccount?: DashboardKeepAccountViewModel;
+    /** True while the keep-account check is loading: the banner slot stays empty. */
+    keepAccountPending?: boolean;
     dataTrust: DashboardDataTrustViewModel;
     activity: DashboardActivityViewModel;
     learningProfile: DashboardLearningProfileViewModel;
