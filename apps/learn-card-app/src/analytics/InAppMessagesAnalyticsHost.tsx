@@ -1,6 +1,9 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { useHistory } from 'react-router-dom';
 import { InAppMessageHost, useMyCampaigns } from 'learn-card-base';
+import { useIsLoggedIn } from 'learn-card-base/stores/currentUserStore';
+import { switchedProfileStore, walletStore } from 'learn-card-base/stores/walletStore';
+import { clearInAppMessageRequest } from 'learn-card-base/in-app-messages/deepLinkRequestStore';
 import { useAnalytics } from './context';
 import { AnalyticsEvents } from './events';
 import { useCampaignTestDelivery } from '../pages/campaigns/useCampaignTestDelivery';
@@ -48,5 +51,22 @@ const ActiveInAppMessagesAnalyticsHost: React.FC = () => {
  * the ClassLink account handoff has settled. School Connect keeps its existing behavior. */
 export const InAppMessagesAnalyticsHost: React.FC = () => {
     const { classLinkSignInHandoff } = useAppAuth();
+    // Observe the same profile identity as the shared message host, even while
+    // its presentation and campaign queries are intentionally unmounted.
+    const isLoggedIn = useIsLoggedIn();
+    const switchedDid = switchedProfileStore.use.switchedDid();
+    const wallet = walletStore.use.wallet();
+    const accountDid = isLoggedIn ? (switchedDid ?? wallet?.id.did() ?? null) : null;
+    const previous = useRef({ accountDid, handoff: classLinkSignInHandoff });
+    useLayoutEffect(() => {
+        if (
+            (previous.current.handoff || classLinkSignInHandoff) &&
+            previous.current.accountDid &&
+            previous.current.accountDid !== accountDid
+        ) {
+            clearInAppMessageRequest();
+        }
+        previous.current = { accountDid, handoff: classLinkSignInHandoff };
+    }, [accountDid, classLinkSignInHandoff]);
     return classLinkSignInHandoff ? null : <ActiveInAppMessagesAnalyticsHost />;
 };

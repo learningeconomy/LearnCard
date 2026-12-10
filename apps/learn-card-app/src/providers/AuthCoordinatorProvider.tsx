@@ -71,6 +71,7 @@ import {
 
 import currentUserStore from 'learn-card-base/stores/currentUserStore';
 import { walletStore, switchedProfileStore } from 'learn-card-base/stores/walletStore';
+import { clearInAppMessageRequest } from 'learn-card-base/in-app-messages/deepLinkRequestStore';
 import { pushUtilities } from 'learn-card-base/utils/pushUtilities';
 import { getRandomBaseColor } from 'learn-card-base/helpers/colorHelpers';
 import { getCurrentUserPrivateKey } from 'learn-card-base/helpers/privateKeyHelpers';
@@ -1476,6 +1477,7 @@ const AuthSessionManager: React.FC<{
         [signInAdapter]
     );
     const clearCachedAccount = useCallback(() => {
+        clearInAppMessageRequest();
         clearSwitchedProfileSelection();
         authUserStore.set.setUser(null);
         authStore.set.typeOfLogin(null);
@@ -2628,6 +2630,9 @@ const AuthCoordinatorSessionProvider: React.FC<AppAuthCoordinatorProviderProps> 
     // Consolidates all app-specific store/DB/storage clearing in one place.
     const handleAppLogout = useCallback(async () => {
         clearClassLinkDisplayName();
+        // Unlike IndexedDB teardown, this memory-only intent can be cleared
+        // synchronously as soon as account logout begins.
+        clearInAppMessageRequest();
         clearSwitchedProfileSelection();
         try {
             await queryClient.clear();
