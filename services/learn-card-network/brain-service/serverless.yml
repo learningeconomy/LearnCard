@@ -385,6 +385,17 @@ functions:
             - httpApi: ANY /oauth/{path+}
             - httpApi: ANY /mcp
 
+    recognitionOAuth:
+        handler: lambda.recognitionOAuthHandler
+        vpc:
+            securityGroupIds:
+                - 'Fn::GetAtt': [ServerlessSecurityGroup, GroupId]
+            subnetIds:
+                - Ref: PrivateSubnetA
+        events:
+            - httpApi: GET /.well-known/oauth-authorization-server/recognition/oauth
+            - httpApi: ANY /recognition/oauth/{path+}
+
     skillsViewer:
         handler: lambda.skillsViewerHandler
         vpc:

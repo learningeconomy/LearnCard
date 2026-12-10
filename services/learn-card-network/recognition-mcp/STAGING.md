@@ -55,3 +55,31 @@ The repository integration test can prove signed-token verification through a re
 bun run --cwd services/learn-card-network/recognition-mcp test:integration \
     test/brain-integration.spec.ts -t "serves staging discovery"
 ```
+
+## Self-serve sign-in with ChatGPT
+
+With self-serve enabled, the user adds the Recognition URL as a custom MCP server, chooses OAuth with Client ID Metadata Documents (CIMD), then signs in to LearnCard to select an organization and a published badge. LearnCard shows organizations the signed-in account directly controls or manages. Consent creates one revocable draft grant for the selected badge. Scheduled draft approval and claiming use the existing LearnCard flows.
+
+The first self-serve slice uses 15-minute access tokens. After a token expires, the user reconnects and consents again. Use the server's ChatGPT CIMD option with the public-client token endpoint authentication method (`none`).
+
+1. Deploy Brain and the LearnCard app with the Recognition OAuth endpoints and `/recognition/connect` page. The staging issuer is `https://staging.network.learncard.com/recognition/oauth`. The discovery document is at `/.well-known/oauth-authorization-server/recognition/oauth`. Configure Brain's staged runtime below. Leave production unset.
+
+    | Brain setting                   | Value                                                                                   |
+    | ------------------------------- | --------------------------------------------------------------------------------------- |
+    | `RECOGNITION_OAUTH_ISSUER_URL`  | Canonical Brain issuer URL above                                                        |
+    | `RECOGNITION_RESOURCE_URL`      | The canonical HTTPS Recognition MCP origin, including its root slash                    |
+    | `RECOGNITION_SITE_URL`          | `https://staging.learncard.ai`                                                          |
+    | `RECOGNITION_OAUTH_SIGNING_KEY` | A dedicated P-256 private key in PEM form, base64-encoded, in the staging secret bundle |
+    | `RECOGNITION_OAUTH_BROKER_KEY`  | A 32-byte unpadded base64url key in the staging secret bundle and on the Fly app        |
+
+    If LearnCard staging is deployed without a runtime bundle, set the three URLs as variables and the two keys as secrets in the `learn-cloud-network-api-staging` GitHub environment. The Brain deploy only forwards these fallback values for LearnCard staging. Leave the settings unset until enabling the issuer.
+
+2. Attach the Recognition hostname and enable `RECOGNITION_SELF_SERVE=true` on the existing staging MCP app. Set the same resource and issuer URLs, `RECOGNITION_OAUTH_JWKS_URL` to the issuer URL plus `/jwks.json`, and the same broker key as a Fly secret. Use the existing **Deploy AI Passport MCP server** staging job.
+3. In ChatGPT, add and connect the MCP URL. In LearnCard, choose an organization and a published badge and allow draft access. Back in chat, list the badge and draft a sample nomination. Revoke the grant in LearnCard, then confirm the same ChatGPT connection can no longer list the badge.
+
+The integration test uses a fresh Neo4j and Redis stack, a real Brain consent request, an ES256 access token, and the MCP transport.
+
+```sh
+bun run --cwd services/learn-card-network/recognition-mcp test:integration \
+    test/self-serve-integration.spec.ts
+```

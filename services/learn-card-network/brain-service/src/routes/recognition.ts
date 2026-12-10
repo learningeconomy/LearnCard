@@ -50,6 +50,7 @@ import {
     getRecognitionDraftTemplateIds,
     RECOGNITION_DRAFT_GRANT_PREFIX,
 } from 'src/recognition/grants';
+import { canReviewRecognitionOAuthDraft } from 'src/recognition/oauth/bindings';
 import type { ProfileType } from 'types/profile';
 
 import { recognitionAuthorProcedures } from './recognition-authoring';
@@ -113,7 +114,7 @@ const checkApprover = async (
     throw denied;
 };
 
-const getRecognitionTemplate = async (
+export const getRecognitionTemplate = async (
     boost: BoostInstance,
     issuerProfileId: string,
     issuerDid?: string
@@ -143,6 +144,14 @@ const getRecognitionTemplate = async (
     return undefined;
 };
 
+export const getClaimableRecognitionTemplate = async (
+    boost: BoostInstance,
+    issuer: Pick<ProfileType, 'profileId' | 'did'>
+): Promise<RecognitionTemplate | undefined> => {
+    const template = await getRecognitionTemplate(boost, issuer.profileId, issuer.did);
+    return template && (await isBoostViewableByClaimLink(boost)) ? template : undefined;
+};
+
 const readReview = async (
     input: z.infer<typeof reviewInput>,
     domain: string,
@@ -157,20 +166,20 @@ const readReview = async (
             message: 'Badge draft is unavailable.',
         });
 
-    const [grant, ownedGrant, boost, recipient] = await Promise.all([
+    const [grant, boost, recipient] = await Promise.all([
         getAuthGrantById(grantId),
-        isAuthGrantAssociatedWithProfile(grantId, issuerProfileId),
         getBoostById(draft.boostId),
         getProfileByProfileId(draft.recipientProfileId),
     ]);
     if (
         !grant ||
         grant.status !== 'active' ||
-        !grant.challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX) ||
         grant.actAs ||
-        (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()) ||
+        (grant.expiresAt && !(Date.parse(grant.expiresAt) > Date.now())) ||
         !getRecognitionDraftTemplateIds(grant.scope)?.has(draft.boostId) ||
-        !ownedGrant
+        !(grant.challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)
+            ? await isAuthGrantAssociatedWithProfile(grantId, issuerProfileId)
+            : await canReviewRecognitionOAuthDraft(grant, domain, issuerProfileId, draft.boostId))
     ) {
         throw new TRPCError({
             code: 'FORBIDDEN',
@@ -185,8 +194,8 @@ const readReview = async (
         });
     }
 
-    const template = boost && (await getRecognitionTemplate(boost, issuerProfileId, owner.did));
-    if (!boost || !template || !(await isBoostViewableByClaimLink(boost))) {
+    const template = boost && (await getClaimableRecognitionTemplate(boost, owner));
+    if (!boost || !template) {
         throw new TRPCError({
             code: 'FORBIDDEN',
             message: 'This badge template is unavailable for claiming.',
@@ -582,8 +591,11 @@ export const recognitionRouter = t.router({
         }),
 
     getDraftGrantBinding: recognitionDraftRoute
-        .output(z.object({ grantId: z.string().min(1) }))
-        .query(({ ctx }) => ({ grantId: ctx.recognitionDraftGrant.id })),
+        .output(z.object({ grantId: z.string().min(1), subject: z.string().optional() }))
+        .query(({ ctx }) => ({
+            grantId: ctx.recognitionDraftGrant.id,
+            subject: ctx.recognitionDraftGrant.subject,
+        })),
 
     listRecognitionTemplates: recognitionDraftRoute
         .input(RecognitionTemplateListInputValidator)

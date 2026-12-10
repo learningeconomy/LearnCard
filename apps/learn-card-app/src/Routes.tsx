@@ -102,6 +102,9 @@ const ClaimBoost = lazyWithRetry(() => import('./pages/claimBoost/ClaimBoost'));
 const RecognitionBatchReviewPage = lazyWithRetry(
     () => import('./pages/recognition/RecognitionBatchReviewPage')
 );
+const RecognitionConnectPage = lazyWithRetry(
+    () => import('./pages/recognition/RecognitionConnectPage')
+);
 const ApproveAccount = lazyWithRetry(() => import('./pages/approveAccount/ApproveAccount'));
 
 const SocialBadgesPage = lazyWithRetry(() => import('./pages/socialBadgesPage/SocialBadgesPage'));
@@ -220,7 +223,8 @@ const PrivateRoute = ({
                           ? '/login?redirectTo=%2Faccount%2Fsecure'
                           : rest.path === '/hcp' ||
                               rest.path === '/hcp/connect' ||
-                              rest.path === '/connect-app'
+                              rest.path === '/connect-app' ||
+                              rest.path === '/recognition/connect'
                             ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
                             : '/login'
             }
@@ -428,6 +432,11 @@ export const Routes: React.FC = () => {
                         <SentryRoute exact path="/connect/:profileId" component={ConnectPage} />
                         <SentryRoute exact path="/invite" component={InvitePage} />
                         <SentryRoute exact path="/claim/boost" component={ClaimBoost} />
+                        <PrivateRoute
+                            exact
+                            path="/recognition/connect"
+                            component={RecognitionConnectPage}
+                        />
                         <PrivateRoute
                             exact
                             path="/recognition/review/:batchId"
