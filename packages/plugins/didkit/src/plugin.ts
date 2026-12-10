@@ -73,6 +73,10 @@ export const getDidKitPlugin = async (
             generateEd25519KeyFromBytes: (_learnCard, bytes) =>
                 JSON.parse(generateEd25519KeyFromBytes(bytes)),
 
+            /**
+             * Hazmat: uses `bytes` directly as the raw secp256k1 scalar. Do not pass a LearnCard
+             * seed; use `learnCard.id.keypair('secp256k1')` or `deriveSecp256k1KeyBytesFromSeed`.
+             */
             generateSecp256k1KeyFromBytes: (_learnCard, bytes) =>
                 JSON.parse(generateSecp256k1KeyFromBytes(bytes)),
 

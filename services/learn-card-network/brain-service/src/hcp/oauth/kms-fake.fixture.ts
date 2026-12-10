@@ -1,19 +1,35 @@
 /**
- * Tests only: a stand-in for AWS KMS at the HcpTokenSigner seam. It holds a real P-256
+ * Tests only: a stand-in for AWS KMS at the HcpTokenSigner seam. It holds a real P-384
  * key and answers GetPublicKey (SPKI DER) and Sign with MessageType DIGEST the way KMS
- * does: ECDSA over the 32-byte digest as given (no second hash), DER-encoded.
+ * does: ECDSA over the 48-byte digest as given (no second hash), DER-encoded.
  *
  * Node's crypto always hashes before ECDSA, so the digest signature is computed here
  * with plain BigInt arithmetic (RFC 6979 is not needed for a test fake; k is random).
  */
 import { createPublicKey, generateKeyPairSync, randomBytes, type KeyObject } from 'node:crypto';
 
-const P = BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
-const N = BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+import {
+    HCP_FIELD_BYTES,
+    HCP_JWK_CRV,
+    HCP_KMS_KEY_SPEC,
+    HCP_KMS_SIGNING_ALGORITHM,
+} from '../v1/service/jws-profile';
+
+// P-384 (FIPS 186-5 / SEC 2 secp384r1).
+const P = BigInt(
+    '0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff'
+);
+const N = BigInt(
+    '0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973'
+);
 const A = P - 3n;
 const G: Point = [
-    BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
-    BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5'),
+    BigInt(
+        '0xaa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7'
+    ),
+    BigInt(
+        '0x3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f'
+    ),
 ];
 type Point = [bigint, bigint] | null;
 
@@ -60,7 +76,7 @@ export const signDigestDer = (privateKey: KeyObject, digest: Uint8Array): Buffer
     const d = big(Buffer.from(privateKey.export({ format: 'jwk' }).d!, 'base64url'));
     const z = big(digest);
     for (;;) {
-        const k = mod(big(randomBytes(32)), N);
+        const k = mod(big(randomBytes(48)), N);
         if (k === 0n) continue;
         const r = mod(mul(k, G)![0], N);
         if (r === 0n) continue;
@@ -80,7 +96,7 @@ export class FakeSignCommand {
             KeyId: string;
             Message: Uint8Array;
             MessageType: 'DIGEST';
-            SigningAlgorithm: 'ECDSA_SHA_256';
+            SigningAlgorithm: typeof HCP_KMS_SIGNING_ALGORITHM;
         }
     ) {}
 }
@@ -116,7 +132,7 @@ export const createFakeKms = (
     let target = '';
     const addKey = () => {
         target = `${ARN_PREFIX}${keys.size.toString().padStart(8, '0')}-0000-4000-8000-000000000000`;
-        keys.set(target, generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey);
+        keys.set(target, generateKeyPairSync('ec', { namedCurve: HCP_JWK_CRV }).privateKey);
         return target;
     };
     addKey();
@@ -141,9 +157,9 @@ export const createFakeKms = (
                     const keyArn = resolve(command.input.KeyId);
                     return {
                         KeyId: keyArn,
-                        KeySpec: 'ECC_NIST_P256',
+                        KeySpec: HCP_KMS_KEY_SPEC,
                         KeyUsage: 'SIGN_VERIFY',
-                        SigningAlgorithms: ['ECDSA_SHA_256'],
+                        SigningAlgorithms: [HCP_KMS_SIGNING_ALGORITHM],
                         PublicKey: createPublicKey(keys.get(keyArn)!).export({
                             format: 'der',
                             type: 'spki',
@@ -156,10 +172,10 @@ export const createFakeKms = (
                     signKeyIds.push(command.input.KeyId);
                     if (
                         command.input.MessageType !== 'DIGEST' ||
-                        command.input.Message.length !== 32
+                        command.input.Message.length !== HCP_FIELD_BYTES
                     )
-                        throw new Error('ValidationException: expected a SHA-256 digest');
-                    if (command.input.SigningAlgorithm !== 'ECDSA_SHA_256')
+                        throw new Error('ValidationException: expected a SHA-384 digest');
+                    if (command.input.SigningAlgorithm !== HCP_KMS_SIGNING_ALGORITHM)
                         throw new Error('ValidationException: wrong signing algorithm');
                     const key = keys.get(resolve(command.input.KeyId))!;
                     return { Signature: signDigestDer(key, command.input.Message) };

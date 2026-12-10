@@ -5,6 +5,7 @@ import {
     consumeClassLinkAttempt,
     createClassLinkAttempt,
     getClassLinkRedirectUri,
+    getClassLinkPage,
     peekClassLinkAttemptIntent,
 } from './classlinkPkce';
 
@@ -39,6 +40,16 @@ describe('ClassLink PKCE attempt store', () => {
         sessionStorage.clear();
         localStorage.clear();
         vi.mocked(Capacitor.isNativePlatform).mockReturnValue(false);
+    });
+
+    it('keeps the sign-in layout scoped to the Launchpad and matching callback intent', async () => {
+        const { state } = await createClassLinkAttempt({ intent: 'connect' });
+        expect(getClassLinkPage('/auth/classlink/start/', '?code=launch')).toBe('start');
+        expect(getClassLinkPage(CLASSLINK_CALLBACK_PATH, '?code=launch')).toBe('signIn');
+        expect(getClassLinkPage(CLASSLINK_CALLBACK_PATH, '?state=unrelated')).toBe('signIn');
+        expect(getClassLinkPage(CLASSLINK_CALLBACK_PATH, '?state=' + state)).toBe('connect');
+        expect(getClassLinkPage('/school-connect', '')).toBeNull();
+        expect(getClassLinkPage(CLASSLINK_CALLBACK_PATH + '/extra', '')).toBeNull();
     });
 
     it('derives the S256 code challenge as base64url(SHA-256(verifier))', async () => {

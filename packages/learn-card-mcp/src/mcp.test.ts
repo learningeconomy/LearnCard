@@ -1,5 +1,6 @@
 import type { AddressInfo } from 'node:net';
-import type { Server } from 'node:http';
+import { EventEmitter, once } from 'node:events';
+import { createServer, type Server } from 'node:http';
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -9,6 +10,7 @@ import { z } from 'zod';
 
 import {
     createMcpApp,
+    createMcpServer,
     OAuthError,
     InvalidTokenError,
     InsufficientScopeError,
@@ -24,6 +26,12 @@ import {
 
 const VALID_TOKEN = 'valid-token';
 const PRIVATE_DETAIL = 'SYNTHETIC_PRIVATE_DRIVER_DETAIL';
+const ALLOWED_ORIGIN = 'https://connector.example.test';
+const UI_RESOURCE = {
+    name: 'Preview card',
+    uri: 'ui://test/preview.html',
+    html: '<h1>Preview card</h1>',
+} as const;
 
 const require = createRequire(import.meta.url);
 const foreignSdkDirectory = mkdtempSync(join(tmpdir(), 'learncard-mcp-sdk-'));
@@ -64,6 +72,15 @@ const readOnly = {
 type Gate = { resolve: (value: string) => void };
 const gates: Gate[] = [];
 let onGate: (() => void) | undefined;
+
+const previewTool = defineMcpTool({
+    name: 'show-preview',
+    title: 'Show preview',
+    description: 'Returns a preview with an optional card.',
+    annotations: readOnly,
+    uiResourceUri: UI_RESOURCE.uri,
+    handler: async () => jsonToolResponse({ title: 'Preview card' }),
+});
 
 const tools: McpToolDefinition[] = [
     defineMcpTool({
@@ -123,6 +140,7 @@ const tools: McpToolDefinition[] = [
                 argsContainToken: 'token' in args,
             }),
     }),
+    previewTool,
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -137,11 +155,13 @@ beforeAll(async () => {
     const app = createMcpApp({
         serverInfo: { name: 'test-mcp', version: '0.0.0' },
         tools,
+        uiResources: [UI_RESOURCE],
         auth: {
             provider,
             issuerUrl: 'https://auth.example.test',
             baseUrl: 'https://mcp.example.test',
         },
+        allowedOrigins: [ALLOWED_ORIGIN],
         skills: [{ name: 'hello', description: 'Says hello', content: '# Hello' }],
         onEvent: (...args) => {
             events.push({ level: args[0], event: args[1] });
@@ -159,11 +179,18 @@ afterAll(async () => {
     rmSync(foreignSdkDirectory, { recursive: true, force: true });
 });
 
-const rpc = (token: string | undefined, id: number, method: string, params: unknown = {}) =>
+const rpc = (
+    token: string | undefined,
+    id: number,
+    method: string,
+    params: unknown = {},
+    origin?: string
+) =>
     fetch(`${baseUrl}/`, {
         method: 'POST',
         headers: {
             ...(token ? { authorization: `Bearer ${token}` } : {}),
+            ...(origin ? { origin } : {}),
             'content-type': 'application/json',
             accept: 'application/json, text/event-stream',
         },
@@ -225,6 +252,23 @@ describe('createOAuthProxyProvider', () => {
 });
 
 describe('createMcpApp', () => {
+    it('returns 405 when clients probe for an SSE listening stream', async () => {
+        const response = await fetch(`${baseUrl}/`, { headers: { accept: 'text/event-stream' } });
+        expect(response.status).toBe(405);
+        expect(response.headers.get('allow')).toBe('POST');
+    });
+
+    it('rejects an unconfigured Origin before requiring bearer authentication', async () => {
+        const response = await rpc(undefined, 1, 'tools/list', {}, 'https://other.example.test');
+        expect(response.status).toBe(403);
+        expect(response.headers.get('www-authenticate')).toBeNull();
+    });
+
+    it('accepts a configured Origin', async () => {
+        const response = await rpc(VALID_TOKEN, 1, 'tools/list', {}, ALLOWED_ORIGIN);
+        expect(response.status).toBe(200);
+    });
+
     it('requires a bearer token and points at protected resource metadata', async () => {
         const response = await rpc(undefined, 1, 'tools/list');
         expect(response.status).toBe(401);
@@ -279,9 +323,11 @@ describe('createMcpApp', () => {
     });
 
     it('serves OAuth metadata naming the authorization server', async () => {
-        const resource = await readJson(
-            await fetch(`${baseUrl}/.well-known/oauth-protected-resource`)
-        );
+        const resourceResponse = await fetch(`${baseUrl}/.well-known/oauth-protected-resource`, {
+            headers: { origin: 'https://other.example.test' },
+        });
+        expect(resourceResponse.headers.get('access-control-allow-origin')).toBe('*');
+        const resource = await readJson(resourceResponse);
         expect(resource.authorization_servers).toEqual(['https://auth.example.test/']);
         const server = await readJson(
             await fetch(`${baseUrl}/.well-known/oauth-authorization-server`)
@@ -289,12 +335,196 @@ describe('createMcpApp', () => {
         expect(server.issuer).toBe('https://auth.example.test/');
     });
 
+    it('does not dispatch a tool request after the client disconnects during authentication', async () => {
+        const lifecycle = new EventEmitter();
+        const verificationStarted = once(lifecycle, 'verificationStarted');
+        const resumeVerification = once(lifecycle, 'resumeVerification');
+        const verificationFinished = once(lifecycle, 'verificationFinished');
+        const serverSawDisconnect = once(lifecycle, 'disconnect');
+        const slowProvider = createOAuthProxyProvider({
+            authorizationServerUrl: 'https://auth.example.test',
+            getClient: async () => undefined,
+            verifyAccessToken: async token => {
+                lifecycle.emit('verificationStarted');
+                await resumeVerification;
+                const auth = await provider.verifyAccessToken(token);
+                lifecycle.emit('verificationFinished');
+                return auth;
+            },
+        });
+        const resolveToolDefinitions = vi.fn(() => tools);
+        const app = createMcpApp({
+            serverInfo: { name: 'test-mcp', version: '0.0.0' },
+            tools: resolveToolDefinitions,
+            uiResources: [UI_RESOURCE],
+            auth: {
+                provider: slowProvider,
+                issuerUrl: 'https://auth.example.test',
+                baseUrl: 'https://mcp.example.test',
+            },
+        });
+        const listener = createServer((request, response) => {
+            response.once('close', () => lifecycle.emit('disconnect'));
+            app(request, response);
+        });
+        await new Promise<void>(resolve => listener.listen(0, '127.0.0.1', resolve));
+
+        const controller = new AbortController();
+        try {
+            const port = (listener.address() as AddressInfo).port;
+            const request = fetch(`http://127.0.0.1:${port}/`, {
+                method: 'POST',
+                headers: {
+                    authorization: `Bearer ${VALID_TOKEN}`,
+                    'content-type': 'application/json',
+                    accept: 'application/json, text/event-stream',
+                },
+                body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+                signal: controller.signal,
+            });
+            const clientSawDisconnect = expect(request).rejects.toMatchObject({
+                name: 'AbortError',
+            });
+
+            await verificationStarted;
+            controller.abort();
+            await Promise.all([clientSawDisconnect, serverSawDisconnect]);
+            lifecycle.emit('resumeVerification');
+            await verificationFinished;
+            await new Promise<void>(resolve => setImmediate(resolve));
+
+            // The startup registry is the only server that should have been built.
+            expect(resolveToolDefinitions).toHaveBeenCalledTimes(1);
+        } finally {
+            controller.abort();
+            lifecycle.emit('resumeVerification');
+            await new Promise<void>(resolve => listener.close(() => resolve()));
+        }
+    });
+
+    it.each([
+        { protectedResourceMetadataPath: undefined, preserveIssuerIdentifier: false },
+        {
+            protectedResourceMetadataPath: '/discovery/recognition',
+            preserveIssuerIdentifier: false,
+        },
+        { protectedResourceMetadataPath: '/discovery/recognition', preserveIssuerIdentifier: true },
+    ])(
+        'serves the metadata named in the challenge for path $protectedResourceMetadataPath with issuer preservation $preserveIssuerIdentifier',
+        async ({ protectedResourceMetadataPath, preserveIssuerIdentifier }) => {
+            const publicUrl = 'https://mcp.example.test/mcp';
+            const issuerUrl = 'https://auth.example.test';
+            const expectedIssuer = preserveIssuerIdentifier ? issuerUrl : `${issuerUrl}/`;
+            const scopesSupported = ['example:read'];
+            const canonicalPath = '/.well-known/oauth-protected-resource/mcp';
+            const discoveryPath = protectedResourceMetadataPath ?? canonicalPath;
+            const app = createMcpApp({
+                serverInfo: { name: 'test-mcp', version: '0.0.0' },
+                tools: [],
+                mcpPath: '/mcp',
+                auth: {
+                    provider,
+                    issuerUrl,
+                    baseUrl: publicUrl,
+                    scopesSupported,
+                    protectedResourceMetadataPath,
+                    preserveIssuerIdentifier,
+                },
+            });
+            const listener = await new Promise<Server>(resolve => {
+                const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+            });
+            try {
+                const origin = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
+                const challenge = await fetch(`${origin}/mcp`, { method: 'POST' });
+                expect(challenge.status).toBe(401);
+                expect(challenge.headers.get('www-authenticate')).toContain(
+                    `resource_metadata="${new URL(discoveryPath, publicUrl).href}"`
+                );
+                for (const path of new Set([discoveryPath, canonicalPath])) {
+                    const resource = await fetch(`${origin}${path}`, { redirect: 'error' });
+                    expect(resource.status).toBe(200);
+                    expect(await resource.json()).toEqual({
+                        resource: publicUrl,
+                        authorization_servers: [expectedIssuer],
+                        scopes_supported: scopesSupported,
+                    });
+                }
+                const authorizationServer = await fetch(
+                    `${origin}/.well-known/oauth-authorization-server`
+                );
+                expect(await authorizationServer.json()).toMatchObject({ issuer: expectedIssuer });
+            } finally {
+                await new Promise<void>(resolve => listener.close(() => resolve()));
+            }
+        }
+    );
+
     it('lists tools with their required annotations', async () => {
         const response = await rpc(VALID_TOKEN, 1, 'tools/list');
         const body = await readJson(response);
         const whoami = body.result.tools.find((tool: { name: string }) => tool.name === 'whoami');
         expect(whoami.annotations).toEqual({ title: 'Who am I', ...readOnly });
     });
+
+    it('links an opted-in tool to an authenticated MCP Apps HTML resource', async () => {
+        const { tools: advertisedTools } = (await readJson(await rpc(VALID_TOKEN, 1, 'tools/list')))
+            .result;
+        expect(advertisedTools).toContainEqual(
+            expect.objectContaining({
+                name: 'show-preview',
+                _meta: { ui: { resourceUri: UI_RESOURCE.uri } },
+            })
+        );
+        expect(
+            advertisedTools.find((tool: { name: string }) => tool.name === 'whoami')._meta
+        ).toBeUndefined();
+
+        const mimeType = 'text/html;profile=mcp-app';
+        const list = await readJson(await rpc(VALID_TOKEN, 2, 'resources/list'));
+        expect(list.result.resources).toEqual([
+            expect.objectContaining({ uri: UI_RESOURCE.uri, mimeType }),
+        ]);
+        const params = { uri: UI_RESOURCE.uri };
+        const read = await readJson(await rpc(VALID_TOKEN, 3, 'resources/read', params));
+        expect(read.result.contents).toEqual([{ ...params, mimeType, text: UI_RESOURCE.html }]);
+        expect((await rpc(undefined, 4, 'resources/read', params)).status).toBe(401);
+
+        const call = await readJson(
+            await rpc(VALID_TOKEN, 5, 'tools/call', { name: 'show-preview' })
+        );
+        expect(call.result.structuredContent).toEqual({ title: 'Preview card' });
+    });
+
+    it('rejects a tool whose UI resource is missing from the app definition', () => {
+        expect(() =>
+            createMcpApp({
+                serverInfo: { name: 'missing-resource', version: '0.0.0' },
+                tools: [previewTool],
+                auth: { provider, issuerUrl: 'https://a.test', baseUrl: 'https://b.test' },
+            })
+        ).toThrow(/unregistered UI resource/);
+    });
+
+    it('rejects duplicate UI resource URIs during registration', () => {
+        expect(() =>
+            createMcpServer({ name: 'test-mcp', version: '0.0.0' }, [], undefined, [
+                UI_RESOURCE,
+                { ...UI_RESOURCE, name: 'Duplicate preview card' },
+            ])
+        ).toThrow(/Duplicate MCP Apps resource/);
+    });
+
+    it.each(['ui:///preview.html', 'ui://[invalid'] as const)(
+        'rejects a hostless or malformed resource URI during registration: %s',
+        uri => {
+            expect(() =>
+                createMcpServer({ name: 'test-mcp', version: '0.0.0' }, [], undefined, [
+                    { ...UI_RESOURCE, uri },
+                ])
+            ).toThrow(/MCP Apps resource needs a ui:\/\/ URI with a host/);
+        }
+    );
 
     it('turns McpToolError into a typed tool error', async () => {
         events.length = 0;

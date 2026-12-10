@@ -24,9 +24,11 @@ export const referralContract = (
     tenants: TenantSchemas
 ): ConsentFlowContract => {
     const personal: ConsentFlowContract['read']['personal'] = {};
-    const categories: ConsentFlowContract['read']['credentials']['categories'] = {
-        [program.outcomes.category]: { required: !!program.outcomes.required },
-    };
+    const { outcomes } = program;
+    const outcomeCategories: ConsentFlowContract['write']['credentials']['categories'] = {};
+    if (outcomes.mode !== 'learner-uploaded')
+        outcomeCategories[outcomes.category] = { required: !!outcomes.required };
+    const categories = { ...outcomeCategories };
     for (const ask of program.asks?.personal ?? []) {
         const { key, required } = typeof ask === 'string' ? { key: ask, required: false } : ask;
         personal[key] = { required };
@@ -50,17 +52,22 @@ export const referralContract = (
         );
     }
     return {
+        ...(outcomes.mode === 'learner-uploaded' &&
+            outcomes.expectedIssuers && {
+                expectedIssuers: outcomes.expectedIssuers,
+            }),
         read: { personal, credentials: { categories } },
         write: {
             personal: {},
-            credentials: {
-                categories: {
-                    [program.outcomes.category]: { required: !!program.outcomes.required },
-                },
-            },
+            credentials: { categories: outcomeCategories },
         },
     };
 };
+
+export const describeReferralWriters = ({ outcomes }: ReferralProgram): string =>
+    outcomes.mode === 'learner-uploaded'
+        ? 'learner-selected uploads, no additional writer'
+        : `writers ${outcomes.issuer}`;
 
 export const describeReferralScopes = (contract: ConsentFlowContract): string => {
     const list = (scopes: ConsentFlowContract['read']['personal']) =>
@@ -68,8 +75,13 @@ export const describeReferralScopes = (contract: ConsentFlowContract): string =>
             .map(([key, scope]) => key + (scope.required ? ' (required)' : ''))
             .join(', ');
     return [
-        'read ' + list({ ...contract.read.personal, ...contract.read.credentials.categories }),
-        'write ' + list(contract.write.credentials.categories),
+        'read ' +
+            (list({ ...contract.read.personal, ...contract.read.credentials.categories }) ||
+                'none'),
+        'write ' + (list(contract.write.credentials.categories) || 'none'),
+        ...(contract.expectedIssuers
+            ? ['expected issuers ' + (contract.expectedIssuers.join(', ') || 'none')]
+            : []),
     ].join('; ');
 };
 
@@ -116,8 +128,12 @@ export const planReferralContract = async (
     dryRun: boolean,
     allowReconsent: boolean
 ): Promise<ReferralContractPlan> => {
-    const { name, partner, referrers: recipients } = program;
-    const writers = program.outcomes.issuer === partner ? [] : [program.outcomes.issuer];
+    const { name, partner, outcomes, referrers: recipients } = program;
+    const writers =
+        outcomes.mode === 'learner-uploaded' || outcomes.issuer === partner
+            ? []
+            : [outcomes.issuer];
+    const outcomeDetail = describeReferralWriters(program);
     const uri = await findProgramContract(owner, name);
     const record = (changes: OrgChange[], action: OrgChange['action'], detail: string, id = uri) =>
         changes.push({ resource: 'referralContract', name, action, detail, id });
@@ -136,7 +152,7 @@ export const planReferralContract = async (
                 record(
                     changes,
                     dryRun ? 'would-create' : 'created',
-                    `owner ${partner}, writers ${writers.join(', ') || partner}, recipients ${recipients.join(', ')} (fixed after first consent); ${describeReferralScopes(contract)}`,
+                    `owner ${partner}, ${outcomeDetail}, recipients ${recipients.join(', ')} (fixed after first consent); ${describeReferralScopes(contract)}`,
                     createdUri
                 );
                 return createdUri;
@@ -159,6 +175,19 @@ export const planReferralContract = async (
         expectedRecipients: current.recipients?.map(recipient => recipient.profileId) ?? [],
     };
     const audience = await owner.reconcileReferralAudience({ ...audienceInput, dryRun: true });
+    // The stored contract has no outcome-mode tag. Direct issuance always writes a
+    // category, including when the partner is the issuer and there is no extra writer.
+    const currentDirectIssuance =
+        Object.keys(current.contract.write.credentials.categories).length > 0 ||
+        audience.writers.length > 0;
+    if (outcomes.mode === 'learner-uploaded' && currentDirectIssuance)
+        throw new ReferralConfigurationError(
+            'Changing a direct-issuance referral to learner uploads is unsupported. Use a new program name and a dedicated recipient.'
+        );
+    if (outcomes.mode !== 'learner-uploaded' && !currentDirectIssuance)
+        throw new ReferralConfigurationError(
+            'Changing a learner-uploaded referral to direct issuance is unsupported. Use a new program name and a dedicated recipient.'
+        );
     if (audience.changed && audience.frozen) {
         const detail = 'Recipients are frozen after first consent. This needs a new contract.';
         if (!dryRun) throw new ReferralConfigurationError(detail);
@@ -171,6 +200,20 @@ export const planReferralContract = async (
             },
         };
     }
+    // The service cannot enable a new delivery agent after anyone has consented.
+    if (
+        outcomes.mode === 'learner-uploaded' &&
+        audience.frozen &&
+        recipients.some(
+            id =>
+                !current.readableDeliveryRecipients?.some(
+                    r => r.profileId === id && r.enabled && r.disclosureVersion === '2'
+                )
+        )
+    )
+        throw new ReferralConfigurationError(
+            'This referral has already received consent without the required v2 delegation. Use a new contract and a v2 recipient.'
+        );
     const read = patchScopes(
         current.contract.read.credentials.categories,
         contract.read.credentials.categories
@@ -182,15 +225,24 @@ export const planReferralContract = async (
     );
     const writePersonal = patchScopes(current.contract.write.personal, contract.write.personal);
     const writersChanged = !isDeepStrictEqual([...audience.writers].sort(), [...writers].sort());
+    // An omitted list leaves an owner-managed trust policy alone. An explicit [] clears it.
+    const expectedIssuersChanged =
+        contract.expectedIssuers !== undefined &&
+        !isDeepStrictEqual(
+            new Set(contract.expectedIssuers),
+            new Set(current.contract.expectedIssuers)
+        );
     const needsUpdate =
         current.name !== name ||
         writersChanged ||
+        expectedIssuersChanged ||
         [read, personal, write, writePersonal].some(part => Object.keys(part).length > 0);
     const delta = {
         ...(current.name !== name && { name }),
         read: { personal, credentials: { categories: read } },
         write: { personal: writePersonal, credentials: { categories: write } },
         ...(writersChanged && { writers }),
+        ...(expectedIssuersChanged && { contract: { expectedIssuers: contract.expectedIssuers } }),
     };
     const options = {
         reason:
@@ -203,8 +255,7 @@ export const planReferralContract = async (
     const reconsent = preview?.kind === 'requires_consent';
     const detail = [
         audience.changed && 'change recipients before first consent',
-        needsUpdate &&
-            `writers ${writers.join(', ') || partner}; ${describeReferralScopes(contract)}`,
+        needsUpdate && `${outcomeDetail}; ${describeReferralScopes(contract)}`,
         reconsent && `requires re-consent for ${preview.affectedUsers} users (--allow-reconsent)`,
     ]
         .filter(Boolean)

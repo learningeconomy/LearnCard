@@ -47,7 +47,7 @@ MCP tools + Unit 3 conformance live under `../mcp/`. Official `conformsTo` Part 
    set, `hcp:general_preferences:read`), keeps the
    pending request, and redirects to the tenant's consent URL (`https://<app>/connect-app?oauth_request=<ticket>`;
    the dev servers use `<consentAppUrl>/connect-app`).
-2. The ticket is an ES256 JWT from the AS signer: `typ` `hcp-oauth-request`, `iss`
+2. The ticket is an ES384 JWT from the AS signer: `typ` `hcp-oauth-request`, `iss`
    = this AS, `aud` `urn:learncard:hcp:oauth-consent`, 10 minutes, with `request_id`,
    `client_id`, `client_name` (registered name, else `client_id`), `client_did`,
    `scope`, `resource`, and for display `client_kind`, `client_id_host` (CIMD),
@@ -63,7 +63,7 @@ MCP tools + Unit 3 conformance live under `../mcp/`. Official `conformsTo` Part 
    `hcp.v1.oauth.deny({ ticket })`: it issues nothing and returns the same URL with a
    denial assertion (`error` `access_denied`, no `grant_id`). Either way the URL comes
    from the brain's config, never from the ticket.
-4. The assertion is an ES256 JWT: `typ` `hcp-consent`, `aud` = this AS's issuer,
+4. The assertion is an ES384 JWT: `typ` `hcp-consent`, `aud` = this AS's issuer,
    `sub` = the authenticated subject DID, `request_id`, `grant_id`, `jti`, 120 seconds.
 5. `GET /oauth/consent/complete` verifies it and binds the grant only if its subject is
    the assertion's `sub`, it was issued to this OAuth client's DID, it is active, and
@@ -127,7 +127,7 @@ Set `HCP_OAUTH_KMS_KEY_ID` in the same stage config to the key alias that
 provider env, which is at its size budget; with public tenants and no key the AS
 refuses to start rather than sign locally.
 
-- Access tokens: ES256, header `typ: at+jwt` (RFC 9068), 15 minutes, `kid` = the RFC
+- Access tokens: ES384, header `typ: at+jwt` (RFC 9068), 15 minutes, `kid` = the RFC
   7638 thumbprint of the KMS public key, published at `/.well-known/jwks.json`.
 - Signing key rotation: the signer resolves the alias with GetPublicKey, caches
   `{key ARN, kid, public key}`, and calls Sign with that key ARN, so a token's `kid`
@@ -211,7 +211,7 @@ For Claude Code against real MCP tools, see `../mcp/README.md` (Unit 2). Unit 1 
 | Token mint                 | Consent in the app issues a fresh grant to the OAuth client's derived DID; the token represents that grant.                  |
 | OAuth client vs HCP client | `client_id` = MCP host; JWT `sub` = `grant.client.id`.                                                                       |
 | Consent                    | LearnCard app `/connect-app` + `hcp.v1.oauth.approve` (DID auth). Typed form only with `devTypedConsent`, never production.  |
-| Token alg                  | ES256 via `HcpTokenSigner`: KMS in production, a derived local key for dev and tests only (LC-2464).                         |
+| Token alg                  | ES384 via `HcpTokenSigner`: KMS in production, a derived local key for dev and tests only (LC-2464).                         |
 | Q3 reportSharing           | Deferred to Unit 2 tools (expose real or not-implemented error; do not omit).                                                |
 | Q4 createEntry WritePolicy | Spec path default; LC `canWrite` stays a marked extension when tools land.                                                   |
 | Q7 conformsTo              | Unit 3 suite landed; official Part URIs still unclaimed (§18.1 / CONFORMANCE.md).                                            |

@@ -1,5 +1,5 @@
 /**
- * HCP access tokens (LC-2464): ES256 JWTs with `typ: at+jwt` (RFC 9068), signed through
+ * HCP access tokens (LC-2464): ES384 JWTs with `typ: at+jwt` (RFC 9068), signed through
  * the HcpTokenSigner seam (KMS in production) and verified against its JWKS.
  */
 import { randomUUID } from 'node:crypto';

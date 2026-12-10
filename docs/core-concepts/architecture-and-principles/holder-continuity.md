@@ -37,7 +37,7 @@ The export preserves issuer-signed JSON. It does not normalize proofs or rewrite
 
 ## Zero-cooperation exit path
 
-A holder who can still access their wallet can export a bundle using `exportLearnCardBundle`, copy credentials into another wallet with `importLearnCardBundle`, and restore the original identity with `restoreLearnCardFromBundle`. These helpers are exported by `@learncard/holder-continuity`.
+A holder who can still access their wallet can export a bundle using `exportLearnCardBundle`, copy credentials into another wallet with `importLearnCardBundle`, and restore the original Ed25519 identity with `restoreLearnCardFromBundle`. These helpers are exported by `@learncard/holder-continuity`.
 
 Install `@learncard/init` and `@learncard/holder-continuity`, and set `SECURE_SEED` to your 64-hex seed. This Node.js example exports to a temporary directory, imports into a fresh wallet, restores the original identity, and removes the temporary bundle. For a real backup, keep the ZIP in a secure location and choose your own strong password.
 
@@ -94,7 +94,7 @@ Import writes to the target wallet. Use `verifyBeforeImport: true` when the targ
 
 Status-list snapshots are fetched only from public HTTPS URLs, with timeout and response-size limits, to avoid turning holder-supplied credentials into server-side fetches to private networks.
 
-Restore passes the exported `key-private-seed` to `initLearnCard(...)`. It recreates the original key and DID; it does not upload payloads or recreate index records. Use restore when you want the original wallet identity back, and use import when you want to copy credentials into another wallet.
+Restore passes the exported `key-private-seed` to `initLearnCard(...)`. It preserves the Ed25519 key and DID. The secp256k1 key and the secp256k1 / Ethereum DIDs and address derived from it are derived from the seed with labelled HKDF and differ from wallets created before that change, so legacy secp256k1 and Ethereum users should follow [Before you upgrade](../../how-to-guides/export-and-import-your-data.md#before-you-upgrade-secp256k1-and-ethereum-users). It does not upload payloads or recreate index records. Use restore when you want the original wallet identity back, and use import when you want to copy credentials into another wallet.
 
 ## Continuity of service
 

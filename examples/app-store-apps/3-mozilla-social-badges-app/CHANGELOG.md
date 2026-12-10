@@ -1,5 +1,29 @@
 # @learncard/app-store-demo-mozilla-social-badges
 
+## 0.0.63
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@4.0.3
+    - @learncard/partner-connect@1.0.3
+
+## 0.0.62
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@4.0.2
+    - @learncard/partner-connect@1.0.2
+
+## 0.0.61
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@4.0.1
+    - @learncard/partner-connect@1.0.1
+
 ## 0.0.60
 
 ### Patch Changes

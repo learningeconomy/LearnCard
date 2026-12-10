@@ -1,5 +1,29 @@
 # learn-card-core
 
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.3
+    - @learncard/vc-plugin@2.0.3
+
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.2
+    - @learncard/vc-plugin@2.0.2
+
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.1
+    - @learncard/vc-plugin@2.0.1
+
 ## 2.0.0
 
 ### Major Changes

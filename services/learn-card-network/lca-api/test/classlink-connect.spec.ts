@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import mongodb from '@mongo';
 import { getClassLinkStudentStatus } from '../src/helpers/classlinkContext.helpers';
+import {
+    resolveClassLinkAliasUid,
+    getSchoolNoticeRecipients,
+} from '../src/helpers/classlinkPrimaryEmail.helpers';
 import { classlinkRouter } from '../src/routes/classlink';
 import { getClassLinkConfig } from '../src/helpers/classlink.config';
 import { exchangeClassLinkCode, verifyClassLinkIdToken } from '../src/helpers/classlink.helpers';
@@ -25,7 +29,7 @@ import { ThemeEnum } from '../src/types/preferences';
 import type { ClassLinkClaims, ClassLinkConfig } from '../src/types/classlink';
 import { getNotStudentCacheKey } from '../src/accesslayer/preferences/privacyLock';
 
-const { env, firebase, counts, deletedKeys } = vi.hoisted(() => ({
+const { env, firebase, counts, deletedKeys, store } = vi.hoisted(() => ({
     env: {
         IS_E2E_TEST: false,
         IS_OFFLINE: false,
@@ -41,6 +45,7 @@ const { env, firebase, counts, deletedKeys } = vi.hoisted(() => ({
     },
     counts: new Map<string, number>(),
     deletedKeys: [] as string[],
+    store: new Map<string, string>(),
 }));
 vi.mock('@environment', () => ({ environment: env }));
 vi.mock('../src/firebase', () => ({ default: { auth: firebase.auth } }));
@@ -70,11 +75,20 @@ vi.mock('@cache', () => ({
             return keys.length;
         },
         node: {
-            eval: async (script: string, _count: number, key: string) => {
+            eval: async (script: string, _count: number, key: string, token?: string) => {
                 if (script.includes("redis.call('INCR'"))
                     counts.set(key, (counts.get(key) ?? 0) + 1);
+                // The email-change lock's compare-and-delete release.
+                if (script.includes("redis.call('DEL'") && store.get(key) === token)
+                    return Number(store.delete(key));
                 return counts.get(key) ?? null;
             },
+            set: async (key: string, value: string, ..._options: unknown[]) => {
+                if (store.has(key)) return null;
+                store.set(key, value);
+                return 'OK';
+            },
+            get: async (key: string) => store.get(key) ?? null,
         },
     },
 }));
@@ -103,6 +117,7 @@ beforeEach(async () => {
     vi.clearAllMocks();
     counts.clear();
     deletedKeys.length = 0;
+    store.clear();
     const now = Math.floor(Date.now() / 1000);
     config = {
         clientId: 'client-test',
@@ -240,6 +255,74 @@ describe('School Connect', () => {
         expect(deletedKeys).toContain(getNotStudentCacheKey(did));
     });
 
+    describe('renewing the school email on reconnect', () => {
+        const school = 'student@example.edu';
+        beforeEach(async () => {
+            await caller().connect(exchange);
+            await getClassLinkIdentitiesCollection().updateOne(
+                { identityKey },
+                {
+                    $set: {
+                        verifiedSchoolEmail: { address: school, at: new Date(0) },
+                        primaryEmail: {
+                            uid,
+                            email: 'me@personal.example',
+                            state: 'active',
+                            at: new Date(),
+                            prevFirebaseEmail: school,
+                            prevContactMethod: { type: 'email', value: school },
+                        },
+                    },
+                }
+            );
+        });
+        it('restores school-email sign-in and notices for an exact verified assertion', async () => {
+            expect(await resolveClassLinkAliasUid(school)).toBeUndefined();
+            expect(await getSchoolNoticeRecipients({ primaryDid: did, linkedDids: [] })).toEqual(
+                []
+            );
+            await caller().connect(exchange);
+            expect(
+                (await findClassLinkIdentityByIdentityKey(identityKey))?.verifiedSchoolEmail
+            ).toEqual({ address: school, at: new Date(claims.iat * 1000) });
+            expect(await resolveClassLinkAliasUid(school)).toBe(uid);
+            expect(await getSchoolNoticeRecipients({ primaryDid: did, linkedDids: [] })).toEqual([
+                school,
+            ]);
+        });
+        it.each([
+            'missing verification',
+            'fallback claim',
+            'untrusted domain',
+            'different Firebase owner',
+            'different sign-in subject',
+        ])('leaves the assertion expired with %s', async condition => {
+            if (condition === 'missing verification') delete claims.email_verified;
+            if (condition === 'fallback claim') {
+                claims.or_email = claims.email;
+                delete claims.email;
+            }
+            if (condition === 'untrusted domain')
+                config.tenants['tenant-test']!.allowedEmailDomains = [];
+            if (condition === 'different Firebase owner')
+                firebase.getUserByEmail.mockResolvedValue({ uid: 'other' });
+            if (condition === 'different sign-in subject') {
+                await getAuthSubjectsCollection().updateOne(
+                    { identityKey: `email:${school}` },
+                    { $set: { subject: 'different' } }
+                );
+            }
+            await caller().connect(exchange);
+            expect(
+                (await findClassLinkIdentityByIdentityKey(identityKey))?.verifiedSchoolEmail?.at
+            ).toEqual(new Date(0));
+            expect(await resolveClassLinkAliasUid(school)).toBeUndefined();
+            expect(await getSchoolNoticeRecipients({ primaryDid: did, linkedDids: [] })).toEqual(
+                []
+            );
+        });
+    });
+
     it('stores the student lock on every DID of the account, not only the caller', async () => {
         const linked = 'did:key:existing-account-linked';
         await mongodb
@@ -266,9 +349,20 @@ describe('School Connect', () => {
 
     it('refreshes an existing connection, and a later ClassLink sign-in lands in the same account', async () => {
         await caller().connect(exchange);
+        const originalLock = (await Preferences.findOne({ did }))?.privacyLock;
+        expect(originalLock).toMatchObject({ source: 'classlink', lockedAt: expect.any(Date) });
+        deletedKeys.length = 0;
         claims.iat += 60;
         claims.api_fields = { student_id: 'updated-student-id' };
         await caller().connect(exchange);
+        expect(await Preferences.findOne({ did })).toMatchObject({
+            isMinor: true,
+            aiEnabled: false,
+            analyticsEnabled: false,
+            bugReportsEnabled: false,
+            privacyLock: originalLock,
+        });
+        expect(deletedKeys).toContain(getNotStudentCacheKey(did));
         const identity = await findClassLinkIdentityByIdentityKey(identityKey);
         expect(identity?.lastAuthTime).toEqual(new Date(claims.iat * 1000));
         expect(getStateStudentId(identity!)).toBe('updated-student-id');
@@ -288,6 +382,25 @@ describe('School Connect', () => {
         await expect(caller().connect(exchange)).resolves.toMatchObject({ isStudent: false });
         expect(await Preferences.findOne({ did })).toBeNull();
     });
+
+    it.each([
+        ['without a role claim', undefined, false, false],
+        ['with a non-student role', 'teacher', true, false],
+        ['with an unlisted role', 'Guest', false, false],
+        ['with the student role', 'student', true, true],
+        ['with a padded student role', ' Student ', true, true],
+    ] as const)(
+        'records whether the role was recognized: a connect %s (LC-2409 review)',
+        async (_label, role, known, student) => {
+            if (role === undefined) delete claims.classLink_role;
+            else claims.classLink_role = role;
+            await caller().connect(exchange);
+            expect(await findClassLinkIdentityByIdentityKey(identityKey)).toMatchObject({
+                isMinorHint: student,
+                studentStatusKnown: known,
+            });
+        }
+    );
 
     it('refuses a school account that belongs to another LearnCard account', async () => {
         await upsertClassLinkIdentity({
@@ -523,6 +636,131 @@ describe('School Connect', () => {
         await expect(signIn.exchangeCode(exchange)).resolves.toEqual({ token: `custom-${uid}` });
         // The account's own (phone) Firebase user is never given an email.
         expect(firebase.updateUser).not.toHaveBeenCalledWith(uid, expect.anything());
+    });
+
+    describe('a promoted personal email (LC-2409)', () => {
+        const personal = 'person@personal.example';
+        const classLinkUid = () => classLinkFirebaseUid(identityKey);
+        const emails = new Map<string, string | undefined>();
+        const seed = async (firebaseUid: string) => {
+            await mongodb
+                .collection('userkeys')
+                .updateOne(
+                    { primaryDid: did },
+                    { $set: { contactMethod: { type: 'email', value: personal } } }
+                );
+            await upsertClassLinkIdentity({
+                identityKey,
+                tenantId: 'tenant-test',
+                sub: 'private-sub',
+                role: 'student',
+                email: 'student@example.edu',
+                state: 'XX',
+                firebaseUid,
+                subject: 'classlink-subject',
+                primaryDid: did,
+                lastAuthTime: new Date(),
+                sealedStateStudentId: null,
+                isMinorHint: true,
+            });
+            await getClassLinkIdentitiesCollection().updateOne(
+                { identityKey },
+                {
+                    $set: {
+                        personalEmail: personal,
+                        personalEmailVerifiedAt: new Date(),
+                        primaryEmail: {
+                            email: personal,
+                            uid: classLinkUid(),
+                            prevFirebaseEmail: 'student@example.edu',
+                            prevContactMethod: { type: 'email', value: 'student@example.edu' },
+                            state: 'active',
+                            at: new Date(),
+                        },
+                    },
+                }
+            );
+            emails.clear();
+            emails.set(classLinkUid(), personal);
+            firebase.getUser.mockImplementation(async (id: string) => ({
+                uid: id,
+                email: emails.get(id),
+            }));
+            firebase.updateUser.mockImplementation(
+                async (id: string, request: { email?: string }) => {
+                    if (request.email) emails.set(id, request.email);
+                    return { uid: id, email: emails.get(id) };
+                }
+            );
+        };
+
+        it('moving the identity demotes under the lock before release', async () => {
+            await seed(classLinkUid());
+            const lockKeys: string[] = [];
+            const original = store.set.bind(store);
+            vi.spyOn(store, 'set').mockImplementation((key: string, value: string) => {
+                if (key.startsWith('classlink:lock:personal-email:')) lockKeys.push(key);
+                return original(key, value);
+            });
+            await expect(caller().connect(exchange)).resolves.toMatchObject({ isStudent: true });
+            // The demote puts T on its synthetic address (never the school email back), so
+            // the release that follows has nothing left to do.
+            expect(firebase.updateUser.mock.calls).toEqual([
+                [
+                    classLinkUid(),
+                    { email: `${classLinkUid()}@users.classlink.invalid`, emailVerified: false },
+                ],
+            ]);
+            expect(lockKeys).toHaveLength(1);
+            const identity = await findClassLinkIdentityByIdentityKey(identityKey);
+            expect(identity).toMatchObject({ firebaseUid: uid });
+            expect(identity?.primaryEmail).toBeUndefined();
+            expect(
+                (await mongodb.collection('userkeys').findOne({ primaryDid: did }))?.contactMethod
+            ).toEqual({ type: 'email', value: 'student@example.edu' });
+        });
+
+        it('a busy lock leaves demotePending and still connects', async () => {
+            await seed(classLinkUid());
+            vi.spyOn(store, 'has').mockReturnValue(true);
+            await expect(caller().connect(exchange)).resolves.toMatchObject({ isStudent: true });
+            expect(
+                (await findClassLinkIdentityByIdentityKey(identityKey))?.demotePending
+            ).toMatchObject({ reason: 'identity_moved' });
+        });
+
+        it('ClassLink exchange: release clears a recorded former promotion', async () => {
+            // The identity already moved to `uid`; the deterministic user still holds a personal
+            // email, so the school-email lookup does not find it.
+            await seed(uid);
+            await getClassLinkIdentitiesCollection().updateOne(
+                { identityKey },
+                {
+                    $unset: { primaryEmail: '' },
+                    $set: {
+                        demotedPrimaryEmail: {
+                            uid: classLinkUid(),
+                            emails: [personal],
+                            prevFirebaseEmail: 'student@example.edu',
+                            at: new Date(),
+                        },
+                    },
+                }
+            );
+            const signIn = classlinkRouter.createCaller({
+                clientIp: 'test-ip',
+                domain: 'localhost',
+                tenant: { id: 'learncard', emailBranding: {}, resolvedVia: 'default' },
+            });
+            await expect(signIn.exchangeCode(exchange)).resolves.toEqual({
+                token: `custom-${uid}`,
+            });
+            expect(firebase.updateUser).toHaveBeenCalledWith(classLinkUid(), {
+                email: `${classLinkUid()}@users.classlink.invalid`,
+                emailVerified: false,
+            });
+            expect(firebase.updateUser).not.toHaveBeenCalledWith(uid, expect.anything());
+        });
     });
 
     it('lets an account without Firebase refresh a connection linked by its DID', async () => {

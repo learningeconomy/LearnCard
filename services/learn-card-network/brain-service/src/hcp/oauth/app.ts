@@ -48,7 +48,7 @@ export type CreateHcpOAuthAppOptions = {
     issuerUrl: string;
     /** RFC 8707 resource (token audience). Production: `<issuer>/mcp`. Defaults to issuerUrl. */
     resourceUrl?: string;
-    /** ES256 signer: KMS in production, a local key in dev and tests. */
+    /** ES384 signer: KMS in production, a local key in dev and tests. */
     signer: HcpTokenSigner;
     sessions?: HcpOAuthSessionStore;
     /** Shared short-lived state (refresh grace window). Redis in production. */

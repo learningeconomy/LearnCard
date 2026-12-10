@@ -85,7 +85,7 @@ export const oauthTenants = (): HcpOAuthTenant[] =>
 let cachedSigner: { key: string; signer: HcpTokenSigner } | null = null;
 
 /**
- * The one ES256 signer for HCP OAuth (access tokens, request tickets, consent
+ * The one ES384 signer for HCP OAuth (access tokens, request tickets, consent
  * assertions). HCP_OAUTH_KMS_KEY_ID selects KMS. Without it, HCP_OAUTH_TOKEN_SECRET
  * derives a local dev key, which assertSignerAllowed refuses when NODE_ENV is production
  * or any public tenant is configured: production never falls back to a local key.

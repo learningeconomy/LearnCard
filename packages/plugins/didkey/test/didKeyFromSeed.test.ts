@@ -29,7 +29,9 @@ const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
 const cachedKey = () => hex(randomBytes(32));
 
 const SEEDS: string[] = [
+    // Existing all-zero seeds must keep deriving (main accepted them).
     '0'.repeat(64),
+    '0',
     'f'.repeat(64),
     'F'.repeat(64),
     `${'0'.repeat(63)}1`,
@@ -57,6 +59,16 @@ describe('getEd25519DidKeyFromSeed', () => {
         }
         expect(mismatches).toEqual([]);
         expect(SEEDS.length).toBeGreaterThanOrEqual(60);
+    });
+
+    it('derives the same did:key as main for an existing all-zero seed', async () => {
+        // Pinned from origin/main's getDidKeyPlugin over DIDKit.
+        const mainDid = 'did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp';
+
+        for (const seed of ['0'.repeat(64), '0', '00']) {
+            expect(await getEd25519DidKeyFromSeed(seed)).toBe(mainDid);
+            expect(await didkitDid(seed)).toBe(mainDid);
+        }
     });
 
     it('returns a z6Mk ed25519 did:key', async () => {
