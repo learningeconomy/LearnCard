@@ -3069,6 +3069,16 @@
             "updatesShared": "If you also use {{sender}} with this account, some emails about this request may come from {{sender}} instead of {{brand}}."
         }
     },
+    "recognition": {
+        "backToNotifications": "Back to Notifications",
+        "claimBadge": "Claim badge",
+        "claimError": "Could not open your badge claim. Try again.",
+        "claimReady": "Your badge is ready",
+        "claimUnavailable": "This badge claim is unavailable.",
+        "openingClaim": "Opening your badge claim…",
+        "reviewNomination": "Review nomination",
+        "reviewPending": "A badge nomination is ready for review"
+    },
     "alerts": {
         "announcement": "Announcement",
         "newAlert": "New",
@@ -4414,6 +4424,19 @@
             "topicSelectionQuestion": "What would you like to learn about?"
         },
         "checkingActiveSession": "Checking sessions...",
+        "skillCheck": {
+            "awaitingReview": "You passed. Your badge is awaiting review.",
+            "notificationHint": "You’ll get a LearnCard notification when it’s ready.",
+            "numericAnswer": "Enter a number",
+            "checking": "Checking availability…",
+            "loadError": "Could not load the skill check.",
+            "send": "Send for badge review",
+            "sending": "Checking your answer…",
+            "sharing": "If your answer shows the skill, the badge reviewer will receive the result.",
+            "submitError": "Could not send your answer. Try again.",
+            "title": "Optional skill check",
+            "tryAgain": "Take another look and try again."
+        },
         "finish": "Finish",
         "finishSession": "Finish Session",
         "hasCompleted": "has successfully completed",

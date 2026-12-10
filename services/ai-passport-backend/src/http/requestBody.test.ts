@@ -39,6 +39,19 @@ test.each([
     expect(operation).not.toHaveBeenCalled();
 });
 
+test('tutor recognition rejects a body larger than its small skill-check payload', async () => {
+    const guard = createHttpRequestBodyGuard();
+    const operation = mock(async () => respond({ ok: true }));
+    const response = await guard(
+        request('/threads/tutor-recognition', 'x'.repeat(1025)),
+        respond,
+        operation
+    );
+
+    expect(response.status).toBe(413);
+    expect(operation).not.toHaveBeenCalled();
+});
+
 test.each([
     '/insights/occupations',
     '/oauth/register',
