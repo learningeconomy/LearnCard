@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 
 test.use({ hasTouch: true });
@@ -24,18 +23,6 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
                     ).origin
             )
                 return route.abort();
-            // These package styles live in the workspace dependency directory,
-            // not the app's node_modules URL. Inject the installed CSS unchanged.
-            if (url.pathname.startsWith('/node_modules/@ionic/react/css/')) {
-                const css = await readFile(
-                    require.resolve(`@ionic/react/css/${url.pathname.split('/').pop()}`),
-                    'utf8'
-                );
-                return route.fulfill({
-                    contentType: 'application/javascript',
-                    body: `const style = document.createElement('style'); style.textContent = ${JSON.stringify(css)}; document.head.append(style);`,
-                });
-            }
             if (url.pathname === '/src/theme/hooks/useTheme.tsx')
                 return route.fulfill({
                     contentType: 'application/javascript',
@@ -93,16 +80,18 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
                 contentType: 'text/html',
                 body: `<!doctype html><html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}"><head>
                 <meta name="viewport" content="width=device-width,initial-scale=1">
-                <script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;</script>
+                <script type="module" src="/@id/__x00__virtual:react-router/inject-hmr-runtime"></script>
                 <script type="module" src="/@vite/client"></script>
                 </head><body><div id="root"></div><script type="module">
                 import React from '/node_modules/.vite/deps/react.js';
                 import ReactDOM from '/node_modules/.vite/deps/react-dom_client.js';
-                import * as Ionic from '/node_modules/.vite/deps/@ionic_react.js';
-                import '/node_modules/@ionic/react/css/core.css';
-                import '/node_modules/@ionic/react/css/normalize.css';
-                import '/node_modules/@ionic/react/css/structure.css';
-                import '/node_modules/@ionic/react/css/typography.css';
+                import { AppRoot } from '/@id/learn-card-base/ui/app-shell/AppRoot.tsx';
+                        import { AppContent } from '/@id/learn-card-base/ui/chrome/AppContent.tsx';
+                        import { initAppPlatform } from '/@id/learn-card-base/ui/app-shell/appPlatform.ts';
+                import '/@id/learn-card-base/ui/global/core.css';
+                import '/@id/learn-card-base/ui/global/normalize.css';
+                import '/@id/learn-card-base/ui/global/structure.css';
+                import '/@id/learn-card-base/ui/global/typography.css';
                 import '/src/theme/variables.css'; import '/src/tailwind.css'; import '/src/index.scss';
                 import {setLocale} from '/src/paraglide/runtime.js';
                 import Widget from '/src/pages/ai-insights/AiInsightsAverageSalaryBox.tsx';
@@ -111,7 +100,7 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
                 import CareerItem from '/src/pages/ai-pathways/ai-pathway-careers/AiPathwayCareerItem.tsx';
                 import {SYNTHETIC_WAGE_OCCUPATION as fixture, SYNTHETIC_WAGE_METADATA as metadata} from '/src/pages/ai-pathways/ai-pathway-careers/__fixtures__/synthetic-wage-occupation.ts';
                 setLocale('${locale}', {reload:false});
-                const ionic = Ionic.default ?? Ionic; ionic.setupIonicReact();
+                initAppPlatform();
                 const rows = fixture.Wages.NationalWagesList.map(row=>({...row}));
                 if ('${scenario}' === 'partial') rows[0].Pct25 = '';
                 if ('${scenario}' === 'missing-hourly') rows.pop();
@@ -139,7 +128,7 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
                     return React.createElement(Market,{professionalTitle:fixture.OnetTitle,occupation:marketOccupation,salaryType,salaryData:{salary:salaryType==='per_hour'?'31.75':'85000',salaryType}});
                 }
                 const section=(id,child)=>React.createElement('section',{'data-testid':id,className:'w-full min-w-0 bg-white rounded-[20px] p-3'},child);
-                ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(ionic.IonApp,null,React.createElement(ionic.IonContent,null,
+                ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(AppRoot,null,React.createElement(AppContent,null,
                     React.createElement('main',{className:'w-full max-w-[600px] mx-auto p-3 space-y-5 font-poppins',style:{background:'#EFF0F5'}},
                         React.createElement('h1',{className:'text-sm text-grayscale-700'},'Synthetic wage verification'),
                         section('salary-widget',React.createElement(Widget,{professionalTitle:fixture.OnetTitle,occupation,suggestedOccupations:window.__wageRoles,salaryType})),
@@ -210,14 +199,42 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
             await expect(median).toBeFocused();
             const help = widget.locator('button[aria-haspopup="dialog"]');
             await help.click();
-            await expect(page.locator('ion-popover')).toBeVisible();
-            await expect(page.locator('ion-popover')).toContainText(
+            await expect(page.locator('.app-popover')).toBeVisible();
+            await expect(page.locator('.app-popover')).toContainText(
                 locale === 'ar'
                     ? 'يتقاضى نصف العاملين على الأقل'
                     : 'At least half of workers earn at or below the median'
             );
+            const popover = page.locator('.app-popover');
+            // Check the settled surface: entrance opacity affects measured contrast.
+            await popover.evaluate(async element => {
+                await Promise.all(
+                    element.getAnimations({ subtree: true }).map(animation => animation.finished)
+                );
+            });
+            await expect(popover).toHaveAttribute('role', 'dialog');
+            const controlledId = await help.getAttribute('aria-controls');
+            expect(controlledId).toBeTruthy();
+            await expect(popover.locator(`[id="${controlledId}"]`)).toBeVisible();
+            expect(
+                (await new AxeBuilder({ page }).include('.app-popover').analyze()).violations
+            ).toEqual([]);
+            const bounds = await popover.locator('.app-popover-content').boundingBox();
+            expect(bounds).not.toBeNull();
+            expect(bounds!.x).toBeGreaterThanOrEqual(0);
+            expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
             await page.keyboard.press('Escape');
-            await expect(page.locator('ion-popover')).not.toBeVisible();
+            await expect(popover).not.toBeVisible();
+            await expect(help).toBeFocused();
+            // Keyboard and native touch activate the same controlled help surface.
+            await page.keyboard.press('Enter');
+            await expect(popover).toBeVisible();
+            await page.keyboard.press('Escape');
+            await expect(help).toBeFocused();
+            await help.tap();
+            await expect(popover).toBeVisible();
+            await page.keyboard.press('Escape');
+            await expect(popover).not.toBeVisible();
             await expect(help).toBeFocused();
             const percentileList = widget.locator('details');
             await percentileList.locator('summary').click();

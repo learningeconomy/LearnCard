@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
 
 // Render the real chart against entirely invented synthetic wages, without
 // signing in, requesting provider data, or starting any backend services.
@@ -9,14 +8,6 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
     test(`percentile touch/focus/layout sequence: ${scenario} @mocked`, async ({ page }) => {
         const errors: string[] = [];
         page.on('pageerror', error => errors.push(error.message));
-        await page.route('**/node_modules/@ionic/react/css/*.css', async route => {
-            const file = new URL(route.request().url()).pathname.split('/').pop();
-            const css = await readFile(require.resolve(`@ionic/react/css/${file}`), 'utf8');
-            await route.fulfill({
-                contentType: 'application/javascript',
-                body: `const style = document.createElement('style'); style.textContent = ${JSON.stringify(css)}; document.head.append(style);`,
-            });
-        });
         await page.route('**/src/i18n/index.tsx*', route =>
             route.fulfill({
                 contentType: 'application/javascript',
@@ -28,21 +19,17 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
                 contentType: 'text/html',
                 body: `<!doctype html><html lang="en"><head>
                     <meta name="viewport" content="width=device-width,initial-scale=1">
-                    <script type="module">
-                        import RefreshRuntime from '/@react-refresh';
-                        RefreshRuntime.injectIntoGlobalHook(window);
-                        window.$RefreshReg$ = () => {};
-                        window.$RefreshSig$ = () => type => type;
-                        window.__vite_plugin_react_preamble_installed__ = true;
-                    </script>
+                    <script type="module" src="/@id/__x00__virtual:react-router/inject-hmr-runtime"></script>
                     <script type="module" src="/@vite/client"></script>
                 </head><body style="margin:0"><main id="root" style="padding:20px"></main>
                     <script type="module">
                         import React from '/node_modules/.vite/deps/react.js';
                         import ReactDOM from '/node_modules/.vite/deps/react-dom_client.js';
-                        import * as Ionic from '/node_modules/.vite/deps/@ionic_react.js';
-                        import '/node_modules/@ionic/react/css/core.css';
-                        import '/node_modules/@ionic/react/css/structure.css';
+                        import { AppRoot } from '/@id/learn-card-base/ui/app-shell/AppRoot.tsx';
+                        import { AppContent } from '/@id/learn-card-base/ui/chrome/AppContent.tsx';
+                        import { initAppPlatform } from '/@id/learn-card-base/ui/app-shell/appPlatform.ts';
+                        import '/@id/learn-card-base/ui/global/core.css';
+                        import '/@id/learn-card-base/ui/global/structure.css';
                         import '/src/tailwind.css';
                         import '/src/index.scss';
                         import { AiPathwayWagePercentileChart } from '/src/pages/ai-pathways/ai-pathway-careers/AiPathwayWagePercentileChart.tsx';
@@ -52,10 +39,10 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
                         if ('${scenario}' === 'tied') source.Pct25 = source.Pct75 = source.Median;
                         if ('${scenario}' === 'partial') delete source.Pct10;
                         const presentation = buildWagePresentation({ origin: 'supplied', source, referenceYear: fixture.Wages.WageYear });
-                        const ionic = Ionic.default ?? Ionic; ionic.setupIonicReact();
+                        initAppPlatform();
                         ReactDOM.createRoot(document.getElementById('root')).render(
-                            React.createElement(ionic.IonApp, null,
-                                React.createElement(ionic.IonContent, null,
+                            React.createElement(AppRoot, null,
+                                React.createElement(AppContent, null,
                                     React.createElement('main', {id:'app-router', style:{padding:'140px 20px 20px'}},
                                         React.createElement('div', {'data-testid':'chart-scroller', style:{height:220,overflow:'auto'}},
                                             React.createElement(AiPathwayWagePercentileChart, { presentation, occupation: fixture.OnetTitle }),
@@ -159,19 +146,13 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
         await tapHead(50);
         await expect(tooltip).toBeVisible();
 
-        // Ionic's actual shadow-DOM scroll container must dismiss the portal too.
-        await page.locator('ion-content').evaluate(async element => {
-            const scroll = await (
-                element as HTMLElement & { getScrollElement(): Promise<HTMLElement> }
-            ).getScrollElement();
-            scroll.scrollTop = 500;
+        // The app-owned content scroll container must dismiss the portal too.
+        await page.locator('.app-content-scroll').evaluate(element => {
+            element.scrollTop = 500;
         });
         await expect(tooltip).toHaveCount(0);
-        await page.locator('ion-content').evaluate(async element => {
-            const scroll = await (
-                element as HTMLElement & { getScrollElement(): Promise<HTMLElement> }
-            ).getScrollElement();
-            scroll.scrollTop = 0;
+        await page.locator('.app-content-scroll').evaluate(element => {
+            element.scrollTop = 0;
         });
         await medianHead.click();
         await expectPointerFocus(50);

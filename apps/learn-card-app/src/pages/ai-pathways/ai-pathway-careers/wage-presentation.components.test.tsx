@@ -189,12 +189,16 @@ describe('career wage summaries with synthetic fixtures', () => {
         fireEvent.click(trigger);
         expect(trigger).toHaveAttribute('aria-expanded', 'true');
         await waitFor(() =>
-            expect(document.querySelector('ion-popover')).toHaveTextContent(
+            expect(document.querySelector('.app-popover')).toHaveTextContent(
                 'At least half of workers earn at or below the median'
             )
         );
-        const popover = document.querySelector('ion-popover');
-        expect(popover).toHaveAttribute('id', trigger.getAttribute('aria-controls'));
+        const popover = document.querySelector('.app-popover');
+        expect(popover).toContainElement(
+            document.getElementById(trigger.getAttribute('aria-controls')!)
+        );
+        expect(popover).toHaveAttribute('role', 'dialog');
+        expect(popover).toHaveAccessibleName('About the median wage');
         expect(popover).toHaveTextContent('At least half of workers earn at or below the median');
         fireEvent.keyDown(popover!, { key: 'Escape' });
         await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));

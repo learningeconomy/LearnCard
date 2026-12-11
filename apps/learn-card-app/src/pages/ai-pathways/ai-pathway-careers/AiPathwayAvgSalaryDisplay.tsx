@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { IonIcon, IonPopover } from '@ionic/react';
-import { informationCircleOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { AppPopover } from 'learn-card-base/ui/overlays/AppPopover';
+import { informationCircleOutline } from 'learn-card-base/icons/ionicons';
 
 import * as m from '../../../paraglide/messages.js';
 import { useLocale } from '../../../i18n';
@@ -23,7 +24,7 @@ const AiPathwayAvgSalaryDisplay: React.FC<{
 
     useEffect(() => {
         if (!isHelpOpen) return;
-        // Ionic renders the overlay in a portal; handle Escape regardless of which
+        // The popover renders in a portal; handle Escape regardless of which
         // element in its focus trap currently owns focus, before the drawer sees it.
         const dismissOnEscape = (event: KeyboardEvent): void => {
             if (event.key !== 'Escape') return;
@@ -78,10 +79,9 @@ const AiPathwayAvgSalaryDisplay: React.FC<{
                             }}
                             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[20px] text-grayscale-700 hover:bg-grayscale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                         >
-                            <IonIcon icon={informationCircleOutline} aria-hidden="true" />
+                            <AppIcon icon={informationCircleOutline} aria-hidden="true" />
                         </button>
-                        <IonPopover
-                            id={`${helpId}-popover`}
+                        <AppPopover
                             showBackdrop={false}
                             role="dialog"
                             aria-label={m['wagePresentation.medianHelp']()}
@@ -97,10 +97,13 @@ const AiPathwayAvgSalaryDisplay: React.FC<{
                             }}
                             className="[--max-width:calc(100vw-2rem)] [--width:20rem]"
                         >
-                            <div className="rounded-[20px] bg-white p-4 font-poppins text-sm leading-relaxed text-grayscale-700">
+                            <div
+                                id={`${helpId}-popover`}
+                                className="rounded-[20px] bg-white p-4 font-poppins text-sm leading-relaxed text-grayscale-700"
+                            >
                                 <p>{m['wagePresentation.medianDefinition']()}</p>
                             </div>
-                        </IonPopover>
+                        </AppPopover>
                     </>
                 )}
             </div>
