@@ -32,6 +32,9 @@ vi.mock('./pages/dashboard/DashboardPageRoute', () => ({
 vi.mock('./pages/recognition/RecognitionBatchReviewPage', () => ({
     default: () => <p>Recognition review</p>,
 }));
+vi.mock('./pages/recognition/RecognitionScheduleApprovalSettings', () => ({
+    RecognitionScheduleApprovalSettingsPage: () => <p>Friday approval settings</p>,
+}));
 vi.mock('./pages/login/LoginPage', () => ({ default: () => null }));
 vi.mock('./pages/unsubscribe/UnsubscribePage', () => ({ default: () => null }));
 vi.mock('./pages/loadingPage/LoadingPage', () => ({ LoadingPage2: () => null }));
@@ -132,11 +135,12 @@ describe('Routes navigation type', () => {
         expect(history.location.pathname).toBe('/wallet');
     });
 
-    it('keeps the review link fragment through the sign-in redirect', async () => {
+    it.each([
+        `/recognition/review/${'a'.repeat(64)}#selected=one,two`,
+        '/recognition/approval-settings',
+    ])('keeps the Recognition return target through sign-in for %s', async path => {
         session.loggedIn = false;
-        const history = createTestHistory({
-            initialEntries: [`/recognition/review/${'a'.repeat(64)}#selected=one,two`],
-        });
+        const history = createTestHistory({ initialEntries: [path] });
         render(
             <TestRouter history={history}>
                 <Routes />
@@ -144,9 +148,7 @@ describe('Routes navigation type', () => {
         );
 
         await vi.waitFor(() => expect(history.location.pathname).toBe('/login'));
-        expect(history.location.search).toBe(
-            `?redirectTo=${encodeURIComponent(`/recognition/review/${'a'.repeat(64)}#selected=one,two`)}`
-        );
+        expect(history.location.search).toBe(`?redirectTo=${encodeURIComponent(path)}`);
     });
 
     it.each([
@@ -172,16 +174,17 @@ describe('Routes navigation type', () => {
         }
     );
 
-    it('opens the review page for a signed-in learner', async () => {
-        const history = createTestHistory({
-            initialEntries: [`/recognition/review/${'a'.repeat(64)}`],
-        });
+    it.each([
+        [`/recognition/review/${'a'.repeat(64)}`, 'Recognition review'],
+        ['/recognition/approval-settings', 'Friday approval settings'],
+    ])('opens %s when signed in', async (path, title) => {
+        const history = createTestHistory({ initialEntries: [path] });
         render(
             <TestRouter history={history}>
                 <Routes />
             </TestRouter>
         );
 
-        expect(await screen.findByText('Recognition review')).toBeTruthy();
+        expect(await screen.findByText(title)).toBeTruthy();
     });
 });

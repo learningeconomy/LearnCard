@@ -2,20 +2,34 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
+import type { RecognitionScheduleApprovalSettings } from '@learncard/types';
 
 import RecognitionBatchReviewPage from './RecognitionBatchReviewPage';
+import {
+    RecognitionScheduleApprovalSettingsPage,
+    recognitionApprovalSettingsPath,
+} from './RecognitionScheduleApprovalSettings';
 
 const review = vi.hoisted(() => ({
     reviewBatch: { query: vi.fn() },
     approveBatch: { mutate: vi.fn() },
     authorizeCardApproval: { mutate: vi.fn() },
+    getScheduleApprovalPolicy: vi.fn(),
+    setScheduleApprovalPolicy: vi.fn(),
 }));
 
+vi.mock('../../i18n', () => ({ useLocale: () => 'en' }));
 vi.mock('learn-card-base', () => ({
     currentUserStore: { useTracked: { currentUser: () => ({ uid: 'reviewer' }) } },
     switchedProfileStore: { use: { switchedDid: () => undefined } },
     useWallet: () => ({
-        initWallet: async () => ({ invoke: { getLCNClient: () => ({ recognition: review }) } }),
+        initWallet: async () => ({
+            invoke: {
+                getLCNClient: () => ({ recognition: review }),
+                getRecognitionScheduleApprovalSettings: review.getScheduleApprovalPolicy,
+                setRecognitionScheduleApprovalPolicy: review.setScheduleApprovalPolicy,
+            },
+        }),
     }),
 }));
 vi.mock('learn-card-base/stores/NetworkStore', () => ({
@@ -28,6 +42,36 @@ const draftId = '29cb50f1-7b3f-4bfd-9089-9934909ea024';
 const otherDraftId = '08994f93-e124-4c16-9fd5-56a35985346a';
 const reviewDigest = 'c'.repeat(64);
 const evidenceUrl = 'https://github.com/example/engineering/pull/42';
+const templateUri = 'lc:network:example:boost:badge-template';
+const policyRevision = '2605f909-80c6-4585-a008-32ad68966f8e';
+const nextPolicyRevision = 'f02d4c8d-41e7-42cf-80eb-a01f549b8c52';
+const templateReviewDigest = 'a'.repeat(64);
+const recipientReviewDigest = 'b'.repeat(64);
+const template = {
+    uri: templateUri,
+    name: 'L4 Reliability',
+    description: 'Leads incident response.',
+    criteria: 'Demonstrates a safe operational recovery.',
+    reviewDigest: templateReviewDigest,
+    needsReview: true,
+};
+const recipient = {
+    profileId: 'second-learner',
+    displayName: 'Second Learner',
+    reviewDigest: recipientReviewDigest,
+    needsReview: true,
+};
+const ownerSettings = (
+    overrides: Partial<RecognitionScheduleApprovalSettings> = {}
+): RecognitionScheduleApprovalSettings => ({
+    canManage: true,
+    policy: null,
+    revision: null,
+    nextTemplateCursor: null,
+    eligibleTemplates: [template],
+    eligibleRecipients: [recipient],
+    ...overrides,
+});
 
 const openReview = (selected: string, cardChallenge?: string) =>
     render(
@@ -50,6 +94,9 @@ const openReview = (selected: string, cardChallenge?: string) =>
 
 beforeEach(() => {
     vi.resetAllMocks();
+    review.getScheduleApprovalPolicy.mockResolvedValue(
+        ownerSettings({ canManage: false, eligibleTemplates: [], eligibleRecipients: [] })
+    );
     review.reviewBatch.query.mockResolvedValue({
         batchId,
         issuerName: 'Engineering',
@@ -197,4 +244,269 @@ it('keeps direct approval available for review notices opened in LearnCard', asy
         })
     );
     expect(review.authorizeCardApproval.mutate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: 'Friday approval settings' })).toBeNull();
+});
+
+it('defaults to human approval and lets the owner save a bounded policy for future Friday runs', async () => {
+    const templateCursor = '8bb56370-1798-40d5-ac77-554fc9423b4c';
+    review.getScheduleApprovalPolicy
+        .mockResolvedValueOnce(ownerSettings({ nextTemplateCursor: templateCursor }))
+        .mockResolvedValueOnce(
+            ownerSettings({
+                eligibleTemplates: [
+                    { ...template, uri: templateUri + '-later', name: 'Later badge' },
+                ],
+            })
+        );
+    const policy = {
+        mode: 'automatic',
+        templateUris: [templateUri],
+        recipientProfileIds: ['second-learner'],
+        weeklyLimit: 3,
+    };
+    review.setScheduleApprovalPolicy
+        .mockResolvedValueOnce({ policy, revision: policyRevision })
+        .mockResolvedValueOnce({
+            policy: { ...policy, weeklyLimit: 4 },
+            revision: nextPolicyRevision,
+        });
+    openReview(draftId);
+
+    const settings = await screen.findByRole('region', { name: 'Friday approval settings' });
+    const toggle = within(settings).getByRole('checkbox', { name: 'Require human approval' });
+    const save = within(settings).getByRole('button', { name: 'Save settings' });
+    expect(toggle).toBeChecked();
+    expect(save).toBeDisabled();
+    expect(within(settings).getByRole('link', { name: 'Open settings page' })).toHaveAttribute(
+        'href',
+        recognitionApprovalSettingsPath
+    );
+
+    fireEvent.click(toggle);
+    expect(save).toBeDisabled();
+    const badge = within(settings).getByRole('checkbox', { name: 'L4 Reliability' });
+    const recipientCheckbox = within(settings).getByRole('checkbox', { name: /@second-learner/ });
+    fireEvent.click(badge);
+    fireEvent.click(recipientCheckbox);
+    expect(within(settings).getByText(template.description)).toBeVisible();
+    expect(within(settings).getByText(template.criteria)).toBeVisible();
+    const cap = within(settings).getByRole('spinbutton', { name: 'Maximum badges per week' });
+    fireEvent.change(cap, { target: { value: '51' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(cap, { target: { value: '3' } });
+    expect(save).toBeDisabled();
+    fireEvent.click(
+        within(settings).getByRole('button', { name: 'Confirm badge details for L4 Reliability' })
+    );
+    expect(save).toBeDisabled();
+    fireEvent.click(
+        within(settings).getByRole('button', { name: 'Confirm identity for @second-learner' })
+    );
+    fireEvent.click(within(settings).getByRole('button', { name: 'Load more badge templates' }));
+    expect(
+        await within(settings).findByRole('checkbox', { name: 'Later badge' })
+    ).not.toBeChecked();
+    expect(badge).toBeChecked();
+    expect(recipientCheckbox).toBeChecked();
+    expect(review.getScheduleApprovalPolicy).toHaveBeenLastCalledWith({
+        batchId,
+        templateCursor,
+    });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+
+    expect(await within(settings).findByRole('status')).toHaveTextContent('settings saved');
+    expect(save).toBeDisabled();
+    expect(review.setScheduleApprovalPolicy).toHaveBeenCalledExactlyOnceWith({
+        batchId,
+        policy,
+        expectedRevision: null,
+        templateReviews: [{ uri: templateUri, reviewDigest: templateReviewDigest }],
+        recipientReviews: [{ profileId: 'second-learner', reviewDigest: recipientReviewDigest }],
+    });
+    fireEvent.change(cap, { target: { value: '4' } });
+    fireEvent.click(save);
+    expect(await within(settings).findByRole('status')).toHaveTextContent('settings saved');
+    expect(review.setScheduleApprovalPolicy).toHaveBeenLastCalledWith({
+        batchId,
+        policy: { ...policy, weeklyLimit: 4 },
+        expectedRevision: policyRevision,
+    });
+    expect(screen.getByRole('button', { name: 'Approve selected (1)' })).toBeEnabled();
+    expect(review.approveBatch.mutate).not.toHaveBeenCalled();
+});
+
+it('checks whether a manual opt-out was saved after losing the response', async () => {
+    review.getScheduleApprovalPolicy
+        .mockResolvedValueOnce(
+            ownerSettings({
+                policy: {
+                    mode: 'automatic',
+                    templateUris: [templateUri],
+                    recipientProfileIds: ['saved-learner'],
+                    weeklyLimit: 4,
+                },
+                revision: policyRevision,
+                eligibleTemplates: [{ ...template, needsReview: false }],
+                eligibleRecipients: [
+                    {
+                        ...recipient,
+                        profileId: 'saved-learner',
+                        displayName: 'Saved Learner',
+                        reviewDigest: null,
+                        needsReview: false,
+                    },
+                ],
+            })
+        )
+        .mockResolvedValueOnce(
+            ownerSettings({ policy: { mode: 'manual' }, revision: nextPolicyRevision })
+        );
+    review.setScheduleApprovalPolicy.mockRejectedValueOnce(new Error('Connection lost'));
+    render(
+        <MemoryRouter initialEntries={[recognitionApprovalSettingsPath]}>
+            <RecognitionScheduleApprovalSettingsPage />
+        </MemoryRouter>
+    );
+
+    const toggle = await screen.findByRole('checkbox', { name: 'Require human approval' });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /@saved-learner/ })).toBeChecked();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Reload settings');
+    expect(screen.queryByRole('checkbox', { name: 'Require human approval' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload settings' }));
+    expect(await screen.findByRole('checkbox', { name: 'Require human approval' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled();
+    expect(review.setScheduleApprovalPolicy).toHaveBeenCalledExactlyOnceWith({
+        policy: { mode: 'manual' },
+        expectedRevision: policyRevision,
+    });
+    expect(review.getScheduleApprovalPolicy).toHaveBeenCalledTimes(2);
+    expect(review.getScheduleApprovalPolicy).toHaveBeenLastCalledWith({}, expect.any(AbortSignal));
+});
+
+it('preserves the previously confirmed badge when only the cap changes', async () => {
+    const policy = {
+        mode: 'automatic' as const,
+        templateUris: [templateUri],
+        recipientProfileIds: [recipient.profileId],
+        weeklyLimit: 3,
+    };
+    review.getScheduleApprovalPolicy.mockResolvedValue(
+        ownerSettings({
+            policy,
+            revision: policyRevision,
+            eligibleRecipients: [{ ...recipient, needsReview: false }],
+        })
+    );
+    review.setScheduleApprovalPolicy.mockResolvedValue({
+        policy: { ...policy, weeklyLimit: 4 },
+        revision: nextPolicyRevision,
+    });
+    openReview(draftId);
+
+    const settings = await screen.findByRole('region', { name: 'Friday approval settings' });
+    const confirm = within(settings).getByRole('button', {
+        name: 'Confirm badge details for L4 Reliability',
+    });
+    const save = within(settings).getByRole('button', { name: 'Save settings' });
+    fireEvent.change(within(settings).getByRole('spinbutton'), { target: { value: '4' } });
+    fireEvent.click(save);
+
+    expect(await within(settings).findByRole('status')).toHaveTextContent('settings saved');
+    expect(review.setScheduleApprovalPolicy).toHaveBeenCalledExactlyOnceWith({
+        batchId,
+        expectedRevision: policyRevision,
+        policy: { ...policy, weeklyLimit: 4 },
+    });
+
+    fireEvent.click(confirm);
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await vi.waitFor(() =>
+        expect(review.setScheduleApprovalPolicy).toHaveBeenLastCalledWith({
+            batchId,
+            expectedRevision: nextPolicyRevision,
+            policy: { ...policy, weeklyLimit: 4 },
+            templateReviews: [{ uri: templateUri, reviewDigest: templateReviewDigest }],
+        })
+    );
+});
+
+it('keeps settings accessible to the owner after a review notice expires', async () => {
+    review.reviewBatch.query.mockRejectedValue(new Error('expired'));
+    review.getScheduleApprovalPolicy.mockResolvedValue(ownerSettings());
+    openReview(draftId);
+
+    expect(await screen.findByRole('link', { name: 'Friday approval settings' })).toHaveAttribute(
+        'href',
+        recognitionApprovalSettingsPath
+    );
+    expect(screen.queryByRole('checkbox', { name: 'Require human approval' })).toBeNull();
+});
+
+it('reloads a newer manual policy after a conflict without resubmitting the stale choices', async () => {
+    const policy = {
+        mode: 'automatic' as const,
+        templateUris: [templateUri],
+        recipientProfileIds: ['second-learner'],
+        weeklyLimit: 3,
+    };
+    review.getScheduleApprovalPolicy
+        .mockResolvedValueOnce(ownerSettings({ policy, revision: policyRevision }))
+        .mockResolvedValueOnce(
+            ownerSettings({ policy: { mode: 'manual' }, revision: nextPolicyRevision })
+        );
+    review.setScheduleApprovalPolicy.mockRejectedValueOnce({ data: { code: 'CONFLICT' } });
+    openReview(draftId);
+
+    const settings = await screen.findByRole('region', { name: 'Friday approval settings' });
+    expect(
+        within(settings).getByRole('checkbox', { name: 'Require human approval' })
+    ).not.toBeChecked();
+    fireEvent.change(
+        within(settings).getByRole('spinbutton', { name: 'Maximum badges per week' }),
+        {
+            target: { value: '4' },
+        }
+    );
+    const save = within(settings).getByRole('button', { name: 'Save settings' });
+    fireEvent.click(save);
+
+    expect(await within(settings).findByRole('alert')).toHaveTextContent('Reload settings');
+    expect(save).toBeDisabled();
+    fireEvent.click(within(settings).getByRole('button', { name: 'Reload settings' }));
+
+    const toggle = await screen.findByRole('checkbox', { name: 'Require human approval' });
+    expect(toggle).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled();
+    expect(review.getScheduleApprovalPolicy).toHaveBeenCalledTimes(2);
+    expect(review.setScheduleApprovalPolicy).toHaveBeenCalledExactlyOnceWith({
+        batchId,
+        policy: { ...policy, weeklyLimit: 4 },
+        expectedRevision: policyRevision,
+    });
+});
+
+it('recovers a failed inline settings load while keeping the nominations review available', async () => {
+    review.getScheduleApprovalPolicy
+        .mockRejectedValueOnce(new Error('Connection lost'))
+        .mockResolvedValueOnce(ownerSettings());
+    openReview(draftId);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Could not load Friday approval settings.'
+    );
+    expect(screen.getByRole('button', { name: 'Approve selected (1)' })).toBeEnabled();
+    expect(screen.getByRole('link', { name: 'Open settings page' })).toHaveAttribute(
+        'href',
+        recognitionApprovalSettingsPath
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Retry settings' }));
+
+    expect(await screen.findByRole('checkbox', { name: 'Require human approval' })).toBeChecked();
+    expect(review.reviewBatch.query).toHaveBeenCalledTimes(1);
+    expect(review.getScheduleApprovalPolicy).toHaveBeenCalledTimes(2);
 });

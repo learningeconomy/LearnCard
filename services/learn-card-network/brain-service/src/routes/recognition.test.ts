@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import Redis from 'ioredis-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     ACT_AS_HEADER,
@@ -65,7 +66,11 @@ vi.mock('src/recognition/approvals', async importOriginal => ({
 import cache from '@cache';
 import { setValidChallengeForDid } from '@cache/challenges';
 import { environment } from '@environment';
-import { getRecognitionApproval } from 'src/recognition/approvals';
+import { getRecognitionApproval, getRecognitionTemplateDigest } from 'src/recognition/approvals';
+import { readRecognitionBatch } from 'src/recognition/batches';
+import { getRecognitionDraft } from 'src/recognition/drafts';
+import { readScheduleApprovalPolicy } from 'src/recognition/scheduleApprovalPolicy';
+import * as notifications from 'src/recognition/notifications';
 import { createContext, didRoute, t, type Context } from './index';
 import { recognitionRouter } from './recognition';
 
@@ -258,6 +263,8 @@ describe('Recognition card approval', () => {
     };
     const approveInput = { batchId, verifier, selectedDraftIds: [firstDraftId] };
     const originalDelegates = environment.RECOGNITION_APPROVAL_DELEGATES;
+    const originalFridayGrant = environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID;
+    const originalRedis = cache.redis;
 
     const holder = async (profile = issuer, signerDid = profile.did) => {
         const nonce = randomUUID();
@@ -267,10 +274,11 @@ describe('Recognition card approval', () => {
         );
     };
 
-    const scopedCaller = async (options?: RequestOptions) =>
-        recognitionRouter.createCaller(
-            await requestContext({ expectedGrantId: grantId, ...options })
-        );
+    const scopedCaller = async (options?: RequestOptions, scheduledRun = false) =>
+        recognitionRouter.createCaller({
+            ...(await requestContext({ expectedGrantId: grantId, ...options })),
+            ...(scheduledRun ? { recognitionFridayRunVerified: true } : {}),
+        });
 
     const reviewSelection = async (profile = issuer, ids = [firstDraftId]) => {
         const caller = await holder(profile);
@@ -333,6 +341,323 @@ describe('Recognition card approval', () => {
 
     afterEach(() => {
         environment.RECOGNITION_APPROVAL_DELEGATES = originalDelegates;
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = originalFridayGrant;
+        cache.redis = originalRedis;
+    });
+
+    it('requires the latest policy revision for either mode of settings edit', async () => {
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = grantId;
+        cache.redis = new Redis();
+        mocks.findGrantById.mockResolvedValue({ ...grant, status: 'revoked', challenge });
+        const owner = await holder();
+        await expect(owner.getScheduleApprovalPolicy()).resolves.toEqual({
+            canManage: true,
+            policy: null,
+            revision: null,
+            eligibleTemplates: [],
+            eligibleRecipients: [],
+            nextTemplateCursor: null,
+        });
+
+        const manual = { mode: 'manual' as const };
+        const firstSave = await owner.setScheduleApprovalPolicy({
+            policy: manual,
+            expectedRevision: null,
+        });
+        expect(firstSave.policy).toEqual(manual);
+        await expect(
+            owner.setScheduleApprovalPolicy({
+                policy: manual,
+                expectedRevision: null,
+            })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        const current = await owner.setScheduleApprovalPolicy({
+            policy: manual,
+            expectedRevision: firstSave.revision,
+        });
+        expect(current.revision).not.toBe(firstSave.revision);
+        await expect(
+            owner.setScheduleApprovalPolicy({
+                expectedRevision: firstSave.revision,
+                policy: {
+                    mode: 'automatic',
+                    templateUris: [`lc:network:localhost%3A4000/trpc:boost:${boostId}`],
+                    recipientProfileIds: ['recipient'],
+                    weeklyLimit: 1,
+                },
+            })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(owner.getScheduleApprovalPolicy()).resolves.toMatchObject(current);
+    });
+
+    const startApprovalEnrollment = async () => {
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = grantId;
+        cache.redis = new Redis();
+        const owner = await holder();
+        const settings = await owner.getScheduleApprovalPolicy({ batchId });
+        const template = settings.eligibleTemplates[0]!;
+        const recipient = settings.eligibleRecipients.find(item => item.profileId === 'recipient')!;
+        const policy = {
+            mode: 'automatic' as const,
+            templateUris: [template.uri],
+            recipientProfileIds: [recipient.profileId],
+            weeklyLimit: 1,
+        };
+        const selection = {
+            batchId,
+            expectedRevision: settings.revision,
+            policy,
+            templateReviews: [{ uri: template.uri, reviewDigest: template.reviewDigest }],
+            recipientReviews: [
+                { profileId: recipient.profileId, reviewDigest: recipient.reviewDigest! },
+            ],
+        };
+        return { owner, template, recipient, policy, selection };
+    };
+
+    it('preserves a reviewed badge digest on unrelated edits and requires a fresh receipt to replace it', async () => {
+        const { owner, template, policy, selection } = await startApprovalEnrollment();
+        const enabled = await owner.setScheduleApprovalPolicy(selection);
+        const revisedTemplate = JSON.stringify({
+            name: 'Teamwork',
+            description: 'Revised criteria',
+        });
+        mocks.findBoosts.mockResolvedValue([
+            {
+                id: boostId,
+                status: 'LIVE',
+                name: 'Teamwork',
+                boost: revisedTemplate,
+                findRelationships: async () => [],
+            },
+        ]);
+        const updated = await owner.setScheduleApprovalPolicy({
+            expectedRevision: enabled.revision,
+            policy: { ...policy, weeklyLimit: 2 },
+        });
+        const policyScope = { grantId, issuerDid: issuer.did };
+        expect(
+            (await readScheduleApprovalPolicy(policyScope))?.record.templateDigests[boostId]
+        ).toBe(getRecognitionTemplateDigest(badgeTemplateJson));
+        await expect(
+            owner.setScheduleApprovalPolicy({
+                expectedRevision: updated.revision,
+                policy,
+                templateReviews: selection.templateReviews,
+            })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+        const current = (await owner.getScheduleApprovalPolicy()).eligibleTemplates[0]!;
+        expect(current).toMatchObject({
+            uri: template.uri,
+            needsReview: true,
+            description: 'Revised criteria',
+        });
+        expect(current.reviewDigest).not.toBe(template.reviewDigest);
+        await owner.setScheduleApprovalPolicy({
+            expectedRevision: updated.revision,
+            policy,
+            templateReviews: [{ uri: current.uri, reviewDigest: current.reviewDigest }],
+        });
+        expect(
+            (await readScheduleApprovalPolicy(policyScope))?.record.templateDigests[boostId]
+        ).toBe(getRecognitionTemplateDigest(revisedTemplate));
+    });
+
+    it('pages the catalog independently of selected templates and can apply a later-page review', async () => {
+        const { owner, template, policy, selection } = await startApprovalEnrollment();
+        const enabled = await owner.setScheduleApprovalPolicy(selection);
+        const otherTemplates = Array.from({ length: 27 }, () => randomUUID());
+        mocks.findGrantById.mockResolvedValue({
+            ...grant,
+            status: 'active',
+            challenge,
+            scope: [boostId, ...otherTemplates].map(id => `recognition:draft:${id}`).join(' '),
+        });
+        mocks.findBoosts.mockImplementation(async (ids: string[]) =>
+            ids.map(id => ({
+                id,
+                status: 'LIVE',
+                name: 'Teamwork',
+                boost: badgeTemplateJson,
+                findRelationships: async () => [],
+            }))
+        );
+        const first = await owner.getScheduleApprovalPolicy();
+        expect(first.eligibleTemplates).toHaveLength(26);
+        expect(first.eligibleTemplates[0]).toMatchObject({ uri: template.uri, needsReview: false });
+        const second = await owner.getScheduleApprovalPolicy({
+            templateCursor: first.nextTemplateCursor!,
+        });
+        expect(second.eligibleTemplates).toHaveLength(2);
+        expect(second.nextTemplateCursor).toBeNull();
+        expect(
+            new Set([...first.eligibleTemplates, ...second.eligibleTemplates].map(item => item.uri))
+                .size
+        ).toBe(28);
+
+        const selected = second.eligibleTemplates[0]!;
+        await expect(
+            owner.setScheduleApprovalPolicy({
+                expectedRevision: enabled.revision,
+                policy: { ...policy, templateUris: [template.uri, selected.uri] },
+                templateReviews: [{ uri: selected.uri, reviewDigest: selected.reviewDigest }],
+            })
+        ).resolves.toMatchObject({ policy: { templateUris: [template.uri, selected.uri] } });
+    });
+
+    it('requires a receipt for the recipient controller presented in the current review batch', async () => {
+        const { owner, recipient, policy, selection } = await startApprovalEnrollment();
+        const newDid = 'did:key:replacement-recipient';
+        const originalProfiles = [...profiles];
+        mocks.findProfileById.mockImplementation(async (profileId: string) =>
+            profileId === recipient.profileId
+                ? { profileId, did: newDid, displayName: recipient.displayName }
+                : originalProfiles.find(profile => profile.profileId === profileId)
+        );
+        await expect(owner.setScheduleApprovalPolicy(selection)).rejects.toMatchObject({
+            code: 'CONFLICT',
+        });
+        await expect(
+            owner.setScheduleApprovalPolicy({ ...selection, recipientReviews: [] })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        const settings = await owner.getScheduleApprovalPolicy({ batchId });
+        const review = settings.eligibleRecipients.find(
+            item => item.profileId === recipient.profileId
+        )!;
+        expect(review.reviewDigest).not.toBe(recipient.reviewDigest);
+        expect(JSON.stringify(settings)).not.toContain(newDid);
+        const enabled = await owner.setScheduleApprovalPolicy({
+            ...selection,
+            recipientReviews: [
+                { profileId: recipient.profileId, reviewDigest: review.reviewDigest! },
+            ],
+        });
+        const stored = await readScheduleApprovalPolicy({ grantId, issuerDid: issuer.did });
+        expect(stored?.record.recipients[recipient.profileId]).toBe(newDid);
+
+        mocks.findProfileById.mockImplementation(async (profileId: string) =>
+            originalProfiles.find(profile => profile.profileId === profileId)
+        );
+        await expect(
+            owner.setScheduleApprovalPolicy({ expectedRevision: enabled.revision, policy })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+    });
+
+    it('keeps interactive drafts pending on the configured Friday grant with automatic approval on', async () => {
+        const { owner, selection } = await startApprovalEnrollment();
+        const enabled = await owner.setScheduleApprovalPolicy(selection);
+        vi.spyOn(notifications, 'queueRecognitionReviewPending').mockResolvedValue(true);
+        const caller = await scopedCaller();
+        const draft = await caller.draftRecognition(input);
+        const stored = await getRecognitionDraft(
+            { issuerProfileId: issuer.profileId, grantId },
+            draft.draftId
+        );
+        expect(stored?.automaticPolicyVersion).toBeUndefined();
+        const runner = await scopedCaller(undefined, true);
+        await expect(runner.assembleBatch({ draftIds: [draft.draftId] })).resolves.toMatchObject({
+            nominations: [{ draftId: draft.draftId, status: 'pending' }],
+        });
+        await expect(caller.assembleBatch({ draftIds: [draft.draftId] })).resolves.toMatchObject({
+            nominations: [{ draftId: draft.draftId, status: 'pending' }],
+        });
+
+        const scheduled = await runner.draftRecognition({ ...input, evidenceRefs: ['PR-456'] });
+        const scheduledDraft = await getRecognitionDraft(
+            { issuerProfileId: issuer.profileId, grantId },
+            scheduled.draftId
+        );
+        expect(scheduledDraft?.automaticPolicyVersion).toBe(enabled.revision);
+        const manualBatch = await caller.assembleBatch({ draftIds: [scheduled.draftId] });
+        expect(manualBatch.nominations).toMatchObject([
+            { draftId: scheduled.draftId, status: 'pending' },
+        ]);
+        expect(
+            (await readRecognitionBatch(manualBatch.batchId))?.automaticPolicyVersion
+        ).toBeUndefined();
+    });
+
+    it('reports unavailable durable settings while a verified Friday run can still seek review', async () => {
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = grantId;
+        const owner = await holder();
+        await expect(owner.getScheduleApprovalPolicy()).rejects.toMatchObject({
+            code: 'SERVICE_UNAVAILABLE',
+        });
+        vi.spyOn(notifications, 'queueRecognitionReviewPending').mockResolvedValue(true);
+        const runner = await scopedCaller(undefined, true);
+        const draft = await runner.draftRecognition(input);
+        await expect(runner.assembleBatch({ draftIds: [draft.draftId] })).resolves.toMatchObject({
+            nominations: [{ draftId: draft.draftId, status: 'pending' }],
+        });
+    });
+
+    it('queues other claim and reviewer notices before retrying a failed claim notice', async () => {
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = grantId;
+        const draftIds = [firstDraftId, secondDraftId, randomUUID()].sort();
+        const scheduledBatchId = createHash('sha256')
+            .update(JSON.stringify([issuer.profileId, grantId, draftIds]))
+            .digest('hex');
+        const version = randomUUID();
+        const expiresAt = new Date(Date.now() + 60_000).toISOString();
+        const recipient = profiles[3]!;
+        const drafts = draftIds.map(draftId => ({
+            draftId,
+            issuerProfileId: issuer.profileId,
+            grantId,
+            boostId,
+            recipientProfileId: recipient.profileId,
+            evidenceRefs: [],
+            expiresAt,
+        }));
+        const batch = {
+            batchId: scheduledBatchId,
+            issuerProfileId: issuer.profileId,
+            grantId,
+            expiresAt,
+            automaticPolicyVersion: version,
+            drafts,
+        };
+        await cache.node.set(`recognitionBatch|${scheduledBatchId}`, JSON.stringify(batch));
+        mocks.readApproval.mockImplementation(async draftId =>
+            draftId === draftIds[2]
+                ? null
+                : {
+                      draftId,
+                      grantId,
+                      issuerProfileId: issuer.profileId,
+                      issuerDid: issuer.did,
+                      recipientProfileId: recipient.profileId,
+                      recipientDid: recipient.did,
+                      automaticApproval: { batchId: scheduledBatchId },
+                  }
+        );
+        const claimNotices = vi
+            .spyOn(notifications, 'queueRecognitionClaimReady')
+            .mockResolvedValueOnce(false)
+            .mockResolvedValue(true);
+        const reviewNotices = vi
+            .spyOn(notifications, 'queueRecognitionReviewPending')
+            .mockResolvedValue(true);
+        const caller = await scopedCaller(undefined, true);
+
+        await expect(caller.assembleBatch({ draftIds })).rejects.toMatchObject({
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'Recognition claim notifications are not queued yet.',
+        });
+        expect(claimNotices.mock.calls.map(([, approval]) => approval.draftId)).toEqual(
+            draftIds.slice(0, 2)
+        );
+        expect(reviewNotices).toHaveBeenCalledWith(batch, expect.any(String));
+
+        await expect(caller.assembleBatch({ draftIds })).resolves.toMatchObject({
+            batchId: scheduledBatchId,
+            nominations: [
+                { draftId: draftIds[0], status: 'approved' },
+                { draftId: draftIds[1], status: 'approved' },
+                { draftId: draftIds[2], status: 'pending' },
+            ],
+        });
     });
 
     it('requires holder confirmation and the exact scoped proof, then retries without leaking a claim', async () => {

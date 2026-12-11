@@ -4522,7 +4522,11 @@ export const boostsRouter = t.router({
                         storageStarted = true;
                     },
                     claimRequest?.ownerToken,
-                    Boolean(recognition)
+                    recognition
+                        ? recognition.automaticApproval
+                            ? 'automatic'
+                            : 'human'
+                        : undefined
                 );
                 if (request) {
                     issuanceStage = 'reconciliation';
