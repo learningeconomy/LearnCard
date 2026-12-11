@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Clipboard } from '@capacitor/clipboard';
+import { isVC2Format } from '@learncard/helpers';
 import zod from 'zod';
 
 import ShareBoostLink from '../../boost/boost-options-menu/ShareBoostLink';
@@ -140,13 +141,10 @@ export const EndorsementRequestOptions: React.FC<{
                     const pin = secret.slice(60);
                     const parentTitle = clrChild.parentTitle.trim();
                     const reader = await getBespokeLearnCard(secret);
-                    const context = Array.isArray(credential['@context'])
-                        ? credential['@context']
-                        : [credential['@context']];
                     const presentation = await owner.invoke.issuePresentation(
                         {
                             '@context': [
-                                context.includes('https://www.w3.org/ns/credentials/v2')
+                                isVC2Format(credential)
                                     ? 'https://www.w3.org/ns/credentials/v2'
                                     : 'https://www.w3.org/2018/credentials/v1',
                                 CLR_CHILD_INVITATION_CONTEXT,

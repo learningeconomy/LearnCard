@@ -148,67 +148,71 @@ describe('EndorsementRequestOptions', () => {
         );
     });
 
-    it('creates a child-only invitation whose copied link fits the reader’s 32-byte key', async () => {
-        const learner = 'did:web:network.example.test:users:learner';
-        const signedChild = {
-            '@context': ['https://www.w3.org/ns/credentials/v2'],
-            id: 'urn:uuid:training',
-            type: ['VerifiableCredential', 'AchievementCredential'],
-            issuer: 'did:web:school.example.test',
-            credentialSubject: { id: learner },
-            proof: {
-                type: 'DataIntegrityProof',
-                cryptosuite: 'eddsa-jcs-2022',
-                proofPurpose: 'assertionMethod',
-                verificationMethod: 'did:web:school.example.test#key',
-            },
-        } satisfies VC;
-        const target = (await getClrChildEndorsementTarget(signedChild, learner))!;
-        const reader = 'did:key:request-reader';
-        getReaderMock.mockImplementation(async (key: string) => {
-            if (!/^[0-9a-f]{64}$/.test(key)) throw new Error('Invalid reader key');
-            return { id: { did: () => reader } };
-        });
-        const issuePresentation = vi.fn(async (presentation: unknown) => presentation);
-        const uploadEncrypted = vi.fn(async () => 'credential:encrypted-child-review');
-        initWalletMock.mockResolvedValue({
-            id: { did: () => learner },
-            invoke: {
-                verifyCredential: async () => ({ errors: [], checks: ['proof'] }),
-                issuePresentation,
-            },
-            store: { LearnCloud: { uploadEncrypted } },
-        });
+    it.each(['https://www.w3.org/2018/credentials/v1', 'https://www.w3.org/ns/credentials/v2'])(
+        'creates a child-only invitation using the signed child’s VC context %s',
+        async context => {
+            const learner = 'did:web:network.example.test:users:learner';
+            const signedChild = {
+                '@context': [context],
+                id: 'urn:uuid:training',
+                type: ['VerifiableCredential', 'AchievementCredential'],
+                issuer: 'did:web:school.example.test',
+                credentialSubject: { id: learner },
+                proof: {
+                    type: 'DataIntegrityProof',
+                    cryptosuite: 'eddsa-jcs-2022',
+                    proofPurpose: 'assertionMethod',
+                    verificationMethod: 'did:web:school.example.test#key',
+                },
+            } satisfies VC;
+            const target = (await getClrChildEndorsementTarget(signedChild, learner))!;
+            const reader = 'did:key:request-reader';
+            getReaderMock.mockImplementation(async (key: string) => {
+                if (!/^[0-9a-f]{64}$/.test(key)) throw new Error('Invalid reader key');
+                return { id: { did: () => reader } };
+            });
+            const issuePresentation = vi.fn(async (presentation: unknown) => presentation);
+            const uploadEncrypted = vi.fn(async () => 'credential:encrypted-child-review');
+            initWalletMock.mockResolvedValue({
+                id: { did: () => learner },
+                invoke: {
+                    verifyCredential: async () => ({ errors: [], checks: ['proof'] }),
+                    issuePresentation,
+                },
+                store: { LearnCloud: { uploadEncrypted } },
+            });
 
-        render(
-            <EndorsementRequestOptions
-                credential={signedChild}
-                clrChild={{ targetId: target.id, parentTitle: 'Learning record' }}
-                categoryType={'Achievement' as never}
-                endorsementRequest={{}}
-                setEndorsementRequest={vi.fn()}
-            />
-        );
+            render(
+                <EndorsementRequestOptions
+                    credential={signedChild}
+                    clrChild={{ targetId: target.id, parentTitle: 'Learning record' }}
+                    categoryType={'Achievement' as never}
+                    endorsementRequest={{}}
+                    setEndorsementRequest={vi.fn()}
+                />
+            );
 
-        const copy = screen.getByRole('button', { name: /copy link|generating/i });
-        await waitFor(() => expect(copy).toBeEnabled());
-        fireEvent.click(copy);
-        await waitFor(() => expect(clipboardWriteMock).toHaveBeenCalledOnce());
-        const url = new URL(clipboardWriteMock.mock.calls[0][0].string);
-        expect(url.searchParams.get('credentialId')).toBe(target.id);
-        expect(url.searchParams.get('uri')).toBe('credential:encrypted-child-review');
-        expect(getReaderMock).toHaveBeenCalledWith(
-            `${url.searchParams.get('seed')}${url.searchParams.get('pin')}`
-        );
-        expect(uploadEncrypted).toHaveBeenCalledWith(
-            expect.objectContaining({
-                holder: learner,
-                verifiableCredential: [signedChild],
-                lcClrParentTitle: 'Learning record',
-            }),
-            { recipients: [reader] }
-        );
-    });
+            const copy = screen.getByRole('button', { name: /copy link|generating/i });
+            await waitFor(() => expect(copy).toBeEnabled());
+            fireEvent.click(copy);
+            await waitFor(() => expect(clipboardWriteMock).toHaveBeenCalledOnce());
+            const url = new URL(clipboardWriteMock.mock.calls[0][0].string);
+            expect(url.searchParams.get('credentialId')).toBe(target.id);
+            expect(url.searchParams.get('uri')).toBe('credential:encrypted-child-review');
+            expect(getReaderMock).toHaveBeenCalledWith(
+                `${url.searchParams.get('seed')}${url.searchParams.get('pin')}`
+            );
+            expect(uploadEncrypted).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    '@context': expect.arrayContaining([context]),
+                    holder: learner,
+                    verifiableCredential: [signedChild],
+                    lcClrParentTitle: 'Learning record',
+                }),
+                { recipients: [reader] }
+            );
+        }
+    );
 
     it('retries a failed standalone request and copies the regenerated link', async () => {
         render(
