@@ -859,6 +859,37 @@ describe('ClassLink sign-in broker', () => {
             await getClassLinkIdentitiesCollection().findOne({ identityKey })
         ).not.toHaveProperty('stateStudentIdEnc');
     });
+    it('gives a district without an override an escrow-only recovery contact, not a sign-in email', async () => {
+        config.tenants = {};
+        await caller().exchangeCode(exchange);
+        // The sign-in email stays the synthetic placeholder.
+        expect(firebase.createUser).toHaveBeenCalledExactlyOnceWith({
+            uid,
+            email: syntheticEmailForUid(uid),
+            emailVerified: false,
+        });
+        expect(firebase.createCustomToken).toHaveBeenLastCalledWith(
+            uid,
+            expect.objectContaining({ recoveryContactEmail: 'student@example.edu' })
+        );
+        expect(await findAuthSubjectByIdentityKey('email:student@example.edu')).toBeNull();
+    });
+    it.each([
+        ['an unverified email', () => (claims.email_verified = false)],
+        ['no email', () => delete (claims as { email?: string }).email],
+    ])('gives no recovery contact for %s and counts it per district', async (_l, setUp) => {
+        config.tenants = {};
+        setUp();
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        await caller().exchangeCode(exchange);
+        expect(firebase.createCustomToken).toHaveBeenLastCalledWith(
+            uid,
+            expect.not.objectContaining({ recoveryContactEmail: expect.anything() })
+        );
+        expect(warn).toHaveBeenCalledWith('classlink.recovery_contact.missing', {
+            tenantId: 'tenant-test',
+        });
+    });
     it('never joins an existing email account for a district without an override', async () => {
         config.tenants = {};
         firebase.getUserByEmail.mockResolvedValue({ uid: 'existing-user', emailVerified: true });

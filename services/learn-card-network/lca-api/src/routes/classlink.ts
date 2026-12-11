@@ -407,6 +407,16 @@ export const classlinkRouter = t.router({
                     await recordClassLinkIdentityDid({ identityKey }, accountKey);
                 }
                 await maybeClearExpiredStateStudentIds();
+                const recoveryContactEmail =
+                    email &&
+                    claims.email_verified !== false &&
+                    !(emailTrusted && !emailHeldElsewhere)
+                        ? email
+                        : undefined;
+                // No sign-in email and no escrow contact means no automatic recovery: count
+                // these per district (no PII) so a gap shows up in the logs.
+                if (!email || claims.email_verified === false)
+                    console.warn('classlink.recovery_contact.missing', { tenantId });
                 return {
                     ...(displayName ? { displayName } : {}),
                     token: auth
@@ -415,6 +425,10 @@ export const classlinkRouter = t.router({
                               continuityAuthTime: claims.iat,
                               // Lets onboarding show student privacy settings before the account exists.
                               ...(isStudent ? { classlinkStudent: true } : {}),
+                              // Escrow-only recovery contact (LC-2485) for an account that does
+                              // not carry the school email as its sign-in email: any district,
+                              // no setup. Never a sign-in email or an account-join key.
+                              ...(recoveryContactEmail ? { recoveryContactEmail } : {}),
                           })
                         : `classlink-e2e-${uid}`,
                 };
