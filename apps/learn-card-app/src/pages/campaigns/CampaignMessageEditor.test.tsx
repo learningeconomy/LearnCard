@@ -173,10 +173,12 @@ describe('CampaignMessageEditor', () => {
         expect(screen.getByLabelText('Format')).toHaveValue('modal');
         change('Format', 'tour');
         fireEvent.click(screen.getByRole('button', { name: 'Change format' }));
-        change('Target control ID', 'nav.apps');
+        change('What do you want to highlight?', 'nav.apps');
         expect(screen.getByText('Valid message')).toBeInTheDocument();
         jsonTab();
-        expect(currentJson().tour.steps).toEqual([{ anchor: 'nav.apps', title: 'Welcome' }]);
+        expect(currentJson().tour.steps).toEqual([
+            { anchor: 'nav.apps', route: '/launchpad', title: 'Welcome' },
+        ]);
         expect(currentJson().locales.es).toEqual({ title: 'Hola' });
         change(
             'Message JSON',
@@ -188,12 +190,78 @@ describe('CampaignMessageEditor', () => {
         fieldsTab();
         change('Format', 'banner');
         fireEvent.click(screen.getByRole('button', { name: 'Keep current format' }));
-        expect(screen.getByLabelText('Target control ID')).toHaveValue('nav.apps');
+        expect(screen.getByLabelText('What do you want to highlight?')).toHaveValue('nav.apps');
         change('Format', 'banner');
         fireEvent.click(screen.getByRole('button', { name: 'Change format' }));
         jsonTab();
         expect(currentJson().tour).toBeUndefined();
         expect(currentJson().locales.es).toEqual({ title: 'Hola' });
+    });
+
+    it('groups known controls and updates the suggested page as the target changes', () => {
+        mount();
+        change('Format', 'tour');
+        const picker = screen.getByRole('combobox', { name: 'What do you want to highlight?' });
+        const wallet = within(picker).getByRole('group', { name: 'Wallet' });
+        const nav = within(picker).getByRole('group', { name: 'Navigation' });
+        const history = within(picker).getByRole('group', { name: 'Learning History' });
+        expect(
+            within(wallet).getByRole('option', { name: 'Achievements card' })
+        ).toBeInTheDocument();
+        expect(within(nav).getByRole('option', { name: 'Apps navigation' })).toBeInTheDocument();
+        expect(
+            within(history).getByRole('option', { name: 'Transcript card' })
+        ).toBeInTheDocument();
+
+        change('What do you want to highlight?', 'wallet.category.achievement');
+        const pagePicker = screen.getByRole('combobox', { name: 'Where should this step happen?' });
+        expect(pagePicker).toHaveDisplayValue('Wallet page');
+        expect(screen.queryByLabelText('Destination path')).not.toBeInTheDocument();
+        change('What do you want to highlight?', 'learning-history.detail');
+        expect(pagePicker).toHaveDisplayValue('Learning History page');
+        jsonTab();
+        expect(currentJson().tour.steps).toEqual([
+            { anchor: 'learning-history.detail', route: '/learninghistory', title: 'Welcome' },
+        ]);
+    });
+
+    it('keeps the current-page choice when changing controls and can restore the suggested page', () => {
+        mount();
+        change('Format', 'tour');
+        change('What do you want to highlight?', 'wallet.category.achievement');
+        change('Where should this step happen?', 'stay');
+        change('What do you want to highlight?', 'nav.apps');
+        expect(
+            screen.getByRole('combobox', { name: 'Where should this step happen?' })
+        ).toHaveDisplayValue('Stay on the current page');
+        jsonTab();
+        expect(currentJson().tour.steps[0]).toEqual({ anchor: 'nav.apps', title: 'Welcome' });
+
+        fieldsTab();
+        change('Where should this step happen?', 'suggested');
+        jsonTab();
+        expect(currentJson().tour.steps[0].route).toBe('/launchpad');
+    });
+
+    it('keeps custom JSON targets and explicit destinations until edited', () => {
+        const step = { anchor: 'custom.control', route: '/my-custom-page', title: 'Custom' };
+        const changed = mount({ ...base, presentation: 'tour', tour: { steps: [step] } });
+        const picker = screen.getByRole('combobox', { name: 'What do you want to highlight?' });
+        expect(picker).toHaveValue('custom.control');
+        expect(
+            screen.getByRole('combobox', { name: 'Where should this step happen?' })
+        ).toHaveDisplayValue('Custom page (set in JSON)');
+        expect(
+            within(picker).getByRole('option', { name: 'Custom target (set in JSON)' })
+        ).toHaveProperty('selected', true);
+        jsonTab();
+        expect(currentJson().tour.steps[0]).toEqual(step);
+        fieldsTab();
+        expect(changed).not.toHaveBeenCalled();
+
+        change('What do you want to highlight?', 'nav.apps');
+        jsonTab();
+        expect(currentJson().tour.steps[0]).toEqual({ ...step, anchor: 'nav.apps' });
     });
 
     it('can repair a previously authored tour with unsupported settings in Fields', () => {

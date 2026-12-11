@@ -1,6 +1,7 @@
 import React, { useId, useState } from 'react';
 import { z } from 'zod';
 import { buttonClass, inputClass, textButtonClass } from '../ui';
+import { getTourTarget, TOUR_TARGET_GROUPS } from './tourTargets';
 import {
     FIELD_HINTS,
     FIELD_LABELS,
@@ -9,6 +10,7 @@ import {
     matchesUnionBranch,
     objectValue,
     unionKey,
+    type MessageObject,
     type MessagePath,
 } from './schemaFields';
 
@@ -109,24 +111,111 @@ export const SchemaField: React.FC<Props> = props => {
     if (schema instanceof z.ZodLiteral) return null;
     if (schema instanceof z.ZodObject) {
         const record = objectValue(value);
+        const isTourStep = path.length === 3 && path[0] === 'tour' && path[1] === 'steps';
+        const anchor = typeof record.anchor === 'string' ? record.anchor : '';
+        const target = isTourStep ? getTourTarget(anchor) : undefined;
+        const route = typeof record.route === 'string' && record.route ? record.route : undefined;
+        const pageChoice = !route ? 'stay' : route === target?.route ? 'suggested' : 'custom';
         return (
             <div className="flex min-w-0 flex-col gap-4">
-                {Object.entries(schema.shape as Record<string, z.ZodType>).map(
-                    ([child, childSchema]) => (
-                        <SchemaField
-                            key={child}
-                            schema={childSchema}
-                            value={record[child]}
-                            path={[...path, child]}
-                            depth={depth + 1}
-                            onRemoveItem={onRemoveItem}
-                            onChange={next => {
-                                const changed = { ...record, [child]: next };
-                                if (next === undefined) delete changed[child];
+                {isTourStep && (
+                    <div className="flex min-w-0 flex-col gap-2">
+                        <label htmlFor={id} className={labelClass}>
+                            What do you want to highlight?
+                        </label>
+                        <select
+                            id={id}
+                            className={inputClass}
+                            value={anchor}
+                            aria-describedby={`${id}-target-hint`}
+                            onChange={e => {
+                                const next = getTourTarget(e.target.value);
+                                if (!next) return;
+
+                                // Keep an explicitly chosen current or custom page on target changes.
+                                const changed: MessageObject = { ...record, anchor: next.anchor };
+                                if ((!anchor && !route) || pageChoice === 'suggested')
+                                    changed.route = next.route;
                                 onChange(changed);
                             }}
-                        />
-                    )
+                        >
+                            <option value="" disabled>
+                                Choose a control
+                            </option>
+                            {anchor && !target && (
+                                <option value={anchor} disabled>
+                                    Custom target (set in JSON)
+                                </option>
+                            )}
+                            {TOUR_TARGET_GROUPS.map(group => (
+                                <optgroup key={group.label} label={group.label}>
+                                    {group.targets.map(option => (
+                                        <option key={option.anchor} value={option.anchor}>
+                                            {option.label}
+                                        </option>
+                                    ))}
+                                </optgroup>
+                            ))}
+                        </select>
+                        <p id={`${id}-target-hint`} className="text-xs text-grayscale-600">
+                            {anchor && !target
+                                ? 'Edit the custom target in JSON, or choose a listed control.'
+                                : 'Some controls depend on tenant settings or learner data.'}
+                        </p>
+                    </div>
+                )}
+                {isTourStep && (anchor || route) && (
+                    <div className="flex min-w-0 flex-col gap-2">
+                        <label htmlFor={`${id}-page`} className={labelClass}>
+                            Where should this step happen?
+                        </label>
+                        <select
+                            id={`${id}-page`}
+                            className={inputClass}
+                            value={pageChoice}
+                            aria-describedby={`${id}-page-hint`}
+                            onChange={event => {
+                                if (event.target.value === 'suggested' && target) {
+                                    onChange({ ...record, route: target.route });
+                                } else if (event.target.value === 'stay') {
+                                    const changed = { ...record };
+                                    delete changed.route;
+                                    onChange(changed);
+                                }
+                            }}
+                        >
+                            {target && <option value="suggested">{target.pageLabel} page</option>}
+                            <option value="stay">Stay on the current page</option>
+                            {pageChoice === 'custom' && (
+                                <option value="custom" disabled>
+                                    Custom page (set in JSON)
+                                </option>
+                            )}
+                        </select>
+                        <p id={`${id}-page-hint`} className="text-xs text-grayscale-600">
+                            {pageChoice === 'custom'
+                                ? 'Edit the custom page in JSON.'
+                                : 'The tour opens the chosen page before highlighting the control.'}
+                        </p>
+                    </div>
+                )}
+                {Object.entries(schema.shape as Record<string, z.ZodType>).map(
+                    ([child, childSchema]) =>
+                        isTourStep && (child === 'anchor' || child === 'route') ? null : (
+                            <SchemaField
+                                key={child}
+                                schema={childSchema}
+                                value={record[child]}
+                                path={[...path, child]}
+                                depth={depth + 1}
+                                onRemoveItem={onRemoveItem}
+                                onChange={next => {
+                                    const changed = { ...record, [child]: next };
+                                    if (next === undefined) delete changed[child];
+                                    onChange(changed);
+                                }}
+                            />
+                        )
                 )}
             </div>
         );

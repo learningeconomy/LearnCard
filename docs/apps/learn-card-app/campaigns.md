@@ -33,8 +33,8 @@ Campaign inbox notifications show the saved notification title and body, an anno
 ## Create a guided tour
 
 1. Enable **In-app message** for a draft campaign. Under **Delivery Content → In-app message**, open **Fields** and select **Guided tour** as the **Format**.
-2. In **Tour steps**, enter each step's title and **Target control ID**. For example, `wallet.category.achievement` highlights Achievements on `/passport`, and `nav.apps` highlights Apps on `/launchpad`.
-3. Set **Destination path** if the learner needs to navigate to the control, and optionally add a body or **Step button label**. Use **Add step** to continue the tour.
+2. In **Tour steps**, choose **What do you want to highlight?** and pick a control from **Wallet**, **Navigation**, or **Learning History**. For example, **Achievements card** suggests **Wallet page**, and **Apps navigation** suggests **Apps page**. The composer fills in the control ID for you.
+3. Enter each step's title and optionally add a body or **Step button label**. Under **Where should this step happen?**, use the suggested page or choose **Stay on the current page**. Use **Add step** to continue the tour. Edit raw control IDs and custom paths in **JSON**.
 4. Save when the message is valid. Use **Send Test to Me** on the draft to verify the experience before choosing an audience or going live.
 
 Use supported clients and verify tenant-specific controls are available before enabling a live tour. Private tests do not record campaign engagement. To validate engagement reporting, use a staging campaign restricted to authorized test profiles and check the impression and final completion or dismissal separately from the preview.
