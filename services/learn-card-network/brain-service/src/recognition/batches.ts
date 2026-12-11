@@ -14,6 +14,7 @@ const draftInBatch = RecognitionDraftValidator.extend({ draftId: z.uuid() });
 const batchValidator = RecognitionBatchIdValidator.extend({
     issuerProfileId: z.string().min(1),
     grantId: z.string().min(1),
+    automaticPolicyVersion: z.uuid().optional(),
     expiresAt: z.iso.datetime(),
     drafts: z.array(draftInBatch).min(1).max(RECOGNITION_BATCH_LIMIT),
 });
@@ -43,7 +44,8 @@ export const readRecognitionBatch = async (batchId: string): Promise<Recognition
 export const assembleRecognitionBatch = async (
     scope: RecognitionDraftScope,
     allowedTemplateIds: ReadonlySet<string>,
-    draftIds: string[]
+    draftIds: string[],
+    automaticPolicyVersion?: string
 ): Promise<RecognitionBatch> => {
     const ids = [...new Set(draftIds)].sort();
     const batchId = createHash('sha256')
@@ -68,6 +70,7 @@ export const assembleRecognitionBatch = async (
     const batch = batchValidator.parse({
         batchId,
         ...scope,
+        automaticPolicyVersion,
         expiresAt: new Date(Date.now() + BATCH_TTL_SECONDS * 1000).toISOString(),
         drafts,
     });

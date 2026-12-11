@@ -186,7 +186,7 @@ export const queueRecognitionClaimReady = async (
     batch: RecognitionBatch,
     approval: RecognitionApproval,
     domain: string
-): Promise<void> => {
+): Promise<boolean> => {
     if (
         !getNotificationPolicy(batch) ||
         !isIdentityBoundRecognitionApproval(approval) ||
@@ -198,7 +198,7 @@ export const queueRecognitionClaimReady = async (
                 transformProfileId(draft.recipientProfileId) === approval.recipientProfileId
         )
     ) {
-        return;
+        return true;
     }
 
     try {
@@ -210,10 +210,10 @@ export const queueRecognitionClaimReady = async (
             issuer?.did !== approval.issuerDid ||
             !isApprovedRecognitionRecipient(approval, recipient)
         ) {
-            return;
+            return false;
         }
 
-        await queueOnce(
+        return await queueOnce(
             { type: 'RECOGNITION_CLAIM_READY', draftId: approval.draftId },
             domain,
             approval.issuerProfileId,
@@ -222,5 +222,6 @@ export const queueRecognitionClaimReady = async (
         );
     } catch {
         console.warn('Recognition claim notification identity lookup failed');
+        return false;
     }
 };

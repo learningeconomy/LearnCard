@@ -3390,6 +3390,15 @@ export async function getLearnCardNetworkPlugin(
             listRecognitionTemplates: async (_learnCard, input) =>
                 client.recognition.listRecognitionTemplates.query(input),
 
+            getRecognitionScheduleApprovalSettings: async (_learnCard, input, signal) =>
+                client.recognition.getScheduleApprovalPolicy.query(
+                    input,
+                    signal ? { signal } : undefined
+                ),
+
+            setRecognitionScheduleApprovalPolicy: async (_learnCard, input) =>
+                client.recognition.setScheduleApprovalPolicy.mutate(input),
+
             sendCredentialViaInbox: async (_learnCard, issueInboxCredential) => {
                 await ensureUser();
 

@@ -1751,6 +1751,8 @@ export const isReferralUpdateNotification = (notification: LCNNotification): boo
 export const AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX = 'auth-grant:';
 export const ACT_AS_HEADER = 'X-LearnCard-Act-As';
 export const RECOGNITION_DRAFT_GRANT_HEADER = 'x-learncard-recognition-draft-grant-id';
+export const RECOGNITION_FRIDAY_RUN_HEADER = 'x-learncard-recognition-friday-run';
+export const RecognitionFridayRunSecretValidator = z.string().regex(/^[0-9a-f]{64}$/);
 export const RECOGNITION_AUTHOR_GRANT_HEADER = 'x-learncard-recognition-author-grant-id';
 
 export const ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN = /^(https?:\/\/|urn:)/i;
@@ -1876,6 +1878,102 @@ export const RecognitionBatchIdValidator = z.strictObject({
 export type RecognitionBatchId = z.infer<typeof RecognitionBatchIdValidator>;
 
 const recognitionApprovalHash = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const RECOGNITION_AUTOMATIC_WEEKLY_LIMIT = 50;
+
+export const RecognitionScheduleApprovalPolicyValidator = z.discriminatedUnion('mode', [
+    z.strictObject({ mode: z.literal('manual') }),
+    z.strictObject({
+        mode: z.literal('automatic'),
+        templateUris: z
+            .array(z.string().min(1).max(512))
+            .min(1)
+            .max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT)
+            .refine(uris => new Set(uris).size === uris.length),
+        recipientProfileIds: z
+            .array(LCNProfileValidator.shape.profileId)
+            .min(1)
+            .max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT)
+            .refine(ids => new Set(ids).size === ids.length),
+        weeklyLimit: z.number().int().min(1).max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT),
+    }),
+]);
+export type RecognitionScheduleApprovalPolicy = z.infer<
+    typeof RecognitionScheduleApprovalPolicyValidator
+>;
+
+export const RecognitionScheduleApprovalSettingsInputValidator =
+    RecognitionBatchIdValidator.partial().extend({ templateCursor: z.uuid().optional() });
+export type RecognitionScheduleApprovalSettingsInput = z.infer<
+    typeof RecognitionScheduleApprovalSettingsInputValidator
+>;
+
+export const RecognitionSetScheduleApprovalPolicyInputValidator =
+    RecognitionBatchIdValidator.partial().extend({
+        policy: RecognitionScheduleApprovalPolicyValidator,
+        expectedRevision: z.uuid().nullable(),
+        templateReviews: z
+            .array(
+                z.strictObject({
+                    uri: z.string().min(1).max(512),
+                    reviewDigest: recognitionApprovalHash,
+                })
+            )
+            .max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT)
+            .refine(reviews => new Set(reviews.map(review => review.uri)).size === reviews.length)
+            .optional(),
+        recipientReviews: z
+            .array(
+                z.strictObject({
+                    profileId: LCNProfileValidator.shape.profileId,
+                    reviewDigest: recognitionApprovalHash,
+                })
+            )
+            .max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT)
+            .refine(
+                reviews => new Set(reviews.map(review => review.profileId)).size === reviews.length
+            )
+            .optional(),
+    });
+export type RecognitionSetScheduleApprovalPolicyInput = z.infer<
+    typeof RecognitionSetScheduleApprovalPolicyInputValidator
+>;
+
+export const RecognitionScheduleApprovalSettingsValidator = z.strictObject({
+    canManage: z.boolean(),
+    policy: RecognitionScheduleApprovalPolicyValidator.nullable(),
+    revision: z.uuid().nullable(),
+    eligibleTemplates: z
+        .strictObject({
+            uri: z.string().min(1).max(512),
+            name: z.string().optional(),
+            description: z.string().optional(),
+            criteria: z.string().optional(),
+            reviewDigest: recognitionApprovalHash,
+            needsReview: z.boolean(),
+        })
+        .array(),
+    nextTemplateCursor: z.uuid().nullable(),
+    eligibleRecipients: z
+        .strictObject({
+            profileId: LCNProfileValidator.shape.profileId,
+            displayName: z.string(),
+            reviewDigest: recognitionApprovalHash.nullable(),
+            needsReview: z.boolean(),
+        })
+        .array(),
+});
+export type RecognitionScheduleApprovalSettings = z.infer<
+    typeof RecognitionScheduleApprovalSettingsValidator
+>;
+
+export const RecognitionScheduleApprovalPolicyResultValidator = z.strictObject({
+    policy: RecognitionScheduleApprovalPolicyValidator,
+    revision: z.uuid(),
+});
+export type RecognitionScheduleApprovalPolicyResult = z.infer<
+    typeof RecognitionScheduleApprovalPolicyResultValidator
+>;
 
 export const RecognitionBatchSelectionValidator = z
     .array(z.strictObject({ draftId: z.uuid(), reviewDigest: recognitionApprovalHash }))

@@ -62,7 +62,7 @@ const createHarness = (fixtures: FridayPullRequest[]) => {
         ),
         assembleBatch: vi
             .fn<FridayRunnerOptions['brain']['assembleBatch']>()
-            .mockResolvedValue(batch),
+            .mockResolvedValue({ ...batch, nominations: [] }),
     };
     const options = (): FridayRunnerOptions => ({
         schedule,
@@ -151,6 +151,29 @@ describe('Friday Recognition nominations', () => {
         expect(harness.brain.draftRecognition).toHaveBeenCalledTimes(2);
         expect(harness.brain.assembleBatch).toHaveBeenCalledOnce();
     });
+
+    it.each([
+        { status: 'awaiting_approval', statuses: ['approved', 'pending'], approvedCount: 1 },
+        { status: 'approved', statuses: ['approved', 'approved'], approvedCount: 2 },
+    ] as const)(
+        'reports $status after Brain processes the batch',
+        async ({ status, statuses, approvedCount }) => {
+            const harness = createHarness([pull(10), pull(11, { authorLogin: 'jay' })]);
+            harness.brain.assembleBatch.mockImplementation(async (_binding, { draftIds }) => ({
+                ...harness.batch,
+                nominations: draftIds.map((draftId, index) => ({
+                    draftId,
+                    recipientProfileId: index === 0 ? 'engineer-alex' : 'engineer-jay',
+                    status: statuses[index]!,
+                })),
+            }));
+
+            await expect(runFridayRecognition(harness.options(), friday)).resolves.toMatchObject({
+                status,
+                batch: { ...harness.batch, approvedCount },
+            });
+        }
+    );
 
     it('replays the frozen plan after a draft write succeeded but its response was lost', async () => {
         const harness = createHarness([pull(21), pull(55, { authorLogin: 'jay' })]);

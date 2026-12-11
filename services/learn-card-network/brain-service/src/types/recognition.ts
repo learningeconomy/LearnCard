@@ -11,6 +11,8 @@ export const RecognitionDraftValidator = RecognitionDraftInputValidator.pick({
         issuerProfileId: z.string().min(1),
         grantId: z.string().min(1),
         expiresAt: z.iso.datetime(),
+        automaticPolicyVersion: z.uuid().optional(),
+        createdAt: z.iso.datetime().optional(),
     })
     .strip();
 

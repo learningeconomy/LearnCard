@@ -3,12 +3,11 @@ import { createHash } from 'node:crypto';
 import {
     RECOGNITION_BATCH_LIMIT,
     RecognitionDraftInputValidator,
-    type RecognitionBatchInput,
     type RecognitionDraftInput,
     type RecognitionDraftReceipt,
 } from '@learncard/types';
 
-import type { RecognitionBinding } from './brain';
+import type { RecognitionBatchBrain, RecognitionBinding } from './brain';
 
 const MAX_EVIDENCE_PER_NOMINATION = 20;
 const MAX_PULL_REQUESTS = 500;
@@ -44,6 +43,7 @@ export type FridayBatch = {
     batchId: string;
     draftCount: number;
     expiresAt: string;
+    approvedCount?: number;
 };
 
 type FridayRunPlan = {
@@ -53,7 +53,7 @@ type FridayRunPlan = {
 
 type CompletedFridayRun =
     | { status: 'empty'; window: FridayWindow }
-    | { status: 'awaiting_approval'; window: FridayWindow; batch: FridayBatch };
+    | { status: 'awaiting_approval' | 'approved'; window: FridayWindow; batch: FridayBatch };
 
 export type FridayRunResult = { status: 'not_due' } | CompletedFridayRun;
 
@@ -77,11 +77,7 @@ export type FridayRunnerOptions = {
             input: RecognitionDraftInput,
             signal?: AbortSignal
         ) => Promise<RecognitionDraftReceipt>;
-        assembleBatch: (
-            binding: RecognitionBinding,
-            input: RecognitionBatchInput,
-            signal?: AbortSignal
-        ) => Promise<FridayBatch>;
+        assembleBatch: RecognitionBatchBrain['assembleBatch'];
     };
 };
 
@@ -239,14 +235,20 @@ export const runFridayRecognition = async (
     }
 
     signal?.throwIfAborted();
-    const { batchId, draftCount, expiresAt } = await brain.assembleBatch(
+    const { batchId, draftCount, expiresAt, nominations } = await brain.assembleBatch(
         schedule.binding,
         { draftIds },
         signal
     );
+    const approvedCount = nominations.filter(nomination => nomination.status === 'approved').length;
     return store.saveResultIfAbsent(occurrence, {
-        status: 'awaiting_approval',
+        status: approvedCount === draftCount ? 'approved' : 'awaiting_approval',
         window,
-        batch: { batchId, draftCount, expiresAt },
+        batch: {
+            batchId,
+            draftCount,
+            expiresAt,
+            ...(approvedCount > 0 ? { approvedCount } : {}),
+        },
     });
 };
