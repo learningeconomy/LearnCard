@@ -71,7 +71,10 @@ import {
     type ClrChildEndorsementTarget,
 } from '../../clr-renderer/clrChildEndorsementTarget';
 import { setSharedClrChildEndorsement } from '../../clr-renderer/clrChildEndorsementSharing';
-import { indexClrChildEndorsement } from './indexClrChildEndorsement';
+import {
+    stageClrChildEndorsement,
+    type StagedClrChildEndorsement,
+} from './indexClrChildEndorsement';
 
 type BoostClaimCardProps = {
     credential: VC | VP;
@@ -369,11 +372,11 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                 });
             };
             setIsClaimLoading(true);
-            let childEndorsementId: string | undefined;
+            let stagedEndorsement: StagedClrChildEndorsement | undefined;
             if (child) {
                 try {
                     if (!credentialUri) throw new Error('Missing endorsement delivery URI');
-                    childEndorsementId = await indexClrChildEndorsement({
+                    stagedEndorsement = await stageClrChildEndorsement({
                         wallet,
                         deliveryUri: credentialUri,
                         endorsement: credential as VC,
@@ -392,14 +395,15 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                     {
                         async onSuccess(accepted) {
                             try {
-                                if (child && childEndorsementId) {
+                                if (child && stagedEndorsement) {
                                     if (!accepted) throw new Error('Endorsement was not accepted');
+                                    await stagedEndorsement.promote();
                                     if (visibility) {
                                         try {
                                             await setSharedClrChildEndorsement(
                                                 wallet.invoke,
                                                 child,
-                                                childEndorsementId,
+                                                stagedEndorsement.id,
                                                 { endorsement: credential as VC, relationship }
                                             );
                                         } catch (error) {

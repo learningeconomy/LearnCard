@@ -6,6 +6,8 @@ import type * as IonicReact from '@ionic/react';
 import { clrMixedCareerRecord } from '@learncard/credential-library';
 import { createClrVerificationSnapshot } from 'learn-card-base/helpers/credentials/clr/verification';
 import type { ClrTranscriptDisplayModel } from 'learn-card-base/helpers/credentials/clr/renderer';
+import { isCredentialCollectionRecordVisible } from 'learn-card-base/helpers/credentialCollection';
+import type { LCR } from 'learn-card-base/types/credential-records';
 import { setLocale } from '../../../paraglide/runtime.js';
 import type ViewEndorsementRequest from '../../boost-endorsements/EndorsementRequestForm/ViewEndorsementRequest';
 
@@ -18,6 +20,8 @@ const mocks = vi.hoisted(() => ({
     resolveDelivery: vi.fn(),
     readIndex: vi.fn(),
     addToIndex: vi.fn(),
+    updateIndex: vi.fn(),
+    publish: vi.fn(),
     upload: vi.fn(),
 }));
 
@@ -40,7 +44,13 @@ vi.mock('learn-card-base', () => ({
         initWallet: async () => ({
             id: { did: () => learnerDid },
             invoke: { verifyCredential: mocks.verifyOuter },
-            index: { LearnCloud: { get: mocks.readIndex, add: mocks.addToIndex } },
+            index: {
+                LearnCloud: {
+                    get: mocks.readIndex,
+                    add: mocks.addToIndex,
+                    update: mocks.updateIndex,
+                },
+            },
             store: { LearnCloud: { uploadEncrypted: mocks.upload } },
         }),
         addVCtoWallet: vi.fn(),
@@ -68,6 +78,10 @@ vi.mock('learn-card-base', () => ({
 vi.mock('learn-card-base/stores/currentUserStore', () => ({ useIsLoggedIn: () => true }));
 vi.mock('learn-card-base/helpers/ingestManagedCredential', () => ({
     resolveCredentialForClaim: mocks.resolveDelivery,
+}));
+vi.mock('../../clr-renderer/clrChildEndorsementSharing', async importOriginal => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    setSharedClrChildEndorsement: mocks.publish,
 }));
 vi.mock('learn-card-base/stores/boostPreviewStore', () => ({
     BoostPreviewDisplayViewEnum: { Issuer: 'issuer', Default: 'default' },
@@ -115,7 +129,7 @@ vi.mock('../../boost-endorsements/EndorsementRequestForm/ViewEndorsementRequest'
             onVerifiedChildTarget?.({ id: targetId, learnerDid, credential: transcript });
         }, [onVerifiedChildTarget]);
         return (
-            <button disabled={isLoading} onClick={() => handleSaveEndorsement?.(false)}>
+            <button disabled={isLoading} onClick={() => handleSaveEndorsement?.(true)}>
                 Approve endorsement
             </button>
         );
@@ -175,6 +189,8 @@ beforeEach(() => {
     mocks.resolveDelivery.mockReset();
     mocks.readIndex.mockReset().mockResolvedValue([]);
     mocks.addToIndex.mockReset().mockResolvedValue(true);
+    mocks.updateIndex.mockReset().mockResolvedValue(true);
+    mocks.publish.mockReset().mockResolvedValue(undefined);
     mocks.upload.mockReset().mockResolvedValue('urn:stored:endorsement');
 });
 
@@ -260,20 +276,29 @@ describe('claiming a CLR child endorsement', () => {
         approve();
         await waitFor(() => expect(done).toHaveBeenCalledOnce());
         expect(mocks.accept).toHaveBeenCalledOnce();
-        expect(mocks.addToIndex).toHaveBeenLastCalledWith(
-            expect.objectContaining({ originalCredentialId: targetId, visibility: 'private' })
+        expect(mocks.updateIndex).toHaveBeenLastCalledWith(
+            expect.any(String),
+            expect.objectContaining({ originalCredentialId: targetId, category: 'Endorsement' })
         );
     });
 
-    it('reopens after failed acceptance and reuses the saved endorsement rather than writing twice', async () => {
+    it('keeps a rejected acceptance out of the owner list and promotes the same record on retry', async () => {
         const done = vi.fn();
-        const rows = new Map<string, object>();
+        const rows = new Map<string, LCR>();
         mocks.resolveDelivery.mockResolvedValue({ credential: endorsement });
         mocks.readIndex.mockImplementation(async ({ id }) => (rows.has(id) ? [rows.get(id)] : []));
         mocks.addToIndex.mockImplementation(async record => {
             rows.set(record.id, record);
             return true;
         });
+        mocks.updateIndex.mockImplementation(async (id, updates) => {
+            rows.set(id, { ...rows.get(id), ...updates });
+            return true;
+        });
+        const ownerEndorsements = () =>
+            [...rows.values()].filter(
+                row => 'originalCredentialId' in row && row.originalCredentialId === targetId
+            );
         mocks.accept
             .mockImplementationOnce((_input, options) => options.onError(new Error('Offline')))
             .mockImplementationOnce((_input, options) => void options.onSuccess(true));
@@ -283,6 +308,9 @@ describe('claiming a CLR child endorsement', () => {
         await waitFor(() => expect(mocks.presentToast).toHaveBeenCalled());
         expect(done).not.toHaveBeenCalled();
         expect(rows.size).toBe(1);
+        expect(ownerEndorsements()).toHaveLength(0);
+        expect([...rows.values()].filter(isCredentialCollectionRecordVisible)).toHaveLength(0);
+        expect(mocks.publish).not.toHaveBeenCalled();
 
         first.unmount();
         claim(done);
@@ -291,5 +319,31 @@ describe('claiming a CLR child endorsement', () => {
         expect(mocks.accept).toHaveBeenCalledTimes(2);
         expect(mocks.upload).toHaveBeenCalledOnce();
         expect(rows.size).toBe(1);
+        expect(ownerEndorsements()).toHaveLength(1);
+        expect([...rows.values()].filter(isCredentialCollectionRecordVisible)).toHaveLength(1);
+        expect(mocks.publish).toHaveBeenCalledOnce();
+    });
+
+    it('keeps the claim retryable if promotion fails after acceptance', async () => {
+        const done = vi.fn();
+        mocks.resolveDelivery.mockResolvedValue({ credential: endorsement });
+        mocks.updateIndex.mockResolvedValueOnce(false);
+        mocks.accept.mockImplementation((_input, options) => void options.onSuccess(true));
+
+        const first = claim(done);
+        approve();
+        await waitFor(() => expect(mocks.presentToast).toHaveBeenCalled());
+        expect(done).not.toHaveBeenCalled();
+        expect(mocks.publish).not.toHaveBeenCalled();
+
+        const [stagedRecord] = mocks.addToIndex.mock.lastCall!;
+        mocks.readIndex.mockResolvedValue([stagedRecord]);
+        first.unmount();
+        claim(done);
+        approve();
+        await waitFor(() => expect(done).toHaveBeenCalledOnce());
+        expect(mocks.addToIndex).toHaveBeenCalledOnce();
+        expect(mocks.updateIndex).toHaveBeenCalledTimes(2);
+        expect(mocks.publish).toHaveBeenCalledOnce();
     });
 });
