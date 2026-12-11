@@ -131,6 +131,21 @@ describe('login redirect ownership across a deferred dashboard prime', () => {
         expect(onboarding).not.toHaveBeenCalled();
     });
 
+    it('hands out a new owner after a navigation or identity change, not after begin()', async () => {
+        const { history, hook } = setup();
+        const initial = hook.result.current;
+
+        initial.begin();
+        expect(hook.result.current).toBe(initial);
+
+        await act(() => history.push('/login?step=2'));
+        const afterNavigation = hook.result.current;
+        expect(afterNavigation).not.toBe(initial);
+
+        hook.rerender({ id: 'user-b' });
+        expect(hook.result.current).not.toBe(afterNavigation);
+    });
+
     it('does not treat a StrictMode effect replay as an unmount', async () => {
         const history = createTestHistory({ initialEntries: ['/login'] });
         const { result } = renderHook(() => useGenerationAtLocation('user-a'), {

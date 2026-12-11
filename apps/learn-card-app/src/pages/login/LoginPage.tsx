@@ -195,6 +195,8 @@ export const LoginContent: React.FC = () => {
     }, [coordinatorState.status, currentUser, isLoggedIn, initWallet, openOnboardingModal]);
 
     const didRedirectRef = useRef(false);
+    // Generation of the redirect attempt still awaiting its prime; null once it commits.
+    const pendingRedirectRef = useRef<number | null>(null);
     // Sign-out or a different user invalidates a redirect still awaiting its prime.
     const authIdentityKey = authStatus.tag === 'unauthenticated' ? '' : (currentUser?.uid ?? '');
     const redirectGeneration = useLoginRedirectGeneration(location.key, authIdentityKey);
@@ -238,7 +240,13 @@ export const LoginContent: React.FC = () => {
     }, [authStatus]);
 
     useEffect(() => {
-        if (didRedirectRef.current) return;
+        // An attempt superseded mid-prime (navigation, identity change) leaves the
+        // redirect retryable; one still current or committed keeps it claimed.
+        const pendingGeneration = pendingRedirectRef.current;
+        const redirectClaimed =
+            didRedirectRef.current &&
+            (pendingGeneration === null || redirectGeneration.isCurrent(pendingGeneration));
+        if (redirectClaimed) return;
         // Reauth owns navigation until identity validation and recovery resumption finish.
         if (adapter.providerType === 'keycloak' && readKeycloakReauth()) return;
         if (!currentUser && !isLoggedIn && coordinatorState.status !== 'needs_setup') return;
@@ -280,10 +288,13 @@ export const LoginContent: React.FC = () => {
         const lcnRedirectTo = redirectStore.get.lcnRedirect();
         // const isChapiInteraction = chapiStore.get.isChapiInteraction();
         const generation = redirectGeneration.begin();
+        pendingRedirectRef.current = generation;
         void (async () => {
             try {
                 const underageFamily = query.get('underageFamily');
                 if (underageFamily) {
+                    // Handled synchronously: nothing awaits a prime, so keep it claimed.
+                    pendingRedirectRef.current = null;
                     if (currentUser && isLoggedIn) {
                         // Child still logged in: set redirect to families and logout to allow parent login
                         redirectStore.set.lcnRedirect('/families?createFamily=true');
@@ -310,20 +321,20 @@ export const LoginContent: React.FC = () => {
                 // the dashboard chunk when that is the destination (LC-2415).
                 // The prime can take up to 4s: only the still-current attempt
                 // consumes the pending redirect, navigates, and runs PIN/onboarding.
-                const finishRedirect = async (path: string, go: () => void) => {
-                    const committed = await commitLoginRedirectIfCurrent(
+                // A superseded attempt writes nothing: the generation hook re-runs
+                // this effect on invalidation, and a newer attempt owns the refs.
+                const finishRedirect = (path: string, go: () => void) =>
+                    commitLoginRedirectIfCurrent(
                         redirectGeneration,
                         generation,
                         () => primeDashboardIfDestination(path),
                         () => {
+                            pendingRedirectRef.current = null;
                             go();
                             void handleGeneratePinUpdateToken();
                             if (canRepromptOnboarding) void handlePromptOnboarding();
                         }
                     );
-                    // Superseded: let the newer flow run the redirect again.
-                    if (!committed) didRedirectRef.current = false;
-                };
 
                 if (redirectTo) {
                     await finishRedirect(redirectTo, () => {

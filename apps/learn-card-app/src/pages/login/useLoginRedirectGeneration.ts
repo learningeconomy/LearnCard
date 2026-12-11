@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 /**
  * Ownership token for the post-sign-in redirect. Every newer redirect attempt,
  * navigation, auth identity change, or real unmount bumps the counter, which
  * invalidates any attempt still awaiting its dashboard prime (#2107 review).
+ *
+ * The returned object is replaced whenever an outside event (navigation or
+ * identity change) invalidates the current attempt, so an effect that depends
+ * on it re-runs and can retry the redirect.
  */
 export type LoginRedirectGeneration = {
     /** Start an attempt; invalidates every earlier one. */
@@ -18,10 +22,7 @@ export const useLoginRedirectGeneration = (
     authIdentityKey: string
 ): LoginRedirectGeneration => {
     const generationRef = useRef(0);
-    const [generation] = useState<LoginRedirectGeneration>(() => ({
-        begin: () => ++generationRef.current,
-        isCurrent: value => value === generationRef.current,
-    }));
+    const [epoch, setEpoch] = useState(0);
 
     const invalidatedRef = useRef({ locationKey, authIdentityKey });
     useEffect(() => {
@@ -31,6 +32,7 @@ export const useLoginRedirectGeneration = (
         }
         invalidatedRef.current = { locationKey, authIdentityKey };
         generationRef.current += 1;
+        setEpoch(value => value + 1);
     }, [locationKey, authIdentityKey]);
 
     const mountedRef = useRef(false);
@@ -45,12 +47,21 @@ export const useLoginRedirectGeneration = (
         };
     }, []);
 
-    return generation;
+    return useMemo<LoginRedirectGeneration>(
+        () => ({
+            begin: () => ++generationRef.current,
+            isCurrent: value => value === generationRef.current,
+        }),
+        // A new object per invalidation lets dependent effects retry.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [epoch]
+    );
 };
 
 /**
  * Await `prime`, then run `commit` only if `generation` still owns the redirect.
- * A cancelled attempt runs nothing, so the pending redirect stays for the newer flow.
+ * A cancelled attempt runs nothing and writes no state, so it cannot clobber a
+ * newer attempt.
  */
 export const commitLoginRedirectIfCurrent = async (
     owner: LoginRedirectGeneration,
