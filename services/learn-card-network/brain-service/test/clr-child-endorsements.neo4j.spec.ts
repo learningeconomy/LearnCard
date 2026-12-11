@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { neogma } from '@instance';
+import { ensureClrChildEndorsementConstraints } from '../src/models/clr-child-endorsement-constraints';
 import {
     getOwnedClrEndorsementVisibility,
     getVisibleClrEndorsementCounts,
@@ -19,6 +20,7 @@ const share = { kind: 'legacy' as const, id: `presentation:${randomUUID()}` };
 const capability = 'c'.repeat(64);
 
 beforeAll(async () => {
+    await ensureClrChildEndorsementConstraints();
     await neogma.queryRunner.run(
         'CREATE (:Profile {profileId:$owner}), (:Profile {profileId:$other}), (:Profile {profileId:$quotaOwner}), (:Profile {profileId:$expiryOwner})',
         { owner, other, quotaOwner, expiryOwner }

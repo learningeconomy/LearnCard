@@ -4039,6 +4039,7 @@
             "deleteCredentialError": "خطأ في حذف بيانات الاعتماد: تعذر تحديد موقع معرف السجل.",
             "shareLinkCopied": "تم نسخ رابط المشاركة إلى الحافظة",
             "shareLinkCopyFailed": "تعذر نسخ رابط المشاركة",
+            "clrEndorsementsUnavailable": "الرابط يعمل، لكن تعذرت إضافة تزكيات الإنجازات المضمنة.",
             "shareLinkGenerationFailed": "تعذر إنشاء رابط للمشاركة. حاول مجددًا.",
             "templateIdCopied": "تم نسخ معرف القالب إلى الحافظة",
             "templateIdCopyFailed": "تعذر نسخ معرف القالب",

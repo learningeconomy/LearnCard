@@ -24,6 +24,7 @@ import { StatusList } from './StatusList';
 import { ContactMethod } from './ContactMethod';
 import { Campaign } from './Campaign';
 import { ensureCredentialRefreshConstraints } from './credential-refresh-constraints';
+import { ensureClrChildEndorsementConstraints } from './clr-child-endorsement-constraints';
 
 // Ensure CredentialActivity model is registered by referencing it
 void CredentialActivity;
@@ -285,10 +286,23 @@ const runIndexQuery = async (query: string): Promise<void> => {
     }
 };
 
+// Serverless routes can receive a request before the remaining model indexes are ready.
+export const clrChildEndorsementSchemaReady = shouldCreateIndices
+    ? ensureClrChildEndorsementConstraints().then(
+          () => true,
+          error => {
+              console.error('Error creating CLR endorsement constraints:', error);
+              return false;
+          }
+      )
+    : Promise.resolve(true);
+
 const createIndices = async (): Promise<void> => {
     // Constraints first, then indexes, one schema statement at a time. Running the two
     // lists concurrently made every cold start contend with itself for schema locks.
     // The credential refresh readiness promise is memoized for routes that need it later.
+    await clrChildEndorsementSchemaReady;
+
     try {
         await ensureCredentialRefreshConstraints();
     } catch (err) {

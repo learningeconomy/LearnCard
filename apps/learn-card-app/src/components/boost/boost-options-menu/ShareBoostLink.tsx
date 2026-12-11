@@ -228,6 +228,7 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
             {
                 async onSuccess(data) {
                     let generatedLink: string;
+                    let endorsementsUnavailable = false;
 
                     try {
                         if (isEndorsementRequest) {
@@ -267,32 +268,30 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                                     const wallet = await initWallet();
                                     const profile = await wallet.invoke.getProfile();
                                     if (
-                                        profile &&
-                                        'did' in profile &&
-                                        typeof profile.did === 'string'
+                                        !profile ||
+                                        !('did' in profile) ||
+                                        typeof profile.did !== 'string'
                                     ) {
-                                        // Bind to the signed snapshot the recipient actually opens.
-                                        const shared = await resolveSharedCredential(
-                                            address.toString()
-                                        );
-                                        if (!shared)
-                                            throw new Error(
-                                                'Unable to open the generated CLR share'
-                                            );
-                                        await registerClrEndorsementShare(
-                                            wallet.invoke,
-                                            {
-                                                share: { kind: 'legacy', id: uri },
-                                                linkSecret: `${seed}${pin}`,
-                                            },
-                                            [shared],
-                                            profile.did
-                                        );
+                                        throw new Error('Unable to identify the CLR learner');
                                     }
-                                } catch {
-                                    console.warn(
-                                        'CLR endorsement sharing could not be enabled for this link'
+                                    // Bind to the signed snapshot the recipient actually opens.
+                                    const shared = await resolveSharedCredential(
+                                        address.toString()
                                     );
+                                    if (!shared) {
+                                        throw new Error('Unable to open the generated CLR share');
+                                    }
+                                    await registerClrEndorsementShare(
+                                        wallet.invoke,
+                                        {
+                                            share: { kind: 'legacy', id: uri },
+                                            linkSecret: `${seed}${pin}`,
+                                        },
+                                        [shared],
+                                        profile.did
+                                    );
+                                } catch {
+                                    endorsementsUnavailable = true;
                                 } finally {
                                     setPublishingClrAccess(false);
                                 }
@@ -312,6 +311,12 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                     }
 
                     setShareLink(generatedLink);
+                    if (endorsementsUnavailable) {
+                        presentToast(m['toasts.boost.clrEndorsementsUnavailable'](), {
+                            type: ToastTypeEnum.Error,
+                            hasDismissButton: true,
+                        });
+                    }
                     track(AnalyticsEvents.GENERATE_SHARE_LINK, {
                         category: categoryType,
                         boostType: achievementType,

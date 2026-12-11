@@ -18,37 +18,10 @@ const grantKey = (share: ClrEndorsementShare, capability: string): string =>
         ])
     );
 
-let constraints: Promise<unknown> | undefined;
-const ensureConstraints = (): Promise<unknown> =>
-    (constraints ??= neogma.queryRunner
-        .run(
-            'CREATE CONSTRAINT clr_endorsement_grant_key IF NOT EXISTS FOR (g:ClrEndorsementGrant) REQUIRE g.key IS UNIQUE'
-        )
-        .then(() =>
-            neogma.queryRunner.run(
-                'CREATE CONSTRAINT clr_endorsement_entry_key IF NOT EXISTS FOR (e:ClrEndorsementEntry) REQUIRE e.key IS UNIQUE'
-            )
-        )
-        .then(() =>
-            neogma.queryRunner.run(
-                'CREATE INDEX clr_endorsement_grant_owner IF NOT EXISTS FOR (g:ClrEndorsementGrant) ON (g.owner)'
-            )
-        )
-        .then(() =>
-            neogma.queryRunner.run(
-                'CREATE INDEX clr_endorsement_entry_owner_target IF NOT EXISTS FOR (e:ClrEndorsementEntry) ON (e.owner, e.targetId)'
-            )
-        )
-        .catch(error => {
-            constraints = undefined;
-            throw error;
-        }));
-
 export const registerClrEndorsementShare = async (
     owner: string,
     input: RegisterClrEndorsementShareInput
 ): Promise<boolean> => {
-    await ensureConstraints();
     const key = grantKey(input.share, input.capability);
     // Serialize cleanup, quota checks and eviction with other registrations for this owner.
     // Uncommitted preparations get a day to commit; a matching expired share is already dead.
@@ -106,7 +79,6 @@ export const setClrEndorsementVisibility = async (
     owner: string,
     input: SetClrEndorsementVisibilityInput
 ): Promise<void> => {
-    await ensureConstraints();
     const key = hash(JSON.stringify([owner, input.targetId, input.endorsementId]));
     if (input.ciphertext === null) {
         await neogma.queryRunner.run(

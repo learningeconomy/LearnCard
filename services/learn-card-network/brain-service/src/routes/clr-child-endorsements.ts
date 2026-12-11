@@ -11,7 +11,16 @@ import {
     registerClrEndorsementShare,
     setClrEndorsementVisibility,
 } from '@accesslayer/clr-child-endorsements';
+import { clrChildEndorsementSchemaReady } from '@models';
 import { getProductionDependencies } from '@routes/public-share-links';
+
+const requireClrEndorsementSchema = async (): Promise<void> => {
+    if (!(await clrChildEndorsementSchemaReady))
+        throw new TRPCError({
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'CLR endorsement storage is unavailable',
+        });
+};
 
 export const clrChildEndorsementsRouter = t.router({
     getOwnedVisibility: profileRouteWithoutInputCapture
@@ -53,6 +62,7 @@ export const clrChildEndorsementsRouter = t.router({
                 if (record && record.ownerProfileId !== owner)
                     throw new TRPCError({ code: 'NOT_FOUND' });
             }
+            await requireClrEndorsementSchema();
             if (!(await registerClrEndorsementShare(owner, input)))
                 throw new TRPCError({ code: 'CONFLICT' });
             return { ok: true as const };
@@ -70,6 +80,7 @@ export const clrChildEndorsementsRouter = t.router({
         .input(SetClrEndorsementVisibilityInputValidator)
         .output(z.object({ ok: z.literal(true) }))
         .mutation(async ({ ctx, input }) => {
+            await requireClrEndorsementSchema();
             await setClrEndorsementVisibility(ctx.user.profile.profileId, input);
             return { ok: true as const };
         }),
