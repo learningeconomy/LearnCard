@@ -1,5 +1,4 @@
 import React, { useMemo } from 'react';
-import numeral from 'numeral';
 
 import { m } from '../../../paraglide/messages.js';
 
@@ -11,6 +10,8 @@ import { IconSetEnum } from '../../../theme/icons/index';
 import { CredentialCategoryEnum, ModalTypes, useModal } from 'learn-card-base';
 import { OccupationDetailsResponse } from 'learn-card-base/types/careerOneStop';
 import { getYearlyWages } from './ai-pathway-careers.helpers';
+import AiPathwayAvgSalaryDisplay from './AiPathwayAvgSalaryDisplay';
+import { buildWagePresentation } from './wage-presentation.helpers';
 import {
     useGlobalSemanticSearchSkills,
     useGlobalSkillFrameworks,
@@ -58,7 +59,12 @@ export const AiPathwayCareerItem: React.FC<{
     };
 
     const yearlyWages = getYearlyWages(occupation?.Wages?.NationalWagesList || []);
-    const medianSalary = yearlyWages?.Median;
+    const wagePresentation = buildWagePresentation({
+        origin: 'supplied',
+        source: yearlyWages ?? {},
+        referenceYear: occupation?.Wages?.WageYear,
+        metadata: occupation?.Wages?.Metadata,
+    });
 
     return (
         <div
@@ -86,14 +92,7 @@ export const AiPathwayCareerItem: React.FC<{
                         <SlimCaretRight className="text-grayscale-700 w-[24px] h-auto" />
                     </div>
                 </div>
-                <div className="w-full flex flex-col items-start justify-start">
-                    <p className="text-grayscale-600 text-[13px] text-left font-semibold">
-                        {m['aiPathways.avgAnnualSalary']()}
-                    </p>
-                    <p className="text-indigo-400 text-xl font-semibold text-left">
-                        ${numeral(medianSalary).format('0,0')}
-                    </p>
-                </div>
+                <AiPathwayAvgSalaryDisplay presentation={wagePresentation} variant="card" />
 
                 {firstSkill && (
                     <div className="w-full flex flex-col items-start gap-2 flex-wrap pt-1">
