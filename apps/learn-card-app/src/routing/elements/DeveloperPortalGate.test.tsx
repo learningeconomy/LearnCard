@@ -1,5 +1,6 @@
 import React from 'react';
 import { cleanup, render } from '@testing-library/react';
+import { Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestHistory, TestRouter } from 'learn-card-base/test-utils/testRouter';
 
@@ -33,7 +34,9 @@ describe('DeveloperPortalGate sign-in redirect', () => {
             const history = createTestHistory({ initialEntries: [path] });
             render(
                 <TestRouter history={history}>
-                    <DeveloperPortalGate />
+                    <Routes>
+                        <Route path="/app-store/developer/*" element={<DeveloperPortalGate />} />
+                    </Routes>
                 </TestRouter>
             );
 
