@@ -1605,7 +1605,14 @@
             "failed": "Nous n'avons pas pu vous connecter avec ClassLink. Veuillez réessayer.",
             "timedOut": "La connexion avec ClassLink a pris trop de temps. Veuillez réessayer.",
             "unavailable": "La connexion scolaire est temporairement indisponible. Veuillez réessayer dans quelques minutes.",
-            "personalEmailHint": "Vous avez quitté votre école ? Connectez-vous avec votre adresse e-mail personnelle."
+            "personalEmailHint": "Vous avez quitté votre école ? Connectez-vous avec votre adresse e-mail personnelle.",
+            "launchConfirm": {
+                "title": "Continuer en tant que {{name}} ?",
+                "titleNoName": "Continuer avec votre compte scolaire ?",
+                "body": "Vous avez ouvert LearnCard depuis ClassLink. Continuez uniquement s’il s’agit de votre compte.",
+                "continue": "Continuer",
+                "cancel": "Ce n’est pas moi"
+            }
         },
         "welcome": {
             "heading": "Bienvenue sur {{brand}}",
