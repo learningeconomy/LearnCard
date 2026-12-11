@@ -21,7 +21,7 @@ import { applyLifecycleStatusToVerifications } from 'learn-card-base/helpers/lif
 import {
     unwrapBoostCredential,
     getDefaultCategoryForCredential,
-    getExistingAttachmentsOrEvidence,
+    getRenderableEvidenceAttachments,
 } from 'learn-card-base/helpers/credentialHelpers';
 import { ID_CARD_DISPLAY_TYPES } from 'learn-card-base/helpers/credentials/ids';
 import { formatDid } from 'learn-card-base/helpers/didHelpers';
@@ -319,33 +319,8 @@ export const VCDisplayCardWrapper2: React.FC<VCDisplayCardWrapper2Props> = ({
 
         // Derive media only for rendering; verification and other operations keep the signed input.
         let mediaCredential = credential;
-        if (!credential.attachments?.length && Array.isArray(credential.evidence)) {
-            const attachments = getExistingAttachmentsOrEvidence(
-                credential.attachments ?? [],
-                credential.evidence
-            )
-                .filter(attachment => {
-                    if (!['photo', 'video', 'document', 'link'].includes(attachment.type))
-                        return false;
-                    if (
-                        typeof attachment.url !== 'string' ||
-                        !attachment.url.trim() ||
-                        /\s/.test(attachment.url)
-                    )
-                        return false;
-
-                    try {
-                        // A validation-only base accepts relative URLs; rendering keeps the original URL.
-                        const { protocol } = new URL(attachment.url, 'https://example.invalid/');
-                        return ['https:', 'http:', 'data:', 'blob:'].includes(protocol);
-                    } catch {
-                        return false;
-                    }
-                })
-                .map(attachment => ({
-                    ...attachment,
-                    title: typeof attachment.title === 'string' ? attachment.title : '',
-                }));
+        if (!credential.attachments?.length) {
+            const attachments = getRenderableEvidenceAttachments(credential.evidence);
             if (attachments.length > 0) mediaCredential = { ...credential, attachments };
         }
 

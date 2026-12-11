@@ -31,6 +31,8 @@ import {
     getEvidenceAttachmentType,
     getEvidenceAttachments,
     getCredentialName,
+    getRenderableEvidenceAttachments,
+    getExistingAttachmentsOrEvidence,
 } from './credentialHelpers';
 import {
     getNotificationType,
@@ -54,6 +56,118 @@ const createWallet = () => {
 };
 beforeEach(() => {
     vi.clearAllMocks();
+});
+
+describe('getRenderableEvidenceAttachments', () => {
+    const httpsUrl = 'https://images.example.test/photo.jpg?download=1#preview';
+
+    it.each(['photo', 'video', 'document', 'link'])(
+        'retains absolute HTTP(S) %s evidence',
+        genre => {
+            const urls = [
+                httpsUrl,
+                'http://media.example.test/file',
+                'HTTPS://media.example.test/file',
+            ];
+            expect(
+                getRenderableEvidenceAttachments(urls.map(id => ({ genre, id, name: 'Evidence' })))
+            ).toEqual(
+                urls.map(url => expect.objectContaining({ type: genre, title: 'Evidence', url }))
+            );
+        }
+    );
+
+    it.each(['photo', 'video', 'document', 'link'])(
+        'rejects unsafe and non-absolute %s evidence',
+        genre => {
+            const urls = [
+                '/photo.jpg',
+                './photo.jpg',
+                '../photo.jpg',
+                'photo.jpg',
+                '//images.example.test/photo.jpg',
+                'blob:https://example.test/id',
+                'data:text/html;base64,PHNjcmlwdD4=',
+                'data:image/svg+xml;base64,PHN2Zz4=',
+                'data:image/png;base64,AAAA',
+                'data:application/pdf;base64,JVBERg==',
+                'data:video/mp4;base64,AAAA',
+                'javascript:alert(1)',
+                'JaVaScRiPt:alert(1)',
+                'file:///tmp/photo.jpg',
+                'ftp://example.test/file',
+                '',
+                '   ',
+                'https://',
+                'https://[invalid]',
+                'https:photo.jpg',
+                'https:///example.test/file',
+                'https://example.test\\file',
+                'https://example.test/a b',
+                '\nhttps://example.test/file',
+                'https://exa\nmple.test/file',
+            ];
+            expect(getRenderableEvidenceAttachments(urls.map(id => ({ genre, id })))).toEqual([]);
+        }
+    );
+
+    it.each([undefined, null, 'evidence', { length: 1 }, { genre: 'photo', id: httpsUrl }])(
+        'ignores non-array evidence (%j)',
+        evidence => {
+            expect(getRenderableEvidenceAttachments(evidence)).toEqual([]);
+        }
+    );
+
+    it('keeps usable evidence in order and normalizes titles without mutating input', () => {
+        const evidence = [
+            null,
+            false,
+            42,
+            'text',
+            {},
+            { genre: 'text', id: httpsUrl },
+            { genre: { invalid: true }, id: httpsUrl },
+            { genre: 'photo', id: { invalid: true } },
+            {
+                genre: 'photo',
+                url: httpsUrl,
+                id: 'https://ignored.example.test',
+                name: { invalid: true },
+            },
+            { genre: 'document', id: 'data:application/pdf;base64,JVBERg==' },
+            { genre: 'link', id: 'http://example.test/page', name: 'Portfolio' },
+        ];
+        const original = JSON.stringify(evidence);
+        const freeze = (value: unknown): void => {
+            if (!value || typeof value !== 'object') return;
+            Object.values(value).forEach(freeze);
+            Object.freeze(value);
+        };
+        freeze(evidence);
+        expect(getRenderableEvidenceAttachments(evidence)).toEqual([
+            expect.objectContaining({ type: 'photo', title: '', url: httpsUrl }),
+            expect.objectContaining({
+                type: 'link',
+                title: 'Portfolio',
+                url: 'http://example.test/page',
+            }),
+        ]);
+        expect(JSON.stringify(evidence)).toBe(original);
+    });
+
+    it('leaves the existing wallet helper and attachment precedence unchanged', () => {
+        const attachments = [
+            { type: 'document', title: 'Existing', url: 'data:application/pdf;base64,JVBERg==' },
+        ];
+        const evidence = [{ type: ['Evidence'] as [string], genre: 'photo', id: httpsUrl }];
+        expect(getExistingAttachmentsOrEvidence(attachments, evidence)).toBe(attachments);
+        expect(
+            getExistingAttachmentsOrEvidence(
+                [],
+                [{ ...evidence[0], id: 'data:image/png;base64,AAAA' }]
+            )
+        ).toEqual([expect.objectContaining({ url: 'data:image/png;base64,AAAA' })]);
+    });
 });
 
 describe('getEndorsements', () => {

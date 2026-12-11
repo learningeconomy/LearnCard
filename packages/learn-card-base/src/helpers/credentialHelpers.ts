@@ -1746,3 +1746,32 @@ export const getExistingAttachmentsOrEvidence = (
     const rawArtifactAttachment = convertRawArtifactToAttachment(rawArtifact);
     return rawArtifactAttachment ? [rawArtifactAttachment] : [];
 };
+
+/**
+ * Derives display-only media from untrusted issuer evidence without changing the signed input.
+ * Only absolute HTTP(S) URLs are allowed: inline data, blob and relative URLs must never reach
+ * the attachment opener through this fallback. Existing attachments use their existing policy.
+ */
+export const getRenderableEvidenceAttachments = (evidence: unknown): BoostCMSMediaAttachment[] => {
+    if (!Array.isArray(evidence)) return [];
+
+    return convertEvidenceToAttachments(evidence)
+        .filter(attachment => {
+            const { type, url } = attachment;
+            if (typeof type !== 'string' || !['photo', 'video', 'document', 'link'].includes(type))
+                return false;
+            if (typeof url !== 'string' || !/^https?:\/\/[^/\\]/i.test(url) || /[\s\\]/.test(url))
+                return false;
+
+            try {
+                const parsed = new URL(url);
+                return ['http:', 'https:'].includes(parsed.protocol) && Boolean(parsed.hostname);
+            } catch {
+                return false;
+            }
+        })
+        .map(attachment => ({
+            ...attachment,
+            title: typeof attachment.title === 'string' ? attachment.title : '',
+        }));
+};

@@ -65,7 +65,7 @@ vi.mock('learn-card-base/helpers/credentialHelpers', async importOriginal => {
     const actual = await importOriginal<typeof import('../../helpers/credentialHelpers')>();
     return {
         unwrapBoostCredential: actual.unwrapBoostCredential,
-        getExistingAttachmentsOrEvidence: actual.getExistingAttachmentsOrEvidence,
+        getRenderableEvidenceAttachments: actual.getRenderableEvidenceAttachments,
         getDefaultCategoryForCredential: () => 'Social Badge',
     };
 });
@@ -274,6 +274,17 @@ describe('VCDisplayCardWrapper2', () => {
             ['malformed URL', [{ genre: 'photo', id: 'not a URL' }]],
             ['malformed absolute URL', [{ genre: 'photo', id: 'https://' }]],
             ['unsupported URL protocol', [{ genre: 'photo', id: 'javascript:void(0)' }]],
+            ['relative photo', [{ genre: 'photo', id: '/photo.jpg' }]],
+            [
+                'protocol-relative photo',
+                [{ genre: 'photo', id: '//images.example.test/photo.jpg' }],
+            ],
+            ['blob photo', [{ genre: 'photo', id: 'blob:https://example.test/photo' }]],
+            ['inline photo', [{ genre: 'photo', id: 'data:image/png;base64,AAAA' }]],
+            ['HTML document', [{ genre: 'document', id: 'data:text/html;base64,PHNjcmlwdD4=' }]],
+            ['HTML link', [{ genre: 'link', id: 'data:text/html;base64,PHNjcmlwdD4=' }]],
+            ['SVG photo', [{ genre: 'photo', id: 'data:image/svg+xml;base64,PHN2Zz4=' }]],
+            ['inline PDF', [{ genre: 'document', id: 'data:application/pdf;base64,JVBERg==' }]],
         ])('omits unusable derived media for %s', async (_label, invalidEvidence) => {
             mocks.displayCard.mockImplementation(props => (
                 <RealVCDisplayCard2
@@ -312,6 +323,8 @@ describe('VCDisplayCardWrapper2', () => {
                     null,
                     { genre: 'text', id: evidenceUrl },
                     { genre: 'photo' },
+                    { genre: 'document', id: 'data:text/html;base64,PHNjcmlwdD4=' },
+                    { genre: 'photo', id: 'blob:https://example.test/photo' },
                     ...evidence,
                 ],
             });
@@ -389,13 +402,7 @@ describe('VCDisplayCardWrapper2', () => {
             ['video', 'https://media.example.test/video.mp4'],
             ['document', 'https://media.example.test/document.pdf'],
             ['link', 'https://example.test/portfolio'],
-            ['photo', 'data:image/png;base64,AAAA'],
-            ['photo', 'blob:https://example.test/photo'],
-            ['photo', '/photo.jpg'],
-            ['photo', './photo.jpg'],
-            ['photo', '../photo.jpg'],
-            ['photo', 'photo.jpg'],
-            ['photo', '//images.example.test/photo.jpg'],
+            ['photo', 'http://images.example.test/photo.jpg'],
         ])('retains supported %s evidence at %s', (genre, url) => {
             render(
                 <VCDisplayCardWrapper2
