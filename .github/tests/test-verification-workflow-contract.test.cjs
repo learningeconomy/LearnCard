@@ -227,6 +227,10 @@ assert.equal(summary.env.TEARDOWN_OUTCOME, '${{ steps.teardown.outcome }}');
 const artifacts = steps.filter(step => step.uses === 'actions/upload-artifact@v4');
 assert.equal(artifacts.length, 2, 'retain only the existing media and sanitized summary');
 assert.ok(artifacts.every(step => step.if === '${{ always() }}'));
+assert.ok(
+    artifacts.every(step => !String(step.with.path).includes('PRIVATE_LOG_DIR')),
+    'raw startup and frontend logs stay on the runner'
+);
 assert.ok(source.every(step => !step.uses?.startsWith('actions/upload-artifact@')));
 assert.ok(bundle.every(step => !step.uses?.startsWith('actions/upload-artifact@')));
 console.log('verification lifecycle, isolated shards and fail-closed aggregate outcomes passed');

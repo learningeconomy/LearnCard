@@ -24,6 +24,7 @@ const PROFILE = {
 
 const URL = 'https://network.example/trpc';
 const INTEGRATION_ID = 'integration-1';
+const EVENT_ID = 'event-1:sync';
 const CONTRACT_URI = 'lc:network:network.example/trpc:contract:contract-1';
 
 const ROTATION = { secret: 'whsec_test', previousSecretExpiresAt: '2026-11-18T00:00:00.000Z' };
@@ -45,6 +46,12 @@ const STATUS = {
     retryingDeliveries: 3,
 };
 const TEST_RESULT = { delivered: false, httpStatus: 500, latencyMs: 42, error: 'http_500' };
+const DELIVERY = {
+    deliveryKey: `${EVENT_ID}:${INTEGRATION_ID}`,
+    type: 'credentials_synced',
+    contractUri: CONTRACT_URI,
+    state: 'delivered',
+};
 const EVENTS = { records: [], cursor: 'Mg', latestCursor: 'Mw', hasMore: false };
 const CONNECTIONS = { records: [], hasMore: false };
 
@@ -62,6 +69,7 @@ const getMockClient = (profile: typeof PROFILE | null = PROFILE) => ({
         getIntegrationWebhook: { query: vi.fn().mockResolvedValue(STATUS) },
         rotateIntegrationWebhookSecret: { mutate: vi.fn().mockResolvedValue(ROTATION) },
         sendIntegrationTestEvent: { mutate: vi.fn().mockResolvedValue(TEST_RESULT) },
+        getIntegrationEventDelivery: { query: vi.fn().mockResolvedValue(DELIVERY) },
         getIntegrationEvents: { query: vi.fn().mockResolvedValue(EVENTS) },
     },
     contracts: {
@@ -93,6 +101,9 @@ describe('integration webhook, feed and connections methods', () => {
             plugin.methods.sendIntegrationTestEvent(learnCard, INTEGRATION_ID)
         ).resolves.toEqual(TEST_RESULT);
         await expect(
+            plugin.methods.getIntegrationEventDelivery(learnCard, INTEGRATION_ID, EVENT_ID)
+        ).resolves.toEqual(DELIVERY);
+        await expect(
             plugin.methods.getIntegrationEvents(learnCard, INTEGRATION_ID, {
                 since: 'MQ',
                 limit: 50,
@@ -118,6 +129,10 @@ describe('integration webhook, feed and connections methods', () => {
         expect(client.integrations.sendIntegrationTestEvent.mutate).toHaveBeenCalledWith({
             id: INTEGRATION_ID,
         });
+        expect(client.integrations.getIntegrationEventDelivery.query).toHaveBeenCalledWith({
+            id: INTEGRATION_ID,
+            eventId: EVENT_ID,
+        });
         expect(client.integrations.getIntegrationEvents.query).toHaveBeenCalledWith({
             id: INTEGRATION_ID,
             since: 'MQ',
@@ -128,6 +143,18 @@ describe('integration webhook, feed and connections methods', () => {
             limit: 20,
             cursor: 'abc',
         });
+    });
+
+    it('returns null when the event has no retained delivery record', async () => {
+        const client = getMockClient();
+        client.integrations.getIntegrationEventDelivery.query.mockResolvedValue(null);
+        vi.mocked(getBrainClient).mockResolvedValue(client as never);
+        const learnCard = getMockLearnCard();
+        const plugin = await getLearnCardNetworkPlugin(learnCard, URL);
+
+        await expect(
+            plugin.methods.getIntegrationEventDelivery(learnCard, INTEGRATION_ID, EVENT_ID)
+        ).resolves.toBeNull();
     });
 
     it('sends only the id or contract URI when no options are given', async () => {
@@ -161,6 +188,27 @@ describe('integration webhook, feed and connections methods', () => {
         });
     });
 
+    it('forwards the reviewed webhook configuration with guarded writes', async () => {
+        const client = getMockClient();
+        vi.mocked(getBrainClient).mockResolvedValue(client as never);
+        const learnCard = getMockLearnCard();
+        const plugin = await getLearnCardNetworkPlugin(learnCard, URL);
+        const expected = { webhookUrl: STATUS.webhookUrl, secretVersion: STATUS.secretVersion };
+
+        await plugin.methods.setIntegrationWebhook(learnCard, INTEGRATION_ID, null, expected);
+        await plugin.methods.rotateIntegrationWebhookSecret(learnCard, INTEGRATION_ID, expected);
+
+        expect(client.integrations.setIntegrationWebhook.mutate).toHaveBeenCalledWith({
+            id: INTEGRATION_ID,
+            webhookUrl: null,
+            expected,
+        });
+        expect(client.integrations.rotateIntegrationWebhookSecret.mutate).toHaveBeenCalledWith({
+            id: INTEGRATION_ID,
+            expected,
+        });
+    });
+
     it('passes a feed error through so callers can detect CURSOR_EXPIRED', async () => {
         const client = getMockClient();
         client.integrations.getIntegrationEvents.query.mockRejectedValue(
@@ -180,6 +228,7 @@ describe('integration webhook, feed and connections methods', () => {
         ['getIntegrationWebhook', [INTEGRATION_ID]],
         ['rotateIntegrationWebhookSecret', [INTEGRATION_ID]],
         ['sendIntegrationTestEvent', [INTEGRATION_ID]],
+        ['getIntegrationEventDelivery', [INTEGRATION_ID, EVENT_ID]],
         ['getIntegrationEvents', [INTEGRATION_ID]],
         ['getContractConnections', [CONTRACT_URI]],
     ] as const)('runs ensureUser before %s', async (method, args) => {
@@ -198,6 +247,7 @@ describe('integration webhook, feed and connections methods', () => {
             rotateIntegrationWebhookSecret:
                 client.integrations.rotateIntegrationWebhookSecret.mutate,
             sendIntegrationTestEvent: client.integrations.sendIntegrationTestEvent.mutate,
+            getIntegrationEventDelivery: client.integrations.getIntegrationEventDelivery.query,
             getIntegrationEvents: client.integrations.getIntegrationEvents.query,
             getContractConnections: client.contracts.getContractConnections.query,
         }[method];

@@ -25,7 +25,6 @@ vi.mock('learn-card-base', () => ({
         }),
     }),
 }));
-vi.mock('@ionic/react', () => ({ useIonAlert: vi.fn() }));
 vi.mock('learn-card-base/helpers/privateKeyHelpers', () => ({
     requireCurrentUserPrivateKey: host.requireKey,
 }));

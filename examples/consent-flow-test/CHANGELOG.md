@@ -1,5 +1,13 @@
 # consent-flow-test
 
+## 1.0.54
+
+### Patch Changes
+
+- Updated dependencies [[`72b97d9018816575da590c4a320924ed2ef98b76`](https://github.com/learningeconomy/LearnCard/commit/72b97d9018816575da590c4a320924ed2ef98b76)]:
+    - @learncard/init@5.0.0
+    - @learncard/network-brain-client@3.1.3
+
 ## 1.0.53
 
 ### Patch Changes

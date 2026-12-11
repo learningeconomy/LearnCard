@@ -1,7 +1,8 @@
 import React from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
-import { IonGrid, IonRow, IonCol, useIonModal } from '@ionic/react';
+import { useAppOverlayModal } from 'learn-card-base/ui/overlays/useAppOverlayModal';
+import { AppCol, AppGrid, AppRow } from 'learn-card-base/ui/layout';
 
 import { AddressBookTabsEnum } from '../addressBookHelpers';
 
@@ -39,7 +40,7 @@ export const AddressBookHeader: React.FC<{
     const { getColorSet } = useTheme();
     const colorSet = getColorSet(ColorSetEnum.defaults);
 
-    const history = useHistory();
+    const navigate = useNavigate();
     const { data: currentLCNUser, isLoading: currentLCNUserLoading } = useIsCurrentUserLCNUser();
     const { gate } = useLCNGatedAction();
 
@@ -51,21 +52,21 @@ export const AddressBookHeader: React.FC<{
         headerTitle = connectionCount === 1 ? m['contacts.contact']() : m['contacts.title']();
     }
 
-    const [presentCenterModal, dismissCenterModal] = useIonModal(AddressBookContactOptions, {
+    const [presentCenterModal, dismissCenterModal] = useAppOverlayModal(AddressBookContactOptions, {
         handleCloseModal: () => dismissCenterModal(),
         showSearch,
         handleShowSearch,
     });
 
     return (
-        <IonGrid className="flex w-full items-center justify-center bg-grayscale-100">
-            <IonRow className="flex w-full max-w-[650px] flex-col items-center justify-center px-2">
-                <IonRow className="flex w-full max-w-[600px] items-center justify-between">
-                    <IonCol className="flex items-center justify-start">
+        <AppGrid className="flex w-full items-center justify-center bg-grayscale-100">
+            <AppRow className="flex w-full max-w-[650px] flex-col items-center justify-center px-2">
+                <AppRow className="flex w-full max-w-[600px] items-center justify-between">
+                    <AppCol className="flex items-center justify-start">
                         <button
                             className="text-grayscale-50 p-0 mr-[2px] flex items-center justify-start"
                             onClick={() => {
-                                history.goBack();
+                                navigate(-1);
                             }}
                             aria-label={m['common.back']()}
                         >
@@ -74,7 +75,7 @@ export const AddressBookHeader: React.FC<{
                                 {m['contacts.title']()}
                             </span>
                         </button>
-                    </IonCol>
+                    </AppCol>
                     <button
                         onClick={async () => {
                             const { prompted } = await gate();
@@ -95,10 +96,10 @@ export const AddressBookHeader: React.FC<{
                             className={`ml-[5px] w-[24px] h-[24px] text-${colorSet.primaryColor}`}
                         />
                     </button>
-                </IonRow>
+                </AppRow>
                 {children}
-            </IonRow>
-        </IonGrid>
+            </AppRow>
+        </AppGrid>
     );
 };
 

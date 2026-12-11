@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import RecognitionBatchReviewPage from './RecognitionBatchReviewPage';
@@ -11,11 +11,6 @@ const review = vi.hoisted(() => ({
     authorizeCardApproval: { mutate: vi.fn() },
 }));
 
-vi.mock('@ionic/react', () => ({
-    IonContent: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    IonPage: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    IonSpinner: () => <span />,
-}));
 vi.mock('learn-card-base', () => ({
     currentUserStore: { useTracked: { currentUser: () => ({ uid: 'reviewer' }) } },
     switchedProfileStore: { use: { switchedDid: () => undefined } },
@@ -43,7 +38,12 @@ const openReview = (selected: string, cardChallenge?: string) =>
                 })}`,
             ]}
         >
-            <Route path="/recognition/review/:batchId" component={RecognitionBatchReviewPage} />
+            <Routes>
+                <Route
+                    path="/recognition/review/:batchId"
+                    element={<RecognitionBatchReviewPage />}
+                />
+            </Routes>
         </MemoryRouter>
     );
 
@@ -96,6 +96,13 @@ it('disables card authorization when the linked selection is no longer available
     expect(await screen.findByRole('alert')).toHaveTextContent('The selection changed');
     expect(screen.getByRole('button', { name: 'Connect to ChatGPT' })).toBeDisabled();
     expect(review.authorizeCardApproval.mutate).not.toHaveBeenCalled();
+});
+
+it('rejects a malformed ChatGPT card link before loading nominations', () => {
+    openReview(draftId, 'invalid-challenge');
+
+    expect(screen.getByText('This review link is unavailable.')).toBeVisible();
+    expect(review.reviewBatch.query).not.toHaveBeenCalled();
 });
 
 it('keeps direct approval available for review notices opened in LearnCard', async () => {

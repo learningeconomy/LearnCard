@@ -1,5 +1,14 @@
 # @learncard/render-method-plugin
 
+## 21.0.0
+
+### Patch Changes
+
+- Updated dependencies [[`6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7`](https://github.com/learningeconomy/LearnCard/commit/6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7)]:
+    - @learncard/types@7.4.0
+    - @learncard/core@11.0.4
+    - @learncard/helpers@2.1.3
+
 ## 20.0.0
 
 ### Patch Changes

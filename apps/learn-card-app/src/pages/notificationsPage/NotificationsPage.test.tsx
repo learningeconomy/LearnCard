@@ -3,7 +3,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router';
 
 const walletHost = vi.hoisted(() => ({
     wallet: {
@@ -16,12 +16,6 @@ const walletHost = vi.hoisted(() => ({
 const refreshHost = vi.hoisted(() => ({ forceRefresh: vi.fn() }));
 const locateHost = vi.hoisted(() => ({ locate: vi.fn() }));
 const loggerHost = vi.hoisted(() => ({ error: vi.fn() }));
-
-vi.mock('@ionic/react', () => ({
-    IonPage: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    IonContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    IonCol: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
 
 vi.mock('learn-card-base', () => ({
     getLogger: () => ({ error: loggerHost.error }),

@@ -1,8 +1,7 @@
 import React, { useEffect, useContext } from 'react';
-import { useLocation, useHistory } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import queryString from 'query-string';
 import { AuthContext, IAuthContext } from 'react-oauth2-code-pkce';
-import { IonSkeletonText } from '@ionic/react';
 
 import SkinnyCaretRight from 'learn-card-base/svgs/SkinnyCaretRight';
 import LoadingIcon from 'learn-card-base/svgs/LoadingIcon';
@@ -13,6 +12,7 @@ import { useSyncDataSource } from '../../hooks/useSyncDataSource';
 import DataSourceDisconnectModal from './DataSourceDisconnectModal';
 import { RegistryEntry, useModal, ModalTypes } from 'learn-card-base';
 import { useRegistryEntryState, SYNC_STATE } from '../../hooks/useRegistryEntryState';
+import { AppSkeletonText } from 'learn-card-base/ui/feedback/AppSkeletonText';
 
 type ConsentFlowSyncButtonProps = {
     preLogin?: () => void;
@@ -28,14 +28,14 @@ const ConsentFlowSyncButton: React.FC<ConsentFlowSyncButtonProps> = ({ preLogin,
     const { mutateAsync: syncDataSource } = useSyncDataSource(id);
 
     const location = useLocation();
-    const history = useHistory();
+    const navigate = useNavigate();
     const { dataSource, ...otherParams } = queryString.parse(location.search);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     const { token, login }: IAuthContext = useContext(AuthContext as any);
 
     useEffect(() => {
         if (dataSource === id) {
-            history.replace({ search: queryString.stringify(otherParams) });
+            navigate({ search: queryString.stringify(otherParams) }, { replace: true });
 
             syncDataSource(membershipId ? undefined : token);
         }
@@ -44,7 +44,7 @@ const ConsentFlowSyncButton: React.FC<ConsentFlowSyncButtonProps> = ({ preLogin,
     if (state === SYNC_STATE.hidden) {
         // Show a loader if there is ONE specific one being loaded. Otherwise, show nothing.
         if (dataSource) {
-            return <IonSkeletonText animated className="h-[45px] w-full rounded-[25px]" />;
+            return <AppSkeletonText animated className="h-[45px] w-full rounded-[25px]" />;
         } else {
             return <></>;
         }
@@ -82,7 +82,7 @@ const ConsentFlowSyncButton: React.FC<ConsentFlowSyncButtonProps> = ({ preLogin,
         }
 
         if (membershipId) {
-            history.replace({ search: queryString.stringify(otherParams) });
+            navigate({ search: queryString.stringify(otherParams) }, { replace: true });
 
             return syncDataSource(undefined);
         }

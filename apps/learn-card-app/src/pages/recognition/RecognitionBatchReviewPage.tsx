@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react';
-import { IonContent, IonPage, IonSpinner } from '@ionic/react';
-import { useLocation, useParams } from 'react-router-dom';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
+import { useLocation, useParams } from 'react-router';
 import { currentUserStore, switchedProfileStore, useWallet } from 'learn-card-base';
 import { networkStore } from 'learn-card-base/stores/NetworkStore';
 import type { LCNClient } from '@learncard/network-brain-client';
@@ -147,7 +148,7 @@ const ReviewBatch = ({
             <h1 className="text-xl font-semibold text-grayscale-900">Review badge nominations</h1>
             {loading && (
                 <p className="flex items-center gap-2 text-sm text-grayscale-600" role="status">
-                    <IonSpinner name="crescent" className="h-4 w-4" /> Loading nominations…
+                    <AppSpinner name="crescent" className="h-4 w-4" /> Loading nominations…
                 </p>
             )}
             {error && (
@@ -255,7 +256,7 @@ const ReviewBatch = ({
                     >
                         {approving ? (
                             <span className="inline-flex items-center gap-2">
-                                <IonSpinner name="crescent" className="h-4 w-4" />{' '}
+                                <AppSpinner name="crescent" className="h-4 w-4" />{' '}
                                 {cardChallenge ? 'Connecting…' : 'Approving…'}
                             </span>
                         ) : cardChallenge ? (
@@ -300,8 +301,8 @@ const RecognitionBatchReviewPage = () => {
             ));
 
     return (
-        <IonPage>
-            <IonContent className="[--background:#fff]">
+        <AppPage>
+            <AppContent style={{ '--background': '#fff' }}>
                 {batchId && /^[0-9a-f]{64}$/.test(batchId) && validCardRequest ? (
                     <ReviewBatch
                         key={JSON.stringify([batchId, accountId, switchedDid, networkUrl, hash])}
@@ -312,8 +313,8 @@ const RecognitionBatchReviewPage = () => {
                 ) : (
                     <p className="p-4 text-grayscale-900">This review link is unavailable.</p>
                 )}
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 

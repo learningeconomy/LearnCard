@@ -1,8 +1,9 @@
+import 'virtual:react-router/inject-hmr-runtime';
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { setupIonicReact } from '@ionic/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SignInAdapterProvider } from 'learn-card-base';
+import { initAppPlatform } from 'learn-card-base/ui/app-shell/appPlatform';
 
 import '../../src/tailwind.css';
 import '../../src/index.scss';
@@ -19,7 +20,7 @@ declare global {
     }
 }
 
-setupIonicReact();
+initAppPlatform();
 window.schoolConnectHarness = { connectCalls: 0 };
 
 const params = new URLSearchParams(window.location.search);

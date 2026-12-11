@@ -290,6 +290,42 @@ describe('Integration webhook routes', () => {
         expect(after?.hasWebhookSecret).toBe(true);
     });
 
+    it('re-enables the same receiver once when concurrent requests both reviewed paused events', async () => {
+        const { integrations } = userA.clients.fullAuth;
+        const webhookUrl = 'https://hooks.example.com/learncard';
+        const first = await integrations.setIntegrationWebhook({ id: integrationId, webhookUrl });
+        await integrations.updateIntegration({
+            id: integrationId,
+            updates: { contractEventsEnabled: false },
+        });
+        const input = {
+            id: integrationId,
+            webhookUrl,
+            expected: { webhookUrl, secretVersion: 1, contractEventsEnabledAt: null },
+        };
+        const results = await Promise.allSettled([
+            integrations.setIntegrationWebhook(input),
+            integrations.setIntegrationWebhook(input),
+        ]);
+
+        expect(results).toEqual(
+            expect.arrayContaining([
+                {
+                    status: 'fulfilled',
+                    value: { webhookUrl, contractEventsEnabledAt: expect.any(String) },
+                },
+                {
+                    status: 'rejected',
+                    reason: expect.objectContaining({ code: 'CONFLICT' }),
+                },
+            ])
+        );
+        expect(await getIntegrationWebhookDeliveryConfig(integrationId)).toMatchObject({
+            webhookUrl,
+            secrets: [first.secret],
+        });
+    });
+
     it('getIntegrations never returns secrets', async () => {
         await userA.clients.fullAuth.integrations.setIntegrationWebhook({
             id: integrationId,
