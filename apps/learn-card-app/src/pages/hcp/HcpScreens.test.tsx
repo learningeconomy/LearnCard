@@ -618,6 +618,39 @@ describe('HCP OAuth sign-in through ConsentFlow (LC-2461)', () => {
         }
     );
 
+    it('hands the confirmation what the AS checked about the client, so it shows before Accept', () => {
+        prepared();
+        // A registered (DCR) client: no client_id host, so its name is self-asserted.
+        renderAt(
+            `/connect-app?oauth_request=${ticketFor({
+                ...oauthClaims,
+                redirect_host: '127.0.0.1',
+                localhost_only: true,
+            })}`
+        );
+        expect(state.newModal.mock.calls[0][0].props.oauthClient).toEqual({
+            name: 'Claude Code',
+            clientIdHost: undefined,
+            redirectHost: '127.0.0.1',
+            localhostOnly: true,
+        });
+    });
+
+    it('names the verified client_id host for a CIMD client', () => {
+        prepared();
+        renderAt(
+            `/connect-app?oauth_request=${ticketFor({
+                ...oauthClaims,
+                client_id_host: 'claude.ai',
+                redirect_host: 'app.example.com',
+            })}`
+        );
+        expect(state.newModal.mock.calls[0][0].props.oauthClient).toMatchObject({
+            clientIdHost: 'claude.ai',
+            redirectHost: 'app.example.com',
+        });
+    });
+
     it('waits for the contract before opening anything', () => {
         renderAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
         expect(screen.getByRole('status')).toBeTruthy();

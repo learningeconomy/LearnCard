@@ -91,12 +91,18 @@ const OAuthConsent: React.FC<{ signIn: OAuthSignIn; fallbackPath: string }> = ({
                 hideProfileButton
                 disableRedirect
                 hcpClient={clientDid}
+                oauthClient={{
+                    name: signIn.clientName,
+                    clientIdHost: signIn.clientIdHost,
+                    redirectHost: signIn.redirectHost,
+                    localhostOnly: signIn.localhostOnly,
+                }}
                 successCallback={finish}
             />,
             {},
             { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
         );
-    }, [details, clientDid, accepted, finish, newModal]);
+    }, [details, clientDid, accepted, finish, newModal, signIn]);
 
     const ready = !!details?.contract.hcp && !!clientDid && !consentLoading;
     const opened = useRef(false);

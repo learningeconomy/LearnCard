@@ -11262,7 +11262,11 @@
             "unverified": "Only allow apps you trust. LearnCard can't confirm who made this link.",
             "offeredBy": "Offered by {{owner}}'s LearnCard account.",
             "oauthPurpose": "Use your info in {{app}}",
-            "nameLabel": "Calls itself"
+            "nameLabel": "Calls itself",
+            "clientHostLabel": "App's website",
+            "redirectHostLabel": "Sends you back to",
+            "localhostWarning": "This app runs on this device. Only allow it if you started this sign-in yourself.",
+            "selfAsserted": "Anyone can pick this name, and LearnCard hasn't checked it."
         },
         "error": {
             "title": "Something went wrong",

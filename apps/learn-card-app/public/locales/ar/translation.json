@@ -11288,7 +11288,11 @@
             "unverified": "اسمح فقط للتطبيقات التي تثق بها. لا يمكن لـ LearnCard التأكد من الجهة التي أنشأت هذا الرابط.",
             "offeredBy": "مقدَّم من حساب LearnCard الخاص بـ {{owner}}.",
             "oauthPurpose": "استخدام معلوماتك في {{app}}",
-            "nameLabel": "يقدّم نفسه باسم"
+            "nameLabel": "يقدّم نفسه باسم",
+            "clientHostLabel": "موقع التطبيق",
+            "redirectHostLabel": "يعيدك إلى",
+            "localhostWarning": "يعمل هذا التطبيق على هذا الجهاز. اسمح به فقط إذا بدأت تسجيل الدخول هذا بنفسك.",
+            "selfAsserted": "يمكن لأي شخص اختيار هذا الاسم، ولم تتحقق LearnCard منه."
         },
         "error": {
             "title": "حدث خطأ ما",

@@ -11199,7 +11199,11 @@
             "unverified": "Permite solo apps en las que confíes. LearnCard no puede confirmar quién creó este enlace.",
             "offeredBy": "Ofrecido por la cuenta de LearnCard de {{owner}}.",
             "oauthPurpose": "Usar tu información en {{app}}",
-            "nameLabel": "Se presenta como"
+            "nameLabel": "Se presenta como",
+            "clientHostLabel": "Sitio web de la app",
+            "redirectHostLabel": "Te devuelve a",
+            "localhostWarning": "Esta app se ejecuta en este dispositivo. Permítela solo si tú iniciaste este inicio de sesión.",
+            "selfAsserted": "Cualquiera puede elegir este nombre y LearnCard no lo ha verificado."
         },
         "error": {
             "title": "Algo salió mal",
