@@ -160,6 +160,10 @@ provider:
             allowedOrigins: '*'
             allowedHeaders: '*'
             allowedMethods: '*'
+            # Without a max age browsers keep a preflight for about 5 seconds, so most app
+            # requests paid an extra OPTIONS round trip. Ten minutes stays under every
+            # browser's cap (Chromium: 2 hours).
+            maxAge: 600
 
 functions:
     trpc:
