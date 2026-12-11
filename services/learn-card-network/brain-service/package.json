@@ -35,6 +35,7 @@
         "hcp:oauth-smoke": "bun scripts/hcp-oauth-smoke.ts",
         "build": "shx rm -rf dist && node bundle.mjs && tsc --p tsconfig.build.json && tsc --showConfig --p tsconfig.build.json > tsconfig.temp.json && tsc-alias --replacer ./tsc-alias-replacer.cjs -p tsconfig.temp.json && shx rm tsconfig.temp.json",
         "build-cache-pilot": "node buildCachePilot.mjs",
+        "build-cache-declarations-pilot": "node buildDeclarationsPilot.mjs",
         "typecheck": "tsc --noEmit -p tsconfig.build.json && tsc --noEmit -p tsconfig.entrypoints.json",
         "build:docker": "shx rm -rf build && node esbuild-docker.mjs",
         "start": "PORT=3000 serverless offline --httpPort 3000 --websocketPort 3001 --lambdaPort 3002 --albPort 3003 --host 127.0.0.1 --config serverless-local.yml",

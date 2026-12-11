@@ -12,6 +12,8 @@ node_modules
 /dist
 /dist-cache-pilot
 /tsconfig.cache-pilot.*.json
+/dist-declarations-pilot
+/tsconfig.declarations-pilot.*.json
 /build
 
 # misc

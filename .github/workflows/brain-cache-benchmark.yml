@@ -24,6 +24,7 @@ jobs:
               with:
                   node-version-file: .nvmrc
             - run: node --test scripts/brain-cache-benchmark/*.test.mjs
+            - run: node --test services/learn-card-network/brain-service/buildCachePilot.test.mjs services/learn-card-network/brain-service/buildDeclarationsPilot.test.mjs
 
     producer:
         name: Brain cache / producer

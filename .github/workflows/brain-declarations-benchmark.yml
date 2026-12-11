@@ -1,0 +1,119 @@
+name: Brain declaration cache proof
+
+on:
+    pull_request:
+        paths:
+            - '.github/workflows/brain-declarations-benchmark.yml'
+            - 'scripts/brain-declarations-benchmark/**'
+            - 'services/learn-card-network/brain-service/buildDeclarationsPilot*'
+            - 'services/learn-card-network/brain-service/project.json'
+            - 'services/learn-card-network/brain-service/package.json'
+            - 'services/learn-card-network/brain-service/tsconfig*.json'
+            - 'services/learn-card-network/brain-service/tsc-alias-replacer.cjs'
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    producer:
+        name: Brain declarations / producer
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        env:
+            BRAIN_BENCH_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+            BRAIN_BENCH_SAMPLE: producer
+            NODE_ENV: ''
+            NODE_OPTIONS: ''
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.BRAIN_BENCH_SOURCE_SHA }}
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: actions/setup-node@v6
+              with:
+                  node-version-file: .nvmrc
+            - run: node --test scripts/brain-declarations-benchmark/*.test.mjs
+            - uses: ./.github/actions/setup
+              with:
+                  save-cache: 'false'
+            - run: node scripts/brain-declarations-benchmark/driver.mjs producer
+            - name: Upload producer payload
+              uses: actions/upload-artifact@v4
+              with:
+                  name: brain-declarations-payload-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/brain-declarations-payload
+                  if-no-files-found: error
+                  retention-days: 7
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: brain-declarations-result-${{ github.run_attempt }}-producer
+                  path: ${{ runner.temp }}/brain-declarations-result/result.json
+                  if-no-files-found: error
+                  retention-days: 7
+
+    consumer:
+        name: Brain declarations / consumer
+        needs: producer
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        env:
+            BRAIN_BENCH_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+            BRAIN_BENCH_SAMPLE: warm
+            NODE_ENV: ''
+            NODE_OPTIONS: ''
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.BRAIN_BENCH_SOURCE_SHA }}
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: ./.github/actions/setup
+              with:
+                  save-cache: 'false'
+            - name: Download producer payload
+              uses: actions/download-artifact@v8
+              with:
+                  name: brain-declarations-payload-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/brain-declarations-payload
+            - run: node scripts/brain-declarations-benchmark/driver.mjs warm
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: brain-declarations-result-${{ github.run_attempt }}-warm
+                  path: ${{ runner.temp }}/brain-declarations-result/result.json
+                  if-no-files-found: error
+                  retention-days: 7
+
+    summary:
+        name: Brain declarations / summary
+        needs: [producer, consumer]
+        if: always() && needs.producer.result == 'success' && needs.consumer.result == 'success'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ github.event.pull_request.head.sha }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v6
+              with:
+                  node-version-file: .nvmrc
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: brain-declarations-result-${{ github.run_attempt }}-*
+                  path: ${{ runner.temp }}/brain-declarations-results
+            - name: Read completed job timings
+              uses: actions/github-script@v8
+              with:
+                  script: |
+                      const fs = require('node:fs');
+                      const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+                        owner: context.repo.owner,
+                        repo: context.repo.repo,
+                        run_id: context.runId,
+                        attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT),
+                        per_page: 100,
+                      });
+                      fs.writeFileSync(`${process.env.RUNNER_TEMP}/brain-declarations-jobs.json`, JSON.stringify(jobs));
+            - run: node scripts/brain-declarations-benchmark/summarize.mjs "$RUNNER_TEMP/brain-declarations-results" "$RUNNER_TEMP/brain-declarations-jobs.json"
