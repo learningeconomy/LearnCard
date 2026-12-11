@@ -2,6 +2,7 @@ import {
     ReferralAudienceContractUpdateValidator,
     ReferralAudienceInputValidator,
     ReferralAudienceResultValidator,
+    ReferralSelfTestIssuanceValidator,
     SendContractRequestValidator,
     SendContractRequestResultValidator,
     ContractRequestFieldsValidator,
@@ -79,6 +80,10 @@ import {
     updateConsentFlowContractVersion,
 } from '@accesslayer/consentflowcontract/versions';
 import { createConsentFlowContract } from '@accesslayer/consentflowcontract/create';
+import {
+    reserveReferralSelfTestIssuance,
+    type ReferralSelfTestIssuanceClaim,
+} from '@accesslayer/consentflowcontract/referral-self-test-issuance';
 import {
     getAutoBoostsForContract,
     getConsentFlowContractsForProfile,
@@ -1129,12 +1134,23 @@ export const contractsRouter = t.router({
                 /** 'suggest' lands it for the holder to accept even where the app may write. */
                 mode: z.enum(['suggest']).optional(),
                 expectedExternalGrant: ConsentFlowExternalGrantExpectationValidator.optional(),
+                referralSelfTest: ReferralSelfTestIssuanceValidator.optional(),
             })
         )
         .output(z.string())
         .mutation(async ({ ctx, input }) => {
             const { profile } = ctx.user;
-            const { did, contractUri, boostUri, signingAuthority, mode } = input;
+            const { did, contractUri, boostUri, signingAuthority, mode, referralSelfTest } = input;
+            if (
+                referralSelfTest &&
+                (mode !== 'suggest' ||
+                    ctx.domain !== 'staging.network.learncard.com' ||
+                    environment.DOMAIN_NAME !== ctx.domain)
+            )
+                throw new TRPCError({
+                    code: 'FORBIDDEN',
+                    message: 'Referral self-test suggestions require the staging network.',
+                });
             const normalizedSigningAuthority = {
                 ...signingAuthority,
                 name: signingAuthority.name.toLowerCase(),
@@ -1268,6 +1284,54 @@ export const contractsRouter = t.router({
                 });
             }
 
+            let referralSelfTestClaim: ReferralSelfTestIssuanceClaim | undefined;
+            if (referralSelfTest) {
+                const { requestId, termsUri, contractVersion, audienceVersion } = referralSelfTest;
+                const { referral } = terms;
+                const contract = contractDetails.contract;
+                const stage = ctx.domain;
+                if (
+                    !referral ||
+                    referral.requestId !== requestId ||
+                    !referral.externalReferenceId ||
+                    !/^referral-self-test-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(
+                        referral.externalReferenceId
+                    ) ||
+                    termsUri !== constructUri('terms', terms.id, stage) ||
+                    contractUri !== constructUri('contract', contract.id, stage) ||
+                    boostUri !== constructUri('boost', boost.id, stage) ||
+                    did !== getDidWeb(stage, otherProfile.profileId) ||
+                    !boost.category ||
+                    boost.status !== 'LIVE' ||
+                    !(await getProfilesThatManageAProfile(profile.profileId)).some(
+                        manager => manager.profileId === otherProfile.profileId
+                    )
+                )
+                    throw new TRPCError({
+                        code: 'FORBIDDEN',
+                        message:
+                            'The staged test request, learner, or outcome could not be verified.',
+                    });
+
+                const attempt = await reserveReferralSelfTestIssuance({
+                    domain: stage,
+                    contractId: contract.id,
+                    termsId: terms.id,
+                    recipientId: otherProfile.profileId,
+                    requestId,
+                    requesterId: referral.requestedBy,
+                    externalReferenceId: referral.externalReferenceId,
+                    issuerId: profile.profileId,
+                    boostId: boost.id,
+                    contractVersion,
+                    audienceVersion,
+                    signingAuthority: { ...normalizedSigningAuthority, did: sa.relationship.did },
+                });
+                if (attempt.status === 'complete')
+                    return getCredentialUri(attempt.credentialId, stage);
+                referralSelfTestClaim = attempt.claim;
+            }
+
             // Issue VC with signing authority
             let credential: IssuedCredential;
             try {
@@ -1297,6 +1361,10 @@ export const contractsRouter = t.router({
                 contractTerms: terms,
                 forceSuggest: mode === 'suggest',
                 expectedExternalGrant: input.expectedExternalGrant,
+                ...(referralSelfTestClaim && {
+                    credentialId: referralSelfTestClaim.credentialId,
+                    referralSelfTestClaim,
+                }),
             });
         }),
 

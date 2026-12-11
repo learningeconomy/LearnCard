@@ -1,13 +1,11 @@
 import React, { useState, useEffect, useEffectEvent, useRef } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { Capacitor } from '@capacitor/core';
 import { getVCDisplayCardVariant } from '@learncard/react';
 import { useQueryClient } from '@tanstack/react-query';
 import moment from 'moment';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('claim-boost');
-
-import { IonPage, IonSpinner } from '@ionic/react';
 
 // import MainHeader from '../../components/main-header/MainHeader';
 import BoostFooterLayout from '../../components/accessibility/AccessibleBoostFooterLayout';
@@ -77,6 +75,8 @@ import {
 import { getSvgMustacheRenderMethod } from '@learncard/render-method-plugin';
 import { BoostPreviewDisplayViewEnum } from 'learn-card-base/stores/boostPreviewStore';
 import * as m from '../../paraglide/messages.js';
+import { AppPage } from 'learn-card-base/ui/chrome';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 class ClaimContextChangedError extends Error {
     constructor() {
@@ -164,7 +164,7 @@ const ClaimBoost: React.FC<{
     dismissClaimModal?: () => void;
     vc?: VC | null;
 }> = ({ uri, claimChallenge, dismissClaimModal = () => {}, vc }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const queryClient = useQueryClient();
     const query = usePathQuery();
     const isLoggedIn = useIsLoggedIn();
@@ -380,7 +380,7 @@ const ClaimBoost: React.FC<{
         }
 
         dismissClaimModal?.();
-        history?.push('/');
+        navigate('/');
     };
 
     const beginClaimAttempt = (claimCredential?: VC) => {
@@ -481,7 +481,7 @@ const ClaimBoost: React.FC<{
                 if (duplicateResolution.action === 'skip') {
                     setIsClaimed(true);
                     dismissClaimModal?.();
-                    history.replace('/');
+                    navigate('/', { replace: true });
                     presentToast(m['claim.duplicate.skippedToast'](), {
                         type: ToastTypeEnum.Success,
                         hasDismissButton: true,
@@ -697,10 +697,11 @@ const ClaimBoost: React.FC<{
 
             sessionStorage.removeItem(session.storageKey);
             dismissClaimModal?.();
-            history.replace(
+            navigate(
                 category === CredentialCategoryEnum.family
                     ? `/families?boostUri=${encodeURIComponent(session.attempt.credentialUri!)}&showPreview=true`
-                    : '/'
+                    : '/',
+                { replace: true }
             );
             presentClaimSuccessToast();
         } catch (error) {
@@ -734,7 +735,7 @@ const ClaimBoost: React.FC<{
         if (duplicateResolution.action === 'skip') {
             setIsClaimed(true);
             dismissClaimModal?.();
-            history.replace('/');
+            navigate('/', { replace: true });
             presentToast(m['claim.duplicate.skippedToast'](), {
                 type: ToastTypeEnum.Success,
                 hasDismissButton: true,
@@ -756,7 +757,7 @@ const ClaimBoost: React.FC<{
             setIsClaimLoading(false);
             dismissClaimModal?.();
 
-            history.replace('/');
+            navigate('/', { replace: true });
 
             presentClaimSuccessToast();
         } catch (e) {
@@ -966,7 +967,7 @@ const ClaimBoost: React.FC<{
     };
 
     return (
-        <IonPage className="claim-boost-a11y-surface">
+        <AppPage className="claim-boost-a11y-surface">
             <h1 className="sr-only">
                 {getCredentialName((renderMethodSource ?? {}) as VC) ||
                     m['claim.modal.credentialFallback']()}
@@ -1001,7 +1002,7 @@ const ClaimBoost: React.FC<{
                         style={{
                             ...backgroundStyles,
                         }}
-                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0"
+                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview"
                     >
                         {/* <div
                         style={{
@@ -1035,7 +1036,7 @@ const ClaimBoost: React.FC<{
                                         aria-live="polite"
                                         className="relative loading-spinner-container flex flex-col items-center justify-center h-full w-full"
                                     >
-                                        <IonSpinner aria-hidden="true" color="black" />
+                                        <AppSpinner aria-hidden="true" color="black" />
                                         <p className="mt-2 font-bold text-lg">
                                             {m['common.loading']()}
                                         </p>
@@ -1108,7 +1109,7 @@ const ClaimBoost: React.FC<{
                     )}
                 </div>
             </BoostFooterLayout>
-        </IonPage>
+        </AppPage>
     );
 };
 

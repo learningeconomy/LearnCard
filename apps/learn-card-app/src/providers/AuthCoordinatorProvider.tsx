@@ -28,7 +28,7 @@ import React, {
     useRef,
 } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router';
 import { getClassLinkPage, type ClassLinkPage } from '../auth/classlink/classlinkPkce';
 import { useClassLinkDestinationProgress } from '../pages/auth/useClassLinkDestinationProgress';
 import { clearClassLinkDisplayName } from '../auth/classlink/classlinkDisplayName';
@@ -91,8 +91,7 @@ import firstStartupStore from 'learn-card-base/stores/firstStartupStore';
 import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { IonIcon } from '@ionic/react';
-import { alertCircleOutline } from 'ionicons/icons';
+import { alertCircleOutline } from 'learn-card-base/icons/ionicons';
 
 import {
     createSSSStrategy,

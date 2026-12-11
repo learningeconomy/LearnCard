@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NotificationType } from '@learncard/lca-api-plugin';
 
@@ -11,7 +11,6 @@ const { markRead, closeAllModals } = vi.hoisted(() => ({
     closeAllModals: vi.fn(),
 }));
 
-vi.mock('@ionic/react', () => ({ IonIcon: () => null }));
 vi.mock('./types', () => ({ notificationCardStyles: {} }));
 vi.mock('learn-card-base', async () => ({
     resolveNotificationRoute: (await import('learn-card-base/helpers/pushNotificationHelpers'))

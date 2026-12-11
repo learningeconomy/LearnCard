@@ -3,10 +3,10 @@ import React, { useEffect, useRef } from 'react';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
-import { useLocation, useHistory } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import queryString from 'query-string';
 
-import { IonSplitPane } from '@ionic/react';
+import { AppSplitPane } from 'learn-card-base/ui/app-shell/AppSplitPane';
 import SideMenu from './components/sidemenu/SideMenu';
 import NewMyData from './components/new-my-data/NewMyData';
 import ViewSharedBoost from './components/creds-bundle/ViewSharedBoost';
@@ -76,7 +76,6 @@ import { useFinalizeInboxCredentials } from './hooks/useFinalizeInboxCredentials
 import { useTranscriptPrompt } from './hooks/useTranscriptPrompt';
 import useConsentFlow from './pages/consentFlow/useConsentFlow';
 import { runCredentialIndexBackfills } from 'learn-card-base/helpers/credentialVisibilityBackfill';
-import ReducedMotionManager from './components/accessibility/ReducedMotionManager';
 import { observeDashboardLongTasks, useDashboardPathMark } from './helpers/dashboardPathMarks';
 
 const log = getLogger('app-router');
@@ -166,7 +165,7 @@ const AppRouter: React.FC = () => {
         return () => clearTimeout(t);
     }, []);
     const { verifySignInLinkAndLogin, verifyAppleLogin } = useFirebase();
-    const history = useHistory();
+    const navigate = useNavigate();
 
     const isLoggedIn = useIsLoggedIn();
     const isOnboardingOpen = redirectStore.use.isOnboardingOpen();
@@ -271,7 +270,7 @@ const AppRouter: React.FC = () => {
         assertCurrentKeycloakReauth(intent, (await authProvider?.getCurrentUser())?.id);
         if (!(await refreshAuthSession())) throw new Error('Session could not be restored');
         assertCurrentKeycloakReauth(intent, (await authProvider?.getCurrentUser())?.id);
-        history.replace(intent.returnTo);
+        navigate(intent.returnTo, { replace: true });
         if (intent.action === 'account-recovery') {
             newModal(<MyLearnCardModal branding={BrandingEnum.learncard} resumeRecovery />);
         } else if (intent.action === 'secure-account') {
@@ -311,7 +310,7 @@ const AppRouter: React.FC = () => {
     useEffect(() => {
         if (params.myNewDataOpen) {
             const { myNewDataOpen: _unused, ...allOtherSearchParams } = params;
-            history.replace({ search: queryString.stringify(allOtherSearchParams) });
+            navigate({ search: queryString.stringify(allOtherSearchParams) }, { replace: true });
             newModal(
                 <NewMyData />,
                 { sectionClassName: 'max-w-[350px]!' },
@@ -323,7 +322,7 @@ const AppRouter: React.FC = () => {
     useEffect(() => {
         if (params.summaryUri && isMobile) {
             const { summaryUri, ...allOtherSearchParams } = params;
-            history.replace({ search: queryString.stringify(allOtherSearchParams) });
+            navigate({ search: queryString.stringify(allOtherSearchParams) }, { replace: true });
             newModal(
                 <AiSessionAssessmentPreviewContainer summaryUri={summaryUri as string} />,
                 {},
@@ -337,7 +336,7 @@ const AppRouter: React.FC = () => {
             const email = params.email as string;
             redirectStore.set.email(email);
 
-            history.replace(`/login?verifyCode=true`);
+            navigate(`/login?verifyCode=true`, { replace: true });
         }
     }, []);
 
@@ -426,7 +425,9 @@ const AppRouter: React.FC = () => {
             .then(() => {
                 if (cancelled) return;
                 // Lazy-import to avoid a circular import on the Routes module graph.
-                return import('./Routes').then(m => m.prefetchRoutes({ aiEnabled: isAiEnabled }));
+                return import('./AppRoutes').then(m =>
+                    m.prefetchRoutes({ aiEnabled: isAiEnabled })
+                );
             })
             .catch(() => undefined);
         return () => {
@@ -454,7 +455,7 @@ const AppRouter: React.FC = () => {
         observeDashboardLongTasks();
         // Lets the shell mount Routes without suspending once the wallet is ready.
         preloadRoutes().catch(() => undefined);
-        import('./Routes')
+        import('./AppRoutes')
             .then(m => {
                 void m.ROUTE_PRELOAD['/dashboard']?.();
                 void m.ROUTE_PRELOAD['/wallet']?.();
@@ -501,7 +502,7 @@ const AppRouter: React.FC = () => {
 
             if (params.get('verifyCode') === 'true' && isNative) {
                 redirectStore.set.email(params.get('email') as string);
-                history.replace('/login?verifyCode=true');
+                navigate('/login?verifyCode=true', { replace: true });
             } else if (!isEndorsementLink) {
                 // Only run auth verification for non-endorsement links
                 if (authLink) {
@@ -602,7 +603,7 @@ const AppRouter: React.FC = () => {
                                     >
                                         Skip to main content
                                     </a>
-                                    <IonSplitPane
+                                    <AppSplitPane
                                         contentId="main"
                                         className={
                                             collapsed
@@ -618,7 +619,7 @@ const AppRouter: React.FC = () => {
                                                 <MobileNavBar />
                                             </div>
                                         </GenericErrorBoundary>
-                                    </IonSplitPane>
+                                    </AppSplitPane>
                                 </>
                             )}
                         </ClassLinkRouteGate>
@@ -626,7 +627,6 @@ const AppRouter: React.FC = () => {
                 </div>
             </GenericErrorBoundary>
             <ClassLinkAwareModals suspended={signInHandoff} />
-            <ReducedMotionManager />
         </SharedI18nProvider>
     );
 };

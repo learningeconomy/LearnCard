@@ -93,7 +93,10 @@ export default defineConfig(({ mode, command }) => {
             i18nImportGuard(),
             react(),
             svgr(),
-            basicSsl(),
+            // HTTPS by default. `start:android-server` serves plain HTTP because the Android
+            // live-reload WebView (`start-android`) loads http://localhost:3000 through
+            // `adb reverse` and would reject basicSsl's self-signed certificate.
+            ...(process.env.SCOUTS_DEV_HTTP === '1' ? [] : [basicSsl()]),
             tsconfigPaths({ projects: [path.resolve(__dirname, 'tsconfig.json')] }),
             paraglideVitePlugin({
                 project: './project.inlang',
@@ -111,7 +114,7 @@ export default defineConfig(({ mode, command }) => {
         },
         optimizeDeps: {
             // disabled: false,
-            include: ['buffer', 'process', 'react-router', 'react-router-dom', 'crypto-browserify'],
+            include: ['buffer', 'process', 'react-router', 'crypto-browserify'],
             // Vite 8 pre-bundles with Rolldown, which can't run esbuild plugins. Oxc's inject and
             // define do what NodeGlobalsPolyfillPlugin did: provide `process`, `Buffer` and `global`.
             rolldownOptions: {
@@ -161,7 +164,7 @@ export default defineConfig(({ mode, command }) => {
                 // directory without baseUrl. Keep repository imports rooted at the workspace.
                 { find: 'packages', replacement: path.resolve(__dirname, '../../packages') },
             ],
-            dedupe: ['react', 'react-dom', 'react-router', 'react-router-dom'],
+            dedupe: ['react', 'react-dom', 'react-router'],
         },
         server: {
             port: 3000,

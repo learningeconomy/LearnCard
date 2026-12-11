@@ -287,7 +287,7 @@ describe('notifications SQS worker', () => {
         );
         const fetchSpy = vi
             .spyOn(notificationTransport, 'fetchNotificationWebhook')
-            .mockResolvedValue(fetchResponse(true));
+            .mockImplementation(async () => fetchResponse(true));
         const originalRun = neogma.queryRunner.run.bind(neogma.queryRunner);
         const queryRunnerSpy = vi
             .spyOn(neogma.queryRunner, 'run')

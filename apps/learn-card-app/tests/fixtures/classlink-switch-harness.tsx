@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { IonApp, setupIonicReact } from '@ionic/react';
+import { AppRoot } from 'learn-card-base/ui/app-shell/AppRoot';
+import { initAppPlatform } from 'learn-card-base/ui/app-shell/appPlatform';
 import {
     DEFAULT_LEARNCARD_TENANT_CONFIG,
     TenantConfigProvider,
@@ -22,7 +23,7 @@ import '../../src/index.scss';
  * by ClassLinkCallback.test.tsx. This fixture controls synthetic lifecycle events
  * and exercises the same route gate, timed copy and wallet-readiness helpers as
  * AppRouter; it never signs in, calls a backend or provides an auth override. */
-setupIonicReact();
+initAppPlatform();
 const previousDid = 'did:example:previous-account';
 const schoolDid = 'did:example:school-account';
 const ready = (did: string): UnifiedAuthState => ({
@@ -50,7 +51,7 @@ const Harness: React.FC = () => {
         setPage(null);
     };
     return (
-        <IonApp>
+        <AppRoot>
             <ClassLinkRouteGate
                 page={page}
                 initializing
@@ -95,7 +96,7 @@ const Harness: React.FC = () => {
                     Complete synthetic wallet boot
                 </button>
             )}
-        </IonApp>
+        </AppRoot>
     );
 };
 const root = document.getElementById('root');

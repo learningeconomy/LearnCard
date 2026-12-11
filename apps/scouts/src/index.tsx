@@ -1,4 +1,6 @@
 import { createRoot } from 'react-dom/client';
+import { createBrowserRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { Buffer } from 'buffer';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { CapacitorUpdater } from '@capgo/capacitor-updater';
@@ -12,6 +14,7 @@ import App from './App';
 // Registers the Firebase provider initializer before bootstrapTenantConfig() runs it.
 import './auth/firebaseProviderInit';
 import { bootstrapTenantConfig } from './config/bootstrapTenantConfig';
+import { initSentry } from './constants/sentry';
 
 import * as serviceWorkerRegistration from './serviceWorkerRegistration';
 import reportWebVitals from './reportWebVitals';
@@ -28,6 +31,7 @@ installInsetSimulator();
 
 (async () => {
     const tenantConfig = await bootstrapTenantConfig();
+    initSentry();
 
     // Seed the locale-detection cache so LocaleProvider's sync initializer can
     // fall through to the tenant default when there's no persisted choice and
@@ -63,12 +67,15 @@ installInsetSimulator();
     });
     const container = document.getElementById('root');
     if (container) {
+        // Created after bootstrap so the router reads the final startup URL.
+        // App renders for every path and owns its own route table.
+        const router = createBrowserRouter([{ path: '*', element: <App /> }]);
         const root = createRoot(container);
         root.render(
             <TenantConfigProvider config={tenantConfig}>
                 <LocaleProvider>
                     <LDProvider>
-                        <App />
+                        <RouterProvider router={router} />
                     </LDProvider>
                 </LocaleProvider>
             </TenantConfigProvider>

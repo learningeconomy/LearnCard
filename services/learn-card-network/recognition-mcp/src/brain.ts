@@ -5,6 +5,7 @@ import type {
     RecognitionBatchId,
     RecognitionBatchInput,
     RecognitionBatchStatus,
+    RecognitionCardApprovalInput,
     RecognitionDraftInput,
     RecognitionDraftReceipt,
     RecognitionPublishTemplateInput,
@@ -56,6 +57,11 @@ export type RecognitionBatchBrain = {
     getBatchStatus: (
         binding: RecognitionBinding,
         input: RecognitionBatchId,
+        signal?: AbortSignal
+    ) => Promise<RecognitionBatchStatus>;
+    approveCardBatch: (
+        binding: RecognitionBinding,
+        input: RecognitionCardApprovalInput,
         signal?: AbortSignal
     ) => Promise<RecognitionBatchStatus>;
 };
@@ -186,6 +192,9 @@ export const createRecognitionBrain = (
                 client => client.recognition.getBatchStatus.query(input, { signal }),
                 'This Recognition batch is unavailable.'
             ),
+
+        approveCardBatch: (binding, input, signal) =>
+            call(binding, client => client.recognition.approveCardBatch.mutate(input, { signal })),
 
         listRecognitionTemplates: (binding, input, signal) =>
             call(binding, client =>

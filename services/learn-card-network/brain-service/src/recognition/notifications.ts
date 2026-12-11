@@ -102,26 +102,40 @@ const queueOnce = async (
     }
 };
 
-const isPilotBatch = (batch: RecognitionBatch): boolean => {
-    const { RECOGNITION_NOTIFICATION_GRANT_ID, RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID } =
-        environment;
-    const draft = batch.drafts[0];
-    return Boolean(
-        RECOGNITION_NOTIFICATION_GRANT_ID &&
-        RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID &&
-        batch.grantId === RECOGNITION_NOTIFICATION_GRANT_ID &&
-        batch.drafts.length === 1 &&
-        draft &&
-        transformProfileId(draft.recipientProfileId) ===
-            transformProfileId(RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID)
-    );
+const getNotificationPolicy = (batch: RecognitionBatch): 'tutor' | 'friday' | undefined => {
+    const {
+        RECOGNITION_NOTIFICATION_GRANT_ID: tutorGrantId,
+        RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID: tutorLearnerProfileId,
+        RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID: fridayGrantId,
+    } = environment;
+
+    // A colliding Friday configuration must never bypass the tutor enrollment restriction.
+    if (tutorGrantId && batch.grantId === tutorGrantId) {
+        const draft = batch.drafts[0];
+        if (
+            tutorLearnerProfileId &&
+            batch.drafts.length === 1 &&
+            draft &&
+            transformProfileId(draft.recipientProfileId) ===
+                transformProfileId(tutorLearnerProfileId)
+        ) {
+            return 'tutor';
+        }
+        return undefined;
+    }
+
+    // Only the dedicated grant identifies scheduled batches at the authenticated assembly boundary.
+    if (fridayGrantId && batch.grantId === fridayGrantId) return 'friday';
+    return undefined;
 };
 
+/** Returns false when a configured batch still needs its required reviewer notifications. */
 export const queueRecognitionReviewPending = async (
     batch: RecognitionBatch,
     domain: string
 ): Promise<boolean> => {
-    if (!isPilotBatch(batch)) return true;
+    const policy = getNotificationPolicy(batch);
+    if (!policy) return true;
 
     try {
         const issuer = await getProfileByProfileId(batch.issuerProfileId);
@@ -134,14 +148,16 @@ export const queueRecognitionReviewPending = async (
         }
 
         const recipients = new Set([issuer.profileId]);
+        let delegateAvailable = true;
         try {
             const delegateDid = getRecognitionApprovalDelegate(issuer.did);
             if (delegateDid) {
                 const delegate = await getProfileByDid(delegateDid);
                 if (delegate?.did === delegateDid) recipients.add(delegate.profileId);
+                else delegateAvailable = false;
             }
         } catch {
-            // An invalid delegate configuration cannot expand the audience.
+            delegateAvailable = false;
             console.warn('Recognition approval delegate is unavailable');
         }
 
@@ -156,8 +172,10 @@ export const queueRecognitionReviewPending = async (
                 )
             )
         );
-        // A tutor review can proceed once any authorized reviewer has been notified.
-        return queued.some(Boolean);
+        // Tutor review can proceed once any authorized reviewer has been notified.
+        return policy === 'tutor'
+            ? queued.some(Boolean)
+            : delegateAvailable && queued.every(Boolean);
     } catch {
         console.warn('Recognition review notification identity lookup failed');
         return false;
@@ -169,14 +187,16 @@ export const queueRecognitionClaimReady = async (
     approval: RecognitionApproval,
     domain: string
 ): Promise<void> => {
-    const draft = batch.drafts[0];
     if (
-        !isPilotBatch(batch) ||
+        !getNotificationPolicy(batch) ||
         !isIdentityBoundRecognitionApproval(approval) ||
         batch.issuerProfileId !== approval.issuerProfileId ||
         batch.grantId !== approval.grantId ||
-        draft?.draftId !== approval.draftId ||
-        transformProfileId(draft.recipientProfileId) !== approval.recipientProfileId
+        !batch.drafts.some(
+            draft =>
+                draft.draftId === approval.draftId &&
+                transformProfileId(draft.recipientProfileId) === approval.recipientProfileId
+        )
     ) {
         return;
     }
