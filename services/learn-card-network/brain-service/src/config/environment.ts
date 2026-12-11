@@ -71,6 +71,11 @@ export const brainServiceEnvironmentShape = {
     SIGNING_AUTHORITY_ENDPOINT: optionalEnvironmentUrl,
     /** Pilot delegation as JSON mapping each issuer controller DID to its named delegate controller DID. */
     RECOGNITION_APPROVAL_DELEGATES: optionalEnvironmentString,
+    /** Both values gate review and claim notifications to one enrolled pilot learner. */
+    RECOGNITION_NOTIFICATION_GRANT_ID: optionalEnvironmentString,
+    RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID: optionalEnvironmentString,
+    /** Exact draft grant dedicated to scheduled Friday Recognition notifications. */
+    RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID: optionalEnvironmentString,
     APP_STORE_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_QUEUE_URL: optionalEnvironmentUrl,
@@ -494,6 +499,21 @@ export const getInboxBatchRuntimeEnvironment = (): InboxBatchRuntimeEnvironment 
     });
 
 export type BrainServiceEnvironment = z.output<typeof brainServiceEnvironmentSchema>;
+
+const recognitionOAuthRuntimeEnvironmentSchema = z.object({
+    RECOGNITION_OAUTH_ISSUER_URL: optionalEnvironmentUrl,
+    RECOGNITION_RESOURCE_URL: optionalEnvironmentUrl,
+    RECOGNITION_SITE_URL: optionalEnvironmentUrl,
+    RECOGNITION_OAUTH_BROKER_KEY: optionalEnvironmentString,
+    RECOGNITION_OAUTH_SIGNING_KEY: optionalEnvironmentString,
+});
+
+export const getRecognitionOAuthRuntimeEnvironment = () =>
+    parseEnvironment(recognitionOAuthRuntimeEnvironmentSchema, process.env, {
+        project: 'brain-service Recognition OAuth',
+        source: 'process environment',
+        examplePath: 'services/learn-card-network/recognition-mcp/STAGING.md',
+    });
 
 export const parseBrainServiceEnvironment = (
     raw: Record<string, unknown>,

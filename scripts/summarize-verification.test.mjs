@@ -239,3 +239,42 @@ test('preserves interrupted and malformed command timings with skipped downstrea
         );
     });
 });
+
+test('reduces a startup failure report to fixed service names and Docker states', async () => {
+    await fixture(async ({ directory, json, summarize }) => {
+        await json(join(directory, 'startup-failure.json'), {
+            error: 'Error: private-seed',
+            failures: [
+                {
+                    service: 'brain',
+                    state: {
+                        Status: 'exited',
+                        ExitCode: 1,
+                        Error: 'private-seed',
+                        Health: { Status: 'unhealthy', Log: ['private-seed'] },
+                    },
+                    log: '/tmp/private-seed/brain.log',
+                },
+                { service: 'neo4j', state: 'missing', log: '/tmp/private-seed/neo4j.log' },
+                { service: 'api', state: { Status: 'private-seed' } },
+                { service: 'private-seed', state: { Status: 'running' } },
+            ],
+        });
+        const { data, markdown } = await summarize({ STARTUP_OUTCOME: 'failure' });
+        assert.deepEqual(data.startupFailure, [
+            { service: 'brain', status: 'exited', health: 'unhealthy' },
+            { service: 'api', status: 'unknown', health: 'none' },
+            { service: 'neo4j', status: 'missing', health: 'none' },
+        ]);
+        assert.match(markdown, /\| brain \| exited \| unhealthy \|/);
+        assert.doesNotMatch(JSON.stringify(data) + markdown, /private-seed|\/tmp\//);
+    });
+});
+
+test('omits the startup failure section when startup did not fail', async () => {
+    await fixture(async ({ summarize }) => {
+        const { data, markdown } = await summarize();
+        assert.equal(data.startupFailure, null);
+        assert.doesNotMatch(markdown, /Startup failure/);
+    });
+});

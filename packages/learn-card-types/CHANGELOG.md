@@ -1,5 +1,11 @@
 # learn-card-types
 
+## 7.4.0
+
+### Minor Changes
+
+- [#2231](https://github.com/learningeconomy/LearnCard/pull/2231) [`6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7`](https://github.com/learningeconomy/LearnCard/commit/6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7) Thanks [@goblincore](https://github.com/goblincore)! - Add typed notifications for badge nominations awaiting review and approved badges ready to claim.
+
 ## 7.3.0
 
 ### Minor Changes

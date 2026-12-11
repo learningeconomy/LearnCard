@@ -48,7 +48,10 @@ const mocks = vi.hoisted(() => ({
     step: undefined as StepProps | undefined,
 }));
 
-vi.mock('react-router-dom', () => ({ useHistory: () => ({ push: vi.fn() }) }));
+vi.mock('react-router', async () => {
+    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
+    return { useNavigate: () => navigateFromHistory({ push: vi.fn() }) };
+});
 vi.mock('learn-card-base', () => ({
     useIsLoggedIn: () => mocks.isLoggedIn,
     useFeatureConfig: () => ({ classlinkTranscriptOptIn: mocks.classlinkTranscriptOptIn }),
@@ -185,6 +188,18 @@ describe('useTranscriptPrompt', () => {
         renderHook(() => useTranscriptPrompt());
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(mocks.newModal).not.toHaveBeenCalled();
+    });
+
+    it('defers the transcript prompt while an explicit handoff is active', async () => {
+        const { rerender } = renderHook(({ suspended }) => useTranscriptPrompt(suspended), {
+            initialProps: { suspended: true },
+        });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(mocks.newModal).not.toHaveBeenCalled();
+
+        rerender({ suspended: false });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(mocks.newModal).toHaveBeenCalledTimes(1);
     });
 
     it('waits for a provider overlay (e.g. the first-time PIN prompt) instead of stacking', async () => {

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import {
     usePathQuery,
@@ -10,7 +10,6 @@ import {
     SCHOOL_CONNECTION_QUERY_KEY,
 } from 'learn-card-base';
 import { useClassLinkConnect } from 'learn-card-base/react-query/mutations/firebase';
-import { LoadingPageDumb } from '../loadingPage/LoadingPage';
 import { useAppAuth } from '../../providers/AuthCoordinatorProvider';
 import { consumeClassLinkAttempt } from '../../auth/classlink/classlinkPkce';
 import {
@@ -33,18 +32,19 @@ const SHOWN_ERROR_CODES = ['BAD_REQUEST', 'CONFLICT', 'PRECONDITION_FAILED', 'TO
  */
 const ClassLinkConnectCallback: React.FC = () => {
     const query = usePathQuery();
-    const history = useHistory();
+    const navigate = useNavigate();
     const queryClient = useQueryClient();
     const { presentToast } = useToast();
-    const { state: authState } = useAppAuth();
+    const { state: authState, walletReady } = useAppAuth();
     const { mutateAsync: connect } = useClassLinkConnect();
     const { initWallet } = useWallet();
     const hasRun = useRef(false);
-    const isReady = authState.status === 'ready';
+    // The coordinator can be ready before the app has constructed the wallet.
+    const isReady = authState.status === 'ready' && walletReady;
 
     const fail = (message: string, path = SCHOOL_CONNECT_PATH) => {
         presentToast(message, { type: ToastTypeEnum.Error, hasDismissButton: true });
-        history.replace(path);
+        navigate(path, { replace: true });
     };
 
     useEffect(() => {
@@ -118,7 +118,7 @@ const ClassLinkConnectCallback: React.FC = () => {
                     type: ToastTypeEnum.Success,
                     hasDismissButton: true,
                 });
-                history.replace(returnTo);
+                navigate(returnTo, { replace: true });
             } catch (e) {
                 log.error('School connect failed', e);
                 const trpcError = e as { data?: { code?: string }; message?: string };
@@ -134,7 +134,7 @@ const ClassLinkConnectCallback: React.FC = () => {
         void run().finally(release);
     }, [isReady]);
 
-    return <LoadingPageDumb />;
+    return null;
 };
 
 export default ClassLinkConnectCallback;

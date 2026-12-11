@@ -5,9 +5,16 @@ import { cpus, release } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { builds, cacheServer, digest, json, verifyCache } from './transport.mjs';
+import { consumerRange, trustedProducerEvent } from './select-producer.cjs';
 
 const hook = 'nx-cache-pilot-observer.cjs';
 const allowed = builds.map(project => `${project}:build`);
+
+export function validateProducerContext(sourceSha, githubSha, ref, event) {
+    assert.equal(sourceSha, githubSha);
+    assert.equal(ref, 'refs/heads/main');
+    assert.ok(trustedProducerEvent(event), 'Expected a trusted producer event');
+}
 
 export function validatePolicy(graph) {
     for (const task of Object.values(graph.tasks.tasks)) {
@@ -106,15 +113,29 @@ export async function runPilot(mode) {
     const sourceSha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     // A caller which freezes its test range (e.g. Deploy proof publication) must
     // observe exactly the same range we execute, not a separately selected base.
-    const baseSha = process.env.NX_BASE || process.env.LC_NX_PILOT_BASE;
-    assert.equal(sourceSha, process.env.GITHUB_SHA);
+    const event = process.env.GITHUB_EVENT_NAME;
+    const baseSha =
+        process.env.NX_BASE || (event === 'merge_group' ? process.env.LC_NX_PILOT_BASE : undefined);
+    let pullRequest;
     if (mode === 'produce') {
-        assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
-        assert.equal(process.env.GITHUB_EVENT_NAME, 'workflow_dispatch');
+        validateProducerContext(sourceSha, process.env.GITHUB_SHA, process.env.GITHUB_REF, event);
     } else {
-        assert.equal(process.env.GITHUB_EVENT_NAME, 'merge_group');
         assert.match(baseSha, /^[a-f0-9]{40}$/);
-        if (process.env.NX_HEAD) assert.equal(process.env.NX_HEAD, sourceSha);
+        if (event === 'pull_request') {
+            pullRequest = consumerRange(
+                event,
+                await json(process.env.GITHUB_EVENT_PATH),
+                process.env.GITHUB_REPOSITORY
+            );
+            assert.ok(pullRequest, 'Expected a same-repository PR targeting main');
+            // GITHUB_SHA is the synthetic merge commit, while Test checks out the PR head.
+            assert.equal(sourceSha, pullRequest.headSha);
+            assert.equal(process.env.NX_HEAD, sourceSha);
+        } else {
+            assert.equal(event, 'merge_group');
+            assert.equal(sourceSha, process.env.GITHUB_SHA);
+            if (process.env.NX_HEAD) assert.equal(process.env.NX_HEAD, sourceSha);
+        }
     }
     const output = path.join(process.env.RUNNER_TEMP, 'nx-pilot');
     const cache = path.join(process.env.RUNNER_TEMP, 'nx-pilot-payloads');
@@ -239,6 +260,24 @@ export async function runPilot(mode) {
             } catch {
                 cacheState = 'unavailable-or-incompatible';
             }
+            if (manifest && pullRequest) {
+                // Producer selection checks the event base. Main can move before the job
+                // freezes its affected range, so check the verified SHA against that base too.
+                try {
+                    await phase('ancestryMs', () =>
+                        execFileSync(
+                            'git',
+                            ['merge-base', '--is-ancestor', manifest.sourceSha, baseSha],
+                            { stdio: 'ignore' }
+                        )
+                    );
+                } catch (error) {
+                    cacheState =
+                        error.status === 1
+                            ? 'producer-not-ancestor'
+                            : 'producer-ancestry-unavailable';
+                }
+            }
         }
         if (mode === 'produce' || cacheState === 'verified') {
             server = await startCache(mode, cache);
@@ -334,12 +373,13 @@ export async function runPilot(mode) {
         const report = {
             version: 1,
             mode,
-            event: process.env.GITHUB_EVENT_NAME,
+            event,
             runId: process.env.GITHUB_RUN_ID,
             runAttempt: process.env.GITHUB_RUN_ATTEMPT,
             sourceSha,
             baseSha,
-            queueBaseSha: process.env.LC_NX_PILOT_BASE,
+            queueBaseSha: event === 'merge_group' ? process.env.LC_NX_PILOT_BASE : undefined,
+            prBaseSha: pullRequest?.baseSha,
             producer,
             cacheState,
             liveConsumed,
@@ -374,7 +414,7 @@ export async function runPilot(mode) {
                     process.env.GITHUB_STEP_SUMMARY,
                     `\n### Nx artifact pilot\n\nSource: \`${sourceSha}\` · event: \`${report.event}\`\n\n` +
                         `Cache: ${cacheState}; build hits: ${hits.length}; freshly executed test targets: ${tasks.filter(t => t.target === 'test' && t.status === 'success').length}.\n\n` +
-                        `Live queue consumption verified: **${liveConsumed}**. Producer run: ${producer?.runId ?? 'none'}.\n`
+                        `Build cache consumption verified: **${liveConsumed}**. Producer run: ${producer?.runId ?? 'none'}.\n`
                 )
             );
     }

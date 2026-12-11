@@ -1303,6 +1303,15 @@ export type ConsentFlowExternalGrantExpectation = z.infer<
     typeof ConsentFlowExternalGrantExpectationValidator
 >;
 
+/** Bind a staged referral test suggestion to the accepted request and reviewed terms. */
+export const ReferralSelfTestIssuanceValidator = z.strictObject({
+    requestId: z.string().min(1).max(200),
+    termsUri: z.string().min(1).max(2048),
+    contractVersion: z.number().int().positive(),
+    audienceVersion: z.number().int().nonnegative(),
+});
+export type ReferralSelfTestIssuance = z.infer<typeof ReferralSelfTestIssuanceValidator>;
+
 /**
  * The person's choice among a contract's `hcp.categories` (LC-2421). Missing means the
  * terms say nothing about HCP; an empty list means the person chose none.
@@ -1640,6 +1649,8 @@ export const LCNNotificationTypeEnumValidator = z.enum([
     'CREDENTIAL_REFRESHED',
     'CONSENT_FLOW_CONTRACT_UPDATED',
     'CREDENTIAL_SUGGESTED',
+    'RECOGNITION_REVIEW_PENDING',
+    'RECOGNITION_CLAIM_READY',
 ]);
 
 export type LCNNotificationTypeEnum = z.infer<typeof LCNNotificationTypeEnumValidator>;
@@ -1691,6 +1702,11 @@ export const LCNNotificationMetadataValidator = z
         campaignCreatedAt: z.iso.datetime().optional(),
         campaignHasInApp: z.boolean().optional(),
         campaignTestId: z.uuid().optional(),
+        recognitionBatchId: z
+            .string()
+            .regex(/^[0-9a-f]{64}$/)
+            .optional(),
+        recognitionDraftId: z.uuid().optional(),
     })
     .catchall(z.unknown());
 export type LCNNotificationMetadata = z.infer<typeof LCNNotificationMetadataValidator>;
@@ -1858,6 +1874,27 @@ export const RecognitionBatchIdValidator = z.strictObject({
     batchId: z.string().regex(/^[0-9a-f]{64}$/),
 });
 export type RecognitionBatchId = z.infer<typeof RecognitionBatchIdValidator>;
+
+const recognitionApprovalHash = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const RecognitionBatchSelectionValidator = z
+    .array(z.strictObject({ draftId: z.uuid(), reviewDigest: recognitionApprovalHash }))
+    .min(1)
+    .max(RECOGNITION_BATCH_LIMIT)
+    .refine(selected => new Set(selected.map(item => item.draftId)).size === selected.length);
+
+export const RecognitionAuthorizeCardApprovalInputValidator = RecognitionBatchIdValidator.extend({
+    challenge: recognitionApprovalHash,
+    selected: RecognitionBatchSelectionValidator,
+});
+
+export const RecognitionCardApprovalInputValidator = RecognitionBatchIdValidator.extend({
+    verifier: recognitionApprovalHash,
+    selectedDraftIds: RecognitionBatchInputValidator.shape.draftIds.refine(
+        ids => new Set(ids).size === ids.length
+    ),
+});
+export type RecognitionCardApprovalInput = z.infer<typeof RecognitionCardApprovalInputValidator>;
 
 export const RecognitionBatchStatusValidator = RecognitionBatchIdValidator.extend({
     expiresAt: z.iso.datetime(),
@@ -2643,6 +2680,28 @@ export const IntegrationEventsResponseValidator = z.object({
     hasMore: z.boolean(),
 });
 export type IntegrationEventsResponse = z.infer<typeof IntegrationEventsResponseValidator>;
+
+/** Webhook delivery state and correlation identifiers for one retained Integration event. */
+export const IntegrationEventDeliveryValidator = IntegrationEventValidator.pick({
+    deliveryKey: true,
+    type: true,
+    contractUri: true,
+    termsUri: true,
+    requestId: true,
+}).extend({
+    state: z.enum(['none', 'pending', 'delivered', 'rejected', 'failed']),
+});
+export type IntegrationEventDelivery = z.infer<typeof IntegrationEventDeliveryValidator>;
+
+/** Compare the reviewed configuration atomically before changing the URL or signing secret. */
+export const IntegrationWebhookExpectedConfigValidator = z.strictObject({
+    webhookUrl: z.string().max(2048).nullable(),
+    secretVersion: z.number().int().nonnegative(),
+    contractEventsEnabledAt: z.string().nullable().optional(),
+});
+export type IntegrationWebhookExpectedConfig = z.infer<
+    typeof IntegrationWebhookExpectedConfigValidator
+>;
 
 /**
  * Result of setting, replacing or removing an Integration's webhook URL. `secret` is the

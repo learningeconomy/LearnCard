@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useIonAlert } from '@ionic/react';
+import { useAppAlert } from 'learn-card-base/ui/overlays/useAppAlert';
 import { CheckCircle2, Info, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { isWebAuthnSupported } from '@learncard/sss-key-manager';
@@ -358,7 +358,7 @@ const useRemoveEmail = (
     isPrimary = true
 ): { ask: () => void; removing: boolean; failed?: RemoveFailure } => {
     const remove = useRemovePersonalEmail({ getIdToken });
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
     const [failed, setFailed] = useState<RemoveFailure>();
 
     const run = async (): Promise<void> => {

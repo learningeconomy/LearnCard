@@ -3,12 +3,11 @@ import { z } from 'zod';
 import { v4 as uuidv4 } from 'uuid';
 import { cloneDeep } from 'lodash-es';
 
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import useJoinLCNetworkModal from '../network-prompts/hooks/useJoinLCNetworkModal';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAddCredentialToWallet } from '../boost/mutations';
 
-import { IonPage } from '@ionic/react';
 import FamilyCMSHeader from './FamilyCMSHeader/FamilyCMSHeader';
 import FamilyCrest from './FamilyCrest/FamilyCrest';
 import FamilyCMSContentForm from './FamilyCMSContentForm/FamilyCMSContentForm';
@@ -77,6 +76,7 @@ type FamilyCMSProps = {
 };
 
 import { getLogger } from 'learn-card-base';
+import { AppPage } from 'learn-card-base/ui/chrome';
 const log = getLogger('family-cms');
 
 export const FamilyCMS: React.FC<FamilyCMSProps> = ({
@@ -86,7 +86,7 @@ export const FamilyCMS: React.FC<FamilyCMSProps> = ({
     onFamilyCreationSuccess,
     editBoostUri,
 }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const queryClient = useQueryClient();
     const currentUser = useCurrentUser();
     const { currentLCNUser, currentLCNUserLoading } = useGetCurrentLCNUser();
@@ -476,7 +476,7 @@ export const FamilyCMS: React.FC<FamilyCMSProps> = ({
             handleCloseModal?.();
             onFamilyCreationSuccess?.();
             if (queryParamUri) {
-                history.replace(`/families?boostUri=${queryParamUri}&showPreview=true`);
+                navigate(`/families?boostUri=${queryParamUri}&showPreview=true`, { replace: true });
             }
 
             return;
@@ -523,7 +523,7 @@ export const FamilyCMS: React.FC<FamilyCMSProps> = ({
     const familyMotto = state?.basicInfo?.description ?? '';
 
     return (
-        <IonPage>
+        <AppPage>
             {(isLoading || isSaveLoading || isPublishLoading) && (
                 <BoostLoader text={m['common.loading']()} darkBackground />
             )}
@@ -572,7 +572,7 @@ export const FamilyCMS: React.FC<FamilyCMSProps> = ({
                 handleCloseModal={handleCloseModal}
                 editorMode={editorMode}
             />
-        </IonPage>
+        </AppPage>
     );
 };
 

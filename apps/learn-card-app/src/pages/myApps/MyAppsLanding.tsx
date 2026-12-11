@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useHistory, useLocation } from 'react-router-dom';
-import { IonPage, IonContent } from '@ionic/react';
+import { useLocation, useNavigate } from 'react-router';
 import { useDeviceTypeByWidth, useFeatureConfig } from 'learn-card-base';
 
 import * as m from '../../paraglide/messages.js';
@@ -21,6 +20,7 @@ import {
 } from './learnCardAppShortcuts';
 import useMoreApps from './useMoreApps';
 import { usePathwaysEnabled } from '../pathways/hooks/usePathwaysEnabled';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 const DEEP_LINK_PARAMS = ['connectTo', 'uri', 'embedUrl'];
 
@@ -56,7 +56,7 @@ const MOBILE_HEADER_STYLE: React.CSSProperties = {
 };
 
 const MyAppsLanding: React.FC = () => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const { search } = useLocation();
     const { isMobile } = useDeviceTypeByWidth();
     const { apps: moreApps, isSuggested, isLoading: isLoadingMore } = useMoreApps();
@@ -81,10 +81,10 @@ const MyAppsLanding: React.FC = () => {
     );
 
     useEffect(() => {
-        if (hasDeepLink) history.replace(`/launchpad/browse${search}`);
-    }, [hasDeepLink, search, history]);
+        if (hasDeepLink) navigate(`/launchpad/browse${search}`, { replace: true });
+    }, [hasDeepLink, search, navigate]);
 
-    const helpers = useMemo(() => ({ push: (path: string) => history.push(path) }), [history]);
+    const helpers = useMemo(() => ({ push: (path: string) => navigate(path) }), [navigate]);
 
     const query = searchInput.trim().toLowerCase();
     const isSearching = query.length > 0;
@@ -139,7 +139,7 @@ const MyAppsLanding: React.FC = () => {
     if (hasDeepLink) return null;
 
     return (
-        <IonPage className="bg-grayscale-100">
+        <AppPage className="bg-grayscale-100">
             {/* Desktop hides the header bar entirely (the sidebar carries the LEARNCARD
                 wordmark) and renders the profile/alerts island in the content row below;
                 mobile keeps the frosted MainHeader bar. */}
@@ -154,7 +154,7 @@ const MyAppsLanding: React.FC = () => {
                     <ProfileAlertsIsland />
                 </div>
             )}
-            <IonContent fullscreen color="grayscale-100" scrollEvents onIonScroll={onHeaderScroll}>
+            <AppContent fullscreen color="grayscale-100" scrollEvents onIonScroll={onHeaderScroll}>
                 <div className="flex w-full flex-col items-center gap-8 px-4 pb-10 pt-4 md:gap-12 md:pt-6">
                     <div className="flex w-full max-w-[820px] flex-col gap-3 md:flex-row md:items-center md:gap-4">
                         <div className="flex items-center justify-between gap-3 md:contents">
@@ -163,7 +163,7 @@ const MyAppsLanding: React.FC = () => {
                             </h1>
                             <button
                                 type="button"
-                                onClick={() => history.push('/launchpad/browse?tab=All')}
+                                onClick={() => navigate('/launchpad/browse?tab=All')}
                                 className="flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] bg-grayscale-900 px-4 py-3 font-poppins text-[15px] font-medium text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 md:order-3 md:text-[17px]"
                             >
                                 {m['myAppsPage.browseMore']()}{' '}
@@ -218,8 +218,8 @@ const MyAppsLanding: React.FC = () => {
                         </>
                     )}
                 </div>
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 

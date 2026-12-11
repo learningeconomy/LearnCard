@@ -5,6 +5,7 @@ import type {
     RecognitionBatchId,
     RecognitionBatchInput,
     RecognitionBatchStatus,
+    RecognitionCardApprovalInput,
     RecognitionDraftInput,
     RecognitionDraftReceipt,
     RecognitionPublishTemplateInput,
@@ -56,6 +57,11 @@ export type RecognitionBatchBrain = {
     getBatchStatus: (
         binding: RecognitionBinding,
         input: RecognitionBatchId,
+        signal?: AbortSignal
+    ) => Promise<RecognitionBatchStatus>;
+    approveCardBatch: (
+        binding: RecognitionBinding,
+        input: RecognitionCardApprovalInput,
         signal?: AbortSignal
     ) => Promise<RecognitionBatchStatus>;
 };
@@ -127,12 +133,15 @@ const createBrainCaller = (
 
     const resolveGrant = async (
         binding: RecognitionBinding,
-        query: (client: LCNClient) => Promise<{ grantId: string }>
+        query: (client: LCNClient) => Promise<{ grantId: string; subject?: string }>,
+        expectedSubject?: string
     ): Promise<string | null> => {
         try {
-            const { grantId } = await call(binding, query);
-            // Confirm the response names the requested grant as well as sending it in the request.
-            return grantId === binding.grantId ? grantId : null;
+            const { grantId, subject } = await call(binding, query);
+            return grantId === binding.grantId &&
+                (expectedSubject === undefined || subject === expectedSubject)
+                ? grantId
+                : null;
         } catch (error) {
             if (error instanceof McpToolError && error.code === 'unauthorized') return null;
             throw error;
@@ -147,7 +156,14 @@ type GrantResolver = {
     resolveGrant: (binding: RecognitionBinding) => Promise<string | null>;
 };
 
-export type RecognitionBrainClient = RecognitionBrain & RecognitionBatchBrain & GrantResolver;
+export type RecognitionBrainClient = RecognitionBrain &
+    RecognitionBatchBrain & {
+        /** Self-serve callers also require Brain to confirm the signed-in subject. */
+        resolveGrant: (
+            binding: RecognitionBinding,
+            expectedSubject?: string
+        ) => Promise<string | null>;
+    };
 
 /** Connects nomination tools to Brain using only the scheduled draft grant. */
 export const createRecognitionBrain = (
@@ -156,8 +172,12 @@ export const createRecognitionBrain = (
     const { call, resolveGrant } = createBrainCaller(options, RECOGNITION_DRAFT_GRANT_HEADER);
 
     return {
-        resolveGrant: binding =>
-            resolveGrant(binding, client => client.recognition.getDraftGrantBinding.query()),
+        resolveGrant: (binding, expectedSubject) =>
+            resolveGrant(
+                binding,
+                client => client.recognition.getDraftGrantBinding.query(),
+                expectedSubject
+            ),
 
         assembleBatch: (binding, input, signal) =>
             call(
@@ -172,6 +192,9 @@ export const createRecognitionBrain = (
                 client => client.recognition.getBatchStatus.query(input, { signal }),
                 'This Recognition batch is unavailable.'
             ),
+
+        approveCardBatch: (binding, input, signal) =>
+            call(binding, client => client.recognition.approveCardBatch.mutate(input, { signal })),
 
         listRecognitionTemplates: (binding, input, signal) =>
             call(binding, client =>

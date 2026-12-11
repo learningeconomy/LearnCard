@@ -11,10 +11,12 @@ import { presentationsRouter, PresentationsRouter } from '@routes/presentations'
 import { storageRouter, StorageRouter } from '@routes/storage';
 import { utilitiesRouter, UtilitiesRouter } from '@routes/utilities';
 import { contractsRouter, ContractsRouter } from '@routes/contracts';
+import { referralPromotionRouter, type ReferralPromotionRouter } from '@routes/referral-promotion';
 import { didMetadataRouter, DidMetadataRouter } from '@routes/did-metadata';
 import { authGrantsRouter, AuthGrantsRouter } from '@routes/auth-grants';
 import { delegateGrantsRouter, DelegateGrantsRouter } from '@routes/delegate-grants';
 import { recognitionRouter, type RecognitionRouter } from '@routes/recognition';
+import { recognitionOAuthRouter, type RecognitionOAuthRouter } from '@routes/recognition-oauth';
 import { workflowsRouter, WorkflowsRouter } from '@routes/workflows';
 import { contactMethodsRouter, ContactMethodsRouter } from '@routes/contact-methods';
 import { inboxRouter, InboxRouter } from '@routes/inbox';
@@ -53,10 +55,12 @@ export const appRouter = t.router<{
     storage: StorageRouter;
     utilities: UtilitiesRouter;
     contracts: ContractsRouter;
+    referralPromotion: ReferralPromotionRouter;
     didMetadata: DidMetadataRouter;
     authGrants: AuthGrantsRouter;
     delegateGrants: DelegateGrantsRouter;
     recognition: RecognitionRouter;
+    recognitionOAuth: RecognitionOAuthRouter;
     workflows: WorkflowsRouter;
     contactMethods: ContactMethodsRouter;
     inbox: InboxRouter;
@@ -85,10 +89,12 @@ export const appRouter = t.router<{
     storage: storageRouter,
     utilities: utilitiesRouter,
     contracts: contractsRouter,
+    referralPromotion: referralPromotionRouter,
     didMetadata: didMetadataRouter,
     authGrants: authGrantsRouter,
     delegateGrants: delegateGrantsRouter,
     recognition: recognitionRouter,
+    recognitionOAuth: recognitionOAuthRouter,
     workflows: workflowsRouter,
     contactMethods: contactMethodsRouter,
     inbox: inboxRouter,

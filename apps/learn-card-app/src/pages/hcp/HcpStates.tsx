@@ -1,6 +1,6 @@
 import React from 'react';
-import { IonIcon } from '@ionic/react';
-import { alertCircleOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { alertCircleOutline } from 'learn-card-base/icons/ionicons';
 
 import * as m from '../../paraglide/messages.js';
 
@@ -13,7 +13,7 @@ export const HcpLoading: React.FC = () => (
 
 export const HcpError: React.FC<{ onRetry: () => void }> = ({ onRetry }) => (
     <div className="p-4 bg-red-50 border border-red-100 rounded-2xl flex items-start gap-2.5">
-        <IonIcon icon={alertCircleOutline} className="text-red-400 text-lg mt-0.5 shrink-0" />
+        <AppIcon icon={alertCircleOutline} className="text-red-400 text-lg mt-0.5 shrink-0" />
         <div className="flex-1">
             <p className="text-sm font-medium text-red-700">{m['hcp.error.title']()}</p>
             <p className="text-sm text-red-700 leading-relaxed">{m['hcp.error.body']()}</p>

@@ -1,12 +1,13 @@
 import React from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { switchedProfileStore } from 'learn-card-base/stores/walletStore';
 import { useJoinLCNetworkModal } from '../../../components/network-prompts/hooks/useJoinLCNetworkModal';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('address-book-contact-item');
 
-import { IonItem, useIonAlert } from '@ionic/react';
+import { useAppAlert } from 'learn-card-base/ui/overlays/useAppAlert';
+import { AppItem } from 'learn-card-base/ui/list';
 
 import Plus from 'learn-card-base/svgs/Plus';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
@@ -83,7 +84,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
     refetchRequestContacts,
 }) => {
     const queryClient = useQueryClient();
-    const history = useHistory();
+    const navigate = useNavigate();
     const { gate } = useLCNGatedAction();
     const { newModal } = useModal({
         desktop: ModalTypes.Center,
@@ -91,7 +92,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
     });
 
     const { presentToast } = useToast();
-    const [presentAlert, dismissAlert] = useIonAlert();
+    const [presentAlert, dismissAlert] = useAppAlert();
 
     const { colors } = useTheme();
     const primaryColor = colors?.defaults?.primaryColor;
@@ -663,7 +664,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                             handleBlockUser={handleBlockUser}
                             showUnblockButton={showUnblockButton}
                             handleUnblockUser={handleUnblockUser}
-                            history={history}
+                            history={navigate}
                         />,
                         contactModalOptions
                     );
@@ -678,14 +679,16 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                             const { prompted } = await gate();
                             if (prompted) return;
 
-                            history.push('/issue', {
-                                entryPoint: 'contact-list',
-                                recipient: {
-                                    kind: 'profile',
-                                    profileId: contact.profileId,
-                                    displayName: contact.displayName || contact.profileId,
-                                    image: contact.image,
-                                    did: contact.did,
+                            navigate('/issue', {
+                                state: {
+                                    entryPoint: 'contact-list',
+                                    recipient: {
+                                        kind: 'profile',
+                                        profileId: contact.profileId,
+                                        displayName: contact.displayName || contact.profileId,
+                                        image: contact.image,
+                                        did: contact.did,
+                                    },
                                 },
                             });
                         }}
@@ -729,7 +732,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                                     handleBlockUser={handleBlockUser}
                                     showUnblockButton={showUnblockButton}
                                     handleUnblockUser={handleUnblockUser}
-                                    history={history}
+                                    history={navigate}
                                 />,
                                 contactModalOptions
                             );
@@ -742,12 +745,12 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
         </>
     );
     return (
-        <IonItem
+        <AppItem
             lines="none"
             className="w-[95%] max-w-3xl ion-no-border px-[12px] py-[10px] flex items-center justify-between notificaion-list-item cursor-pointer last:border-b-0"
         >
             {contactItemDetails}
-        </IonItem>
+        </AppItem>
     );
 };
 
