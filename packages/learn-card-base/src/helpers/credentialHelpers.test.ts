@@ -62,6 +62,28 @@ describe('getRenderableEvidenceAttachments', () => {
     const httpsUrl = 'https://images.example.test/photo.jpg?download=1#preview';
 
     it.each(['photo', 'video', 'document', 'link'])(
+        'normalizes lowercase, uppercase and mixed-case %s genres without mutating evidence',
+        type => {
+            const evidence = [type, type.toUpperCase(), type[0].toUpperCase() + type.slice(1)].map(
+                genre => Object.freeze({ genre, id: httpsUrl })
+            );
+            const original = JSON.stringify(evidence);
+            Object.freeze(evidence);
+            expect(getRenderableEvidenceAttachments(evidence)).toEqual(
+                evidence.map(() => expect.objectContaining({ type, url: httpsUrl }))
+            );
+            expect(JSON.stringify(evidence)).toBe(original);
+        }
+    );
+
+    it.each([undefined, null, false, 42, {}, ['Photo'], 'unknown', 'text'])(
+        'ignores malformed or unsupported genres (%j)',
+        genre => {
+            expect(getRenderableEvidenceAttachments([{ genre, id: httpsUrl }])).toEqual([]);
+        }
+    );
+
+    it.each(['photo', 'video', 'document', 'link'])(
         'retains absolute HTTP(S) %s evidence',
         genre => {
             const urls = [
@@ -107,7 +129,11 @@ describe('getRenderableEvidenceAttachments', () => {
                 '\nhttps://example.test/file',
                 'https://exa\nmple.test/file',
             ];
-            expect(getRenderableEvidenceAttachments(urls.map(id => ({ genre, id })))).toEqual([]);
+            expect(
+                getRenderableEvidenceAttachments(
+                    urls.map(id => ({ genre: genre.toUpperCase(), id }))
+                )
+            ).toEqual([]);
         }
     );
 

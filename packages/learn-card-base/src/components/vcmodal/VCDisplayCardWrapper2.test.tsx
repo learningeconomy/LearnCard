@@ -185,6 +185,16 @@ describe('VCDisplayCardWrapper2', () => {
 
         it.each([
             ['evidence only', { evidence }, evidenceUrl],
+            [
+                'uppercase evidence',
+                { evidence: evidence.map(item => ({ ...item, genre: 'PHOTO' })) },
+                evidenceUrl,
+            ],
+            [
+                'mixed-case evidence',
+                { evidence: evidence.map(item => ({ ...item, genre: 'pHoTo' })) },
+                evidenceUrl,
+            ],
             ['attachments only', { attachments }, attachments[0].url],
             ['both fields', { attachments, evidence }, attachments[0].url],
             ['empty attachments', { attachments: [], evidence }, evidenceUrl],

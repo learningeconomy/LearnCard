@@ -1756,6 +1756,14 @@ export const getRenderableEvidenceAttachments = (evidence: unknown): BoostCMSMed
     if (!Array.isArray(evidence)) return [];
 
     return convertEvidenceToAttachments(evidence)
+        .map(attachment => ({
+            ...attachment,
+            type:
+                normalizeEvidenceGenreType(
+                    typeof attachment.type === 'string' ? attachment.type : undefined
+                ) ?? '',
+            title: typeof attachment.title === 'string' ? attachment.title : '',
+        }))
         .filter(attachment => {
             const { type, url } = attachment;
             if (typeof type !== 'string' || !['photo', 'video', 'document', 'link'].includes(type))
@@ -1769,9 +1777,5 @@ export const getRenderableEvidenceAttachments = (evidence: unknown): BoostCMSMed
             } catch {
                 return false;
             }
-        })
-        .map(attachment => ({
-            ...attachment,
-            title: typeof attachment.title === 'string' ? attachment.title : '',
-        }));
+        });
 };
