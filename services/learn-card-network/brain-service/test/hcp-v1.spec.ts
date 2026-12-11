@@ -1563,6 +1563,30 @@ describe('HCP v1 OAuth sign-in through ConsentFlow (LC-2461)', () => {
         });
     });
 
+    it('creates one owner and one contract when the first sign-ins of a new client race', async () => {
+        const own = subject.clients.fullAuth.hcp.v1.oauth;
+        // From a clean graph: nothing exists yet for any of these clients.
+        for (const n of [1, 2, 3]) {
+            const clientDid = `${CLIENT_DID}-race${n}`;
+            const racers = await Promise.all(
+                Array.from({ length: 8 }, async () =>
+                    own.contract({
+                        ticket: await ticket({ clientDid, clientId: `${CLIENT_ID}-race${n}` }),
+                    })
+                )
+            );
+            expect(new Set(racers.map(r => r.contractUri)).size).toBe(1);
+        }
+        const owners = await neogma.queryRunner.run(
+            "MATCH (p:Profile) WHERE p.profileId STARTS WITH 'hcp-oauth-' RETURN count(p) AS n"
+        );
+        expect(Number(owners.records[0]?.get('n'))).toBe(3);
+        const contractsMade = await neogma.queryRunner.run(
+            'MATCH (c:ConsentFlowContract) RETURN count(c) AS n'
+        );
+        expect(Number(contractsMade.records[0]?.get('n'))).toBe(3);
+    });
+
     it('signs the sign-in for the grant issued from the terms, and nothing without one', async () => {
         const signIn = await ticket();
         const own = subject.clients.fullAuth.hcp.v1;
