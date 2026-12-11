@@ -44,6 +44,7 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
                         import '/node_modules/@ionic/react/css/core.css';
                         import '/node_modules/@ionic/react/css/structure.css';
                         import '/src/tailwind.css';
+                        import '/src/index.scss';
                         import { AiPathwayWagePercentileChart } from '/src/pages/ai-pathways/ai-pathway-careers/AiPathwayWagePercentileChart.tsx';
                         import { buildWagePresentation } from '/src/pages/ai-pathways/ai-pathway-careers/wage-presentation.helpers.ts';
                         import { SYNTHETIC_WAGE_OCCUPATION as fixture } from '/src/pages/ai-pathways/ai-pathway-careers/__fixtures__/synthetic-wage-occupation.ts';
@@ -55,7 +56,7 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
                         ReactDOM.createRoot(document.getElementById('root')).render(
                             React.createElement(ionic.IonApp, null,
                                 React.createElement(ionic.IonContent, null,
-                                    React.createElement('main', {style:{padding:'140px 20px 20px'}},
+                                    React.createElement('main', {id:'app-router', style:{padding:'140px 20px 20px'}},
                                         React.createElement('div', {'data-testid':'chart-scroller', style:{height:220,overflow:'auto'}},
                                             React.createElement(AiPathwayWagePercentileChart, { presentation, occupation: fixture.OnetTitle }),
                                             React.createElement('div', {style:{height:600}})),
@@ -83,10 +84,22 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
             await page.touchscreen.tap(point.x, point.y);
         };
         const tooltip = page.getByRole('tooltip');
+        const focusPaint = (percentile: number) =>
+            page.locator(`[data-percentile="${percentile}"]`).evaluate(element => {
+                const style = getComputedStyle(element);
+                return { outline: style.outlineStyle, shadow: style.boxShadow };
+            });
+        const expectPointerFocus = async (percentile: number): Promise<void> => {
+            await expect(page.locator(`[data-percentile="${percentile}"]`)).toBeFocused();
+            await expect
+                .poll(() => focusPaint(percentile))
+                .toEqual({ outline: 'none', shadow: 'none' });
+        };
         // Native taps dispatch pointer, focus and click events with real layout;
         // separate fireEvent.click calls do not expose the React update replay.
         await tapHead(50);
         expect(errors).toEqual([]);
+        await expectPointerFocus(50);
         await expect(tooltip).toContainText('Median');
         await expect(tooltip).toContainText(
             scenario === 'hourly' ? '31.75 per hour' : '85,000 per year'
@@ -100,15 +113,20 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
         await expect(tooltip).toHaveCount(0);
         await tapHead(25);
         await expect(tooltip).toContainText('25th percentile');
+        await expectPointerFocus(25);
         await tapHead(75);
         await expect(tooltip).toContainText('75th percentile');
+        await expectPointerFocus(75);
         await tapHead(75);
         await expect(tooltip).toHaveCount(0);
         await tapHead(50);
         await page.keyboard.press('Escape');
+        await expect.poll(() => focusPaint(50)).not.toEqual({ outline: 'none', shadow: 'none' });
         await expect(tooltip).toHaveCount(0);
         await expect(page.locator('[data-percentile="50"]')).toBeFocused();
         await page.keyboard.press('Tab');
+        await expect(page.locator('[data-percentile="75"]')).toBeFocused();
+        await expect.poll(() => focusPaint(75)).not.toEqual({ outline: 'none', shadow: 'none' });
         await expect(tooltip).toContainText('75th percentile');
         await page.keyboard.press('Escape');
         await page.keyboard.press('Enter');
@@ -156,6 +174,7 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
             scroll.scrollTop = 0;
         });
         await medianHead.click();
+        await expectPointerFocus(50);
         const head = await medianHead.boundingBox();
         await page.mouse.move(head!.x + head!.width / 2 + 1, head!.y + head!.height / 2);
         await medianHead.click();
@@ -170,6 +189,7 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
         await page.touchscreen.tap(2, 2);
         await median.locator('span').nth(1).hover();
         await expect(tooltip).toContainText('Median');
+        await expect.poll(() => focusPaint(50)).toEqual({ outline: 'none', shadow: 'none' });
         if (scenario !== 'tied') {
             await median.locator('span').first().hover();
             await expect(tooltip).toContainText('Median');
@@ -182,6 +202,9 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
         await page.keyboard.press('Enter');
         await expect(page.locator('details')).toHaveAttribute('open');
         await expect(page.getByRole('term')).toHaveCount(scenario === 'partial' ? 4 : 5);
+        await page.keyboard.press('Shift+Tab');
+        await expect(page.locator('[data-percentile="90"]')).toBeFocused();
+        await expect.poll(() => focusPaint(90)).not.toEqual({ outline: 'none', shadow: 'none' });
         await expect(plot).toBeVisible();
         expect(errors).toEqual([]);
     });

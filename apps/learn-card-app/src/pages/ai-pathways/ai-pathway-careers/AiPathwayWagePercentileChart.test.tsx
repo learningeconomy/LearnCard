@@ -331,6 +331,28 @@ describe('percentile tooltip and disclosure interaction', () => {
         ).toEqual(['10', '25', '50', '75', '90']);
     });
 
+    it('keeps pointer focus without its ring and restores keyboard focus styling', () => {
+        const { container } = draw();
+        const button = marker(container, 50);
+        fireEvent.pointerDown(button, { button: 0 });
+        fireEvent.click(button, { detail: 1, clientX: 200, clientY: 200 });
+        expect(button).toHaveFocus();
+        expect(button).toHaveStyle({ outline: 'none', boxShadow: 'none' });
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(button).toHaveFocus();
+        expect(button.style.outline).toBe('');
+        expect(button.style.boxShadow).toBe('');
+        fireEvent.click(button, { detail: 1, clientX: 200, clientY: 200 });
+        fireEvent.keyDown(button, { key: 'Tab' });
+        expect(button.style.outline).toBe('');
+        expect(button.style.boxShadow).toBe('');
+        fireEvent.click(button, { detail: 1, clientX: 200, clientY: 200 });
+        act(() => button.blur());
+        act(() => button.focus());
+        expect(button.style.outline).toBe('');
+        expect(button.style.boxShadow).toBe('');
+    });
+
     it('pins on activation and supports a second activation or outside tap to dismiss', () => {
         const { container } = draw();
         const button = marker(container, 50);

@@ -28,6 +28,7 @@ export const AiPathwayWagePercentileChart: React.FC<{
     const tooltipId = `${captionId}-tooltip`;
     const [active, setActive] = useState<{ percentile: number; pinned: boolean } | null>(null);
     const activePercentile = active?.percentile;
+    const [pointerFocus, setPointerFocus] = useState(false);
     const [position, setPosition] = useState({ left: 0, top: 0 });
     const buttons = useRef(new Map<number, HTMLButtonElement>());
     const tooltip = useRef<HTMLDivElement>(null);
@@ -44,6 +45,7 @@ export const AiPathwayWagePercentileChart: React.FC<{
             if (event.key !== 'Escape') return;
             event.preventDefault();
             event.stopPropagation();
+            setPointerFocus(false);
             setActive(null);
         };
         const outside = (event: PointerEvent): void => {
@@ -201,6 +203,7 @@ export const AiPathwayWagePercentileChart: React.FC<{
             ref={element => {
                 if (element) element.inert = !interactive;
             }}
+            onKeyDownCapture={() => setPointerFocus(false)}
             aria-labelledby={captionId}
             className="w-full min-w-0 text-start font-poppins"
         >
@@ -223,7 +226,7 @@ export const AiPathwayWagePercentileChart: React.FC<{
                     <div aria-hidden="true" className="relative h-6">
                         {values.median.status === 'available' && (
                             <span
-                                className="absolute bottom-1 w-24 text-center text-xs font-semibold text-[#5B5CE2]"
+                                className="absolute bottom-1 w-24 text-center text-xs font-semibold text-grayscale-900"
                                 style={{
                                     left: `clamp(0px, calc(${((values.median.value - chart.domain[0]) / (chart.domain[1] - chart.domain[0])) * 100}% - 3rem), calc(100% - 6rem))`,
                                 }}
@@ -273,7 +276,10 @@ export const AiPathwayWagePercentileChart: React.FC<{
                                         // Overlapping hit areas may belong to a different
                                         // marker. Focus the selected head in onClick instead
                                         // of resetting its pinned state via native focus.
-                                        if (event.button === 0) event.preventDefault();
+                                        if (event.button === 0) {
+                                            event.preventDefault();
+                                            setPointerFocus(true);
+                                        }
                                     }}
                                     onPointerMove={event => {
                                         if (event.pointerType !== 'touch') {
@@ -311,6 +317,7 @@ export const AiPathwayWagePercentileChart: React.FC<{
                                         setActive({ percentile: marker.percentile, pinned: false });
                                     }}
                                     onBlur={() => {
+                                        setPointerFocus(false);
                                         cancelClose();
                                         setActive(null);
                                     }}
@@ -329,10 +336,15 @@ export const AiPathwayWagePercentileChart: React.FC<{
                                         buttons.current
                                             .get(percentile)
                                             ?.focus({ preventScroll: true });
+                                        // Keep actual focus for overlapping hit areas, but do not
+                                        // inherit a browser/global focus ring from pointer activation.
+                                        setPointerFocus(event.detail > 0);
                                         setActive(dismiss ? null : { percentile, pinned: true });
                                     }}
                                     className="absolute bottom-0 w-6 -translate-x-1/2 rounded-[20px] bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
                                     style={{
+                                        outline: pointerFocus ? 'none' : undefined,
+                                        boxShadow: pointerFocus ? 'none' : undefined,
                                         left: `${((marker.value - chart.domain[0]) / (chart.domain[1] - chart.domain[0])) * 100}%`,
                                         height: Math.max(24, MARKER_HEIGHT[marker.percentile] + 12),
                                         zIndex: 100 - MARKER_HEIGHT[marker.percentile],
