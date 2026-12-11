@@ -6,10 +6,6 @@ import { QueryClient, onlineManager } from '@tanstack/react-query';
 import { BatchedPersistQueryClientProvider } from './providers/BatchedPersistQueryClientProvider';
 import { connectivityStore, networkStore } from 'learn-card-base';
 import {
-    refetchAfterLcaEncryptionKeyReplaced,
-    subscribeLcaEncryptionKeyReplaced,
-} from 'learn-card-base/security/lcaEncryptionKeyCache';
-import {
     isLikelyTransportError,
     observeConnectionQuality,
     CONNECTIVITY_PROBE_PATH,
@@ -96,12 +92,6 @@ onlineManager.setEventListener(setOnline => {
     });
 
     return unsubscribe;
-});
-
-// LCA API gave a different key than the one cached on this device, so LearnCloud reads made
-// with the cached key may be wrong: read everything again with the confirmed key.
-subscribeLcaEncryptionKeyReplaced(() => {
-    void refetchAfterLcaEncryptionKeyReplaced(client);
 });
 
 // --- Advisory transport-error evidence (LC-2182) -------------------------

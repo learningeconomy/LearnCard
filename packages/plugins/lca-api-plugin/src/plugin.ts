@@ -4,12 +4,7 @@ import pbkdf2Hmac from 'pbkdf2-hmac';
 
 import { ThemeEnum } from './types';
 
-import {
-    LCAPluginDependentMethods,
-    LCAPlugin,
-    LCAEncryptionKeyCache,
-    LCAPluginOptions,
-} from './types';
+import { LCAPluginDependentMethods, LCAPlugin } from './types';
 import { JWKWithPrivateKey } from '@learncard/types';
 import { toUint8Array } from 'hex-lite';
 export * from './types';
@@ -32,45 +27,12 @@ const getNewClient = async (
     );
 };
 
-/** The 32-byte key LCA API keeps for this DID, as hex. */
-const fetchEncryptionKey = (client: Client): Promise<string> =>
-    client.utilities.getEncryptionKey.query();
-
-const toEncryptionJwk = async (
-    key: string,
+const getEncryptionJwk = async (
+    client: Client,
     learnCard: LearnCard<any, 'id', LCAPluginDependentMethods>
-): Promise<JWKWithPrivateKey> => learnCard.invoke.generateEd25519KeyFromBytes(toUint8Array(key));
-
-const ENCRYPTION_KEY_HEX = /^[0-9a-f]{64}$/i;
-
-/** The wallet's own did:key, from its seed: known before the profile loads, unlike its did:web. */
-const getAccountDidKey = (learnCard: Parameters<typeof toEncryptionJwk>[1]): string | undefined => {
-    try {
-        return learnCard.invoke.keyToDid('key', learnCard.id.keypair('ed25519'));
-    } catch {
-        return undefined;
-    }
-};
-
-/** A cached key for this account and LCA API, or undefined. Any storage failure is a miss. */
-const readCachedEncryptionKey = async (
-    cache: LCAEncryptionKeyCache | undefined,
-    url: string,
-    didKey: string | undefined,
-    currentDid: string
-) => {
-    if (!cache || !didKey) return undefined;
-    try {
-        const entry = await cache.get(url, didKey);
-        if (!entry || !ENCRYPTION_KEY_HEX.test(entry.key) || !entry.didWeb.startsWith('did:web:'))
-            return undefined;
-        // Once the wallet knows its did:web, the entry has to be for that one.
-        if (currentDid.startsWith('did:web:') && currentDid !== entry.didWeb) return undefined;
-        return entry;
-    } catch (error) {
-        console.warn('[LCA Plugin] Encryption key cache unavailable', error);
-        return undefined;
-    }
+): Promise<JWKWithPrivateKey> => {
+    const key = await client.utilities.getEncryptionKey.query();
+    return learnCard.invoke.generateEd25519KeyFromBytes(toUint8Array(key));
 };
 
 const ensureKeyAgreement = async (
@@ -110,21 +72,11 @@ export const getLCAPlugin = async (
     initialLearnCard: LearnCard<any, 'id', LCAPluginDependentMethods>,
     url: string,
     useCustomHash = false,
-    extraHeaders?: Record<string, string>,
-    { encryptionKeyCache, onEncryptionKeyReplaced }: LCAPluginOptions = {}
+    extraHeaders?: Record<string, string>
 ): Promise<LCAPlugin> => {
     let learnCard = initialLearnCard;
     let oldDid = learnCard.id.did();
-    // The network plugin's profile lookup can flip id.did() to the did:web during the awaits
-    // below, so decide which wallet this is from the DID it started with.
-    const startingDid = oldDid;
-    const accountDidKey = getAccountDidKey(initialLearnCard);
-    // Wallets for a switched or managed profile start from that did:web with the same seed.
-    // Only the account's own wallet, which starts from its did:key, writes the entry.
-    const ownsCacheEntry = accountDidKey !== undefined && startingDid === accountDidKey;
     let encryptionJwk: JWKWithPrivateKey;
-    /** Hex of the key encryptionJwk came from, the DID it's for, and where it came from. */
-    let encryptionKey: { key: string; did: string; from: 'cache' | 'lca' } | undefined;
 
     // Don't break whole wallet if connection to LCA API can't be made.
     try {
@@ -138,99 +90,28 @@ export const getLCAPlugin = async (
             if (oldDid !== newDid) {
                 client = await getNewClient(url, _learnCard, extraHeaders);
                 oldDid = newDid;
-                const key = await fetchEncryptionKey(client);
-                encryptionKey = { key, did: newDid, from: 'lca' };
-                encryptionJwk = await toEncryptionJwk(key, _learnCard);
+                encryptionJwk = await getEncryptionJwk(client, _learnCard);
                 await ensureKeyAgreement(encryptionJwk, _learnCard);
             }
 
             learnCard = _learnCard;
         };
 
-        // A key cached by an earlier session lets hashing and decryption start before LCA API
-        // answers (the profile and sign-in can take seconds on a cold start). The cache is per
-        // account did:key and LCA API URL, and LCA API still checks it below every session.
-        const cached = await readCachedEncryptionKey(
-            encryptionKeyCache,
-            url,
-            accountDidKey,
-            startingDid
-        );
-        if (cached) {
-            encryptionKey = { key: cached.key, did: cached.didWeb, from: 'cache' };
-            encryptionJwk = await toEncryptionJwk(cached.key, initialLearnCard);
-        }
-        /** Startup is over (LCA API answered or failed): reads stop using the cached key alone. */
-        let settled = false;
-        /** LCA API has confirmed (or replaced) the cached key, so writes can hash with it. */
-        let confirmed = !cached;
-
-        /** Fetches the key from LCA API, then saves, replaces or drops the cached entry. */
-        const confirmEncryptionKey = async () => {
-            const profile = await learnCard.invoke.getProfile();
-            if (profile) await updateLearnCard(learnCard);
-            // Without a profile, when the DID didn't change, or on a retry, fetch it with the
-            // current client.
-            if (encryptionKey?.from !== 'lca' || encryptionKey.did !== learnCard.id.did()) {
-                const key = await fetchEncryptionKey(client);
-                encryptionKey = { key, did: learnCard.id.did(), from: 'lca' };
-                encryptionJwk = await toEncryptionJwk(key, learnCard);
-            }
-
-            const fetched = encryptionKey;
-            confirmed = true;
-            if (!encryptionKeyCache || !accountDidKey || fetched?.from !== 'lca') return;
-            if (fetched.did === cached?.didWeb && fetched.key === cached.key) return;
-            if (!ownsCacheEntry && !cached) return;
-            try {
-                // Only a profile's key is cached; anything else just drops a stale entry.
-                if (ownsCacheEntry && fetched.did.startsWith('did:web:')) {
-                    await encryptionKeyCache.set(url, accountDidKey, {
-                        didWeb: fetched.did,
-                        key: fetched.key,
-                    });
-                } else if (cached) {
-                    await encryptionKeyCache.clear(url, accountDidKey);
-                }
-            } catch (error) {
-                console.warn('[LCA Plugin] Unable to update cached encryption key', error);
-            }
-            // Hashes made with the old key don't match the index: those reads go again.
-            if (cached) onEncryptionKeyReplaced?.();
-        };
-
-        const initialized = confirmEncryptionKey()
+        const initialized = learnCard.invoke
+            .getProfile()
+            .then(async profile => {
+                if (profile) await updateLearnCard(learnCard);
+                // A profile's did:web already fetched the key in updateLearnCard. Reuse that, and
+                // the client it made, rather than signing in again for the same key: every hash
+                // (and so every LearnCloud index query) waits on this.
+                encryptionJwk ??= await getEncryptionJwk(client, learnCard);
+            })
             .catch(error => {
                 // Continue without encryption JWK if initialization fails
                 // This allows the plugin methods to still work even if initial setup has issues
                 const message = error instanceof Error ? error.message : String(error);
                 console.warn(`[LCA Plugin] Initialization warning: ${message}`);
-            })
-            .finally(() => {
-                settled = true;
             });
-
-        let confirmRetry: Promise<void> | undefined;
-
-        /**
-         * Writes must not hash with a cached key LCA API never confirmed: if the check at startup
-         * failed, try it again here and reject the write when it still fails.
-         */
-        const awaitVerifiedEncryptionKey = async () => {
-            await initialized;
-            if (confirmed) return;
-            confirmRetry ??= confirmEncryptionKey().finally(() => {
-                confirmRetry = undefined;
-            });
-            await confirmRetry;
-        };
-
-        /** Before hashing or decrypting: the cached key until LCA API has checked it. */
-        const encryptionKeyReady = async (_learnCard: Parameters<typeof updateLearnCard>[0]) => {
-            if (cached && !settled) return;
-            await initialized;
-            await updateLearnCard(_learnCard);
-        };
 
         return {
             name: 'LearnCard App',
@@ -433,16 +314,17 @@ export const getLCAPlugin = async (
                     return result;
                 },
                 decryptDagJwe: async (_learnCard, jwe, jwks = []) => {
-                    await encryptionKeyReady(_learnCard);
+                    await initialized;
+                    await updateLearnCard(_learnCard);
 
                     return initialLearnCard.invoke.decryptDagJwe(
                         jwe,
                         encryptionJwk ? [encryptionJwk, ...jwks] : jwks
                     );
                 },
-                awaitVerifiedEncryptionKey: async () => awaitVerifiedEncryptionKey(),
                 hash: async (_learnCard, message, algorithm = 'PBKDF2-HMAC-SHA256') => {
-                    await encryptionKeyReady(_learnCard);
+                    await initialized;
+                    await updateLearnCard(_learnCard);
 
                     if (!useCustomHash || algorithm !== 'PBKDF2-HMAC-SHA256' || !encryptionJwk) {
                         return undefined;
@@ -846,7 +728,6 @@ export const getLCAPlugin = async (
                 decryptDagJwe: async (_learnCard, jwe, jwks = []) =>
                     initialLearnCard.invoke.decryptDagJwe(jwe, jwks),
                 hash: async () => undefined,
-                awaitVerifiedEncryptionKey: async () => undefined,
 
                 getFirebaseUserByEmail: async () => {
                     console.error('Unable to connect to LCA API. Plugin must be re-added.');

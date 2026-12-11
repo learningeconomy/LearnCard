@@ -317,7 +317,6 @@ export * from './react-query/mutations/transcripts';
 export * from './svgs/attachmentTypes/attachmentIcons';
 
 export * from './security/webSecureStorage';
-export * from './security/lcaEncryptionKeyCache';
 export * from './security/platformPrivateKeyStorage';
 export * from './svgs/AlertWithShape';
 export * from './svgs/GreenGlobeWithShape';
