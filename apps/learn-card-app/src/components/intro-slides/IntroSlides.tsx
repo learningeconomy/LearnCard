@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { SwiperDefaults } from 'learn-card-base/swiper/swiperDefaults';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import type { Swiper as SwiperInterface } from 'swiper/types';
 import { Keyboard, Navigation, Pagination, Scrollbar } from 'swiper/modules';
 import { Capacitor } from '@capacitor/core';
+import { SplashScreen } from '@capacitor/splash-screen';
 
 import { useTheme } from '../../theme/hooks/useTheme';
 import { ColorSetEnum } from '../../theme/colors/index';
@@ -82,6 +83,13 @@ const IntroSlides: React.FC = () => {
     };
 
     const isNativePlatform = Capacitor?.isNativePlatform();
+
+    // The intro renders before AppRouter, which normally dismisses the native splash.
+    useEffect(() => {
+        if (isNativePlatform && slidesRef) {
+            SplashScreen.hide({ fadeOutDuration: 200 }).catch(() => undefined);
+        }
+    }, [isNativePlatform, slidesRef]);
 
     //! hot fix - colors are not being applied correctly
     const firstSlideBackgroundClass = `${firstSlideBackground}`;

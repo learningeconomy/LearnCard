@@ -276,10 +276,13 @@ final class SmokeSignInWalletUITests: XCTestCase {
         var previousFrame = CGRect.null
         return poll(timeout: timeout) {
             if email?.exists == true { return true }
-            let visible = introMarkerFrame(marker, in: web)
-            defer { previousFrame = visible ?? .null }
-            // Let the horizontal animation finish and check that the native splash cleared.
-            return visible == previousFrame && !previousFrame.isNull && web.isHittable
+            guard let visible = introMarkerFrame(marker, in: web), web.isHittable else {
+                previousFrame = .null
+                return false
+            }
+            // Wait for the slide to settle across two polls with the WebView ready for input.
+            defer { previousFrame = visible }
+            return visible == previousFrame
         }
     }
 
