@@ -32,6 +32,11 @@ import { useLocation } from 'react-router';
 import { getClassLinkPage, type ClassLinkPage } from '../auth/classlink/classlinkPkce';
 import { useClassLinkDestinationProgress } from '../pages/auth/useClassLinkDestinationProgress';
 import { clearClassLinkDisplayName } from '../auth/classlink/classlinkDisplayName';
+import {
+    finishClassLinkSignInTiming,
+    hasClassLinkTimingMark,
+    markClassLinkSignIn,
+} from '../auth/classlink/classlinkSignInTiming';
 
 import type { LCNProfile } from '@learncard/types';
 import { getLocale } from '../paraglide/runtime.js';
@@ -574,6 +579,25 @@ const AuthSessionManager: React.FC<{
         coordinator.state.status === 'idle'
     );
     const classLinkSignIn = classLinkSignInRoute || classLinkDestinationProgress;
+
+    // ClassLink sign-in timing (diagnostic): the coordinator's steps after the code exchange,
+    // then the point where the loading screen gives way to the wallet or to recovery. A new
+    // account passes through needs_setup, which auto-setup completes, so it is a step here.
+    // Before the exchange, any status belongs to a previous session.
+    const coordinatorStatus = coordinator.state.status;
+    useEffect(() => {
+        if (!hasClassLinkTimingMark('codeExchanged')) return;
+        markClassLinkSignIn(`coordinator:${coordinatorStatus}`);
+        if (!hasClassLinkTimingMark('firebaseSignedIn')) return;
+        if (classLinkWalletReady) {
+            markClassLinkSignIn('walletReady');
+            finishClassLinkSignInTiming('walletReady');
+        } else if (coordinatorStatus === 'needs_recovery') {
+            finishClassLinkSignInTiming('needsRecovery');
+        } else if (coordinatorStatus === 'error') {
+            finishClassLinkSignInTiming('failed');
+        }
+    }, [coordinatorStatus, classLinkWalletReady]);
 
     const [lcnProfile, setLcnProfile] = useState<LCNProfile | null>(null);
     const [lcnProfileLoading, setLcnProfileLoading] = useState(false);

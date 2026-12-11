@@ -6,6 +6,7 @@ import { getClassLinkConfig, getClassLinkTenant } from '@helpers/classlink.confi
 import { exchangeClassLinkCode, verifyClassLinkIdToken } from '@helpers/classlink.helpers';
 import { classLinkSubjectDigest } from '@helpers/classlinkPii.helpers';
 import { classifyClassLinkRole } from '@helpers/classlinkRole.helpers';
+import type { PhaseTimer } from '@helpers/phaseTimer.helpers';
 import type { ClassLinkClaims, ClassLinkConfig, ClassLinkTenantConfig } from 'types/classlink';
 
 /** Only an explicit verification of the primary email claim can renew the school alias. */
@@ -84,13 +85,19 @@ export interface VerifiedClassLinkExchange {
     identityKey: string;
 }
 
-/** Server-side code exchange plus id_token verification, shared by sign-in and connect. */
+/**
+ * Server-side code exchange plus id_token verification, shared by sign-in and connect.
+ * `timer` (optional) records the ClassLink token call and the id_token check as steps.
+ */
 export const verifyClassLinkExchange = async (
-    input: ClassLinkExchangeInput
+    input: ClassLinkExchangeInput,
+    timer?: PhaseTimer
 ): Promise<VerifiedClassLinkExchange> => {
     const config = requireClassLinkConfig(input.redirectUri);
     const tokens = await exchangeClassLinkCode(input);
+    timer?.step('classLinkTokenMs');
     const claims = await verifyClassLinkIdToken(tokens.id_token, { nonce: input.nonce });
+    timer?.step('classLinkIdTokenVerifyMs');
     const tenantId = claims.classLink_tenant_id;
     const tenant = getClassLinkTenant(config, tenantId);
     logApiFieldNames(tenantId, claims.api_fields);
