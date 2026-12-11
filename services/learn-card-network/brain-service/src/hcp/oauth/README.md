@@ -77,7 +77,7 @@ MCP tools + Unit 3 conformance live under `../mcp/`. Official `conformsTo` Part 
    the assertion's `sub`, it was issued to this OAuth client's DID, it is active, and
    it covers the requested scopes. A grant from ConsentFlow terms is read through the
    live terms first, and the token gets the requested scopes the terms allow (at least
-   one, else `access_denied`), so a category the person turned off is never in it. The
+   one, else `invalid_scope`), so a category the person turned off is never in it. The
    resource server and refresh re-read the terms on every use, so narrowing or
    withdrawing them takes effect at once. The pending request is taken on first use, so a
    replayed assertion fails.
