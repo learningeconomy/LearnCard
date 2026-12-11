@@ -1587,6 +1587,51 @@ describe('HCP v1 OAuth sign-in through ConsentFlow (LC-2461)', () => {
         expect(Number(contractsMade.records[0]?.get('n'))).toBe(3);
     });
 
+    it("keeps the host's token working when a grant is issued again after a category is switched back on", async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const { contractUri } = await own.oauth.contract({ ticket: await ticket() });
+        const { termsUri } = await consent(contractUri, ['general_preferences']);
+        const first = await allowFromTerms(contractUri, termsUri);
+
+        const deps = createNeo4jHcpV1DepsFactory()();
+        const tokens = {
+            signer: generateLocalSigner(),
+            issuerUrl: ISSUER,
+            resourceUrl: `${ISSUER}/mcp`,
+        };
+        const { accessToken } = await mintAccessToken(tokens, {
+            grantId: first.grantId,
+            clientDid: CLIENT_DID,
+            oauthClientId: CLIENT_ID,
+            scope: 'hcp:general_preferences:read hcp:health_context:read',
+        });
+        const bearer = () => resolveBearerToGrant(deps, tokens, accessToken);
+        expect(await bearer()).toMatchObject({ ok: true });
+
+        // The person widens their terms; a grant issued from them must not revoke the one
+        // the token is bound to (the app no longer issues it, but nothing here may cut the
+        // host off if it does).
+        await subject.clients.fullAuth.contracts.updateConsentedContractTerms({
+            uri: termsUri,
+            terms: {
+                read: {
+                    personal: {},
+                    credentials: { shareAll: false, sharing: false, categories: {} },
+                },
+                write: { personal: {}, credentials: { categories: {} } },
+                hcp: { categories: ['general_preferences', 'health_context'] },
+            },
+            expiresAt: '',
+            oneTime: false,
+        });
+        const widened = await allowFromTerms(contractUri, termsUri);
+        expect(widened.grantId).not.toBe(first.grantId);
+        expect(await own.grants.get({ grantId: first.grantId })).toMatchObject({
+            status: 'active',
+        });
+        expect(await bearer()).toMatchObject({ ok: true });
+    });
+
     it('signs the sign-in for the grant issued from the terms, and nothing without one', async () => {
         const signIn = await ticket();
         const own = subject.clients.fullAuth.hcp.v1;
