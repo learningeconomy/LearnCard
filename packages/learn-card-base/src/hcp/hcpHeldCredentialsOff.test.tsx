@@ -66,7 +66,15 @@ const credential = {
 
 const setup = () => {
     const walletUris = new Set<string>([RECORD.uri]);
-    const forget = vi.fn().mockResolvedValue({ withdrawn: [] });
+    // What the brain keeps for the account: entry links by wallet URI, across devices.
+    const links = new Map<string, string>();
+    const forget = vi.fn(async ({ uris }: { uris: string[] }) => ({
+        withdrawn: uris.flatMap(uri => {
+            const entryId = links.get(uri);
+            links.delete(uri);
+            return entryId ? [entryId] : [];
+        }),
+    }));
     const add = vi.fn().mockResolvedValue({ status: 'added', entryId: 'e1' });
     const lookup = vi.fn(async ({ sourceKeys }: { sourceKeys: string[] }) => ({
         items: sourceKeys.map(sourceKey => ({ sourceKey, state: 'new' })),
@@ -103,7 +111,7 @@ const setup = () => {
     const wrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
-    return { wallet, forget, add, lookup, getHcpClient, wrapper };
+    return { wallet, forget, add, lookup, getHcpClient, wrapper, links };
 };
 
 const deleteRecord = async (wrapper: React.FC<{ children: React.ReactNode }>) => {
@@ -131,13 +139,57 @@ afterEach(() => {
 });
 
 describe('enableHcpHeldCredentials off: the brain and the delete queue (LC-2419)', () => {
-    it('deletes a credential without calling the brain or queueing, for a profile that never added one', async () => {
-        const { wallet, forget, getHcpClient, wrapper } = setup();
+    it('withdraws the entry on a second device: flag off, no local marker, the entry exists account-wide', async () => {
+        const { wallet, forget, links, wrapper } = setup();
+        // Added on another device; this device never sent an Add and has no marker.
+        links.set(RECORD.uri, 'entry-from-device-1');
+        expect(hasHcpEntriesFromCredentials(DID)).toBe(false);
+
+        await deleteRecord(wrapper);
+
+        expect(wallet.index.LearnCloud.remove).toHaveBeenCalledWith('r1');
+        await waitFor(() => expect(forget).toHaveBeenCalledWith({ uris: [RECORD.uri] }));
+        await waitFor(() => expect(links.has(RECORD.uri)).toBe(false));
+        // Sent and confirmed: nothing left queued.
+        await waitFor(() => expect(pendingOnDisk(DID)).toBeUndefined());
+    });
+
+    it('a delete with no derived entry is a harmless no-op on the brain, flag off', async () => {
+        const { wallet, forget, wrapper } = setup();
         await deleteRecord(wrapper);
         expect(wallet.index.LearnCloud.remove).toHaveBeenCalledWith('r1');
-        expect(pendingOnDisk(DID)).toBeUndefined();
-        expect(getHcpClient).not.toHaveBeenCalled();
-        expect(forget).not.toHaveBeenCalled();
+        await waitFor(() => expect(forget).toHaveBeenCalledWith({ uris: [RECORD.uri] }));
+        await expect(forget.mock.results[0]!.value).resolves.toEqual({ withdrawn: [] });
+        await waitFor(() => expect(pendingOnDisk(DID)).toBeUndefined());
+    });
+
+    it('queues the withdrawal when the brain is down, flag off and no marker, and sends it later', async () => {
+        const { forget, links, wrapper } = setup();
+        links.set(RECORD.uri, 'entry-from-device-1');
+        forget.mockRejectedValueOnce(new Error('offline'));
+        await deleteRecord(wrapper);
+        await waitFor(() => expect(pendingOnDisk(DID)?.uris).toEqual([RECORD.uri]));
+        expect(links.has(RECORD.uri)).toBe(true);
+
+        render(<RetryHarness />, { wrapper });
+        await waitFor(() => expect(links.has(RECORD.uri)).toBe(false));
+        await waitFor(() => expect(pendingOnDisk(DID)).toBeUndefined());
+    });
+
+    it('does not refuse an ordinary delete when storage is blocked, flag off and no marker, and still withdraws', async () => {
+        const { wallet, forget, links, wrapper } = setup();
+        links.set(RECORD.uri, 'entry-from-device-1');
+        const blocked = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+            throw new DOMException('quota', 'QuotaExceededError');
+        });
+        try {
+            await deleteRecord(wrapper);
+        } finally {
+            blocked.mockRestore();
+        }
+        expect(wallet.index.LearnCloud.remove).toHaveBeenCalledWith('r1');
+        await waitFor(() => expect(forget).toHaveBeenCalledWith({ uris: [RECORD.uri] }));
+        expect(links.has(RECORD.uri)).toBe(false);
     });
 
     it('does the same delete work on: queues, then withdraws', async () => {

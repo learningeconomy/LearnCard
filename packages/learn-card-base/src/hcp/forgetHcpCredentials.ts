@@ -184,6 +184,14 @@ export type HcpDeleteIntent = {
 };
 
 /**
+ * A delete is refused when its intent can't reach disk only for a profile this device knows
+ * has entries (or while the feature is on). Otherwise the delete goes ahead with the intent
+ * held in memory, so a blocked or full `localStorage` can't stop an ordinary delete.
+ */
+const keepsDeleteWithoutDisk = (profileDid: string): boolean =>
+    isHcpHeldCredentialsEnabled() || hasHcpEntriesFromCredentials(profileDid);
+
+/**
  * Saves a withdrawal intent before the wallet's remote delete is sent, so an app that stops
  * between the delete committing and the cleanup can still withdraw on restart.
  *
@@ -198,21 +206,15 @@ export const beginHcpDeleteIntent = (
     profileDid: string | undefined = hcpProfileDidOf(wallet)
 ): HcpDeleteIntent => {
     const unique = [...new Set(withdrawUris.filter((uri): uri is string => Boolean(uri)))];
-    if (
-        !recordUri ||
-        unique.length === 0 ||
-        !wallet?.invoke?.getHcpClient ||
-        !profileDid ||
-        // Feature off, and this profile never added a credential to My info: no entry can
-        // exist to withdraw, so a delete does what it did before HCP. Once it has, deletes
-        // keep queueing and withdrawing whatever the flag says, so nothing is left shared.
-        (!isHcpHeldCredentialsEnabled() && !hasHcpEntriesFromCredentials(profileDid))
-    ) {
+    if (!recordUri || unique.length === 0 || !wallet?.invoke?.getHcpClient || !profileDid) {
         // Nothing HCP could withdraw for this delete: don't hold it up.
         return { profileDid, settle: async () => undefined };
     }
     const intent: HcpForgetIntent = { id: newIntentId(), recordUri, withdrawUris: unique };
-    if (!addHcpForgetIntent(profileDid, intent)) {
+    // Withdrawal doesn't depend on the feature flag or on what this device remembers: an entry
+    // may have been added on another device or before storage was cleared, and the brain
+    // matches the URIs against the account's links (a no-op when there are none).
+    if (!addHcpForgetIntent(profileDid, intent) && keepsDeleteWithoutDisk(profileDid)) {
         throw new Error(
             "Couldn't save a record of this deletion, so nothing was deleted. Try again."
         );
