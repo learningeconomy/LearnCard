@@ -54,6 +54,10 @@ import { connectivityStore } from 'learn-card-base';
 import { useQueryClient } from '@tanstack/react-query';
 
 import endorsementsRequestStore from './stores/endorsementsRequestStore';
+import {
+    createEndorsementShareLinkInfo,
+    getEndorsementRequestId,
+} from './components/boost-endorsements/EndorsementRequestForm/endorsement-request.helpers';
 import { useFirebase } from './hooks/useFirebase';
 import { useKeycloakRedirect } from './auth/useKeycloakRedirect';
 import { assertCurrentKeycloakReauth } from './auth/keycloakReauth';
@@ -227,6 +231,7 @@ const AppRouter: React.FC = () => {
     const pin = params.pin;
     const endorsementRequest = params.endorsementRequest;
     const endorsementCredentialId = params.credentialId;
+    const openedEndorsementLink = useRef<string>(undefined);
     const draftEndorsementRequest = endorsementsRequestStore.useTracked.endorsementRequest();
 
     // Insights Consent
@@ -343,6 +348,35 @@ const AppRouter: React.FC = () => {
     useEffect(() => {
         if (boostUri && endorsementRequest) {
             // Clear any stale draft data from previous sessions to prevent auto-submit
+            const existingInfo = endorsementsRequestStore.get.credentialInfo();
+            const draftId = endorsementsRequestStore.get.draftChildRequestId();
+            const currentId =
+                typeof boostUri === 'string' &&
+                typeof seed === 'string' &&
+                typeof pin === 'string' &&
+                typeof endorsementCredentialId === 'string'
+                    ? getEndorsementRequestId(
+                          createEndorsementShareLinkInfo({
+                              uri: boostUri,
+                              seed,
+                              pin,
+                              credentialId: endorsementCredentialId,
+                          })
+                      )
+                    : undefined;
+            if (draftId && draftId === currentId && existingInfo) {
+                if (isLoggedIn) {
+                    newModal(
+                        <ViewSharedBoost showDraftSuccess showEndorsementRequest={false} />,
+                        {},
+                        { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
+                    );
+                }
+                return;
+            }
+            const linkKey = JSON.stringify([boostUri, seed, pin, endorsementCredentialId]);
+            if (openedEndorsementLink.current === linkKey) return;
+            openedEndorsementLink.current = linkKey;
             endorsementsRequestStore.set.endorsementRequest({
                 description: '',
                 qualification: '',
@@ -350,6 +384,7 @@ const AppRouter: React.FC = () => {
                 relationship: null,
             });
             endorsementsRequestStore.set.credentialInfo(undefined);
+            endorsementsRequestStore.set.draftChildRequestId(undefined);
 
             // Set credentialInfo so ViewSharedBoost can access the params
             // (needed for both logged-in and logged-out users, especially on native deep links)
@@ -371,7 +406,7 @@ const AppRouter: React.FC = () => {
                 { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
             );
         }
-    }, [boostUri, seed, pin, endorsementRequest, endorsementCredentialId, newModal]);
+    }, [boostUri, seed, pin, endorsementRequest, endorsementCredentialId, newModal, isLoggedIn]);
 
     useEffect(() => {
         // Skip entirely if this is a fresh endorsement link click - the first useEffect handles it

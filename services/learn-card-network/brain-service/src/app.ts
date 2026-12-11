@@ -30,6 +30,10 @@ import { federationRouter, FederationRouter } from '@routes/federation';
 import { shareLinksRouter, ShareLinksRouter } from '@routes/share-links';
 import { publicShareLinksRouter, PublicShareLinksRouter } from '@routes/public-share-links';
 import {
+    clrChildEndorsementsRouter,
+    type ClrChildEndorsementsRouter,
+} from '@routes/clr-child-endorsements';
+import {
     credentialSharePreviewsRouter,
     CredentialSharePreviewsRouter,
 } from '@routes/credential-share-previews';
@@ -73,6 +77,7 @@ export const appRouter = t.router<{
     federation: FederationRouter;
     shareLinks: ShareLinksRouter;
     publicShareLinks: PublicShareLinksRouter;
+    clrChildEndorsements: ClrChildEndorsementsRouter;
     credentialSharePreviews: CredentialSharePreviewsRouter;
     hcp: HcpRouter;
     test?: TestRouter;
@@ -107,6 +112,7 @@ export const appRouter = t.router<{
     federation: federationRouter,
     shareLinks: shareLinksRouter,
     publicShareLinks: publicShareLinksRouter,
+    clrChildEndorsements: clrChildEndorsementsRouter,
     credentialSharePreviews: credentialSharePreviewsRouter,
     hcp: hcpRouter,
     test: environment.IS_E2E_TEST ? testRouter : undefined,

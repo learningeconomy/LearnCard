@@ -438,6 +438,7 @@
     },
     "clrTranscript": {
         "credits": {
+            "sectionTitle": "Crédits",
             "earnedNotSuppliedAria": "Crédits obtenus non renseignés",
             "earnedNotSupplied": "Obtenus —",
             "earnedQuantity": "{{value}} obtenus",
@@ -4038,6 +4039,7 @@
             "deleteCredentialError": "Erreur lors de la suppression de l'accréditation : impossible de localiser l'ID d'enregistrement.",
             "shareLinkCopied": "Lien de partage copié dans le presse-papiers",
             "shareLinkCopyFailed": "Impossible de copier le lien de partage",
+            "clrEndorsementsUnavailable": "Votre lien fonctionne, mais les recommandations des réalisations incluses n’ont pas pu être ajoutées.",
             "shareLinkGenerationFailed": "Nous n’avons pas pu créer de lien de partage. Réessayez.",
             "templateIdCopied": "ID de modèle copié dans le presse-papiers",
             "templateIdCopyFailed": "Impossible de copier l'ID de modèle",
@@ -4763,6 +4765,26 @@
         }
     },
     "endorsement": {
+        "child": {
+            "title": "Recommandations",
+            "count": "Recommandations : {{count}}",
+            "wholeRecordTitle": "Recommandations pour l’ensemble du dossier d’apprentissage",
+            "requested": "<0>{{name}}</0> vous a demandé de recommander un seul élément de son dossier d’apprentissage.",
+            "partOf": "Fait partie de {{title}}",
+            "issuedBy": "Délivré par {{issuer}}",
+            "supportingEvidence": "Justificatifs",
+            "unavailable": "Vous ne pouvez pas demander de recommandation pour cet élément.",
+            "view": "Voir la recommandation",
+            "entryActions": "Actions pour la recommandation de {{name}}",
+            "show": "Afficher la recommandation",
+            "hide": "Masquer la recommandation",
+            "delete": "Supprimer la recommandation…",
+            "confirmDelete": "Supprimer la recommandation de {{name}} ?",
+            "unknownEndorser": "Auteur de la recommandation inconnu",
+            "saveFailed": "Impossible de mettre à jour cette recommandation. Réessayez.",
+            "publishFailed": "Recommandation acceptée. Impossible de confirmer sa visibilité dans les liens. Vérifiez la visibilité depuis l’élément.",
+            "loadFailed": "Impossible de charger les recommandations. Réessayez."
+        },
         "optional": "Facultatif",
         "button": {
             "request": "Demander une recommandation"
@@ -4824,10 +4846,12 @@
         "request": {
             "header": {
                 "title": "Demande de recommandation",
-                "text": "Envoyez une demande à quelqu'un qui peut se porter garant de votre {{categoryType}}, <0>{{title}}</0>."
+                "text": "Envoyez une demande à quelqu'un qui peut se porter garant de votre {{categoryType}}, <0>{{title}}</0>.",
+                "childText": "Envoyez une demande à quelqu’un qui peut attester de <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "Comment souhaitez-vous l'envoyer ?",
+                "childDisclosure": "Ce lien partage cette attestation et le titre de son dossier d’apprentissage, mais pas le reste du dossier.",
                 "copyLink": "Copier le lien",
                 "generating": "Génération...",
                 "getCode": "Obtenir le code",
@@ -4898,6 +4922,7 @@
             "confirm": "Oui, supprimer"
         },
         "viewRequest": {
+            "dismiss": "Ignorer",
             "ok": "OK",
             "errorOpening": "Nous n’avons pas pu ouvrir cette attestation. Veuillez réessayer."
         }

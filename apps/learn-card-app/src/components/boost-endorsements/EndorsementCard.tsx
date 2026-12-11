@@ -23,13 +23,20 @@ export const EndorsementCard: React.FC<{
     credential: VC;
     categoryType: CredentialCategoryEnum;
     existingEndorsements?: VC[];
-}> = ({ credential, shareCredentialUri, categoryType, existingEndorsements = [] }) => {
+    clrChild?: React.ComponentProps<typeof EndorsementButton>['clrChild'];
+    showRequestHelper?: boolean;
+}> = ({
+    credential,
+    shareCredentialUri,
+    categoryType,
+    existingEndorsements = [],
+    clrChild,
+    showRequestHelper = true,
+}) => {
     const isLoggedIn = useIsLoggedIn();
     const { currentLCNUser } = useGetCurrentLCNUser();
     const { title, badgeThumbnail, achievementType, displayType, isCurrentUserSubject } =
         useGetVCInfo(credential, categoryType);
-
-    const categoryTypeString = categoryType as CredentialCategoryEnum;
 
     const hasEndorsed =
         currentLCNUser?.did && existingEndorsements?.length > 0
@@ -111,26 +118,38 @@ export const EndorsementCard: React.FC<{
     };
 
     return isCurrentUserSubject ? (
-        <div className="py-4 pr-4 gap-4 bg-white flex flex-col items-start rounded-[20px] w-full shadow-bottom-2-4">
-            <div className="flex items-center w-full">
-                <div className="ml-2 mr-3 shrink-0">{renderCredentialBadge()}</div>
-
-                <div className="flex items-start">
-                    <p className="text-sm text-grayscale-900 text-left">
-                        <TransP
-                            m={m['endorsement.request.header.text']}
-                            values={{ categoryType: categoryTypeString, title }}
-                            components={[<span key="title" className="font-semibold" />]}
-                        />
-                    </p>
+        <div
+            className={`flex w-full flex-col items-start gap-4 ${
+                clrChild ? '' : 'rounded-[20px] bg-white py-4 pr-4 shadow-bottom-2-4'
+            }`}
+        >
+            {(!clrChild || showRequestHelper) && (
+                <div className="flex items-center w-full">
+                    {!clrChild && (
+                        <div className="ml-2 mr-3 shrink-0">{renderCredentialBadge()}</div>
+                    )}
+                    <div className="flex items-start">
+                        <p className="text-sm text-grayscale-900 text-left">
+                            <TransP
+                                m={
+                                    clrChild
+                                        ? m['endorsement.request.header.childText']
+                                        : m['endorsement.request.header.text']
+                                }
+                                values={{ categoryType, title }}
+                                components={[<span key="title" className="font-semibold" />]}
+                            />
+                        </p>
+                    </div>
                 </div>
-            </div>
+            )}
 
-            <div className="flex items-center w-full pl-4">
+            <div className={`flex w-full items-center ${clrChild ? '' : 'pl-4'}`}>
                 <EndorsementButton
                     credential={credential}
                     shareCredentialUri={shareCredentialUri}
                     categoryType={categoryType}
+                    clrChild={clrChild}
                 />
             </div>
         </div>

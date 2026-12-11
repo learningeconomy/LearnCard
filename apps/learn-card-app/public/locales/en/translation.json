@@ -481,6 +481,7 @@
     },
     "clrTranscript": {
         "credits": {
+            "sectionTitle": "Credits",
             "earnedNotSuppliedAria": "Earned credits not supplied",
             "earnedNotSupplied": "Earned —",
             "earnedQuantity": "{{value}} earned",
@@ -4079,6 +4080,7 @@
             "deleteCredentialError": "Error deleting credential: unable to locate record ID.",
             "shareLinkCopied": "Share link copied to clipboard",
             "shareLinkCopyFailed": "Unable to copy share link to clipboard",
+            "clrEndorsementsUnavailable": "Your link works, but endorsements on included achievements could not be added.",
             "shareLinkGenerationFailed": "We couldn’t create a share link. Please try again.",
             "templateIdCopied": "Template ID copied to clipboard",
             "templateIdCopyFailed": "Unable to copy template ID to clipboard",
@@ -4816,6 +4818,26 @@
     },
     "endorsement": {
         "optional": "Optional",
+        "child": {
+            "title": "Endorsements",
+            "count": "Endorsements: {{count}}",
+            "wholeRecordTitle": "Endorsements of the entire learning record",
+            "requested": "<0>{{name}}</0> has requested your endorsement for one item in their learning record.",
+            "partOf": "Part of {{title}}",
+            "issuedBy": "Issued by {{issuer}}",
+            "supportingEvidence": "Supporting evidence",
+            "unavailable": "You can’t request an endorsement for this item.",
+            "view": "View Endorsement",
+            "entryActions": "Actions for {{name}}’s endorsement",
+            "show": "Show endorsement",
+            "hide": "Hide endorsement",
+            "delete": "Delete endorsement…",
+            "confirmDelete": "Delete {{name}}’s endorsement?",
+            "unknownEndorser": "Unknown endorser",
+            "saveFailed": "Couldn’t update this endorsement. Try again.",
+            "publishFailed": "Endorsement accepted. Couldn’t confirm that it’s visible on links. Check its visibility from the item.",
+            "loadFailed": "Couldn’t load endorsements. Try again."
+        },
         "button": {
             "request": "Request Endorsement"
         },
@@ -4876,10 +4898,12 @@
         "request": {
             "header": {
                 "title": "Endorsement Request",
-                "text": "Send a request to someone who can vouch for your {{categoryType}}, <0>{{title}}</0>."
+                "text": "Send a request to someone who can vouch for your {{categoryType}}, <0>{{title}}</0>.",
+                "childText": "Send a request to someone who can vouch for <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "How do you want to send it?",
+                "childDisclosure": "This link shares this credential and the title of its learning record, but not the rest of the record.",
                 "copyLink": "Copy Link",
                 "generating": "Generating...",
                 "getCode": "Get Code",
@@ -4950,6 +4974,7 @@
             "confirm": "Yes, Delete"
         },
         "viewRequest": {
+            "dismiss": "Dismiss",
             "ok": "OK",
             "errorOpening": "We couldn't open this credential. Please try again."
         }

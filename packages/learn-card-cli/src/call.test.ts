@@ -106,6 +106,7 @@ describe('classifyMethod', () => {
     it('treats read-prefixed names as read and everything else as write', () => {
         for (const name of [
             'getProfile',
+            'getOwnedClrEndorsementVisibility',
             'listInvites',
             'countBoosts',
             'searchProfiles',
@@ -272,6 +273,10 @@ describe('write gating', () => {
         'attachReferralOutcome',
         'detachReferralOutcome',
         'getReadableDeliveryData',
+        'getVisibleClrEndorsementCounts',
+        'getVisibleClrEndorsements',
+        'registerClrEndorsementShare',
+        'setClrEndorsementVisibility',
     ])('refuses %s without --write, before any wallet I/O', async method => {
         await writeEnv(`SECURE_SEED=${SEED}\n`);
         const code = await failCode(runCall(method, { yes: true }, noIo));

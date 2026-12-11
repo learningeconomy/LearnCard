@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => {
               uri: string;
               seed: string;
               pin: string;
+              credentialId?: string;
           }
         | undefined;
 
@@ -19,6 +20,9 @@ const mocks = vi.hoisted(() => {
         closeModal: vi.fn(),
         setEndorsementRequest: vi.fn(),
         clearCredentialInfo: vi.fn(),
+        draftChildRequestId: vi.fn(),
+        clearDraftChildRequestId: vi.fn(),
+        getIssuee: vi.fn(),
         getCredentialInfo: () => credentialInfo,
         setCredentialInfo: (
             value:
@@ -26,6 +30,7 @@ const mocks = vi.hoisted(() => {
                       uri: string;
                       seed: string;
                       pin: string;
+                      credentialId?: string;
                   }
                 | undefined
         ) => {
@@ -63,7 +68,9 @@ vi.mock('../../../stores/endorsementsRequestStore', () => ({
         set: {
             endorsementRequest: mocks.setEndorsementRequest,
             credentialInfo: mocks.clearCredentialInfo,
+            draftChildRequestId: mocks.clearDraftChildRequestId,
         },
+        get: { draftChildRequestId: mocks.draftChildRequestId },
     },
 }));
 vi.mock('learn-card-base', () => ({
@@ -76,7 +83,7 @@ vi.mock('learn-card-base', () => ({
     }),
     useGetVCInfo: () => ({
         issueeName: 'Recipient',
-        issueeProfile: { profileId: 'recipient', displayName: 'Recipient' },
+        issueeProfile: mocks.getIssuee(),
     }),
     useIsLoggedIn: () => true,
     useModal: () => ({ newModal: vi.fn(), closeModal: mocks.closeModal }),
@@ -102,11 +109,17 @@ vi.mock('../../../paraglide/messages.js', () => ({
 }));
 
 import EndorsementDraftRequestSuccess from './EndorsementDraftRequestSuccess';
+import {
+    createEndorsementShareLinkInfo,
+    getEndorsementRequestId,
+} from './endorsement-request.helpers';
 
 describe('EndorsementDraftRequestSuccess', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.setCredentialInfo(undefined);
+        mocks.getIssuee.mockReturnValue({ profileId: 'recipient', displayName: 'Recipient' });
+        mocks.draftChildRequestId.mockReset();
         mocks.endorseCredential.mockResolvedValue({ id: 'endorsement:test' });
         mocks.sendCredential.mockResolvedValue({ uri: 'sent:test' });
         mocks.initWallet.mockResolvedValue({
@@ -174,9 +187,87 @@ describe('EndorsementDraftRequestSuccess', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
 
         await waitFor(() => expect(mocks.sendCredential).toHaveBeenCalledTimes(2));
-        expect(await screen.findByText(/Sent/)).toBeInTheDocument();
-        expect(screen.getByText('Waiting for review')).toBeInTheDocument();
+        expect(await screen.findByText('Waiting for review')).toBeInTheDocument();
         expect(screen.queryByText('Endorsement Not Sent')).not.toBeInTheDocument();
+    });
+
+    it('does not show the standalone endorsement as sent before delivery completes', async () => {
+        mocks.setCredentialInfo({ uri: 'credential:test', seed: 'seed', pin: '1234' });
+        const send = Promise.withResolvers<string>();
+        mocks.sendCredential.mockReturnValueOnce(send.promise);
+        render(
+            <EndorsementDraftRequestSuccess
+                credential={{ id: 'credential:test', name: 'Credential' } as never}
+                closeModal={vi.fn()}
+                autoSend
+            />
+        );
+        await waitFor(() => expect(mocks.sendCredential).toHaveBeenCalledOnce());
+        expect(screen.getByRole('heading', { name: 'Sending endorsement' })).toBeInTheDocument();
+        expect(screen.queryByText('Waiting for review')).not.toBeInTheDocument();
+        send.resolve('credential:sent');
+        expect(await screen.findByText('Waiting for review')).toBeInTheDocument();
+    });
+
+    it('resumes a draft only for the exact verified learner and signed child', async () => {
+        const credentialId = `urn:learncard:clr-child:sha256:${'a'.repeat(64)}`;
+        const learnerDid = 'did:web:network.example.test:users:recipient';
+        const request = { uri: 'credential:test', seed: 'request-seed', pin: '1234', credentialId };
+        mocks.setCredentialInfo(request);
+        mocks.getIssuee.mockReturnValue({
+            profileId: 'recipient',
+            displayName: 'Recipient',
+            did: learnerDid,
+        });
+        mocks.draftChildRequestId.mockReturnValue(
+            getEndorsementRequestId(createEndorsementShareLinkInfo(request))
+        );
+        render(
+            <EndorsementDraftRequestSuccess
+                credential={{ id: 'credential:actual-child', name: 'Same title' } as never}
+                targetCredential={{ id: credentialId } as never}
+                childLearnerDid={learnerDid}
+                closeModal={vi.fn()}
+                autoSend
+            />
+        );
+        expect(await screen.findByText('Waiting for review')).toBeInTheDocument();
+        expect(mocks.sendCredential).toHaveBeenCalledExactlyOnceWith(
+            'recipient',
+            { id: 'endorsement:test' },
+            expect.objectContaining({ credentialId })
+        );
+    });
+
+    it('does not send a same-title draft under another child request', async () => {
+        const credentialId = `urn:learncard:clr-child:sha256:${'b'.repeat(64)}`;
+        const learnerDid = 'did:web:network.example.test:users:recipient';
+        const request = { uri: 'credential:test', seed: 'request-seed', pin: '1234', credentialId };
+        mocks.setCredentialInfo(request);
+        mocks.getIssuee.mockReturnValue({
+            profileId: 'recipient',
+            displayName: 'Recipient',
+            did: learnerDid,
+        });
+        mocks.draftChildRequestId.mockReturnValue(
+            getEndorsementRequestId(
+                createEndorsementShareLinkInfo({
+                    ...request,
+                    credentialId: `urn:learncard:clr-child:sha256:${'a'.repeat(64)}`,
+                })
+            )
+        );
+        render(
+            <EndorsementDraftRequestSuccess
+                credential={{ id: 'credential:actual-child', name: 'Same title' } as never}
+                targetCredential={{ id: credentialId } as never}
+                childLearnerDid={learnerDid}
+                closeModal={vi.fn()}
+                autoSend
+            />
+        );
+        expect(await screen.findByText('Endorsement Not Sent')).toBeInTheDocument();
+        expect(mocks.sendCredential).not.toHaveBeenCalled();
     });
 
     it('auto-sends an idless display credential against the trusted wrapper', async () => {

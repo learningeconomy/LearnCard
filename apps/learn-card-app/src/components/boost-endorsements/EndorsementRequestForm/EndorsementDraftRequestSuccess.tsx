@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { VC } from '@learncard/types';
+import type { SentCredentialInfo, VC } from '@learncard/types';
 import { AppIcon } from 'learn-card-base/ui/icon';
 import { alertCircleOutline } from 'learn-card-base/icons/ionicons';
 import { getLogger } from 'learn-card-base';
@@ -9,6 +9,7 @@ import EndorsementRequestFormFooter from './EndorsementRequestFormFooter';
 import EndorsementFullView from '../EndorsementsList/EndorsementFullView';
 import { EndorsmentThumbWithCircle } from 'learn-card-base/svgs/EndorsementThumb';
 import EndorsementFormBoostPreviewCard from '../EndorsementForm/EndorsementFormBoostPreviewCard';
+import { ClrChildReviewEvidence } from '../EndorsementForm/ClrChildReviewEvidence';
 
 import useJoinLCNetworkModal from '../../network-prompts/hooks/useJoinLCNetworkModal';
 
@@ -34,22 +35,31 @@ import {
     getEndorsementTarget,
 } from '../EndorsementForm/endorsement-state.helpers';
 import * as m from '../../../paraglide/messages.js';
-import { createEndorsementShareLinkInfo } from './endorsement-request.helpers';
+import {
+    createEndorsementShareLinkInfo,
+    getEndorsementRequestId,
+} from './endorsement-request.helpers';
 
 export const EndorsementDraftRequestSuccess: React.FC<{
     credential: VC;
     targetCredential?: VC;
+    childLearnerDid?: string;
+    childParentTitle?: string;
     closeModal: () => void;
     categoryType?: CredentialCategoryEnum;
     autoSend?: boolean;
     endorsementState?: BoostEndorsement;
+    sentEndorsement?: { credential: VC; delivery: SentCredentialInfo };
 }> = ({
     closeModal,
     credential,
     targetCredential = credential,
+    childLearnerDid,
+    childParentTitle,
     categoryType,
     autoSend = false,
     endorsementState,
+    sentEndorsement,
 }) => {
     const isLoggedIn = useIsLoggedIn();
     const { initWallet } = useWallet();
@@ -63,7 +73,12 @@ export const EndorsementDraftRequestSuccess: React.FC<{
     });
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [sendFailed, setSendFailed] = useState<boolean>(false);
-    const { issueeName, issueeProfile } = useGetVCInfo(credential, categoryType);
+    const {
+        issueeName,
+        issueeProfile,
+        loading: isCredentialInfoLoading,
+    } = useGetVCInfo(credential, categoryType);
+    const recipientDid = issueeProfile && 'did' in issueeProfile ? issueeProfile.did : undefined;
     const draftEndorsementRequest = endorsementsRequestStore.useTracked.endorsementRequest();
     const shareLinkInfo = endorsementsRequestStore.useTracked.credentialInfo();
 
@@ -71,23 +86,30 @@ export const EndorsementDraftRequestSuccess: React.FC<{
     const hasAutoSentRef = useRef(false);
     const canRetry = Boolean(shareLinkInfo);
 
-    const status = endorsement?.status || false;
-    const endorsementStatus = status;
+    const endorsementStatus = sentEndorsement?.delivery.received
+        ? BoostEndorsementStatusEnum.Approved
+        : endorsement?.status;
+    const isSending = isLoading || (autoSend && !hasAutoSentRef.current && !sendFailed);
 
     const _issueeName = issueeProfile?.displayName || issueeName;
 
     const handleEndorsementPreview = () => {
+        const review = sentEndorsement?.credential ?? endorsement;
+        if (!review) return;
         newModal(
             <div className="w-full h-full flex flex-col items-start justify-start bg-grayscale-500/10  px-4 overflow-y-scroll pt-8 pb-[100px]">
                 <EndorsementFormBoostPreviewCard
                     credential={credential}
                     categoryType={categoryType}
+                    clrChild={childLearnerDid ? { parentTitle: childParentTitle } : undefined}
                 />
+                {childLearnerDid && <ClrChildReviewEvidence credential={credential} />}
                 <div className="w-full h-[1px] bg-grayscale-300 mt-4 mb-4" />
                 <EndorsementFullView
                     credential={credential}
                     categoryType={categoryType}
-                    endorsement={endorsement}
+                    endorsement={review}
+                    metadata={sentEndorsement?.delivery.metadata}
                     mode={EndorsementModeEnum.Review}
                     showDeleteButton={false}
                 />
@@ -109,6 +131,7 @@ export const EndorsementDraftRequestSuccess: React.FC<{
             relationship: null,
         });
         endorsementsRequestStore.set.credentialInfo(undefined);
+        endorsementsRequestStore.set.draftChildRequestId(undefined);
     };
 
     const handleEndorsementSubmit = async () => {
@@ -136,11 +159,24 @@ export const EndorsementDraftRequestSuccess: React.FC<{
                 setIsLoading(true);
 
                 if (!shareLinkInfo) throw new Error('Missing endorsement request identity');
+                if (!issueeProfile?.profileId)
+                    throw new Error('Unable to resolve the endorsement recipient profile');
                 const wallet = await initWallet();
                 const evidence = convertAttachmentsToEvidence(
                     draftEndorsementRequest.mediaAttachments
                 );
                 const target = await getEndorsementTarget(credential, targetCredential);
+                if (
+                    childLearnerDid &&
+                    (recipientDid !== childLearnerDid ||
+                        shareLinkInfo.credentialId !== target.id ||
+                        endorsementsRequestStore.get.draftChildRequestId() !==
+                            getEndorsementRequestId(createEndorsementShareLinkInfo(shareLinkInfo)))
+                ) {
+                    throw new Error(
+                        'Endorsement draft does not match the verified learner and target'
+                    );
+                }
 
                 const endorsementVC = await wallet.invoke.endorseCredential(
                     { id: target.id } as VC,
@@ -152,16 +188,12 @@ export const EndorsementDraftRequestSuccess: React.FC<{
                     }
                 );
 
-                const sentCredential = await wallet.invoke.sendCredential(
-                    issueeProfile?.profileId || '',
-                    endorsementVC,
-                    {
-                        type: 'endorsement',
-                        sharedUri: createEndorsementShareLinkInfo(shareLinkInfo),
-                        credentialId: target.id,
-                        relationship: draftEndorsementRequest.relationship,
-                    }
-                );
+                await wallet.invoke.sendCredential(issueeProfile.profileId, endorsementVC, {
+                    type: 'endorsement',
+                    sharedUri: createEndorsementShareLinkInfo(shareLinkInfo),
+                    credentialId: target.id,
+                    relationship: draftEndorsementRequest.relationship,
+                });
 
                 clearDraftEndorsementRequest();
                 setSendFailed(false);
@@ -196,7 +228,14 @@ export const EndorsementDraftRequestSuccess: React.FC<{
         const hasValidDraft =
             draftEndorsementRequest?.relationship?.type && draftEndorsementRequest?.description;
 
-        if (targetCredential?.id && autoSend && hasValidDraft && currentLCNUser && !sendFailed) {
+        if (
+            targetCredential?.id &&
+            autoSend &&
+            hasValidDraft &&
+            currentLCNUser &&
+            !sendFailed &&
+            !isCredentialInfoLoading
+        ) {
             setEndorsement({
                 ...draftEndorsementRequest,
                 user: {
@@ -206,11 +245,19 @@ export const EndorsementDraftRequestSuccess: React.FC<{
             });
             void handleEndorsementSubmit();
         }
-    }, [targetCredential?.id, currentLCNUser, autoSend, sendFailed]);
+    }, [
+        targetCredential?.id,
+        currentLCNUser,
+        autoSend,
+        sendFailed,
+        childLearnerDid,
+        isCredentialInfoLoading,
+        recipientDid,
+    ]);
 
     let endorsementStatusEl = (
         <>
-            {isLoading ? (
+            {isSending ? (
                 <h1 className="text-center text-[22px] font-semibold text-grayscale-900">
                     {m['endorsement.request.draft.sendingPre']()}
                     <br /> {m['endorsement.request.draft.sendingPost']()}
@@ -222,7 +269,7 @@ export const EndorsementDraftRequestSuccess: React.FC<{
                 </h1>
             )}
 
-            {!isLoading && (
+            {!isSending && (
                 <div className="w-full flex items-center justify-center px-4">
                     <div
                         className={`flex items-center justify-between px-2 py-1 rounded-[5px] bg-grayscale-100`}
@@ -296,7 +343,9 @@ export const EndorsementDraftRequestSuccess: React.FC<{
 
             <EndorsementRequestFormFooter
                 handleEndorsementPreview={handleEndorsementPreview}
-                showEndorsementPreview
+                showEndorsementPreview={
+                    Boolean(sentEndorsement || endorsement) && !isSending && !sendFailed
+                }
                 handleCloseModal={() => {
                     close();
 

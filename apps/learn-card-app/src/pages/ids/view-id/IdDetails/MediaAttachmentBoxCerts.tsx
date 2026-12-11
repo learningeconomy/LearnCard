@@ -70,6 +70,12 @@ type VideoMetadata = {
     imageUrl?: string;
 };
 
+const inlineFileSource =
+    /^data:(?:application\/pdf|image\/(?:png|jpeg|gif|webp|avif)|video\/(?:mp4|webm|ogg));base64,/i;
+const directVideoSource =
+    /(?:^data:video\/(?:mp4|webm|ogg);base64,|\.(?:mp4|webm|ogv|mov|m4v)(?:[?#]|$))/i;
+const webSource = /^https?:\/\//i;
+
 const normalizeAttachmentType = (value: string | undefined): Attachment['type'] | undefined => {
     const normalized = value?.toLowerCase();
     if (
@@ -104,6 +110,8 @@ type MediaAttachmentsBoxProps = {
     evidence?: Evidence[];
     getFileMetadata?: (url: string) => MediaMetadata;
     getVideoMetadata?: (url: string) => VideoMetadata;
+    inline?: boolean;
+    compactPhotos?: boolean;
 };
 
 const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
@@ -111,6 +119,8 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
     evidence,
     getFileMetadata = getFileMetadataHelper,
     getVideoMetadata = getVideoMetadataHelper,
+    inline = false,
+    compactPhotos = false,
 }) => {
     const [documentMetadata, setDocumentMetadata] = useState<{
         [documentUrl: string]: MediaMetadata | undefined;
@@ -124,6 +134,9 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
 
     const [evidenceAttachments, setEvidenceAttachments] = useState<Attachment[] | null>(null);
     const [currentLightboxUrl, setCurrentLightboxUrl] = useState<string | undefined>(undefined);
+    const [failedInlinePreviews, setFailedInlinePreviews] = useState<ReadonlySet<string>>(
+        () => new Set()
+    );
 
     useEffect(() => {
         const resolveEvidenceAttachments = async () => {
@@ -264,11 +277,13 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
 
     return (
         <div className="w-full space-y-v3-2">
-            <Lightbox
-                items={lightboxItems}
-                currentUrl={currentLightboxUrl}
-                setCurrentUrl={setCurrentLightboxUrl}
-            />
+            {!inline && (
+                <Lightbox
+                    items={lightboxItems}
+                    currentUrl={currentLightboxUrl}
+                    setCurrentUrl={setCurrentLightboxUrl}
+                />
+            )}
             {combinedAttachments.map((attachment, index) => {
                 const documentResource =
                     attachment.type === 'document' ? documentResources[attachment.url] : undefined;
@@ -289,8 +304,44 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                 ].filter(Boolean);
                 const isPreviewableMedia =
                     attachment.type === 'photo' || attachment.type === 'video';
+                const hasInlineSource =
+                    webSource.test(attachment.url) || inlineFileSource.test(attachment.url);
+                const directVideo =
+                    inline &&
+                    attachment.type === 'video' &&
+                    hasInlineSource &&
+                    directVideoSource.test(attachment.url);
+                const previewFailed = failedInlinePreviews.has(attachment.url);
+                const dismissInlinePreview = () =>
+                    setFailedInlinePreviews(previous => new Set(previous).add(attachment.url));
+                const inlineImage =
+                    inline && hasInlineSource && !previewFailed
+                        ? attachment.type === 'photo'
+                            ? attachment.url
+                            : !directVideo && videoMeta?.imageUrl
+                        : undefined;
+                const compactPhoto = inline && compactPhotos && attachment.type === 'photo';
+                const image = inlineImage && (
+                    <img
+                        className={
+                            compactPhoto
+                                ? 'block max-h-36 max-w-full rounded-lg object-contain'
+                                : 'block max-h-60 max-w-full rounded-xl object-contain'
+                        }
+                        src={inlineImage}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        onError={dismissInlinePreview}
+                    />
+                );
 
+                const canOpen = Boolean(
+                    previewUrl && attachment.type !== 'text' && (!inline || hasInlineSource)
+                );
                 const preview = (() => {
+                    if (inline) return null;
                     if (attachment.type === 'photo') {
                         return attachment.url ? (
                             <img
@@ -341,7 +392,28 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                     );
                 })();
 
-                const content = (
+                const content = inline ? (
+                    <div className="min-w-0 space-y-1">
+                        {compactPhoto && image}
+                        <p
+                            className={`wrap-anywhere font-medium ${compactPhoto && image ? 'text-xs text-grayscale-700' : 'text-grayscale-900'} ${canOpen ? 'underline underline-offset-2' : ''}`}
+                        >
+                            {title}
+                        </p>
+                        {attachment.description && attachment.description !== title && (
+                            <p className="whitespace-pre-wrap wrap-anywhere text-grayscale-700">
+                                {attachment.description}
+                            </p>
+                        )}
+                        {attachment.narrative &&
+                            attachment.narrative !== attachment.description && (
+                                <p className="whitespace-pre-wrap wrap-anywhere text-grayscale-700">
+                                    {attachment.narrative}
+                                </p>
+                            )}
+                        {!compactPhoto && image}
+                    </div>
+                ) : (
                     <>
                         <div
                             className={`shrink-0 overflow-hidden rounded-[16px] border border-grayscale-200 bg-white  ${
@@ -370,10 +442,11 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                         </div>
                     </>
                 );
-                const className = `flex w-full items-center gap-2 rounded-[20px] border border-grayscale-200 bg-white text-left transition-colors hover:bg-grayscale-10 ${
-                    attachment.sourceContext ? 'shadow-none' : 'shadow-box-bottom'
-                } ${attachment.type === 'photo' || attachment.type === 'video' ? 'p-1' : 'p-2'}`;
-                const canOpen = Boolean(previewUrl && attachment.type !== 'text');
+                const className = inline
+                    ? 'w-full rounded-sm text-start text-sm focus-visible:outline-2 focus-visible:outline-emerald-600'
+                    : `flex w-full items-center gap-2 rounded-[20px] border border-grayscale-200 bg-white text-left transition-colors hover:bg-grayscale-10 ${
+                          attachment.sourceContext ? 'shadow-none' : 'shadow-box-bottom'
+                      } ${attachment.type === 'photo' || attachment.type === 'video' ? 'p-1' : 'p-2'}`;
                 const wrapWithSourceHeader = (node: React.ReactNode) => {
                     if (!attachment.sourceContext) return node;
 
@@ -414,7 +487,7 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                     );
                 };
 
-                if (canOpen && isPreviewableMedia) {
+                if (canOpen && isPreviewableMedia && !inline) {
                     return wrapWithSourceHeader(
                         <button
                             key={`${attachment.url}-${index}`}
@@ -437,7 +510,27 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                         metadata
                     );
 
-                    return wrapWithSourceHeader(
+                    if (compactPhoto) {
+                        return wrapWithSourceHeader(
+                            <a
+                                key={`${attachment.url}-${index}`}
+                                href={attachment.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-block w-36 max-w-full rounded-lg text-start text-sm focus-visible:outline-2 focus-visible:outline-emerald-600"
+                                onClick={e => {
+                                    e.stopPropagation();
+                                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                                    e.preventDefault();
+                                    void openAttachmentUrl(attachment.url, downloadName);
+                                }}
+                            >
+                                {content}
+                            </a>
+                        );
+                    }
+
+                    const openButton = (
                         <button
                             key={`${attachment.url}-${index}`}
                             type="button"
@@ -451,6 +544,25 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                         >
                             {content}
                         </button>
+                    );
+                    return wrapWithSourceHeader(
+                        directVideo && !previewFailed ? (
+                            <div key={`${attachment.url}-${index}`} className="space-y-1.5">
+                                {/* Show a frame only; playback uses the original file below. */}
+                                <video
+                                    aria-hidden="true"
+                                    className="block max-h-60 max-w-full rounded-xl"
+                                    src={attachment.url}
+                                    muted
+                                    playsInline
+                                    preload="metadata"
+                                    onError={dismissInlinePreview}
+                                />
+                                {openButton}
+                            </div>
+                        ) : (
+                            openButton
+                        )
                     );
                 }
 

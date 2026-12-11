@@ -1,6 +1,18 @@
 import { randomBytes } from 'node:crypto';
 
 import { TRPCError } from '@trpc/server';
+import { z } from 'zod/v4';
+import {
+    GetVisibleClrEndorsementsInputValidator,
+    GetVisibleClrEndorsementCountsInputValidator,
+    VisibleClrEndorsementCountsValidator,
+    type GetVisibleClrEndorsementsInput,
+} from '@learncard/types';
+import {
+    getVisibleClrEndorsements,
+    getVisibleClrEndorsementCounts,
+} from '@accesslayer/clr-child-endorsements';
+import { enforceRateLimits } from '@helpers/rateLimit.helpers';
 
 import {
     AcknowledgeViewInputValidator,
@@ -38,6 +50,8 @@ import type { ShareLinkRecord } from '../models/ShareLink';
 import { shareAttachmentTuple } from '@accesslayer/share-link/attachment';
 import {
     mintShareAttachmentAccessToken,
+    mintClrEndorsementAccess,
+    verifyClrEndorsementAccess,
     verifyShareAttachmentAccessToken,
 } from '@helpers/share-link-attachment-access';
 
@@ -231,7 +245,104 @@ export const createPublicShareLinksRouter = (
         return dependencies;
     };
 
+    const readClrEndorsements = async <T>(
+        input: Omit<GetVisibleClrEndorsementsInput, 'targetId'>,
+        sourceIp: string | undefined,
+        read: (owner?: string) => Promise<T>
+    ): Promise<T> => {
+        if (input.share.kind === 'legacy') {
+            await enforceRateLimits([
+                {
+                    key: `clr-endorsements:${sourceIp ?? 'unknown'}`,
+                    limit: 60,
+                    windowSeconds: 60,
+                    description: 'public CLR endorsements',
+                },
+            ]);
+            return read();
+        }
+        const dependencies = await resolve();
+        await dependencies.enforceRateLimit({
+            key: rateLimitKey('clr-endorsements', dependencies.namespace, sourceIp),
+            limit: 60,
+            windowSeconds: 60,
+            description: 'public CLR endorsements',
+        });
+        const share = input.share;
+        const readActive = async (): Promise<ShareLinkRecord> => {
+            const classification = classifyPublicShare(
+                await dependencies.repository.getShareLink({
+                    shareId: share.id,
+                    namespace: dependencies.namespace,
+                }),
+                dependencies.now()
+            );
+            if (
+                classification.state !== 'active' ||
+                classification.record.contentVersion !== share.contentVersion
+            )
+                notFound();
+            return classification.record;
+        };
+        const first = await readActive();
+        const access = input.accessToken
+            ? verifyClrEndorsementAccess(
+                  input.accessToken,
+                  first,
+                  dependencies.namespace,
+                  sourceIp,
+                  dependencies.now()
+              )
+                ? 'accepted'
+                : 'rejected'
+            : await passcodeAccepted(first, input.passcode, dependencies, sourceIp);
+        if (access === 'try_later')
+            throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: 'try again later' });
+        if (access !== 'accepted')
+            throw new TRPCError({ code: 'UNAUTHORIZED', message: 'share-link passcode required' });
+        const result = await read(first.ownerProfileId);
+        const latest = await readActive();
+        if (latest.version !== first.version || latest.ownerProfileId !== first.ownerProfileId)
+            notFound();
+        return result;
+    };
+
     return t.router({
+        clrEndorsements: openRouteWithoutInputCapture
+            .meta({
+                openapi: openapi(
+                    'POST',
+                    '/public/share-links/clr-endorsements',
+                    'Get visible encrypted CLR endorsements'
+                ),
+            })
+            .input(GetVisibleClrEndorsementsInputValidator)
+            .output(z.array(z.string()))
+            .mutation(({ ctx, input }) =>
+                readClrEndorsements(input, ctx.sourceIp, owner =>
+                    getVisibleClrEndorsements(input.share, input.capability, input.targetId, owner)
+                )
+            ),
+        clrEndorsementCounts: openRouteWithoutInputCapture
+            .meta({
+                openapi: openapi(
+                    'POST',
+                    '/public/share-links/clr-endorsement-counts',
+                    'Count visible CLR endorsements by target'
+                ),
+            })
+            .input(GetVisibleClrEndorsementCountsInputValidator)
+            .output(VisibleClrEndorsementCountsValidator)
+            .mutation(({ ctx, input }) =>
+                readClrEndorsements(input, ctx.sourceIp, owner =>
+                    getVisibleClrEndorsementCounts(
+                        input.share,
+                        input.capability,
+                        input.targetIds,
+                        owner
+                    )
+                )
+            ),
         attachmentChunk: openRouteWithoutInputCapture
             .meta({
                 openapi: openapi(
@@ -705,12 +816,27 @@ export const createPublicShareLinksRouter = (
                 const envelope = ShareEnvelopeValidator.safeParse(fetched.value.envelope);
                 if (!envelope.success) notFound();
 
+                let clrEndorsementAccess: ReturnType<typeof mintClrEndorsementAccess> | undefined;
+                if (finalRecord.passcodeHash) {
+                    try {
+                        clrEndorsementAccess = mintClrEndorsementAccess(
+                            finalRecord,
+                            dependencies.namespace,
+                            ctx.sourceIp,
+                            dependencies.now()
+                        );
+                    } catch {
+                        dependencies.reportFailure('clr_endorsement_access');
+                    }
+                }
+
                 return {
                     id: finalRecord.id,
                     contentVersion: finalRecord.contentVersion,
                     envelope: envelope.data,
                     contentUrl: dependencies.contentUrlFor(finalRecord.id),
                     receipt,
+                    ...(clrEndorsementAccess && { clrEndorsementAccess }),
                 };
             }),
 

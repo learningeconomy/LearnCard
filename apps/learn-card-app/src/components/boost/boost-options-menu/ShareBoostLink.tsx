@@ -24,6 +24,7 @@ import {
     ToastTypeEnum,
     useToast,
     useTenantBaseUrl,
+    useWallet,
 } from 'learn-card-base';
 import { useAnalytics, AnalyticsEvents } from '@analytics';
 
@@ -34,6 +35,7 @@ import {
     getIssuerNameNonBoost,
     getUrlFromImage,
     isBoostCredential,
+    resolveSharedCredential,
     unwrapBoostCredential,
 } from 'learn-card-base/helpers/credentialHelpers';
 
@@ -45,6 +47,7 @@ import {
     getEndorsementRequestBaseUrl,
 } from '../../boost-endorsements/EndorsementRequestForm/endorsement-request.helpers';
 import { buildLinkedInCertificationUrl, buildLinkedInPostUrl } from './linkedInSharing';
+import { registerClrEndorsementShare } from '../../clr-renderer/clrChildEndorsementSharing';
 import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 type ShareBoostLinkProps = {
@@ -78,9 +81,11 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
 }) => {
     const sharedCredentialId = credentialId ?? boost.id;
     const { presentToast } = useToast();
+    const { initWallet } = useWallet();
     const endorsementRequestBaseUrl = getEndorsementRequestBaseUrl(useTenantBaseUrl());
     const [shareLink, setShareLink] = useState<string | undefined>('');
     const [hasLinkGenerationError, setHasLinkGenerationError] = useState(false);
+    const [publishingClrAccess, setPublishingClrAccess] = useState(false);
     const [includePublicPreview, setIncludePublicPreview] = useState(false);
     const [publicPreviewReady, setPublicPreviewReady] = useState(false);
     const previewDisclosureId = React.useId();
@@ -90,9 +95,10 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
 
     const {
         mutate: shareEarnedBoost,
-        isPending: isLinkLoading,
+        isPending: isShareMutationPending,
         isError: mutationHasShareError,
     } = useShareBoostMutation();
+    const isLinkLoading = isShareMutationPending || publishingClrAccess;
     const isShareError = mutationHasShareError || hasLinkGenerationError;
 
     const boostMetadata = getBoostMetadata(categoryType);
@@ -220,8 +226,9 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                     : {}),
             },
             {
-                onSuccess(data) {
+                async onSuccess(data) {
                     let generatedLink: string;
+                    let endorsementsUnavailable = false;
 
                     try {
                         if (isEndorsementRequest) {
@@ -248,6 +255,47 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                             generatedLink = endorsementUrl.toString();
                         } else {
                             generatedLink = data.link;
+                            if (cred?.type?.includes('ClrCredential')) {
+                                setPublishingClrAccess(true);
+                                try {
+                                    const address = new URL(generatedLink).searchParams;
+                                    const uri = address.get('uri');
+                                    const seed = address.get('seed');
+                                    const pin = address.get('pin');
+                                    if (!uri || !seed || !pin) {
+                                        throw new Error('Generated CLR share is incomplete');
+                                    }
+                                    const wallet = await initWallet();
+                                    const profile = await wallet.invoke.getProfile();
+                                    if (
+                                        !profile ||
+                                        !('did' in profile) ||
+                                        typeof profile.did !== 'string'
+                                    ) {
+                                        throw new Error('Unable to identify the CLR learner');
+                                    }
+                                    // Bind to the signed snapshot the recipient actually opens.
+                                    const shared = await resolveSharedCredential(
+                                        address.toString()
+                                    );
+                                    if (!shared) {
+                                        throw new Error('Unable to open the generated CLR share');
+                                    }
+                                    await registerClrEndorsementShare(
+                                        wallet.invoke,
+                                        {
+                                            share: { kind: 'legacy', id: uri },
+                                            linkSecret: `${seed}${pin}`,
+                                        },
+                                        [shared],
+                                        profile.did
+                                    );
+                                } catch {
+                                    endorsementsUnavailable = true;
+                                } finally {
+                                    setPublishingClrAccess(false);
+                                }
+                            }
                         }
                         const previewReady =
                             publishPreview &&
@@ -263,6 +311,12 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                     }
 
                     setShareLink(generatedLink);
+                    if (endorsementsUnavailable) {
+                        presentToast(m['toasts.boost.clrEndorsementsUnavailable'](), {
+                            type: ToastTypeEnum.Error,
+                            hasDismissButton: true,
+                        });
+                    }
                     track(AnalyticsEvents.GENERATE_SHARE_LINK, {
                         category: categoryType,
                         boostType: achievementType,

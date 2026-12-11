@@ -24,6 +24,7 @@ import {
     type ShareLinkPublicState,
     type ShareLinkPublicContentView,
     type ListShareLinksInput,
+    type RegisterClrEndorsementShareInput,
     type PaginatedShareLinks,
     type SentCredentialInfo,
     ShareManifestPresentationValidator,
@@ -54,6 +55,7 @@ import {
     type VerificationBudget,
 } from 'learn-card-base/helpers/credentials/clr/verification';
 import { normalizeClrCredential } from 'learn-card-base/helpers/credentials/clr/normalize';
+import { registerClrEndorsementShare } from '../clr-renderer/clrChildEndorsementSharing';
 
 /** Narrow boundary shared by browser adapters and tests; no app-wide wallet store coupling. */
 export interface ShareWallet {
@@ -73,7 +75,10 @@ export interface ShareWallet {
         };
     };
     invoke: {
-        getProfile(): Promise<{ profileId: string; displayName?: string } | undefined>;
+        getProfile(): Promise<
+            { profileId: string; displayName?: string; did?: string } | undefined
+        >;
+        registerClrEndorsementShare(input: RegisterClrEndorsementShareInput): Promise<{ ok: true }>;
         issuePresentation(vp: UnsignedVP, options: { proofPurpose: string }): Promise<VP>;
         createDagJwe(value: unknown, recipients: string[]): Promise<ShareOwnerRecovery>;
         decryptDagJwe(value: ShareOwnerRecovery): Promise<unknown>;
@@ -425,6 +430,20 @@ const prepareEncryptedRevision = async (
         encrypt: (value, recipients) => wallet.invoke.createDagJwe(value, [...recipients]),
         decrypt: value => wallet.invoke.decryptDagJwe(value),
     });
+
+    try {
+        await registerClrEndorsementShare(
+            wallet.invoke,
+            {
+                share: { kind: 'managed', id: options.id, contentVersion: options.contentVersion },
+                linkSecret: options.key,
+            },
+            credentials,
+            profile.did ?? ownerDid
+        );
+    } catch {
+        console.warn('CLR endorsement sharing could not be enabled for this link');
+    }
 
     return { envelope, ownerEncryptedRecovery, ownerDid, payload };
 };

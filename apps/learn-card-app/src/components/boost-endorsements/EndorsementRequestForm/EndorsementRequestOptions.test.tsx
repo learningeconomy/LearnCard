@@ -1,16 +1,26 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { VC } from '@learncard/types';
+import { getClrChildEndorsementTarget } from '../../clr-renderer/clrChildEndorsementTarget';
 
-const { clipboardWriteMock, logWarnMock, mutateMock, presentToastMock, targetIdMock } = vi.hoisted(
-    () => ({
-        clipboardWriteMock: vi.fn(),
-        logWarnMock: vi.fn(),
-        mutateMock: vi.fn(),
-        presentToastMock: vi.fn(),
-        targetIdMock: vi.fn(),
-    })
-);
+const {
+    clipboardWriteMock,
+    getReaderMock,
+    initWalletMock,
+    logWarnMock,
+    mutateMock,
+    presentToastMock,
+    targetIdMock,
+} = vi.hoisted(() => ({
+    clipboardWriteMock: vi.fn(),
+    getReaderMock: vi.fn(),
+    initWalletMock: vi.fn(),
+    logWarnMock: vi.fn(),
+    mutateMock: vi.fn(),
+    presentToastMock: vi.fn(),
+    targetIdMock: vi.fn(),
+}));
 
 vi.mock('@capacitor/clipboard', () => ({
     Clipboard: { write: clipboardWriteMock },
@@ -18,6 +28,7 @@ vi.mock('@capacitor/clipboard', () => ({
 
 vi.mock('../../boost/boost-options-menu/ShareBoostLink', () => ({ default: () => null }));
 vi.mock('./EndorsementRequestSuccess', () => ({ default: () => null }));
+vi.mock('learn-card-base/helpers/walletHelpers', () => ({ getBespokeLearnCard: getReaderMock }));
 vi.mock('learn-card-base/svgs/QRCodeScanner', () => ({ default: () => null }));
 vi.mock('learn-card-base/svgs/CopyStack', () => ({ default: () => null }));
 vi.mock('learn-card-base/svgs/Mail', () => ({ default: () => null }));
@@ -35,7 +46,7 @@ vi.mock('learn-card-base', () => ({
     }),
     useShareBoostMutation: () => ({ mutate: mutateMock, isPending: false }),
     useToast: () => ({ presentToast: presentToastMock }),
-    useWallet: () => ({ initWallet: vi.fn() }),
+    useWallet: () => ({ initWallet: initWalletMock }),
     useTenantBaseUrl: () => 'http://localhost:3000',
 }));
 vi.mock('learn-card-base/helpers/credentialHelpers', () => ({
@@ -49,6 +60,9 @@ vi.mock('../../../paraglide/messages.js', () => ({
     'endorsement.request.options.linkGenerationFailed': () => 'Unable to generate request',
     'toasts.boost.endorsementLinkCopied': () => 'Copied',
     'endorsement.request.options.howToSend': () => 'How to send',
+    'endorsement.request.options.childDisclosure': () =>
+        'Only this item and its learning record title',
+    'endorsement.request.draft.tryAgain': () => 'Try Again',
     'endorsement.request.options.generating': () => 'Generating',
     'endorsement.request.options.copyLink': () => 'Copy Link',
     'endorsement.request.options.getCode': () => 'Get Code',
@@ -134,6 +148,111 @@ describe('EndorsementRequestOptions', () => {
         );
     });
 
+    it.each(['https://www.w3.org/2018/credentials/v1', 'https://www.w3.org/ns/credentials/v2'])(
+        'creates a child-only invitation using the signed child’s VC context %s',
+        async context => {
+            const learner = 'did:web:network.example.test:users:learner';
+            const signedChild = {
+                '@context': [context],
+                id: 'urn:uuid:training',
+                type: ['VerifiableCredential', 'AchievementCredential'],
+                issuer: 'did:web:school.example.test',
+                credentialSubject: { id: learner },
+                proof: {
+                    type: 'DataIntegrityProof',
+                    cryptosuite: 'eddsa-jcs-2022',
+                    proofPurpose: 'assertionMethod',
+                    verificationMethod: 'did:web:school.example.test#key',
+                },
+            } satisfies VC;
+            const target = (await getClrChildEndorsementTarget(signedChild, learner))!;
+            const reader = 'did:key:request-reader';
+            getReaderMock.mockImplementation(async (key: string) => {
+                if (!/^[0-9a-f]{64}$/.test(key)) throw new Error('Invalid reader key');
+                return { id: { did: () => reader } };
+            });
+            const issuePresentation = vi.fn(async (presentation: unknown) => presentation);
+            const uploadEncrypted = vi.fn(async () => 'credential:encrypted-child-review');
+            initWalletMock.mockResolvedValue({
+                id: { did: () => learner },
+                invoke: {
+                    verifyCredential: async () => ({ errors: [], checks: ['proof'] }),
+                    issuePresentation,
+                },
+                store: { LearnCloud: { uploadEncrypted } },
+            });
+
+            render(
+                <EndorsementRequestOptions
+                    credential={signedChild}
+                    clrChild={{ targetId: target.id, parentTitle: 'Learning record' }}
+                    categoryType={'Achievement' as never}
+                    endorsementRequest={{}}
+                    setEndorsementRequest={vi.fn()}
+                />
+            );
+
+            const copy = screen.getByRole('button', { name: /copy link|generating/i });
+            await waitFor(() => expect(copy).toBeEnabled());
+            fireEvent.click(copy);
+            await waitFor(() => expect(clipboardWriteMock).toHaveBeenCalledOnce());
+            const url = new URL(clipboardWriteMock.mock.calls[0][0].string);
+            expect(url.searchParams.get('credentialId')).toBe(target.id);
+            expect(url.searchParams.get('uri')).toBe('credential:encrypted-child-review');
+            expect(getReaderMock).toHaveBeenCalledWith(
+                `${url.searchParams.get('seed')}${url.searchParams.get('pin')}`
+            );
+            expect(uploadEncrypted).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    '@context': expect.arrayContaining([context]),
+                    holder: learner,
+                    verifiableCredential: [signedChild],
+                    lcClrParentTitle: 'Learning record',
+                }),
+                { recipients: [reader] }
+            );
+        }
+    );
+
+    it('retries a failed standalone request and copies the regenerated link', async () => {
+        render(
+            <EndorsementRequestOptions
+                credential={credential}
+                shareCredentialUri="lc:credential:record-a"
+                categoryType={'Achievement' as never}
+                endorsementRequest={{ email: '', text: '' }}
+                setEndorsementRequest={vi.fn()}
+            />
+        );
+
+        await waitFor(() => expect(mutateMock).toHaveBeenCalledOnce());
+        act(() => {
+            mutateMock.mock.calls[0][1].onError(new Error('Network unavailable'));
+            mutateMock.mock.calls[0][1].onSettled();
+        });
+
+        expect(screen.getByRole('button', { name: /copy link/i })).toBeDisabled();
+        expect(screen.getByRole('button', { name: /get code/i })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+        expect(mutateMock).toHaveBeenCalledTimes(2);
+        expect(screen.getByRole('button', { name: /generating/i })).toBeDisabled();
+
+        act(() => {
+            mutateMock.mock.calls[1][1].onSuccess({
+                link: 'https://learncard.app/share-boost?uri=credential%3Aretry&seed=retry-seed&pin=5678',
+            });
+            mutateMock.mock.calls[1][1].onSettled();
+        });
+
+        expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /copy link/i }));
+        await waitFor(() =>
+            expect(clipboardWriteMock).toHaveBeenCalledWith({
+                string: 'http://localhost:3000/?uri=credential%3Aretry&seed=retry-seed&pin=5678&credentialId=credential%3Atest&endorsementRequest=true',
+            })
+        );
+    });
+
     it('reports malformed generated links without enabling request actions', async () => {
         render(
             <EndorsementRequestOptions
@@ -183,6 +302,24 @@ describe('EndorsementRequestOptions', () => {
             error,
             expect.objectContaining({ stage: 'identity-resolution' })
         );
+    });
+
+    it('retries credential identity resolution before generating a request', async () => {
+        targetIdMock.mockRejectedValueOnce(new Error('Identity unavailable'));
+        render(
+            <EndorsementRequestOptions
+                credential={credential}
+                shareCredentialUri="lc:credential:record-a"
+                categoryType={'Achievement' as never}
+                endorsementRequest={{ email: '', text: '' }}
+                setEndorsementRequest={vi.fn()}
+            />
+        );
+
+        fireEvent.click(await screen.findByRole('button', { name: /try again/i }));
+        await waitFor(() => expect(mutateMock).toHaveBeenCalledOnce());
+        expect(targetIdMock).toHaveBeenCalledTimes(2);
+        expect(screen.getByRole('button', { name: /generating/i })).toBeDisabled();
     });
 
     it('logs the share mutation stage without exposing credential values', async () => {

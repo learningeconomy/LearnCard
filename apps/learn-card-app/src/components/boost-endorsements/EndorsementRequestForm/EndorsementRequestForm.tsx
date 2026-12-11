@@ -16,7 +16,8 @@ export const EndorsementRequestForm: React.FC<{
     credential: VC;
     shareCredentialUri?: string;
     categoryType: CredentialCategoryEnum;
-}> = ({ credential, shareCredentialUri, categoryType }) => {
+    clrChild?: { targetId: string; parentTitle: string };
+}> = ({ credential, shareCredentialUri, categoryType, clrChild }) => {
     const [endorsementRequest, setEndorsementRequest] = useState<EndorsementRequestState>(
         initialEndorsementRequestState
     );
@@ -28,12 +29,14 @@ export const EndorsementRequestForm: React.FC<{
                     <EndorsementRequestFormHeader
                         credential={credential}
                         categoryType={categoryType}
+                        isClrChild={Boolean(clrChild)}
                     />
                     <div className="w-full flex flex-col items-center justify-center px-4 pt-4 pb-[150px] bg-grayscale-100 h-full">
                         <EndorsementRequestOptions
                             credential={credential}
                             shareCredentialUri={shareCredentialUri}
                             categoryType={categoryType}
+                            clrChild={clrChild}
                             endorsementRequest={endorsementRequest}
                             setEndorsementRequest={setEndorsementRequest}
                         />

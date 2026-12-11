@@ -13,8 +13,9 @@ const EndorsementButton: React.FC<{
     shareCredentialUri?: string;
     className?: string;
     categoryType: CredentialCategoryEnum;
+    clrChild?: React.ComponentProps<typeof EndorsementRequestForm>['clrChild'];
     onClick?: () => void;
-}> = ({ className, credential, shareCredentialUri, categoryType, onClick }) => {
+}> = ({ className, credential, shareCredentialUri, categoryType, clrChild }) => {
     const { newModal } = useModal({ mobile: ModalTypes.Right, desktop: ModalTypes.Right });
     const { isCurrentUserSubject } = useGetVCInfo(credential, categoryType);
 
@@ -30,6 +31,7 @@ const EndorsementButton: React.FC<{
                     credential={credential}
                     shareCredentialUri={shareCredentialUri}
                     categoryType={categoryType}
+                    clrChild={clrChild}
                 />
             );
         } else {

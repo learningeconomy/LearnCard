@@ -5,6 +5,7 @@ import { ChevronRight, Target } from 'lucide-react';
 import { ClrRubricProgress } from './ClrRubricScale';
 import { formatClrDate } from 'learn-card-base/helpers/credentials/clr/renderer';
 import { summarizeAssessment } from 'learn-card-base/helpers/credentials/clr/helpers';
+import { ClrRecordEndorsementCount } from '../clr-renderer/ClrRecordEndorsementCount';
 
 import type { AssessmentDisplayModel } from 'learn-card-base/helpers/credentials/clr/renderer';
 
@@ -48,9 +49,14 @@ const ClrAssessmentSection: React.FC<{
                             onClick={() => onSelectAssessment(assessment)}
                         >
                             <div className="min-w-0 pr-3">
-                                <p className="text-sm font-medium text-grayscale-900 truncate leading-snug">
-                                    {assessment.name?.value ?? 'Assessment'}
-                                </p>
+                                <div className="flex items-start gap-2">
+                                    <p className="min-w-0 truncate text-sm font-medium leading-snug text-grayscale-900">
+                                        {assessment.name?.value ?? 'Assessment'}
+                                    </p>
+                                    <ClrRecordEndorsementCount
+                                        recordId={assessment.sourceCredentialId}
+                                    />
+                                </div>
                                 <div className="flex items-center gap-1.5 mt-0.5 text-xs text-grayscale-500 flex-wrap">
                                     <span>{summary.detail}</span>
                                     {assessment.alignments.length > 0 && (
