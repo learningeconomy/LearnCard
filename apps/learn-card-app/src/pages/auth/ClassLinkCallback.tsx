@@ -21,6 +21,12 @@ import {
     setClassLinkDisplayName,
     clearClassLinkDisplayName,
 } from '../../auth/classlink/classlinkDisplayName';
+import {
+    beginClassLinkSignInTiming,
+    finishClassLinkSignInTiming,
+    markClassLinkCallbackPageLoad,
+    markClassLinkSignIn,
+} from '../../auth/classlink/classlinkSignInTiming';
 import { getLogger } from 'learn-card-base';
 import * as m from '../../paraglide/messages.js';
 
@@ -45,6 +51,9 @@ const shouldRestartLaunch = (code: string | null): boolean => {
     const last = Number(sessionStorage.getItem(RELAUNCH_KEY) ?? 0);
     if (Date.now() - last < 2 * 60 * 1000) return false;
     sessionStorage.setItem(RELAUNCH_KEY, String(Date.now()));
+    // Time the restarted sign-in from this page's load, which is the student's tile click.
+    beginClassLinkSignInTiming({ fromPageLoad: true });
+    markClassLinkSignIn('launchCodeRestarted');
     return true;
 };
 
@@ -82,7 +91,10 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
 
         const processCallback = async () => {
             clearClassLinkDisplayName();
+            markClassLinkCallbackPageLoad();
+            markClassLinkSignIn('callbackStarted');
             if (error) {
+                finishClassLinkSignInTiming('failed');
                 // Clear the abandoned attempt so it cannot be replayed later.
                 if (state) await consumeClassLinkAttempt(state);
                 presentToast(
@@ -102,6 +114,7 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
             }
 
             if (!code || !state) {
+                finishClassLinkSignInTiming('failed');
                 presentToast(m['login.classlink.expired'](), {
                     type: ToastTypeEnum.Error,
                     hasDismissButton: true,
@@ -116,6 +129,7 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
                 return;
             }
             if (!attempt) {
+                finishClassLinkSignInTiming('failed');
                 presentToast(m['login.classlink.expired'](), {
                     type: ToastTypeEnum.Error,
                     hasDismissButton: true,
@@ -132,9 +146,12 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
                     nonce: attempt.nonce,
                 });
 
+                markClassLinkSignIn('codeExchanged');
+
                 if (response?.token) {
                     if (hasPreviousSession) {
                         await coordinatorLogout();
+                        markClassLinkSignIn('previousSessionSignedOut');
                     }
                     // Throws on failure so the catch below shows the error and returns to
                     // /login, instead of landing on /wallet without a session.
@@ -143,6 +160,7 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
                         loginMethod: SocialLoginTypes.classlink,
                         throwOnError: true,
                     });
+                    markClassLinkSignIn('firebaseSignedIn');
                     // The provider destination belongs to this WebView, not the persisted
                     // PKCE attempt (which may outlive a canceled Android activity).
                     const requestRedirect = redirectStore.get.requestRedirect();
@@ -160,6 +178,7 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
                 }
             } catch (e) {
                 clearClassLinkDisplayName();
+                finishClassLinkSignInTiming('failed');
                 log.error('ClassLink exchange failed', e);
 
                 const trpcError = e as { data?: { code?: string }; message?: string };

@@ -5,6 +5,11 @@ import { createClassLinkAttempt, type ClassLinkAttemptIntent } from './classlink
 import { AuthSessionError } from '@learncard/types';
 import { openNativeAuthSession } from '../nativeAuthSession';
 import {
+    beginClassLinkSignInTiming,
+    finishClassLinkSignInTiming,
+    markClassLinkSignIn,
+} from './classlinkSignInTiming';
+import {
     CLASSLINK_CALLBACK_PATH,
     setClassLinkNativeSessionInFlight,
     toClassLinkCallbackPath,
@@ -59,6 +64,11 @@ export const runClassLinkLogin = async (
     redirectTo?: string,
     intent: ClassLinkAttemptIntent = 'signIn'
 ): Promise<ClassLinkLoginOutcome> => {
+    const timed = intent === 'signIn';
+    if (timed) {
+        beginClassLinkSignInTiming();
+        markClassLinkSignIn('signInStarted');
+    }
     try {
         const attempt = await createClassLinkAttempt({
             ...(redirectTo ? { redirectTo } : {}),
@@ -70,6 +80,10 @@ export const runClassLinkLogin = async (
             state: attempt.state,
             nonce: attempt.nonce,
         });
+        if (timed) {
+            markClassLinkSignIn('authorizeUrlReceived');
+            markClassLinkSignIn('redirectedToClassLink');
+        }
 
         if (Capacitor.isNativePlatform()) {
             let callbackUrl: string;
@@ -108,6 +122,7 @@ export const runClassLinkLogin = async (
         return 'started';
     } catch (e) {
         log.error('ClassLink login failed', e);
+        if (timed) finishClassLinkSignInTiming('failed');
         return 'failed';
     }
 };
