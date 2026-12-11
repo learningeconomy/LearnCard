@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import * as m from '../../paraglide/messages.js';
 import { TransP } from '../../i18n/TransP';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { QRCodeSVG } from 'qrcode.react';
 import {
     LoginTypesEnum,
@@ -44,6 +44,11 @@ import { changeSignInPersistence, useSignInPersistence } from '../../auth/signIn
 import { SignInPersistenceError } from './SignInPersistenceError';
 import { useSignInAdapter } from 'learn-card-base';
 import { readKeycloakReauth } from '../../auth/keycloakReauth';
+import { primeDashboardIfDestination } from '../dashboard/hooks/primeDashboardPage';
+import {
+    commitLoginRedirectIfCurrent,
+    useLoginRedirectGeneration,
+} from './useLoginRedirectGeneration';
 import { getConfigCapabilities } from 'learn-card-base/config/authConfig';
 
 import { AppGrid, AppRow } from 'learn-card-base/ui/layout';
@@ -95,6 +100,7 @@ export const LoginContent: React.FC = () => {
     // const { installChapi } = useWallet();
     const query = usePathQuery();
     const navigate = useNavigate();
+    const location = useLocation();
     const { initWallet } = useWallet();
     const [showSocialLogins, setShowSocialLogins] = useState<boolean>(true);
 
@@ -189,6 +195,11 @@ export const LoginContent: React.FC = () => {
     }, [coordinatorState.status, currentUser, isLoggedIn, initWallet, openOnboardingModal]);
 
     const didRedirectRef = useRef(false);
+    // Generation of the redirect attempt still awaiting its prime; null once it commits.
+    const pendingRedirectRef = useRef<number | null>(null);
+    // Sign-out or a different user invalidates a redirect still awaiting its prime.
+    const authIdentityKey = authStatus.tag === 'unauthenticated' ? '' : (currentUser?.uid ?? '');
+    const redirectGeneration = useLoginRedirectGeneration(location.key, authIdentityKey);
     const didOpenOnboardingRef = useRef(false);
     const didTrackSignupStartedRef = useRef(false);
 
@@ -229,7 +240,13 @@ export const LoginContent: React.FC = () => {
     }, [authStatus]);
 
     useEffect(() => {
-        if (didRedirectRef.current) return;
+        // An attempt superseded mid-prime (navigation, identity change) leaves the
+        // redirect retryable; one still current or committed keeps it claimed.
+        const pendingGeneration = pendingRedirectRef.current;
+        const redirectClaimed =
+            didRedirectRef.current &&
+            (pendingGeneration === null || redirectGeneration.isCurrent(pendingGeneration));
+        if (redirectClaimed) return;
         // Reauth owns navigation until identity validation and recovery resumption finish.
         if (adapter.providerType === 'keycloak' && readKeycloakReauth()) return;
         if (!currentUser && !isLoggedIn && coordinatorState.status !== 'needs_setup') return;
@@ -270,52 +287,79 @@ export const LoginContent: React.FC = () => {
             redirectStore.get.authRedirect() || query.get('redirectTo') || query.get('returnUrl');
         const lcnRedirectTo = redirectStore.get.lcnRedirect();
         // const isChapiInteraction = chapiStore.get.isChapiInteraction();
-        try {
-            const underageFamily = query.get('underageFamily');
-            if (underageFamily) {
-                if (currentUser && isLoggedIn) {
-                    // Child still logged in: set redirect to families and logout to allow parent login
-                    redirectStore.set.lcnRedirect('/families?createFamily=true');
-                    handleLogout({
-                        appendQuery: { redirectTo: '/families?createFamily=true' },
-                    });
-                    return;
-                } else {
-                    // Not logged in yet: set post-login redirect to family creation
-                    redirectStore.set.lcnRedirect('/families?createFamily=true');
-                    return;
+        const generation = redirectGeneration.begin();
+        pendingRedirectRef.current = generation;
+        void (async () => {
+            try {
+                const underageFamily = query.get('underageFamily');
+                if (underageFamily) {
+                    // Handled synchronously: nothing awaits a prime, so keep it claimed.
+                    pendingRedirectRef.current = null;
+                    if (currentUser && isLoggedIn) {
+                        // Child still logged in: set redirect to families and logout to allow parent login
+                        redirectStore.set.lcnRedirect('/families?createFamily=true');
+                        handleLogout({
+                            appendQuery: { redirectTo: '/families?createFamily=true' },
+                        });
+                        return;
+                    } else {
+                        // Not logged in yet: set post-login redirect to family creation
+                        redirectStore.set.lcnRedirect('/families?createFamily=true');
+                        return;
+                    }
                 }
-            }
 
-            // Only re-prompt onboarding for an existing profile (EU parental
-            // consent). A still-resolving profile must never open a second
-            // onboarding modal over the destination page — that page's own gate
-            // handles a confirmed absence.
-            const canRepromptOnboarding =
-                authStatus.tag === 'ready' && authStatus.profile.tag === 'present';
+                // Only re-prompt onboarding for an existing profile (EU parental
+                // consent). A still-resolving profile must never open a second
+                // onboarding modal over the destination page — that page's own gate
+                // handles a confirmed absence.
+                const canRepromptOnboarding =
+                    authStatus.tag === 'ready' && authStatus.profile.tag === 'present';
 
-            if (redirectTo) {
-                redirectStore.set.lcnRedirect(null);
-                redirectStore.set.authRedirect(null);
-                chapiStore.set.isChapiInteraction(null);
-                resumeAuthRedirect(navigate, redirectTo);
-                void handleGeneratePinUpdateToken();
-                if (canRepromptOnboarding) void handlePromptOnboarding();
-            } else if (lcnRedirectTo) {
-                redirectStore.set.lcnRedirect(null);
-                navigate(lcnRedirectTo);
-                void handleGeneratePinUpdateToken();
-                if (canRepromptOnboarding) void handlePromptOnboarding();
-            } else {
-                // Preserve the demo shortcut's existing landing page after the
-                // profile/onboarding gates above have completed.
-                navigate(currentUser?.uid === 'demo' ? '/wallet' : '/dashboard');
-                void handleGeneratePinUpdateToken();
-                if (canRepromptOnboarding) void handlePromptOnboarding();
+                // `/login` entry makes AppRouter's initialPathRef miss dashboard boot
+                // priming. While redirectPending still shows the login overlay, prime
+                // the dashboard chunk when that is the destination (LC-2415).
+                // The prime can take up to 4s: only the still-current attempt
+                // consumes the pending redirect, navigates, and runs PIN/onboarding.
+                // A superseded attempt writes nothing: the generation hook re-runs
+                // this effect on invalidation, and a newer attempt owns the refs.
+                const finishRedirect = (path: string, go: () => void) =>
+                    commitLoginRedirectIfCurrent(
+                        redirectGeneration,
+                        generation,
+                        () => primeDashboardIfDestination(path),
+                        () => {
+                            pendingRedirectRef.current = null;
+                            go();
+                            void handleGeneratePinUpdateToken();
+                            if (canRepromptOnboarding) void handlePromptOnboarding();
+                        }
+                    );
+
+                if (redirectTo) {
+                    await finishRedirect(redirectTo, () => {
+                        redirectStore.set.lcnRedirect(null);
+                        redirectStore.set.authRedirect(null);
+                        chapiStore.set.isChapiInteraction(null);
+                        resumeAuthRedirect(navigate, redirectTo);
+                    });
+                } else if (lcnRedirectTo) {
+                    await finishRedirect(lcnRedirectTo, () => {
+                        redirectStore.set.lcnRedirect(null);
+                        navigate(lcnRedirectTo);
+                    });
+                } else {
+                    // Preserve the demo shortcut's existing landing page after the
+                    // profile/onboarding gates above have completed.
+                    const path = currentUser?.uid === 'demo' ? '/wallet' : '/dashboard';
+                    await finishRedirect(path, () => {
+                        navigate(path);
+                    });
+                }
+            } catch (e) {
+                log.error(e);
             }
-        } catch (e) {
-            log.error(e);
-        }
+        })();
     }, [
         adapter.providerType,
         authStatus,
@@ -328,6 +372,7 @@ export const LoginContent: React.FC = () => {
         handlePromptOnboarding,
         handleLogout,
         openOnboardingModal,
+        redirectGeneration,
         trackSignupStarted,
     ]);
 

@@ -19,6 +19,7 @@ import { paraglideLazyLocales } from './src/i18n/paraglideLazyLocales';
 import { minifySvgPathDataInSource } from './src/buildPlugins/minifySvgPathData';
 import {
     chunkPrefetchFiles,
+    findPrefetchChunk,
     PREFETCH_CHUNKS,
     type BundleChunk,
 } from './src/buildPlugins/chunkPrefetchList';
@@ -277,8 +278,11 @@ const chunkPrefetchList = (): Plugin => {
                 .map(chunk => chunk.fileName);
             const list = Object.fromEntries(
                 Object.entries(PREFETCH_CHUNKS).map(([key, source]) => {
-                    const files = chunkPrefetchFiles(chunks, entries, path.resolve(root, source));
-                    if (files.length === 0)
+                    const moduleId = path.resolve(root, source);
+                    const files = chunkPrefetchFiles(chunks, entries, moduleId);
+                    // Empty is fine when an entry already loads the chunk; throw only when
+                    // no chunk contains the module at all.
+                    if (files.length === 0 && !findPrefetchChunk(chunks, moduleId))
                         throw new Error(`[chunk-prefetch-list] no chunk for ${source}`);
                     return [key, files.map(file => `${base}${file}`)];
                 })
