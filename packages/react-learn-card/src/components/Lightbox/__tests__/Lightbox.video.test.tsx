@@ -120,6 +120,45 @@ describe('Lightbox video playback', () => {
         );
     });
 
+    it('offers external playback when a direct MP4 has no provider embed metadata', async () => {
+        const url = 'https://media.example.test/video.mp4';
+        const opened: string[] = [];
+        setExternalUrlOpener(value => {
+            opened.push(value);
+        });
+        render(
+            <Lightbox
+                items={[{ url, type: 'video' }]}
+                currentUrl={url}
+                setCurrentUrl={() => undefined}
+            />
+        );
+        const button = await screen.findByRole('button', { name: 'Open Video' });
+        expect(document.body.querySelector('iframe')).not.toBeInTheDocument();
+        await userEvent.click(button);
+        expect(opened).toEqual([url]);
+    });
+
+    it('does not reuse provider metadata when switching to a direct video', async () => {
+        const { rerender } = renderLightbox();
+        await waitFor(() => expect(document.body.querySelector('iframe')).toBeInTheDocument());
+        const url = 'https://media.example.test/other.mp4';
+        const opened: string[] = [];
+        setExternalUrlOpener(value => {
+            opened.push(value);
+        });
+        rerender(
+            <Lightbox
+                items={[{ url, type: 'video' }]}
+                currentUrl={url}
+                setCurrentUrl={() => undefined}
+            />
+        );
+        expect(document.body.querySelector('iframe')).not.toBeInTheDocument();
+        await userEvent.click(await screen.findByRole('button', { name: 'Open Video' }));
+        expect(opened).toEqual([url]);
+    });
+
     it('hands playback to an external browser when embeds cannot work', async () => {
         setProtocol('capacitor:');
         const opened: string[] = [];
