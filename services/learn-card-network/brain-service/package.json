@@ -120,7 +120,7 @@
         "mustache": "^4.2.0",
         "neo4j-driver": "5.18.0",
         "neogma": "1.13.0",
-        "posthog-node": "^4.0.0",
+        "posthog-node": "^6.8.2",
         "postmark": "^5.1.1",
         "sift": "^17.1.4",
         "trpc-to-openapi": "^3.1.0",
