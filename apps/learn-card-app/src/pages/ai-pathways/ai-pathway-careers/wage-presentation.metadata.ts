@@ -60,7 +60,8 @@ export const resolveWageAttribution = (
     if (attribution.referenceYear && vintageYear && attribution.referenceYear !== vintageYear) {
         return attribution;
     }
-    attribution.sourceName = text(source.DataSourceName) ?? text(raw.publisher);
+    // The API publisher is not necessarily the dataset owner or methodology publisher.
+    attribution.sourceName = text(source.DataSourceName);
     attribution.sourceUrl = getWageSourceUrl(source.DataSourceUrl);
     attribution.sourceVintage = vintage;
     attribution.sourceUpdated = text(source.DataLastUpdate);

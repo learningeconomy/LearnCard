@@ -26,6 +26,62 @@ it('renders complete visible attribution, safe link and the exact disclaimer', (
         )
     ).toBeVisible();
 });
+it('keeps an unnamed dataset unavailable with a separate methodology link and verified currency', () => {
+    const resolved = resolveWageAttribution(
+        {
+            ...SYNTHETIC_WAGE_METADATA,
+            source: { ...SYNTHETIC_WAGE_METADATA.source, DataSourceName: undefined },
+        },
+        { AreaName: 'Synthetic area' },
+        '2001'
+    );
+    render(<WageSourceInfo attribution={resolved} />);
+    expect(screen.getByText('Source unavailable.')).toBeVisible();
+    const link = screen.getByRole('link', { name: 'Dataset or methodology' });
+    expect(link).toHaveAttribute('href', SYNTHETIC_WAGE_METADATA.source.DataSourceUrl);
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(
+        screen.queryByText(new RegExp(SYNTHETIC_WAGE_METADATA.publisher))
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('Currency: USD')).toBeVisible();
+});
+it('does not link or display the publisher when dataset name and URL are absent', () => {
+    render(
+        <WageSourceInfo
+            attribution={resolveWageAttribution(
+                { ...SYNTHETIC_WAGE_METADATA, source: {} },
+                {},
+                '2001'
+            )}
+        />
+    );
+    expect(screen.getByText('Source unavailable.')).toBeVisible();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(
+        screen.queryByText(new RegExp(SYNTHETIC_WAGE_METADATA.publisher))
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('Currency: USD')).toBeVisible();
+});
+it.each(['malformed', 'conflicting'])(
+    'does not expose a dataset link or currency from %s metadata',
+    sourceStatus => {
+        render(
+            <WageSourceInfo
+                attribution={resolveWageAttribution(
+                    { ...SYNTHETIC_WAGE_METADATA, sourceStatus },
+                    {},
+                    '2001'
+                )}
+            />
+        );
+        expect(screen.getByText('Source unavailable.')).toBeVisible();
+        expect(screen.getByText('Currency unavailable.')).toBeVisible();
+        expect(screen.queryByRole('link')).not.toBeInTheDocument();
+        expect(
+            screen.queryByText(new RegExp(SYNTHETIC_WAGE_METADATA.publisher))
+        ).not.toBeInTheDocument();
+    }
+);
 it('makes each missing field visibly unavailable', () => {
     render(<WageSourceInfo attribution={{}} />);
     for (const text of [

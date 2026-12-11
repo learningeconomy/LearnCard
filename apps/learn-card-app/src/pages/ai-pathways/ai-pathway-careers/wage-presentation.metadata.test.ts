@@ -110,10 +110,42 @@ describe('wage attribution with entirely synthetic metadata', () => {
         expect(result.sourceVintage).toBe('May 2001');
         expect(result.sourceUpdated).toBe('June 2002');
     });
-    it('can attribute the API publisher when the dataset name is absent', () => {
-        expect(resolveWageAttribution({ ...metadata, source: {} }, row, '2001').sourceName).toBe(
-            metadata.publisher
+    it.each([undefined, '', '   '])(
+        'retains the methodology link and verified currency without using the publisher for dataset name %j',
+        DataSourceName => {
+            const result = resolveWageAttribution(
+                { ...metadata, source: { ...metadata.source, DataSourceName } },
+                row,
+                '2001'
+            );
+            expect(result.sourceName).toBeUndefined();
+            expect(result.sourceLabel).toBeUndefined();
+            expect(result.sourceUrl).toBe(metadata.source.DataSourceUrl);
+            expect(result.currencyCode).toBe('USD');
+            expect(result.referenceYear).toBe('2001');
+            expect(result.area).toBe(row.AreaName);
+        }
+    );
+    it('does not substitute the publisher when both dataset name and URL are absent', () => {
+        const result = resolveWageAttribution({ ...metadata, source: {} }, row, '2001');
+        expect(result.sourceName).toBeUndefined();
+        expect(result.sourceLabel).toBeUndefined();
+        expect(result.sourceUrl).toBeUndefined();
+        expect(result.currencyCode).toBe('USD');
+    });
+    it('does not infer currency from an unnamed dataset methodology URL or API publisher', () => {
+        const result = resolveWageAttribution(
+            {
+                ...metadata,
+                currency: undefined,
+                source: { ...metadata.source, DataSourceName: undefined },
+            },
+            row,
+            '2001'
         );
+        expect(result.sourceName).toBeUndefined();
+        expect(result.sourceUrl).toBe(metadata.source.DataSourceUrl);
+        expect(result.currencyCode).toBeUndefined();
     });
     it('withholds contradictory source periods but preserves the row year', () => {
         expect(resolveWageAttribution(metadata, row, '2003')).toEqual({
@@ -129,6 +161,7 @@ describe('wage attribution with entirely synthetic metadata', () => {
     );
     it.each([
         { ...metadata, source: [] },
+        { ...metadata, source: { ...metadata.source, DataSourceName: 2002 } },
         { ...metadata, source: { ...metadata.source, DataLastUpdate: 2002 } },
         { ...metadata, source: { ...metadata.source, DataSourceUrl: 'javascript:alert(1)' } },
     ])('withholds malformed source %j', raw => {
