@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Preview } from '@storybook/react-vite';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRoot } from 'learn-card-base/ui/app-shell/AppRoot';
 import { initAppPlatform } from 'learn-card-base/ui/app-shell/appPlatform';
@@ -77,14 +77,16 @@ const preview: Preview = {
     },
 
     decorators: [
-        Story => (
+        // The one router for every story; set `parameters.router.initialEntries` to start elsewhere.
+        // React Router rejects a second router nested inside this one.
+        (Story, { parameters }) => (
             <AppRoot>
                 <TenantConfigProvider config={DEFAULT_LEARNCARD_TENANT_CONFIG}>
                     <LocaleProvider>
                         {/* Analytics reads privacy consent through React Query. */}
                         <QueryClientProvider client={queryClient}>
                             <AnalyticsContextProvider>
-                                <MemoryRouter>
+                                <MemoryRouter initialEntries={parameters.router?.initialEntries}>
                                     <ModalsProvider>
                                         <div className="font-poppins bg-grayscale-100 h-screen overflow-y-auto">
                                             <Story />

@@ -48,7 +48,10 @@ const mocks = vi.hoisted(() => ({
     step: undefined as StepProps | undefined,
 }));
 
-vi.mock('react-router-dom', () => ({ useHistory: () => ({ push: vi.fn() }) }));
+vi.mock('react-router', async () => {
+    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
+    return { useNavigate: () => navigateFromHistory({ push: vi.fn() }) };
+});
 vi.mock('learn-card-base', () => ({
     useIsLoggedIn: () => mocks.isLoggedIn,
     useFeatureConfig: () => ({ classlinkTranscriptOptIn: mocks.classlinkTranscriptOptIn }),

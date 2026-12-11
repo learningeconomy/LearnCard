@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
-import { useLocation, useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router';
 import { currentUserStore, switchedProfileStore, useWallet } from 'learn-card-base';
 import { networkStore } from 'learn-card-base/stores/NetworkStore';
 import type { LCNClient } from '@learncard/network-brain-client';

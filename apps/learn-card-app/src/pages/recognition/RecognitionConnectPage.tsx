@@ -3,7 +3,7 @@ import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import { AppIcon } from 'learn-card-base/ui/icon';
 import { alertCircleOutline } from 'learn-card-base/icons/ionicons';
-import { useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router';
 import {
     currentUserStore,
     shouldPromptProfileOnboarding,

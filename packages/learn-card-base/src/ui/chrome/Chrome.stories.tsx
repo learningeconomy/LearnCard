@@ -1,6 +1,5 @@
 import React from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { createMemoryHistory } from 'history';
 
 import { AppShellRouter } from '../app-shell/AppShellRouter';
 import type { IonMode } from '../app-shell/ionMode';
@@ -22,7 +21,7 @@ const ROWS = Array.from({ length: 30 }, (_, index) => `Row ${index + 1}`);
  * header and footer pin to the frame like they do to the screen.
  */
 const PagePreview: React.FC<PreviewProps> = ({ mode, translucent, noBorder }) => (
-    <AppShellRouter history={createMemoryHistory({ initialEntries: ['/page'] })}>
+    <AppShellRouter>
         <div className="relative h-[700px] w-[390px] overflow-hidden border border-grayscale-200">
             <AppPage>
                 <AppHeader
@@ -89,6 +88,7 @@ const meta: Meta<typeof PagePreview> = {
     component: PagePreview,
     args: { mode: 'md', translucent: false, noBorder: false },
     argTypes: { mode: { control: 'inline-radio', options: ['md', 'ios'] } },
+    parameters: { router: { initialEntries: ['/page'] } },
 };
 
 export default meta;

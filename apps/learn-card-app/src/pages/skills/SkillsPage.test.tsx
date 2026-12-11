@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
     newModal: vi.fn(),
 }));
 
-vi.mock('react-router-dom', () => ({ useLocation: () => ({ search: '' }) }));
+vi.mock('react-router', () => ({ useLocation: () => ({ search: '' }) }));
 vi.mock('learn-card-base/ui/chrome', async importOriginal => ({
     ...(await importOriginal<typeof import('learn-card-base/ui/chrome')>()),
     AppPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,

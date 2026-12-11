@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import { AppIcon } from 'learn-card-base/ui/icon';
 import { ribbonOutline, readerOutline } from 'learn-card-base/icons/ionicons';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { resolveNotificationRoute, useMarkNotificationRead, useModal } from 'learn-card-base';
 import type { NotificationType } from '@learncard/lca-api-plugin';
 
@@ -13,7 +13,7 @@ type Props = { notification: NotificationType; className?: string };
 
 export const NotificationRecognitionCard = ({ notification, className }: Props) => {
     const titleId = useId();
-    const history = useHistory();
+    const navigate = useNavigate();
     const { closeAllModals } = useModal();
     const { mutate: markRead } = useMarkNotificationRead();
     const destination = resolveNotificationRoute(notification);
@@ -24,7 +24,7 @@ export const NotificationRecognitionCard = ({ notification, className }: Props) 
     const open = () => {
         if (notification._id && !notification.read) markRead({ notificationId: notification._id });
         closeAllModals();
-        history.push(destination);
+        void navigate(destination);
     };
 
     return (

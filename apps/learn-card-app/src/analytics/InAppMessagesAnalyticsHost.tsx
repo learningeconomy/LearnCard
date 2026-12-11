@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { InAppMessageHost, useMyCampaigns } from 'learn-card-base';
 import { useIsLoggedIn } from 'learn-card-base/stores/currentUserStore';
 import { switchedProfileStore, walletStore } from 'learn-card-base/stores/walletStore';
@@ -13,7 +13,7 @@ import { useAppAuth } from '../providers/AuthCoordinatorProvider';
 const ActiveInAppMessagesAnalyticsHost: React.FC = () => {
     const campaigns = useMyCampaigns();
     const { track } = useAnalytics();
-    const history = useHistory();
+    const navigate = useNavigate();
     const testDelivery = useCampaignTestDelivery();
     return (
         <InAppMessageHost
@@ -22,7 +22,7 @@ const ActiveInAppMessagesAnalyticsHost: React.FC = () => {
             onOpenApp={(listingId, path) => {
                 const query = new URLSearchParams({ launch: '1' });
                 if (path !== undefined) query.set('path', path);
-                history.push(`/app/${encodeURIComponent(listingId)}?${query}`);
+                navigate(`/app/${encodeURIComponent(listingId)}?${query}`);
             }}
             onEvent={event => {
                 if (event.source === 'override' || event.source === 'test') return;

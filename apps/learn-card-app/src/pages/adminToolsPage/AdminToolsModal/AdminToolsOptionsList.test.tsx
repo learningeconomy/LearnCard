@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
     profileType: undefined as string | undefined,
 }));
 
-vi.mock('react-router-dom', () => ({ useHistory: () => ({ push: vi.fn() }) }));
+vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('launchdarkly-react-client-sdk', () => ({ useFlags: () => ({}) }));
 vi.mock('learn-card-base', () => ({
     useModal: () => ({ closeAllModals: vi.fn() }),

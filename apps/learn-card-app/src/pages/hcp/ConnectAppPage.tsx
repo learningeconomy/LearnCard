@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
-import { useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router';
 
 import * as m from '../../paraglide/messages.js';
 import { parseOAuthRequest } from './consentLink';

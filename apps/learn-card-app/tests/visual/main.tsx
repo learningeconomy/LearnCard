@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { initAppPlatform } from 'learn-card-base/ui/app-shell/appPlatform';
 import { AppCol, AppGrid, AppRow } from 'learn-card-base/ui/layout';
@@ -114,7 +114,7 @@ createRoot(document.getElementById('root')!).render(
                 <AnalyticsContextProvider>
                     <MemoryRouter
                         initialEntries={[
-                            state === 'apps' || state === 'my-apps'
+                            state === 'apps' || state === 'my-apps' || state === 'my-apps-signed-in'
                                 ? '/launchpad'
                                 : state.startsWith('issue')
                                   ? '/issue'
