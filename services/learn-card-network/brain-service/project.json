@@ -38,13 +38,69 @@
             "inputs": [
                 "source",
                 "{projectRoot}/bundle.mjs",
+                "{projectRoot}/bundleOptions.mjs",
                 "{projectRoot}/esbuildPlugins.cjs",
+                "{projectRoot}/pureEsbuildPlugins.cjs",
                 "{projectRoot}/package.json",
                 "{projectRoot}/tsconfig*.json",
                 "{workspaceRoot}/packages/service-config/src/**/*"
             ],
             "options": {
                 "script": "build"
+            }
+        },
+        "build-cache-pilot": {
+            "executor": "nx:run-script",
+            "cache": true,
+            "dependsOn": ["^build"],
+            "inputs": [
+                "{workspaceRoot}/**/*",
+                "!{projectRoot}/dist-cache-pilot/**/*",
+                "!{projectRoot}/dist-declarations-pilot/**/*",
+                "!{projectRoot}/tsconfig.cache-pilot.*.json",
+                "!{projectRoot}/tsconfig.declarations-pilot.*.json",
+                "{workspaceRoot}/.nvmrc",
+                "^default",
+                { "dependentTasksOutputFiles": "**/*", "transitive": true },
+                { "env": "NODE_ENV" },
+                { "env": "NODE_OPTIONS" },
+                { "env": "NODE_PATH" },
+                { "env": "CI" },
+                {
+                    "runtime": "node -p \"JSON.stringify([process.version, process.platform, process.arch])\""
+                },
+                { "runtime": "bun --version" }
+            ],
+            "outputs": ["{projectRoot}/dist-cache-pilot"],
+            "options": {
+                "script": "build-cache-pilot"
+            }
+        },
+        "build-cache-declarations-pilot": {
+            "executor": "nx:run-script",
+            "cache": true,
+            "dependsOn": ["^build"],
+            "inputs": [
+                "{workspaceRoot}/**/*",
+                "!{projectRoot}/dist-cache-pilot/**/*",
+                "!{projectRoot}/dist-declarations-pilot/**/*",
+                "!{projectRoot}/tsconfig.cache-pilot.*.json",
+                "!{projectRoot}/tsconfig.declarations-pilot.*.json",
+                "{workspaceRoot}/.nvmrc",
+                "^default",
+                { "dependentTasksOutputFiles": "**/*", "transitive": true },
+                { "env": "NODE_ENV" },
+                { "env": "NODE_OPTIONS" },
+                { "env": "NODE_PATH" },
+                { "env": "CI" },
+                {
+                    "runtime": "node -p \"JSON.stringify([process.version, process.platform, process.arch])\""
+                },
+                { "runtime": "bun --version" }
+            ],
+            "outputs": ["{projectRoot}/dist-declarations-pilot"],
+            "options": {
+                "script": "build-cache-declarations-pilot"
             }
         },
         "build:docker": {

@@ -1,0 +1,135 @@
+name: Brain cache pilot benchmark
+
+on:
+    pull_request:
+        paths:
+            - '.github/workflows/brain-cache-benchmark.yml'
+            - 'scripts/brain-cache-benchmark/**'
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    contracts:
+        name: Brain cache / contracts
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ github.event.pull_request.head.sha || github.sha }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v6
+              with:
+                  node-version-file: .nvmrc
+            - run: node --test scripts/brain-cache-benchmark/*.test.mjs
+            - run: node --test services/learn-card-network/brain-service/buildCachePilot.test.mjs services/learn-card-network/brain-service/buildDeclarationsPilot.test.mjs
+
+    producer:
+        name: Brain cache / producer
+        needs: contracts
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        env:
+            BRAIN_BENCH_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+            BRAIN_BENCH_SAMPLE: producer
+            NODE_ENV: ''
+            NODE_OPTIONS: ''
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.BRAIN_BENCH_SOURCE_SHA }}
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: ./.github/actions/setup
+              with:
+                  save-cache: 'false'
+            - run: node scripts/brain-cache-benchmark/driver.mjs producer
+            - name: Upload producer payload
+              uses: actions/upload-artifact@v4
+              with:
+                  name: brain-benchmark-payload-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/brain-benchmark-payload
+                  if-no-files-found: error
+                  retention-days: 7
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: brain-benchmark-result-${{ github.run_attempt }}-producer
+                  path: ${{ runner.temp }}/brain-benchmark-result/result.json
+                  if-no-files-found: error
+                  retention-days: 7
+
+    sample:
+        name: Brain cache / ${{ matrix.mode }} / ${{ matrix.repeat }}
+        needs: producer
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        strategy:
+            fail-fast: false
+            max-parallel: 2
+            matrix:
+                mode: ['off', 'warm']
+                repeat: [1, 2]
+        env:
+            BRAIN_BENCH_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+            BRAIN_BENCH_SAMPLE: ${{ matrix.mode }}-${{ matrix.repeat }}
+            NODE_ENV: ''
+            NODE_OPTIONS: ''
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.BRAIN_BENCH_SOURCE_SHA }}
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: ./.github/actions/setup
+              with:
+                  save-cache: 'false'
+            - name: Download producer payload
+              if: matrix.mode == 'warm'
+              uses: actions/download-artifact@v8
+              with:
+                  name: brain-benchmark-payload-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/brain-benchmark-payload
+            - run: node scripts/brain-cache-benchmark/driver.mjs '${{ matrix.mode }}'
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: brain-benchmark-result-${{ github.run_attempt }}-${{ matrix.mode }}-${{ matrix.repeat }}
+                  path: ${{ runner.temp }}/brain-benchmark-result/result.json
+                  if-no-files-found: error
+                  retention-days: 7
+
+    summary:
+        name: Brain cache / summary
+        needs: [producer, sample]
+        if: always() && needs.producer.result == 'success' && needs.sample.result == 'success'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            actions: read
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ github.event.pull_request.head.sha || github.sha }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v6
+              with:
+                  node-version-file: .nvmrc
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: brain-benchmark-result-${{ github.run_attempt }}-*
+                  path: ${{ runner.temp }}/brain-benchmark-results
+            - name: Read completed job timings
+              uses: actions/github-script@v8
+              with:
+                  script: |
+                      const fs = require('node:fs');
+                      const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+                        owner: context.repo.owner,
+                        repo: context.repo.repo,
+                        run_id: context.runId,
+                        attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT),
+                        per_page: 100,
+                      });
+                      fs.writeFileSync(`${process.env.RUNNER_TEMP}/brain-benchmark-jobs.json`, JSON.stringify(jobs));
+            - run: node scripts/brain-cache-benchmark/summarize.mjs "$RUNNER_TEMP/brain-benchmark-results" "$RUNNER_TEMP/brain-benchmark-jobs.json"
