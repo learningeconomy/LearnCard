@@ -1,6 +1,6 @@
 import React, { useId } from 'react';
 import { AppIcon } from 'learn-card-base/ui/icon';
-import { ribbonOutline, readerOutline } from 'learn-card-base/icons/ionicons';
+import { arrowForwardOutline, ribbonOutline, readerOutline } from 'learn-card-base/icons/ionicons';
 import { useNavigate } from 'react-router';
 import { resolveNotificationRoute, useMarkNotificationRead, useModal } from 'learn-card-base';
 import type { NotificationType } from '@learncard/lca-api-plugin';
@@ -30,7 +30,7 @@ export const NotificationRecognitionCard = ({ notification, className }: Props) 
     return (
         <article
             aria-labelledby={titleId}
-            className={`${notificationCardStyles.shell} min-h-[100px] gap-3 font-poppins ${className ?? ''}`}
+            className={`${notificationCardStyles.shell} items-center gap-3 !border !border-grayscale-200 !bg-white !p-4 font-poppins ${className ?? ''}`}
         >
             {!notification.read && (
                 <>
@@ -42,10 +42,10 @@ export const NotificationRecognitionCard = ({ notification, className }: Props) 
                 </>
             )}
             <div
-                className={`${notificationCardStyles.iconChip} rounded-full! ${
+                className={`${notificationCardStyles.iconChip} border ${
                     claimReady
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : 'bg-grayscale-100 text-grayscale-800'
+                        ? 'border-emerald-100 bg-emerald-50 text-emerald-700'
+                        : 'border-grayscale-200 bg-grayscale-100 text-grayscale-900'
                 }`}
             >
                 <AppIcon
@@ -54,33 +54,43 @@ export const NotificationRecognitionCard = ({ notification, className }: Props) 
                     className="h-6 w-6"
                 />
             </div>
-            <div className="min-w-0 flex-1 text-start">
-                <h3 id={titleId} className={notificationCardStyles.title}>
-                    {claimReady ? m['recognition.claimReady']() : m['recognition.reviewPending']()}
-                </h3>
-                {validDate && (
-                    <time
-                        dateTime={validDate.toISOString()}
-                        className={`${notificationCardStyles.date} mt-1.5 block`}
+            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-[1_1_12rem] text-start">
+                    <h3
+                        id={titleId}
+                        className="text-sm font-semibold leading-snug text-grayscale-900 [overflow-wrap:anywhere]"
                     >
-                        {new Intl.DateTimeFormat(getLocale(), {
-                            dateStyle: 'medium',
-                            timeStyle: 'short',
-                        }).format(validDate)}
-                    </time>
-                )}
-                {destination !== '/notifications' && (
-                    <div className="mt-3 flex">
-                        <button
-                            type="button"
-                            onClick={open}
-                            className={`${notificationCardStyles.primaryButton} min-h-11 min-w-0 border-grayscale-300 bg-white text-grayscale-900 hover:bg-grayscale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500`}
+                        {claimReady
+                            ? m['recognition.claimReady']()
+                            : m['recognition.reviewPending']()}
+                    </h3>
+                    {validDate && (
+                        <time
+                            dateTime={validDate.toISOString()}
+                            className={`${notificationCardStyles.date} mt-1.5 block`}
                         >
-                            {claimReady
-                                ? m['recognition.claimBadge']()
-                                : m['recognition.reviewNomination']()}
-                        </button>
-                    </div>
+                            {new Intl.DateTimeFormat(getLocale(), {
+                                dateStyle: 'medium',
+                                timeStyle: 'short',
+                            }).format(validDate)}
+                        </time>
+                    )}
+                </div>
+                {destination !== '/notifications' && (
+                    <button
+                        type="button"
+                        onClick={open}
+                        className="inline-flex min-h-10 min-w-0 max-w-full items-center gap-2 rounded-[20px] border border-grayscale-200 bg-grayscale-10 px-3 py-2 text-left text-xs font-medium text-grayscale-900 transition-colors hover:bg-grayscale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                    >
+                        {claimReady
+                            ? m['recognition.claimBadge']()
+                            : m['recognition.reviewNomination']()}
+                        <AppIcon
+                            icon={arrowForwardOutline}
+                            aria-hidden="true"
+                            className="h-4 w-4 shrink-0 rtl:rotate-180"
+                        />
+                    </button>
                 )}
             </div>
         </article>
