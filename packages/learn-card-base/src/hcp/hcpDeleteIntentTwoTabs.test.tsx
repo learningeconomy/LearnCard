@@ -60,7 +60,9 @@ describe('withdrawal intent shared by two tabs', () => {
         const forget = vi.fn<ForgetMock>().mockResolvedValue({ withdrawn: [] });
 
         // Tab A saves the intent and starts the remote delete, which hasn't returned yet.
-        const intentA = tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
+        const intentA = await tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [
+            RECORD_URI,
+        ]);
         expect(stored()?.intents).toHaveLength(1);
 
         // Tab B's retry runs while A waits. The credential is still in the wallet.
@@ -80,7 +82,9 @@ describe('withdrawal intent shared by two tabs', () => {
     it('recreates the withdrawal when a confirmed delete finds its queue entry removed', async () => {
         const tabA = await openTab();
         const forget = vi.fn<ForgetMock>().mockResolvedValue({ withdrawn: [] });
-        const intentA = tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
+        const intentA = await tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [
+            RECORD_URI,
+        ]);
 
         // Another tab or the user removed every withdrawal record.
         clearPendingRecordsOnDisk();
@@ -96,7 +100,7 @@ describe('withdrawal intent shared by two tabs', () => {
         const tabB = await openTab();
         const forget = vi.fn<ForgetMock>().mockResolvedValue({ withdrawn: [] });
 
-        tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
+        await tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
         await tabBRetry(tabB, forget);
         // The remote delete commits, then tab A closes before settling.
         remote.records.delete(RECORD_URI);
@@ -112,7 +116,7 @@ describe('withdrawal intent shared by two tabs', () => {
         const tabB = await openTab();
         const forget = vi.fn<ForgetMock>().mockResolvedValue({ withdrawn: [] });
 
-        tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
+        await tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
         await tabBRetry(tabB, forget);
         // Tab A closes before its delete reached the server: the credential is still there.
 
@@ -127,7 +131,9 @@ describe('withdrawal intent shared by two tabs', () => {
     it('the owning tab drops its own intent when the server rejected its delete', async () => {
         const tabA = await openTab();
         const forget = vi.fn<ForgetMock>().mockResolvedValue({ withdrawn: [] });
-        const intentA = tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
+        const intentA = await tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [
+            RECORD_URI,
+        ]);
 
         await intentA.settle('rejected');
         expect(stored()).toBeUndefined();
@@ -139,7 +145,9 @@ describe('withdrawal intent shared by two tabs', () => {
         const tabA = await openTab();
         const tabB = await openTab();
         const forget = vi.fn<ForgetMock>().mockResolvedValue({ withdrawn: [] });
-        const intentA = tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
+        const intentA = await tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [
+            RECORD_URI,
+        ]);
 
         // A's request timed out; the server is still processing it. A reads the record, and
         // so does B's retry.
@@ -158,7 +166,9 @@ describe('withdrawal intent shared by two tabs', () => {
     it('drops the intent without a read when the request was never sent', async () => {
         const tabA = await openTab();
         const forget = vi.fn<ForgetMock>().mockResolvedValue({ withdrawn: [] });
-        const intentA = tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
+        const intentA = await tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [
+            RECORD_URI,
+        ]);
 
         await intentA.settle('not-sent');
         expect(stored()).toBeUndefined();
@@ -174,7 +184,7 @@ describe('withdrawal intent shared by two tabs', () => {
         // Tab B's view of the shared queue key, taken before tab A writes.
         const queueKey = 'learn-card-pending-hcp-forget';
         const staleQueue = localStorage.getItem(queueKey);
-        tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
+        await tabA.beginHcpDeleteIntent(walletFor(forget), RECORD_URI, [RECORD_URI]);
 
         // Tab B saves its own intent after reading the queue as it was before tab A wrote
         // (its first read is stale): localStorage has no cross-tab transaction.
@@ -187,7 +197,7 @@ describe('withdrawal intent shared by two tabs', () => {
             }
             return realGetItem(key);
         });
-        tabB.beginHcpDeleteIntent(walletFor(forget), SECOND_URI, [SECOND_URI]);
+        await tabB.beginHcpDeleteIntent(walletFor(forget), SECOND_URI, [SECOND_URI]);
         spy.mockRestore();
 
         // Both remote deletes commit, then both tabs close before settling.

@@ -1,9 +1,7 @@
 /** LC-2419 helpers with no React, for the credential delete flow. */
 
 import { switchedProfileStore, walletStore } from '../stores/walletStore';
-import { isHcpHeldCredentialsEnabled } from './hcpHeldCredentialsGate';
 import {
-    hasHcpEntriesFromCredentials,
     addHcpForgetIntent,
     confirmHcpForgetIntent,
     dropHcpForgetIntent,
@@ -184,27 +182,21 @@ export type HcpDeleteIntent = {
 };
 
 /**
- * A delete is refused when its intent can't reach disk only for a profile this device knows
- * has entries (or while the feature is on). Otherwise the delete goes ahead with the intent
- * held in memory, so a blocked or full `localStorage` can't stop an ordinary delete.
- */
-const keepsDeleteWithoutDisk = (profileDid: string): boolean =>
-    isHcpHeldCredentialsEnabled() || hasHcpEntriesFromCredentials(profileDid);
-
-/**
  * Saves a withdrawal intent before the wallet's remote delete is sent, so an app that stops
  * between the delete committing and the cleanup can still withdraw on restart.
  *
- * When the intent can't be saved to disk, the delete is refused (throws) rather than run
- * without a durable record: proceeding would reopen the same gap, and a notice shown from
- * memory would be lost on the restart that loses the intent.
+ * When the intent can't be saved to disk, this device has no durable record and can't tell
+ * whether a linked entry exists (it may have been added on another device or before storage
+ * was cleared). So the withdrawal is sent now, before the delete, and only the brain's
+ * account-wide answer lets the delete go ahead: it withdrew the entry, or there was none.
+ * If the brain can't be reached, the delete is refused.
  */
-export const beginHcpDeleteIntent = (
+export const beginHcpDeleteIntent = async (
     wallet: HcpForgetWallet,
     recordUri: string | undefined,
     withdrawUris: readonly (string | undefined)[],
     profileDid: string | undefined = hcpProfileDidOf(wallet)
-): HcpDeleteIntent => {
+): Promise<HcpDeleteIntent> => {
     const unique = [...new Set(withdrawUris.filter((uri): uri is string => Boolean(uri)))];
     if (!recordUri || unique.length === 0 || !wallet?.invoke?.getHcpClient || !profileDid) {
         // Nothing HCP could withdraw for this delete: don't hold it up.
@@ -214,10 +206,18 @@ export const beginHcpDeleteIntent = (
     // Withdrawal doesn't depend on the feature flag or on what this device remembers: an entry
     // may have been added on another device or before storage was cleared, and the brain
     // matches the URIs against the account's links (a no-op when there are none).
-    if (!addHcpForgetIntent(profileDid, intent) && keepsDeleteWithoutDisk(profileDid)) {
-        throw new Error(
-            "Couldn't save a record of this deletion, so nothing was deleted. Try again."
-        );
+    const refuse = () =>
+        new Error("Couldn't save a record of this deletion, so nothing was deleted. Try again.");
+    if (!addHcpForgetIntent(profileDid, intent)) {
+        // No durable intent. Settle the withdrawal with the account before anything is deleted.
+        try {
+            const hcp = await wallet.invoke!.getHcpClient!();
+            await hcp.credentials.forget.mutate({ uris: unique });
+        } catch {
+            throw refuse();
+        }
+        // Nothing is owed any more, and nothing was saved, so there is nothing to settle.
+        return { profileDid, settle: async () => undefined };
     }
     return {
         profileDid,

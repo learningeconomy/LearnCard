@@ -116,9 +116,13 @@ const setup = () => {
 
 const deleteRecord = async (wrapper: React.FC<{ children: React.ReactNode }>) => {
     const { result } = renderHook(() => useDeleteCredentialRecord(), { wrapper });
+    let error: unknown;
     await act(async () => {
-        await result.current.mutateAsync({ ...RECORD } as never);
+        await result.current.mutateAsync({ ...RECORD } as never).catch(e => {
+            error = e;
+        });
     });
+    return error;
 };
 
 const RetryHarness: React.FC = () => {
@@ -176,20 +180,59 @@ describe('enableHcpHeldCredentials off: the brain and the delete queue (LC-2419)
         await waitFor(() => expect(pendingOnDisk(DID)).toBeUndefined());
     });
 
-    it('does not refuse an ordinary delete when storage is blocked, flag off and no marker, and still withdraws', async () => {
-        const { wallet, forget, links, wrapper } = setup();
-        links.set(RECORD.uri, 'entry-from-device-1');
-        const blocked = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
-            throw new DOMException('quota', 'QuotaExceededError');
+    describe('storage unavailable: the intent cannot be saved', () => {
+        const withBlockedStorage = async (run: () => Promise<void>) => {
+            const blocked = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+                throw new DOMException('quota', 'QuotaExceededError');
+            });
+            try {
+                await run();
+            } finally {
+                blocked.mockRestore();
+            }
+        };
+
+        it('(a) forget succeeds first, so the delete proceeds and the entry is withdrawn', async () => {
+            const { wallet, forget, links, wrapper } = setup();
+            links.set(RECORD.uri, 'entry-from-device-1');
+            let error: unknown;
+            await withBlockedStorage(async () => {
+                error = await deleteRecord(wrapper);
+            });
+            expect(error).toBeUndefined();
+            expect(forget).toHaveBeenCalledWith({ uris: [RECORD.uri] });
+            expect(links.has(RECORD.uri)).toBe(false);
+            expect(wallet.index.LearnCloud.remove).toHaveBeenCalledWith('r1');
+            // Withdrawn before the source was deleted, so an interruption can't lose it.
+            expect(forget.mock.invocationCallOrder[0]!).toBeLessThan(
+                wallet.index.LearnCloud.remove.mock.invocationCallOrder[0]!
+            );
         });
-        try {
-            await deleteRecord(wrapper);
-        } finally {
-            blocked.mockRestore();
-        }
-        expect(wallet.index.LearnCloud.remove).toHaveBeenCalledWith('r1');
-        await waitFor(() => expect(forget).toHaveBeenCalledWith({ uris: [RECORD.uri] }));
-        expect(links.has(RECORD.uri)).toBe(false);
+
+        it('(b) the brain says there is nothing to withdraw, so the delete proceeds', async () => {
+            const { wallet, forget, wrapper } = setup();
+            let error: unknown;
+            await withBlockedStorage(async () => {
+                error = await deleteRecord(wrapper);
+            });
+            expect(error).toBeUndefined();
+            expect(forget).toHaveBeenCalledWith({ uris: [RECORD.uri] });
+            await expect(forget.mock.results[0]!.value).resolves.toEqual({ withdrawn: [] });
+            expect(wallet.index.LearnCloud.remove).toHaveBeenCalledWith('r1');
+        });
+
+        it('(c) the brain is down, so the delete is refused and the source credential stays', async () => {
+            const { wallet, forget, links, wrapper } = setup();
+            links.set(RECORD.uri, 'entry-from-device-1');
+            forget.mockRejectedValue(new Error('offline'));
+            let error: unknown;
+            await withBlockedStorage(async () => {
+                error = await deleteRecord(wrapper);
+            });
+            expect(String(error)).toContain("Couldn't save a record of this deletion");
+            expect(wallet.index.LearnCloud.remove).not.toHaveBeenCalled();
+            expect(links.has(RECORD.uri)).toBe(true);
+        });
     });
 
     it('does the same delete work on: queues, then withdraws', async () => {

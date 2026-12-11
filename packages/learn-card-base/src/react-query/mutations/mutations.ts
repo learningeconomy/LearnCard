@@ -296,7 +296,7 @@ export const useDeleteCredentialRecord = () => {
                 // (refusing the delete) if the intent can't be saved to disk.
                 // The intent belongs to the profile this wallet speaks for, read once here; a
                 // profile switch mid-delete mustn't move it or flush another profile's queue.
-                const hcpIntent = beginHcpDeleteIntent(
+                const hcpIntent = await beginHcpDeleteIntent(
                     wallet,
                     recordToDelete.uri,
                     [recordToDelete.uri, ...deletedUris],
