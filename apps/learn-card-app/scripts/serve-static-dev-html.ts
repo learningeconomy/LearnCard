@@ -13,6 +13,7 @@ export const STATIC_DEV_HTML_PAGES = [
     'school-connect-harness.html',
     'transcript-arrival-harness.html',
     'transcript-flow-harness.html',
+    'tests/fixtures/classlink-switch-harness.html',
     // tests/keyboard-focus/check.mjs
     'tests/keyboard-focus/form.html',
     'tests/keyboard-focus/resume.html',
