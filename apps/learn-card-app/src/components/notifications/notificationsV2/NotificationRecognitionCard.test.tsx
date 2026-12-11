@@ -11,7 +11,6 @@ const { markRead, closeAllModals } = vi.hoisted(() => ({
     closeAllModals: vi.fn(),
 }));
 
-vi.mock('@ionic/react', () => ({ IonIcon: () => null }));
 vi.mock('./types', () => ({ notificationCardStyles: {} }));
 vi.mock('learn-card-base', async () => ({
     resolveNotificationRoute: (await import('learn-card-base/helpers/pushNotificationHelpers'))

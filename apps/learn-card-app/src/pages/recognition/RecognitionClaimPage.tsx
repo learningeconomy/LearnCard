@@ -1,5 +1,5 @@
 import React, { useEffect, useEffectEvent, useState } from 'react';
-import { IonContent, IonPage } from '@ionic/react';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 import { Link, useHistory, useParams } from 'react-router-dom';
 import { RecognitionDraftReceiptValidator } from '@learncard/types';
 import { currentUserStore, switchedProfileStore, useWallet } from 'learn-card-base';
@@ -86,8 +86,8 @@ const RecognitionClaimPage = () => {
     const id = RecognitionDraftReceiptValidator.shape.draftId.safeParse(draftId);
 
     return (
-        <IonPage>
-            <IonContent className="[--background:#fff]">
+        <AppPage>
+            <AppContent className="[--background:#fff]">
                 <main className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 py-8 font-poppins">
                     <h1 className="text-xl font-semibold text-grayscale-900">
                         {m['recognition.claimBadge']()}
@@ -109,8 +109,8 @@ const RecognitionClaimPage = () => {
                         {m['recognition.backToNotifications']()}
                     </Link>
                 </main>
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 

@@ -1,6 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { IonContent, IonIcon, IonPage, IonSpinner } from '@ionic/react';
-import { alertCircleOutline } from 'ionicons/icons';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { alertCircleOutline } from 'learn-card-base/icons/ionicons';
 import { useLocation } from 'react-router-dom';
 import {
     currentUserStore,
@@ -40,14 +42,14 @@ const ErrorNotice = ({ message }: { message: string }) => (
         role="alert"
         className="flex items-start gap-2 rounded-2xl border border-red-100 bg-red-50 p-3 text-sm text-red-700"
     >
-        <IonIcon icon={alertCircleOutline} aria-hidden="true" className="mt-0.5 shrink-0" />
+        <AppIcon icon={alertCircleOutline} aria-hidden="true" className="mt-0.5 shrink-0" />
         <span>{message}</span>
     </div>
 );
 
 const Loading = ({ message }: { message: string }) => (
     <p role="status" className="flex items-center gap-2 text-sm text-grayscale-600">
-        <IonSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
+        <AppSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
         {message}
     </p>
 );
@@ -374,7 +376,7 @@ const RecognitionConsent = ({
                             onClick={() => void decide()}
                         >
                             {decision === 'deny' && (
-                                <IonSpinner
+                                <AppSpinner
                                     name="crescent"
                                     aria-hidden="true"
                                     className="h-4 w-4"
@@ -391,7 +393,7 @@ const RecognitionConsent = ({
                             onClick={() => void decide({ organizationId, boostId })}
                         >
                             {decision === 'allow' && (
-                                <IonSpinner
+                                <AppSpinner
                                     name="crescent"
                                     aria-hidden="true"
                                     className="h-4 w-4"
@@ -434,7 +436,7 @@ const SwitchToPrimaryProfile = () => {
                 onClick={() => void switchProfile()}
             >
                 {isSwitching && (
-                    <IonSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
+                    <AppSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
                 )}
                 {isSwitching
                     ? m['recognitionConnect.switchingProfile']()
@@ -511,8 +513,8 @@ const RecognitionConnectPage = () => {
     const switchedDid = switchedProfileStore.use.switchedDid();
 
     return (
-        <IonPage>
-            <IonContent className="[--background:#fbfbfc]">
+        <AppPage>
+            <AppContent className="[--background:#fbfbfc]">
                 <main className="mx-auto w-full max-w-[480px] px-4 py-8 font-poppins">
                     <section className="flex flex-col gap-4 rounded-[20px] border border-grayscale-200 bg-white p-6">
                         <h1 className="text-xl font-semibold text-grayscale-900">
@@ -527,8 +529,8 @@ const RecognitionConnectPage = () => {
                         )}
                     </section>
                 </main>
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 

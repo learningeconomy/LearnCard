@@ -1,6 +1,6 @@
 import React, { useId } from 'react';
-import { IonIcon } from '@ionic/react';
-import { ribbonOutline, readerOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { ribbonOutline, readerOutline } from 'learn-card-base/icons/ionicons';
 import { useHistory } from 'react-router-dom';
 import { resolveNotificationRoute, useMarkNotificationRead, useModal } from 'learn-card-base';
 import type { NotificationType } from '@learncard/lca-api-plugin';
@@ -48,7 +48,7 @@ export const NotificationRecognitionCard = ({ notification, className }: Props) 
                         : 'bg-grayscale-100 text-grayscale-800'
                 }`}
             >
-                <IonIcon
+                <AppIcon
                     icon={claimReady ? ribbonOutline : readerOutline}
                     aria-hidden="true"
                     className="h-6 w-6"

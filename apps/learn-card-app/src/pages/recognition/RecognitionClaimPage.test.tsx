@@ -7,10 +7,6 @@ import RecognitionClaimPage from './RecognitionClaimPage';
 
 const { query } = vi.hoisted(() => ({ query: vi.fn() }));
 
-vi.mock('@ionic/react', () => ({
-    IonContent: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    IonPage: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-}));
 vi.mock('learn-card-base', () => ({
     currentUserStore: { useTracked: { currentUser: () => ({ uid: 'synthetic-profile' }) } },
     switchedProfileStore: { use: { switchedDid: () => undefined } },

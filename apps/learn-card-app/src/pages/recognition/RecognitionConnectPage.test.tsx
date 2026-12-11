@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -34,12 +33,6 @@ const mocks = vi.hoisted(() => {
 });
 const { getConsent, listBadges, decide } = mocks;
 
-vi.mock('@ionic/react', () => ({
-    IonPage: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-    IonContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-    IonIcon: () => null,
-    IonSpinner: () => null,
-}));
 vi.mock('learn-card-base', () => ({
     currentUserStore: {
         useTracked: { currentUser: () => ({ uid: 'account' }) },

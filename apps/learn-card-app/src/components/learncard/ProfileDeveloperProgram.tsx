@@ -1,6 +1,6 @@
 import React from 'react';
-import { IonIcon } from '@ionic/react';
-import { codeSlashOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { codeSlashOutline } from 'learn-card-base/icons/ionicons';
 import { useHistory } from 'react-router-dom';
 import { ModalTypes, switchedProfileStore, useGetProfile, useModal } from 'learn-card-base';
 
@@ -50,7 +50,7 @@ const ProfileDeveloperProgram: React.FC = () => {
         <div className="[&>button]:focus-visible:outline-none [&>button]:focus-visible:ring-2 [&>button]:focus-visible:ring-emerald-500 [&>button]:focus-visible:rounded-[20px]">
             <CaretListItem
                 icon={
-                    <IonIcon
+                    <AppIcon
                         icon={codeSlashOutline}
                         aria-hidden="true"
                         className="block h-[30px] w-[30px] text-grayscale-700"
