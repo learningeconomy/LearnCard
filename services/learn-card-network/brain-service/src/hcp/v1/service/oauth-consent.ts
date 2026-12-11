@@ -27,7 +27,7 @@ import {
     parseScopeString,
     scopesForAccess,
 } from '../scopes';
-import { effectiveGrant, namesContract } from './contracts';
+import { OAUTH_CLIENT_ID_PREFIX, effectiveGrant, namesContract } from './contracts';
 import { urn, type HcpV1Caller, type HcpV1Deps } from './deps';
 import { malformed } from './errors';
 import { asItStands, createGrant } from './grants';
@@ -342,7 +342,10 @@ export const denyOAuthRequest = async (
 /**
  * Called by the AS only after a successful code-to-token exchange for `accepted`.
  * Revokes the subject's earlier active direct grants to the same client with exactly
- * the same scopes as superseded (each its own audited transition), so a re-login
+ * the same scopes as superseded, and, when `accepted` came from ConsentFlow, their
+ * earlier grants to the client under the same contract (LC-2461: `createGrant` leaves
+ * those alone for a sign-in contract, so an abandoned sign-in cuts nothing off). Each is
+ * its own audited transition, so a re-login
  * neither keeps the minutes the old grant had left nor piles up duplicates. Other
  * grants are left alone, and so is any grant issued at or after `accepted` (an
  * overlapping sign-in), so concurrent exchanges converge on the newest grant. Each
@@ -366,10 +369,12 @@ export const supersedeEarlierOAuthGrants = async (
         stored =>
             stored.grantId !== accepted.grantId &&
             stored.status === 'active' &&
-            stored.source.type === 'direct' &&
             stored.client.id === accepted.client.id &&
             stored.issuedAt < accepted.issuedAt &&
-            sameScopes(scopesForAccess(stored.access), wanted)
+            (stored.source.type === 'direct'
+                ? sameScopes(scopesForAccess(stored.access), wanted)
+                : accepted.source.type === 'consentflow' &&
+                  stored.source.contractUri === accepted.source.contractUri)
     );
     const revoked: string[] = [];
     for (const stored of earlier) {
@@ -430,8 +435,11 @@ export const oauthClientContract = (
     const name = (ticket.clientIdHost ?? ticket.clientName).slice(0, 200);
     const description = `Use your info in ${name}`.slice(0, 1000);
     return {
-        contractId: `hcp-oauth-${hex(`${ticket.clientDid}\n${categories.join(' ')}`, 32)}`,
-        owner: { profileId: `hcp-oauth-${hex(ticket.clientDid, 24)}`, displayName: name },
+        contractId: `${OAUTH_CLIENT_ID_PREFIX}${hex(`${ticket.clientDid}\n${categories.join(' ')}`, 32)}`,
+        owner: {
+            profileId: `${OAUTH_CLIENT_ID_PREFIX}${hex(ticket.clientDid, 24)}`,
+            displayName: name,
+        },
         name,
         description,
         hcp: {

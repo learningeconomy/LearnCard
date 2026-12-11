@@ -258,7 +258,10 @@ contractVersion } })` issues the grant. Only the agent DID and the version the
   already held reaches the grant again: the person allowed it.
 - Allowing the contract again issues a new grant pinned to the current version and
   revokes the earlier ones for that agent and contract (`grant.revoked` with
-  `data: { reason: 'superseded', supersededBy }`).
+  `data: { reason: 'superseded', supersededBy }`). Not for an OAuth client's sign-in
+  contract (owner profile id prefix `hcp-oauth-`, LC-2461): the earlier grant is the one a
+  host's token is bound to, so the AS revokes it only after the new sign-in's code is
+  exchanged.
 - Versioning reuses LC-2194: an HCP change creates a contract version like any
   other. `classifyHcpChange` (`@learncard/helpers`) classifies it; anything that
   reaches further (new agent, category, action or purpose, a changed purpose

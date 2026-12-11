@@ -142,18 +142,22 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
 
     afterAll(() => new Promise<void>(resolve => server.close(() => resolve())));
 
-    const signIn = async (scope = SCOPE) => {
-        const registered = await fetch(`${baseUrl}/oauth/register`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-                redirect_uris: [REDIRECT],
-                client_name: 'Claude Code (test)',
-                grant_types: ['authorization_code', 'refresh_token'],
-            }),
-        });
-        expect(registered.status).toBe(201);
-        const { client_id: clientId } = (await registered.json()) as { client_id: string };
+    /** A new sign-in; `again` signs in a client that registered earlier. */
+    const signIn = async (scope = SCOPE, again?: string) => {
+        let clientId = again;
+        if (!clientId) {
+            const registered = await fetch(`${baseUrl}/oauth/register`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                    redirect_uris: [REDIRECT],
+                    client_name: 'Claude Code (test)',
+                    grant_types: ['authorization_code', 'refresh_token'],
+                }),
+            });
+            expect(registered.status).toBe(201);
+            clientId = ((await registered.json()) as { client_id: string }).client_id;
+        }
         const verifier = createCodeVerifier();
         const url = new URL(`${baseUrl}/oauth/authorize`);
         for (const [key, value] of Object.entries({
@@ -274,6 +278,65 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
         const dead = await refresh(clientId, next.refresh_token);
         expect(dead.status).toBe(400);
         expect(await dead.json()).toMatchObject({ error: 'invalid_grant' });
+    });
+
+    it('replaces the working grant only once a second sign-in is exchanged, not when it is abandoned', async () => {
+        const first = await signIn();
+        const prepared = await prepareOAuthConsent(
+            subject,
+            { ticket: first.ticket },
+            config,
+            ensure
+        );
+        const { grant: working } = await accept(prepared.contractUri, first.clientDid, [
+            'general_preferences',
+        ]);
+        const firstApproval = await approveOAuthFromTerms(
+            harness.deps,
+            subject,
+            { ticket: first.ticket },
+            config
+        );
+        const firstFinish = await finish(firstApproval.completeUrl, first.clientId);
+        const firstToken = (await (await firstFinish.exchange(first.verifier)).json()) as {
+            access_token: string;
+        };
+        const bearer = (accessToken: string) =>
+            resolveBearerToGrant(harness.deps, tokens, accessToken);
+        expect(await bearer(firstToken.access_token)).toMatchObject({ ok: true });
+
+        // The same host signs in again and the person continues, which issues a new grant.
+        harness.advance(1000);
+        const second = await signIn(SCOPE, first.clientId);
+        const again = await prepareOAuthConsent(subject, { ticket: second.ticket }, config, ensure);
+        expect(again.contractUri).toBe(prepared.contractUri);
+        const { grant: replacement } = await accept(again.contractUri, second.clientDid, [
+            'general_preferences',
+        ]);
+        expect(replacement.grantId).not.toBe(working.grantId);
+        const secondApproval = await approveOAuthFromTerms(
+            harness.deps,
+            subject,
+            { ticket: second.ticket },
+            config
+        );
+
+        // Abandoned here (the code is never exchanged): the host's token still works.
+        expect(await bearer(firstToken.access_token)).toMatchObject({ ok: true });
+        expect((await harness.store.getGrant(working.grantId))?.status).toBe('active');
+
+        // Exchanged: now the earlier grant gives way and its token stops.
+        const secondFinish = await finish(secondApproval.completeUrl, second.clientId);
+        const secondRes = await secondFinish.exchange(second.verifier);
+        expect(secondRes.status).toBe(200);
+        const secondToken = (await secondRes.json()) as { access_token: string };
+        expect(await bearer(secondToken.access_token)).toMatchObject({ ok: true });
+        expect(await bearer(firstToken.access_token)).toEqual({
+            ok: false,
+            status: 401,
+            error: 'revoked_grant',
+        });
+        expect((await harness.store.getGrant(working.grantId))?.status).toBe('revoked');
     });
 
     it('reads a category for a host that asked only to write it', async () => {

@@ -22,6 +22,7 @@ import {
     DURATION_MS,
     earlier,
     effectiveGrant,
+    isOAuthClientContract,
     liveTerms,
     namesContract,
     narrow,
@@ -225,6 +226,11 @@ export const createGrant = async (
 /**
  * Allowing a contract again replaces the subject's earlier grants to the same client
  * under the same contract: they are revoked, naming the grant that replaced them.
+ *
+ * Not for an OAuth client's sign-in contract (LC-2461): there the earlier grant is the
+ * one a working host holds a token for, and a sign-in that is abandoned or fails must not
+ * cut it off. The AS supersedes it after the new code is exchanged
+ * (`supersedeEarlierOAuthGrants`).
  */
 const supersede = async (
     deps: HcpV1Deps,
@@ -233,6 +239,8 @@ const supersede = async (
 ): Promise<void> => {
     const { source } = replacement;
     if (source.type !== 'consentflow') return;
+    const contract = await deps.contracts.current(source.contractUri);
+    if (contract && isOAuthClientContract(contract)) return;
     const earlierGrants = (await deps.store.listGrants(replacement.subjectDid, 'active')).filter(
         grant =>
             grant.grantId !== replacement.grantId &&

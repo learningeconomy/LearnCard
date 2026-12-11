@@ -91,7 +91,10 @@ MCP tools + Unit 3 conformance live under `../mcp/`. Official `conformsTo` Part 
 
 Re-login (supersede): only a successful `/oauth/token` exchange revokes the person's
 earlier active direct grants to the same client with exactly the same scopes, as
-`superseded`. Approving, an issued but unredeemed code, or a failed exchange revokes
+`superseded`. When the exchanged grant came from ConsentFlow, it also revokes the earlier
+grants to that client under the same contract: `hcp.v1.grants.create` does not supersede
+for a sign-in contract (owner id prefix `hcp-oauth-`), so an abandoned sign-in never cuts
+off the host's working token. Approving, an issued but unredeemed code, or a failed exchange revokes
 nothing, so the working grant survives. Only grants issued strictly before the
 exchanged one are revoked, each by the store's conditional active->revoked transition,
 so retries are no-ops and overlapping exchanges (even on separate instances) converge
