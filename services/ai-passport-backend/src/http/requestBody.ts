@@ -96,6 +96,7 @@ export const readBoundedRequestBody = async (
 
 const requestBodyLimit = (pathname: string): number => {
     if (pathname === '/credentials/parse-file/reservations') return 0;
+    if (pathname === '/threads/tutor-recognition') return 1024;
     if (pathname.startsWith('/auth/')) return MAX_AUTH_REQUEST_BODY_BYTES;
     if (pathname.startsWith('/insights/') || pathname.startsWith('/oauth/'))
         return MAX_PUBLIC_REQUEST_BODY_BYTES;

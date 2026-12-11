@@ -979,13 +979,11 @@ export const useWallet = () => {
         location: 'SQLite' | 'LearnCloud' | 'all' = 'LearnCloud'
     ) => {
         const wallet = await getWallet();
-        let credentials: LCR[] = [];
-
         if (category && category !== 'Achievement' && location === 'LearnCloud') {
             return wallet.index[location].get<LCR>({ category });
         }
 
-        credentials = await wallet.index[location].get<LCR>();
+        const credentials = await wallet.index[location].get<LCR>();
 
         if (!category) return credentials;
 
@@ -1040,18 +1038,23 @@ export const useWallet = () => {
     };
 
     // Remove all credentials
-    const removeAllVCsFromWallet = async () => {
-        const wallet = await getWallet();
+    const removeAllVCsFromWallet = async (primaryWallet?: BespokeLearnCard) => {
+        const wallet = primaryWallet ?? (await getWallet());
 
         try {
-            await Promise.all([
+            const [, remoteRemoved] = await Promise.all([
                 wallet.index.SQLite?.removeAll?.(),
                 wallet.index.LearnCloud.removeAll?.(),
             ]);
+            // Account deletion requires a positive acknowledgement from the remote index.
+            if (primaryWallet && remoteRemoved !== true) return false;
 
-            await queueAiInsightRefreshAfterWalletRemoval('bulk credential removal', {
-                location: 'all',
-            });
+            // Account deletion must not reopen a wallet or queue new AI Passport work.
+            if (!primaryWallet) {
+                await queueAiInsightRefreshAfterWalletRemoval('bulk credential removal', {
+                    location: 'all',
+                });
+            }
 
             return true;
         } catch (e) {

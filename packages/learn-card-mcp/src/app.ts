@@ -27,12 +27,23 @@ export type McpEvent =
 
 export type McpServerInfo = { name: string; version: string };
 
+const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
+
+/** Static HTML served to MCP Apps-capable clients through resources/read. */
+export type McpUiResource = {
+    uri: `ui://${string}`;
+    name: string;
+    html: string;
+};
+
 export type McpAuthOptions = {
     provider: ProxyOAuthServerProvider;
     /** Authorization server issuer advertised in OAuth metadata. */
     issuerUrl: string;
     /** Preserve issuer identifiers that differ from their URL serialization. */
     preserveIssuerIdentifier?: boolean;
+    /** Publish resource metadata only when the issuer hosts its own OAuth endpoints. */
+    externalAuthorizationServer?: boolean;
     /** Public URL of this MCP server. */
     baseUrl: string;
     scopesSupported?: string[];
@@ -45,6 +56,7 @@ export type CreateMcpAppOptions = {
     serverInfo: McpServerInfo;
     /** Tools registered on every per-request server. A function is re-run per request. */
     tools: readonly McpToolDefinition[] | (() => readonly McpToolDefinition[]);
+    uiResources?: readonly McpUiResource[];
     auth: McpAuthOptions;
     /** Path the StreamableHTTP endpoint is mounted on. Defaults to `/`. */
     mcpPath?: string;
@@ -82,9 +94,26 @@ const withToolArguments = (message: unknown): unknown => {
 export const createMcpServer = (
     serverInfo: McpServerInfo,
     tools: readonly McpToolDefinition[],
-    onToolError?: () => void
+    onToolError?: () => void,
+    uiResources: readonly McpUiResource[] = []
 ): McpServer => {
     const server = new McpServer(serverInfo);
+    const uiResourceUris = new Set<string>();
+    for (const { uri, name, html } of uiResources) {
+        if (!uri.startsWith('ui://') || !URL.parse(uri)?.hostname) {
+            throw new Error('MCP Apps resource needs a ui:// URI with a host');
+        }
+        if (uiResourceUris.has(uri)) throw new Error(`Duplicate MCP Apps resource ${uri}`);
+        uiResourceUris.add(uri);
+        server.registerResource(name, uri, { mimeType: MCP_APP_MIME_TYPE }, async () => ({
+            contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text: html }],
+        }));
+    }
+    for (const tool of tools) {
+        if (tool.uiResourceUri && !uiResourceUris.has(tool.uiResourceUri)) {
+            throw new Error(`MCP tool ${tool.name} references an unregistered UI resource`);
+        }
+    }
     registerMcpTools(server, tools, onToolError);
     return server;
 };
@@ -94,10 +123,17 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
     const emit = options.onEvent ?? (() => undefined);
     const mcpPath = options.mcpPath ?? '/';
     const { auth } = options;
+    const buildServer = (onToolError?: () => void) =>
+        createMcpServer(
+            options.serverInfo,
+            resolveTools(options.tools),
+            onToolError,
+            options.uiResources
+        );
 
-    // Fail at startup, not on the first request, when a tool is missing annotations.
+    // Report invalid tool and UI definitions at startup.
     // This validation-only server never connects, so it owns no transport to close.
-    createMcpServer(options.serverInfo, resolveTools(options.tools));
+    buildServer();
 
     const app = express();
     if (options.allowedOrigins) {
@@ -126,26 +162,30 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
         resourceMetadataUrl.pathname = auth.protectedResourceMetadataPath;
     }
 
-    if (issuer !== oauth.issuerUrl.href) {
-        // Mount first so discovery preserves the issuer before the SDK router can normalize it.
-        app.use(
-            mcpAuthMetadataRouter({
-                oauthMetadata: { ...createOAuthMetadata(oauth), issuer },
-                resourceServerUrl: oauth.baseUrl,
-                scopesSupported: oauth.scopesSupported,
-            })
-        );
+    const resourceMetadata = () =>
+        metadataHandler({
+            resource: oauth.baseUrl.href,
+            authorization_servers: [issuer],
+            scopes_supported: oauth.scopesSupported,
+        });
+
+    if (auth.externalAuthorizationServer) {
+        app.use(new URL(canonicalMetadataUrl).pathname, resourceMetadata());
+    } else {
+        if (issuer !== oauth.issuerUrl.href) {
+            // Mount first so discovery preserves the issuer before the SDK router can normalize it.
+            app.use(
+                mcpAuthMetadataRouter({
+                    oauthMetadata: { ...createOAuthMetadata(oauth), issuer },
+                    resourceServerUrl: oauth.baseUrl,
+                    scopesSupported: oauth.scopesSupported,
+                })
+            );
+        }
+        app.use(mcpAuthRouter(oauth));
     }
-    app.use(mcpAuthRouter(oauth));
     if (resourceMetadataUrl.href !== canonicalMetadataUrl) {
-        app.use(
-            resourceMetadataUrl.pathname,
-            metadataHandler({
-                resource: oauth.baseUrl.href,
-                authorization_servers: [issuer],
-                scopes_supported: oauth.scopesSupported,
-            })
-        );
+        app.use(resourceMetadataUrl.pathname, resourceMetadata());
     }
 
     if (options.skills?.length) {
@@ -186,11 +226,7 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
                     sessionIdGenerator: undefined,
                     enableJsonResponse: true,
                 });
-                const server = createMcpServer(
-                    options.serverInfo,
-                    resolveTools(options.tools),
-                    () => emit('error', 'request_failed')
-                );
+                const server = buildServer(() => emit('error', 'request_failed'));
 
                 res.on('close', () => {
                     // Closing the server closes its transport; close the transport too in

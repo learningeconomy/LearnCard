@@ -82,7 +82,7 @@ const AddressBookTabs: React.FC<{
                         autocapitalize="on"
                         placeholder={m['common.search']()}
                         value={search}
-                        className="bg-grayscale-100 text-grayscale-800 ion-padding rounded-[15px] text-base font-medium tracking-wider subpixel-antialiased pl-[40px]!"
+                        className="bg-grayscale-100 text-grayscale-800 ion-padding rounded-[15px] text-base font-medium tracking-wider subpixel-antialiased pl-[48px]!"
                         onIonInput={e => handleSearch(e.detail.value as string)}
                         debounce={500}
                         type="text"

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createRecognitionMcpApp } from './app';
 import {
     createRecognitionMcpAuth,
+    RECOGNITION_AUTHOR_SCOPE,
     RECOGNITION_DRAFT_SCOPE,
     type RecognitionOAuthClaims,
 } from './auth';
@@ -113,9 +114,10 @@ const rpc = (
     token: string | undefined,
     method = 'tools/list',
     params: unknown = {},
-    { signal, origin }: { signal?: AbortSignal; origin?: string } = {}
+    { signal, origin }: { signal?: AbortSignal; origin?: string } = {},
+    endpoint = loopback
 ) =>
-    fetch(`${loopback}/`, {
+    fetch(endpoint + '/', {
         method: 'POST',
         headers: {
             ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -211,6 +213,115 @@ describe('Recognition MCP HTTP authentication', () => {
             expect(resolveGrant).not.toHaveBeenCalled();
         }
     );
+
+    it('requests only the missing scope from its own metadata after verifying the other scope', async () => {
+        const authorGrantId = 'author-grant';
+        const publishRecognitionTemplate = vi.fn();
+        const app = createRecognitionMcpApp({
+            auth: {
+                ...auth,
+                resolveAuthorGrant: async ({ grantId }) =>
+                    grantId === authorGrantId ? grantId : null,
+            },
+            brain,
+            authorBrain: { draftRecognitionTemplate: vi.fn(), publishRecognitionTemplate },
+        });
+        const scopedServer = await new Promise<Server>(resolve => {
+            const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+        });
+        try {
+            const endpoint = 'http://127.0.0.1:' + (scopedServer.address() as AddressInfo).port;
+            const draftOnly = mintFixture();
+            const authorOnly = mintFixture({ authorGrantId, scopes: [RECOGNITION_AUTHOR_SCOPE] });
+            const cases = [
+                {
+                    token: draftOnly,
+                    tool: {
+                        name: 'publish_recognition_template',
+                        arguments: { boostId: draftInput.boostId },
+                    },
+                    scope: RECOGNITION_AUTHOR_SCOPE,
+                },
+                {
+                    token: authorOnly,
+                    tool: { name: 'list_recognition_templates', arguments: {} },
+                    scope: RECOGNITION_DRAFT_SCOPE,
+                },
+            ];
+            const metadata = new URL('.well-known/oauth-protected-resource', resourceUrl).href;
+            for (const { token, tool, scope } of cases) {
+                const result = await rpc(token, 'tools/call', tool, undefined, endpoint);
+                expect(result.status).toBe(200);
+                const response = await result.json();
+                expect(response).toMatchObject({
+                    result: {
+                        structuredContent: { error: { code: 'unauthorized' } },
+                        _meta: {
+                            'mcp/www_authenticate': [
+                                'Bearer resource_metadata="' +
+                                    metadata +
+                                    '", error="insufficient_scope", ' +
+                                    'error_description="Authorize this Recognition action", scope="' +
+                                    scope +
+                                    '"',
+                            ],
+                        },
+                        isError: true,
+                    },
+                });
+                expect(JSON.stringify(response)).not.toContain(token);
+            }
+            expect(publishRecognitionTemplate).not.toHaveBeenCalled();
+            expect(listRecognitionTemplates).not.toHaveBeenCalled();
+
+            const unverified = await rpc(
+                mintFixture({ audience: 'https://other.example.test/' }),
+                'tools/call',
+                cases[0]?.tool,
+                undefined,
+                endpoint
+            );
+            expect(unverified.status).toBe(401);
+            expect(await unverified.json()).toMatchObject({ error: 'invalid_token' });
+
+            const published = {
+                boostId: draftInput.boostId,
+                boostUri: 'lc:network:example.test/trpc:boost:' + draftInput.boostId,
+                name: 'Reviewed badge',
+                status: 'PROVISIONAL',
+            };
+            publishRecognitionTemplate.mockResolvedValueOnce(published);
+            const publish = (lock?: boolean) =>
+                rpc(
+                    authorOnly,
+                    'tools/call',
+                    {
+                        name: 'publish_recognition_template',
+                        arguments: {
+                            boostId: draftInput.boostId,
+                            ...(lock === undefined ? {} : { lock }),
+                        },
+                    },
+                    undefined,
+                    endpoint
+                );
+            await expect((await publish()).json()).resolves.toMatchObject({
+                result: { structuredContent: published },
+            });
+            publishRecognitionTemplate.mockResolvedValueOnce({ ...published, status: 'LIVE' });
+            await expect((await publish(true)).json()).resolves.toMatchObject({
+                result: { structuredContent: { ...published, status: 'LIVE' } },
+            });
+            expect(
+                publishRecognitionTemplate.mock.calls.map(([, arguments_]) => arguments_)
+            ).toEqual([
+                { boostId: draftInput.boostId },
+                { boostId: draftInput.boostId, lock: true },
+            ]);
+        } finally {
+            await new Promise<void>(resolve => scopedServer.close(() => resolve()));
+        }
+    });
 
     it('requires a live grant before returning the MCP tool catalog', async () => {
         resolveGrant.mockResolvedValue(null);
@@ -499,5 +610,63 @@ describe('Recognition MCP tool responses', () => {
                 },
             },
         });
+    });
+
+    it('reports malformed template mutation receipts as upstream failures', async () => {
+        const authorGrantId = 'author-grant';
+        const malformedReceipt = vi.fn().mockResolvedValue({ boostId: 'invalid-template-id' });
+        const app = createRecognitionMcpApp({
+            auth: {
+                ...auth,
+                resolveAuthorGrant: async ({ grantId }) =>
+                    grantId === authorGrantId ? grantId : null,
+            },
+            brain,
+            authorBrain: {
+                draftRecognitionTemplate: malformedReceipt,
+                publishRecognitionTemplate: malformedReceipt,
+            },
+        });
+        const authorServer = await new Promise<Server>(resolve => {
+            const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+        });
+
+        try {
+            const endpoint = 'http://127.0.0.1:' + (authorServer.address() as AddressInfo).port;
+            const token = mintFixture({ authorGrantId, scopes: [RECOGNITION_AUTHOR_SCOPE] });
+            const tools = [
+                {
+                    name: 'draft_recognition_template',
+                    arguments: {
+                        template: {
+                            name: 'Reviewed badge',
+                            description: 'Recognizes mentoring',
+                            criteria: { narrative: 'Mentored a learner' },
+                        },
+                    },
+                },
+                {
+                    name: 'publish_recognition_template',
+                    arguments: { boostId: draftInput.boostId },
+                },
+            ];
+            for (const tool of tools) {
+                const response = await rpc(token, 'tools/call', tool, undefined, endpoint);
+                expect(response.status).toBe(200);
+                expect(await response.json()).toMatchObject({
+                    result: {
+                        isError: true,
+                        structuredContent: {
+                            error: {
+                                code: 'upstream_unavailable',
+                                message: 'The Recognition service returned an invalid response.',
+                            },
+                        },
+                    },
+                });
+            }
+        } finally {
+            await new Promise<void>(resolve => authorServer.close(() => resolve()));
+        }
     });
 });

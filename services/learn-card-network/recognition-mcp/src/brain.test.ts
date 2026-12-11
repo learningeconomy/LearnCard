@@ -2,6 +2,8 @@ import type { AddressInfo } from 'node:net';
 import { createServer } from 'node:http';
 import { RegExpTransformer } from '@learncard/helpers';
 import {
+    RecognitionBatchIdValidator,
+    RecognitionBatchInputValidator,
     RecognitionDraftInputValidator,
     RecognitionTemplateListInputValidator,
 } from '@learncard/types';
@@ -27,6 +29,9 @@ const page = { records: [{ boostId: templateId, name: 'Mentorship', status: 'LIV
 
 const onList = vi.fn();
 const onDraft = vi.fn();
+const onBinding = vi.fn();
+const onAssembleBatch = vi.fn();
+const onBatchStatus = vi.fn();
 const getBrainCredential = vi.fn();
 const t = initTRPC.context<{ authorization: string | undefined }>().create({
     transformer: {
@@ -45,6 +50,11 @@ const server = createHTTPServer({
     createContext: ({ req }) => ({ authorization: req.headers.authorization }),
     router: t.router({
         recognition: t.router({
+            getDraftGrantBinding: api.query(() => onBinding()),
+            assembleBatch: api
+                .input(RecognitionBatchInputValidator)
+                .mutation(() => onAssembleBatch()),
+            getBatchStatus: api.input(RecognitionBatchIdValidator).query(() => onBatchStatus()),
             listRecognitionTemplates: api
                 .input(RecognitionTemplateListInputValidator)
                 .query(({ input: options }) => onList(options)),
@@ -75,9 +85,34 @@ beforeEach(() => {
     getBrainCredential.mockResolvedValue(apiToken);
     onList.mockReturnValue(page);
     onDraft.mockReturnValue(draft);
+    onBinding.mockReturnValue({ grantId: binding.grantId });
 });
 
 describe('Recognition Brain client', () => {
+    it('checks the returned Brain grant against the authorized binding', async () => {
+        const brain = createRecognitionBrain({ brainUrl, getBrainCredential });
+
+        await expect(brain.resolveGrant(binding)).resolves.toBe(binding.grantId);
+        onBinding.mockReturnValue({ grantId: 'another-live-grant' });
+        await expect(brain.resolveGrant(binding)).resolves.toBeNull();
+        expect(onList).not.toHaveBeenCalled();
+    });
+
+    it('distinguishes a denied binding from an unavailable Brain service', async () => {
+        const brain = createRecognitionBrain({ brainUrl, getBrainCredential });
+        onBinding.mockImplementationOnce(() => {
+            throw new TRPCError({ code: 'UNAUTHORIZED' });
+        });
+        await expect(brain.resolveGrant(binding)).resolves.toBeNull();
+
+        onBinding.mockImplementationOnce(() => {
+            throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+        });
+        await expect(brain.resolveGrant(binding)).rejects.toMatchObject({
+            code: 'upstream_unavailable',
+        });
+    });
+
     it.each([
         'http://brain.example.test/trpc',
         'https://user@brain.example.test/trpc',
@@ -141,8 +176,31 @@ describe('Recognition Brain client', () => {
         expect(onDraft).not.toHaveBeenCalled();
     });
 
+    it('describes an unavailable batch or nomination without leaking upstream errors', async () => {
+        const notFound = () => {
+            throw new TRPCError({ code: 'NOT_FOUND', message: 'Private Brain response' });
+        };
+        onAssembleBatch.mockImplementation(notFound);
+        onBatchStatus.mockImplementation(notFound);
+        const brain = createRecognitionBrain({ brainUrl, getBrainCredential });
+
+        await expect(
+            brain.assembleBatch(binding, { draftIds: [draft.draftId] })
+        ).rejects.toMatchObject({
+            code: 'forbidden',
+            message: 'One or more badge nominations in this batch are unavailable.',
+        });
+        await expect(
+            brain.getBatchStatus(binding, { batchId: 'a'.repeat(64) })
+        ).rejects.toMatchObject({
+            code: 'forbidden',
+            message: 'This Recognition batch is unavailable.',
+        });
+    });
+
     it.each([
         ['FORBIDDEN', 'forbidden', 'This badge template is unavailable.'],
+        ['NOT_FOUND', 'forbidden', 'This badge template is unavailable.'],
         ['TOO_MANY_REQUESTS', 'rate_limited', 'The Recognition draft limit was reached.'],
         [
             'INTERNAL_SERVER_ERROR',

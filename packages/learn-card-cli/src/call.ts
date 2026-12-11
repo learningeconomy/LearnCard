@@ -17,6 +17,7 @@ import { METHOD_SIGNATURES } from './generated/method-signatures';
 import {
     CHAIN_METHODS,
     ETHEREUM_DEFAULT_CHAIN,
+    ETHEREUM_METHODS,
     STATIC_INVOKE_METHODS,
     classifyMethod,
     suggestMethods,
@@ -171,7 +172,15 @@ export const assertCallAllowed = (
             `${method} submits an Ethereum transaction, so it needs --chain naming the chain you intend.`,
             {
                 code: 'CHAIN_REQUIRED',
-                hint: `The Ethereum plugin defaults to ${ETHEREUM_DEFAULT_CHAIN} (real funds) regardless of --network. Pass a testnet such as --chain sepolia; any mainnet (Ethereum, Polygon, Arbitrum, Optimism, ...) moves real funds, so name it only if you mean that, and check first with --dry-run.`,
+                hint: `The Ethereum plugin is disabled by default (and defaults to ${ETHEREUM_DEFAULT_CHAIN} when enabled without a network), independent of --network. Pass a testnet such as --chain sepolia; any mainnet (Ethereum, Polygon, Arbitrum, Optimism, ...) moves real funds, so name it only if you mean that, and check first with --dry-run.`,
+            }
+        );
+    if (ETHEREUM_METHODS.has(method) && !options.chain)
+        throw new CliError(
+            `${method} requires the optional Ethereum plugin, so it needs --chain naming the chain you intend.`,
+            {
+                code: 'CHAIN_REQUIRED',
+                hint: 'The Ethereum plugin is disabled by default. Pass --chain <name> (e.g. --chain sepolia) to enable it for this call.',
             }
         );
 };
@@ -208,19 +217,27 @@ const listEntries = (names: readonly string[]): CallListEntry[] =>
  * an identity.
  */
 export const runCallList = async (options: CallOptions): Promise<void> => {
+    const chain = options.chain === undefined ? undefined : normalizeChain(options.chain);
     const project = await loadProject(process.cwd());
     let names: readonly string[];
     let source: 'wallet' | 'static';
     if (project.env.SECURE_SEED && !options.dryRun) {
         // Enumerating must not write: no .env rewrite and no LearnCloud DID association.
-        const readOnly = { ...options, readOnly: true, associateDids: false };
+        const readOnly = {
+            ...options,
+            readOnly: true,
+            associateDids: false,
+            ...(chain && { ethereumChain: chain }),
+        };
         const learnCard = options.as
             ? await connectAsManaged(project, readOnly, options.as)
             : await connect(project, readOnly);
         names = invokeMethods(learnCard.invoke as unknown as Invoke);
         source = 'wallet';
     } else {
-        names = STATIC_INVOKE_METHODS;
+        names = chain
+            ? [...STATIC_INVOKE_METHODS, ...ETHEREUM_METHODS].sort()
+            : STATIC_INVOKE_METHODS;
         source = 'static';
         out.log(
             options.dryRun
@@ -235,7 +252,7 @@ export const runCallList = async (options: CallOptions): Promise<void> => {
             `${entry.name.padEnd(width)}  ${entry.effect}${entry.secret ? ' (secret)' : ''}${entry.chain ? ' (on-chain)' : ''}`
         );
     out.log(
-        '\nread methods run as-is; write methods need --write; secret methods need --show-secret; on-chain methods need --chain.\nSignature and parameters for one: npx @learncard/cli call <method> --describe'
+        '\nread methods run as-is; write methods need --write; secret methods need --show-secret; Ethereum methods are off by default and need --chain <name>.\nSignature and parameters for one: npx @learncard/cli call <method> --describe'
     );
     out.set({ source, ...(options.dryRun ? { dryRun: true } : {}), methods });
 };
@@ -248,7 +265,7 @@ export const runCallList = async (options: CallOptions): Promise<void> => {
  * methods the catalog lacks, and the authoritative check runs after connecting.
  */
 export const assertLikelyKnownMethod = (method: string): void => {
-    if (STATIC_INVOKE_METHODS.includes(method)) return;
+    if (STATIC_INVOKE_METHODS.includes(method) || ETHEREUM_METHODS.has(method)) return;
     if (classifyMethod(method).effect === 'read') return;
     const suggestions = suggestMethods(method, STATIC_INVOKE_METHODS);
     if (suggestions.length === 0) return;
@@ -297,7 +314,7 @@ export const runCallDescribe = async (method: string | undefined): Promise<void>
         );
     const name = normalizeMethodName(method);
     const described = METHOD_SIGNATURES[name];
-    if (!described && !STATIC_INVOKE_METHODS.includes(name)) {
+    if (!described && !STATIC_INVOKE_METHODS.includes(name) && !ETHEREUM_METHODS.has(name)) {
         const suggestions = suggestMethods(name, STATIC_INVOKE_METHODS);
         throw new CliError(`Unknown method "${name}".`, {
             code: 'UNKNOWN_METHOD',
@@ -306,10 +323,11 @@ export const runCallDescribe = async (method: string | undefined): Promise<void>
     }
     const { effect, secret } = classifyMethod(name);
     const onChain = CHAIN_METHODS.has(name);
+    const needsChain = onChain || ETHEREUM_METHODS.has(name);
     const needs = [
         ...(effect === 'write' ? ['--write'] : []),
         ...(secret ? ['--show-secret'] : []),
-        ...(onChain ? ['--chain <name>'] : []),
+        ...(needsChain ? ['--chain <name>'] : []),
     ];
     const params = described ? signatureParameters(described.signature) : undefined;
     const required = params?.filter(param => !param.optional).length ?? 1;
@@ -369,6 +387,8 @@ export const runCall = async (
     const args = await parseCallArgs(options.args, io);
     const { effect, secret } = classifyMethod(name);
     const onChain = CHAIN_METHODS.has(name);
+    const isEthereum = ETHEREUM_METHODS.has(name);
+    const needsChain = onChain || isEthereum;
 
     if (options.dryRun) {
         // Reads .env only to report the network; never connects or writes.
@@ -377,7 +397,7 @@ export const runCall = async (
         const missing = [
             ...(effect === 'write' && !options.write ? ['--write'] : []),
             ...(secret && !options.showSecret ? ['--show-secret'] : []),
-            ...(onChain && !chain ? ['--chain <name>'] : []),
+            ...(needsChain && !chain ? ['--chain <name>'] : []),
         ];
         const allowed = missing.length === 0;
         const preview = {
@@ -391,27 +411,27 @@ export const runCall = async (
             as: options.as ?? null,
             network,
             identity: !!project.env.SECURE_SEED,
-            known: STATIC_INVOKE_METHODS.includes(name),
+            known: STATIC_INVOKE_METHODS.includes(name) || isEthereum,
             allowed,
             // Dry-run never connects: `effective` is what --chain will require the wallet
-            // to report, or the plugin default when --chain is missing.
-            ...((onChain || chain) && {
+            // to report, or null when --chain is missing (Ethereum plugin is off by default).
+            ...((needsChain || chain) && {
                 chain: {
-                    effective: chain ?? ETHEREUM_DEFAULT_CHAIN,
+                    effective: chain ?? null,
                     requested: chain ?? null,
                     pluginDefault: ETHEREUM_DEFAULT_CHAIN,
-                    required: onChain,
+                    required: needsChain,
                 },
             }),
         };
         out.log(
             `Would call ${name}(${args.length} arg${args.length === 1 ? '' : 's'}) as ${options.as ?? 'this folder'} on ${networkLabel(network)} [${effect}${secret ? ', secret' : ''}].`
         );
-        if (onChain || chain)
+        if (needsChain || chain)
             out.log(
                 chain
                     ? `Ethereum chain: ${chain} (checked against the wallet before submitting).`
-                    : `Ethereum chain: ${ETHEREUM_DEFAULT_CHAIN} by default, independent of --network; --chain is required to run it.`
+                    : `Ethereum plugin is disabled by default (defaults to ${ETHEREUM_DEFAULT_CHAIN} if opted in without a network); --chain is required to run it.`
             );
         if (!allowed) out.log(`Not allowed yet: add ${missing.join(' and ')} to run it.`);
         if (!preview.identity) out.log('No identity in this folder: the real call would fail.');
@@ -499,7 +519,7 @@ export const registerCallCommand = (program: Command, run: RunCommand): void => 
         .option('--show-secret', 'allow methods that return secrets (private keys, API tokens)')
         .option(
             '--chain <name>',
-            'Ethereum chain for on-chain methods (required for transferTokens; any mainnet moves real funds)'
+            'Enable the optional Ethereum plugin on this chain (required for Ethereum methods such as transferTokens and getEthereumAddress; any mainnet moves real funds)'
         )
         .option('--dry-run', 'print the method, arguments and classification without connecting')
         .option('--list', 'list invoke methods with their read/write classification')

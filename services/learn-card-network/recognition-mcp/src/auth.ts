@@ -1,5 +1,6 @@
 import {
     createOAuthProxyProvider,
+    DEFAULT_OAUTH_PATHS,
     InsufficientScopeError,
     InvalidTokenError,
     McpToolError,
@@ -13,6 +14,16 @@ import type { RecognitionBinding } from './brain';
 import { fetchRecognitionEndpoint, parseRecognitionEndpoint } from './endpoint';
 
 export const RECOGNITION_DRAFT_SCOPE = 'recognition:draft';
+export const RECOGNITION_AUTHOR_SCOPE = 'recognition:author';
+
+type RecognitionScope = typeof RECOGNITION_DRAFT_SCOPE | typeof RECOGNITION_AUTHOR_SCOPE;
+
+// Associate challenges with the provider-verifiable AuthInfo object. Token claims and request
+// parameters cannot supply this metadata or change where clients look for authorization.
+const scopeChallenges = new WeakMap<
+    NonNullable<McpToolContext['authInfo']>,
+    ReadonlyMap<RecognitionScope, string>
+>();
 
 export type RecognitionOAuthClaims = {
     issuer: string;
@@ -20,13 +31,15 @@ export type RecognitionOAuthClaims = {
     subject: string;
     clientId: string;
     /** Exact Recognition grant bound to the token by the verified authorization. */
-    grantId: string;
+    grantId?: string;
+    /** Separately consented authority to author templates in the organization. */
+    authorGrantId?: string;
     scopes: readonly string[];
     /** OAuth expiration time in Unix seconds. */
     expiresAt: number;
 };
 
-type OAuthGrantBinding = Pick<RecognitionOAuthClaims, 'subject' | 'clientId' | 'grantId'>;
+type OAuthGrantBinding = Pick<RecognitionOAuthClaims, 'subject' | 'clientId'> & { grantId: string };
 
 export type RecognitionMcpAuthOptions = Omit<
     OAuthProxyOptions,
@@ -37,10 +50,13 @@ export type RecognitionMcpAuthOptions = Omit<
     /** Dedicated MCP origin. Discovery advertises the canonical URL, including its root slash. */
     resourceUrl: string;
     authorizationServerUrl?: string;
+    externalAuthorizationServer?: boolean;
     /** Verify the access token cryptographically or by introspection. Return null if invalid. */
     verifyOAuthAccessToken: (token: string) => Promise<RecognitionOAuthClaims | null>;
     /** Return the exact grant ID if the verified subject, client and grant are still bound. */
     resolveGrant: (binding: OAuthGrantBinding) => Promise<string | null>;
+    /** Enable the author scope only when the host can resolve its separate live binding. */
+    resolveAuthorGrant?: (binding: OAuthGrantBinding) => Promise<string | null>;
 };
 
 const getRootResourceUrl = (value: string): string => {
@@ -55,15 +71,26 @@ const getRootResourceUrl = (value: string): string => {
 const isIdentifier = (value: unknown): value is string =>
     typeof value === 'string' && value.length > 0 && value === value.trim();
 
-export const getRecognitionBinding = (context: McpToolContext): RecognitionBinding => {
-    const grantId = context.authInfo?.extra?.grantId;
-    const clientId = context.authInfo?.extra?.clientId;
+const getBindingForScope = (
+    context: McpToolContext,
+    scope: RecognitionScope,
+    grantField: 'grantId' | 'authorGrantId'
+): RecognitionBinding => {
+    const { authInfo } = context;
+    const grantId = authInfo?.extra?.[grantField];
+    const clientId = authInfo?.extra?.clientId;
+    if (authInfo && !authInfo.scopes.includes(scope)) {
+        const challenge = scopeChallenges.get(authInfo)?.get(scope);
+        if (challenge) {
+            throw new McpToolError('unauthorized', 'Authorize this Recognition action', challenge);
+        }
+    }
 
     if (
         !isIdentifier(grantId) ||
         !isIdentifier(clientId) ||
-        clientId !== context.authInfo?.clientId ||
-        !context.authInfo.scopes.includes(RECOGNITION_DRAFT_SCOPE)
+        clientId !== authInfo?.clientId ||
+        !authInfo.scopes.includes(scope)
     ) {
         throw new McpToolError('unauthorized', 'Connect an authorized Recognition account');
     }
@@ -71,15 +98,38 @@ export const getRecognitionBinding = (context: McpToolContext): RecognitionBindi
     return { grantId, clientId };
 };
 
+export const getRecognitionBinding = (context: McpToolContext): RecognitionBinding =>
+    getBindingForScope(context, RECOGNITION_DRAFT_SCOPE, 'grantId');
+
+export const getRecognitionAuthorBinding = (context: McpToolContext): RecognitionBinding =>
+    getBindingForScope(context, RECOGNITION_AUTHOR_SCOPE, 'authorGrantId');
+
 export const createRecognitionMcpAuth = ({
     issuerUrl,
     resourceUrl,
     authorizationServerUrl = issuerUrl,
+    externalAuthorizationServer,
     verifyOAuthAccessToken,
     resolveGrant,
+    resolveAuthorGrant,
     ...proxyOptions
 }: RecognitionMcpAuthOptions): McpAuthOptions => {
     const audience = getRootResourceUrl(resourceUrl);
+    const metadataUrl = new URL(DEFAULT_OAUTH_PATHS.PROTECTED_RESOURCE_METADATA, audience).href;
+    const supportedScopes: RecognitionScope[] = resolveAuthorGrant
+        ? [RECOGNITION_DRAFT_SCOPE, RECOGNITION_AUTHOR_SCOPE]
+        : [RECOGNITION_DRAFT_SCOPE];
+    const challenges = new Map(
+        supportedScopes.map(scope => [
+            scope,
+            'Bearer resource_metadata="' +
+                metadataUrl +
+                '", error="insufficient_scope", ' +
+                'error_description="Authorize this Recognition action", scope="' +
+                scope +
+                '"',
+        ])
+    );
     const issuer = parseRecognitionEndpoint(issuerUrl, 'Recognition OAuth issuer');
     // A bare origin is canonical when the issuer publishes it without a trailing slash.
     if (issuer.href !== issuerUrl && issuer.origin !== issuerUrl) {
@@ -116,36 +166,59 @@ export const createRecognitionMcpAuth = ({
                 claims.audience !== audience ||
                 !isIdentifier(claims.subject) ||
                 !isIdentifier(claims.clientId) ||
-                !isIdentifier(claims.grantId) ||
                 !Number.isFinite(claims.expiresAt) ||
                 claims.expiresAt <= Date.now() / 1000
             ) {
                 throw new InvalidTokenError('Invalid or expired Recognition access token');
             }
 
-            if (!Array.isArray(claims.scopes) || !claims.scopes.includes(RECOGNITION_DRAFT_SCOPE)) {
-                throw new InsufficientScopeError('Recognition draft access is required');
+            const hasDraftScope =
+                Array.isArray(claims.scopes) && claims.scopes.includes(RECOGNITION_DRAFT_SCOPE);
+            const hasAuthorScope =
+                Array.isArray(claims.scopes) && claims.scopes.includes(RECOGNITION_AUTHOR_SCOPE);
+            if (!hasDraftScope && !(hasAuthorScope && resolveAuthorGrant)) {
+                throw new InsufficientScopeError('An authorized Recognition scope is required');
             }
 
-            const { subject, clientId, grantId, expiresAt } = claims;
-            let liveGrantId: string | null;
-            try {
-                liveGrantId = await resolveGrant({ subject, clientId, grantId });
-            } catch {
-                throw new ServerError('Recognition authorization is unavailable');
-            }
+            const { subject, clientId, grantId, authorGrantId, expiresAt } = claims;
+            const authorizeGrant = async (
+                id: string | undefined,
+                resolveBinding: (binding: OAuthGrantBinding) => Promise<string | null>
+            ): Promise<string> => {
+                if (!isIdentifier(id)) {
+                    throw new InvalidTokenError('Invalid or expired Recognition access token');
+                }
 
-            if (liveGrantId !== grantId) {
-                throw new InvalidTokenError('Recognition access is unavailable');
-            }
+                let liveGrantId: string | null;
+                try {
+                    liveGrantId = await resolveBinding({ subject, clientId, grantId: id });
+                } catch {
+                    throw new ServerError('Recognition authorization is unavailable');
+                }
+                if (liveGrantId !== id) {
+                    throw new InvalidTokenError('Recognition access is unavailable');
+                }
 
-            return {
-                token,
-                clientId,
-                scopes: [RECOGNITION_DRAFT_SCOPE],
-                expiresAt,
-                extra: { grantId, clientId },
+                return id;
             };
+
+            const scopes: string[] = [];
+            const extra: Record<string, string> = { clientId };
+            if (hasDraftScope) {
+                extra.grantId = await authorizeGrant(grantId, resolveGrant);
+                scopes.push(RECOGNITION_DRAFT_SCOPE);
+            }
+            if (hasAuthorScope && resolveAuthorGrant) {
+                if (authorGrantId === extra.grantId) {
+                    throw new InvalidTokenError('Recognition requires a separate author grant');
+                }
+                extra.authorGrantId = await authorizeGrant(authorGrantId, resolveAuthorGrant);
+                scopes.push(RECOGNITION_AUTHOR_SCOPE);
+            }
+
+            const authorization = { token, clientId, scopes, expiresAt, extra };
+            scopeChallenges.set(authorization, challenges);
+            return authorization;
         },
     });
 
@@ -153,8 +226,9 @@ export const createRecognitionMcpAuth = ({
         provider,
         issuerUrl,
         preserveIssuerIdentifier: true,
+        externalAuthorizationServer,
         baseUrl: audience,
-        scopesSupported: [RECOGNITION_DRAFT_SCOPE],
-        requiredScopes: [RECOGNITION_DRAFT_SCOPE],
+        scopesSupported: supportedScopes,
+        requiredScopes: resolveAuthorGrant ? [] : [RECOGNITION_DRAFT_SCOPE],
     };
 };

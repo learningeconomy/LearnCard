@@ -56,10 +56,11 @@ describe('Scouts deriveDidKeyFromPrivateKey', () => {
             if (js !== didkit) mismatches.push(`${seed}: ${js} !== ${didkit}`);
         }
         expect(mismatches).toEqual([]);
-        // Only keys that are not valid secp256k1 scalars (0, >= n) fail the full wallet build
-        // (the Ethereum plugin needs secp256k1); their did:key still derives in JS.
-        expect(walletRejected).toEqual(['0'.repeat(64), 'f'.repeat(64), 'F'.repeat(64)]);
-        expect(SEEDS.length - walletRejected.length).toBeGreaterThanOrEqual(55);
+        // Ethereum/secp256k1 is off by default (and secp256k1 now derives valid scalars via HKDF),
+        // so every valid hex seed, including existing all-zero and >= n seeds, builds a signing
+        // wallet cleanly.
+        expect(walletRejected).toEqual([]);
+        expect(SEEDS.length - walletRejected.length).toBeGreaterThanOrEqual(60);
     }, 120_000);
 
     // Pinned DIDKit vectors: seed handling (padStart etc.) is shared by both sides above, so pin
@@ -67,6 +68,7 @@ describe('Scouts deriveDidKeyFromPrivateKey', () => {
     it.each([
         ['1'.repeat(64), 'did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S'],
         ['a', 'did:key:z6Mkk16aKmGEVkeFu83FsP5bwELFWNf6hqRQhJxxSjrndyFv'],
+        ['0'.repeat(64), 'did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp'],
     ])('derives the pinned DIDKit did:key for %s', async (key, did) => {
         await expect(deriveDidKeyFromPrivateKey(key)).resolves.toBe(did);
     });

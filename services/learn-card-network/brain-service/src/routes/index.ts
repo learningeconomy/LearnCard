@@ -13,6 +13,8 @@ import {
     ACT_AS_HEADER,
     AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX,
     CONTRACT_APPROVAL_REQUIRED,
+    RECOGNITION_AUTHOR_GRANT_HEADER,
+    RECOGNITION_DRAFT_GRANT_HEADER,
 } from '@learncard/types';
 import { ContactMethodType } from '@learncard/types';
 import { MAX_SHARE_LINK_REQUEST_BYTES, utf8ByteLength } from '@learncard/types';
@@ -53,8 +55,15 @@ import {
 } from '@helpers/delegate-auth-request.helpers';
 import {
     getRecognitionDraftTemplateIds,
+    isRecognitionAuthorScope,
+    RECOGNITION_AUTHOR_GRANT_PREFIX,
     RECOGNITION_DRAFT_GRANT_PREFIX,
 } from 'src/recognition/grants';
+import {
+    RECOGNITION_BROKER_PREFIX,
+    RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX,
+    resolveRecognitionBrokerGrant,
+} from 'src/recognition/oauth/bindings';
 
 export type DidAuthVP = {
     iss: string;
@@ -87,7 +96,9 @@ export type Context = {
         id: string;
         profileId: string;
         templateIds: ReadonlySet<string>;
+        subject?: string;
     };
+    recognitionAuthorGrant?: { id: string; profileId: string };
     actAs?: string;
     contactMethod?: ContactMethodType;
     /**
@@ -199,7 +210,17 @@ export const createContext = async (
         const [scheme, jwt] = authHeader.split(' ');
 
         if (scheme === 'Bearer' && jwt) {
-            // First on purpose: the delegate prefix decides, valid or not. A delegate token is
+            if (jwt.startsWith(RECOGNITION_BROKER_PREFIX)) {
+                const expectedGrant = headerEntries.find(
+                    ([name]) => name.toLowerCase() === RECOGNITION_DRAFT_GRANT_HEADER.toLowerCase()
+                )?.[1];
+                const recognitionDraftGrant = actAs
+                    ? undefined
+                    : await resolveRecognitionBrokerGrant(jwt, domain, expectedGrant);
+                return { domain, tenant, sourceIp, recognitionDraftGrant };
+            }
+
+            // The delegate prefix decides, valid or not. A delegate token is
             // never resolved through the legacy grant check or the cached-challenge check below,
             // a refused one has nothing to fall back to, and no per-user input is carried along.
             const delegate = await readDelegatePresentation(jwt);
@@ -247,25 +268,50 @@ export const createContext = async (
 
                 if (typeof challenge !== 'string') return { domain, tenant, sourceIp };
 
+                // The OAuth connection is bound to its broker and cannot become a DIDAuth API grant.
+                if (challenge.startsWith(RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX)) {
+                    return { domain, tenant, sourceIp };
+                }
+
                 // A Recognition nonce stays on this path even if its grant was revoked or expired.
-                if (challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)) {
+                const isRecognitionAuthor = challenge.startsWith(RECOGNITION_AUTHOR_GRANT_PREFIX);
+                if (isRecognitionAuthor || challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)) {
                     const context = { domain, tenant, sourceIp };
                     if (!isHolderVerified || actAs) return context;
 
                     const grant = await isAuthGrantChallengeValidForDID(challenge, did);
-                    const templateIds = getRecognitionDraftTemplateIds(grant.scope);
+                    const grantHeader = isRecognitionAuthor
+                        ? RECOGNITION_AUTHOR_GRANT_HEADER
+                        : RECOGNITION_DRAFT_GRANT_HEADER;
+                    // Recognition MCP sets this header. Direct Brain clients may use the grant token alone.
+                    const expectedGrantId = headerEntries.find(
+                        ([name]) => name.toLowerCase() === grantHeader.toLowerCase()
+                    )?.[1];
                     if (
                         !grant.isChallengeValid ||
                         !grant.id ||
                         !grant.profileId ||
-                        !templateIds ||
+                        (expectedGrantId !== undefined && expectedGrantId !== grant.id) ||
                         grant.actAs ||
                         did !== getDidWeb(domain, grant.profileId)
                     ) {
                         return context;
                     }
 
-                    // Bind drafts to the validated grant ID and issuer. Legacy procedures require ctx.user.
+                    // Legacy procedures require ctx.user. Recognition grants use a separate context.
+                    if (isRecognitionAuthor) {
+                        return isRecognitionAuthorScope(grant.scope)
+                            ? {
+                                  ...context,
+                                  recognitionAuthorGrant: {
+                                      id: grant.id,
+                                      profileId: grant.profileId,
+                                  },
+                              }
+                            : context;
+                    }
+                    const templateIds = getRecognitionDraftTemplateIds(grant.scope);
+                    if (!templateIds) return context;
                     return {
                         ...context,
                         recognitionDraftGrant: {
@@ -700,6 +746,12 @@ export const recognitionDraftRoute = openRouteWithPrivateInput.use(async ({ ctx,
     if (!ctx.recognitionDraftGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
 
     return next({ ctx: { recognitionDraftGrant: ctx.recognitionDraftGrant } });
+});
+
+export const recognitionAuthorRoute = openRouteWithPrivateInput.use(async ({ ctx, next }) => {
+    if (!ctx.recognitionAuthorGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
+
+    return next({ ctx: { recognitionAuthorGrant: ctx.recognitionAuthorGrant } });
 });
 
 /** `privateDidAndChallengeRoute` that also enforces `meta.requiredScope` for API tokens. */
