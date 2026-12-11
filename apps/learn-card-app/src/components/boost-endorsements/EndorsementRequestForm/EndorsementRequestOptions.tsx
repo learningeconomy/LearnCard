@@ -6,7 +6,8 @@ import ShareBoostLink from '../../boost/boost-options-menu/ShareBoostLink';
 import EndorsementRequestSuccess from './EndorsementRequestSuccess';
 import QRCodeScanner from 'learn-card-base/svgs/QRCodeScanner';
 import CopyStack from 'learn-card-base/svgs/CopyStack';
-import { IonInput, IonTextarea } from '@ionic/react';
+import { AppInput } from 'learn-card-base/ui/controls/AppInput';
+import { AppTextarea } from 'learn-card-base/ui/controls/AppTextarea';
 import { QRCodeSVG } from 'qrcode.react';
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import { getClrChildEndorsementTarget } from '../../clr-renderer/clrChildEndorsementTarget';
@@ -389,10 +390,10 @@ export const EndorsementRequestOptions: React.FC<{
                 <p className="text-[17px] text-grayscale-900 text-left mb-2">
                     {m['endorsement.request.options.whatToSay']()}
                 </p>
-                <IonTextarea
+                <AppTextarea
                     autocapitalize="on"
                     value={endorsementRequest?.text}
-                    onIonInput={e => handleStateChange('text', e.detail.value ?? '')}
+                    onValueInput={value => handleStateChange('text', value)}
                     placeholder={m['endorsement.request.options.messagePlaceholder']()}
                     className={`bg-grayscale-100 font-poppins text-grayscale-800 rounded-[15px] px-[16px] py-[8px] text-[17px] mb-1`}
                 />
@@ -400,11 +401,11 @@ export const EndorsementRequestOptions: React.FC<{
                     <div className="h-[1px] w-full bg-grayscale-200" />
                 </div>
                 <div className="w-full flex flex-col items-start justify-center">
-                    <IonInput
+                    <AppInput
                         value={endorsementRequest?.email}
-                        onIonInput={e => {
+                        onValueInput={value => {
                             setErrors({});
-                            handleStateChange('email', e.detail.value ?? '');
+                            handleStateChange('email', value);
                         }}
                         placeholder={m['endorsement.request.options.emailPlaceholder']()}
                         type="text"

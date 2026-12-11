@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createRecognitionMcpApp } from './app';
+import { recognitionBatchCardResource } from './batch-card';
 import {
     createRecognitionMcpAuth,
     RECOGNITION_AUTHOR_SCOPE,
@@ -130,6 +131,93 @@ const rpc = (
     });
 
 describe('Recognition MCP HTTP authentication', () => {
+    it('registers approval as an app-only action and routes it through the verified draft binding', async () => {
+        const siteOrigin = 'https://learncard.example.test';
+        const batchId = 'a'.repeat(64);
+        const status = {
+            batchId,
+            draftCount: 1,
+            expiresAt: receipt.expiresAt,
+            nominations: [
+                { draftId: receipt.draftId, recipientProfileId: 'recipient', status: 'approved' },
+            ],
+        };
+        const approveCardBatch = vi.fn().mockResolvedValue(status);
+        const app = createRecognitionMcpApp({
+            auth,
+            brain,
+            batchReview: {
+                siteOrigin,
+                brain: { assembleBatch: vi.fn(), getBatchStatus: vi.fn(), approveCardBatch },
+            },
+        });
+        const scopedServer = await new Promise<Server>(resolve => {
+            const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+        });
+        try {
+            const endpoint = 'http://127.0.0.1:' + (scopedServer.address() as AddressInfo).port;
+            const token = mintFixture();
+            const catalog = await rpc(token, 'tools/list', {}, undefined, endpoint);
+            const {
+                result: { tools },
+            } = await catalog.json();
+            const approval = tools.find(
+                (tool: { name: string }) => tool.name === 'approve_recognition_batch'
+            );
+            expect(approval?._meta).toEqual({
+                ui: { visibility: ['app'] },
+                securitySchemes: [{ type: 'oauth2', scopes: [RECOGNITION_DRAFT_SCOPE] }],
+            });
+            const openReview = tools.find(
+                (tool: { name: string }) => tool.name === 'get_recognition_batch_status'
+            );
+            expect(openReview?._meta).toMatchObject({
+                ui: { resourceUri: recognitionBatchCardResource.uri },
+            });
+
+            const resource = await rpc(
+                token,
+                'resources/read',
+                { uri: recognitionBatchCardResource.uri },
+                undefined,
+                endpoint
+            );
+            expect(await resource.json()).toMatchObject({
+                result: {
+                    contents: [
+                        { _meta: { 'openai/widgetCSP': { redirect_domains: [siteOrigin] } } },
+                    ],
+                },
+            });
+
+            const input = {
+                batchId,
+                verifier: 'b'.repeat(64),
+                selectedDraftIds: [receipt.draftId],
+            };
+            const call = { name: 'approve_recognition_batch', arguments: input };
+            const denied = await rpc(
+                mintFixture({ scopes: [] }),
+                'tools/call',
+                call,
+                undefined,
+                endpoint
+            );
+            expect(denied.status).toBe(403);
+            expect(approveCardBatch).not.toHaveBeenCalled();
+
+            const approved = await rpc(token, 'tools/call', call, undefined, endpoint);
+            expect(await approved.json()).toMatchObject({ result: { structuredContent: status } });
+            expect(approveCardBatch).toHaveBeenCalledExactlyOnceWith(
+                { clientId: identity.clientId, grantId },
+                input,
+                expect.any(AbortSignal)
+            );
+        } finally {
+            await new Promise<void>(resolve => scopedServer.close(() => resolve()));
+        }
+    });
+
     it('restricts browser requests to the configured Recognition origin', async () => {
         const token = mintFixture();
         const forbidden = await rpc(

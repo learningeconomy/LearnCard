@@ -61,7 +61,10 @@ const memoryStorage = (() => {
 })();
 vi.stubGlobal('localStorage', memoryStorage);
 
-vi.mock('react-router-dom', () => ({ useHistory: () => ({ push: mocks.push }) }));
+vi.mock('react-router', async () => {
+    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
+    return { useNavigate: () => navigateFromHistory({ push: mocks.push }) };
+});
 const wallet = {
     id: { did: () => 'did:user' },
     index: { LearnCloud: { get: mocks.indexGet } },
@@ -74,7 +77,6 @@ const render = (ui: React.ReactElement) =>
             <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
         ),
     });
-vi.mock('@ionic/react', () => ({ IonIcon: () => null }));
 vi.mock('learn-card-base', () => ({
     useTranscriptStatus: (enabled: boolean) => {
         mocks.useTranscriptStatus(enabled);

@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { setupIonicReact } from '@ionic/react';
+import { initAppPlatform } from 'learn-card-base/ui/app-shell/appPlatform';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SignInAdapterProvider } from 'learn-card-base';
 
@@ -19,7 +19,7 @@ import { installKeepAccountFake } from './keep-account-fake';
  * - `variant`: inline | sheet | onboarding (default sheet; onboarding is email-only, as
  *   the onboarding flow uses it)
  */
-setupIonicReact();
+initAppPlatform();
 
 const params = new URLSearchParams(window.location.search);
 const variant = (params.get('variant') ?? 'sheet') as 'inline' | 'sheet' | 'onboarding';

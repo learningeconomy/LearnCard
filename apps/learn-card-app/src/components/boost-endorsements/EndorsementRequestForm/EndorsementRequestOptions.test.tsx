@@ -32,10 +32,6 @@ vi.mock('learn-card-base/helpers/walletHelpers', () => ({ getBespokeLearnCard: g
 vi.mock('learn-card-base/svgs/QRCodeScanner', () => ({ default: () => null }));
 vi.mock('learn-card-base/svgs/CopyStack', () => ({ default: () => null }));
 vi.mock('learn-card-base/svgs/Mail', () => ({ default: () => null }));
-vi.mock('@ionic/react', () => ({
-    IonInput: () => null,
-    IonTextarea: () => null,
-}));
 vi.mock('learn-card-base', () => ({
     CredentialCategoryEnum: { achievement: 'Achievement' },
     ModalTypes: { FullScreen: 'fullscreen' },

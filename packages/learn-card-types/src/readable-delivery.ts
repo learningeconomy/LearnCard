@@ -28,6 +28,24 @@ export type CreateReadableDeliveryRecipient = z.infer<
     typeof CreateReadableDeliveryRecipientValidator
 >;
 
+/**
+ * Reuse the same provisioning request across retries, programs, the CLI and the portal.
+ * Requires Web Crypto (`globalThis.crypto.subtle`), which may need a polyfill in React Native.
+ */
+export const getReferralReadableDeliveryRequestId = async (
+    network: string,
+    profileId: string
+): Promise<string> => {
+    const input = new TextEncoder().encode(
+        JSON.stringify(['readable-delivery-v2', network, profileId])
+    );
+    const hash = await globalThis.crypto.subtle.digest('SHA-256', input);
+    const hex = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join(
+        ''
+    );
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+
 export const ReadableDeliveryReadInputValidator = z.object({
     contractUri: z.string().min(1).max(2048),
     did: z.string().min(1).max(2048),

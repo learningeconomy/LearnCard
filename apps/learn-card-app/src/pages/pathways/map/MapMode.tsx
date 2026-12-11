@@ -17,12 +17,11 @@ import {
     MiniMap,
     ReactFlow,
     ReactFlowProvider,
-    useReactFlow,
     type Edge as RfEdge,
     type Node as RfNode,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { useHistory, useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 
 import { pathwayStore } from '../../../stores/pathways';
 import { seedChosenRoute } from '../core/chosenRoute';
@@ -33,6 +32,7 @@ import type { NodeDetailLocationState } from '../node/NodeDetail';
 
 import CollectionMapNode, { type CollectionMapNodeData } from './CollectionMapNode';
 import FocusActionBar from './FocusActionBar';
+import FocusPanner from './FocusPanner';
 import MapNode, { type MapNodeData } from './MapNode';
 import NestedPathwayContext from './NestedPathwayContext';
 import RouteSwapBanner from './RouteSwapBanner';
@@ -90,63 +90,6 @@ const useIsDesktop = (): boolean => {
     return isDesktop;
 };
 
-/**
- * FocusPanner — nested inside ReactFlow so it can grab `useReactFlow()`.
- * Every time the focus node shifts, smoothly pans + zooms the viewport
- * to center the node. 500 ms feels physical; much longer reads as lag.
- *
- * The first pan of a mount uses `duration: 0` so the learner doesn't
- * see the "fit everything" intermediate state before settling on the
- * focus node — important for Navigate mode, where we want the step
- * you're on to be the first thing you see, not the whole route
- * zoomed out.
- */
-const FocusPanner: React.FC<{
-    focusId: string | null;
-    positions: ReturnType<typeof layoutPathway>;
-    /**
-     * Zoom level to center at. Navigate mode uses a tighter zoom
-     * (~1.1) so the current step feels "here, now"; Explore uses
-     * a looser zoom (~1) so neighbor cards remain legible around
-     * the focus.
-     */
-    zoom: number;
-}> = ({ focusId, positions, zoom }) => {
-    const rf = useReactFlow();
-    const hasPannedRef = useRef(false);
-
-    useEffect(() => {
-        if (!focusId) return;
-
-        const pos = positions.find(p => p.id === focusId);
-
-        if (!pos) return;
-
-        // ReactFlow stores node positions as the *top-left corner* of
-        // the node's bounding box; `rf.setCenter(x, y)` centers the
-        // viewport on the coordinate (x, y). Calling it with raw
-        // (pos.x, pos.y) therefore anchors the viewport on the node's
-        // top-left corner — on a wide desktop the node is still
-        // mostly visible because of ambient padding, but on a
-        // 375-wide iPhone SE the node's left edge lands on the
-        // screen's horizontal center and the card appears shifted
-        // to the right. Offset by half the node's dimensions so we
-        // actually center on the node's visual center, independent
-        // of viewport width.
-        rf.setCenter(pos.x + NODE_WIDTH / 2, pos.y + NODE_HEIGHT / 2, {
-            zoom,
-            // First pan per mount is instant (duration 0) to suppress
-            // the `fitView`-then-recenter flicker. Subsequent focus
-            // changes animate so the learner sees the pan as motion.
-            duration: hasPannedRef.current ? 500 : 0,
-        });
-
-        hasPannedRef.current = true;
-    }, [focusId, positions, rf, zoom]);
-
-    return null;
-};
-
 // CSS injected once at mount. The draw-in animation is a classic
 // dash-offset trick: start with a long dasharray fully offset (invisible),
 // animate the offset to 0 so the line paints itself forward. We scope the
@@ -186,8 +129,8 @@ interface MapModeLocationState {
 const MapModeInner: React.FC = () => {
     const activePathway = pathwayStore.use.activePathway();
     const allPathways = pathwayStore.use.pathways();
-    const history = useHistory();
-    const location = useLocation<MapModeLocationState | undefined>();
+    const navigate = useNavigate();
+    const location = useLocation();
     const isDesktop = useIsDesktop();
 
     // Sub-pathway context — if the active pathway is embedded inside
@@ -590,12 +533,14 @@ const MapModeInner: React.FC = () => {
         (nodeId: string) => {
             if (!activePathway) return;
 
-            history.push(`/pathways/node/${activePathway.id}/${nodeId}`, {
-                returnTo: '/pathways/map',
-                restoreFocusId: nodeId,
-            } satisfies NodeDetailLocationState);
+            navigate(`/pathways/node/${activePathway.id}/${nodeId}`, {
+                state: {
+                    returnTo: '/pathways/map',
+                    restoreFocusId: nodeId,
+                } satisfies NodeDetailLocationState,
+            });
         },
-        [activePathway, history]
+        [activePathway, navigate]
     );
 
     // ------------------------------------------------------------------
@@ -1292,7 +1237,7 @@ const MapModeInner: React.FC = () => {
             `MainHeader` and `PathwaysHeader` are `shrink-0` siblings
             and the mode body is `flex-1 min-h-0`, so `h-full` here
             resolves to "exactly the space between the headers and
-            the bottom of `IonContent` (which Ionic itself sizes to
+            the bottom of `AppContent` (which the page itself sizes to
             page-minus-tab-bar-minus-safe-areas)".
 
             This replaces the previous `calc(100dvh - 220px)` magic
@@ -1300,7 +1245,7 @@ const MapModeInner: React.FC = () => {
             iOS chrome (dynamic island, home indicator, IonTabBar +
             its safe-area-bottom) and dragged the sticky
             `PathwaysHeader` out of view when its overshoot pushed
-            `IonContent` into a page-level scroll.
+            `AppContent` into a page-level scroll.
 
             `min-h-[420px]` stays so hyper-short desktop windows
             (landscape iPad split-view, tiny browser chrome) still

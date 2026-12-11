@@ -3759,25 +3759,45 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.integrations.deleteIntegration.mutate({ id });
             },
-            setIntegrationWebhook: async (_learnCard, id, webhookUrl) => {
+            setIntegrationWebhook: async (_learnCard, id, webhookUrl, expected) => {
                 await ensureUser();
 
-                return client.integrations.setIntegrationWebhook.mutate({ id, webhookUrl });
+                return client.integrations.setIntegrationWebhook.mutate({
+                    id,
+                    webhookUrl,
+                    ...(expected && { expected }),
+                });
             },
             getIntegrationWebhook: async (_learnCard, id) => {
                 await ensureUser();
 
                 return client.integrations.getIntegrationWebhook.query({ id });
             },
-            rotateIntegrationWebhookSecret: async (_learnCard, id) => {
+            rotateIntegrationWebhookSecret: async (_learnCard, id, expected) => {
                 await ensureUser();
 
-                return client.integrations.rotateIntegrationWebhookSecret.mutate({ id });
+                return client.integrations.rotateIntegrationWebhookSecret.mutate({
+                    id,
+                    ...(expected && { expected }),
+                });
             },
             sendIntegrationTestEvent: async (_learnCard, id) => {
                 await ensureUser();
 
                 return client.integrations.sendIntegrationTestEvent.mutate({ id });
+            },
+            getIntegrationEventDelivery: async (_learnCard, id, eventId) => {
+                await ensureUser();
+
+                return client.integrations.getIntegrationEventDelivery.query({ id, eventId });
+            },
+            issueReferralPromotionReceipt: async (_learnCard, input) => {
+                await ensureUser();
+                return client.referralPromotion.issue.mutate(input);
+            },
+            verifyReferralPromotionReceipt: async (_learnCard, input) => {
+                await ensureUser();
+                return client.referralPromotion.verify.mutate(input);
             },
             getIntegrationEvents: async (_learnCard, id, options = {}) => {
                 await ensureUser();

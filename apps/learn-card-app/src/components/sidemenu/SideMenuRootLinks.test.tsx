@@ -11,9 +11,8 @@ const mocks = vi.hoisted(() => ({
     initWallet: vi.fn(),
 }));
 
-vi.mock('@ionic/react', () => ({
-    IonList: ({ children }: React.PropsWithChildren) => <nav>{children}</nav>,
-    IonMenuToggle: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+vi.mock('learn-card-base/ui/app-shell/AppMenuToggle', () => ({
+    AppMenuToggle: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock('launchdarkly-react-client-sdk', () => ({
     useFlags: () => ({ enableLearnCardAssistant: true }),

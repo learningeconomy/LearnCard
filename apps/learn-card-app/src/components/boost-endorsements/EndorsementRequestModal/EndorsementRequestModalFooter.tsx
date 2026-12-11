@@ -1,10 +1,10 @@
 import React from 'react';
 
-import { IonFooter } from '@ionic/react';
 import { EndorsmentThumbWithCircle } from 'learn-card-base/svgs/EndorsementThumb';
 
 import { useModal } from 'learn-card-base';
 import * as m from '../../../paraglide/messages.js';
+import { AppFooter } from 'learn-card-base/ui/chrome';
 
 const EndorsementRequestModalFooter: React.FC<{
     isDisabled?: boolean;
@@ -19,7 +19,7 @@ const EndorsementRequestModalFooter: React.FC<{
     else iconStyles = 'text-teal-400';
 
     return (
-        <IonFooter
+        <AppFooter
             mode="ios"
             className={`lc-content-owns-bottom ion-no-border flex w-full shrink-0 items-center justify-center bg-white/60 pt-4 backdrop-blur-[10px] ${className ?? ''}`}
             style={{
@@ -46,7 +46,7 @@ const EndorsementRequestModalFooter: React.FC<{
                     </button>
                 </div>
             </div>
-        </IonFooter>
+        </AppFooter>
     );
 };
 

@@ -11,6 +11,7 @@ import { presentationsRouter, PresentationsRouter } from '@routes/presentations'
 import { storageRouter, StorageRouter } from '@routes/storage';
 import { utilitiesRouter, UtilitiesRouter } from '@routes/utilities';
 import { contractsRouter, ContractsRouter } from '@routes/contracts';
+import { referralPromotionRouter, type ReferralPromotionRouter } from '@routes/referral-promotion';
 import { didMetadataRouter, DidMetadataRouter } from '@routes/did-metadata';
 import { authGrantsRouter, AuthGrantsRouter } from '@routes/auth-grants';
 import { delegateGrantsRouter, DelegateGrantsRouter } from '@routes/delegate-grants';
@@ -58,6 +59,7 @@ export const appRouter = t.router<{
     storage: StorageRouter;
     utilities: UtilitiesRouter;
     contracts: ContractsRouter;
+    referralPromotion: ReferralPromotionRouter;
     didMetadata: DidMetadataRouter;
     authGrants: AuthGrantsRouter;
     delegateGrants: DelegateGrantsRouter;
@@ -92,6 +94,7 @@ export const appRouter = t.router<{
     storage: storageRouter,
     utilities: utilitiesRouter,
     contracts: contractsRouter,
+    referralPromotion: referralPromotionRouter,
     didMetadata: didMetadataRouter,
     authGrants: authGrantsRouter,
     delegateGrants: delegateGrantsRouter,

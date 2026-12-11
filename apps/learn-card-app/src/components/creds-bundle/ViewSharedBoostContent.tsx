@@ -1,11 +1,12 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import queryString from 'query-string';
-import { useLocation, useHistory } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 import { getVCDisplayCardVariant } from '@learncard/react';
 import BoostFooterLayout from '../accessibility/AccessibleBoostFooterLayout';
-import { IonContent, IonPage, useIonAlert, IonHeader, IonToolbar, useIonModal } from '@ionic/react';
+import { useAppAlert } from 'learn-card-base/ui/overlays/useAppAlert';
+import { useAppOverlayModal } from 'learn-card-base/ui/overlays/useAppOverlayModal';
 import SharedBoostVerificationBlock, {
     SharedBoostVerificationBlockViewMode,
 } from './SharedBoostVerificationBlock';
@@ -56,6 +57,7 @@ import * as m from '../../paraglide/messages.js';
 const websiteLink = `${getAppBaseUrl()}/login`;
 
 import { getLogger } from 'learn-card-base';
+import { AppContent, AppHeader, AppPage, AppToolbar } from 'learn-card-base/ui/chrome';
 const log = getLogger('view-shared-boost');
 const EndorsementFullView = React.lazy(
     () => import('../boost-endorsements/EndorsementsList/EndorsementFullView')
@@ -65,7 +67,7 @@ const ViewSharedBoost: React.FC<{
     showEndorsementRequest?: boolean;
     showDraftSuccess?: boolean;
 }> = ({ showEndorsementRequest, showDraftSuccess }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const location = useLocation();
     const isLoggedIn = useIsLoggedIn();
     const { uri: _uri, seed: _seed, pin: _pin } = queryString.parse(location.search);
@@ -95,7 +97,7 @@ const ViewSharedBoost: React.FC<{
     const pin = credentialInfo?.pin || _pin;
     const endorsementCredentialId = credentialInfo?.credentialId;
 
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
 
     const [boost, setBoost] = useState<VC>();
     const [category, setCategory] = useState<string>('');
@@ -277,7 +279,7 @@ const ViewSharedBoost: React.FC<{
         }
     }, [pin, seed, uri, endorsementCredentialId, tryRefetch]);
 
-    const [presentModal, dismissModal] = useIonModal(SharedBoostVerificationBlock, {
+    const [presentModal, dismissModal] = useAppOverlayModal(SharedBoostVerificationBlock, {
         handleCloseModal: () => dismissModal(),
         mode: SharedBoostVerificationBlockViewMode.modal,
         verificationItems,
@@ -293,7 +295,7 @@ const ViewSharedBoost: React.FC<{
         }
     };
 
-    const redirectHome = () => history.push('/');
+    const redirectHome = () => navigate('/');
 
     // Revoked/suspended visual treatment for the shared card. Mirrors the shared
     // getLifecycleTreatment helper (kept inline here to avoid a cross-package import
@@ -349,10 +351,10 @@ const ViewSharedBoost: React.FC<{
     }
 
     return (
-        <IonPage>
+        <AppPage>
             {!isLoggedIn && (
-                <IonHeader color="light">
-                    <IonToolbar className="flex">
+                <AppHeader>
+                    <AppToolbar className="flex">
                         <div className="flex justify-between items-center pl-[10px] pr-[10px] py-3 w-full relative">
                             <button
                                 type="button"
@@ -383,8 +385,8 @@ const ViewSharedBoost: React.FC<{
                                 </button>
                             </div>
                         </div>
-                    </IonToolbar>
-                </IonHeader>
+                    </AppToolbar>
+                </AppHeader>
             )}
             {isLoggedIn && <MainHeader showSideMenuButton />}
             <BoostFooterLayout
@@ -394,7 +396,7 @@ const ViewSharedBoost: React.FC<{
                     handleBack: isFront ? undefined : () => setIsFront(true),
                 }}
             >
-                <IonContent fullscreen className="share-page h-full">
+                <AppContent fullscreen className="share-page h-full">
                     {/* verification block */}
                     {boost && verification && !loading && (
                         <SharedBoostVerificationBlock
@@ -507,9 +509,9 @@ const ViewSharedBoost: React.FC<{
                             )}
                         </section>
                     )}
-                </IonContent>
+                </AppContent>
             </BoostFooterLayout>
-        </IonPage>
+        </AppPage>
     );
 };
 

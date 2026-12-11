@@ -4,8 +4,8 @@ import {
     createClrCanonicalRecordMap,
     createClrRecordMap,
 } from 'learn-card-base/helpers/credentials/clr/renderer';
-import { IonIcon } from '@ionic/react';
-import { closeOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { closeOutline } from 'learn-card-base/icons/ionicons';
 import { useModal } from 'learn-card-base';
 import type {
     ClrNavigableRecord,
@@ -82,7 +82,7 @@ const ClrGenericRecordDetailPanel = ({
                         onClick={closeModal}
                         className="mt-2 flex size-11 shrink-0 items-center justify-center rounded-[20px] text-grayscale-900 hover:bg-grayscale-100 focus-visible:outline-2 focus-visible:outline-emerald-600"
                     >
-                        <IonIcon aria-hidden="true" icon={closeOutline} className="size-6" />
+                        <AppIcon aria-hidden="true" icon={closeOutline} className="size-6" />
                     </button>
                 </header>
                 <ClrRecordDetails

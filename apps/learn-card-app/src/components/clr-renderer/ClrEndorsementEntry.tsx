@@ -1,7 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
-import { IonIcon } from '@ionic/react';
-import { ellipsisHorizontal, eyeOffOutline, eyeOutline, trashOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import {
+    ellipsisHorizontal,
+    eyeOffOutline,
+    eyeOutline,
+    trashOutline,
+} from 'learn-card-base/icons/ionicons';
 import { useConfirmation, useGetVCInfo, UserProfilePicture } from 'learn-card-base';
 import { getIssuanceDate } from 'learn-card-base/helpers/credentialHelpers';
 import { normalizeClrCredential } from 'learn-card-base/helpers/credentials/clr/normalize';
@@ -80,7 +85,7 @@ export const ClrEndorsementEntry = ({
                             )}
                             {hidden && (
                                 <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                                    <IonIcon
+                                    <AppIcon
                                         aria-hidden="true"
                                         icon={eyeOffOutline}
                                         className="size-4"
@@ -99,7 +104,7 @@ export const ClrEndorsementEntry = ({
                             aria-label={m['endorsement.child.entryActions']({ name })}
                             className="flex size-10 items-start justify-center rounded-xl pt-0.5 text-grayscale-700 hover:bg-grayscale-100 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:opacity-50"
                         >
-                            <IonIcon
+                            <AppIcon
                                 aria-hidden="true"
                                 icon={ellipsisHorizontal}
                                 className="size-5"
@@ -119,7 +124,7 @@ export const ClrEndorsementEntry = ({
                                     )
                                 }
                             >
-                                <IonIcon
+                                <AppIcon
                                     aria-hidden="true"
                                     icon={hidden ? eyeOutline : eyeOffOutline}
                                     className="size-4"
@@ -148,7 +153,7 @@ export const ClrEndorsementEntry = ({
                                     })
                                 }
                             >
-                                <IonIcon
+                                <AppIcon
                                     aria-hidden="true"
                                     icon={trashOutline}
                                     className="size-4"
