@@ -274,15 +274,17 @@ const LearnCardSlide3: React.FC<LearnCardSlideProps> = ({
     const { getColorSet } = useTheme();
     const brandingConfig = useBrandingConfig();
     const { textColors } = getColorSet(ColorSetEnum.introSlides);
+    const heading = `You Own Your ${brandingConfig.name}`;
 
     return (
         <>
             <section className="font-medium font-rubik flex flex-col items-center justify-center green-gradient">
                 <h1
                     id="intro-ownership-heading"
+                    aria-label={heading}
                     className={`text-3xl font-normal font-poppins mt-[10px] text-${textColors.primary}`}
                 >
-                    You Own Your {brandingConfig?.name}
+                    {heading}
                 </h1>
                 <p
                     className={`text-small font-montserrat mt-[15px] px-[20px] text-${textColors.primary}`}

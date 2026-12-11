@@ -233,7 +233,7 @@ final class SmokeSignInWalletUITests: XCTestCase {
         ))
         let ownership = content.matching(NSPredicate(
             format: "identifier == %@ OR label BEGINSWITH %@",
-            "intro-ownership-heading", "You Own Your "
+            "intro-ownership-heading", "You Own Your"
         ))
         swipeForward()
         if !waitForIntroMarker(boosts, in: web, timeout: 5) {
@@ -254,7 +254,7 @@ final class SmokeSignInWalletUITests: XCTestCase {
 
         swipeForward()
         guard waitForIntroMarker(ownership, in: web, timeout: 15) else {
-            XCTFail("The first-launch intro did not advance to the ownership slide")
+            XCTFail("XCTest could not identify the first-launch ownership slide after swiping")
             return false
         }
 
