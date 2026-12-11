@@ -219,7 +219,11 @@ final class SmokeSignInWalletUITests: XCTestCase {
         // Capacitor reads the first preferred language. LearnCard mirrors the intro for Arabic.
         var swipeRight = Locale.preferredLanguages.first?.prefix(2) == "ar"
         func swipeForward() {
-            if swipeRight { web.swipeRight() } else { web.swipeLeft() }
+            // Drag across the slide below its artwork, clear of the system gesture edges.
+            let left = web.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.68))
+            let right = web.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.68))
+            let (start, end) = swipeRight ? (left, right) : (right, left)
+            start.press(forDuration: 0.03, thenDragTo: end)
         }
 
         print("[LC-2471] First-launch intro is visible")
