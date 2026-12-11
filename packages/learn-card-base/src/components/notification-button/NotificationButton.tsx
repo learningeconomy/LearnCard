@@ -44,6 +44,7 @@ const NotificationButton: React.FC<NotificationButtonProps> = ({
 
     return (
         <button
+            data-iam-anchor="nav.notifications"
             className={`${color} main-header-notifications-btn relative`}
             onClick={() => (onOpen ? onOpen() : navigate('/notifications'))}
         >

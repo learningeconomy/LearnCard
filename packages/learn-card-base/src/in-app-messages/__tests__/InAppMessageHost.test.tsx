@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import React from 'react';
+import { MemoryRouter } from 'react-router';
+import { AppTabs, AppTabBar, AppTabButton } from '../../ui/app-shell/AppTabs';
+import { createTestHistory, TestRouter } from '../../test-utils/testRouter';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { inAppMessageValidator, type InAppMessage } from '@learncard/types';
-import { InAppMessageHost } from '../InAppMessageHost';
+import { InAppMessageHost, type InAppMessageHostProps } from '../InAppMessageHost';
+import * as presentationGate from '../usePresentationGate';
 import {
     getMessageLastSeen,
     resetInAppMessageDismissals,
@@ -69,11 +73,10 @@ vi.mock('../useCredentialFacts', () => ({
     }),
 }));
 vi.mock('../debug', () => ({ isInAppMessagesDebug: () => false, iamDebug: vi.fn() }));
-vi.mock('../usePresentationGate', () => ({
-    useInAppMessagePresentationGate: () => ({
-        canPresent: state.gate,
-        reason: state.gate ? 'ok' : 'suppressed-route',
-    }),
+vi.mock('../../stores/currentUserStore', () => ({ useIsLoggedIn: () => true }));
+vi.mock('../../stores/redirectStore', () => ({ useIsOnboardingOpen: () => false }));
+vi.mock('../../auth-status/useAuthStatus', () => ({
+    useAuthStatus: () => ({ tag: 'ready', profile: { tag: 'present' } }),
 }));
 vi.mock('../debugGlobals', () => ({ installInAppMessagesDebugGlobals: () => undefined }));
 vi.mock('../InAppMessageModal', () => ({
@@ -92,9 +95,7 @@ vi.mock('../InAppMessageModal', () => ({
     ),
 }));
 vi.mock('../InAppMessageBanner', () => ({ InAppMessageBanner: () => null }));
-vi.mock('../useInAppMessageActions', () => ({
-    useInAppMessageActions: () => ({ runAction: vi.fn().mockResolvedValue('closed') }),
-}));
+vi.mock('../../config/TenantConfigProvider', () => ({ useLinksConfig: () => ({}) }));
 vi.mock('framer-motion', async importOriginal => {
     const original = await importOriginal<typeof import('framer-motion')>();
     return {
@@ -103,6 +104,15 @@ vi.mock('framer-motion', async importOriginal => {
         useReducedMotion: () => true,
     };
 });
+
+beforeEach(() => {
+    vi.spyOn(presentationGate, 'useInAppMessagePresentationGate').mockImplementation(() => ({
+        canPresent: state.gate,
+        pathname: '/passport',
+        reason: state.gate ? 'ok' : 'suppressed-route',
+    }));
+});
+afterEach(() => vi.restoreAllMocks());
 
 describe('message host impressions', () => {
     beforeEach(() => {
@@ -121,7 +131,283 @@ describe('message host impressions', () => {
         cleanup();
         setInAppMessageOverride(null);
         vi.useRealTimers();
-        vi.restoreAllMocks();
+    });
+
+    describe('spotlight tours', () => {
+        const history = () => createTestHistory({ initialEntries: ['/passport'] });
+        beforeEach(() => {
+            vi.mocked(presentationGate.useInAppMessagePresentationGate).mockRestore();
+            vi.useFakeTimers();
+            state.gate = true;
+            vi.stubGlobal(
+                'ResizeObserver',
+                class {
+                    observe() {}
+                    disconnect() {}
+                }
+            );
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+                () => new DOMRect(80, 80, 80, 40)
+            );
+            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+                configurable: true,
+                value: vi.fn(),
+            });
+        });
+        afterEach(() => {
+            vi.unstubAllGlobals();
+            Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        });
+        const start = async (
+            steps: Array<{ anchor: string; title: string; route?: string }>,
+            siblings: InAppMessage[] = [],
+            hostProps: InAppMessageHostProps = {},
+            additionalControls?: React.ReactNode
+        ) => {
+            state.messages = [
+                inAppMessageValidator.parse({
+                    id: 'tour',
+                    title: 'Guide',
+                    presentation: 'tour',
+                    tour: { steps },
+                    priority: 1,
+                }),
+                ...siblings,
+            ];
+            const onEvent = vi.fn();
+            const activate = vi.fn();
+            const router = history();
+            const view = render(
+                <TestRouter history={router}>
+                    <I18nProvider
+                        locale="es"
+                        resolve={key => (key === 'inAppMessages.loading' ? 'Cargando…' : undefined)}
+                    >
+                        <button data-iam-anchor="one" onClick={activate}>
+                            Real control
+                        </button>
+                        {additionalControls}
+                        <InAppMessageHost settleDelayMs={100} {...hostProps} onEvent={onEvent} />
+                    </I18nProvider>
+                </TestRouter>
+            );
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(100);
+            });
+            return { onEvent, activate, router, view };
+        };
+        it.each([
+            ['/claim/example?tab=one#two', undefined],
+            ['/custom/quiet?tab=one', ['/custom']],
+        ] as const)(
+            'skips suppressed destination %s without adding a history entry',
+            async (route, prefixes) => {
+                const { router, onEvent } = await start(
+                    [
+                        { anchor: 'one', title: 'Suppressed', route },
+                        { anchor: 'one', title: 'Allowed' },
+                    ],
+                    [],
+                    { suppressedRoutePrefixes: prefixes && [...prefixes] }
+                );
+                expect(router.location.pathname).toBe('/passport');
+                expect(router.entries).toEqual([]);
+                expect(screen.getByRole('heading', { name: 'Allowed' })).toBeTruthy();
+                expect(onEvent).toHaveBeenCalledOnce();
+            }
+        );
+        it('waits for the first resolved destination to settle before consuming an impression', async () => {
+            const { onEvent, router } = await start([
+                { anchor: 'one', title: 'First', route: '/launchpad' },
+            ]);
+            expect(router.location.pathname).toBe('/launchpad');
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(50);
+            });
+            const waitingLayer = document.querySelector('[data-iam-tour]');
+            expect(waitingLayer).toBeTruthy();
+            expect(screen.getByRole('status').textContent).toBe('Cargando…');
+            expect(screen.queryByRole('heading', { name: 'First' })).toBeNull();
+            expect(onEvent).not.toHaveBeenCalled();
+            expect(getMessageLastSeen('tour', 'alice')).toBeFalsy();
+            expect(getInAppMessageFatigueState('alice').blockingShownThisSession).toBe(0);
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(50);
+            });
+            expect(screen.getByRole('heading', { name: 'First' })).toBeTruthy();
+            expect(screen.queryByRole('status')).toBeNull();
+            expect(document.querySelector('[data-iam-tour]')).toBe(waitingLayer);
+            expect(onEvent).toHaveBeenCalledOnce();
+        });
+        it('moves the final hit region and tooltip when layout shifts a same-sized anchor', async () => {
+            let top = 80;
+            vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (
+                this: HTMLElement
+            ) {
+                if (this.dataset.iamAnchor) return new DOMRect(80, top, 80, 40);
+                if (this.getAttribute('role') === 'dialog') return new DOMRect(0, 0, 100, 60);
+                return new DOMRect(0, 0, 800, 600);
+            });
+            await start([{ anchor: 'one', title: 'First' }]);
+            const hole = document.querySelector('[data-iam-tour] svg path');
+            const dialog = screen.getByRole('dialog');
+            expect(hole?.getAttribute('d')).toContain('M80 80h80v40');
+            expect(dialog.style.top).toBe('136px');
+            top = 160;
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(150);
+            });
+            expect(hole?.getAttribute('d')).toContain('M80 160h80v40');
+            expect(dialog.style.top).toBe('216px');
+        });
+        it('silently aborts an unresolved tour without consuming frequency or fatigue', async () => {
+            const { onEvent } = await start([{ anchor: 'missing', title: 'Missing' }]);
+            expect(screen.queryByRole('dialog')).toBeNull();
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(3000);
+            });
+            expect(screen.queryByText('Skip')).toBeNull();
+            expect(getMessageLastSeen('tour', 'alice')).toBeFalsy();
+            expect(getInAppMessageFatigueState('alice').blockingShownThisSession).toBe(0);
+            expect(onEvent).not.toHaveBeenCalled();
+        });
+        it('releases the next eligible message after an all-missing tour aborts', async () => {
+            await start(
+                [{ anchor: 'missing', title: 'Missing' }],
+                [inAppMessageValidator.parse({ id: 'next', title: 'Another message' })]
+            );
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(3000);
+            });
+            expect(screen.getByText('Another message')).toBeTruthy();
+            expect(getMessageLastSeen('tour', 'alice')).toBeFalsy();
+        });
+        it.each(['Skip', 'Escape'])(
+            'allows %s while waiting for the first target',
+            async action => {
+                const { onEvent } = await start([{ anchor: 'absent', title: 'Wait' }]);
+                if (action === 'Skip') fireEvent.click(screen.getByText('Skip'));
+                else fireEvent.keyDown(window, { key: 'Escape' });
+                await act(async () => {
+                    await vi.advanceTimersByTimeAsync(3000);
+                });
+                expect(screen.queryByText('Skip')).toBeNull();
+                expect(onEvent).not.toHaveBeenCalled();
+            }
+        );
+        it.each([
+            ['Done', 'action'],
+            ['Skip', 'dismissed'],
+            ['Escape', 'dismissed'],
+        ])('reports the visible final control %s as %s', async (control, outcome) => {
+            const { onEvent } = await start([{ anchor: 'one', title: 'Last' }]);
+            if (control === 'Escape') fireEvent.keyDown(window, { key: 'Escape' });
+            else fireEvent.click(screen.getByRole('button', { name: control }));
+            expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown', outcome]);
+            expect(onEvent).toHaveBeenLastCalledWith(expect.objectContaining({ stepIndex: 0 }));
+            expect(screen.queryByRole('dialog')).toBeNull();
+        });
+        it('expires silently after the last target is missing in a previously visible tour', async () => {
+            const { onEvent } = await start([
+                { anchor: 'one', title: 'First' },
+                { anchor: 'missing', title: 'Missing' },
+            ]);
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(3000);
+            });
+            expect(screen.queryByText('Skip')).toBeNull();
+            expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown']);
+        });
+        it('cycles through the mobile Apps tab and completes on its keyboard selection', async () => {
+            const { onEvent, router } = await start(
+                [{ anchor: 'nav.apps', title: 'Find apps' }],
+                [],
+                {},
+                <AppTabs>
+                    <AppTabBar>
+                        <AppTabButton data-iam-anchor="nav.apps" tab="apps" href="/launchpad">
+                            Apps
+                        </AppTabButton>
+                    </AppTabBar>
+                </AppTabs>
+            );
+            const control = screen.getByRole('tab', { name: 'Apps', hidden: true });
+            const done = screen.getByRole('button', { name: 'Done' });
+            const skip = screen.getByRole('button', { name: 'Skip' });
+            expect(document.activeElement).toBe(done);
+            fireEvent.keyDown(done, { key: 'Tab' });
+            expect(document.activeElement).toBe(skip);
+            fireEvent.keyDown(skip, { key: 'Tab' });
+            expect(document.activeElement).toBe(control);
+            fireEvent.keyDown(control, { key: 'Tab', composed: true });
+            expect(document.activeElement).toBe(done);
+            fireEvent.keyDown(done, { key: 'Tab', shiftKey: true });
+            expect(document.activeElement).toBe(control);
+            await act(async () => {
+                fireEvent.keyUp(control, { key: ' ' });
+            });
+            expect(router.entries).toEqual(['PUSH /launchpad']);
+            expect(router.location.pathname).toBe('/launchpad');
+            expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown', 'action']);
+            expect(screen.queryByRole('dialog')).toBeNull();
+        });
+        it('keeps the current tour when the learner advances again before a route settles', async () => {
+            const { onEvent, router } = await start([
+                { anchor: 'one', title: 'First' },
+                { anchor: 'one', title: 'Apps', route: '/launchpad' },
+                { anchor: 'one', title: 'Last', route: '/passport' },
+            ]);
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            await act(async () => vi.advanceTimersByTimeAsync(32));
+            expect(screen.getByRole('heading', { name: 'Apps' })).toBeTruthy();
+            expect(router.location.pathname).toBe('/launchpad');
+
+            let finishNavigation = () => {};
+            const arrival = new Promise<void>(resolve => {
+                finishNavigation = resolve;
+            });
+            vi.spyOn(router.router, 'navigate').mockImplementationOnce(async () => {
+                await arrival;
+                await router.push('/passport');
+            });
+
+            const layer = document.querySelector('[data-iam-tour]');
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            expect(document.querySelector('[data-iam-tour]')).toBe(layer);
+            await act(async () => {
+                finishNavigation();
+                await vi.advanceTimersByTimeAsync(32);
+            });
+            expect(router.location.pathname).toBe('/passport');
+            expect(screen.getByRole('heading', { name: 'Last' })).toBeTruthy();
+            expect(onEvent).toHaveBeenCalledOnce();
+        });
+        it('retains the active step on its own navigation, skips a missing anchor and permits the last click', async () => {
+            const { activate, router, onEvent } = await start([
+                { anchor: 'one', title: 'First' },
+                { anchor: 'missing', title: 'Missing', route: '/launchpad' },
+                { anchor: 'one', title: 'Last' },
+            ]);
+            expect(screen.getByRole('heading', { name: 'First' })).toBeTruthy();
+            fireEvent.click(screen.getByText('Real control'));
+            expect(activate).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByText('Next'));
+            expect(router.location.pathname).toBe('/launchpad');
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(3200);
+            });
+            expect(screen.getByText('3 of 3')).toBeTruthy();
+            expect(screen.getByText('Last')).toBeTruthy();
+            fireEvent.click(screen.getByText('Real control'));
+            expect(activate).toHaveBeenCalledOnce();
+            expect(screen.queryByRole('dialog')).toBeNull();
+            expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown', 'action']);
+            expect(onEvent).toHaveBeenLastCalledWith(
+                expect.objectContaining({ actionSource: 'step', stepIndex: 2 })
+            );
+            expect(getInAppMessageFatigueState('alice').blockingShownThisSession).toBe(1);
+        });
     });
 
     it('gates private tests by account and route without engagement or fatigue state', async () => {
@@ -270,6 +556,55 @@ describe('message host impressions', () => {
         expect(onEvent).not.toHaveBeenCalled();
     });
 
+    it('keeps the visible story screen through a non-closing link and withdraws it on a suppressed route', async () => {
+        vi.mocked(presentationGate.useInAppMessagePresentationGate).mockRestore();
+        const router = createTestHistory({ initialEntries: ['/passport'] });
+        state.messages = [
+            inAppMessageValidator.parse({
+                id: 'story',
+                title: 'Guide',
+                presentation: 'story',
+                steps: [{ title: 'Introduction' }, { title: 'Apps' }],
+                actions: [
+                    {
+                        label: 'Visit apps',
+                        action: { type: 'internalLink', path: '/launchpad' },
+                        closeOnComplete: false,
+                    },
+                ],
+            }),
+        ];
+        const Stack = () => {
+            const { modals } = useModalsContext();
+            return (
+                <>
+                    {modals
+                        .filter(modal => modal.open)
+                        .map(modal => (
+                            <section key={modal.id}>{modal.component}</section>
+                        ))}
+                </>
+            );
+        };
+        const onEvent = vi.fn();
+        render(
+            <TestRouter history={router}>
+                <ModalsProvider>
+                    <InAppMessageHost settleDelayMs={50} onEvent={onEvent} />
+                    <Stack />
+                </ModalsProvider>
+            </TestRouter>
+        );
+        fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+        const final = await screen.findByRole('heading', { name: 'Apps' });
+        fireEvent.click(screen.getByRole('button', { name: 'Visit apps' }));
+        await waitFor(() => expect(router.location.pathname).toBe('/launchpad'));
+        expect(screen.getByRole('heading', { name: 'Apps' })).toBe(final);
+        expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown', 'action']);
+        await act(() => router.push('/login'));
+        expect(screen.queryByRole('heading', { name: 'Apps' })).toBeNull();
+    });
+
     it('continues to the next campaign after another feature closes the modal stack', async () => {
         state.gate = true;
         state.messages = ['First campaign', 'Second campaign'].map((title, index) =>
@@ -299,10 +634,12 @@ describe('message host impressions', () => {
         };
         const onEvent = vi.fn();
         render(
-            <ModalsProvider>
-                <InAppMessageHost onEvent={onEvent} />
-                <Stack />
-            </ModalsProvider>
+            <MemoryRouter>
+                <ModalsProvider>
+                    <InAppMessageHost onEvent={onEvent} />
+                    <Stack />
+                </ModalsProvider>
+            </MemoryRouter>
         );
         await screen.findByRole('heading', { name: 'First campaign' });
         fireEvent.click(screen.getByText('Close stack'));
@@ -340,10 +677,12 @@ describe('message host impressions', () => {
         };
         const onEvent = vi.fn();
         render(
-            <ModalsProvider>
-                <InAppMessageHost onEvent={onEvent} />
-                <OpenModals />
-            </ModalsProvider>
+            <MemoryRouter>
+                <ModalsProvider>
+                    <InAppMessageHost onEvent={onEvent} />
+                    <OpenModals />
+                </ModalsProvider>
+            </MemoryRouter>
         );
         const frame = await screen.findByTitle('Required guide');
         expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
@@ -368,7 +707,11 @@ describe('message host impressions', () => {
             ];
             const onEvent = vi.fn();
             await act(async () => {
-                render(<InAppMessageHost onEvent={onEvent} />);
+                render(
+                    <MemoryRouter>
+                        <InAppMessageHost onEvent={onEvent} />
+                    </MemoryRouter>
+                );
             });
             const toast = screen.getByRole('button', { name: 'Saved' });
             if (tapped) fireEvent.click(toast);

@@ -109,6 +109,7 @@ const MyAppsLanding: React.FC = () => {
     const renderShortcutTile = (shortcut: LearnCardAppShortcut) => (
         <AppGridTile
             key={shortcut.key}
+            tourAnchor={shortcut.key === JOURNEYS_SHORTCUT.key ? 'nav.pathways' : undefined}
             title={shortcutTitle(shortcut)}
             icon={<shortcut.Icon className="h-full w-full" />}
             gradientFrom={shortcut.gradientFrom}

@@ -94,9 +94,11 @@ export const BoostGenericCardWrapper: React.FC<BoostGenericCardWrapperProps> = (
     lifecycleStatus = 'active',
     trustedVerifierOnly,
 }) => {
+    const tourAnchor = isCLR && innerOnClick && !loading ? 'learning-history.detail' : undefined;
     if (boostPageViewMode === BoostPageViewMode.List) {
         return (
             <BoostListItem
+                data-iam-anchor={tourAnchor}
                 credential={credential}
                 title={title}
                 issuerName={issuerName}
@@ -122,6 +124,7 @@ export const BoostGenericCardWrapper: React.FC<BoostGenericCardWrapperProps> = (
 
     return (
         <BoostGenericCard
+            data-iam-anchor={tourAnchor}
             innerOnClick={innerOnClick}
             openDisabled={openDisabled}
             openButtonAttributes={openButtonAttributes}

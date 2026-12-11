@@ -31,6 +31,7 @@ const coveredFields = new Set([
     'actions',
     'steps',
     'iframe',
+    'tour',
     'priority',
     'dismissible',
     'enabled',
@@ -57,13 +58,30 @@ export const CampaignMessageEditor: React.FC<Props> = ({ value, campaignId, onCh
         [message, campaignId]
     );
     const write = (next: MessageObject): void => onChange(JSON.stringify(next, null, 2));
+    const hasButtons = Array.isArray(message?.actions) && message.actions.length > 0;
     const changeFormat = (format: string): void => {
-        const next: MessageObject = { ...message, presentation: format };
+        let next: MessageObject = { ...message, presentation: format };
         delete next.steps;
         delete next.iframe;
+        delete next.tour;
+        if (format === 'tour') {
+            next.tour = { steps: [{ anchor: '', title: message?.title ?? 'First step' }] };
+            delete next.actions;
+            delete next.dismissible;
+        }
         if (format === 'story')
             next.steps = [{ title: message?.title ?? 'First screen', body: message?.body ?? '' }];
         if (format === 'iframe') next.iframe = { url: '' };
+        const discardsSteps =
+            message?.tour !== undefined || (format === 'tour' && message?.steps !== undefined);
+        for (const [locale, copy] of Object.entries(objectValue(message?.locales))) {
+            if (discardsSteps && Array.isArray(objectValue(copy).steps))
+                next = objectValue(patchMessage(next, ['locales', locale, 'steps'], undefined));
+            if (format === 'tour' && hasButtons && Array.isArray(objectValue(copy).actionLabels))
+                next = objectValue(
+                    patchMessage(next, ['locales', locale, 'actionLabels'], undefined)
+                );
+        }
         write(next);
         setPendingFormat(undefined);
     };
@@ -76,7 +94,12 @@ export const CampaignMessageEditor: React.FC<Props> = ({ value, campaignId, onCh
             onRemoveItem={(path, index) => write(removeMessageItem(message ?? {}, path, index))}
             onChange={next => {
                 if (name === 'presentation' && typeof next === 'string') {
-                    if (message?.steps !== undefined || message?.iframe !== undefined)
+                    if (
+                        message?.steps !== undefined ||
+                        message?.iframe !== undefined ||
+                        message?.tour !== undefined ||
+                        (next === 'tour' && (message?.dismissible === false || hasButtons))
+                    )
                         setPendingFormat(next);
                     else changeFormat(next);
                 } else write(objectValue(patchMessage(message, [name], next)));
@@ -172,8 +195,10 @@ export const CampaignMessageEditor: React.FC<Props> = ({ value, campaignId, onCh
                                 className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4"
                             >
                                 <p className="text-sm leading-relaxed text-amber-900">
-                                    Changing the format removes the current story screens or
-                                    embedded-page settings.
+                                    Changing the format removes settings specific to the current
+                                    format.
+                                    {pendingFormat === 'tour' &&
+                                        ' Tours always allow skipping and use their own buttons.'}
                                 </p>
                                 <div className="flex flex-wrap gap-3">
                                     <button
@@ -198,14 +223,17 @@ export const CampaignMessageEditor: React.FC<Props> = ({ value, campaignId, onCh
                         {field('media')}
                         {message.presentation === 'story' && field('steps', true)}
                         {message.presentation === 'iframe' && field('iframe', true)}
-                        {field('actions')}
+                        {message.presentation === 'tour' && field('tour', true)}
+                        {(message.presentation !== 'tour' || hasButtons) && field('actions')}
                         <details className="rounded-2xl border border-grayscale-200 p-4">
                             <summary className="cursor-pointer text-sm font-medium text-grayscale-900">
                                 Display settings
                             </summary>
                             <div className="flex flex-col gap-5 pt-5">
                                 {field('priority')}
-                                {field('dismissible')}
+                                {(message.presentation !== 'tour' ||
+                                    message.dismissible === false) &&
+                                    field('dismissible')}
                                 {field('enabled')}
                                 {field('bypassFatigue')}
                                 {field('emoji')}
@@ -228,6 +256,9 @@ export const CampaignMessageEditor: React.FC<Props> = ({ value, campaignId, onCh
                                 {message.presentation !== 'iframe' &&
                                     message.iframe !== undefined &&
                                     field('iframe')}
+                                {message.presentation !== 'tour' &&
+                                    message.tour !== undefined &&
+                                    field('tour')}
                             </div>
                         </details>
                     </>

@@ -56,7 +56,10 @@ const writeLastBlockingShown = (accountDid: string | undefined, now: number): vo
 };
 
 export const isBlockingPresentation = (presentation: string): boolean =>
-    presentation === 'modal' || presentation === 'story' || presentation === 'iframe';
+    presentation === 'modal' ||
+    presentation === 'story' ||
+    presentation === 'iframe' ||
+    presentation === 'tour';
 
 export const isFatigueControlled = (message: InAppMessage): boolean =>
     isBlockingPresentation(message.presentation) && message.dismissible && !message.bypassFatigue;
