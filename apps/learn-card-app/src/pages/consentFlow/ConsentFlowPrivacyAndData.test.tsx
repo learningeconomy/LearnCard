@@ -164,10 +164,10 @@ describe('ConsentFlowPrivacyAndData HCP access (LC-2421)', () => {
         },
     } as unknown as ConsentFlowContractDetails;
 
-    const showHcp = (chosen: string[] | undefined) =>
+    const showHcp = (chosen: string[] | undefined, details = hcpDetails) =>
         render(
             <ConsentFlowPrivacyAndData
-                contractDetails={hcpDetails}
+                contractDetails={details}
                 terms={{
                     read: { credentials: { categories: {} }, personal: {} },
                     write: { credentials: { categories: {} }, personal: {} },
@@ -215,6 +215,22 @@ describe('ConsentFlowPrivacyAndData HCP access (LC-2421)', () => {
             state.allowHcp.mock.invocationCallOrder[0]
         );
         expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['hcp'] });
+    });
+
+    it("leaves the host's grant alone when a category is switched back on for an OAuth client", async () => {
+        showHcp(['goals_and_constraints'], {
+            ...hcpDetails,
+            uri: 'lc:network:brain.example/trpc:contract:hcp-oauth-0123456789abcdef0123456789abcdef',
+        } as unknown as ConsentFlowContractDetails);
+        fireEvent.click(screen.getByRole('switch', { name: 'Health' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledOnce());
+        expect(state.updateTerms.mock.calls[0][0].hcp).toEqual({
+            categories: ['goals_and_constraints', 'health_context'],
+        });
+        // A new grant would supersede the one the host's token is bound to.
+        expect(state.allowHcp).not.toHaveBeenCalled();
     });
 
     it('does not offer Save while an HCP-only contract has nothing switched on', () => {
