@@ -1,18 +1,18 @@
 import { useState } from 'react';
-import { IonIcon, IonSpinner } from '@ionic/react';
 import {
-    alertCircleOutline,
-    checkmarkCircleOutline,
-    documentTextOutline,
-    flaskOutline,
-    lockClosedOutline,
-    notificationsOutline,
-    refreshOutline,
-    sendOutline,
-    shieldCheckmarkOutline,
-    timeOutline,
-} from 'ionicons/icons';
-import { Link } from 'react-router-dom';
+    Bell,
+    CircleAlert,
+    CircleCheck,
+    Clock,
+    FileText,
+    FlaskConical,
+    LockKeyhole,
+    RefreshCw,
+    Send,
+    ShieldCheck,
+    Loader2,
+} from 'lucide-react';
+import { Link } from 'react-router';
 
 import * as m from '../../../../../paraglide/messages.js';
 import { REFERRAL_INPUT, REFERRAL_PRIMARY, REFERRAL_SECONDARY } from './ReferralGuideFields';
@@ -42,6 +42,7 @@ export const ReferralSelfTest = ({
     const [templateUri, setTemplateUri] = useState('');
     const { state, busy, templates, error, activity } = test;
     const phase = state?.phase;
+    const StatusIcon = phase === 'complete' ? CircleCheck : Clock;
     const needsLearner = phase === 'awaiting-consent' || phase === 'awaiting-outcome-share';
     const canContinue =
         needsLearner || phase === 'awaiting-webhook' || phase === 'outcome-unconfirmed';
@@ -65,7 +66,7 @@ export const ReferralSelfTest = ({
         <section className="flex min-w-0 flex-col gap-5 rounded-[20px] border border-solid border-grayscale-200 bg-white p-4 sm:p-5">
             <h3 className="flex min-w-0 items-center gap-2.5 text-base font-semibold leading-6 text-grayscale-900">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-grayscale-100 text-grayscale-800">
-                    <IonIcon icon={flaskOutline} aria-hidden="true" className="size-5" />
+                    <FlaskConical aria-hidden="true" className="size-5" />
                 </span>
                 {m['developerPortal.guides.referrals.selfTest.title']()}
             </h3>
@@ -74,11 +75,7 @@ export const ReferralSelfTest = ({
                     role="status"
                     className={`flex items-start gap-3 rounded-xl px-4 py-3 text-sm leading-6 ${phase === 'complete' ? 'bg-emerald-50 text-emerald-900' : 'bg-grayscale-100 text-grayscale-800'}`}
                 >
-                    <IonIcon
-                        icon={phase === 'complete' ? checkmarkCircleOutline : timeOutline}
-                        className="mt-1 size-4 shrink-0"
-                        aria-hidden="true"
-                    />
+                    <StatusIcon className="mt-1 size-4 shrink-0" aria-hidden="true" />
                     {issuingOutcome
                         ? m['developerPortal.guides.referrals.live.checking']()
                         : phaseText()[phase]}
@@ -93,11 +90,7 @@ export const ReferralSelfTest = ({
                     className="flex items-start gap-3 text-sm leading-6 text-emerald-800"
                     role="status"
                 >
-                    <IonIcon
-                        icon={checkmarkCircleOutline}
-                        className="mt-1 size-4 shrink-0"
-                        aria-hidden="true"
-                    />
+                    <CircleCheck className="mt-1 size-4 shrink-0" aria-hidden="true" />
                     {m['developerPortal.guides.referrals.selfTest.webhooksVerified']()}
                 </p>
             )}
@@ -116,11 +109,7 @@ export const ReferralSelfTest = ({
                         {m['developerPortal.guides.referrals.selfTest.rollout']()}
                     </p>
                     <p className="flex items-start gap-2.5 rounded-xl bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
-                        <IonIcon
-                            icon={lockClosedOutline}
-                            className="mt-0.5 size-4 shrink-0"
-                            aria-hidden="true"
-                        />
+                        <LockKeyhole className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                         {m['developerPortal.guides.referrals.selfTest.lockWarning']()}
                     </p>
                     {!templates ? (
@@ -132,9 +121,8 @@ export const ReferralSelfTest = ({
                         >
                             {activity === 'loading-templates' ? (
                                 <>
-                                    <IonSpinner
-                                        name="crescent"
-                                        className="size-4 shrink-0"
+                                    <Loader2
+                                        className="motion-safe:animate-spin size-4 shrink-0"
                                         aria-hidden="true"
                                     />
                                     {m[
@@ -143,11 +131,7 @@ export const ReferralSelfTest = ({
                                 </>
                             ) : (
                                 <>
-                                    <IonIcon
-                                        icon={documentTextOutline}
-                                        className="size-4 shrink-0"
-                                        aria-hidden="true"
-                                    />
+                                    <FileText className="size-4 shrink-0" aria-hidden="true" />
                                     {m['developerPortal.guides.referrals.selfTest.loadTemplates']()}
                                 </>
                             )}
@@ -192,20 +176,15 @@ export const ReferralSelfTest = ({
                         >
                             {activity === 'starting' ? (
                                 <>
-                                    <IonSpinner
-                                        name="crescent"
-                                        className="size-4 shrink-0"
+                                    <Loader2
+                                        className="motion-safe:animate-spin size-4 shrink-0"
                                         aria-hidden="true"
                                     />
                                     {m['developerPortal.guides.referrals.live.sendingTest']()}
                                 </>
                             ) : (
                                 <>
-                                    <IonIcon
-                                        icon={sendOutline}
-                                        className="size-4 shrink-0"
-                                        aria-hidden="true"
-                                    />
+                                    <Send className="size-4 shrink-0" aria-hidden="true" />
                                     {m['developerPortal.guides.referrals.live.sendTestReferral']()}
                                 </>
                             )}
@@ -217,21 +196,13 @@ export const ReferralSelfTest = ({
                 <div className="flex flex-wrap items-center gap-3">
                     {showAlertsLink && (
                         <Link to="/notifications" className={secondary}>
-                            <IonIcon
-                                icon={notificationsOutline}
-                                className="size-4 shrink-0"
-                                aria-hidden="true"
-                            />
+                            <Bell className="size-4 shrink-0" aria-hidden="true" />
                             {m['developerPortal.guides.referrals.selfTest.openAlerts']()}
                         </Link>
                     )}
                     {showPrivacyLink && (
                         <Link to="/privacy-and-data" className={secondary}>
-                            <IonIcon
-                                icon={shieldCheckmarkOutline}
-                                className="size-4 shrink-0"
-                                aria-hidden="true"
-                            />
+                            <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
                             {m['developerPortal.guides.referrals.selfTest.openPrivacy']()}
                         </Link>
                     )}
@@ -244,20 +215,15 @@ export const ReferralSelfTest = ({
                         >
                             {activity === 'advancing' ? (
                                 <>
-                                    <IonSpinner
-                                        name="crescent"
-                                        className="size-4 shrink-0"
+                                    <Loader2
+                                        className="motion-safe:animate-spin size-4 shrink-0"
                                         aria-hidden="true"
                                     />
                                     {m['developerPortal.guides.referrals.live.checking']()}
                                 </>
                             ) : (
                                 <>
-                                    <IonIcon
-                                        icon={refreshOutline}
-                                        className="size-4 shrink-0"
-                                        aria-hidden="true"
-                                    />
+                                    <RefreshCw className="size-4 shrink-0" aria-hidden="true" />
                                     {m['developerPortal.guides.referrals.selfTest.checkProgress']()}
                                 </>
                             )}
@@ -286,11 +252,7 @@ export const ReferralSelfTest = ({
                         disabled={busy}
                         onClick={test.reset}
                     >
-                        <IonIcon
-                            icon={refreshOutline}
-                            className="size-4 shrink-0"
-                            aria-hidden="true"
-                        />
+                        <RefreshCw className="size-4 shrink-0" aria-hidden="true" />
                         {m['developerPortal.guides.referrals.selfTest.reset']()}
                     </button>
                 </div>
@@ -300,11 +262,7 @@ export const ReferralSelfTest = ({
                     role="alert"
                     className="flex items-start gap-2.5 rounded-xl border border-solid border-red-100 bg-red-50 p-3 text-sm leading-relaxed text-red-700"
                 >
-                    <IonIcon
-                        icon={alertCircleOutline}
-                        className="mt-0.5 size-4 shrink-0"
-                        aria-hidden="true"
-                    />
+                    <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                     {errorText[error]}
                 </p>
             )}

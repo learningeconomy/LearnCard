@@ -1,17 +1,17 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Clipboard } from '@capacitor/clipboard';
-import { IonIcon, IonSpinner } from '@ionic/react';
 import {
-    chevronDownOutline,
-    closeOutline,
-    copyOutline,
-    downloadOutline,
-    informationCircleOutline,
-    keyOutline,
-    lockClosedOutline,
-    openOutline,
-    refreshOutline,
-} from 'ionicons/icons';
+    ChevronDown,
+    Copy,
+    Download,
+    ExternalLink,
+    Info,
+    KeyRound,
+    LockKeyhole,
+    RefreshCw,
+    X,
+    Loader2,
+} from 'lucide-react';
 
 import * as m from '../../../../../paraglide/messages.js';
 import { REFERRAL_INPUT, REFERRAL_PRIMARY, REFERRAL_SECONDARY } from './ReferralGuideFields';
@@ -132,7 +132,7 @@ export const ReferralHandoff = ({
                     className="flex min-w-0 items-center gap-2.5 text-base font-semibold leading-6 text-grayscale-900"
                 >
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-grayscale-100 text-grayscale-800">
-                        <IonIcon icon={keyOutline} aria-hidden="true" className="size-5" />
+                        <KeyRound aria-hidden="true" className="size-5" />
                     </span>
                     {m['developerPortal.guides.referrals.handoff.title']()}
                 </h3>
@@ -224,16 +224,15 @@ export const ReferralHandoff = ({
                     >
                         {handoff.operation === 'create' ? (
                             <>
-                                <IonSpinner name="crescent" className="size-4" aria-hidden="true" />
+                                <Loader2
+                                    className="motion-safe:animate-spin size-4"
+                                    aria-hidden="true"
+                                />
                                 {m['developerPortal.guides.referrals.handoff.generating']()}
                             </>
                         ) : (
                             <>
-                                <IonIcon
-                                    icon={keyOutline}
-                                    aria-hidden="true"
-                                    className="size-4 shrink-0"
-                                />
+                                <KeyRound aria-hidden="true" className="size-4 shrink-0" />
                                 {m['developerPortal.guides.referrals.handoff.generate']()}
                             </>
                         )}
@@ -270,11 +269,7 @@ export const ReferralHandoff = ({
             {credentials && (
                 <div className="flex min-w-0 flex-col gap-4">
                     <p className="flex items-start gap-2.5 rounded-xl bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
-                        <IonIcon
-                            icon={lockClosedOutline}
-                            aria-hidden="true"
-                            className="mt-0.5 size-4 shrink-0"
-                        />
+                        <LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                         {m['developerPortal.guides.referrals.handoff.once']()}
                     </p>
                     <dl
@@ -327,9 +322,8 @@ export const ReferralHandoff = ({
                                     >
                                         {handoff.operation === 'enable-webhook' ? (
                                             <>
-                                                <IonSpinner
-                                                    name="crescent"
-                                                    className="size-4"
+                                                <Loader2
+                                                    className="motion-safe:animate-spin size-4"
                                                     aria-hidden="true"
                                                 />
                                                 {m[
@@ -338,8 +332,7 @@ export const ReferralHandoff = ({
                                             </>
                                         ) : (
                                             <>
-                                                <IonIcon
-                                                    icon={refreshOutline}
+                                                <RefreshCw
                                                     aria-hidden="true"
                                                     className="size-4 shrink-0"
                                                 />
@@ -384,9 +377,8 @@ export const ReferralHandoff = ({
                                     >
                                         {handoff.operation === 'rotate' ? (
                                             <>
-                                                <IonSpinner
-                                                    name="crescent"
-                                                    className="size-4"
+                                                <Loader2
+                                                    className="motion-safe:animate-spin size-4"
                                                     aria-hidden="true"
                                                 />
                                                 {m[
@@ -395,8 +387,7 @@ export const ReferralHandoff = ({
                                             </>
                                         ) : (
                                             <>
-                                                <IonIcon
-                                                    icon={keyOutline}
+                                                <KeyRound
                                                     aria-hidden="true"
                                                     className="size-4 shrink-0"
                                                 />
@@ -426,9 +417,8 @@ export const ReferralHandoff = ({
                                     >
                                         {handoff.operation === 'check-webhook' ? (
                                             <>
-                                                <IonSpinner
-                                                    name="crescent"
-                                                    className="size-4"
+                                                <Loader2
+                                                    className="motion-safe:animate-spin size-4"
                                                     aria-hidden="true"
                                                 />
                                                 {m[
@@ -437,8 +427,7 @@ export const ReferralHandoff = ({
                                             </>
                                         ) : (
                                             <>
-                                                <IonIcon
-                                                    icon={refreshOutline}
+                                                <RefreshCw
                                                     aria-hidden="true"
                                                     className="size-4 shrink-0"
                                                 />
@@ -471,20 +460,15 @@ export const ReferralHandoff = ({
                         >
                             {copying ? (
                                 <>
-                                    <IonSpinner
-                                        name="crescent"
-                                        className="size-4"
+                                    <Loader2
+                                        className="motion-safe:animate-spin size-4"
                                         aria-hidden="true"
                                     />
                                     {m['developerPortal.guides.referrals.handoff.copying']()}
                                 </>
                             ) : (
                                 <>
-                                    <IonIcon
-                                        icon={copyOutline}
-                                        aria-hidden="true"
-                                        className="size-4 shrink-0"
-                                    />
+                                    <Copy aria-hidden="true" className="size-4 shrink-0" />
                                     {m['developerPortal.guides.referrals.handoff.copy']()}
                                 </>
                             )}
@@ -495,11 +479,7 @@ export const ReferralHandoff = ({
                             disabled={busy}
                             onClick={() => download(credentials)}
                         >
-                            <IonIcon
-                                icon={downloadOutline}
-                                aria-hidden="true"
-                                className="size-4 shrink-0"
-                            />
+                            <Download aria-hidden="true" className="size-4 shrink-0" />
                             {m['developerPortal.guides.referrals.handoff.download']()}
                         </button>
                     </div>
@@ -523,27 +503,18 @@ export const ReferralHandoff = ({
                             handoff.clear();
                         }}
                     >
-                        <IonIcon
-                            icon={closeOutline}
-                            aria-hidden="true"
-                            className="size-4 shrink-0"
-                        />
+                        <X aria-hidden="true" className="size-4 shrink-0" />
                         {m['developerPortal.guides.referrals.handoff.dismiss']()}
                     </button>
                 </div>
             )}
             <details className="group rounded-xl border border-solid border-grayscale-200">
                 <summary className="flex cursor-pointer list-none items-center gap-2.5 rounded-xl px-3 py-3 text-sm font-medium text-grayscale-800 hover:bg-grayscale-10 focus-visible:outline-2 focus-visible:outline-emerald-500 [&::-webkit-details-marker]:hidden">
-                    <IonIcon
-                        icon={informationCircleOutline}
-                        aria-hidden="true"
-                        className="size-4 shrink-0 text-grayscale-600"
-                    />
+                    <Info aria-hidden="true" className="size-4 shrink-0 text-grayscale-600" />
                     <span className="min-w-0 flex-1">
                         {m['developerPortal.guides.referrals.handoff.connectionDetails']()}
                     </span>
-                    <IonIcon
-                        icon={chevronDownOutline}
+                    <ChevronDown
                         aria-hidden="true"
                         className="size-4 shrink-0 text-grayscale-600 group-open:rotate-180"
                     />
@@ -563,7 +534,7 @@ export const ReferralHandoff = ({
                 rel="noreferrer"
                 className="inline-flex items-center gap-2 self-start text-xs font-medium text-grayscale-900 underline underline-offset-4"
             >
-                <IonIcon icon={openOutline} aria-hidden="true" className="size-4 shrink-0" />
+                <ExternalLink aria-hidden="true" className="size-4 shrink-0" />
                 {m['developerPortal.guides.referrals.launch.integrationGuide']()}
             </a>
         </section>

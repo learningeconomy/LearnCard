@@ -87,6 +87,57 @@ const readTimings = async path => {
             : [];
     });
 };
+// startup-failure.json carries raw errors and log paths. Only fixed service names and Docker states leave the runner.
+const services = [
+    'brain',
+    'cloud',
+    'api',
+    'neo4j',
+    'mongodb',
+    'redis',
+    'redis2',
+    'redis3',
+    'elasticmq',
+];
+const containerStatuses = [
+    'created',
+    'running',
+    'paused',
+    'restarting',
+    'removing',
+    'exited',
+    'dead',
+];
+const healthStatuses = ['starting', 'healthy', 'unhealthy'];
+const readStartupFailure = async path => {
+    let report;
+    try {
+        report = JSON.parse(await readFile(path, 'utf8'));
+    } catch (error) {
+        if (error.code === 'ENOENT' || error instanceof SyntaxError) return null;
+        throw error;
+    }
+    const failures = Array.isArray(report?.failures) ? report.failures : [];
+    return services.flatMap(service => {
+        const failure = failures.find(value => value?.service === service);
+        if (!failure) return [];
+        const state = failure.state;
+        return [
+            {
+                service,
+                status:
+                    state === 'missing'
+                        ? 'missing'
+                        : containerStatuses.includes(state?.Status)
+                          ? state.Status
+                          : 'unknown',
+                health: healthStatuses.includes(state?.Health?.Status)
+                    ? state.Health.Status
+                    : 'none',
+            },
+        ];
+    });
+};
 const formatDuration = value => {
     if (value === null) return '—';
     const tenths = Math.round(value / 100);
@@ -131,6 +182,7 @@ const summary = {
     commandOutcomes,
     teardown: outcome(process.env.TEARDOWN_OUTCOME),
     startupTimings: await readTimings(join(directory, 'startup-timings.json')),
+    startupFailure: await readStartupFailure(join(directory, 'startup-failure.json')),
     startupCommands: await commandTimings('startup'),
     scriptCommands: await commandTimings('scripts'),
     reports: [],
@@ -195,6 +247,16 @@ const timingTable = timings => {
         lines.push(`| ${timing.phase} | ${timing.status} | ${formatDuration(timing.durationMs)} |`);
     lines.push('');
 };
+if (summary.startupFailure) {
+    lines.push('## Startup failure', '');
+    if (!summary.startupFailure.length) lines.push('No container was reported unhealthy.', '');
+    else {
+        lines.push('| Service | Container | Health |', '| --- | --- | --- |');
+        for (const value of summary.startupFailure)
+            lines.push(`| ${value.service} | ${value.status} | ${value.health} |`);
+        lines.push('');
+    }
+}
 if (summary.startupTimings.length) {
     lines.push('## Service startup breakdown', '');
     timingTable(summary.startupTimings);

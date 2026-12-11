@@ -735,7 +735,8 @@
             "pathways": "Caminos"
         },
         "settings": "Ajustes",
-        "closeMenu": "Cerrar menú"
+        "closeMenu": "Cerrar menú",
+        "openMenu": "Abrir menú"
     },
     "myAssistant": {
         "schedules": {
@@ -1596,6 +1597,9 @@
     },
     "login": {
         "classlink": {
+            "signingIn": "Iniciando sesión con ClassLink…",
+            "signingInWaiting": "Un momento, seguimos iniciando tu sesión…",
+            "signingInLongWait": "Esto está tardando un poco más de lo habitual. ¡Gracias por tu paciencia!",
             "cancelled": "El inicio de sesión con ClassLink fue cancelado.",
             "expired": "Ese enlace de inicio de sesión expiró. Por favor, inténtalo de nuevo.",
             "failed": "No pudimos iniciar sesión con ClassLink. Por favor, inténtalo de nuevo.",
@@ -3020,6 +3024,16 @@
             "updatesShared": "Si también usas {{sender}} con esta cuenta, algunos correos sobre esta solicitud pueden llegar de {{sender}} en lugar de {{brand}}."
         }
     },
+    "recognition": {
+        "backToNotifications": "Volver a las notificaciones",
+        "claimBadge": "Reclamar insignia",
+        "claimError": "No se pudo abrir la solicitud de tu insignia. Inténtalo de nuevo.",
+        "claimReady": "Tu insignia está lista",
+        "claimUnavailable": "Esta insignia no está disponible para reclamar.",
+        "openingClaim": "Abriendo la solicitud de tu insignia…",
+        "reviewNomination": "Revisar nominación",
+        "reviewPending": "Una nominación de insignia está lista para revisión"
+    },
     "alerts": {
         "announcement": "Anuncio",
         "newAlert": "Nuevo",
@@ -4359,6 +4373,19 @@
             "topicSelectionQuestion": "¿Sobre qué te gustaría aprender?"
         },
         "checkingActiveSession": "Comprobando sesiones...",
+        "skillCheck": {
+            "awaitingReview": "Has superado la prueba. Tu insignia está en espera de revisión.",
+            "notificationHint": "Recibirás una notificación de LearnCard cuando esté lista.",
+            "numericAnswer": "Introduce un número",
+            "checking": "Comprobando disponibilidad…",
+            "loadError": "No se pudo cargar la comprobación de la habilidad.",
+            "send": "Enviar para revisión de la insignia",
+            "sending": "Comprobando tu respuesta…",
+            "sharing": "Si tu respuesta demuestra la habilidad, la persona que revise la insignia recibirá el resultado.",
+            "submitError": "No se pudo enviar tu respuesta. Inténtalo de nuevo.",
+            "title": "Comprobación opcional de la habilidad",
+            "tryAgain": "Revisa tu respuesta e inténtalo de nuevo."
+        },
         "finish": "Finalizar",
         "finishSession": "Finalizar sesión",
         "hasCompleted": "ha completado con éxito",

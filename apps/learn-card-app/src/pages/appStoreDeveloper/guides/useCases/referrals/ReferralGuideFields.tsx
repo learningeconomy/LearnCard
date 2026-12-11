@@ -1,15 +1,15 @@
 import { useEffect, useId, useState } from 'react';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
-import { IonIcon, IonSpinner } from '@ionic/react';
 import {
-    addOutline,
-    chevronDownOutline,
-    lockClosedOutline,
-    optionsOutline,
-    peopleOutline,
-    ribbonOutline,
-    trashOutline,
-} from 'ionicons/icons';
+    Award,
+    ChevronDown,
+    LockKeyhole,
+    Plus,
+    SlidersHorizontal,
+    Trash2,
+    Users,
+    Loader2,
+} from 'lucide-react';
 import { ConsentRequestWalletCategoryValidator, OrgProfileIdValidator } from '@learncard/types';
 import { useGetProfile, useGetSearchProfiles } from 'learn-card-base';
 
@@ -155,7 +155,7 @@ const OrganizationField = ({
 
 const LockNote = ({ children }: { children: ReactNode }) => (
     <p className="flex items-start gap-2 rounded-xl bg-grayscale-100 p-3 text-xs leading-relaxed text-grayscale-700">
-        <IonIcon icon={lockClosedOutline} className="mt-0.5 shrink-0" aria-hidden="true" />
+        <LockKeyhole size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
         <span>{children}</span>
     </p>
 );
@@ -188,10 +188,9 @@ const CreateReferrerForm = ({
     return (
         <details className="group rounded-2xl border border-solid border-grayscale-200">
             <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2.5 px-3 py-2.5 text-sm font-medium text-grayscale-900 [&::-webkit-details-marker]:hidden">
-                <IonIcon icon={addOutline} className="size-4 shrink-0" aria-hidden="true" />
+                <Plus className="size-4 shrink-0" aria-hidden="true" />
                 {m['developerPortal.guides.referrals.participants.createReferrer']()}
-                <IonIcon
-                    icon={chevronDownOutline}
+                <ChevronDown
                     className="ms-auto size-4 shrink-0 group-open:rotate-180"
                     aria-hidden="true"
                 />
@@ -262,9 +261,8 @@ const CreateReferrerForm = ({
                     disabled={creating || !canCreate}
                 >
                     {creating && (
-                        <IonSpinner
-                            name="crescent"
-                            className="size-4 shrink-0"
+                        <Loader2
+                            className="motion-safe:animate-spin size-4 shrink-0"
                             aria-hidden="true"
                         />
                     )}
@@ -348,7 +346,7 @@ export const ReferralParticipants = ({
             <fieldset className="min-w-0 border-t border-solid border-grayscale-200 pt-4">
                 <legend className="pe-3 text-sm font-semibold text-grayscale-900">
                     <span className="inline-flex items-center gap-2">
-                        <IonIcon icon={peopleOutline} aria-hidden="true" />
+                        <Users size={16} aria-hidden="true" />
                         {m['developerPortal.guides.referrals.form.referrers']()}
                     </span>
                 </legend>
@@ -402,7 +400,7 @@ export const ReferralParticipants = ({
                                     disabled={creatingReferrer}
                                     className="mt-5 flex h-10 w-10 shrink-0 items-center justify-center rounded-[20px] text-grayscale-600 hover:bg-grayscale-100"
                                 >
-                                    <IonIcon icon={trashOutline} aria-hidden="true" />
+                                    <Trash2 size={16} aria-hidden="true" />
                                 </button>
                             )}
                         </div>
@@ -416,7 +414,7 @@ export const ReferralParticipants = ({
                             disabled={creatingReferrer || referrers.length >= 50}
                             className={`mt-1 inline-flex items-center gap-2 self-start ${REFERRAL_SECONDARY}`}
                         >
-                            <IonIcon icon={addOutline} aria-hidden="true" />
+                            <Plus size={16} aria-hidden="true" />
                             {m['developerPortal.guides.referrals.form.addReferrer']()}
                         </button>
                     )}
@@ -496,11 +494,7 @@ const FieldChoices = ({
                         })}
                     </span>
                 )}
-                <IonIcon
-                    icon={chevronDownOutline}
-                    aria-hidden="true"
-                    className="group-open:rotate-180"
-                />
+                <ChevronDown size={16} aria-hidden="true" className="group-open:rotate-180" />
             </span>
         </summary>
         <ul
@@ -606,7 +600,7 @@ export const ReferralSharing = ({
             <section className="mt-2 flex flex-col gap-4 rounded-2xl border border-solid border-grayscale-200 p-4">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-grayscale-900">
                     <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-800">
-                        <IonIcon icon={ribbonOutline} aria-hidden="true" />
+                        <Award size={16} aria-hidden="true" />
                     </span>
                     {m['developerPortal.guides.referrals.preview.outcome']()}
                 </h3>
@@ -665,14 +659,10 @@ export const ReferralDelivery = ({ draft, onChange }: FormProps) => {
     return (
         <details className="group/delivery rounded-2xl border border-solid border-grayscale-200">
             <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2.5 px-4 py-3 text-sm font-semibold text-grayscale-900 [&::-webkit-details-marker]:hidden">
-                <IonIcon
-                    icon={optionsOutline}
-                    className="size-5 text-grayscale-600"
-                    aria-hidden="true"
-                />
+                <SlidersHorizontal className="size-5 text-grayscale-600" aria-hidden="true" />
                 {m['developerPortal.guides.referrals.form.delivery']()}
-                <IonIcon
-                    icon={chevronDownOutline}
+                <ChevronDown
+                    size={16}
                     className="ms-auto group-open/delivery:rotate-180"
                     aria-hidden="true"
                 />

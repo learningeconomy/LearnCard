@@ -1,7 +1,7 @@
 import React from 'react';
-import { IonIcon } from '@ionic/react';
-import { codeSlashOutline } from 'ionicons/icons';
-import { useHistory } from 'react-router-dom';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { codeSlashOutline } from 'learn-card-base/icons/ionicons';
+import { useNavigate } from 'react-router';
 import { ModalTypes, switchedProfileStore, useGetProfile, useModal } from 'learn-card-base';
 
 import { LearnCardRolesEnum } from '../onboarding/onboarding.helpers';
@@ -12,14 +12,14 @@ import CaretListItem from './CaretListItem';
 const ProfileDeveloperProgram: React.FC = () => {
     const { data: profile, isPending, isError } = useGetProfile();
     const profileType = switchedProfileStore.use.profileType();
-    const history = useHistory();
+    const navigate = useNavigate();
     const { closeAllModals, newModalWithToken, forceCloseModalByToken } = useModal();
     const isDeveloper =
         profile && 'role' in profile && profile.role === LearnCardRolesEnum.developer;
 
     const handleOpenProgram = (): void => {
         closeAllModals();
-        history.push('/app-store/developer');
+        navigate('/app-store/developer');
     };
 
     const handleBecomeDeveloper = (): void => {
@@ -50,7 +50,7 @@ const ProfileDeveloperProgram: React.FC = () => {
         <div className="[&>button]:focus-visible:outline-none [&>button]:focus-visible:ring-2 [&>button]:focus-visible:ring-emerald-500 [&>button]:focus-visible:rounded-[20px]">
             <CaretListItem
                 icon={
-                    <IonIcon
+                    <AppIcon
                         icon={codeSlashOutline}
                         aria-hidden="true"
                         className="block h-[30px] w-[30px] text-grayscale-700"

@@ -1649,6 +1649,8 @@ export const LCNNotificationTypeEnumValidator = z.enum([
     'CREDENTIAL_REFRESHED',
     'CONSENT_FLOW_CONTRACT_UPDATED',
     'CREDENTIAL_SUGGESTED',
+    'RECOGNITION_REVIEW_PENDING',
+    'RECOGNITION_CLAIM_READY',
 ]);
 
 export type LCNNotificationTypeEnum = z.infer<typeof LCNNotificationTypeEnumValidator>;
@@ -1700,6 +1702,11 @@ export const LCNNotificationMetadataValidator = z
         campaignCreatedAt: z.iso.datetime().optional(),
         campaignHasInApp: z.boolean().optional(),
         campaignTestId: z.uuid().optional(),
+        recognitionBatchId: z
+            .string()
+            .regex(/^[0-9a-f]{64}$/)
+            .optional(),
+        recognitionDraftId: z.uuid().optional(),
     })
     .catchall(z.unknown());
 export type LCNNotificationMetadata = z.infer<typeof LCNNotificationMetadataValidator>;

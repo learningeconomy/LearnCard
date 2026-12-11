@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { useHistory, Redirect } from 'react-router-dom';
-import { IonPage, IonContent } from '@ionic/react';
+import { useNavigate } from 'react-router';
 import {
     Award,
     Layout,
@@ -54,6 +53,7 @@ interface UseCaseCardProps {
 }
 
 import { getLogger } from 'learn-card-base';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 const log = getLogger('integration-hub');
 
 const UseCaseCard: React.FC<UseCaseCardProps> = ({
@@ -133,7 +133,7 @@ const UseCaseCard: React.FC<UseCaseCardProps> = ({
 };
 
 const IntegrationHub: React.FC = () => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const [newProjectName, setNewProjectName] = useState('');
 
     // Use context for all state management
@@ -157,7 +157,7 @@ const IntegrationHub: React.FC = () => {
 
     const handleUseCaseClick = async (useCaseId: UseCaseId) => {
         if (useCaseId === 'referrals') {
-            history.push(getGuidePath(useCaseId));
+            navigate(getGuidePath(useCaseId));
             return;
         }
 
@@ -202,13 +202,13 @@ const IntegrationHub: React.FC = () => {
     );
 
     return (
-        <IonPage>
+        <AppPage>
             <AppStoreHeader
                 title={m['developerPortal.guides.page.title']()}
                 rightContent={integrationSelector}
             />
 
-            <IonContent className="ion-padding">
+            <AppContent className="ion-padding">
                 <div className="max-w-5xl mx-auto py-4">
                     {/* Setup prompt when no integrations exist */}
                     {showSetupPrompt && (
@@ -473,7 +473,7 @@ const IntegrationHub: React.FC = () => {
                                 </button>
 
                                 <button
-                                    onClick={() => history.push('/app-store/developer')}
+                                    onClick={() => navigate('/app-store/developer')}
                                     className="flex items-center gap-3 p-4 bg-gray-50 hover:bg-gray-100 rounded-xl transition-colors group text-left"
                                 >
                                     <div className="w-10 h-10 bg-white rounded-lg flex items-center justify-center shadow-xs">
@@ -499,8 +499,8 @@ const IntegrationHub: React.FC = () => {
                         </div>
                     )}
                 </div>
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 

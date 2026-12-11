@@ -735,7 +735,8 @@
             "pathways": "المسارات"
         },
         "settings": "الإعدادات",
-        "closeMenu": "إغلاق القائمة"
+        "closeMenu": "إغلاق القائمة",
+        "openMenu": "فتح القائمة"
     },
     "myAssistant": {
         "schedules": {
@@ -1596,6 +1597,9 @@
     },
     "login": {
         "classlink": {
+            "signingIn": "جارٍ تسجيل دخولك باستخدام ClassLink…",
+            "signingInWaiting": "لحظة من فضلك، لا يزال تسجيل دخولك جاريًا…",
+            "signingInLongWait": "يستغرق هذا وقتًا أطول قليلًا من المعتاد. شكرًا لصبرك!",
             "cancelled": "تم إلغاء تسجيل الدخول باستخدام ClassLink.",
             "expired": "انتهت صلاحية رابط تسجيل الدخول هذا. يرجى المحاولة مرة أخرى.",
             "failed": "لم نتمكن من تسجيل دخولك باستخدام ClassLink. يرجى المحاولة مرة أخرى.",
@@ -3020,6 +3024,16 @@
             "updatesShared": "إذا كنت تستخدم {{sender}} أيضًا مع هذا الحساب، فقد تصلك بعض الرسائل المتعلقة بهذا الطلب من {{sender}} بدلًا من {{brand}}."
         }
     },
+    "recognition": {
+        "backToNotifications": "العودة إلى الإشعارات",
+        "claimBadge": "استلام الشارة",
+        "claimError": "تعذّر فتح طلب استلام الشارة. حاول مرة أخرى.",
+        "claimReady": "شارتك جاهزة",
+        "claimUnavailable": "لا يمكن استلام هذه الشارة.",
+        "openingClaim": "جارٍ فتح طلب استلام الشارة…",
+        "reviewNomination": "مراجعة الترشيح",
+        "reviewPending": "ترشيح شارة جاهز للمراجعة"
+    },
     "alerts": {
         "announcement": "إعلان",
         "newAlert": "جديد",
@@ -4356,6 +4370,19 @@
             "topicSelectionQuestion": "ما الذي تود أن تتعلم عنه؟"
         },
         "checkingActiveSession": "جارٍ التحقق من الجلسات...",
+        "skillCheck": {
+            "awaitingReview": "لقد اجتزت الاختبار. شارتك بانتظار المراجعة.",
+            "notificationHint": "ستتلقى إشعارًا من LearnCard عندما تصبح الشارة جاهزة.",
+            "numericAnswer": "أدخل رقمًا",
+            "checking": "جارٍ التحقق من التوفر…",
+            "loadError": "تعذّر تحميل اختبار المهارة.",
+            "send": "إرسال لمراجعة الشارة",
+            "sending": "جارٍ التحقق من إجابتك…",
+            "sharing": "إذا أظهرت إجابتك إتقان المهارة، فسيتلقى مراجع الشارة النتيجة.",
+            "submitError": "تعذّر إرسال إجابتك. حاول مرة أخرى.",
+            "title": "اختبار اختياري للمهارة",
+            "tryAgain": "راجع إجابتك وحاول مرة أخرى."
+        },
         "finish": "إنهاء",
         "finishSession": "إنهاء الجلسة",
         "hasCompleted": "أكمل بنجاح",

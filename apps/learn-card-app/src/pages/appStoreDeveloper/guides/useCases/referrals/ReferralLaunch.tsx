@@ -1,16 +1,17 @@
 import { useState } from 'react';
-import { IonIcon, IonSpinner } from '@ionic/react';
 import {
-    checkmarkCircleOutline,
-    clipboardOutline,
-    documentTextOutline,
-    downloadOutline,
-    ellipseOutline,
-    gitCompareOutline,
-    openOutline,
-    rocketOutline,
-    sendOutline,
-} from 'ionicons/icons';
+    Circle,
+    CircleCheck,
+    ClipboardList,
+    Download,
+    ExternalLink,
+    FileText,
+    GitCompare,
+    Rocket,
+    Send,
+    Loader2,
+    type LucideIcon,
+} from 'lucide-react';
 import { buildReferralConsentContract } from '@learncard/types';
 import type { ConsentFlowContract, DirectReferralProgram } from '@learncard/types';
 import { useTenantConfig } from 'learn-card-base/config/TenantConfigProvider';
@@ -45,10 +46,10 @@ const panel =
 const primary = `inline-flex max-w-full items-center justify-center gap-2 text-start ${REFERRAL_PRIMARY}`;
 const secondary = `inline-flex max-w-full items-center justify-center gap-2 bg-white text-start ${REFERRAL_SECONDARY}`;
 
-const PanelHeading = ({ icon, children }: { icon: string; children: string }) => (
+const PanelHeading = ({ icon: Icon, children }: { icon: LucideIcon; children: string }) => (
     <h3 className="flex min-w-0 items-center gap-2.5 text-base font-semibold leading-6 text-grayscale-900">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-grayscale-100 text-grayscale-800">
-            <IonIcon icon={icon} className="size-5" aria-hidden="true" />
+            <Icon className="size-5" aria-hidden="true" />
         </span>
         {children}
     </h3>
@@ -219,7 +220,7 @@ const ProductionReview = ({
 
     return (
         <section className={panel}>
-            <PanelHeading icon={gitCompareOutline}>
+            <PanelHeading icon={GitCompare}>
                 {m['developerPortal.guides.referrals.promotion.reviewProduction']()}
             </PanelHeading>
             <p className="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
@@ -309,36 +310,40 @@ const Readiness = ({ setup, draft }: { setup: Setup; draft: ReferralProgramDraft
 
     return (
         <section className={panel}>
-            <PanelHeading icon={clipboardOutline}>
+            <PanelHeading icon={ClipboardList}>
                 {m['developerPortal.guides.referrals.live.checklist']()}
             </PanelHeading>
             <ul className="m-0 list-none rounded-xl border border-solid border-grayscale-200 p-0">
-                {checks.map(({ label, ready, optional }) => (
-                    <li
-                        key={label}
-                        className="flex items-center justify-between gap-3 border-t border-solid border-grayscale-200 px-3 py-2.5 text-sm first:border-t-0"
-                    >
-                        <span className="flex min-w-0 items-center gap-2.5">
-                            <IonIcon
-                                icon={ready ? checkmarkCircleOutline : ellipseOutline}
-                                className={`size-4 shrink-0 ${ready ? 'text-emerald-700' : 'text-grayscale-500'}`}
-                                aria-hidden="true"
-                            />
-                            {label}
-                        </span>
-                        <span
-                            className={`min-w-0 rounded-full px-2 py-1 text-end text-xs [overflow-wrap:anywhere] ${ready ? 'bg-emerald-50 text-emerald-800' : 'bg-grayscale-100 text-grayscale-700'}`}
+                {checks.map(({ label, ready, optional }) => {
+                    const StatusIcon = ready ? CircleCheck : Circle;
+                    return (
+                        <li
+                            key={label}
+                            className="flex items-center justify-between gap-3 border-t border-solid border-grayscale-200 px-3 py-2.5 text-sm first:border-t-0"
                         >
-                            {ready
-                                ? m['developerPortal.guides.referrals.live.ready']()
-                                : optional
-                                  ? m['developerPortal.guides.referrals.live.optional']()
-                                  : ready === undefined
-                                    ? m['developerPortal.guides.referrals.readiness.unchecked']()
-                                    : m['developerPortal.guides.referrals.live.pending']()}
-                        </span>
-                    </li>
-                ))}
+                            <span className="flex min-w-0 items-center gap-2.5">
+                                <StatusIcon
+                                    className={`size-4 shrink-0 ${ready ? 'text-emerald-700' : 'text-grayscale-500'}`}
+                                    aria-hidden="true"
+                                />
+                                {label}
+                            </span>
+                            <span
+                                className={`min-w-0 rounded-full px-2 py-1 text-end text-xs [overflow-wrap:anywhere] ${ready ? 'bg-emerald-50 text-emerald-800' : 'bg-grayscale-100 text-grayscale-700'}`}
+                            >
+                                {ready
+                                    ? m['developerPortal.guides.referrals.live.ready']()
+                                    : optional
+                                      ? m['developerPortal.guides.referrals.live.optional']()
+                                      : ready === undefined
+                                        ? m[
+                                              'developerPortal.guides.referrals.readiness.unchecked'
+                                          ]()
+                                        : m['developerPortal.guides.referrals.live.pending']()}
+                            </span>
+                        </li>
+                    );
+                })}
             </ul>
             {readiness?.testers === false && (
                 <a
@@ -416,20 +421,15 @@ const Readiness = ({ setup, draft }: { setup: Setup; draft: ReferralProgramDraft
                         >
                             {setup.status === 'sending-test' ? (
                                 <>
-                                    <IonSpinner
-                                        name="crescent"
-                                        className="size-4 shrink-0"
+                                    <Loader2
+                                        className="motion-safe:animate-spin size-4 shrink-0"
                                         aria-hidden="true"
                                     />
                                     {m['developerPortal.guides.referrals.live.sendingTest']()}
                                 </>
                             ) : (
                                 <>
-                                    <IonIcon
-                                        icon={sendOutline}
-                                        className="size-4 shrink-0"
-                                        aria-hidden="true"
-                                    />
+                                    <Send className="size-4 shrink-0" aria-hidden="true" />
                                     {m['developerPortal.guides.referrals.live.sendWebhookTest']()}
                                 </>
                             )}
@@ -491,7 +491,7 @@ export const ReferralLaunch = ({
             )}
             <section className={panel}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <PanelHeading icon={documentTextOutline}>
+                    <PanelHeading icon={FileText}>
                         {m['developerPortal.guides.referrals.live.review']()}
                     </PanelHeading>
                     <span
@@ -517,20 +517,15 @@ export const ReferralLaunch = ({
                     >
                         {setup.status === 'checking' ? (
                             <>
-                                <IonSpinner
-                                    name="crescent"
-                                    className="size-4 shrink-0"
+                                <Loader2
+                                    className="motion-safe:animate-spin size-4 shrink-0"
                                     aria-hidden="true"
                                 />
                                 {m['developerPortal.guides.referrals.live.checking']()}
                             </>
                         ) : (
                             <>
-                                <IonIcon
-                                    icon={clipboardOutline}
-                                    className="size-4 shrink-0"
-                                    aria-hidden="true"
-                                />
+                                <ClipboardList className="size-4 shrink-0" aria-hidden="true" />
                                 {m['developerPortal.guides.referrals.live.checkSetup']()}
                             </>
                         )}
@@ -541,11 +536,7 @@ export const ReferralLaunch = ({
                         disabled={!program}
                         onClick={download}
                     >
-                        <IonIcon
-                            icon={downloadOutline}
-                            aria-hidden="true"
-                            className="size-4 shrink-0"
-                        />
+                        <Download aria-hidden="true" className="size-4 shrink-0" />
                         {m['developerPortal.guides.referrals.live.download']()}
                     </button>
                 </div>
@@ -604,20 +595,15 @@ export const ReferralLaunch = ({
                         >
                             {setup.status === 'applying' ? (
                                 <>
-                                    <IonSpinner
-                                        name="crescent"
-                                        className="size-4 shrink-0"
+                                    <Loader2
+                                        className="motion-safe:animate-spin size-4 shrink-0"
                                         aria-hidden="true"
                                     />
                                     {m['developerPortal.guides.referrals.live.applying']()}
                                 </>
                             ) : (
                                 <>
-                                    <IonIcon
-                                        icon={rocketOutline}
-                                        className="size-4 shrink-0"
-                                        aria-hidden="true"
-                                    />
+                                    <Rocket className="size-4 shrink-0" aria-hidden="true" />
                                     {productionReview
                                         ? m['developerPortal.guides.referrals.promotion.promote']()
                                         : m['developerPortal.guides.referrals.live.apply']({
@@ -648,7 +634,7 @@ export const ReferralLaunch = ({
             )}
             {stage === 'staging' && (
                 <section className={panel}>
-                    <PanelHeading icon={rocketOutline}>
+                    <PanelHeading icon={Rocket}>
                         {m['developerPortal.guides.referrals.promotion.promote']()}
                     </PanelHeading>
                     <p className="text-sm leading-6 text-grayscale-700">
@@ -663,9 +649,8 @@ export const ReferralLaunch = ({
                         >
                             {setup.status === 'preparing-promotion' ? (
                                 <>
-                                    <IonSpinner
-                                        name="crescent"
-                                        className="size-4 shrink-0"
+                                    <Loader2
+                                        className="motion-safe:animate-spin size-4 shrink-0"
                                         aria-hidden="true"
                                     />
                                     {m['developerPortal.guides.referrals.promotion.preparing']()}
@@ -675,11 +660,7 @@ export const ReferralLaunch = ({
                                     {m[
                                         'developerPortal.guides.referrals.promotion.reviewProduction'
                                     ]()}
-                                    <IonIcon
-                                        icon={openOutline}
-                                        className="size-4 shrink-0"
-                                        aria-hidden="true"
-                                    />
+                                    <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
                                 </>
                             )}
                         </button>
@@ -693,7 +674,7 @@ export const ReferralLaunch = ({
                     rel="noreferrer"
                     className="inline-flex items-center gap-2 underline underline-offset-4"
                 >
-                    <IonIcon icon={openOutline} className="size-4 shrink-0" aria-hidden="true" />
+                    <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
                     {m['developerPortal.guides.referrals.live.cliSetup']()}
                 </a>
                 <a
@@ -702,7 +683,7 @@ export const ReferralLaunch = ({
                     rel="noreferrer"
                     className="inline-flex items-center gap-2 underline underline-offset-4"
                 >
-                    <IonIcon icon={openOutline} className="size-4 shrink-0" aria-hidden="true" />
+                    <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
                     {m['developerPortal.guides.referrals.launch.integrationGuide']()}
                 </a>
             </div>

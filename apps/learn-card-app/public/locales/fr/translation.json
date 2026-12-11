@@ -735,7 +735,8 @@
             "pathways": "Parcours"
         },
         "settings": "Paramètres",
-        "closeMenu": "Fermer le menu"
+        "closeMenu": "Fermer le menu",
+        "openMenu": "Ouvrir le menu"
     },
     "myAssistant": {
         "schedules": {
@@ -1596,6 +1597,9 @@
     },
     "login": {
         "classlink": {
+            "signingIn": "Connexion avec ClassLink en cours…",
+            "signingInWaiting": "Encore un instant, la connexion est en cours…",
+            "signingInLongWait": "Cela prend un peu plus de temps que d’habitude. Merci de votre patience !",
             "cancelled": "La connexion avec ClassLink a été annulée.",
             "expired": "Ce lien de connexion a expiré. Veuillez réessayer.",
             "failed": "Nous n'avons pas pu vous connecter avec ClassLink. Veuillez réessayer.",
@@ -3020,6 +3024,16 @@
             "updatesShared": "Si vous utilisez aussi {{sender}} avec ce compte, certains e-mails concernant cette demande peuvent provenir de {{sender}} au lieu de {{brand}}."
         }
     },
+    "recognition": {
+        "backToNotifications": "Retour aux notifications",
+        "claimBadge": "Récupérer le badge",
+        "claimError": "Impossible d’ouvrir la demande de badge. Réessayez.",
+        "claimReady": "Votre badge est prêt",
+        "claimUnavailable": "Vous ne pouvez pas récupérer ce badge.",
+        "openingClaim": "Ouverture de la demande de badge…",
+        "reviewNomination": "Examiner la nomination",
+        "reviewPending": "Une nomination de badge est prête pour validation"
+    },
     "alerts": {
         "announcement": "Annonce",
         "newAlert": "Nouveau",
@@ -4359,6 +4373,19 @@
             "topicSelectionQuestion": "Sur quoi aimeriez-vous apprendre ?"
         },
         "checkingActiveSession": "Vérification des sessions...",
+        "skillCheck": {
+            "awaitingReview": "Vous avez réussi. Votre badge est en attente de validation.",
+            "notificationHint": "Vous recevrez une notification LearnCard quand il sera prêt.",
+            "numericAnswer": "Saisissez un nombre",
+            "checking": "Vérification de la disponibilité…",
+            "loadError": "Impossible de charger la vérification de la compétence.",
+            "send": "Envoyer pour validation du badge",
+            "sending": "Vérification de votre réponse…",
+            "sharing": "Si votre réponse démontre la compétence, la personne chargée de valider le badge recevra le résultat.",
+            "submitError": "Impossible d’envoyer votre réponse. Réessayez.",
+            "title": "Vérification facultative de la compétence",
+            "tryAgain": "Relisez votre réponse et réessayez."
+        },
         "finish": "Terminer",
         "finishSession": "Terminer la session",
         "hasCompleted": "a terminé avec succès",

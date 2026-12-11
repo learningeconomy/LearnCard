@@ -1,10 +1,10 @@
 import type { DisclosureAttempt } from '../../helpers/verifier-history/history';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useHistory, useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { formatCredentialDate } from 'learn-card-base/helpers/credentialHelpers';
 import queryString from 'query-string';
 import { VC, VP } from '@learncard/types';
-import { IonContent, IonPage, useIonModal } from '@ionic/react';
+import { useAppOverlayModal } from 'learn-card-base/ui/overlays/useAppOverlayModal';
 
 import { getLogger } from 'learn-card-base';
 const log = getLogger('claim-from-request');
@@ -47,7 +47,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { publishWalletEvent } from '../pathways/events/walletEventBus';
 import { CATEGORY_TO_ROUTE } from '../../helpers/categoryRoutes';
-import { ROUTE_PRELOAD } from '../../Routes';
+import { ROUTE_PRELOAD } from '../../AppRoutes';
 
 import ExchangePresentationRequest from './ExchangePresentationRequest';
 import ExchangeRedirect from './ExchangeRedirect';
@@ -75,6 +75,7 @@ import {
     shouldCompleteCredentialClaimLocally,
 } from './claimRequest.helpers';
 import { canParticipateInExchange, deriveInboxClaimProfileState } from './inboxClaimGate';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 export type RequestMetadata = {
     credentialName: string;
@@ -561,7 +562,7 @@ const ClaimFromRequest: React.FC = () => {
     const queryClient = useQueryClient();
     const registry = useRegistry();
 
-    const history = useHistory();
+    const navigate = useNavigate();
     const { search } = useLocation();
     const { vc_request_url } = queryString.parse(search);
     const claimInteractionBoostUri = useMemo(
@@ -618,10 +619,10 @@ const ClaimFromRequest: React.FC = () => {
         const redirectTo = `/request?vc_request_url=${vc_request_url}`;
         redirectStore.set.lcnRedirect(redirectTo);
         dismissModal();
-        history.push('/');
+        navigate('/');
     };
 
-    const [presentModal, dismissModal] = useIonModal(ClaimBoostLoggedOutPrompt, {
+    const [presentModal, dismissModal] = useAppOverlayModal(ClaimBoostLoggedOutPrompt, {
         handleCloseModal: () => dismissModal(),
         handleRedirectTo: handleRedirectTo,
     });
@@ -782,7 +783,7 @@ const ClaimFromRequest: React.FC = () => {
             ]).catch(() => undefined);
         }
 
-        history.replace(route);
+        navigate(route, { replace: true });
     };
 
     const handleClaimCredential = async () => {
@@ -897,7 +898,7 @@ const ClaimFromRequest: React.FC = () => {
                         verifiablePresentationRequest={exchangeState.data}
                         onSubmit={handleRequest}
                         strategy={exchangeState.strategy}
-                        onCancel={() => history.push('/')}
+                        onCancel={() => navigate('/')}
                     />
                 );
             case ExchangeState.AcceptCredentials:
@@ -927,7 +928,7 @@ const ClaimFromRequest: React.FC = () => {
                     <ExchangeSuccessDisplay
                         title={exchangeState.data?.title}
                         description={exchangeState.data?.description}
-                        onDone={() => history.push('/')}
+                        onDone={() => navigate('/')}
                     />
                 );
             case ExchangeState.Loading:
@@ -937,7 +938,7 @@ const ClaimFromRequest: React.FC = () => {
                     <ExchangeErrorDisplay
                         errorData={exchangeState.data}
                         onRetry={handleRequest}
-                        onCancel={() => history.push('/')}
+                        onCancel={() => navigate('/')}
                     />
                 );
             default:
@@ -954,19 +955,19 @@ const ClaimFromRequest: React.FC = () => {
     // confirmed absence and preserves the claim link through it.
     if (isInboxClaim && inboxProfileState !== 'present') {
         return (
-            <IonPage>
-                <IonContent>
+            <AppPage>
+                <AppContent>
                     <InboxClaimProfileGate vc_request_url={vc_request_url} />
-                </IonContent>
-            </IonPage>
+                </AppContent>
+            </AppPage>
         );
     }
 
     return (
-        <IonPage>
+        <AppPage>
             {duplicateCredentialPrompt}
-            <IonContent>{renderExchangeStep()}</IonContent>
-        </IonPage>
+            <AppContent>{renderExchangeStep()}</AppContent>
+        </AppPage>
     );
 };
 

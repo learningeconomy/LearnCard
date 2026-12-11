@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { IonIcon } from '@ionic/react';
-import {
-    chevronForwardOutline,
-    eyeOutline,
-    peopleOutline,
-    rocketOutline,
-    shieldCheckmarkOutline,
-} from 'ionicons/icons';
+import { ChevronRight, Eye, Rocket, ShieldCheck, Users } from 'lucide-react';
 import { isDirectReferralProgram, OrgProfileIdValidator } from '@learncard/types';
 import { useTenantConfig } from 'learn-card-base/config/TenantConfigProvider';
 import { currentUserStore } from 'learn-card-base/stores/currentUserStore';
@@ -49,17 +42,17 @@ const getSteps = () => [
     {
         title: m['developerPortal.guides.referrals.participants.title'](),
         hint: m['developerPortal.guides.referrals.form.participantsHint'](),
-        icon: peopleOutline,
+        icon: Users,
     },
     {
         title: m['developerPortal.guides.referrals.sharing.title'](),
         hint: m['developerPortal.guides.referrals.form.sharingHint'](),
-        icon: shieldCheckmarkOutline,
+        icon: ShieldCheck,
     },
     {
         title: m['developerPortal.guides.referrals.launch.title'](),
         hint: m['developerPortal.guides.referrals.live.intro'](),
-        icon: rocketOutline,
+        icon: Rocket,
     },
 ];
 
@@ -335,7 +328,7 @@ const ReferralWizard = ({
                         onClick={() => changePreview(!showPreview)}
                         className={`inline-flex items-center gap-2 min-[1024px]:hidden ${REFERRAL_SECONDARY}`}
                     >
-                        <IonIcon icon={eyeOutline} aria-hidden="true" />
+                        <Eye size={16} aria-hidden="true" />
                         {showPreview
                             ? m['developerPortal.guides.referrals.form.hidePreview']()
                             : m['developerPortal.guides.referrals.preview.title']()}
@@ -352,7 +345,7 @@ const ReferralWizard = ({
             )}
             <nav aria-label={m['developerPortal.guides.referrals.form.steps']()}>
                 <ol className="grid grid-cols-3 gap-1 rounded-[20px] bg-grayscale-100 p-1.5 sm:gap-2">
-                    {steps.map(({ title, icon }, index) => (
+                    {steps.map(({ title, icon: Icon }, index) => (
                         <li key={title} className="min-w-0">
                             <button
                                 type="button"
@@ -360,11 +353,7 @@ const ReferralWizard = ({
                                 onClick={() => changeStep(index)}
                                 className={`flex h-full min-h-11 w-full flex-col items-center justify-center gap-1.5 rounded-[20px] px-2 py-2.5 text-center text-xs font-medium leading-snug transition-colors sm:flex-row sm:gap-2 sm:text-sm ${index === step ? 'bg-grayscale-900 text-white' : 'text-grayscale-700 hover:bg-grayscale-200'}`}
                             >
-                                <IonIcon
-                                    icon={icon}
-                                    aria-hidden="true"
-                                    className="size-4 shrink-0"
-                                />
+                                <Icon aria-hidden="true" className="size-4 shrink-0" />
                                 {title}
                             </button>
                         </li>
@@ -481,8 +470,8 @@ const ReferralWizard = ({
                                 onClick={next}
                             >
                                 {m['common.continue']()}
-                                <IonIcon
-                                    icon={chevronForwardOutline}
+                                <ChevronRight
+                                    size={16}
                                     className="rtl:rotate-180"
                                     aria-hidden="true"
                                 />

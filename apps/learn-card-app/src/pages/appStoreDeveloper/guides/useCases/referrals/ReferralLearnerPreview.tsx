@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type Ref } from 'react';
-import { IonIcon } from '@ionic/react';
-import { ribbonOutline } from 'ionicons/icons';
+import { Award } from 'lucide-react';
 import { BoostGenericCard } from '@learncard/react';
 
 import * as m from '../../../../../paraglide/messages.js';
@@ -139,11 +138,7 @@ export const ReferralLearnerPreview = ({
                         className="mx-auto w-full! max-w-56 h-auto! min-h-36 border border-grayscale-200"
                         customThumbComponent={
                             <div className="mx-auto my-3 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
-                                <IonIcon
-                                    icon={ribbonOutline}
-                                    aria-hidden="true"
-                                    className="text-2xl"
-                                />
+                                <Award size={16} aria-hidden="true" className="text-2xl" />
                             </div>
                         }
                     />

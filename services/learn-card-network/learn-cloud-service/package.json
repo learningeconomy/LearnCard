@@ -1,6 +1,6 @@
 {
     "name": "@learncard/learn-cloud-service",
-    "version": "2.6.4",
+    "version": "2.6.5",
     "description": "",
     "engines": {
         "node": ">=24.12 <25"

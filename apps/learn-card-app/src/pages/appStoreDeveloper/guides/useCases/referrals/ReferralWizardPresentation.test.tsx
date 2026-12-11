@@ -8,7 +8,6 @@ import { ReferralDelivery, ReferralParticipants, ReferralSharing } from './Refer
 import { ReferralLearnerPreview } from './ReferralLearnerPreview';
 import { createReferralProgramDraft } from './referralProgramDraft';
 
-vi.mock('@ionic/react', () => ({ IonIcon: () => null, IonSpinner: () => null }));
 vi.mock('@learncard/react', () => ({
     BoostGenericCard: ({ title }: { title: string }) => <p>{title}</p>,
 }));

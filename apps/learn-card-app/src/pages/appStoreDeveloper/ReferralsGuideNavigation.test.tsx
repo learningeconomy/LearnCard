@@ -1,7 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryHistory } from 'history';
-import { Router, useLocation } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setLocale } from '../../paraglide/runtime.js';
@@ -19,13 +18,6 @@ const mocks = vi.hoisted(() => ({
     apply: vi.fn(),
     locked: false,
     production: false,
-}));
-
-vi.mock('@ionic/react', () => ({
-    IonPage: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    IonContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    IonIcon: () => null,
-    IonSpinner: () => null,
 }));
 
 vi.mock('learn-card-base', () => ({
@@ -147,15 +139,13 @@ const BUILD_PATH = '/app-store/developer/build';
 const LEGACY_HUB_PATH = '/app-store/developer/integrations/project-id/guides';
 
 const renderPortal = (path: string) => {
-    const history = createMemoryHistory({ initialEntries: [path] });
-
-    render(
-        <Router history={history}>
-            <DeveloperPortalRoutes />
-        </Router>
+    const router = createMemoryRouter(
+        [{ path: '/app-store/developer/*', element: <DeveloperPortalRoutes /> }],
+        { initialEntries: [path] }
     );
+    render(<RouterProvider router={router} />);
 
-    return history;
+    return router;
 };
 
 describe('Referrals guide navigation', () => {
@@ -171,33 +161,33 @@ describe('Referrals guide navigation', () => {
     });
 
     it('opens from Build when the user has no projects', () => {
-        const history = renderPortal(BUILD_PATH);
+        const router = renderPortal(BUILD_PATH);
 
         fireEvent.click(screen.getByRole('button', { name: /Set up a referral/i }));
 
-        expect(history.location.pathname).toBe(REFERRALS_PATH);
+        expect(router.state.location.pathname).toBe(REFERRALS_PATH);
         expect(screen.getByRole('heading', { name: 'Set up a referral' })).toBeInTheDocument();
         expect(screen.getByRole('heading', { name: "Who's involved" })).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('link', { name: 'Back to Guides' }));
-        expect(history.location.pathname).toBe(BUILD_PATH);
+        expect(router.state.location.pathname).toBe(BUILD_PATH);
     });
 
     it('opens from the legacy project hub without updating its guide', () => {
-        const history = renderPortal(LEGACY_HUB_PATH);
+        const router = renderPortal(LEGACY_HUB_PATH);
 
         fireEvent.click(screen.getByRole('button', { name: /Set up a referral/i }));
 
-        expect(history.location.pathname).toBe(REFERRALS_PATH);
+        expect(router.state.location.pathname).toBe(REFERRALS_PATH);
         expect(screen.getByRole('heading', { name: 'Set up a referral' })).toBeInTheDocument();
         expect(mocks.updateIntegration).not.toHaveBeenCalled();
         expect(mocks.selectGuide).not.toHaveBeenCalled();
     });
 
     it('redirects a project-scoped referral link to the standalone guide', () => {
-        const history = renderPortal(`${LEGACY_HUB_PATH}/referrals`);
+        const router = renderPortal(`${LEGACY_HUB_PATH}/referrals`);
 
-        expect(history.location.pathname).toBe(REFERRALS_PATH);
+        expect(router.state.location.pathname).toBe(REFERRALS_PATH);
         expect(screen.getByRole('heading', { name: 'Set up a referral' })).toBeInTheDocument();
     });
 

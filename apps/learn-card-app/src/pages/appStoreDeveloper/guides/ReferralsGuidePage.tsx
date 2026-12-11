@@ -1,13 +1,13 @@
 import React from 'react';
-import { IonContent, IonPage } from '@ionic/react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 import * as m from '../../../paraglide/messages.js';
 import { AppStoreHeader } from '../components/AppStoreHeader';
 import { ReferralsGuide } from './useCases/ReferralsGuide';
 
 export const ReferralsGuidePage: React.FC = () => (
-    <IonPage>
+    <AppPage>
         <AppStoreHeader
             title={m['developerPortal.guides.useCases.referrals.title']()}
             rightContent={
@@ -19,8 +19,8 @@ export const ReferralsGuidePage: React.FC = () => (
                 </Link>
             }
         />
-        <IonContent>
+        <AppContent>
             <ReferralsGuide />
-        </IonContent>
-    </IonPage>
+        </AppContent>
+    </AppPage>
 );

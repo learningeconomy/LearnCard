@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { IonIcon } from '@ionic/react';
-import { peopleOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { peopleOutline } from 'learn-card-base/icons/ionicons';
 
 import * as m from '../../paraglide/messages.js';
 import { getLocale } from '../../paraglide/runtime.js';
@@ -8,7 +8,7 @@ import { getLocale } from '../../paraglide/runtime.js';
 const primary =
     'min-h-11 py-3 px-4 rounded-[20px] bg-grayscale-900 text-white font-medium text-sm leading-5 hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2';
 export const CONTRACT_REQUEST_SECONDARY_CLASS =
-    'min-h-11 py-3 px-4 rounded-[20px] border border-solid border-grayscale-300 bg-white text-grayscale-700 font-medium text-sm leading-5 hover:bg-grayscale-10 transition-colors disabled:opacity-40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2';
+    'min-h-11 py-3 px-4 rounded-[20px] border border-solid border-grayscale-300 bg-white text-grayscale-700 font-medium text-sm leading-5 hover:bg-grayscale-10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2';
 
 export const contractRequestTitle = (owner: string, referrer?: string): string =>
     referrer
@@ -33,7 +33,7 @@ export const ContractRequestHeader = ({
             {image ? (
                 <img src={image} alt="" className="h-full w-full object-cover" />
             ) : (
-                <IonIcon icon={peopleOutline} aria-hidden="true" className="text-xl" />
+                <AppIcon icon={peopleOutline} aria-hidden="true" className="text-xl" />
             )}
         </div>
         <p className="flex-1 text-xs font-medium text-grayscale-700">

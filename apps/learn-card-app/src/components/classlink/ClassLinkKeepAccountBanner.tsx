@@ -1,6 +1,6 @@
 import React from 'react';
-import { IonIcon } from '@ionic/react';
-import { closeOutline, keypadOutline, shieldOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { closeOutline, keypadOutline, shieldOutline } from 'learn-card-base/icons/ionicons';
 
 import * as m from '../../paraglide/messages.js';
 
@@ -77,7 +77,7 @@ export const ClassLinkKeepAccountBanner: React.FC<ClassLinkKeepAccountBannerProp
                 className="group flex-1 min-w-0 flex items-center gap-3 p-4 text-start rounded-[20px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
             >
                 <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-emerald-50 group-hover:bg-emerald-100 transition-colors">
-                    <IonIcon
+                    <AppIcon
                         icon={
                             step === 'pin' || step === 'confirmPin' ? keypadOutline : shieldOutline
                         }
@@ -102,7 +102,7 @@ export const ClassLinkKeepAccountBanner: React.FC<ClassLinkKeepAccountBannerProp
                 aria-label={m['classlinkKeepAccount.banner.snoozeAria']()}
                 className="self-center me-3 p-2 rounded-full text-grayscale-500 hover:text-grayscale-700 hover:bg-grayscale-100 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 shrink-0"
             >
-                <IonIcon icon={closeOutline} className="text-lg" />
+                <AppIcon icon={closeOutline} className="text-lg" />
             </button>
         </div>
     );

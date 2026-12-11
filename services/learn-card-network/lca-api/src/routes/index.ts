@@ -32,6 +32,7 @@ export type Context = {
         did: string;
         isChallengeValid: boolean;
         authorizedDid?: boolean;
+        isHolderVerified?: boolean;
     };
     domain: string;
     tenant: ResolvedTenant;
@@ -123,10 +124,11 @@ export const createContext = async (
                         'did:web:network.learncard.com',
                     ];
                     const authorizedDid = authorizedDids?.includes(did);
+                    const isHolderVerified = decodedJwt.iss === did;
 
                     if (!challenge)
                         return {
-                            user: { did, isChallengeValid: false, authorizedDid },
+                            user: { did, isChallengeValid: false, authorizedDid, isHolderVerified },
                             domain,
                             tenant,
                             debug,
@@ -138,7 +140,12 @@ export const createContext = async (
                     const cacheResponse = await consumeChallengeForDid(did, challenge);
 
                     return {
-                        user: { did, isChallengeValid: Boolean(cacheResponse), authorizedDid },
+                        user: {
+                            did,
+                            isChallengeValid: Boolean(cacheResponse),
+                            authorizedDid,
+                            isHolderVerified,
+                        },
                         domain,
                         tenant,
                         debug,
