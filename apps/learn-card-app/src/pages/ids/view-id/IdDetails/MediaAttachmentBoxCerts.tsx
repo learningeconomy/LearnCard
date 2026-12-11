@@ -548,11 +548,12 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                     return wrapWithSourceHeader(
                         directVideo && !previewFailed ? (
                             <div key={`${attachment.url}-${index}`} className="space-y-1.5">
+                                {/* Show a frame only; playback uses the original file below. */}
                                 <video
-                                    aria-label={title}
+                                    aria-hidden="true"
                                     className="block max-h-60 max-w-full rounded-xl"
                                     src={attachment.url}
-                                    controls
+                                    muted
                                     playsInline
                                     preload="metadata"
                                     onError={dismissInlinePreview}

@@ -155,10 +155,11 @@ it('previews an opaque photo upload and a video in CLR evidence, with file and l
     expect(
         preview!.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
-    const player = screen.getByLabelText('Field interview');
-    expect(player).toHaveAttribute('src', video);
-    expect(player).toHaveAttribute('controls');
-    expect(player.closest('button')).toBeNull();
+    const videoAction = screen.getByRole('button', { name: 'Field interview' });
+    const videoPreview = videoAction.parentElement?.querySelector('video');
+    expect(videoPreview).toHaveAttribute('src', video);
+    expect(videoPreview).not.toHaveAttribute('controls');
+    expect(videoPreview).toHaveProperty('muted', true);
     expect(screen.getByRole('button', { name: 'Project site' }).querySelector('img')).toBeNull();
     expect(screen.getByText('Recorded during fieldwork.')).toBeVisible();
 
@@ -173,6 +174,10 @@ it('previews an opaque photo upload and a video in CLR evidence, with file and l
     fireEvent.click(photoLink);
     await waitFor(() =>
         expect(openAttachmentUrlMock).toHaveBeenCalledWith(photo, expect.any(String))
+    );
+    fireEvent.click(videoAction);
+    await waitFor(() =>
+        expect(openAttachmentUrlMock).toHaveBeenCalledWith(video, expect.any(String))
     );
     fireEvent.click(screen.getByRole('button', { name: 'Report' }));
     await waitFor(() =>
