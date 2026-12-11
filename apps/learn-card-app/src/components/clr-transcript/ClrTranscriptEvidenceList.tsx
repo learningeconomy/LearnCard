@@ -35,6 +35,7 @@ const inferEvidenceKind = (item: EvidenceDisplayModel): EvidenceKind => {
     if (
         mime?.startsWith('image/') ||
         /\.(png|jpe?g|gif|webp|svg)(?:\?|$)/i.test(url) ||
+        genre === 'photo' ||
         genre.includes('image') ||
         type.includes('image')
     ) {

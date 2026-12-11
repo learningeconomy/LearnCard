@@ -70,6 +70,12 @@ type VideoMetadata = {
     imageUrl?: string;
 };
 
+const inlineFileSource =
+    /^data:(?:application\/pdf|image\/(?:png|jpeg|gif|webp|avif)|video\/(?:mp4|webm|ogg));base64,/i;
+const directVideoSource =
+    /(?:^data:video\/(?:mp4|webm|ogg);base64,|\.(?:mp4|webm|ogv|mov|m4v)(?:[?#]|$))/i;
+const webSource = /^https?:\/\//i;
+
 const normalizeAttachmentType = (value: string | undefined): Attachment['type'] | undefined => {
     const normalized = value?.toLowerCase();
     if (
@@ -126,6 +132,9 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
 
     const [evidenceAttachments, setEvidenceAttachments] = useState<Attachment[] | null>(null);
     const [currentLightboxUrl, setCurrentLightboxUrl] = useState<string | undefined>(undefined);
+    const [failedInlinePreviews, setFailedInlinePreviews] = useState<ReadonlySet<string>>(
+        () => new Set()
+    );
 
     useEffect(() => {
         const resolveEvidenceAttachments = async () => {
@@ -266,11 +275,13 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
 
     return (
         <div className="w-full space-y-v3-2">
-            <Lightbox
-                items={lightboxItems}
-                currentUrl={currentLightboxUrl}
-                setCurrentUrl={setCurrentLightboxUrl}
-            />
+            {!inline && (
+                <Lightbox
+                    items={lightboxItems}
+                    currentUrl={currentLightboxUrl}
+                    setCurrentUrl={setCurrentLightboxUrl}
+                />
+            )}
             {combinedAttachments.map((attachment, index) => {
                 const documentResource =
                     attachment.type === 'document' ? documentResources[attachment.url] : undefined;
@@ -291,8 +302,26 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                 ].filter(Boolean);
                 const isPreviewableMedia =
                     attachment.type === 'photo' || attachment.type === 'video';
+                const hasInlineSource =
+                    webSource.test(attachment.url) || inlineFileSource.test(attachment.url);
+                const directVideo =
+                    inline &&
+                    attachment.type === 'video' &&
+                    hasInlineSource &&
+                    directVideoSource.test(attachment.url);
+                const previewFailed = failedInlinePreviews.has(attachment.url);
+                const dismissInlinePreview = () =>
+                    setFailedInlinePreviews(previous => new Set(previous).add(attachment.url));
+                const inlineImage =
+                    inline && hasInlineSource && !previewFailed
+                        ? attachment.type === 'photo'
+                            ? attachment.url
+                            : !directVideo && videoMeta?.imageUrl
+                        : undefined;
 
-                const canOpen = Boolean(previewUrl && attachment.type !== 'text');
+                const canOpen = Boolean(
+                    previewUrl && attachment.type !== 'text' && (!inline || hasInlineSource)
+                );
                 const preview = (() => {
                     if (inline) return null;
                     if (attachment.type === 'photo') {
@@ -363,6 +392,17 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                                     {attachment.narrative}
                                 </p>
                             )}
+                        {inlineImage && (
+                            <img
+                                className="block max-h-60 max-w-full rounded-xl object-contain"
+                                src={inlineImage}
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
+                                onError={dismissInlinePreview}
+                            />
+                        )}
                     </div>
                 ) : (
                     <>
@@ -438,7 +478,7 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                     );
                 };
 
-                if (canOpen && isPreviewableMedia) {
+                if (canOpen && isPreviewableMedia && !inline) {
                     return wrapWithSourceHeader(
                         <button
                             key={`${attachment.url}-${index}`}
@@ -461,7 +501,7 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                         metadata
                     );
 
-                    return wrapWithSourceHeader(
+                    const openButton = (
                         <button
                             key={`${attachment.url}-${index}`}
                             type="button"
@@ -475,6 +515,24 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                         >
                             {content}
                         </button>
+                    );
+                    return wrapWithSourceHeader(
+                        directVideo && !previewFailed ? (
+                            <div key={`${attachment.url}-${index}`} className="space-y-1.5">
+                                <video
+                                    aria-label={title}
+                                    className="block max-h-60 max-w-full rounded-xl"
+                                    src={attachment.url}
+                                    controls
+                                    playsInline
+                                    preload="metadata"
+                                    onError={dismissInlinePreview}
+                                />
+                                {openButton}
+                            </div>
+                        ) : (
+                            openButton
+                        )
                     );
                 }
 

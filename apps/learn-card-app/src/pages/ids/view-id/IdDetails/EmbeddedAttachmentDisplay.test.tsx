@@ -6,6 +6,8 @@ import type { VC } from '@learncard/types';
 
 import BoostSideMenuMediaDetails from '../../../../components/boost/boostCMS/BoostPreview/BoostSideMenuMediaDetails';
 import MediaAttachmentsBox from './MediaAttachmentBoxCerts';
+import ClrTranscriptEvidenceList from '../../../../components/clr-transcript/ClrTranscriptEvidenceList';
+import { normalizeClrCredential } from 'learn-card-base/helpers/credentials/clr/normalize';
 
 const { openAttachmentUrlMock, resolvePdfDocumentResourceMock } = vi.hoisted(() => ({
     openAttachmentUrlMock: vi.fn(),
@@ -124,5 +126,50 @@ it('renders ordinary mapped evidence and portfolio URLs as links instead of vide
             'https://evidence.example.test/12',
             expect.any(String)
         )
+    );
+});
+
+it('previews an opaque photo upload and a video in CLR evidence, with file and link actions', async () => {
+    openAttachmentUrlMock.mockClear();
+    const photo = 'https://media.example.test/UnM3HX';
+    const video = 'https://media.example.test/interview.webm?token=example';
+    const report = 'https://media.example.test/report.pdf';
+    const evidence = normalizeClrCredential({
+        type: ['VerifiableCredential', 'EndorsementCredential'],
+        evidence: [
+            { id: photo, name: 'Field journal photo', genre: 'photo' },
+            { id: video, name: 'Field interview', genre: 'video' },
+            { id: report, name: 'Report', genre: 'document' },
+            { id: 'https://example.test/project', name: 'Project site', genre: 'link' },
+            { name: 'Observation', narrative: 'Recorded during fieldwork.' },
+        ],
+    }).collection.evidence;
+
+    render(<ClrTranscriptEvidenceList evidence={evidence} inline />);
+    const photoButton = await screen.findByRole('button', { name: 'Field journal photo' });
+    const preview = photoButton.querySelector('img');
+    expect(preview).toHaveAttribute('src', photo);
+    const player = screen.getByLabelText('Field interview');
+    expect(player).toHaveAttribute('src', video);
+    expect(player).toHaveAttribute('controls');
+    expect(player.closest('button')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Project site' }).querySelector('img')).toBeNull();
+    expect(screen.getByText('Recorded during fieldwork.')).toBeVisible();
+
+    fireEvent.click(photoButton);
+    await waitFor(() =>
+        expect(openAttachmentUrlMock).toHaveBeenCalledWith(photo, expect.any(String))
+    );
+    openAttachmentUrlMock.mockClear();
+
+    fireEvent.error(preview!);
+    expect(photoButton.querySelector('img')).toBeNull();
+    fireEvent.click(photoButton);
+    await waitFor(() =>
+        expect(openAttachmentUrlMock).toHaveBeenCalledWith(photo, expect.any(String))
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Report' }));
+    await waitFor(() =>
+        expect(openAttachmentUrlMock).toHaveBeenCalledWith(report, expect.any(String))
     );
 });
