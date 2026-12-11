@@ -143,12 +143,26 @@ export const removeRecipientFromContract = async (
 ): Promise<boolean> => {
     const result = await runAudienceMutation(
         lockContractAudience(new QueryBuilder(new BindParam({ profileId })), contractId)
-            .match('(contract)-[audience:SHARES_DATA_WITH]->(:Profile {profileId: $profileId})')
-            .delete('audience')
-            .set('contract.audienceVersion = coalesce(contract.audienceVersion, 0) + 1')
-            .return('count(contract) AS count')
+            .raw(
+                `
+                OPTIONAL MATCH (contract)-[audience:SHARES_DATA_WITH]->(:Profile {profileId: $profileId})
+                WITH contract, audience, audience IS NOT NULL AS found,
+                     contract.referralProgram IS NOT NULL AND (coalesce(contract.hasConsented, false)
+                        OR EXISTS { MATCH (:ConsentFlowTerms)-[:CONSENTS_TO]->(contract) }) AS frozen
+                FOREACH (_ IN CASE WHEN found AND NOT frozen THEN [1] ELSE [] END |
+                    DELETE audience
+                    SET contract.audienceVersion = coalesce(contract.audienceVersion, 0) + 1)
+            `
+            )
+            .return('found AND frozen AS blocked, found AND NOT frozen AS removed')
     );
-    return Number(result.records[0]?.get('count') ?? 0) > 0;
+    const row = result.records[0];
+    if (row?.get('blocked'))
+        throw new TRPCError({
+            code: 'CONFLICT',
+            message: 'Recipients are frozen after first consent. This needs a new contract.',
+        });
+    return Boolean(row?.get('removed'));
 };
 
 /** Replace an owned referral program's recipient set only before its first consent.

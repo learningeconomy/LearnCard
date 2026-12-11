@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import {
     ModalTypes,
@@ -37,7 +37,7 @@ const OAuthConsent: React.FC<{ signIn: OAuthSignIn; fallbackPath: string }> = ({
     signIn,
     fallbackPath,
 }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const { presentToast } = useToast();
     const prepare = useHcpOAuthContract();
     const approve = useHcpOAuthApproveFromTerms();
@@ -130,7 +130,7 @@ const OAuthConsent: React.FC<{ signIn: OAuthSignIn; fallbackPath: string }> = ({
                         { ticket },
                         {
                             onSuccess: ({ completeUrl }) => window.location.assign(completeUrl),
-                            onError: () => history.replace(fallbackPath),
+                            onError: () => navigate(fallbackPath, { replace: true }),
                         }
                     )
                 }

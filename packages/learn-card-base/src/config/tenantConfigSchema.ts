@@ -347,6 +347,14 @@ export const tenantFeatureConfigSchema = z
          */
         classlinkKeepAccount: z.boolean().default(false),
 
+        /**
+         * Show "Left your school? Sign in with your personal email." on the login page.
+         * Requires the keep-account flags. Separate from them because the login page can't
+         * know a visitor's district, so it can't ask lca-api's per-district policy: turn it
+         * on only once most districts on the tenant allow a personal email.
+         */
+        classlinkPersonalEmailLoginHint: z.boolean().default(false),
+
         /** Show the School Connect app, where users connect a school account (ClassLink today). */
         schoolConnect: z.boolean().default(false),
 

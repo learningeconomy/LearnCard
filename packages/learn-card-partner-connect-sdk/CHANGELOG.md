@@ -1,5 +1,12 @@
 # @learncard/partner-connect
 
+## 1.0.4
+
+### Patch Changes
+
+- Updated dependencies [[`6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7`](https://github.com/learningeconomy/LearnCard/commit/6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7)]:
+    - @learncard/types@7.4.0
+
 ## 1.0.3
 
 ### Patch Changes

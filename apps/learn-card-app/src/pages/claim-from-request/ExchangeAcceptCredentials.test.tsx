@@ -1,10 +1,13 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VC, VP } from '@learncard/types';
 import { createDeferred } from 'learn-card-base/helpers/deferred';
 
 import ExchangeAcceptCredentials from './ExchangeAcceptCredentials';
+
+const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: MemoryRouter });
 
 const mocks = vi.hoisted(() => ({
     initWallet: vi.fn(),
@@ -24,11 +27,6 @@ vi.mock('@capacitor/core', () => ({
 }));
 vi.mock('@learncard/react', () => ({
     getVCDisplayCardVariant: () => 'default',
-}));
-vi.mock('@ionic/react', () => ({
-    IonContent: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    IonLoading: () => null,
-    IonPage: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock('learn-card-base', () => ({
     BoostPageViewMode: { Card: 'card' },

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 
 import { getAiFeatureGateMessage } from '../../../components/ai-feature-gate/aiFeatureGateMessage';
 import * as m from '../../../paraglide/messages.js';

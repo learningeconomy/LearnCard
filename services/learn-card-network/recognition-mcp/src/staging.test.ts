@@ -72,6 +72,7 @@ describe('Recognition staging enrollment over HTTP', () => {
         draftRecognition: vi.fn<RecognitionBrainClient['draftRecognition']>(),
         assembleBatch: vi.fn<RecognitionBrainClient['assembleBatch']>(),
         getBatchStatus: vi.fn<RecognitionBrainClient['getBatchStatus']>(),
+        approveCardBatch: vi.fn<RecognitionBrainClient['approveCardBatch']>(),
     };
 
     let app: Server;

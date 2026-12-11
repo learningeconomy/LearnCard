@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { PendingContractRequests } from '../contract-requests/ContractRequest';
 import { ContractAudience } from '../contract-requests/ContractAudience';
 import { AddReferralOutcomeButton } from '../contract-requests/AddReferralOutcomeButton';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('manage-data-sharing-modal');
 
-import { IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import {
     ChevronLeft,
     ChevronRight,
@@ -156,7 +156,7 @@ const ManageDataSharingModal: React.FC<ManageDataSharingModalProps> = ({ onClose
         return (
             <div className="bg-white rounded-[20px] p-8 min-w-[350px] max-w-[450px]">
                 <div className="flex flex-col items-center justify-center min-h-[200px]">
-                    <IonSpinner name="crescent" className="w-8 h-8 mb-4" />
+                    <AppSpinner name="crescent" className="w-8 h-8 mb-4" />
                     <p className="text-grayscale-600">{m['dataSharing.loading']()}</p>
                 </div>
             </div>
@@ -248,7 +248,7 @@ export const ConsentedContractRow: React.FC<ConsentedContractRowProps> = ({
     onUpdate,
 }) => {
     const { closeModal, newModal } = useModal();
-    const history = useHistory();
+    const navigate = useNavigate();
     // Contract details are already in the record
     const contractDetails = contract.contract;
 
@@ -266,7 +266,7 @@ export const ConsentedContractRow: React.FC<ConsentedContractRowProps> = ({
 
         if (hasPendingUpdate) {
             closeModal();
-            history.push(`/consent-flow/review?uri=${encodeURIComponent(contractDetails.uri)}`);
+            navigate(`/consent-flow/review?uri=${encodeURIComponent(contractDetails.uri)}`);
             return;
         }
         newModal(

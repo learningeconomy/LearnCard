@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import * as m from '../../paraglide/messages.js';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import { useConsentedContracts } from 'learn-card-base/hooks/useConsentedContracts';
 import {
@@ -16,7 +16,7 @@ import CredentialSyncConfirmation from './CredentialSyncConfirmation';
 import VCDisplayCardWrapper2 from 'learn-card-base/components/vcmodal/VCDisplayCardWrapper2';
 import BoostFooterLayout from 'learn-card-base/components/boost/boostFooter/BoostFooterLayout';
 import BoostLoader from '../../components/boost/boostLoader/BoostLoader';
-import { IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 import { getMinimumTermsForContract } from 'apps/learn-card-app/src/helpers/contract.helpers';
 import { ConsentFlowContractDetails, ConsentFlowTerms } from '@learncard/types';
@@ -30,7 +30,7 @@ const ConsentFlowCredFrontDoor: React.FC<ConsentFlowCredFrontDoorProps> = ({
     contractDetails,
     isPreview,
 }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const currentUser = useCurrentUser()!;
     const { currentLCNUser } = useGetCurrentLCNUser();
     const { newModal, closeModal } = useModal();
@@ -138,7 +138,7 @@ const ConsentFlowCredFrontDoor: React.FC<ConsentFlowCredFrontDoorProps> = ({
                                 contentClassName="disable-scrollbars"
                                 footerClassName="z-9999"
                                 footerProps={{
-                                    handleClose: isPreview ? closeModal : () => history.push('/'),
+                                    handleClose: isPreview ? closeModal : () => navigate('/'),
                                     handleDetails: isFront ? () => setIsFront(false) : undefined,
                                     handleBack: isFront ? undefined : () => setIsFront(true),
                                     handleClaim: handleAcceptClick,
@@ -160,7 +160,7 @@ const ConsentFlowCredFrontDoor: React.FC<ConsentFlowCredFrontDoorProps> = ({
 
                         {!resolvedBoost && (
                             <div className="flex flex-col items-center gap-[10px]">
-                                <IonSpinner className="h-[34px] w-[34px]" />
+                                <AppSpinner className="h-[34px] w-[34px]" />
                                 <span className="text-white text-[18px]">
                                     {m['common.loading']()}
                                 </span>
