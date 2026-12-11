@@ -11,6 +11,10 @@ import {
     RecognitionCardApprovalInputValidator,
     RecognitionDraftInputValidator,
     RecognitionDraftReceiptValidator,
+    RecognitionScheduleApprovalPolicyResultValidator,
+    RecognitionScheduleApprovalSettingsInputValidator,
+    RecognitionScheduleApprovalSettingsValidator,
+    RecognitionSetScheduleApprovalPolicyInputValidator,
     RecognitionTemplateListInputValidator,
     RecognitionTemplateListValidator,
     type RecognitionTemplate,
@@ -30,6 +34,7 @@ import {
     isDirectRecognitionClaimHolder,
 } from '@helpers/boost.helpers';
 import { enforceRateLimits } from '@helpers/rateLimit.helpers';
+import { transformProfileId } from '@helpers/profile.helpers';
 import type { BoostInstance } from '@models';
 import { profileRouteWithoutInputCapture, recognitionDraftRoute, t, type Context } from '@routes';
 import {
@@ -43,6 +48,7 @@ import {
     isIdentityBoundRecognitionApproval,
     isPublishedRecognitionTemplate,
     saveRecognitionApproval,
+    saveAutomaticRecognitionApproval,
     type BoundRecognitionApproval,
     type RecognitionApproval,
 } from 'src/recognition/approvals';
@@ -62,6 +68,11 @@ import {
     queueRecognitionClaimReady,
     queueRecognitionReviewPending,
 } from 'src/recognition/notifications';
+import {
+    getConfiguredFridayRecognitionGrantId,
+    readScheduleApprovalPolicy,
+    saveScheduleApprovalPolicy,
+} from 'src/recognition/scheduleApprovalPolicy';
 import type { RecognitionDraft } from 'types/recognition';
 import {
     getRecognitionDraftTemplateIds,
@@ -515,6 +526,271 @@ const approveReviewedBatch = async (
     return { results };
 };
 
+const getFridaySchedule = async (grant: NonNullable<Context['recognitionDraftGrant']>) => {
+    if (grant.id !== getConfiguredFridayRecognitionGrantId()) return;
+    const issuer = await getProfileByProfileId(grant.profileId);
+    if (!issuer || !isRecognitionControllerDid(issuer.did)) return;
+    const snapshot = await readScheduleApprovalPolicy({
+        issuerDid: issuer.did,
+        grantId: grant.id,
+    }).catch((error: unknown) => {
+        if (error instanceof TRPCError && error.code === 'SERVICE_UNAVAILABLE') return null;
+        throw error;
+    });
+    return { issuer, snapshot };
+};
+
+const applyScheduleApprovals = async (
+    batch: RecognitionBatch,
+    domain: string,
+    schedule: NonNullable<Awaited<ReturnType<typeof getFridaySchedule>>>
+): Promise<boolean> => {
+    if (!batch.automaticPolicyVersion) return true;
+    const { issuer, snapshot } = schedule;
+    const policy = snapshot?.record;
+    let authority: Awaited<ReturnType<typeof getBatchSigningAuthority>> | undefined;
+    let claimNotificationsQueued = true;
+    for (const draft of batch.drafts) {
+        try {
+            // An already-approved badge can need notification again even if policy is now off.
+            let approval = await getScopedApproval(batch, draft.draftId, issuer.did);
+            if (
+                !approval &&
+                snapshot &&
+                policy?.policy.mode === 'automatic' &&
+                policy.version === batch.automaticPolicyVersion &&
+                draft.automaticPolicyVersion === policy.version &&
+                draft.createdAt &&
+                draft.createdAt > policy.effectiveAt
+            ) {
+                const recipientDid =
+                    policy.recipients[transformProfileId(draft.recipientProfileId)];
+                const templateDigest = policy.templateDigests[draft.boostId];
+                if (!recipientDid || !templateDigest) continue;
+
+                authority ??= await getBatchSigningAuthority(issuer);
+                const review = await readReview(
+                    {
+                        issuerProfileId: batch.issuerProfileId,
+                        grantId: batch.grantId,
+                        draftId: draft.draftId,
+                        signingAuthority: authority.signingAuthority,
+                    },
+                    domain,
+                    issuer,
+                    draft
+                );
+                if (
+                    review.approval.recipientDid !== recipientDid ||
+                    review.approval.templateDigest !== templateDigest
+                ) {
+                    continue;
+                }
+                approval = await saveAutomaticRecognitionApproval(
+                    {
+                        ...review.approval,
+                        reviewDigest: review.review.reviewDigest,
+                        // The organization owner authorized the standing policy, not an individual review.
+                        approverProfileId: issuer.profileId,
+                    },
+                    { snapshot, batchId: batch.batchId, boostId: draft.boostId }
+                );
+            }
+            if (
+                approval?.automaticApproval?.batchId === batch.batchId &&
+                !(await queueRecognitionClaimReady(batch, approval, domain))
+            ) {
+                claimNotificationsQueued = false;
+            }
+        } catch (error) {
+            if (!canReportUnavailableDraft(error)) throw error;
+        }
+    }
+    return claimNotificationsQueued;
+};
+
+const getScheduleSettingsContext = async (
+    user: NonNullable<Context['user']> & { profile: ProfileType },
+    batchId?: string
+) => {
+    const grantId = getConfiguredFridayRecognitionGrantId();
+    if (!grantId || !isDirectRecognitionClaimHolder(user) || user.delegate) return;
+    const batch = batchId ? await readRecognitionBatch(batchId) : null;
+    if (
+        batchId &&
+        (!batch || batch.grantId !== grantId || batch.issuerProfileId !== user.profile.profileId)
+    )
+        return;
+    const issuer = await getProfileByProfileId(user.profile.profileId);
+    if (issuer?.did !== user.profile.did || !isRecognitionControllerDid(issuer.did)) return;
+
+    const [associated, grant] = await Promise.all([
+        isAuthGrantAssociatedWithProfile(grantId, issuer.profileId),
+        getAuthGrantById(grantId),
+    ]);
+    const stored = await readScheduleApprovalPolicy({ issuerDid: issuer.did, grantId }).catch(
+        (error: unknown) => {
+            if (!associated && error instanceof TRPCError && error.code === 'SERVICE_UNAVAILABLE')
+                return null;
+            throw error;
+        }
+    );
+    if (!associated && !stored) return;
+    const templateIds =
+        associated &&
+        grant?.status === 'active' &&
+        grant.challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX) &&
+        !grant.actAs &&
+        (!grant.expiresAt || Date.parse(grant.expiresAt) > Date.now())
+            ? getRecognitionDraftTemplateIds(grant.scope)
+            : undefined;
+    return { issuer, grantId, batch, stored, templateIds };
+};
+
+type ScheduleSettingsContext = NonNullable<Awaited<ReturnType<typeof getScheduleSettingsContext>>>;
+
+const SCHEDULE_TEMPLATE_CATALOG_PAGE_SIZE = 25;
+
+const scheduleTemplateDetails = z.object({
+    description: z.string().optional(),
+    credentialSubject: z
+        .object({
+            achievement: z
+                .object({
+                    criteria: z.object({ narrative: z.string().optional() }).optional(),
+                })
+                .optional(),
+        })
+        .optional(),
+});
+
+const scheduleReviewDigest = (kind: string, context: ScheduleSettingsContext, fields: unknown[]) =>
+    createHash('sha256')
+        .update(JSON.stringify([kind, context.issuer.did, context.grantId, ...fields]))
+        .digest('hex');
+
+const readScheduleTemplateReviews = async (
+    context: ScheduleSettingsContext,
+    domain: string,
+    ids: string[]
+) => {
+    if (!ids.length) return [];
+    const boosts = await getBoostsByIds(ids);
+    const previous = context.stored?.record.templateDigests;
+    const reviews = await Promise.all(
+        boosts.map(async boost => {
+            const template = await getRecognitionTemplate(
+                boost,
+                context.issuer.profileId,
+                context.issuer.did
+            );
+            if (!template || !(await isBoostViewableByClaimLink(boost))) return;
+            // getRecognitionTemplate has already parsed and checked the stored badge JSON.
+            const details = scheduleTemplateDetails.safeParse(JSON.parse(boost.boost)).data;
+            const { id } = boost;
+            const uri = getBoostUri(id, domain);
+            const digest = getRecognitionTemplateDigest(boost.boost);
+            const { name } = template;
+            const description = details?.description;
+            const criteria = details?.credentialSubject?.achievement?.criteria?.narrative;
+            return {
+                id,
+                digest,
+                uri,
+                name,
+                description,
+                criteria,
+                reviewDigest: scheduleReviewDigest('template', context, [uri, name, digest]),
+                needsReview: previous?.[id] !== digest,
+            };
+        })
+    );
+    const byId = new Map(
+        reviews.filter(review => review !== undefined).map(review => [review.id, review])
+    );
+    return ids.flatMap(id => {
+        const review = byId.get(id);
+        return review ? [review] : [];
+    });
+};
+
+const getScheduleTemplateCatalog = async (
+    context: ScheduleSettingsContext,
+    domain: string,
+    cursor?: string
+) => {
+    const { templateIds, stored } = context;
+    if (!templateIds) return { eligibleTemplates: [], nextTemplateCursor: null };
+    const selected = new Set(
+        Object.keys(stored?.record.templateDigests ?? {}).filter(id => templateIds.has(id))
+    );
+    const catalog = [...templateIds]
+        .filter(id => !selected.has(id) && (!cursor || id > cursor))
+        .sort();
+    const page = catalog.slice(0, SCHEDULE_TEMPLATE_CATALOG_PAGE_SIZE);
+    const ids = cursor ? page : [...selected, ...page];
+    const templates = await readScheduleTemplateReviews(context, domain, ids);
+    return {
+        eligibleTemplates: templates.map(
+            ({ uri, name, description, criteria, reviewDigest, needsReview }) => ({
+                uri,
+                name,
+                description,
+                criteria,
+                reviewDigest,
+                needsReview,
+            })
+        ),
+        nextTemplateCursor: catalog.length > page.length ? (page.at(-1) ?? null) : null,
+    };
+};
+
+const readScheduleRecipientReview = async (context: ScheduleSettingsContext, profileId: string) => {
+    const profile = await getProfileByProfileId(profileId);
+    if (!profile || profile.profileId !== profileId || !isRecognitionControllerDid(profile.did))
+        return;
+    const displayName = profile.displayName ?? profile.profileId;
+    const { batch, stored } = context;
+    const eligibleForEnrollment = batch?.drafts.some(
+        draft => transformProfileId(draft.recipientProfileId) === profileId
+    );
+    const reviewDigest =
+        batch && eligibleForEnrollment
+            ? scheduleReviewDigest('recipient', context, [
+                  batch.batchId,
+                  profileId,
+                  displayName,
+                  profile.did,
+              ])
+            : null;
+    return {
+        profileId,
+        displayName,
+        reviewDigest,
+        did: profile.did,
+        needsReview: stored?.record.recipients[profileId] !== profile.did,
+    };
+};
+
+const getScheduleRecipientCatalog = async (context: ScheduleSettingsContext) => {
+    const ids = [
+        ...new Set([
+            ...Object.keys(context.stored?.record.recipients ?? {}),
+            ...(context.batch?.drafts.map(draft => transformProfileId(draft.recipientProfileId)) ??
+                []),
+        ]),
+    ];
+    const recipients = await Promise.all(ids.map(id => readScheduleRecipientReview(context, id)));
+    return recipients
+        .filter(recipient => recipient !== undefined)
+        .map(({ profileId, displayName, reviewDigest, needsReview }) => ({
+            profileId,
+            displayName,
+            reviewDigest,
+            needsReview,
+        }));
+};
+
 export const recognitionRouter = t.router({
     ...recognitionAuthorProcedures,
     getMyRecognitionClaim: profileRouteWithoutInputCapture
@@ -559,6 +835,146 @@ export const recognitionRouter = t.router({
             );
         }),
 
+    getScheduleApprovalPolicy: profileRouteWithoutInputCapture
+        .input(RecognitionScheduleApprovalSettingsInputValidator.optional())
+        .output(RecognitionScheduleApprovalSettingsValidator)
+        .query(async ({ ctx, input }) => {
+            const settings = await getScheduleSettingsContext(ctx.user, input?.batchId);
+            if (!settings) {
+                return {
+                    canManage: false,
+                    policy: null,
+                    revision: null,
+                    eligibleTemplates: [],
+                    eligibleRecipients: [],
+                    nextTemplateCursor: null,
+                };
+            }
+            const [catalog, eligibleRecipients] = await Promise.all([
+                getScheduleTemplateCatalog(settings, ctx.domain, input?.templateCursor),
+                getScheduleRecipientCatalog(settings),
+            ]);
+            return {
+                canManage: true,
+                policy: settings.stored?.record.policy ?? null,
+                revision: settings.stored?.record.version ?? null,
+                ...catalog,
+                eligibleRecipients,
+            };
+        }),
+
+    setScheduleApprovalPolicy: profileRouteWithoutInputCapture
+        .input(RecognitionSetScheduleApprovalPolicyInputValidator)
+        .output(RecognitionScheduleApprovalPolicyResultValidator)
+        .mutation(async ({ ctx, input }) => {
+            const settings = await getScheduleSettingsContext(ctx.user, input.batchId);
+            if (!settings) {
+                throw new TRPCError({
+                    code: 'FORBIDDEN',
+                    message: 'The organization owner must manage approval settings.',
+                });
+            }
+            if (input.expectedRevision !== (settings.stored?.record.version ?? null)) {
+                throw new TRPCError({
+                    code: 'CONFLICT',
+                    message: 'Approval settings changed. Refresh and try again.',
+                });
+            }
+            const scope = { issuerDid: settings.issuer.did, grantId: settings.grantId };
+            if (input.policy.mode === 'manual') {
+                const saved = await saveScheduleApprovalPolicy(
+                    scope,
+                    { policy: input.policy, recipients: {}, templateDigests: {} },
+                    settings.stored
+                );
+                return { policy: saved.policy, revision: saved.version };
+            }
+            if (!settings.templateIds) {
+                throw new TRPCError({
+                    code: 'FORBIDDEN',
+                    message: 'An active Friday draft grant is required.',
+                });
+            }
+            const allowedTemplateIds = new Map(
+                [...settings.templateIds].map(id => [getBoostUri(id, ctx.domain), id])
+            );
+            const ids = input.policy.templateUris.map(uri => {
+                const id = allowedTemplateIds.get(uri);
+                if (!id)
+                    throw new TRPCError({
+                        code: 'BAD_REQUEST',
+                        message: 'Select published templates available to the Friday grant.',
+                    });
+                return id;
+            });
+            const templates = await readScheduleTemplateReviews(settings, ctx.domain, ids);
+            if (templates.length !== ids.length)
+                throw new TRPCError({
+                    code: 'BAD_REQUEST',
+                    message: 'Select published templates available to the Friday grant.',
+                });
+            const templateReviews = new Map(
+                (input.templateReviews ?? []).map(item => [item.uri, item.reviewDigest])
+            );
+            const previousTemplates = settings.stored?.record.templateDigests;
+            const templateDigests = Object.fromEntries(
+                templates.map(template => {
+                    const reviewed = templateReviews.get(template.uri);
+                    const previous = previousTemplates?.[template.id];
+                    if (reviewed === undefined && previous) return [template.id, previous];
+                    if (reviewed !== template.reviewDigest)
+                        throw new TRPCError({
+                            code: 'CONFLICT',
+                            message: 'Review the current badge revision before confirming it.',
+                        });
+                    return [template.id, template.digest];
+                })
+            );
+            const recipientIds = input.policy.recipientProfileIds.map(transformProfileId);
+            if (new Set(recipientIds).size !== recipientIds.length)
+                throw new TRPCError({
+                    code: 'BAD_REQUEST',
+                    message: 'Select each recipient once.',
+                });
+            const previouslyEnrolled = settings.stored?.record.recipients;
+            const recipientReviews = new Map(
+                (input.recipientReviews ?? []).map(item => [item.profileId, item.reviewDigest])
+            );
+            const recipients = Object.fromEntries(
+                await Promise.all(
+                    recipientIds.map(async profileId => {
+                        const current = await readScheduleRecipientReview(settings, profileId);
+                        if (!current)
+                            throw new TRPCError({
+                                code: 'BAD_REQUEST',
+                                message: 'A selected recipient is unavailable.',
+                            });
+                        const reviewed = recipientReviews.get(profileId);
+                        const previous = previouslyEnrolled?.[profileId];
+                        if (reviewed === undefined && previous === current.did)
+                            return [profileId, previous];
+                        if (!current.reviewDigest || reviewed !== current.reviewDigest)
+                            throw new TRPCError({
+                                code: 'CONFLICT',
+                                message:
+                                    'Review the recipient’s current account in the batch before confirming enrollment.',
+                            });
+                        return [profileId, current.did];
+                    })
+                )
+            );
+            const saved = await saveScheduleApprovalPolicy(
+                scope,
+                {
+                    policy: { ...input.policy, recipientProfileIds: Object.keys(recipients) },
+                    recipients,
+                    templateDigests,
+                },
+                settings.stored
+            );
+            return { policy: saved.policy, revision: saved.version };
+        }),
+
     assembleBatch: recognitionDraftRoute
         .input(RecognitionBatchInputValidator)
         .output(RecognitionBatchStatusValidator)
@@ -572,11 +988,18 @@ export const recognitionRouter = t.router({
                     description: 'daily recognition batch requests for this grant',
                 },
             ]);
+            const schedule = ctx.recognitionFridayRunVerified
+                ? await getFridaySchedule(grant)
+                : undefined;
+            const policy = schedule?.snapshot?.record;
             const batch = await assembleRecognitionBatch(
                 { issuerProfileId: grant.profileId, grantId: grant.id },
                 grant.templateIds,
-                input.draftIds
+                input.draftIds,
+                policy?.policy.mode === 'automatic' ? policy.version : undefined
             );
+            const claimNotificationsQueued =
+                !schedule || (await applyScheduleApprovals(batch, ctx.domain, schedule));
             const status = await getBatchStatus(batch);
             if (
                 status.nominations.some(nomination => nomination.status === 'pending') &&
@@ -585,6 +1008,12 @@ export const recognitionRouter = t.router({
                 throw new TRPCError({
                     code: 'SERVICE_UNAVAILABLE',
                     message: 'Recognition review notifications are not queued yet.',
+                });
+            }
+            if (!claimNotificationsQueued) {
+                throw new TRPCError({
+                    code: 'SERVICE_UNAVAILABLE',
+                    message: 'Recognition claim notifications are not queued yet.',
                 });
             }
             return status;
@@ -819,9 +1248,14 @@ export const recognitionRouter = t.router({
 
             // Store the proposed recipient. The claim flow verifies the signed-in
             // recipient profile before issuing a badge.
+            const schedule = ctx.recognitionFridayRunVerified
+                ? await getFridaySchedule(grant)
+                : undefined;
+            const policy = schedule?.snapshot?.record;
             return createRecognitionDraft(
                 { issuerProfileId: grant.profileId, grantId: grant.id },
-                input
+                input,
+                policy?.policy.mode === 'automatic' ? policy.version : undefined
             );
         }),
 });

@@ -15,6 +15,7 @@ import {
     CONTRACT_APPROVAL_REQUIRED,
     RECOGNITION_AUTHOR_GRANT_HEADER,
     RECOGNITION_DRAFT_GRANT_HEADER,
+    RECOGNITION_FRIDAY_RUN_HEADER,
 } from '@learncard/types';
 import { ContactMethodType } from '@learncard/types';
 import { MAX_SHARE_LINK_REQUEST_BYTES, utf8ByteLength } from '@learncard/types';
@@ -59,6 +60,7 @@ import {
     RECOGNITION_AUTHOR_GRANT_PREFIX,
     RECOGNITION_DRAFT_GRANT_PREFIX,
 } from 'src/recognition/grants';
+import { verifyRecognitionFridayRun } from 'src/recognition/fridayRun';
 import {
     RECOGNITION_BROKER_PREFIX,
     RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX,
@@ -98,6 +100,8 @@ export type Context = {
         templateIds: ReadonlySet<string>;
         subject?: string;
     };
+    /** A draft grant alone never authorizes automatic Friday approvals. */
+    recognitionFridayRunVerified?: boolean;
     recognitionAuthorGrant?: { id: string; profileId: string };
     actAs?: string;
     contactMethod?: ContactMethodType;
@@ -312,6 +316,13 @@ export const createContext = async (
                     }
                     const templateIds = getRecognitionDraftTemplateIds(grant.scope);
                     if (!templateIds) return context;
+
+                    const runHeaders = headerEntries.filter(
+                        ([name]) => name.toLowerCase() === RECOGNITION_FRIDAY_RUN_HEADER
+                    );
+                    const runnerAuthorized =
+                        runHeaders.length === 1 &&
+                        verifyRecognitionFridayRun(runHeaders[0]?.[1], grant.id);
                     return {
                         ...context,
                         recognitionDraftGrant: {
@@ -319,6 +330,9 @@ export const createContext = async (
                             profileId: grant.profileId,
                             templateIds,
                         },
+                        ...(runHeaders.length && {
+                            recognitionFridayRunVerified: runnerAuthorized,
+                        }),
                     };
                 }
 
@@ -743,7 +757,9 @@ export const profileRouteWithoutInputCapture = withProfile(didAndChallengeRouteW
 const privateDidAndChallengeRoute = withChallenge(withDid(openRouteWithPrivateInput));
 
 export const recognitionDraftRoute = openRouteWithPrivateInput.use(async ({ ctx, next }) => {
-    if (!ctx.recognitionDraftGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
+    if (!ctx.recognitionDraftGrant || ctx.recognitionFridayRunVerified === false) {
+        throw new TRPCError({ code: 'UNAUTHORIZED' });
+    }
 
     return next({ ctx: { recognitionDraftGrant: ctx.recognitionDraftGrant } });
 });

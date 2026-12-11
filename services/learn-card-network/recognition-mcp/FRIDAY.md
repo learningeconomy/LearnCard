@@ -1,6 +1,6 @@
 # Friday nominations
 
-The Friday job reads an exported merged-PR snapshot, drafts eligible nominations, and saves one batch for human review. It uses the exact Recognition draft grant for the configured badge template. With Friday notifications enabled, LearnCard alerts the provider's owner and named delegate when the batch is ready.
+The Friday job reads an exported merged-PR snapshot, drafts eligible nominations, and saves one batch. It uses the exact Recognition draft grant for the configured badge template. Human approval is the default. With Friday notifications enabled, LearnCard alerts the provider's owner and named delegate when nominations need review.
 
 ## Run the local proof
 
@@ -12,17 +12,21 @@ bun run test:integration test/brain-integration.spec.ts
 
 The test starts local Brain, Redis, and Neo4j and runs the runner at a simulated Friday slot with a synthetic PR. It retries after the original response was lost, checks the same draft ID and batch, and verifies that the intended recipient receives no badge before approval.
 
-To verify in-card approval, test notifications, and signing on claim, run:
+To verify manual card approval, optional automatic approval, notifications, and signing on claim, run:
 
 ```sh
 LEARNCARD_RECOGNITION_CLAIM_DEMO=1 bun run test:integration test/brain-integration.spec.ts --testTimeout 150000
 ```
 
+The automatic approval test uses a locked badge, a signed-in owner, and a one-badge weekly limit. It checks that the previous batch and interactive nominations stay manual, a scheduler-authorized nomination can be approved automatically, and only the intended learner can claim it.
+
 ## Run with a merged-PR export
 
 Set `RECOGNITION_FRIDAY_BRAIN_URL` to the Brain tRPC endpoint and provide the exact draft grant's token in `RECOGNITION_FRIDAY_DRAFT_TOKEN`. The schedule JSON identifies the repository, UTC hour, published badge template, rubric label, and approved mapping from GitHub logins to LearnCard profiles.
 
-Set Brain's `RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID` to that same dedicated draft grant ID. Use this grant for the schedule. The runner can retry batch submission if the review notification fails to enqueue.
+Set Brain's `RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID` to that same dedicated draft grant ID. Use this grant for the schedule. The runner can retry batch submission if a notification fails to enqueue.
+
+For automatic approval, configure `RECOGNITION_FRIDAY_RUN_SECRET` in both Brain and the Friday runner. Use the same randomly generated 32-byte value encoded as 64 lowercase hexadecimal characters. Keep the key in the two service secret stores. The runner sends a short-lived signed proof over HTTPS for each draft and batch request. Loopback HTTP is available for local development. Brain checks both proofs before using the owner's automatic approval settings. Requests that omit the proof go to human review.
 
 ```json
 {
@@ -60,4 +64,12 @@ The 30-minute scheduler window applies to preparing the batch. A standalone nomi
 
 An exact retry keeps the original nomination ID and expiration. Reusing the same idempotency key with different evidence, a different recipient, or a different template returns a conflict.
 
-When the command reports `awaiting_approval`, the reviewer can open the LearnCard notification or ask ChatGPT with the pilot Recognition app to open the returned batch ID. In ChatGPT, select the nominees, connect the exact selection as a signed-in LearnCard reviewer, and return to the card to approve. The connection lasts up to five minutes. Each approved recipient can open their LearnCard claim notification and accept the badge.
+## Configure approval in LearnCard
+
+To enable automatic approval, sign in as the organization owner and open **Approval settings** from a verified Friday batch. Select locked badge templates, choose eligible recipients from the batch, and set a weekly limit. The settings apply to new nominations made by the authorized Friday runner. The owner can return to **Approval settings** at `/recognition/approval-settings` at any time to change the limit or switch back to manual approval. The limit counts approvals from Monday at 00:00 UTC, including any approvals already made that week under a previous version of the settings.
+
+The runner reports `awaiting_approval` when some nominations still need review and `approved` when all are approved. If any nominations are already approved, `batch.approvedCount` gives their count. Out-of-policy and over-limit nominations still appear in the review queue.
+
+For nominations that need review, open the LearnCard notification or ask ChatGPT with the pilot Recognition app to open the returned batch ID. In ChatGPT, select the nominees, connect the selection as a signed-in LearnCard reviewer, and return to the card to approve. The connection lasts up to five minutes.
+
+Each approved recipient receives a LearnCard claim notification. Brain uses the organization's registered signing authority when the intended recipient accepts the badge.

@@ -1,5 +1,12 @@
+import { createHmac } from 'node:crypto';
+
 import { McpToolError } from '@learncard/mcp';
-import { RECOGNITION_AUTHOR_GRANT_HEADER, RECOGNITION_DRAFT_GRANT_HEADER } from '@learncard/types';
+import {
+    RECOGNITION_AUTHOR_GRANT_HEADER,
+    RECOGNITION_DRAFT_GRANT_HEADER,
+    RECOGNITION_FRIDAY_RUN_HEADER,
+    RecognitionFridayRunSecretValidator,
+} from '@learncard/types';
 import { getApiTokenClient, type LCNClient } from '@learncard/network-brain-client';
 import type {
     RecognitionBatchId,
@@ -101,7 +108,8 @@ const toToolError = (
 
 const createBrainCaller = (
     { brainUrl, getBrainCredential }: RecognitionBrainOptions,
-    grantHeader: string
+    grantHeader: string,
+    getAdditionalHeaders?: (binding: RecognitionBinding) => Record<string, string>
 ) => {
     const endpoint = parseRecognitionEndpoint(brainUrl, 'Recognition Brain endpoint').href;
     const call = async <T>(
@@ -122,7 +130,7 @@ const createBrainCaller = (
                 endpoint,
                 token,
                 undefined,
-                { [grantHeader]: binding.grantId },
+                { ...getAdditionalHeaders?.(binding), [grantHeader]: binding.grantId },
                 fetchRecognitionEndpoint
             );
             return await action(client);
@@ -165,7 +173,7 @@ export type RecognitionBrainClient = RecognitionBrain &
         ) => Promise<string | null>;
     };
 
-/** Connects nomination tools to Brain using only the scheduled draft grant. */
+/** Connects interactive nomination tools to Brain using their scoped draft grant. */
 export const createRecognitionBrain = (
     options: RecognitionBrainOptions
 ): RecognitionBrainClient => {
@@ -202,6 +210,53 @@ export const createRecognitionBrain = (
             ),
         draftRecognition: (binding, input, signal) =>
             call(binding, client => client.recognition.draftRecognition.mutate(input, { signal })),
+    };
+};
+
+/** Use only in the directly configured Friday runner. Interactive MCP tools use createRecognitionBrain. */
+export const createFridayRecognitionBrain = ({
+    brainUrl,
+    binding: { grantId: scheduledGrantId, clientId: scheduledClientId },
+    draftToken,
+    runSecret,
+}: {
+    brainUrl: string;
+    binding: RecognitionBinding;
+    draftToken: string;
+    runSecret?: string;
+}): Pick<RecognitionBrain, 'draftRecognition'> & Pick<RecognitionBatchBrain, 'assembleBatch'> => {
+    if (
+        runSecret !== undefined &&
+        !RecognitionFridayRunSecretValidator.safeParse(runSecret).success
+    ) {
+        throw new TypeError('The Friday run secret requires 64 lowercase hexadecimal characters.');
+    }
+
+    const key = runSecret === undefined ? undefined : Buffer.from(runSecret, 'hex');
+    const { call } = createBrainCaller(
+        {
+            brainUrl,
+            getBrainCredential: async binding =>
+                binding.grantId === scheduledGrantId && binding.clientId === scheduledClientId
+                    ? draftToken
+                    : null,
+        },
+        RECOGNITION_DRAFT_GRANT_HEADER,
+        key &&
+            (({ grantId }) => {
+                const timestamp = Date.now();
+                const digest = createHmac('sha256', key)
+                    .update(JSON.stringify(['recognition-friday-v1', grantId, timestamp]))
+                    .digest('hex');
+                return { [RECOGNITION_FRIDAY_RUN_HEADER]: `${timestamp}.${digest}` };
+            })
+    );
+
+    return {
+        draftRecognition: (binding, input, signal) =>
+            call(binding, client => client.recognition.draftRecognition.mutate(input, { signal })),
+        assembleBatch: (binding, input, signal) =>
+            call(binding, client => client.recognition.assembleBatch.mutate(input, { signal })),
     };
 };
 

@@ -242,7 +242,13 @@ it.skipIf(!realClaim)(
             expect(credential.issuer).toBe(signer.did);
             expect(credential).toMatchObject({
                 name,
-                evidence: [{ type: ['Evidence'], name: 'AI assessment' }],
+                evidence: [
+                    {
+                        type: ['Evidence'],
+                        name: 'Recognition approval',
+                        narrative: 'An authorized human approved this nomination.',
+                    },
+                ],
             });
             expect(JSON.stringify(credential)).not.toContain(evidenceUrl);
 

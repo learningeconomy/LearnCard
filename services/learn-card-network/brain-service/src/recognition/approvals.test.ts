@@ -26,7 +26,9 @@ import {
     isRecognitionClaimChallenge,
     matchesApprovedRecognitionTemplate,
     saveRecognitionApproval,
+    saveAutomaticRecognitionApproval,
 } from './approvals';
+import { readScheduleApprovalPolicy, saveScheduleApprovalPolicy } from './scheduleApprovalPolicy';
 
 const input = {
     draftId: 'recognition-draft',
@@ -190,5 +192,115 @@ describe('Recognition approval storage', () => {
         });
         expect(await getRecognitionApproval(input.draftId)).toBeNull();
         expect(await redis.keys('claimLink:v2:live|*')).toEqual([]);
+    });
+});
+
+describe('automatic Recognition approval quota', () => {
+    const boostId = '5e916240-95e0-418b-a429-a87924caf28a';
+    const batchId = 'd'.repeat(64);
+    const candidate = {
+        ...input,
+        boostUri: `lc:network:localhost%3A3100/trpc:boost:${boostId}`,
+        templateDigest: 'a'.repeat(64),
+        approverProfileId: input.issuerProfileId,
+    };
+    const scope = { issuerDid: candidate.issuerDid, grantId: candidate.grantId };
+    const enabled = {
+        policy: {
+            mode: 'automatic' as const,
+            templateUris: [candidate.boostUri],
+            recipientProfileIds: [candidate.recipientProfileId],
+            weeklyLimit: 1,
+        },
+        templateDigests: { [boostId]: candidate.templateDigest },
+        recipients: { [candidate.recipientProfileId]: candidate.recipientDid },
+    };
+    const disabled = { policy: { mode: 'manual' as const }, templateDigests: {}, recipients: {} };
+
+    beforeEach(() => {
+        cache.redis = redis;
+    });
+    afterEach(() => {
+        delete cache.redis;
+    });
+
+    const snapshot = async () => {
+        const result = await readScheduleApprovalPolicy(scope);
+        if (!result) throw new Error('Expected saved approval settings');
+        return result;
+    };
+
+    const approve = async (draftId: string) =>
+        saveAutomaticRecognitionApproval(
+            { ...candidate, draftId },
+            { snapshot: await snapshot(), batchId, boostId }
+        );
+
+    it('reserves one slot across concurrent distinct approvals and keeps successful retries idempotent', async () => {
+        await saveScheduleApprovalPolicy(scope, enabled, null);
+        const policy = await snapshot();
+        const approvals = await Promise.all([approve('first'), approve('second')]);
+        const receipts = approvals.filter(receipt => receipt !== null);
+        expect(receipts).toHaveLength(1);
+        const [receipt] = receipts;
+        expect(receipt?.automaticApproval).toMatchObject({
+            policyId: policy.record.id,
+            policyVersion: policy.record.version,
+            batchId,
+            effectiveAt: policy.record.effectiveAt,
+            weeklyLimit: 1,
+        });
+        expect(await approve(receipt!.draftId)).toEqual(receipt);
+        expect(Number(await redis.hget(policy.key, 'quotaUsed'))).toBe(1);
+        expect(await redis.keys('claimLink:v2:live|*')).toHaveLength(1);
+    });
+
+    it('denies an outdated policy snapshot and keeps the same quota across off/on changes', async () => {
+        await saveScheduleApprovalPolicy(scope, enabled, null);
+        const prior = await snapshot();
+        await expect(approve('first')).resolves.not.toBeNull();
+        await saveScheduleApprovalPolicy(scope, disabled, prior);
+        await expect(saveScheduleApprovalPolicy(scope, enabled, prior)).rejects.toMatchObject({
+            code: 'CONFLICT',
+        });
+        await expect(
+            saveAutomaticRecognitionApproval(
+                { ...candidate, draftId: 'second' },
+                { snapshot: prior, batchId, boostId }
+            )
+        ).resolves.toBeNull();
+        await saveScheduleApprovalPolicy(scope, enabled, await snapshot());
+        await expect(approve('second')).resolves.toBeNull();
+        expect(Number(await redis.hget(prior.key, 'quotaUsed'))).toBe(1);
+    });
+
+    it('opens a new UTC week once and never rewinds the stored week', async () => {
+        await saveScheduleApprovalPolicy(scope, enabled, null);
+        await expect(approve('first')).resolves.not.toBeNull();
+        vi.setSystemTime(new Date('2026-12-07T00:00:00Z'));
+        await expect(approve('new-week')).resolves.not.toBeNull();
+        const week = await redis.hget((await snapshot()).key, 'quotaWeek');
+        expect(week).toBe(String(Date.parse('2026-12-07T00:00:00Z')));
+        vi.setSystemTime(new Date('2026-12-06T23:59:59Z'));
+        await expect(approve('stale-clock')).resolves.toBeNull();
+        expect(await redis.hget((await snapshot()).key, 'quotaWeek')).toBe(week);
+    });
+
+    it.each([
+        { recipientDid: 'did:key:new-controller' },
+        { templateDigest: 'b'.repeat(64) },
+        { approverProfileId: 'delegate' },
+        { grantId: 'another-grant' },
+    ])('requires the enrolled scope and exact approved revision ($#)', async changes => {
+        await saveScheduleApprovalPolicy(scope, enabled, null);
+        const current = await snapshot();
+        await expect(
+            saveAutomaticRecognitionApproval(
+                { ...candidate, ...changes },
+                { snapshot: current, batchId, boostId }
+            )
+        ).resolves.toBeNull();
+        expect(await redis.hget(current.key, 'quotaUsed')).toBeNull();
+        expect(await getRecognitionApproval(candidate.draftId)).toBeNull();
     });
 });
