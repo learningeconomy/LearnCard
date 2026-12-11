@@ -9,6 +9,7 @@ import {
     Image,
     Boost,
     Profile,
+    VC2EvidenceValidator,
 } from '@learncard/types';
 import {
     LER_RS_TYPE_URI_V45,
@@ -1749,13 +1750,18 @@ export const getExistingAttachmentsOrEvidence = (
 
 /**
  * Derives display-only media from untrusted issuer evidence without changing the signed input.
+ * Accepts validator-valid singleton evidence objects as well as evidence arrays.
  * Only absolute HTTP(S) URLs are allowed: inline data, blob and relative URLs must never reach
  * the attachment opener through this fallback. Existing attachments use their existing policy.
  */
 export const getRenderableEvidenceAttachments = (evidence: unknown): BoostCMSMediaAttachment[] => {
-    if (!Array.isArray(evidence)) return [];
+    const evidenceItems = Array.isArray(evidence)
+        ? evidence
+        : [evidence].filter(
+              (item): item is BoostEvidenceSpec => VC2EvidenceValidator.safeParse(item).success
+          );
 
-    return convertEvidenceToAttachments(evidence)
+    return convertEvidenceToAttachments(evidenceItems)
         .map(attachment => ({
             ...attachment,
             type:

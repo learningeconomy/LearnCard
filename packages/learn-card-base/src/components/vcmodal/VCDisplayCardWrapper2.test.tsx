@@ -5,6 +5,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { VC } from '@learncard/types';
+import type { BoostCMSMediaAttachment } from '../boost/boost';
+import { setExternalUrlOpener } from '../../../../react-learn-card/src/helpers/externalUrl.helpers';
 import { VCDisplayCard2 as RealVCDisplayCard2 } from '../../../../react-learn-card/src/components/VCDisplayCard2/VCDisplayCard2';
 
 const mocks = vi.hoisted(() => ({
@@ -162,20 +164,25 @@ describe('VCDisplayCardWrapper2', () => {
             { type: ['Evidence'], genre: 'photo', name: 'Photo evidence', id: evidenceUrl },
         ];
 
-        const makeCredential = (fields: Record<string, unknown> = {}): VC =>
-            ({
-                '@context': [
-                    'https://www.w3.org/2018/credentials/v1',
-                    'https://purl.imsglobal.org/spec/ob/v3p0/context-3.0.3.json',
-                ],
-                type: ['VerifiableCredential', 'OpenBadgeCredential'],
-                issuer: 'did:example:issuer',
-                issuanceDate: '2026-09-18T00:00:00Z',
-                credentialSubject: { id: 'did:example:holder', achievement: { name: 'First Aid' } },
-                display: { displayType: 'badge' },
-                proof: { type: 'Ed25519Signature2020', proofValue: 'zExample' },
-                ...fields,
-            }) as VC;
+        const makeCredential = (fields: Record<string, unknown> = {}): VC => ({
+            '@context': [
+                'https://www.w3.org/2018/credentials/v1',
+                'https://purl.imsglobal.org/spec/ob/v3p0/context-3.0.3.json',
+            ],
+            type: ['VerifiableCredential', 'OpenBadgeCredential'],
+            issuer: 'did:example:issuer',
+            issuanceDate: '2026-09-18T00:00:00Z',
+            credentialSubject: { id: 'did:example:holder', achievement: { name: 'First Aid' } },
+            display: { displayType: 'badge' },
+            proof: {
+                type: 'Ed25519Signature2020',
+                created: '2026-09-18T00:00:00Z',
+                proofPurpose: 'assertionMethod',
+                verificationMethod: 'did:example:issuer#key-1',
+                proofValue: 'zExample',
+            },
+            ...fields,
+        });
 
         const freezeDeep = (value: unknown): void => {
             if (!value || typeof value !== 'object') return;
@@ -185,6 +192,7 @@ describe('VCDisplayCardWrapper2', () => {
 
         it.each([
             ['evidence only', { evidence }, evidenceUrl],
+            ['singleton evidence', { evidence: evidence[0] }, evidenceUrl],
             [
                 'uppercase evidence',
                 { evidence: evidence.map(item => ({ ...item, genre: 'PHOTO' })) },
@@ -270,10 +278,46 @@ describe('VCDisplayCardWrapper2', () => {
             expect(screen.queryByRole('heading', { name: 'Media Attachments' })).toBeNull();
         });
 
+        it('offers a working external opener for evidence-only direct video', async () => {
+            mocks.displayCard.mockImplementation(props => (
+                <RealVCDisplayCard2
+                    {...(props as React.ComponentProps<typeof RealVCDisplayCard2>)}
+                />
+            ));
+            const url = 'https://media.example.test/evidence.mp4';
+            const opened: string[] = [];
+            setExternalUrlOpener(value => {
+                opened.push(value);
+            });
+            const credential = makeCredential({
+                evidence: [{ type: ['Evidence'], genre: 'VIDEO', id: url }],
+            });
+            const original = JSON.stringify(credential);
+            freezeDeep(credential);
+            try {
+                const { container } = render(
+                    <VCDisplayCardWrapper2 credential={credential} isFrontOverride={false} />
+                );
+                const thumbnail =
+                    container.querySelector<HTMLButtonElement>('.media-attachment.video');
+                expect(thumbnail).toBeTruthy();
+                fireEvent.click(thumbnail!);
+                fireEvent.click(await screen.findByRole('button', { name: 'Open Video' }));
+                expect(opened).toEqual([url]);
+                expect(JSON.stringify(credential)).toBe(original);
+                expect(mocks.verifyCredential).toHaveBeenCalledWith(
+                    credential,
+                    expect.any(Function)
+                );
+            } finally {
+                setExternalUrlOpener(undefined);
+            }
+        });
+
         it.each([
             ['a string', 'not-an-array'],
             ['an array-like object', { length: 1 }],
-            ['singleton evidence', evidence[0]],
+            ['malformed singleton evidence', { genre: 'photo', id: evidenceUrl }],
             ['null evidence', null],
             ['null entries', [null]],
             ['missing genre', [{ id: evidenceUrl }]],
@@ -388,12 +432,11 @@ describe('VCDisplayCardWrapper2', () => {
                 render(<VCDisplayCardWrapper2 credential={credential} isFrontOverride={false} />);
                 const presented = (mocks.displayCard.mock.calls.at(-1)?.[0] as { credential: VC })
                     .credential;
-                expect(presented.attachments?.map(attachment => attachment.title)).toEqual([
-                    '',
-                    '',
-                    '',
-                    'Valid title',
-                ]);
+                expect(
+                    presented.attachments?.map(
+                        (attachment: BoostCMSMediaAttachment) => attachment.title
+                    )
+                ).toEqual(['', '', '', 'Valid title']);
                 expect(screen.getByText('Valid title')).toBeTruthy();
                 expect(presented.evidence).toBe(credential.evidence);
                 expect(presented.proof).toBe(credential.proof);

@@ -137,12 +137,36 @@ describe('getRenderableEvidenceAttachments', () => {
         }
     );
 
-    it.each([undefined, null, 'evidence', { length: 1 }, { genre: 'photo', id: httpsUrl }])(
-        'ignores non-array evidence (%j)',
-        evidence => {
-            expect(getRenderableEvidenceAttachments(evidence)).toEqual([]);
-        }
-    );
+    it.each([
+        undefined,
+        null,
+        'evidence',
+        { length: 1 },
+        { genre: 'photo', id: httpsUrl },
+        { type: [], genre: 'photo', id: httpsUrl },
+        { type: ['Evidence'], genre: 42, id: httpsUrl },
+    ])('ignores malformed evidence (%j)', evidence => {
+        expect(getRenderableEvidenceAttachments(evidence)).toEqual([]);
+    });
+
+    it('normalizes a valid singleton using the credential validator without changing its evidence', () => {
+        const evidence = Object.freeze({
+            type: Object.freeze(['Evidence']),
+            genre: 'PhOtO',
+            id: httpsUrl,
+            name: 'Singleton photo',
+        });
+        expect(getRenderableEvidenceAttachments(evidence)).toEqual(
+            getRenderableEvidenceAttachments([evidence])
+        );
+        expect(getRenderableEvidenceAttachments(evidence)).toEqual([
+            expect.objectContaining({ type: 'photo', title: 'Singleton photo', url: httpsUrl }),
+        ]);
+        expect(evidence.genre).toBe('PhOtO');
+        expect(
+            getRenderableEvidenceAttachments({ ...evidence, id: 'data:image/png;base64,AAAA' })
+        ).toEqual([]);
+    });
 
     it('keeps usable evidence in order and normalizes titles without mutating input', () => {
         const evidence = [
