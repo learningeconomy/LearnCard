@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import React from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { InAppMessageTour } from '../../in-app-messages/InAppMessageTour';
 import moment from 'moment';
 import 'moment/dist/locale/fr';

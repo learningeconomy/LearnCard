@@ -89,9 +89,13 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
         const item = campaignById.get(id);
         return !item || Boolean(context && isCampaignInWindow(item, context.now));
     };
-    // Tours retain only their own destination. An already visible story keeps its screen
-    // and action owner while an allowed destination settles.
-    const [navigation, setNavigation] = useState<{ key: string; pathname?: string } | null>(null);
+    // While a tour's navigation is pending, keep the tour on its origin and destination.
+    // Once it arrives, only retain the destination while it settles.
+    const [navigation, setNavigation] = useState<{
+        key: string;
+        pathname?: string;
+        originPathname?: string;
+    } | null>(null);
     const { canPresent, reason, pathname } = useInAppMessagePresentationGate(gateOptions);
     const override = useInAppMessageOverride();
     const request = useInAppMessageRequest();
@@ -222,7 +226,9 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
     const continuing =
         reason === 'settling' &&
         navigation?.key === selectionKey &&
-        (selected?.presentation === 'story' || navigation.pathname === pathname);
+        (selected?.presentation === 'story' ||
+            navigation.pathname === pathname ||
+            navigation.originPathname === pathname);
     const requested = override ?? (openingReady && (canPresent || continuing) ? selected : null);
     // Preview overrides bypass targeting and frequency, never platform security policy.
     const active = requested && isInAppMessagePresentationSupported(requested) ? requested : null;
@@ -363,6 +369,8 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
 
     if (navigation && (!active || isOverride || navigation.key !== selectionKey)) {
         setNavigation(null);
+    } else if (navigation?.originPathname && navigation.pathname === pathname) {
+        setNavigation({ key: navigation.key, pathname });
     }
 
     return (
@@ -377,7 +385,11 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
                     }
                     onNavigate={destination => {
                         if (!isOverride)
-                            setNavigation({ key: selectionKey, pathname: destination });
+                            setNavigation({
+                                key: selectionKey,
+                                pathname: destination,
+                                originPathname: pathname,
+                            });
                     }}
                     onShown={onShown}
                     onClose={(reason, details) => {

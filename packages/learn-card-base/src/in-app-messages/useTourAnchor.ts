@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { createLocation } from 'history';
-import { useHistory } from 'react-router-dom';
+import { parsePath, useLocation, useNavigate } from 'react-router';
 import type { InAppMessageTourStep } from '@learncard/types';
 import { isRouteSuppressed } from './routeSuppression';
 import type { TourRect } from './tourPlacement';
@@ -32,9 +31,13 @@ export const useTourAnchor = (
     onNavigate: (pathname: string) => void,
     onMissing: () => void
 ) => {
-    const history = useHistory();
+    const location = useLocation();
+    const navigate = useNavigate();
+    const routeContext = useRef({ location, navigate });
     const callbacks = useRef({ onNavigate, onMissing });
     useLayoutEffect(() => {
+        // A route change should not restart measurement or navigate the current step again.
+        routeContext.current = { location, navigate };
         callbacks.current = { onNavigate, onMissing };
     });
     const [target, setTarget] = useState<{
@@ -44,17 +47,19 @@ export const useTourAnchor = (
     } | null>(null);
 
     useLayoutEffect(() => {
-        const location = history.location;
-        const navigate = route && route !== location.pathname + location.search + location.hash;
+        const { location: currentLocation, navigate: navigateTo } = routeContext.current;
+        const shouldNavigate =
+            route &&
+            route !== currentLocation.pathname + currentLocation.search + currentLocation.hash;
         if (route) {
-            const { pathname } = createLocation(route);
+            const { pathname = '/' } = parsePath(route);
             if (isRouteSuppressed(pathname, suppressedRoutePrefixes)) {
                 callbacks.current.onMissing();
                 return;
             }
-            if (navigate) {
+            if (shouldNavigate) {
                 callbacks.current.onNavigate(pathname);
-                history.push(route);
+                void navigateTo(route);
             }
         }
         let element: HTMLElement | undefined;
@@ -117,7 +122,7 @@ export const useTourAnchor = (
             cancelAnimationFrame(frame);
             frame = requestAnimationFrame(measure);
         }
-        if (navigate) schedule();
+        if (shouldNavigate) schedule();
         else measure();
         window.addEventListener('resize', schedule);
         window.addEventListener('scroll', schedule, true);
@@ -129,6 +134,6 @@ export const useTourAnchor = (
             window.removeEventListener('scroll', schedule, true);
             detachScroll();
         };
-    }, [anchor, history, index, reduced, route, suppressedRoutePrefixes]);
+    }, [anchor, index, reduced, route, suppressedRoutePrefixes]);
     return target?.index === index ? target : null;
 };

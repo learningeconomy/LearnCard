@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { IonTabButton } from '@ionic/react';
-import { Router } from 'react-router-dom';
-import { createMemoryHistory } from 'history';
+import { MemoryRouter } from 'react-router';
+import { AppTabs, AppTabBar, AppTabButton } from '../../ui/app-shell/AppTabs';
+import { createTestHistory, TestRouter } from '../../test-utils/testRouter';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { inAppMessageValidator, type InAppMessage } from '@learncard/types';
 import { InAppMessageHost, type InAppMessageHostProps } from '../InAppMessageHost';
@@ -134,7 +134,7 @@ describe('message host impressions', () => {
     });
 
     describe('spotlight tours', () => {
-        const history = () => createMemoryHistory({ initialEntries: ['/passport'] });
+        const history = () => createTestHistory({ initialEntries: ['/passport'] });
         beforeEach(() => {
             vi.mocked(presentationGate.useInAppMessagePresentationGate).mockRestore();
             vi.useFakeTimers();
@@ -161,7 +161,8 @@ describe('message host impressions', () => {
         const start = async (
             steps: Array<{ anchor: string; title: string; route?: string }>,
             siblings: InAppMessage[] = [],
-            hostProps: InAppMessageHostProps = {}
+            hostProps: InAppMessageHostProps = {},
+            additionalControls?: React.ReactNode
         ) => {
             state.messages = [
                 inAppMessageValidator.parse({
@@ -177,7 +178,7 @@ describe('message host impressions', () => {
             const activate = vi.fn();
             const router = history();
             const view = render(
-                <Router history={router}>
+                <TestRouter history={router}>
                     <I18nProvider
                         locale="es"
                         resolve={key => (key === 'inAppMessages.loading' ? 'Cargando…' : undefined)}
@@ -185,9 +186,10 @@ describe('message host impressions', () => {
                         <button data-iam-anchor="one" onClick={activate}>
                             Real control
                         </button>
+                        {additionalControls}
                         <InAppMessageHost settleDelayMs={100} {...hostProps} onEvent={onEvent} />
                     </I18nProvider>
-                </Router>
+                </TestRouter>
             );
             await act(async () => {
                 await vi.advanceTimersByTimeAsync(100);
@@ -208,7 +210,8 @@ describe('message host impressions', () => {
                     [],
                     { suppressedRoutePrefixes: prefixes && [...prefixes] }
                 );
-                expect(router.entries.map(entry => entry.pathname)).toEqual(['/passport']);
+                expect(router.location.pathname).toBe('/passport');
+                expect(router.entries).toEqual([]);
                 expect(screen.getByRole('heading', { name: 'Allowed' })).toBeTruthy();
                 expect(onEvent).toHaveBeenCalledOnce();
             }
@@ -316,38 +319,69 @@ describe('message host impressions', () => {
             expect(screen.queryByText('Skip')).toBeNull();
             expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown']);
         });
-        it('cycles through the mobile Apps tab shadow control and completes on its keyboard selection', async () => {
-            const selected = vi.fn();
-            const { container } = render(
-                <IonTabButton
-                    data-iam-anchor="nav.apps"
-                    tab="apps"
-                    href="/launchpad"
-                    onClick={selected}
-                >
-                    Apps
-                </IonTabButton>
+        it('cycles through the mobile Apps tab and completes on its keyboard selection', async () => {
+            const { onEvent, router } = await start(
+                [{ anchor: 'nav.apps', title: 'Find apps' }],
+                [],
+                {},
+                <AppTabs>
+                    <AppTabBar>
+                        <AppTabButton data-iam-anchor="nav.apps" tab="apps" href="/launchpad">
+                            Apps
+                        </AppTabButton>
+                    </AppTabBar>
+                </AppTabs>
             );
-            const { onEvent, router } = await start([{ anchor: 'nav.apps', title: 'Find apps' }]);
-            selected.mockImplementation(() => router.push('/launchpad'));
-            const host = container.querySelector('ion-tab-button')!;
-            const control = host.shadowRoot!.querySelector<HTMLElement>('[role="tab"]')!;
+            const control = screen.getByRole('tab', { name: 'Apps', hidden: true });
             const done = screen.getByRole('button', { name: 'Done' });
             const skip = screen.getByRole('button', { name: 'Skip' });
             expect(document.activeElement).toBe(done);
             fireEvent.keyDown(done, { key: 'Tab' });
             expect(document.activeElement).toBe(skip);
             fireEvent.keyDown(skip, { key: 'Tab' });
-            expect(host.shadowRoot!.activeElement).toBe(control);
+            expect(document.activeElement).toBe(control);
             fireEvent.keyDown(control, { key: 'Tab', composed: true });
             expect(document.activeElement).toBe(done);
             fireEvent.keyDown(done, { key: 'Tab', shiftKey: true });
-            expect(host.shadowRoot!.activeElement).toBe(control);
-            fireEvent.keyUp(control, { key: ' ', composed: true });
-            expect(selected).toHaveBeenCalledOnce();
+            expect(document.activeElement).toBe(control);
+            await act(async () => {
+                fireEvent.keyUp(control, { key: ' ' });
+            });
+            expect(router.entries).toEqual(['PUSH /launchpad']);
             expect(router.location.pathname).toBe('/launchpad');
             expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown', 'action']);
             expect(screen.queryByRole('dialog')).toBeNull();
+        });
+        it('keeps the current tour when the learner advances again before a route settles', async () => {
+            const { onEvent, router } = await start([
+                { anchor: 'one', title: 'First' },
+                { anchor: 'one', title: 'Apps', route: '/launchpad' },
+                { anchor: 'one', title: 'Last', route: '/passport' },
+            ]);
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            await act(async () => vi.advanceTimersByTimeAsync(32));
+            expect(screen.getByRole('heading', { name: 'Apps' })).toBeTruthy();
+            expect(router.location.pathname).toBe('/launchpad');
+
+            let finishNavigation = () => {};
+            const arrival = new Promise<void>(resolve => {
+                finishNavigation = resolve;
+            });
+            vi.spyOn(router.router, 'navigate').mockImplementationOnce(async () => {
+                await arrival;
+                await router.push('/passport');
+            });
+
+            const layer = document.querySelector('[data-iam-tour]');
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            expect(document.querySelector('[data-iam-tour]')).toBe(layer);
+            await act(async () => {
+                finishNavigation();
+                await vi.advanceTimersByTimeAsync(32);
+            });
+            expect(router.location.pathname).toBe('/passport');
+            expect(screen.getByRole('heading', { name: 'Last' })).toBeTruthy();
+            expect(onEvent).toHaveBeenCalledOnce();
         });
         it('retains the active step on its own navigation, skips a missing anchor and permits the last click', async () => {
             const { activate, router, onEvent } = await start([
@@ -524,7 +558,7 @@ describe('message host impressions', () => {
 
     it('keeps the visible story screen through a non-closing link and withdraws it on a suppressed route', async () => {
         vi.mocked(presentationGate.useInAppMessagePresentationGate).mockRestore();
-        const router = createMemoryHistory({ initialEntries: ['/passport'] });
+        const router = createTestHistory({ initialEntries: ['/passport'] });
         state.messages = [
             inAppMessageValidator.parse({
                 id: 'story',
@@ -554,12 +588,12 @@ describe('message host impressions', () => {
         };
         const onEvent = vi.fn();
         render(
-            <Router history={router}>
+            <TestRouter history={router}>
                 <ModalsProvider>
                     <InAppMessageHost settleDelayMs={50} onEvent={onEvent} />
                     <Stack />
                 </ModalsProvider>
-            </Router>
+            </TestRouter>
         );
         fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
         const final = await screen.findByRole('heading', { name: 'Apps' });
@@ -567,7 +601,7 @@ describe('message host impressions', () => {
         await waitFor(() => expect(router.location.pathname).toBe('/launchpad'));
         expect(screen.getByRole('heading', { name: 'Apps' })).toBe(final);
         expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown', 'action']);
-        act(() => router.push('/login'));
+        await act(() => router.push('/login'));
         expect(screen.queryByRole('heading', { name: 'Apps' })).toBeNull();
     });
 
@@ -600,10 +634,12 @@ describe('message host impressions', () => {
         };
         const onEvent = vi.fn();
         render(
-            <ModalsProvider>
-                <InAppMessageHost onEvent={onEvent} />
-                <Stack />
-            </ModalsProvider>
+            <MemoryRouter>
+                <ModalsProvider>
+                    <InAppMessageHost onEvent={onEvent} />
+                    <Stack />
+                </ModalsProvider>
+            </MemoryRouter>
         );
         await screen.findByRole('heading', { name: 'First campaign' });
         fireEvent.click(screen.getByText('Close stack'));
@@ -641,10 +677,12 @@ describe('message host impressions', () => {
         };
         const onEvent = vi.fn();
         render(
-            <ModalsProvider>
-                <InAppMessageHost onEvent={onEvent} />
-                <OpenModals />
-            </ModalsProvider>
+            <MemoryRouter>
+                <ModalsProvider>
+                    <InAppMessageHost onEvent={onEvent} />
+                    <OpenModals />
+                </ModalsProvider>
+            </MemoryRouter>
         );
         const frame = await screen.findByTitle('Required guide');
         expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
@@ -669,7 +707,11 @@ describe('message host impressions', () => {
             ];
             const onEvent = vi.fn();
             await act(async () => {
-                render(<InAppMessageHost onEvent={onEvent} />);
+                render(
+                    <MemoryRouter>
+                        <InAppMessageHost onEvent={onEvent} />
+                    </MemoryRouter>
+                );
             });
             const toast = screen.getByRole('button', { name: 'Saved' });
             if (tapped) fireEvent.click(toast);
