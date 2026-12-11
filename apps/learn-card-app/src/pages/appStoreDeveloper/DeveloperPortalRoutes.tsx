@@ -7,6 +7,8 @@ import AppStatusPage from './apps/AppStatusPage';
 import IntegrationHub from './guides/IntegrationHub';
 import BuildHomePage from './build/BuildHomePage';
 import GuidePage from './guides/GuidePage';
+import { ReferralsGuidePage } from './guides/ReferralsGuidePage';
+import { getGuidePath } from './guides/types';
 import IntegrationDashboardPage from './integrations/IntegrationDashboardPage';
 import SubmissionForm from './SubmissionForm';
 
@@ -23,6 +25,7 @@ import { DEVELOPER_SUBMIT_PATH } from './developerPortalPaths';
  * - /app-store/developer/apps/new?type=…                    -> SubmissionForm (list an existing app)
  * - /app-store/developer/apps/:listingId                   -> AppStatusPage (one app's status)
  * - /app-store/developer/build                              -> BuildHomePage (guides + projects)
+ * - /app-store/developer/guides/referrals                   -> ReferralsGuidePage (standalone guide)
  * - /app-store/developer/submit                             -> SubmitFromManifestPage (create from manifest)
  * - /app-store/developer/integrations/:id/apps              -> redirects to Your Apps
  * - /app-store/developer/integrations/:id/apps/new          -> SubmissionForm (create app)
@@ -77,6 +80,7 @@ const DeveloperPortalRoutes: React.FC = () => {
                     element={<Navigate replace to="/app-store/developer/guides" />}
                 />
 
+                <Route path="guides/referrals" element={<ReferralsGuidePage />} />
                 <Route path="guides/:useCase" element={<GuidePage />} />
 
                 <Route
@@ -85,6 +89,10 @@ const DeveloperPortalRoutes: React.FC = () => {
                 />
                 <Route path="integrations/:integrationId" element={<IntegrationDashboardPage />} />
                 <Route path="integrations/:integrationId/guides" element={<IntegrationHub />} />
+                <Route
+                    path="integrations/:integrationId/guides/referrals"
+                    element={<Navigate replace to={getGuidePath('referrals')} />}
+                />
                 <Route path="integrations/:integrationId/guides/:useCase" element={<GuidePage />} />
             </Routes>
         </DeveloperPortalProvider>

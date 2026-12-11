@@ -2,6 +2,8 @@
 import './browserGlobals';
 // Then replace Capacitor's payload-logging bridge hooks before any plugin call.
 import './nativeBridgeLogging';
+// Strip the promotion fragment before telemetry or router initialization can read the URL.
+import './routing/captureReferralPromotion';
 import './constants/sentry';
 import { LocaleProvider, resolveInitialLocale } from './i18n';
 import { loadLocaleMessages } from './i18n/localeMessages';

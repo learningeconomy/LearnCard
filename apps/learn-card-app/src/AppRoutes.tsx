@@ -1,5 +1,6 @@
 import { useHcpEnabled } from './pages/hcp/useHcpEnabled';
 import { isPublishLinkPath } from './pages/appStoreDeveloper/developerPortalPaths';
+import { REFERRALS_GUIDE_PATH } from './pages/appStoreDeveloper/guides/useCases/referrals/referralPromotionLink';
 import UnsubscribePage from './pages/unsubscribe/UnsubscribePage';
 import React, { Suspense } from 'react';
 import { Navigate, Route, Routes as RouterRoutes, useLocation } from 'react-router';
@@ -260,6 +261,13 @@ const DeveloperPortalGate: React.FC = () => {
     if (isLoggedIn) return <DeveloperPortalRoutes />;
     // Same matcher as the submit route, so mixed-case publish links keep their manifest.
     if (isPublishLinkPath(location.pathname)) return <PublishSignInGate />;
+    if (location.pathname === REFERRALS_GUIDE_PATH)
+        return (
+            <Navigate
+                replace
+                to={`/login?redirectTo=${encodeURIComponent(REFERRALS_GUIDE_PATH)}`}
+            />
+        );
     return <Navigate replace to="/login" />;
 };
 

@@ -32,6 +32,7 @@ vi.mock('./pages/dashboard/DashboardPageRoute', () => ({
 vi.mock('./pages/recognition/RecognitionBatchReviewPage', () => ({
     default: () => <p>Recognition review</p>,
 }));
+vi.mock('./pages/login/LoginPage', () => ({ default: () => null }));
 vi.mock('./pages/unsubscribe/UnsubscribePage', () => ({ default: () => null }));
 vi.mock('./pages/loadingPage/LoadingPage', () => ({ LoadingPage2: () => null }));
 vi.mock('./components/generic/GenericErrorBoundary', () => ({
@@ -147,6 +148,29 @@ describe('Routes navigation type', () => {
             `?redirectTo=${encodeURIComponent(`/recognition/review/${'a'.repeat(64)}#selected=one,two`)}`
         );
     });
+
+    it.each([
+        [
+            '/app-store/developer/guides/referrals?unused=true#referral-promotion=private',
+            '/app-store/developer/guides/referrals',
+        ],
+        ['/app-store/developer/build?guide=referrals', null],
+    ])(
+        'keeps only the canonical referral guide as a sign-in return target for %s',
+        async (path, returnTo) => {
+            session.loggedIn = false;
+            const history = createTestHistory({ initialEntries: [path] });
+            render(
+                <TestRouter history={history}>
+                    <Routes />
+                </TestRouter>
+            );
+
+            await vi.waitFor(() => expect(history.location.pathname).toBe('/login'));
+            expect(new URLSearchParams(history.location.search).get('redirectTo')).toBe(returnTo);
+            expect(history.location.hash).toBe('');
+        }
+    );
 
     it('opens the review page for a signed-in learner', async () => {
         const history = createTestHistory({
