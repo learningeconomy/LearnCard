@@ -3,7 +3,6 @@ import { BoostPreviewTabsEnum } from '../../../boost-preview-tabs/boost-preview-
 import { boostPreviewStore } from 'learn-card-base';
 import { Capacitor } from '@capacitor/core';
 
-import { IonPage } from '@ionic/react';
 import { getVCDisplayCardVariant } from '@learncard/react';
 import RenderMethodDisplay from '../../../render-method/RenderMethodDisplay';
 import BoostDetailsSideBar from './BoostDetailsSideBar';
@@ -46,6 +45,7 @@ import { getSvgMustacheRenderMethod } from '@learncard/render-method-plugin';
 import { BoostPreviewDisplayViewEnum } from 'learn-card-base/stores/boostPreviewStore';
 import { AnalyticsEvents, useAnalytics } from '@analytics';
 import * as m from '../../../../paraglide/messages.js';
+import { AppPage } from 'learn-card-base/ui/chrome';
 
 type IssueHistory = {
     id?: string | number;
@@ -429,7 +429,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
     }
 
     return (
-        <IonPage>
+        <AppPage>
             <h1 className="sr-only">
                 {titleOverride ||
                     getCredentialName(credential) ||
@@ -453,7 +453,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
                     <section
                         id={`credential-preview-content-${previewContentId}`}
                         aria-label={m['nativeCredentials.credentialDetails']()}
-                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0"
+                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview"
                     >
                         <div
                             className={`w-full ${previewWrapperPaddingClass} flex flex-col items-center justify-center overflow-x-auto ${boostPreviewWrapperCustomClass} ${
@@ -490,7 +490,7 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
                     )}
                 </div>
             </BoostFooterLayout>
-        </IonPage>
+        </AppPage>
     );
 };
 

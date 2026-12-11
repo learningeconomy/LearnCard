@@ -1303,6 +1303,15 @@ export type ConsentFlowExternalGrantExpectation = z.infer<
     typeof ConsentFlowExternalGrantExpectationValidator
 >;
 
+/** Bind a staged referral test suggestion to the accepted request and reviewed terms. */
+export const ReferralSelfTestIssuanceValidator = z.strictObject({
+    requestId: z.string().min(1).max(200),
+    termsUri: z.string().min(1).max(2048),
+    contractVersion: z.number().int().positive(),
+    audienceVersion: z.number().int().nonnegative(),
+});
+export type ReferralSelfTestIssuance = z.infer<typeof ReferralSelfTestIssuanceValidator>;
+
 /**
  * The person's choice among a contract's `hcp.categories` (LC-2421). Missing means the
  * terms say nothing about HCP; an empty list means the person chose none.
@@ -1640,6 +1649,8 @@ export const LCNNotificationTypeEnumValidator = z.enum([
     'CREDENTIAL_REFRESHED',
     'CONSENT_FLOW_CONTRACT_UPDATED',
     'CREDENTIAL_SUGGESTED',
+    'RECOGNITION_REVIEW_PENDING',
+    'RECOGNITION_CLAIM_READY',
 ]);
 
 export type LCNNotificationTypeEnum = z.infer<typeof LCNNotificationTypeEnumValidator>;
@@ -1691,6 +1702,11 @@ export const LCNNotificationMetadataValidator = z
         campaignCreatedAt: z.iso.datetime().optional(),
         campaignHasInApp: z.boolean().optional(),
         campaignTestId: z.uuid().optional(),
+        recognitionBatchId: z
+            .string()
+            .regex(/^[0-9a-f]{64}$/)
+            .optional(),
+        recognitionDraftId: z.uuid().optional(),
     })
     .catchall(z.unknown());
 export type LCNNotificationMetadata = z.infer<typeof LCNNotificationMetadataValidator>;
@@ -1734,6 +1750,190 @@ export const isReferralUpdateNotification = (notification: LCNNotification): boo
 
 export const AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX = 'auth-grant:';
 export const ACT_AS_HEADER = 'X-LearnCard-Act-As';
+export const RECOGNITION_DRAFT_GRANT_HEADER = 'x-learncard-recognition-draft-grant-id';
+export const RECOGNITION_AUTHOR_GRANT_HEADER = 'x-learncard-recognition-author-grant-id';
+
+export const ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN = /^(https?:\/\/|urn:)/i;
+export const ACHIEVEMENT_TEMPLATE_CTID_PATTERN =
+    /^ce-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const RecognitionTemplateText = z.string().trim().min(1);
+const RecognitionTemplateCriteria = z.strictObject({
+    narrative: RecognitionTemplateText,
+    id: z.url().optional(),
+});
+const RecognitionTemplateAlignment = z.strictObject({
+    targetName: RecognitionTemplateText,
+    targetUrl: z.url(),
+    targetFramework: RecognitionTemplateText.optional(),
+    targetCode: RecognitionTemplateText.optional(),
+});
+
+export const RecognitionTemplatePreviewInputValidator = z.strictObject({
+    name: z.string().trim(),
+    description: RecognitionTemplateText,
+    criteria: RecognitionTemplateCriteria,
+    image: z.url({ protocol: /^https?$/ }).optional(),
+    alignment: z.array(RecognitionTemplateAlignment).optional(),
+    ctid: RecognitionTemplateText.optional(),
+});
+export type RecognitionTemplatePreviewInput = z.infer<
+    typeof RecognitionTemplatePreviewInputValidator
+>;
+
+const RecognitionTemplateReference = z
+    .url()
+    .pipe(z.string().regex(ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN));
+export const RecognitionTemplatePreviewValidator = RecognitionTemplatePreviewInputValidator.extend({
+    name: RecognitionTemplateText,
+    criteria: RecognitionTemplateCriteria.extend({ id: RecognitionTemplateReference.optional() }),
+    alignment: z
+        .array(RecognitionTemplateAlignment.extend({ targetUrl: RecognitionTemplateReference }))
+        .optional(),
+    ctid: RecognitionTemplateText.pipe(
+        z.string().regex(ACHIEVEMENT_TEMPLATE_CTID_PATTERN)
+    ).optional(),
+});
+
+export const RecognitionTemplatePreviewResultValidator = z.discriminatedUnion('valid', [
+    z.object({
+        valid: z.literal(true),
+        preview: RecognitionTemplatePreviewValidator,
+    }),
+    z.object({
+        valid: z.literal(false),
+        errors: z
+            .array(
+                z.object({
+                    path: z.string(),
+                    code: z.enum(['invalid_field', 'name_required', 'invalid_url', 'invalid_ctid']),
+                    message: z.string(),
+                })
+            )
+            .min(1),
+    }),
+]);
+export type RecognitionTemplatePreviewResult = z.infer<
+    typeof RecognitionTemplatePreviewResultValidator
+>;
+
+export const RecognitionAuthorTemplateInputValidator = z.strictObject({
+    template: RecognitionTemplatePreviewInputValidator,
+});
+export type RecognitionAuthorTemplateInput = z.infer<
+    typeof RecognitionAuthorTemplateInputValidator
+>;
+
+export const RecognitionAuthorTemplateIdValidator = z.strictObject({ boostId: z.uuid() });
+export type RecognitionAuthorTemplateId = z.infer<typeof RecognitionAuthorTemplateIdValidator>;
+
+export const RecognitionPublishTemplateInputValidator = RecognitionAuthorTemplateIdValidator.extend(
+    {
+        lock: z.boolean().optional(),
+    }
+);
+export type RecognitionPublishTemplateInput = z.infer<
+    typeof RecognitionPublishTemplateInputValidator
+>;
+
+export const RecognitionAuthorTemplateReceiptValidator = z.object({
+    boostId: z.uuid(),
+    boostUri: z.string(),
+    name: z.string(),
+    status: LCNBoostStatus,
+});
+export type RecognitionAuthorTemplateReceipt = z.infer<
+    typeof RecognitionAuthorTemplateReceiptValidator
+>;
+
+export const RecognitionDraftInputValidator = z.strictObject({
+    boostId: z.uuid(),
+    recipientProfileId: LCNProfileValidator.shape.profileId,
+    idempotencyKey: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .optional(),
+    evidenceRefs: z.array(z.string().min(1).max(2048)).max(20),
+});
+export type RecognitionDraftInput = z.infer<typeof RecognitionDraftInputValidator>;
+
+export const RecognitionDraftReceiptValidator = z.object({
+    draftId: z.uuid(),
+    expiresAt: z.iso.datetime(),
+});
+export type RecognitionDraftReceipt = z.infer<typeof RecognitionDraftReceiptValidator>;
+
+export const RECOGNITION_BATCH_LIMIT = 20;
+
+export const RecognitionBatchInputValidator = z.strictObject({
+    draftIds: z.array(z.uuid()).min(1).max(RECOGNITION_BATCH_LIMIT),
+});
+export type RecognitionBatchInput = z.infer<typeof RecognitionBatchInputValidator>;
+
+export const RecognitionBatchIdValidator = z.strictObject({
+    batchId: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type RecognitionBatchId = z.infer<typeof RecognitionBatchIdValidator>;
+
+const recognitionApprovalHash = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const RecognitionBatchSelectionValidator = z
+    .array(z.strictObject({ draftId: z.uuid(), reviewDigest: recognitionApprovalHash }))
+    .min(1)
+    .max(RECOGNITION_BATCH_LIMIT)
+    .refine(selected => new Set(selected.map(item => item.draftId)).size === selected.length);
+
+export const RecognitionAuthorizeCardApprovalInputValidator = RecognitionBatchIdValidator.extend({
+    challenge: recognitionApprovalHash,
+    selected: RecognitionBatchSelectionValidator,
+});
+
+export const RecognitionCardApprovalInputValidator = RecognitionBatchIdValidator.extend({
+    verifier: recognitionApprovalHash,
+    selectedDraftIds: RecognitionBatchInputValidator.shape.draftIds.refine(
+        ids => new Set(ids).size === ids.length
+    ),
+});
+export type RecognitionCardApprovalInput = z.infer<typeof RecognitionCardApprovalInputValidator>;
+
+export const RecognitionBatchStatusValidator = RecognitionBatchIdValidator.extend({
+    expiresAt: z.iso.datetime(),
+    draftCount: z.number().int().positive().max(RECOGNITION_BATCH_LIMIT),
+    nominations: z.array(
+        z.object({
+            draftId: z.uuid(),
+            recipientProfileId: LCNProfileValidator.shape.profileId,
+            badgeName: z.string().optional(),
+            status: z.enum(['pending', 'approved']),
+        })
+    ),
+});
+export type RecognitionBatchStatus = z.infer<typeof RecognitionBatchStatusValidator>;
+
+export const RecognitionBatchCardValidator = RecognitionBatchStatusValidator.extend({
+    reviewUrl: z.url({ protocol: /^https?$/ }),
+});
+
+export const RecognitionTemplateValidator = z.object({
+    boostId: z.uuid(),
+    name: z.string().optional(),
+    status: LCNBoostStatus.exclude(['DRAFT']),
+});
+export type RecognitionTemplate = z.infer<typeof RecognitionTemplateValidator>;
+
+export const RecognitionTemplateListInputValidator = z
+    .strictObject({
+        cursor: z.number().int().nonnegative().optional(),
+        limit: z.number().int().min(1).max(50).default(20),
+    })
+    .default({ limit: 20 });
+export type RecognitionTemplateListInput = z.input<typeof RecognitionTemplateListInputValidator>;
+
+export const RecognitionTemplateListValidator = z.object({
+    records: RecognitionTemplateValidator.array(),
+    nextCursor: z.number().int().positive().optional(),
+});
+export type RecognitionTemplateList = z.infer<typeof RecognitionTemplateListValidator>;
 
 export const AuthGrantValidator = z.object({
     id: z.string(),
@@ -1965,7 +2165,14 @@ export const IssueInboxCredentialValidator = z
             .describe(
                 'Allocate managed refresh before signing. Requires unsigned content and a registered signing authority; binds the holder on claim.'
             ),
-        idempotencyKey: z.string().min(1).max(200).optional(),
+        idempotencyKey: z
+            .string()
+            .min(1)
+            .max(200)
+            .optional()
+            .describe(
+                'Issuer-scoped replay key. Ordinary issuance uses the durable inbox queue: confirmed results replay for 24 hours; uncertain outcomes remain blocked for reconciliation. Managed refresh retains its existing lifecycle.'
+            ),
         // === OPTIONAL FEATURES ===
         // Add major, distinct features at the top level.
         //consentRequest: ConsentRequestValidator.optional(),
@@ -2086,9 +2293,6 @@ export const IssueInboxCredentialValidator = z
             .describe(
                 'Configuration for the credential issuance. If not provided, the default configuration will be used.'
             ),
-    })
-    .refine(data => !data.idempotencyKey || data.refresh === true, {
-        message: 'idempotencyKey requires refresh: true.',
     })
     .refine(data => data.credential || data.templateUri, {
         message: 'Either credential or templateUri must be provided.',
@@ -2476,6 +2680,28 @@ export const IntegrationEventsResponseValidator = z.object({
     hasMore: z.boolean(),
 });
 export type IntegrationEventsResponse = z.infer<typeof IntegrationEventsResponseValidator>;
+
+/** Webhook delivery state and correlation identifiers for one retained Integration event. */
+export const IntegrationEventDeliveryValidator = IntegrationEventValidator.pick({
+    deliveryKey: true,
+    type: true,
+    contractUri: true,
+    termsUri: true,
+    requestId: true,
+}).extend({
+    state: z.enum(['none', 'pending', 'delivered', 'rejected', 'failed']),
+});
+export type IntegrationEventDelivery = z.infer<typeof IntegrationEventDeliveryValidator>;
+
+/** Compare the reviewed configuration atomically before changing the URL or signing secret. */
+export const IntegrationWebhookExpectedConfigValidator = z.strictObject({
+    webhookUrl: z.string().max(2048).nullable(),
+    secretVersion: z.number().int().nonnegative(),
+    contractEventsEnabledAt: z.string().nullable().optional(),
+});
+export type IntegrationWebhookExpectedConfig = z.infer<
+    typeof IntegrationWebhookExpectedConfigValidator
+>;
 
 /**
  * Result of setting, replacing or removing an Integration's webhook URL. `secret` is the

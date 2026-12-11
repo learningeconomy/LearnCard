@@ -2,19 +2,10 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 const capture = vi.hoisted(() => ({
     stop: vi.fn(),
-    reset: vi.fn(),
-    disable: vi.fn(),
     analytics: vi.fn(async () => undefined),
     logger: vi.fn(),
 }));
 vi.mock('@sentry/react', () => ({ getReplay: () => ({ stop: capture.stop }) }));
-vi.mock('userflow.js', () => ({
-    default: {
-        setPageTrackingDisabled: capture.disable,
-        reset: capture.reset,
-        isIdentified: () => true,
-    },
-}));
 vi.mock('@capacitor-firebase/analytics', () => ({
     FirebaseAnalytics: { setEnabled: capture.analytics },
 }));
@@ -51,6 +42,28 @@ describe('share privacy', () => {
         expect(JSON.stringify(result)).not.toMatch(/secret|other|#key/);
         expect(event.request.url).toContain('#secret');
         expect(window.location.href).toBe(before);
+    });
+    it('scrubs Recognition consent links, encoded login returns, and RPC error URLs', () => {
+        const ticket = 'a'.repeat(43);
+        const consentUrl = `/recognition/connect?request=${ticket}`;
+        const loginReturn = `/login?redirectTo=${encodeURIComponent(consentUrl)}`;
+        const event = {
+            request: {
+                url: consentUrl,
+                query_string: `request=${ticket}`,
+                data: { request: ticket },
+            },
+            breadcrumbs: [{ data: { from: consentUrl, to: loginReturn } }],
+            exception: {
+                message: `Failed /trpc/recognitionOAuth.getConsent,profile.getProfile?input=${encodeURIComponent(JSON.stringify({ request: ticket }))}`,
+            },
+        };
+
+        const safeEvent = scrubShareTelemetry(event);
+        expect(JSON.stringify(safeEvent)).not.toContain(ticket);
+        expect(safeEvent.request.url).toBe('/recognition/connect?[redacted]');
+        expect(safeEvent.breadcrumbs[0]?.data.to).toContain('/login?redirectTo=');
+        expect(event.breadcrumbs[0]?.data.to).toBe(loginReturn);
     });
     it('scrubs cyclic telemetry without overflowing the stack', () => {
         const event: Record<string, unknown> = { message: 'Failed /s/abc#secret' };
@@ -104,7 +117,6 @@ describe('share privacy', () => {
             enterSharePrivacy();
             enterSharePrivacy();
         });
-        expect(capture.reset).toHaveBeenCalledOnce();
         expect(capture.stop).toHaveBeenCalledOnce();
         expect(result.current).toBe(true);
         unmount();
@@ -123,8 +135,6 @@ describe('share privacy', () => {
             expect(privacy.isSharePrivateSession()).toBe(true);
             privacy.enterSharePrivacy();
             privacy.enterSharePrivacy();
-            expect(capture.disable).toHaveBeenCalledOnce();
-            expect(capture.reset).toHaveBeenCalledOnce();
             expect(capture.stop).toHaveBeenCalledOnce();
         } finally {
             window.history.replaceState(null, '', previous);

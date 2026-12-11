@@ -9,7 +9,9 @@ import {
 } from '@learncard/mcp';
 import { getLatestUserSummary, getAnswerAboutUser, saveSessionSummary } from './controllers';
 import { runMcpOwnerOperation } from './ownerOperation';
+import { LCA_URL } from '../constants/env';
 import { logSafeEvent } from '../logging';
+import { joinUrlPath } from '../utils/url';
 import { AiConsentError } from '../learncard/consent';
 
 const requireDid = (context: McpToolContext): string => {
@@ -133,7 +135,7 @@ export const saveSessionSummaryTool = defineMcpTool({
                 success: true,
                 message: 'Session summary saved successfully',
                 // External models must not receive the underlying credential/storage IDs.
-                learnCardLink: 'https://learncard.app/ai/sessions',
+                learnCardLink: joinUrlPath(LCA_URL, '/ai/sessions'),
             });
         } catch (error) {
             reportToolFailure('save_session_summary');

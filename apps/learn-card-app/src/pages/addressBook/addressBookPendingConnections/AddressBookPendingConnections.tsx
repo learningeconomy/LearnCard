@@ -1,10 +1,10 @@
 import React, { useEffect } from 'react';
-import { useRouteMatch } from 'react-router-dom';
+import { useLocation } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('address-book-pending-connections');
 
-import { IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import * as m from '../../../paraglide/messages.js';
 
 import AddressBookContactList from '../addressBook-contact-list/AddressBookContactList';
@@ -24,7 +24,7 @@ const AddressBookPendingConnections: React.FC<{
     setConnectionCount: React.Dispatch<React.SetStateAction<number>>;
 }> = ({ activeTab, connectionCount, setConnectionCount }) => {
     const queryClient = useQueryClient();
-    const { url } = useRouteMatch();
+    const { pathname: url } = useLocation();
 
     const { data, isLoading, error, refetch } = useGetPendingConnections();
     const { mutate } = useCancelConnectionRequestMutation();
@@ -139,7 +139,7 @@ const AddressBookPendingConnections: React.FC<{
         <>
             {isLoading && (
                 <section className="relative loading-spinner-container flex flex-col items-center justify-center h-[80%] w-full mt-4">
-                    <IonSpinner color="black" />
+                    <AppSpinner color="black" />
                     <p className="mt-2 font-bold text-lg">{m['common.loading']()}</p>
                 </section>
             )}

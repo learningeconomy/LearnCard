@@ -4,12 +4,12 @@ import { lazyWithRetry } from 'learn-card-base';
 
 import { markDashboardPath } from '../../helpers/dashboardPathMarks';
 
-type RoutesComponent = (typeof import('../../Routes'))['Routes'];
+type RoutesComponent = (typeof import('../../AppRoutes'))['Routes'];
 
 let loadedRoutes: RoutesComponent | null = null;
 
 const importRoutes = (): Promise<RoutesComponent> =>
-    import('../../Routes').then(module => {
+    import('../../AppRoutes').then(module => {
         markDashboardPath('routes_module');
         loadedRoutes = module.Routes;
         return module.Routes;

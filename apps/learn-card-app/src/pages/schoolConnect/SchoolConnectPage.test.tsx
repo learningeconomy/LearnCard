@@ -32,6 +32,44 @@ vi.mock('../../components/classlink/TranscriptOptInCard', () => ({
     TranscriptOptInCard: () => <div data-testid="mock-transcript-opt-in" />,
 }));
 
+const keepAccount = vi.hoisted(() => ({
+    offer: vi.fn(),
+    continuity: undefined as
+        | {
+              nextStep: string;
+              emailVerified: boolean;
+              personalEmail: { allowed: boolean; reason?: string };
+          }
+        | undefined,
+}));
+vi.mock('../../components/classlink/useKeepAccountOffer', () => ({
+    useKeepAccountOffer: (enabled: boolean) => {
+        keepAccount.offer(enabled);
+        return { offer: false, continuity: enabled ? keepAccount.continuity : undefined };
+    },
+}));
+const openBirthDateSettings = vi.hoisted(() => vi.fn());
+vi.mock('../../components/classlink/useOpenBirthDateSettings', () => ({
+    useOpenBirthDateSettings: () => openBirthDateSettings,
+}));
+vi.mock('../../components/classlink/KeepAccountStep', () => ({
+    KeepAccountStep: ({
+        variant,
+        source,
+        onAddBirthDate,
+    }: {
+        variant: string;
+        source: string;
+        onAddBirthDate?: () => void;
+    }) => (
+        <section data-testid="mock-keep-account" data-variant={variant} data-source={source}>
+            <button type="button" onClick={onAddBirthDate}>
+                add-birth-date
+            </button>
+        </section>
+    ),
+}));
+
 vi.mock('../../components/main-header/MainHeader', () => ({
     default: () => <div data-testid="mock-main-header" />,
 }));
@@ -39,15 +77,17 @@ vi.mock('../../components/main-header/MainHeader', () => ({
 const mockHistoryReplace = vi.fn();
 const mockHistoryPush = vi.fn();
 const mockRedirect = vi.fn();
-vi.mock('react-router-dom', async () => {
-    const actual = await vi.importActual('react-router-dom');
+vi.mock('react-router', async () => {
+    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
+    const actual = await vi.importActual('react-router');
     return {
         ...actual,
-        useHistory: () => ({
-            replace: mockHistoryReplace,
-            push: mockHistoryPush,
-        }),
-        Redirect: ({ to }: { to: string }) => {
+        useNavigate: () =>
+            navigateFromHistory({
+                replace: mockHistoryReplace,
+                push: mockHistoryPush,
+            }),
+        Navigate: ({ to }: { to: string }) => {
             mockRedirect(to);
             return null;
         },
@@ -67,6 +107,7 @@ describe('SchoolConnectPage', () => {
     });
     beforeEach(() => {
         vi.clearAllMocks();
+        keepAccount.continuity = undefined;
         stub(useFeatureConfig, { schoolConnect: true, classlinkSso: true });
         stub(useLinksConfig, { supportEmail: 'support@learningeconomy.io' });
         stub(useAppAuth, { state: { status: 'ready' } });
@@ -160,6 +201,84 @@ describe('SchoolConnectPage', () => {
                 'AI features, analytics, and bug reports are off, as your school requires.'
             )
         ).toBeTruthy();
+    });
+
+    it('fills the keep-account slot for a connected ClassLink account', () => {
+        keepAccount.continuity = {
+            nextStep: 'done',
+            emailVerified: true,
+            personalEmail: { allowed: false, reason: 'district_off' },
+        };
+        stub(useSchoolConnection, {
+            data: { available: true, canConnect: true, connected: true, schoolName: 'Test High' },
+            isLoading: false,
+            isError: false,
+        });
+        render(<SchoolConnectPage />);
+        expect(keepAccount.offer).toHaveBeenCalledWith(true);
+        const slot = screen.getByTestId('mock-keep-account');
+        expect(slot.dataset.variant).toBe('inline');
+        expect(slot.dataset.source).toBe('school_connect');
+        expect(screen.getByText('Your account')).toBeTruthy();
+    });
+
+    it('leaves out a standing refusal when there is no email to manage', () => {
+        keepAccount.continuity = {
+            nextStep: 'email',
+            emailVerified: false,
+            personalEmail: { allowed: false, reason: 'district_off' },
+        };
+        stub(useSchoolConnection, {
+            data: { available: true, canConnect: true, connected: true, schoolName: 'Test High' },
+            isLoading: false,
+            isError: false,
+        });
+        const { rerender } = render(<SchoolConnectPage />);
+        expect(screen.queryByTestId('mock-keep-account')).toBeNull();
+
+        // Once offered, a refusal mid-flow stays visible so the step can explain it.
+        keepAccount.continuity = { ...keepAccount.continuity, personalEmail: { allowed: true } };
+        rerender(<SchoolConnectPage />);
+        expect(screen.getByTestId('mock-keep-account')).toBeTruthy();
+        keepAccount.continuity = {
+            ...keepAccount.continuity,
+            personalEmail: { allowed: false, reason: 'disabled' },
+        };
+        rerender(<SchoolConnectPage />);
+        expect(screen.getByTestId('mock-keep-account')).toBeTruthy();
+    });
+
+    it('shows the keep-account section when verified age is missing', () => {
+        keepAccount.continuity = {
+            nextStep: 'email',
+            emailVerified: false,
+            personalEmail: { allowed: false, reason: 'age_unknown' },
+        };
+        stub(useSchoolConnection, {
+            data: { available: true, canConnect: true, connected: true, schoolName: 'Test High' },
+            isLoading: false,
+            isError: false,
+        });
+        render(<SchoolConnectPage />);
+        expect(screen.getByTestId('mock-keep-account')).toBeTruthy();
+        expect(openBirthDateSettings).not.toHaveBeenCalled();
+    });
+
+    it('leaves the keep-account slot out without server state', () => {
+        stub(useSchoolConnection, {
+            data: { available: true, canConnect: true, connected: true, schoolName: 'Test High' },
+            isLoading: false,
+            isError: false,
+        });
+        render(<SchoolConnectPage />);
+        expect(screen.queryByTestId('mock-keep-account')).toBeNull();
+        expect(screen.queryByText('Your account')).toBeNull();
+    });
+
+    it('does not ask about keeping the account before connecting', () => {
+        render(<SchoolConnectPage />);
+        expect(keepAccount.offer).toHaveBeenCalledWith(false);
+        expect(keepAccount.offer).not.toHaveBeenCalledWith(true);
     });
 
     it('renders not available state', () => {

@@ -104,7 +104,7 @@ console.log(bundle.warnings); // anything skipped during export
 
 ## 3. Restore your original account
 
-Use **restore** when you want your **original identity back** — same key, same DID. This decrypts the exported seed and rebuilds the wallet.
+Use **restore** when you want your **original identity back**. This decrypts the exported seed and rebuilds the wallet. The **Ed25519 key and the `did:key` / `did:web` DID are preserved**. The secp256k1 key, and the secp256k1 DIDs (`did:key:zQ3s...`, `did:pkh`, `did:ethr`) and Ethereum address derived from it, are **not**: they now come from a labelled HKDF of the seed, so they differ from what a wallet created before this change had. See [Before you upgrade](#before-you-upgrade-secp256k1-and-ethereum-users).
 
 ```typescript
 import { restoreLearnCardFromBundle } from '@learncard/holder-continuity';
@@ -114,8 +114,18 @@ const restored = await restoreLearnCardFromBundle('./learncard-export.zip', {
     init: { network: true },
 });
 
-console.log(restored.id.did()); // identical to the original wallet's DID
+console.log(restored.id.did()); // the same Ed25519 did:key as the original wallet
 ```
+
+### Before you upgrade: secp256k1 and Ethereum users
+
+Restore only reruns `initLearnCard({ seed })`, and enabling Ethereum does not bring back the old seed-derived address. If you used the secp256k1 key, a `did:ethr` / `did:pkh` DID or the Ethereum plugin, do this **before** upgrading `@learncard/didkey-plugin` and `@learncard/init`:
+
+1. Record the old identifiers: `learnCard.id.did('ethr')` and `learnCard.invoke.getEthereumAddress()`.
+2. Move any funds off the old address, for example with `learnCard.invoke.transferTokens(...)`, and re-point anything that references the old `did:ethr` / `did:pkh` DID.
+3. Keep your encrypted wallet backup (the export bundle from section 2) and run any migration from the trusted pre-upgrade wallet. Never export or copy raw key material, such as a secp256k1 private key: on a pre-upgrade seed wallet that key is the wallet's master seed, so exposing it exposes the whole wallet.
+
+Ethereum is now opt-in. Pass `ethereumConfig` to `initLearnCard` (or `--chain <name>` in the CLI) to turn it on; the address then comes from the new HKDF secp256k1 key.
 
 {% hint style="info" %}
 Restore recreates your **identity**. It does not re-upload your credentials or rebuild your index — for that, use **import** (next step). Use restore when you want to get back into your original account; use import when you want to copy credentials into a different account.
@@ -131,7 +141,12 @@ Use **import** when you want to copy your credentials and presentations into a *
 import { initLearnCard } from '@learncard/init';
 import { importLearnCardBundle } from '@learncard/holder-continuity';
 
-const freshWallet = await initLearnCard({ seed: '0'.repeat(64), network: true });
+// Generate a random 32-byte hex seed and store it safely — you need it to access this wallet again.
+const seed = Array.from(crypto.getRandomValues(new Uint8Array(32)), b =>
+    b.toString(16).padStart(2, '0')
+).join('');
+
+const freshWallet = await initLearnCard({ seed, network: true });
 
 const report = await importLearnCardBundle('./learncard-export.zip', {
     password: 'use-a-strong-password',

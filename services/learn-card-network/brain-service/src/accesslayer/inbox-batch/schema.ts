@@ -2,7 +2,14 @@ import type { Driver } from 'neo4j-driver';
 import { neogma } from '@instance';
 
 const SCHEMA_QUERIES = [
-    ...['InboxBatch', 'InboxBatchItem', 'InboxBatchIssuer', 'InboxBatchReplay'].map(
+    ...[
+        'InboxBatch',
+        'InboxBatchItem',
+        'InboxBatchIssuer',
+        'InboxBatchReplay',
+        'InboxBatchRequest',
+        'InboxBatchKey',
+    ].map(
         label =>
             `CREATE CONSTRAINT ${label.toLowerCase()}_id IF NOT EXISTS FOR (n:${label}) REQUIRE n.id IS UNIQUE`
     ),
@@ -10,6 +17,7 @@ const SCHEMA_QUERIES = [
     'CREATE INDEX inbox_batch_dispatch IF NOT EXISTS FOR (i:InboxBatchItem) ON (i.state, i.dispatchAt)',
     'CREATE INDEX inbox_batch_recovery IF NOT EXISTS FOR (i:InboxBatchItem) ON (i.state, i.leaseUntil)',
     'CREATE INDEX inbox_batch_replay_owner IF NOT EXISTS FOR (r:InboxBatchReplay) ON (r.itemId)',
+    'CREATE INDEX inbox_batch_item_replay_key IF NOT EXISTS FOR (i:InboxBatchItem) ON (i.replayKey)',
     'CREATE INDEX inbox_batch_completed IF NOT EXISTS FOR (b:InboxBatch) ON (b.completedAt)',
     'CREATE INDEX inbox_batch_replay_expiry IF NOT EXISTS FOR (r:InboxBatchReplay) ON (r.expiresAt)',
 ];
