@@ -89,7 +89,10 @@ const AiInsightsMarketComparisonBox: React.FC<AiInsightsMarketComparisonBoxProps
         currentSalary !== undefined ? getPositionFromValue(currentSalary) : undefined;
     // The legacy percentile calculation needs all five consistent, supplied values.
     // Its availability must not control the independently usable wage statistics.
+    // Profile pay is collected explicitly in USD by SkillProfileStep3; it has no currency selector.
+    const hasMatchingCurrency = presentation.attribution.currencyCode === 'USD';
     const canCompare =
+        hasMatchingCurrency &&
         presentation.status === 'available' &&
         presentation.chart.status === 'available' &&
         Object.values(presentation.values).every(value => value.status === 'available');
@@ -103,22 +106,66 @@ const AiInsightsMarketComparisonBox: React.FC<AiInsightsMarketComparisonBoxProps
                   Math.round(comparisonPercent)
               )
             : undefined;
-    const title = occupation?.OnetTitle?.trim() || professionalTitle.trim();
-    // Describe the reported boundaries using validated amounts, never rounded percentiles.
-    const comparisonText =
+    const selectedTitle = occupation?.OnetTitle?.trim() || professionalTitle.trim();
+    const usesSocWages = occupation?.Wages?.SocData === 'Yes';
+    const reportedTitle = occupation?.Wages?.SocWageInfo?.SocTitle;
+    const wageGroupTitle =
+        usesSocWages && typeof reportedTitle === 'string' ? reportedTitle.trim() : '';
+    const title =
+        wageGroupTitle ||
+        (usesSocWages ? m['wagePresentation.comparisonReportedGroup']() : selectedTitle);
+    const coverageText = usesSocWages
+        ? wageGroupTitle
+            ? wageGroupTitle !== selectedTitle
+                ? m['wagePresentation.comparisonWageGroup']({
+                      occupation: selectedTitle,
+                      group: wageGroupTitle,
+                  })
+                : undefined
+            : m['wagePresentation.comparisonWageGroupUnknown']({ occupation: selectedTitle })
+        : undefined;
+    const matchingPercentiles =
+        presentation.status === 'available' && presentation.chart.status === 'available'
+            ? presentation.chart.markers.filter(marker => marker.value === currentSalary)
+            : [];
+    const percentileNumber = (value: number): string =>
+        new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
+    let comparisonText: string | undefined;
+    if (
         comparisonPercentLabel !== undefined &&
         currentSalary !== undefined &&
         marketLow !== undefined &&
         marketHigh !== undefined
-            ? currentSalary < marketLow
-                ? m['wagePresentation.comparisonBelowP10']({ occupation: title })
-                : currentSalary > marketHigh
-                  ? m['wagePresentation.comparisonAboveP90']({ occupation: title })
-                  : m['wagePresentation.comparisonEstimate']({
-                        percent: comparisonPercentLabel,
-                        occupation: title,
-                    })
-            : undefined;
+    ) {
+        // Exact reported thresholds (including ties) do not establish a strict rank.
+        if (matchingPercentiles.length > 1) {
+            comparisonText = m['wagePresentation.comparisonTiedPercentiles']({
+                lower: percentileNumber(matchingPercentiles[0].percentile),
+                upper: percentileNumber(
+                    matchingPercentiles[matchingPercentiles.length - 1].percentile
+                ),
+                occupation: title,
+            });
+        } else if (matchingPercentiles.length === 1) {
+            comparisonText = m['wagePresentation.comparisonExactPercentile']({
+                percentile: percentileNumber(matchingPercentiles[0].percentile),
+                occupation: title,
+            });
+        } else if (currentSalary < marketLow) {
+            comparisonText = m['wagePresentation.comparisonBelowP10']({ occupation: title });
+        } else if (currentSalary > marketHigh) {
+            comparisonText = m['wagePresentation.comparisonAboveP90']({ occupation: title });
+        } else {
+            comparisonText = m['wagePresentation.comparisonEstimate']({
+                percent: comparisonPercentLabel,
+                occupation: title,
+            });
+        }
+    }
+    const unavailableComparison =
+        presentation.status === 'available' && !hasMatchingCurrency
+            ? m['wagePresentation.comparisonCurrencyUnavailable']()
+            : m['wagePresentation.comparisonUnavailable']();
     const label = (value: number | undefined): string =>
         value === undefined ? m['wagePresentation.unavailable']() : fullAmount(value);
     const marketComparisonAriaLabel = m['wagePresentation.comparisonDescription']({
@@ -130,7 +177,7 @@ const AiInsightsMarketComparisonBox: React.FC<AiInsightsMarketComparisonBoxProps
         unit,
         currency:
             presentation.attribution.currencyCode ?? m['wagePresentation.currencyUnavailable'](),
-        comparison: comparisonText ?? m['wagePresentation.comparisonUnavailable'](),
+        comparison: comparisonText ?? unavailableComparison,
     });
     const tickValues = [0, scaleMax * 0.25, scaleMax * 0.5, scaleMax * 0.75, scaleMax];
 
@@ -147,8 +194,11 @@ const AiInsightsMarketComparisonBox: React.FC<AiInsightsMarketComparisonBoxProps
                           ? comparisonText
                           : currentSalary === undefined
                             ? m['aiInsights.addSalaryToCompare']()
-                            : m['wagePresentation.comparisonUnavailable']()}
+                            : unavailableComparison}
                 </p>
+                {!isLoading && coverageText && (
+                    <p className="text-xs text-grayscale-600">{coverageText}</p>
+                )}
             </div>
             {!isLoading && presentation.status !== 'available' && (
                 <p className="text-sm text-grayscale-600">
@@ -187,7 +237,9 @@ const AiInsightsMarketComparisonBox: React.FC<AiInsightsMarketComparisonBoxProps
                     <div
                         className="relative h-4 rounded-full bg-grayscale-200 overflow-visible"
                         role="img"
-                        aria-label={marketComparisonAriaLabel}
+                        aria-label={[marketComparisonAriaLabel, coverageText]
+                            .filter(Boolean)
+                            .join(' ')}
                     >
                         <div
                             className="absolute inset-y-0 left-0 rounded-full bg-[linear-gradient(90deg,#D8E0FF_0%,#C8C3FF_55%,#4F46E5_100%)]"

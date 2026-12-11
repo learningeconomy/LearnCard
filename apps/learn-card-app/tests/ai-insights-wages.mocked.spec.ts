@@ -121,12 +121,29 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
                 window.__wageLocationMetadata = {...metadata,source:{...metadata.source,DataSourceName:'Synthetic regional wage survey',DataSourceUrl:'https://regional.example.test/',DataVintageOrVersion:'May 1999'},currency:undefined};
                 window.__wageLocations = ['Synthetic high location','Synthetic low location'].map((LocationName,index)=>({LocationName,OccupationList:[{WageInfo:rows.map(row=>({...row,AreaName:LocationName,Pct90:index===0?row.Pct90:row.Median}))}]}));
                 const salaryType = '${scenario}'.includes('hourly') ? 'per_hour' : 'per_year';
+                function MarketFixture() {
+                    const [variant,setVariant] = React.useState('default');
+                    window.__setMarketCase = setVariant;
+                    let marketOccupation = occupation;
+                    if (variant.startsWith('currency-')) {
+                        const currency = variant === 'currency-missing' ? undefined : {
+                            ...metadata.currency,
+                            ...(variant === 'currency-unverified' ? {origin:'guessed'} : {code:'EUR'})
+                        };
+                        marketOccupation = {...occupation,Wages:{...occupation.Wages,Metadata:{...metadata,currency}}};
+                    } else if (variant === 'tied') {
+                        marketOccupation = {...occupation,Wages:{...occupation.Wages,NationalWagesList:rows.map(row=>row.RateType==='Annual'?{...row,Pct25:row.Median,Pct75:row.Median}:row)}};
+                    } else if (variant.startsWith('group-')) {
+                        marketOccupation = {...occupation,Wages:{...occupation.Wages,SocData:'Yes',SocWageInfo:{SocTitle:variant==='group-known'?'Synthetic broader wage group':'   ',SocCode:'synthetic-group'}}};
+                    }
+                    return React.createElement(Market,{professionalTitle:fixture.OnetTitle,occupation:marketOccupation,salaryType,salaryData:{salary:salaryType==='per_hour'?'31.75':'85000',salaryType}});
+                }
                 const section=(id,child)=>React.createElement('section',{'data-testid':id,className:'w-full min-w-0 bg-white rounded-[20px] p-3'},child);
                 ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(ionic.IonApp,null,React.createElement(ionic.IonContent,null,
                     React.createElement('main',{className:'w-full max-w-[600px] mx-auto p-3 space-y-5 font-poppins',style:{background:'#EFF0F5'}},
                         React.createElement('h1',{className:'text-sm text-grayscale-700'},'Synthetic wage verification'),
                         section('salary-widget',React.createElement(Widget,{professionalTitle:fixture.OnetTitle,occupation,suggestedOccupations:window.__wageRoles,salaryType})),
-                        section('market',React.createElement(Market,{professionalTitle:fixture.OnetTitle,occupation,salaryType,salaryData:{salary:salaryType==='per_hour'?'31.75':'85000',salaryType}})),
+                        section('market',React.createElement(MarketFixture)),
                         section('locations',React.createElement(Locations,{occupation,salaryType,compact:true})),
                         section('career-cards',React.createElement('div',{className:'space-y-5'},React.createElement(CareerItem,{occupation,variant:'list'}),React.createElement(CareerItem,{occupation,variant:'card'})))
                     ))));
@@ -310,6 +327,79 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
             ).toBe(false);
         await page.getByTestId('market').scrollIntoViewIfNeeded();
         await capture('market-comparison');
+        if (scenario === 'annual') {
+            const market = page.getByTestId('market');
+            const setMarketCase = async (variant: string): Promise<void> => {
+                await page.evaluate(value => {
+                    (window as unknown as { __setMarketCase(value: string): void }).__setMarketCase(
+                        value
+                    );
+                }, variant);
+            };
+            await expect(market).toContainText(
+                locale === 'ar'
+                    ? 'يطابق أجرك الأجر المنشور'
+                    : 'matches the reported 50th-percentile wage'
+            );
+            for (const variant of [
+                'currency-missing',
+                'currency-unverified',
+                'currency-incompatible',
+            ]) {
+                await setMarketCase(variant);
+                await expect(market.getByTestId('market-pay-marker')).toHaveCount(0);
+                await expect(market).toContainText(
+                    locale === 'ar'
+                        ? 'المقارنة الشخصية غير متاحة'
+                        : 'personalized comparison is unavailable'
+                );
+                await expect(market.locator('dd')).toHaveCount(3);
+                await expect(market).not.toContainText('$');
+            }
+            await setMarketCase('tied');
+            await expect(market).toContainText(
+                locale === 'ar'
+                    ? 'يطابق أجرك الأجور المتساوية'
+                    : 'matches the tied wages reported at the 25th–75th percentiles'
+            );
+            await expect(market.getByTestId('market-pay-marker')).toBeVisible();
+            expect(
+                await market
+                    .getByTestId('market-pay-marker')
+                    .evaluate(element => element.style.left)
+            ).toBe('53.125%');
+            await setMarketCase('group-known');
+            await expect(market.getByRole('img')).toHaveAccessibleName(
+                /for Synthetic broader wage group|لمهنة Synthetic broader wage group/
+            );
+            await expect(market).toContainText(
+                locale === 'ar'
+                    ? 'المهنة المختارة: Synthetic wage occupation'
+                    : 'Selected role: Synthetic wage occupation'
+            );
+            await setMarketCase('group-unknown');
+            await expect(market).toContainText(
+                locale === 'ar'
+                    ? 'اسم المجموعة المهنية'
+                    : 'reported wage-group title is unavailable'
+            );
+            await expect(market.getByRole('img')).toHaveAccessibleName(
+                /reported occupation group|المجموعة المهنية الواردة في البيانات/
+            );
+            expect(
+                (await new AxeBuilder({ page }).include('[data-testid="market"]').analyze())
+                    .violations
+            ).toEqual([]);
+            expect(
+                await market.evaluate(element => element.scrollWidth <= element.clientWidth)
+            ).toBe(true);
+            await setMarketCase('default');
+            await expect(market).toContainText(
+                locale === 'ar'
+                    ? 'يطابق أجرك الأجر المنشور'
+                    : 'matches the reported 50th-percentile wage'
+            );
+        }
         await page.getByTestId('locations').scrollIntoViewIfNeeded();
         await capture('top-pay-locations');
         await expect(page.getByTestId('locations').locator('a')).toHaveCount(0);

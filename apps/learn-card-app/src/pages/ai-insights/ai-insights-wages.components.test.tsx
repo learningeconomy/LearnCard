@@ -282,17 +282,19 @@ describe('market comparison presentation', () => {
         render(
             <AiInsightsMarketComparisonBox
                 professionalTitle="Synthetic"
-                occupation={occupation([{ ...annual, ...overrides }])}
+                occupation={verifiedOccupation([{ ...annual, ...overrides }])}
                 salaryData={{ salary, salaryType: 'per_year' }}
             />
         );
     it.each([
         ['30000', 'below the reported 10th-percentile wage'],
         ['39999.99', 'below the reported 10th-percentile wage'],
-        ['40000', 'estimated to exceed 10%'],
+        ['40000', 'matches the reported 10th-percentile wage'],
+        ['55000', 'matches the reported 25th-percentile wage'],
         ['70000', 'estimated to exceed 38%'],
-        ['85000', 'estimated to exceed 50%'],
-        ['160000', 'estimated to exceed 90%'],
+        ['115000', 'matches the reported 75th-percentile wage'],
+        ['85000', 'matches the reported 50th-percentile wage'],
+        ['160000', 'matches the reported 90th-percentile wage'],
         ['160000.01', 'above the reported 90th-percentile wage'],
         ['205000', 'above the reported 90th-percentile wage'],
     ] as const)(
@@ -316,11 +318,11 @@ describe('market comparison presentation', () => {
             ).toBeInTheDocument();
             expect(screen.queryByTestId('market-comparison-scale')).not.toBeInTheDocument();
             expect(
-                screen.getByText('160,000 per year', { selector: '.sr-only' })
+                screen.getByText('160,000 per year · USD', { selector: '.sr-only' })
             ).toBeInTheDocument();
             if (!overrides.Median)
                 expect(
-                    screen.getByText('85,000 per year', { selector: '.sr-only' })
+                    screen.getByText('85,000 per year · USD', { selector: '.sr-only' })
                 ).toBeInTheDocument();
         }
     );
@@ -342,15 +344,17 @@ describe('market comparison presentation', () => {
     );
     it.each([
         ['12.2499', 'below the reported 10th-percentile wage'],
-        ['12.25', 'estimated to exceed 10%'],
-        ['31.75', 'estimated to exceed 50%'],
-        ['65.75', 'estimated to exceed 90%'],
+        ['12.25', 'matches the reported 10th-percentile wage'],
+        ['18.50', 'matches the reported 25th-percentile wage'],
+        ['31.75', 'matches the reported 50th-percentile wage'],
+        ['44.25', 'matches the reported 75th-percentile wage'],
+        ['65.75', 'matches the reported 90th-percentile wage'],
         ['65.7501', 'above the reported 90th-percentile wage'],
     ])('uses unrounded supplied hourly boundaries for pay %s', (salary, wording) => {
         render(
             <AiInsightsMarketComparisonBox
                 professionalTitle="Synthetic"
-                occupation={occupation()}
+                occupation={verifiedOccupation()}
                 salaryType="per_hour"
                 salaryData={{ salary, salaryType: 'per_hour' }}
             />
@@ -361,20 +365,26 @@ describe('market comparison presentation', () => {
     it('retains wage statistics when personal pay is missing', () => {
         draw({}, '');
         expect(screen.queryByTestId('market-comparison-scale')).not.toBeInTheDocument();
-        expect(screen.getByText('85,000 per year', { selector: '.sr-only' })).toBeInTheDocument();
+        expect(
+            screen.getByText('85,000 per year · USD', { selector: '.sr-only' })
+        ).toBeInTheDocument();
     });
     it('retains the median and P10 when P90 is missing', () => {
         draw({ Pct90: '' });
         expect(screen.queryByTestId('market-comparison-scale')).not.toBeInTheDocument();
-        expect(screen.getByText('85,000 per year', { selector: '.sr-only' })).toBeInTheDocument();
-        expect(screen.getByText('40,000 per year', { selector: '.sr-only' })).toBeInTheDocument();
+        expect(
+            screen.getByText('85,000 per year · USD', { selector: '.sr-only' })
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('40,000 per year · USD', { selector: '.sr-only' })
+        ).toBeInTheDocument();
         expect(screen.getByText('Wage information unavailable.')).toBeInTheDocument();
     });
     it('does not manufacture hourly comparisons from annual data', () => {
         render(
             <AiInsightsMarketComparisonBox
                 professionalTitle="Synthetic"
-                occupation={occupation([{ ...annual }])}
+                occupation={verifiedOccupation([{ ...annual }])}
                 salaryType="per_hour"
                 salaryData={{ salary: '40', salaryType: 'per_hour' }}
             />
@@ -386,18 +396,233 @@ describe('market comparison presentation', () => {
         render(
             <AiInsightsMarketComparisonBox
                 professionalTitle="Synthetic"
-                occupation={occupation()}
+                occupation={verifiedOccupation()}
                 salaryType="per_hour"
                 salaryData={{ salary: '31.75', salaryType: 'per_hour' }}
             />
         );
-        expect(screen.getByText(/estimated to exceed 50%/)).toBeInTheDocument();
+        expect(screen.getByText(/matches the reported 50th-percentile wage/)).toBeInTheDocument();
         expect(screen.getByRole('img')).toHaveAccessibleName(/median: 31.75.*per hour/);
     });
     it('preserves zero wages without a zero-span comparison', () => {
         draw({ Pct10: '0', Pct25: '0', Median: '0', Pct75: '0', Pct90: '0' }, '0');
-        expect(screen.getAllByText('0 per year', { selector: '.sr-only' })).toHaveLength(3);
+        expect(screen.getAllByText('0 per year · USD', { selector: '.sr-only' })).toHaveLength(3);
         expect(screen.queryByTestId('market-comparison-scale')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['missing metadata', undefined],
+        ['missing currency', { ...SYNTHETIC_WAGE_METADATA, currency: undefined }],
+        [
+            'unverified currency',
+            {
+                ...SYNTHETIC_WAGE_METADATA,
+                currency: { ...SYNTHETIC_WAGE_METADATA.currency, origin: 'guessed' },
+            },
+        ],
+        [
+            'incompatible currency',
+            {
+                ...SYNTHETIC_WAGE_METADATA,
+                currency: { ...SYNTHETIC_WAGE_METADATA.currency, code: 'EUR' },
+            },
+        ],
+        ['conflicting metadata', { ...SYNTHETIC_WAGE_METADATA, sourceStatus: 'conflicting' }],
+    ])('withholds personalized output for %s while retaining reported wages', (_case, metadata) => {
+        const role = verifiedOccupation();
+        // Synthetic malformed external contracts deliberately exercise runtime validation.
+        role.Wages.Metadata = metadata as CareerOneStopWageMetadata | undefined;
+        render(
+            <AiInsightsMarketComparisonBox
+                professionalTitle="Synthetic"
+                occupation={role}
+                salaryData={{ salary: '70000', salaryType: 'per_year' }}
+            />
+        );
+        expect(screen.getByText(/reported wage currency is not verified as USD/)).toBeVisible();
+        expect(screen.queryByTestId('market-pay-marker')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('market-comparison-scale')).not.toBeInTheDocument();
+        expect(screen.getByText('85,000 per year', { selector: '.sr-only' })).toBeInTheDocument();
+        expect(screen.getByText('40,000 per year', { selector: '.sr-only' })).toBeInTheDocument();
+        expect(screen.getByText('160,000 per year', { selector: '.sr-only' })).toBeInTheDocument();
+    });
+
+    it.each(['per_year', 'per_hour'] as const)(
+        'compares explicit zero with verified USD %s wages',
+        salaryType => {
+            const rows = [annual, hourly].map(row => ({ ...row, Pct10: '0' }));
+            render(
+                <AiInsightsMarketComparisonBox
+                    professionalTitle="Synthetic"
+                    occupation={verifiedOccupation(rows)}
+                    salaryType={salaryType}
+                    salaryData={{ salary: '0', salaryType }}
+                />
+            );
+            expect(screen.getByText(/matches the reported 10th-percentile wage/)).toBeVisible();
+            expect(screen.getByTestId('market-pay-marker').style.left).toBe('0%');
+        }
+    );
+
+    it.each([
+        [{ Pct25: '40000' }, '40000', '10th–25th'],
+        [{ Pct25: '85000', Pct75: '85000' }, '85000', '25th–75th'],
+        [{ Median: '115000' }, '115000', '50th–75th'],
+        [{ Pct75: '160000' }, '160000', '75th–90th'],
+    ] as const)(
+        'describes reported tied thresholds without a strict rank: %j',
+        (overrides, salary, span) => {
+            draw(overrides, salary);
+            const statement = `Your pay matches the tied wages reported at the ${span} percentiles for Synthetic wage occupation.`;
+            expect(screen.getByText(statement)).toBeVisible();
+            expect(screen.getByRole('img')).toHaveAccessibleName(new RegExp(statement));
+            expect(screen.queryByText(/estimated to exceed/)).not.toBeInTheDocument();
+            expect(screen.getByTestId('market-pay-marker').style.left).toBe(
+                `${(Number(salary) / 160000) * 100}%`
+            );
+        }
+    );
+
+    it.each([
+        ['84999.99', '25'],
+        ['85000.01', '75'],
+    ])('keeps interpolation immediately beside tied wages for pay %s', (salary, percent) => {
+        draw({ Pct25: '85000', Pct75: '85000' }, salary);
+        expect(screen.getByText(new RegExp(`estimated to exceed ${percent}%`))).toBeVisible();
+        expect(screen.queryByText(/matches the/)).not.toBeInTheDocument();
+        expect(screen.getByTestId('market-pay-marker').style.left).toBe(
+            `${(Number(salary) / 160000) * 100}%`
+        );
+    });
+
+    it.each(['Synthetic wage occupation', 'Synthetic broader wage group'])(
+        'uses the reported wage group %s without changing the selected role',
+        group => {
+            const role = verifiedOccupation();
+            role.Wages.SocData = 'Yes';
+            role.Wages.SocWageInfo = {
+                SocTitle: ` ${group} `,
+                SocCode: 'synthetic-group',
+                SocDescription: null,
+            };
+            render(
+                <AiInsightsMarketComparisonBox
+                    professionalTitle="Synthetic profile title"
+                    occupation={role}
+                    salaryData={{ salary: '70000', salaryType: 'per_year' }}
+                />
+            );
+            expect(
+                screen.getByText(`Your pay is estimated to exceed 38% of wages for ${group}.`)
+            ).toBeVisible();
+            expect(screen.getByRole('img')).toHaveAccessibleName(
+                new RegExp(`of wages for ${group}`)
+            );
+            if (group === role.OnetTitle)
+                expect(screen.queryByText(/^Selected role:/)).not.toBeInTheDocument();
+            else {
+                const context = `Selected role: Synthetic wage occupation. Wages describe ${group}.`;
+                expect(screen.getByText(context)).toBeVisible();
+                expect(screen.getByRole('img')).toHaveAccessibleName(new RegExp(context));
+            }
+            expect(role.OnetTitle).toBe('Synthetic wage occupation');
+        }
+    );
+
+    it.each([undefined, '', '   '])(
+        'keeps reported SOC coverage honest when its wage-group title is %j',
+        group => {
+            const role = verifiedOccupation();
+            role.Wages.SocData = 'Yes';
+            if (group !== undefined)
+                role.Wages.SocWageInfo = {
+                    SocTitle: group,
+                    SocCode: 'synthetic-group',
+                    SocDescription: null,
+                };
+            role.SocInfo = {
+                ...role.SocInfo,
+                SocTitle: 'Do not substitute this generic SOC title',
+            };
+            render(
+                <AiInsightsMarketComparisonBox
+                    professionalTitle="Synthetic profile title"
+                    occupation={role}
+                    salaryData={{ salary: '70000', salaryType: 'per_year' }}
+                />
+            );
+            expect(
+                screen.getByText(
+                    'Your pay is estimated to exceed 38% of wages for the reported occupation group.'
+                )
+            ).toBeVisible();
+            expect(
+                screen.getByText(
+                    'Selected role: Synthetic wage occupation. The reported wage-group title is unavailable.'
+                )
+            ).toBeVisible();
+            expect(screen.getByRole('img')).toHaveAccessibleName(
+                /for the reported occupation group/
+            );
+            expect(screen.queryByText(/Do not substitute/)).not.toBeInTheDocument();
+        }
+    );
+
+    it('does not apply SOC wage-group metadata when the response reports occupation-specific wages', () => {
+        const role = verifiedOccupation();
+        role.Wages.SocData = 'No';
+        role.Wages.SocWageInfo = {
+            SocTitle: 'Unused SOC group',
+            SocCode: 'synthetic-group',
+            SocDescription: null,
+        };
+        render(
+            <AiInsightsMarketComparisonBox
+                professionalTitle="Synthetic"
+                occupation={role}
+                salaryData={{ salary: '70000', salaryType: 'per_year' }}
+            />
+        );
+        expect(
+            screen.getByText(/estimated to exceed 38% of wages for Synthetic wage occupation/)
+        ).toBeVisible();
+        expect(screen.queryByText(/Unused SOC group/)).not.toBeInTheDocument();
+    });
+
+    it('keeps loading feedback ahead of currency and wage-group messages', () => {
+        const role = occupation();
+        role.Wages.SocData = 'Yes';
+        render(
+            <AiInsightsMarketComparisonBox
+                professionalTitle="Synthetic"
+                occupation={role}
+                isLoading
+                salaryData={{ salary: '70000', salaryType: 'per_year' }}
+            />
+        );
+        expect(screen.getByText('Finding market data...')).toBeVisible();
+        expect(screen.queryByText(/^Selected role:/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/reported wage currency/)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('market-pay-marker')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['en', /reported wage currency is not verified as USD/],
+        ['es', /comparación personalizada/],
+        ['fr', /comparaison personnalisée/],
+        ['ar', /المقارنة الشخصية/],
+    ] as const)('localizes the currency explanation in %s', (locale, wording) => {
+        state.locale = locale;
+        setLocale(locale, { reload: false });
+        render(
+            <AiInsightsMarketComparisonBox
+                professionalTitle="Synthetic"
+                occupation={occupation()}
+                salaryData={{ salary: '70000', salaryType: 'per_year' }}
+            />
+        );
+        expect(screen.getByText(wording)).toBeVisible();
+        expect(screen.queryByTestId('market-pay-marker')).not.toBeInTheDocument();
     });
 });
 
@@ -465,8 +690,8 @@ describe('P90 location wages', () => {
 });
 
 // Optional API metadata is invented; these tests do not use a provider capture.
-const verifiedOccupation = (): OccupationDetailsResponse => {
-    const result = occupation();
+const verifiedOccupation = (rows?: WageItem[]): OccupationDetailsResponse => {
+    const result = occupation(rows);
     return {
         ...result,
         Wages: { ...result.Wages, WageYear: '2001', Metadata: SYNTHETIC_WAGE_METADATA },
@@ -616,7 +841,7 @@ describe('market comparison axis label formatting', () => {
             render(
                 <AiInsightsMarketComparisonBox
                     professionalTitle="Synthetic"
-                    occupation={occupation()}
+                    occupation={verifiedOccupation()}
                     salaryType="per_hour"
                     salaryData={{ salary, salaryType: 'per_hour' }}
                 />
@@ -630,7 +855,7 @@ describe('market comparison axis label formatting', () => {
             });
             expect(screen.getByTestId('market-pay-marker').style.left).toBe('100%');
             expect(
-                screen.getByText(locale === 'fr' ? '31,75' : '31.75', { selector: 'bdi' })
+                screen.getByText(locale === 'fr' ? '31,75 $' : '$31.75', { selector: 'bdi' })
             ).toBeVisible();
         }
     );
@@ -643,7 +868,7 @@ describe('market comparison axis label formatting', () => {
         render(
             <AiInsightsMarketComparisonBox
                 professionalTitle="Synthetic"
-                occupation={occupation()}
+                occupation={verifiedOccupation()}
                 salaryData={{ salary: '40000000', salaryType: 'per_year' }}
             />
         );
