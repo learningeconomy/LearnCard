@@ -104,6 +104,7 @@ type MediaAttachmentsBoxProps = {
     evidence?: Evidence[];
     getFileMetadata?: (url: string) => MediaMetadata;
     getVideoMetadata?: (url: string) => VideoMetadata;
+    inline?: boolean;
 };
 
 const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
@@ -111,6 +112,7 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
     evidence,
     getFileMetadata = getFileMetadataHelper,
     getVideoMetadata = getVideoMetadataHelper,
+    inline = false,
 }) => {
     const [documentMetadata, setDocumentMetadata] = useState<{
         [documentUrl: string]: MediaMetadata | undefined;
@@ -290,7 +292,9 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                 const isPreviewableMedia =
                     attachment.type === 'photo' || attachment.type === 'video';
 
+                const canOpen = Boolean(previewUrl && attachment.type !== 'text');
                 const preview = (() => {
+                    if (inline) return null;
                     if (attachment.type === 'photo') {
                         return attachment.url ? (
                             <img
@@ -341,7 +345,26 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                     );
                 })();
 
-                const content = (
+                const content = inline ? (
+                    <div className="min-w-0 space-y-1">
+                        <p
+                            className={`wrap-anywhere font-medium text-grayscale-900 ${canOpen ? 'underline underline-offset-2' : ''}`}
+                        >
+                            {title}
+                        </p>
+                        {attachment.description && attachment.description !== title && (
+                            <p className="whitespace-pre-wrap wrap-anywhere text-grayscale-700">
+                                {attachment.description}
+                            </p>
+                        )}
+                        {attachment.narrative &&
+                            attachment.narrative !== attachment.description && (
+                                <p className="whitespace-pre-wrap wrap-anywhere text-grayscale-700">
+                                    {attachment.narrative}
+                                </p>
+                            )}
+                    </div>
+                ) : (
                     <>
                         <div
                             className={`shrink-0 overflow-hidden rounded-[16px] border border-grayscale-200 bg-white  ${
@@ -370,10 +393,11 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                         </div>
                     </>
                 );
-                const className = `flex w-full items-center gap-2 rounded-[20px] border border-grayscale-200 bg-white text-left transition-colors hover:bg-grayscale-10 ${
-                    attachment.sourceContext ? 'shadow-none' : 'shadow-box-bottom'
-                } ${attachment.type === 'photo' || attachment.type === 'video' ? 'p-1' : 'p-2'}`;
-                const canOpen = Boolean(previewUrl && attachment.type !== 'text');
+                const className = inline
+                    ? 'w-full rounded-sm text-start text-sm focus-visible:outline-2 focus-visible:outline-emerald-600'
+                    : `flex w-full items-center gap-2 rounded-[20px] border border-grayscale-200 bg-white text-left transition-colors hover:bg-grayscale-10 ${
+                          attachment.sourceContext ? 'shadow-none' : 'shadow-box-bottom'
+                      } ${attachment.type === 'photo' || attachment.type === 'video' ? 'p-1' : 'p-2'}`;
                 const wrapWithSourceHeader = (node: React.ReactNode) => {
                     if (!attachment.sourceContext) return node;
 

@@ -6,6 +6,7 @@ import React from 'react';
 import * as m from '../../paraglide/messages.js';
 
 import ClrSourceInfo from './ClrSourceInfo';
+import { ClrRecordDrawerSection } from './ClrRecordDrawerSection';
 
 import type {
     AlignmentDisplayModel,
@@ -266,17 +267,20 @@ const ClrResultWithScaleList: React.FC<{
     results: ResultDisplayModel[];
     showResultType?: boolean;
     compact?: boolean;
-}> = ({ results, showResultType = false, compact = false }) => {
+    drawer?: boolean;
+}> = ({ results, showResultType = false, compact = false, drawer = false }) => {
     if (results.length === 0) return null;
 
-    return (
-        <div className="space-y-v3-2">
+    const content = (
+        <div className={drawer ? 'divide-y divide-grayscale-200' : 'space-y-v3-2'}>
             {results.map((result, index) => (
                 <div
                     key={`${result.resultDescriptionId?.value ?? 'result'}-${index}`}
-                    className={`rounded-2xl border border-grayscale-200 bg-white ${
-                        compact ? 'p-3' : 'p-4'
-                    }`}
+                    className={
+                        drawer
+                            ? 'py-3 first:pt-0 last:pb-0'
+                            : `rounded-2xl border border-grayscale-200 bg-white ${compact ? 'p-3' : 'p-4'}`
+                    }
                 >
                     <div className="mb-3 flex items-start justify-between gap-3">
                         <div className="min-w-0">
@@ -333,6 +337,16 @@ const ClrResultWithScaleList: React.FC<{
                 </div>
             ))}
         </div>
+    );
+
+    return drawer ? (
+        <ClrRecordDrawerSection
+            title={m['developerPortal.credentialBuilder.achievementsList.results']()}
+        >
+            {content}
+        </ClrRecordDrawerSection>
+    ) : (
+        content
     );
 };
 

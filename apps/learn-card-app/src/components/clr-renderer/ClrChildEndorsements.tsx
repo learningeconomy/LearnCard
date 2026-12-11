@@ -12,6 +12,7 @@ import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import type { ClrNormalizedRecord } from 'learn-card-base/helpers/credentials/clr/types';
 import EndorsementCard from '../boost-endorsements/EndorsementCard';
 import EndorsementFullView from '../boost-endorsements/EndorsementsList/EndorsementFullView';
+import { ClrRecordDrawerSection } from '../clr-transcript/ClrRecordDrawerSection';
 import {
     getClrRecordEndorsementTarget,
     type ClrChildEndorsementTarget,
@@ -180,53 +181,54 @@ const OwnedEndorsements = ({
     };
 
     return (
-        <section className="flex flex-col gap-4 rounded-[20px] border border-grayscale-200 bg-white p-4">
-            <div className="flex flex-col gap-2.5">
-                <h3 className="text-base font-semibold text-grayscale-900">
-                    {m['endorsement.child.title']()}
-                </h3>
+        <ClrRecordDrawerSection title={m['endorsement.child.title']()}>
+            <div className="space-y-4">
                 <EndorsementCard
                     credential={target.credential}
                     categoryType={categoryType}
                     clrChild={{ targetId: target.id, parentTitle }}
                 />
-            </div>
-            {status === 'loading' && (
-                <p role="status" className="text-sm text-grayscale-600">
-                    {m['common.loading']()}
-                </p>
-            )}
-            {status === 'error' && (
-                <button
-                    type="button"
-                    className="self-start text-sm text-grayscale-900 underline"
-                    onClick={() => {
-                        setStatus('loading');
-                        setAttempt(value => value + 1);
-                    }}
-                >
-                    {m['endorsement.child.loadFailed']()}
-                </button>
-            )}
-            {status === 'ready' &&
-                entries.map(entry => (
-                    <EndorsementFullView
-                        key={entry.id}
-                        credential={target.credential}
-                        categoryType={categoryType}
-                        endorsement={entry.endorsement}
-                        metadata={{
-                            id: entry.id,
-                            relationship: entry.relationship,
-                            visibility: entry.visible ? 'public' : 'private',
+                {status === 'loading' && (
+                    <p role="status" className="text-sm text-grayscale-600">
+                        {m['common.loading']()}
+                    </p>
+                )}
+                {status === 'error' && (
+                    <button
+                        type="button"
+                        className="self-start text-sm text-grayscale-900 underline"
+                        onClick={() => {
+                            setStatus('loading');
+                            setAttempt(value => value + 1);
                         }}
-                        onChangeVisibility={visible => changeVisibility(entry, visible)}
-                        showDeleteButton
-                        readOnly={deletingId === entry.id}
-                        handleDeleteEndorsement={() => void removeEndorsement(entry)}
-                    />
-                ))}
-        </section>
+                    >
+                        {m['endorsement.child.loadFailed']()}
+                    </button>
+                )}
+                {status === 'ready' && entries.length > 0 && (
+                    <div className="divide-y divide-grayscale-200 border-t border-grayscale-200">
+                        {entries.map(entry => (
+                            <EndorsementFullView
+                                key={entry.id}
+                                credential={target.credential}
+                                categoryType={categoryType}
+                                endorsement={entry.endorsement}
+                                metadata={{
+                                    id: entry.id,
+                                    relationship: entry.relationship,
+                                    visibility: entry.visible ? 'public' : 'private',
+                                }}
+                                onChangeVisibility={visible => changeVisibility(entry, visible)}
+                                showDeleteButton
+                                readOnly={deletingId === entry.id}
+                                handleDeleteEndorsement={() => void removeEndorsement(entry)}
+                                drawer
+                            />
+                        ))}
+                    </div>
+                )}
+            </div>
+        </ClrRecordDrawerSection>
     );
 };
 
@@ -254,24 +256,24 @@ const SharedEndorsements = ({
 
     if (!entries.length) return null;
     return (
-        <section className="space-y-3 rounded-[20px] border border-grayscale-200 bg-white p-4">
-            <h3 className="text-base font-semibold text-grayscale-900">
-                {m['endorsement.child.title']()}
-            </h3>
-            {entries.map((entry, index) => (
-                <details key={entry.endorsement.id ?? index}>
-                    <summary className="cursor-pointer rounded-[20px] px-3 py-2 text-sm font-medium text-grayscale-900">
-                        {entry.endorsement.name || m['endorsement.child.view']()}
-                    </summary>
-                    <EndorsementFullView
-                        credential={target.credential}
-                        endorsement={entry.endorsement}
-                        metadata={{ relationship: entry.relationship, visibility: 'public' }}
-                        readOnly
-                    />
-                </details>
-            ))}
-        </section>
+        <ClrRecordDrawerSection title={m['endorsement.child.title']()}>
+            <div className="space-y-3">
+                {entries.map((entry, index) => (
+                    <details key={entry.endorsement.id ?? index}>
+                        <summary className="cursor-pointer rounded-sm text-sm font-medium text-grayscale-900 focus-visible:outline-2 focus-visible:outline-emerald-600">
+                            {entry.endorsement.name || m['endorsement.child.view']()}
+                        </summary>
+                        <EndorsementFullView
+                            credential={target.credential}
+                            endorsement={entry.endorsement}
+                            metadata={{ relationship: entry.relationship, visibility: 'public' }}
+                            readOnly
+                            drawer
+                        />
+                    </details>
+                ))}
+            </div>
+        </ClrRecordDrawerSection>
     );
 };
 

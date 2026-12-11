@@ -2,6 +2,7 @@ import React from 'react';
 import * as m from '../../paraglide/messages.js';
 
 import MediaAttachmentsBox from '../../pages/ids/view-id/IdDetails/MediaAttachmentBoxCerts';
+import { ClrRecordDrawerSection } from './ClrRecordDrawerSection';
 import { formatClrDate } from 'learn-card-base/helpers/credentials/clr/renderer';
 
 import type { EvidenceDisplayModel } from 'learn-card-base/helpers/credentials/clr/renderer';
@@ -144,7 +145,8 @@ const ClrTranscriptEvidenceList: React.FC<{
     evidence: EvidenceDisplayModel[];
     compact?: boolean;
     sourceSummaries?: Record<string, ClrEvidenceSourceSummary>;
-}> = ({ evidence, compact = false, sourceSummaries }) => {
+    drawer?: boolean;
+}> = ({ evidence, compact = false, sourceSummaries, drawer = false }) => {
     if (evidence.length === 0) return null;
 
     if (compact) {
@@ -155,10 +157,11 @@ const ClrTranscriptEvidenceList: React.FC<{
         );
     }
 
-    return (
+    const content = (
         <div className="space-y-v3-3">
             {evidence.some(item => item.id?.value) && (
                 <MediaAttachmentsBox
+                    inline={drawer}
                     evidence={evidence
                         .filter(item => item.id?.value)
                         .map(item => toEvidenceAttachmentWithSource(item, sourceSummaries))}
@@ -169,7 +172,11 @@ const ClrTranscriptEvidenceList: React.FC<{
                 .map((item, index) => (
                     <section
                         key={`${item.sourceCredentialId}-${index}`}
-                        className="space-y-v3-2 rounded-[20px] border border-grayscale-200 bg-white p-4"
+                        className={
+                            drawer
+                                ? 'space-y-v3-1'
+                                : 'space-y-v3-2 rounded-[20px] border border-grayscale-200 bg-white p-4'
+                        }
                     >
                         <h4 className="wrap-break-word text-sm font-medium text-grayscale-900">
                             {item.name?.value ?? m['clrRenderer.evidence']()}
@@ -187,6 +194,14 @@ const ClrTranscriptEvidenceList: React.FC<{
                     </section>
                 ))}
         </div>
+    );
+
+    return drawer ? (
+        <ClrRecordDrawerSection title={m['clrRenderer.evidence']()}>
+            {content}
+        </ClrRecordDrawerSection>
+    ) : (
+        content
     );
 };
 

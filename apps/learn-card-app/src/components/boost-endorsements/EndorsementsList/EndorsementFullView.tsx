@@ -45,6 +45,7 @@ export const EndorsementFullView: React.FC<{
     setVisibility?: (visible: boolean) => void;
     onChangeVisibility?: (visible: boolean) => Promise<boolean>;
     readOnly?: boolean;
+    drawer?: boolean;
 
     // claim status of endorsement
     isClaimed?: boolean;
@@ -61,6 +62,7 @@ export const EndorsementFullView: React.FC<{
     setVisibility,
     onChangeVisibility,
     readOnly = false,
+    drawer = false,
     isClaimed,
     showDeleteButton,
     handleDeleteEndorsement,
@@ -176,6 +178,9 @@ export const EndorsementFullView: React.FC<{
 
     const attachments = [...photos, ...videos, ...documents, ...links];
 
+    const inset = drawer ? '' : 'px-4';
+    const qualification = endorsement?.qualification || endorsementComment;
+
     const hiddenStyles = showEndorsement ? 'opacity-100' : 'opacity-50';
     const endorserStyles = isEndorser && hasEndorsed ? 'bg-teal-100' : 'bg-grayscale-100';
     const endorserIconStyles = isEndorser && hasEndorsed ? 'text-white' : 'text-grayscale-700';
@@ -192,7 +197,11 @@ export const EndorsementFullView: React.FC<{
     }
 
     return (
-        <div className="py-4 gap-4 bg-white flex flex-col items-start rounded-[20px] w-full shadow-bottom-2-4 relative">
+        <div
+            className={`relative flex w-full flex-col items-start gap-4 py-4 ${
+                drawer ? '' : 'rounded-[20px] bg-white shadow-bottom-2-4'
+            }`}
+        >
             {/* delete overlay */}
             {showDeleteOverlay && (
                 <DeleteEndorsementOverlay
@@ -204,7 +213,7 @@ export const EndorsementFullView: React.FC<{
             {/* endorsement toggle */}
             {isCurrentUserSubject && !isClaimed && !readOnly && (
                 <div className="w-full border-b border-grayscale-200 pb-2">
-                    <div className="flex items-center justify-between w-full px-4">
+                    <div className={`flex w-full items-center justify-between ${inset}`}>
                         <div>
                             <p
                                 className={`text-xs font-semibold ${
@@ -251,7 +260,7 @@ export const EndorsementFullView: React.FC<{
             )}
             {/* endorsement status */}
             {isEndorser && endorsementStatus === BoostEndorsementStatusEnum.Pending && (
-                <div className="w-full flex items-center justify-center px-4">
+                <div className={`flex w-full items-center justify-center ${inset}`}>
                     <div
                         className={`flex items-center justify-between px-2 py-1 rounded-[5px] bg-grayscale-100`}
                     >
@@ -262,7 +271,7 @@ export const EndorsementFullView: React.FC<{
                 </div>
             )}
             {/* endorsement date */}
-            <div className="w-full flex items-center justify-between px-4">
+            <div className={`flex w-full items-center justify-between ${inset}`}>
                 <div
                     className={`flex items-center justify-between px-2 py-1 rounded-[5px] ${endorserStyles}`}
                 >
@@ -302,7 +311,7 @@ export const EndorsementFullView: React.FC<{
                 )}
             </div>
             {/* endorser info */}
-            <div className={`flex items-start justify-start w-full gap-4 px-4 ${hiddenStyles}`}>
+            <div className={`flex w-full items-start justify-start gap-4 ${inset} ${hiddenStyles}`}>
                 <div className="w-[40px] h-[40px] min-w-[40px] min-h-[40px] overflow-hidden rounded-full">
                     {endorsement?.user && (
                         <ProfilePicture
@@ -326,7 +335,7 @@ export const EndorsementFullView: React.FC<{
             </div>
             {/* endorsement content */}
             <div
-                className={`flex flex-col items-start justify-start w-full gap-1 px-4 ${hiddenStyles}`}
+                className={`flex flex-col items-start justify-start w-full gap-1 ${inset} ${hiddenStyles}`}
             >
                 <p className="text-xs font-medium text-grayscale-600">
                     {m['endorsement.fullview.endorsement']()}
@@ -338,22 +347,24 @@ export const EndorsementFullView: React.FC<{
                 </p>
             </div>
             {/* qualifications */}
-            <div
-                className={`flex flex-col items-start justify-start w-full gap-1 px-4 ${hiddenStyles}`}
-            >
-                <p className="text-xs font-medium text-grayscale-600">
-                    {m['endorsement.fullview.qualifications']()}
-                </p>
-                <p
-                    className={`text-sm text-grayscale-900 text-left italic ${readOnly || onChangeVisibility ? 'whitespace-pre-wrap wrap-anywhere' : 'line-clamp-3'}`}
+            {(!drawer || qualification) && (
+                <div
+                    className={`flex flex-col items-start justify-start w-full gap-1 ${inset} ${hiddenStyles}`}
                 >
-                    "{endorsement?.qualification || endorsementComment}"
-                </p>
-            </div>
+                    <p className="text-xs font-medium text-grayscale-600">
+                        {m['endorsement.fullview.qualifications']()}
+                    </p>
+                    <p
+                        className={`text-sm text-grayscale-900 text-left italic ${readOnly || onChangeVisibility ? 'whitespace-pre-wrap wrap-anywhere' : 'line-clamp-3'}`}
+                    >
+                        "{qualification}"
+                    </p>
+                </div>
+            )}
 
             {attachments.length > 0 && (
                 <div
-                    className={`flex flex-col items-start justify-start w-full gap-1 px-4 ${hiddenStyles}`}
+                    className={`flex flex-col items-start justify-start w-full gap-1 ${inset} ${hiddenStyles}`}
                 >
                     <p className="text-xs font-medium text-grayscale-600 mb-1">
                         {m['endorsement.fullview.supportingMedia']()}

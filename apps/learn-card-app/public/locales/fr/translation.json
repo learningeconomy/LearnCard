@@ -355,6 +355,7 @@
     },
     "clrTranscript": {
         "credits": {
+            "sectionTitle": "Crédits",
             "earnedNotSuppliedAria": "Crédits obtenus non renseignés",
             "earnedNotSupplied": "Obtenus —",
             "earnedQuantity": "{{value}} obtenus",

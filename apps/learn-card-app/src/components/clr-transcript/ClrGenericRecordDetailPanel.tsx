@@ -19,6 +19,7 @@ import ClrRelationshipChips from './ClrRelationshipChips';
 import ClrTranscriptEvidenceList from './ClrTranscriptEvidenceList';
 import { ClrCreditValues } from './ClrCreditValues';
 import { ClrRecordVerification, ClrRecordVerificationDetails } from './ClrVerificationSummary';
+import { ClrRecordDrawerSection } from './ClrRecordDrawerSection';
 
 /** Source-backed details for qualifications and mixed records reached through CLR associations. */
 const ClrGenericRecordDetailPanel = ({
@@ -45,6 +46,7 @@ const ClrGenericRecordDetailPanel = ({
     const canonical = recordsById.get(record.sourceCredentialId);
     const displayRecord = displayRecordsById.get(record.sourceCredentialId);
     const course = displayRecord?.kind === 'course' ? displayRecord.record : undefined;
+    const relationships = model.relationships[record.sourceCredentialId] ?? [];
     const verification = {
         node: model.verification.snapshot?.records[record.sourceCredentialId],
         recordId: record.sourceCredentialId,
@@ -93,23 +95,37 @@ const ClrGenericRecordDetailPanel = ({
                 />
                 {endorsementSection}
                 {record.description?.value && (
-                    <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-grayscale-700">
-                        {record.description.value}
-                    </p>
+                    <ClrRecordDrawerSection title={m['boost.description']()}>
+                        <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-grayscale-700">
+                            {record.description.value}
+                        </p>
+                    </ClrRecordDrawerSection>
                 )}
                 {canonical?.term && (
-                    <p className="wrap-anywhere text-sm text-grayscale-700">
-                        {canonical.term.value}
-                    </p>
+                    <ClrRecordDrawerSection title={m['issueFlow.field.term.label']()}>
+                        <p className="wrap-anywhere text-sm text-grayscale-700">
+                            {canonical.term.value}
+                        </p>
+                    </ClrRecordDrawerSection>
                 )}
-                {course && <ClrCreditValues course={course} showMissingEarned={false} />}
-                <ClrResultWithScaleList results={record.results} showResultType={adminMode} />
-                <ClrAlignmentList alignments={record.alignments} />
-                <ClrTranscriptEvidenceList evidence={record.evidence} />
-                <ClrRelationshipChips
-                    relationships={model.relationships[record.sourceCredentialId] ?? []}
-                    onSelectRecord={onSelectRecord}
+                {course && <ClrCreditValues course={course} showMissingEarned={false} drawer />}
+                <ClrResultWithScaleList
+                    results={record.results}
+                    showResultType={adminMode}
+                    drawer
                 />
+                <ClrAlignmentList alignments={record.alignments} drawer />
+                <ClrTranscriptEvidenceList evidence={record.evidence} drawer />
+                {relationships.length > 0 && (
+                    <ClrRecordDrawerSection
+                        title={m['clrTranscript.relationships.relatedRecords']()}
+                    >
+                        <ClrRelationshipChips
+                            relationships={relationships}
+                            onSelectRecord={onSelectRecord}
+                        />
+                    </ClrRecordDrawerSection>
+                )}
             </div>
         </div>
     );

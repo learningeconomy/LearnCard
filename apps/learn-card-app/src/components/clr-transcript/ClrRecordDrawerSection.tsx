@@ -5,11 +5,13 @@ import { chevronDownOutline } from 'ionicons/icons';
 export const ClrRecordDrawerSection = ({
     title,
     children,
+    defaultOpen = true,
 }: {
     title: string;
     children: React.ReactNode;
+    defaultOpen?: boolean;
 }) => (
-    <details open className="group mt-2 border-t border-grayscale-300">
+    <details open={defaultOpen} className="group mt-2 border-t border-grayscale-300">
         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-xl py-3 text-lg font-semibold leading-snug text-grayscale-900 focus-visible:outline-2 focus-visible:outline-emerald-600 [&::-webkit-details-marker]:hidden">
             {title}
             <IonIcon

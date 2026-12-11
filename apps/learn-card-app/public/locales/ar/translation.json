@@ -355,6 +355,7 @@
     },
     "clrTranscript": {
         "credits": {
+            "sectionTitle": "الأرصدة",
             "earnedNotSuppliedAria": "لم تُقدَّم معلومات عن الأرصدة المكتسبة",
             "earnedNotSupplied": "المكتسبة —",
             "earnedQuantity": "{{value}} مكتسبة",
