@@ -46,9 +46,16 @@ export const prepareOAuthSignIn = async (
  * header, and its HCP categories as toggles under "Your info".
  */
 export const expectConsentFlow = async (page: Page, clientName: string) => {
-    await expect(page.locator('header').getByText(clientName, { exact: true })).toBeVisible({
-        timeout: 60_000,
-    });
+    // A registered (DCR) client's name is self-asserted: the contract marks it, and what
+    // the AS did check (where it sends the person back) shows before Accept.
+    await expect(
+        page.locator('header').getByText(`${clientName} (unverified)`, { exact: true })
+    ).toBeVisible({ timeout: 60_000 });
+    const client = page.getByTestId('consent-oauth-client');
+    await expect(client.getByText('Calls itself', { exact: true })).toBeVisible();
+    await expect(client.getByText(clientName, { exact: true })).toBeVisible();
+    await expect(client.getByText('Sends you back to', { exact: true })).toBeVisible();
+    await expect(client.getByRole('note')).toContainText('This app runs on this device.');
     await expect(page.getByRole('heading', { name: 'Your info', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Accept', exact: true })).toBeVisible();
 };

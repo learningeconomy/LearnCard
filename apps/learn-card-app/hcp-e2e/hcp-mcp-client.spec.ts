@@ -150,7 +150,8 @@ test.describe('HCP MCP client with a token from app consent', () => {
             // What Privacy & data saves when Health is turned off.
             const consented = await person.wallet.invoke.getConsentedContracts();
             const record = consented.records.find(
-                item => item.contract.name === 'E2E Terms Host' && item.status === 'live'
+                item =>
+                    item.contract.name === 'E2E Terms Host (unverified)' && item.status === 'live'
             )!;
             expect(record.terms.hcp?.categories.sort()).toEqual([
                 'general_preferences',

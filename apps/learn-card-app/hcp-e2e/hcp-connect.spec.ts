@@ -160,7 +160,9 @@ test.describe('HCP connect and consent', () => {
 
             // Privacy & data lists it like any other ConsentFlow consent.
             const consented = await person.wallet.invoke.getConsentedContracts();
-            expect(consented.records.map(record => record.contract.name)).toContain('E2E MCP Host');
+            expect(consented.records.map(record => record.contract.name)).toContain(
+                'E2E MCP Host (unverified)'
+            );
         } finally {
             await oauth.callback.close();
         }
