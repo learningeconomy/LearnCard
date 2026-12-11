@@ -31,8 +31,11 @@ export const createRecognitionMcpApp = ({
     });
     if (authorBrain) uiResources.push(recognitionTemplatePreviewCard);
     if (batchReview) {
-        uiResources.push(recognitionBatchCardResource);
         tools.push(...createRecognitionBatchTools(batchReview.brain, batchReview.siteOrigin));
+        uiResources.push({
+            ...recognitionBatchCardResource,
+            redirectDomains: [new URL(batchReview.siteOrigin).origin],
+        });
     }
 
     const mcpAuth = createRecognitionMcpAuth(auth);

@@ -1,5 +1,9 @@
 /** Creates an inline MCP App. Card code is bundled here as trusted static source. */
-export const buildRecognitionCardHtml = (title: string, renderSource: string): string =>
+export const buildRecognitionCardHtml = (
+    title: string,
+    renderSource: string,
+    cardStyles = ''
+): string =>
     `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -19,6 +23,7 @@ export const buildRecognitionCardHtml = (title: string, renderSource: string): s
     .badge-top { display: flex; align-items: center; gap: 16px; }
     .badge-mark { flex: 0 0 58px; min-height: 64px; display: grid; place-items: center; border-radius: 18px; color: #065f46; background: #d1fae5; font-size: 1.15rem; font-weight: 750; }
     ul { padding-inline-start: 1.4em; margin-block: 6px; }
+    ${cardStyles}
 </style>
 <main id="recognition-card" aria-live="polite">
     <p>Loading ${title.toLowerCase()}…</p>

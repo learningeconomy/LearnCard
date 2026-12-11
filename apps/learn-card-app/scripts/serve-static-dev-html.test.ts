@@ -17,6 +17,7 @@ describe('staticDevHtmlFile', () => {
     it('resolves only the allowlisted harness pages under the app root', () => {
         const root = mkdtempSync(join(tmpdir(), 'lc-static-html-'));
         mkdirSync(join(root, 'tests/keyboard-focus'), { recursive: true });
+        mkdirSync(join(root, 'tests/fixtures/journeys-map'), { recursive: true });
         for (const name of STATIC_DEV_HTML_PAGES)
             writeFileSync(join(root, name), '<!doctype html>');
         writeFileSync(join(root, 'secret.html'), '<!doctype html>');
@@ -32,6 +33,12 @@ describe('staticDevHtmlFile', () => {
         );
         expect(staticDevHtmlFile(root, '/tests/keyboard-focus/resume.html')).toBe(
             join(root, 'tests/keyboard-focus/resume.html')
+        );
+        expect(staticDevHtmlFile(root, '/tests/fixtures/classlink-switch-harness.html')).toBe(
+            join(root, 'tests/fixtures/classlink-switch-harness.html')
+        );
+        expect(staticDevHtmlFile(root, '/tests/fixtures/journeys-map/index.html')).toBe(
+            join(root, 'tests/fixtures/journeys-map/index.html')
         );
         expect(staticDevHtmlFile(root, '/tests/keyboard-focus/README.md')).toBeUndefined();
         expect(staticDevHtmlFile(root, '/tests/keyboard-focus/../../secret.html')).toBeUndefined();
