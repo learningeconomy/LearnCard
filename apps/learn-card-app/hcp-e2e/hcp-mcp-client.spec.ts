@@ -193,7 +193,9 @@ test.describe('HCP MCP client with a token from app consent', () => {
             await page.goto('/hcp?tab=apps');
             const card = page.getByRole('listitem').filter({ hasText: 'E2E Revoked Host' });
             await card.getByRole('button', { name: 'Stop sharing' }).click();
-            await expect(card.getByText('Stop sharing with E2E Revoked Host?')).toBeVisible();
+            await expect(
+                card.getByText('Stop sharing with E2E Revoked Host (unverified)?')
+            ).toBeVisible();
             await card.getByRole('button', { name: 'Stop sharing' }).click();
             await expect(page.getByText('No apps can see your info')).toBeVisible({
                 timeout: 30_000,
