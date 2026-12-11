@@ -364,7 +364,6 @@ export const classlinkRouter = t.router({
                 // freshness; iat is checked to be within five minutes of now.
                 const lastAuthTime = new Date(claims.iat * 1000);
                 const isStudent = existing?.isMinorHint === true || isClassLinkStudent(claims);
-                timer.step('identityUpsertMs');
                 const hintChanged = !existing || existing.isMinorHint !== isStudent;
                 // A recorded DID that no live account holds: its owner was deleted and the
                 // cascade did not finish. A uid or subject alone never claims it.
@@ -430,7 +429,7 @@ export const classlinkRouter = t.router({
                     // later recovery rebind or revoke is not treated as the identity's owner.
                     await recordClassLinkIdentityDid({ identityKey }, accountKey);
                 }
-                timer.step('accountLinkMs');
+                timer.step('identitySaveAndAccountLinkMs');
                 const sweptStateIds = await maybeClearExpiredStateStudentIds();
                 timer.step('stateIdSweepMs');
                 const token = auth
