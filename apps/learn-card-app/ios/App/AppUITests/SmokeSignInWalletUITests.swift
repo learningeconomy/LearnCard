@@ -205,6 +205,7 @@ final class SmokeSignInWalletUITests: XCTestCase {
 
     private func waitForEmail(_ email: XCUIElement, afterOptionalIntroIn web: XCUIElement) -> Bool {
         let content = web.descendants(matching: .any)
+        // WebKit may expose intro text without the corresponding DOM IDs.
         let prompt = content.matching(NSPredicate(
             format: "identifier == %@ OR label == %@",
             "intro-swipe-to-continue", "Swipe to continue"
@@ -216,23 +217,37 @@ final class SmokeSignInWalletUITests: XCTestCase {
         if email.exists { return true }
 
         // Capacitor reads the first preferred language. LearnCard mirrors the intro for Arabic.
-        let swipeForward: () -> Void =
-            Locale.preferredLanguages.first?.prefix(2) == "ar" ? web.swipeRight : web.swipeLeft
+        var swipeRight = Locale.preferredLanguages.first?.prefix(2) == "ar"
+        func swipeForward() {
+            if swipeRight { web.swipeRight() } else { web.swipeLeft() }
+        }
+
         print("[LC-2471] First-launch intro is visible")
         let boosts = content.matching(NSPredicate(
             format: "identifier == %@ OR label == %@",
             "intro-boosts-heading", "Earn & Send Boosts"
         ))
-        swipeForward()
-        guard waitForIntroMarker(boosts, in: web, timeout: 15) else {
-            XCTFail("The first-launch intro did not advance to Earn & Send Boosts")
-            return false
-        }
-
         let ownership = content.matching(NSPredicate(
             format: "identifier == %@ OR label BEGINSWITH %@",
             "intro-ownership-heading", "You Own Your "
         ))
+        swipeForward()
+        if !waitForIntroMarker(boosts, in: web, timeout: 5) {
+            // A saved app language can differ from the device language. Retry once while
+            // the prompt is stationary and neither later slide is entering the viewport.
+            if waitForIntroMarker(prompt, in: web, timeout: 2),
+               introMarkerFrame(ownership, in: web, centered: false) == nil,
+               introMarkerFrame(boosts, in: web, centered: false) == nil {
+                swipeRight.toggle()
+                print("[LC-2471] Retrying the first intro swipe in the opposite direction")
+                swipeForward()
+            }
+            guard waitForIntroMarker(boosts, in: web, timeout: 10) else {
+                XCTFail("The first-launch intro did not advance to Earn & Send Boosts")
+                return false
+            }
+        }
+
         swipeForward()
         guard waitForIntroMarker(ownership, in: web, timeout: 15) else {
             XCTFail("The first-launch intro did not advance to the ownership slide")
@@ -257,21 +272,26 @@ final class SmokeSignInWalletUITests: XCTestCase {
         var previousFrame = CGRect.null
         return poll(timeout: timeout) {
             if email?.exists == true { return true }
-            let matches = marker.allElementsBoundByIndex
-            guard !matches.isEmpty else {
-                previousFrame = .null
-                return false
-            }
-
-            // WebKit can expose off-screen slides and multiple copies of the swipe prompt.
-            let viewport = web.frame
-            let center = viewport.insetBy(dx: viewport.width / 4, dy: 12)
-            let visible = matches.lazy.map { $0.frame }.first { frame in
-                !frame.isEmpty && center.contains(CGPoint(x: frame.midX, y: frame.midY))
-            }
+            let visible = introMarkerFrame(marker, in: web)
             defer { previousFrame = visible ?? .null }
             // Let the horizontal animation finish and check that the native splash cleared.
             return visible == previousFrame && !previousFrame.isNull && web.isHittable
+        }
+    }
+
+    private func introMarkerFrame(
+        _ marker: XCUIElementQuery, in web: XCUIElement, centered: Bool = true
+    ) -> CGRect? {
+        let matches = marker.allElementsBoundByIndex
+        guard !matches.isEmpty else { return nil }
+
+        // WebKit can expose off-screen slides and multiple copies of the swipe prompt.
+        let viewport = web.frame
+        let center = viewport.insetBy(dx: viewport.width / 4, dy: 12)
+        return matches.lazy.map { $0.frame }.first { frame in
+            guard !frame.isEmpty else { return false }
+            if !centered { return frame.intersects(viewport) }
+            return center.contains(CGPoint(x: frame.midX, y: frame.midY))
         }
     }
 

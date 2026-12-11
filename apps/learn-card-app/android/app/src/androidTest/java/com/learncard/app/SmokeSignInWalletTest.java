@@ -37,6 +37,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 import static androidx.test.espresso.Espresso.onView;
@@ -168,20 +169,28 @@ public class SmokeSignInWalletTest {
     }
 
     private static UiObject2 waitForSignIn(UiDevice device, ActivityScenario<MainActivity> activity) {
+        AtomicBoolean sawIntroPrompt = new AtomicBoolean();
         LaunchScreen screen = device.wait(current -> {
             if (current.hasObject(LOGIN_EMAIL)) return LaunchScreen.SIGN_IN;
             // The intro DOM can render while the native launch splash still covers the WebView.
+            // Static WebView nodes can expose their text without exposing the DOM ID.
             boolean promptExposed = current.hasObject(INTRO_PROMPT)
                 || current.hasObject(By.text(INTRO_PROMPT_TEXT))
                 || current.hasObject(By.desc(INTRO_PROMPT_TEXT));
             if (!promptExposed) return null;
+            sawIntroPrompt.set(true);
             return switch (visibleIntroSlide(activity)) {
                 case 1 -> LaunchScreen.INTRO_LTR;
                 case -1 -> LaunchScreen.INTRO_RTL;
                 default -> null;
             };
         }, TimeUnit.SECONDS.toMillis(90));
-        assertNotNull("Neither the sign-in email field nor the first intro slide appeared", screen);
+        assertNotNull(
+            sawIntroPrompt.get()
+                ? "The intro prompt appeared, but the WebView did not confirm a settled first slide"
+                : "Neither the sign-in email field nor the first intro prompt appeared",
+            screen
+        );
 
         if (screen != LaunchScreen.SIGN_IN) {
             boolean rtl = screen == LaunchScreen.INTRO_RTL;
