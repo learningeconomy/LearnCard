@@ -26,7 +26,7 @@ export type ClrEndorsementShareAccess = Omit<
     'targetId' | 'capability' | 'accessToken'
 > & {
     linkSecret: string;
-    getAccessToken?: () => Promise<string | undefined>;
+    getAccessToken?: (rejectedToken?: string) => Promise<string | undefined>;
 };
 
 const sharedEndorsement = z.object({
@@ -38,19 +38,48 @@ export type ClrChildSharedEndorsement = z.infer<typeof sharedEndorsement>;
 const deriveCapability = async (linkSecret: string): Promise<string> =>
     hexClrEndorsementDigest(await digestClrEndorsementValue('share-access', linkSecret));
 
+const readWithShareAccess = async <T>(
+    getAccessToken: ClrEndorsementShareAccess['getAccessToken'],
+    passcode: string | undefined,
+    read: (credentials: { accessToken?: string; passcode?: string }) => Promise<T>
+): Promise<T> => {
+    const token = await getAccessToken?.();
+    try {
+        return await read(token !== undefined ? { accessToken: token } : { passcode });
+    } catch (error) {
+        if (
+            !token ||
+            !getAccessToken ||
+            typeof error !== 'object' ||
+            error === null ||
+            !('data' in error) ||
+            typeof error.data !== 'object' ||
+            error.data === null ||
+            !('code' in error.data) ||
+            error.data.code !== 'UNAUTHORIZED'
+        )
+            throw error;
+        const refreshed = await getAccessToken(token);
+        if (!refreshed) throw error;
+        return read({ accessToken: refreshed });
+    }
+};
+
 /** Read the share's published counts without downloading each endorsement or repeating passcode checks. */
 export const readSharedClrEndorsementCounts = async (
     wallet: { invoke: { getVisibleClrEndorsementCounts: ReadVisibleCounts } },
     targetIds: string[],
     { linkSecret, getAccessToken, passcode, ...access }: ClrEndorsementShareAccess
 ) => {
-    const token = await getAccessToken?.();
-    return wallet.invoke.getVisibleClrEndorsementCounts({
-        ...access,
-        ...(token !== undefined ? { accessToken: token } : { passcode }),
-        capability: await deriveCapability(linkSecret),
-        targetIds: targetIds.slice(0, CLR_ENDORSEMENT_GRANT_TARGET_LIMIT),
-    });
+    const capability = await deriveCapability(linkSecret);
+    return readWithShareAccess(getAccessToken, passcode, credentials =>
+        wallet.invoke.getVisibleClrEndorsementCounts({
+            ...access,
+            ...credentials,
+            capability,
+            targetIds: targetIds.slice(0, CLR_ENDORSEMENT_GRANT_TARGET_LIMIT),
+        })
+    );
 };
 
 /** Keep the read token distinct from the key that decrypts the immutable share. */
@@ -120,13 +149,15 @@ export const readSharedClrChildEndorsements = async (
     target: ClrChildEndorsementTarget,
     { linkSecret, getAccessToken, passcode, ...access }: ClrEndorsementShareAccess
 ): Promise<ClrChildSharedEndorsement[]> => {
-    const token = await getAccessToken?.();
-    const ciphertexts = await wallet.invoke.getVisibleClrEndorsements({
-        ...access,
-        ...(token !== undefined ? { accessToken: token } : { passcode }),
-        capability: await deriveCapability(linkSecret),
-        targetId: target.id,
-    });
+    const capability = await deriveCapability(linkSecret);
+    const ciphertexts = await readWithShareAccess(getAccessToken, passcode, credentials =>
+        wallet.invoke.getVisibleClrEndorsements({
+            ...access,
+            ...credentials,
+            capability,
+            targetId: target.id,
+        })
+    );
     if (!ciphertexts.length) return [];
     const key = await getContentKey(target);
     const decoder = new TextDecoder();

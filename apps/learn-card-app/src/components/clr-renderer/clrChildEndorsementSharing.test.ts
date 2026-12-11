@@ -122,6 +122,98 @@ describe('CLR child endorsement associations', () => {
         expect(getAccessToken).toHaveBeenCalledTimes(2);
     });
 
+    it.each(['counts', 'details'] as const)(
+        'renews a rejected receipt once for %s without sending the passcode',
+        async kind => {
+            const unauthorized = { data: { code: 'UNAUTHORIZED' } };
+            const getAccessToken = vi
+                .fn()
+                .mockResolvedValueOnce('old')
+                .mockResolvedValueOnce('new');
+            const read = vi.fn().mockRejectedValueOnce(unauthorized).mockResolvedValueOnce([]);
+            const target = (await getClrChildEndorsementTarget(child))!;
+            const protectedAccess = { ...access, passcode: 'private-passcode', getAccessToken };
+            if (kind === 'counts') {
+                await readSharedClrEndorsementCounts(
+                    { invoke: { getVisibleClrEndorsementCounts: read } },
+                    [target.id],
+                    protectedAccess
+                );
+            } else {
+                await readSharedClrChildEndorsements(
+                    { invoke: { getVisibleClrEndorsements: read, verifyEndorsement: vi.fn() } },
+                    target,
+                    protectedAccess
+                );
+            }
+            expect(getAccessToken.mock.calls).toEqual([[], ['old']]);
+            expect(read).toHaveBeenCalledTimes(2);
+            expect(read.mock.calls.map(([request]) => request.accessToken)).toEqual(['old', 'new']);
+            for (const [request] of read.mock.calls) {
+                expect(request).not.toHaveProperty('passcode');
+                expect(request.share).toEqual(access.share);
+            }
+        }
+    );
+
+    it.each(['counts', 'details'] as const)(
+        'propagates errors and bounds receipt renewal for %s',
+        async kind => {
+            const target = (await getClrChildEndorsementTarget(child))!;
+            const run = (
+                read: ReturnType<typeof vi.fn>,
+                getAccessToken: ReturnType<typeof vi.fn>
+            ) => {
+                const protectedAccess = { ...access, passcode: 'private-passcode', getAccessToken };
+                return kind === 'counts'
+                    ? readSharedClrEndorsementCounts(
+                          { invoke: { getVisibleClrEndorsementCounts: read } },
+                          [target.id],
+                          protectedAccess
+                      )
+                    : readSharedClrChildEndorsements(
+                          {
+                              invoke: {
+                                  getVisibleClrEndorsements: read,
+                                  verifyEndorsement: vi.fn(),
+                              },
+                          },
+                          target,
+                          protectedAccess
+                      );
+            };
+            const unauthorized = { data: { code: 'UNAUTHORIZED' } };
+            const other = { data: { code: 'INTERNAL_SERVER_ERROR' } };
+            const readOther = vi.fn().mockRejectedValue(other);
+            const tokenOther = vi.fn().mockResolvedValue('old');
+            await expect(run(readOther, tokenOther)).rejects.toBe(other);
+            expect(readOther).toHaveBeenCalledTimes(1);
+            expect(tokenOther).toHaveBeenCalledTimes(1);
+
+            const readRejected = vi.fn().mockRejectedValue(unauthorized);
+            const tokenRejected = vi.fn().mockResolvedValueOnce('old').mockResolvedValueOnce('new');
+            await expect(run(readRejected, tokenRejected)).rejects.toBe(unauthorized);
+            expect(readRejected).toHaveBeenCalledTimes(2);
+            expect(tokenRejected).toHaveBeenCalledTimes(2);
+
+            const refreshError = new Error('share changed');
+            const readRefresh = vi.fn().mockRejectedValue(unauthorized);
+            const tokenRefresh = vi
+                .fn()
+                .mockResolvedValueOnce('old')
+                .mockRejectedValueOnce(refreshError);
+            await expect(run(readRefresh, tokenRefresh)).rejects.toBe(refreshError);
+            expect(readRefresh).toHaveBeenCalledTimes(1);
+
+            const readNoToken = vi.fn().mockRejectedValue(unauthorized);
+            const tokenMissing = vi.fn().mockResolvedValue(undefined);
+            await expect(run(readNoToken, tokenMissing)).rejects.toBe(unauthorized);
+            expect(readNoToken).toHaveBeenCalledTimes(1);
+            expect(readNoToken.mock.calls[0][0].passcode).toBe('private-passcode');
+            expect(tokenMissing).toHaveBeenCalledTimes(1);
+        }
+    );
+
     it('registers only the first 250 distinct targets in share order', async () => {
         const children = Array.from({ length: 251 }, (_, index) => ({
             ...child,

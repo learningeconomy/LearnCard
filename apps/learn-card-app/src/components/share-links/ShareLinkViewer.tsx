@@ -170,9 +170,15 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
         let renewal: Promise<string | undefined> | undefined;
         const getAccessToken =
             access &&
-            (async (): Promise<string | undefined> => {
-                if (access && access.expiresAt > Date.now() + 15_000) return access.token;
-                renewal ??= getBespokeLearnCard('a')
+            (async (rejectedToken?: string): Promise<string | undefined> => {
+                if (renewal) return renewal;
+                if (
+                    access &&
+                    access.token !== rejectedToken &&
+                    access.expiresAt > Date.now() + 15_000
+                )
+                    return access.token;
+                renewal = getBespokeLearnCard('a')
                     .then(wallet =>
                         shareWallet(wallet).invoke.getShareLinkContent(id, submittedPasscode)
                     )
