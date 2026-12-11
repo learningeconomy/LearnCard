@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { getClassLinkDisplayName } from '../../auth/classlink/classlinkDisplayName';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     requestRedirect: null as { requestId: string; destination: string } | null,
     clearRequestRedirect: vi.fn(),
     search: '',
-    intent: 'signIn' as 'signIn' | 'connect',
-    peek: vi.fn(),
+    currentUser: null as { id: string } | null,
     authStatus: 'ready',
+    walletReady: true,
     replace: vi.fn(),
     presentToast: vi.fn(),
     exchangeCode: vi.fn(),
@@ -22,15 +22,19 @@ const mocks = vi.hoisted(() => ({
     wallet: { invoke: {} },
 }));
 
-vi.mock('react-router-dom', () => ({ useHistory: () => ({ replace: mocks.replace }) }));
+vi.mock('react-router', async () => {
+    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
+    return { useNavigate: () => navigateFromHistory({ replace: mocks.replace }) };
+});
 vi.mock('@tanstack/react-query', () => ({
     useQueryClient: () => ({ invalidateQueries: vi.fn(async () => undefined) }),
 }));
 vi.mock('learn-card-base', () => ({
+    lazyWithRetry: React.lazy,
     usePathQuery: () => new URLSearchParams(mocks.search),
     useToast: () => ({ presentToast: mocks.presentToast }),
     ToastTypeEnum: { Error: 'error', Success: 'success' },
-    authUserStore: { get: { currentUser: () => null } },
+    authUserStore: { get: { currentUser: () => mocks.currentUser } },
     SocialLoginTypes: { classlink: 'classlink' },
     redirectStore: {
         get: {
@@ -47,20 +51,23 @@ vi.mock('learn-card-base/react-query/mutations/firebase', () => ({
     useClassLinkExchangeCode: () => ({ mutateAsync: mocks.exchangeCode }),
     useClassLinkConnect: () => ({ mutateAsync: mocks.connect }),
 }));
-vi.mock('../loadingPage/LoadingPage', () => ({ LoadingPageDumb: () => null }));
+vi.mock('../../config/brandingAssets', () => ({
+    useTenantBrandingAssets: () => ({ brandMark: '/brand-mark.png' }),
+}));
 vi.mock('../../hooks/useFirebase', () => ({
     useFirebase: () => ({ signInWithCustomFirebaseToken: mocks.signIn }),
 }));
 vi.mock('../../providers/AuthCoordinatorProvider', () => ({
-    useAuthCoordinator: () => ({ logout: mocks.logout }),
-    useAppAuth: () => ({ state: { status: mocks.authStatus } }),
+    useAuthCoordinator: () => ({
+        logout: mocks.logout,
+        state: { status: mocks.authStatus },
+        walletReady: mocks.walletReady,
+    }),
+    useAppAuth: () => ({ state: { status: mocks.authStatus }, walletReady: mocks.walletReady }),
 }));
 vi.mock('../../auth/classlink/classlinkPkce', () => ({
+    CLASSLINK_START_PATH: '/auth/classlink/start',
     consumeClassLinkAttempt: mocks.consume,
-    peekClassLinkAttemptIntent: (state: string | null) => {
-        mocks.peek(state);
-        return mocks.intent;
-    },
 }));
 vi.mock('../../auth/classlink/classlinkProfileDefaults', () => ({
     applyClassLinkPrivateProfile: mocks.applyPrivate,
@@ -70,6 +77,12 @@ vi.mock('../../auth/classlink/startClassLinkLogin', () => ({
 }));
 
 import ClassLinkCallback from './ClassLinkCallback';
+import { ClassLinkHandoff, ClassLinkRouteGate } from './ClassLinkHandoff';
+import { useClassLinkDestinationProgress } from './useClassLinkDestinationProgress';
+import type { ClassLinkPage } from '../../auth/classlink/classlinkPkce';
+import { isWalletReadyForAccount } from '../../providers/authCoordinator.helpers';
+import type { UnifiedAuthState } from 'learn-card-base';
+import ClassLinkConnectCallback from './ClassLinkConnectCallback';
 import { resetClassLinkCallbackClaims } from '../../auth/classlink/classlinkCallbackGuard';
 import * as m from '../../paraglide/messages.js';
 
@@ -84,6 +97,7 @@ const ATTEMPT = {
 describe('ClassLinkCallback (sign-in)', () => {
     afterEach(() => {
         mocks.requestRedirect = null;
+        mocks.currentUser = null;
     });
     it('returns to the activity-local Android request after successful sign-in, without persisting it in PKCE', async () => {
         mocks.requestRedirect = {
@@ -102,9 +116,10 @@ describe('ClassLinkCallback (sign-in)', () => {
     });
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.replace.mockReset();
         resetClassLinkCallbackClaims();
-        mocks.intent = 'signIn';
-        mocks.authStatus = 'ready';
+        mocks.authStatus = 'idle';
+        mocks.walletReady = false;
         sessionStorage.clear();
         mocks.search = '?code=code-1&state=state-1';
         // Real single-use behaviour: the second consume finds nothing.
@@ -123,13 +138,106 @@ describe('ClassLinkCallback (sign-in)', () => {
     afterEach(cleanup);
 
     it('signs in once and records the ClassLink login method', async () => {
-        render(<ClassLinkCallback />);
+        const onSignInComplete = vi.fn();
+        render(<ClassLinkCallback onSignInComplete={onSignInComplete} />);
         await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/wallet'));
+        expect(onSignInComplete).toHaveBeenCalledOnce();
         expect(getClassLinkDisplayName()).toBe('Example Learner');
         expect(mocks.signIn).toHaveBeenCalledWith('custom-token', {
             loginMethod: 'classlink',
             throwOnError: true,
         });
+    });
+
+    it('waits for the previous session to sign out before signing in and leaving the callback', async () => {
+        mocks.currentUser = { id: 'previous-user' };
+        mocks.authStatus = 'ready';
+        mocks.walletReady = true;
+        const logout = Promise.withResolvers<void>();
+        const signIn = Promise.withResolvers<void>();
+        mocks.logout.mockReturnValueOnce(logout.promise);
+        mocks.signIn.mockReturnValueOnce(signIn.promise);
+        const { rerender } = render(<ClassLinkHandoff page="signIn" initializing />);
+        const status = screen.getByRole('status');
+        expect(status).toHaveTextContent(m['login.classlink.signingIn']());
+        expect(mocks.exchangeCode).not.toHaveBeenCalled();
+
+        rerender(<ClassLinkHandoff page="signIn" initializing={false} />);
+        await waitFor(() => expect(mocks.logout).toHaveBeenCalledOnce());
+        expect(mocks.signIn).not.toHaveBeenCalled();
+        rerender(<ClassLinkHandoff page="signIn" initializing />);
+        expect(screen.getByRole('status')).toBe(status);
+        logout.resolve();
+        await waitFor(() => expect(mocks.signIn).toHaveBeenCalledOnce());
+        expect(mocks.replace).not.toHaveBeenCalled();
+        signIn.resolve();
+        await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/wallet'));
+    });
+
+    it('routes a successful account switch without mounting navigation until the replacement wallet is ready', async () => {
+        // Integrated presentation regression: the callback uses the existing test
+        // auth adapter; no Firebase network, real credentials or live ClassLink.
+        mocks.currentUser = { id: 'previous-user' };
+        mocks.authStatus = 'ready';
+        mocks.walletReady = true;
+        const logout = Promise.withResolvers<void>();
+        const signIn = Promise.withResolvers<void>();
+        mocks.logout.mockReturnValueOnce(logout.promise);
+        mocks.signIn.mockReturnValueOnce(signIn.promise);
+
+        const ready = (did: string): UnifiedAuthState => ({
+            status: 'ready',
+            did,
+            privateKey: 'test-only',
+            authSessionValid: true,
+        });
+        const previous = ready('did:example:previous-account');
+        const school = ready('did:example:school-account');
+        let transition: (state: UnifiedAuthState, ownerDid?: string) => void;
+        const Harness = () => {
+            const [page, setPage] = React.useState<ClassLinkPage | null>('signIn');
+            const [session, setSession] = React.useState({
+                state: previous,
+                ownerDid: 'did:example:previous-account' as string | undefined,
+            });
+            transition = (state, ownerDid) => setSession({ state, ownerDid });
+            mocks.replace.mockImplementation(() => setPage(null));
+            const initializing = !isWalletReadyForAccount(session.state, session.ownerDid);
+            const progress = useClassLinkDestinationProgress(
+                page,
+                initializing,
+                session.state.status === 'idle'
+            );
+            return (
+                <ClassLinkRouteGate
+                    page={page}
+                    initializing={false}
+                    showDestinationProgress={progress.showDestinationProgress}
+                    onSignInComplete={progress.onSignInComplete}
+                >
+                    <nav aria-label="Wallet navigation">{session.ownerDid}</nav>
+                </ClassLinkRouteGate>
+            );
+        };
+        render(<Harness />);
+        const visibleProgress = screen.getByRole('status');
+        expect(screen.queryByRole('navigation')).toBeNull();
+        await waitFor(() => expect(mocks.logout).toHaveBeenCalledOnce());
+        await act(async () => {
+            transition({ status: 'idle' });
+            logout.resolve();
+        });
+        await waitFor(() => expect(mocks.signIn).toHaveBeenCalledOnce());
+        await act(async () => signIn.resolve());
+        await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/wallet'));
+        expect(screen.getByRole('status')).toBe(visibleProgress);
+        expect(screen.queryByRole('navigation')).toBeNull();
+        act(() => transition(school));
+        expect(screen.getByRole('status')).toBe(visibleProgress);
+        expect(screen.queryByRole('navigation')).toBeNull();
+        act(() => transition(school, 'did:example:school-account'));
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.getByRole('navigation')).toHaveTextContent('did:example:school-account');
     });
 
     it('exchanges the code only once when the callback renders twice', async () => {
@@ -147,9 +255,11 @@ describe('ClassLinkCallback (sign-in)', () => {
 
     it('shows the error and returns to /login when the Firebase sign-in fails', async () => {
         mocks.signIn.mockRejectedValue(Object.assign(new Error('x'), { code: 'auth/network' }));
-        render(<ClassLinkCallback />);
+        const onSignInComplete = vi.fn();
+        render(<ClassLinkCallback onSignInComplete={onSignInComplete} />);
         await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/login'));
         expect(getClassLinkDisplayName()).toBe('');
+        expect(onSignInComplete).not.toHaveBeenCalled();
         expect(mocks.replace).not.toHaveBeenCalledWith('/wallet');
         expect(mocks.presentToast).toHaveBeenCalledWith(
             m['login.classlink.failed'](),
@@ -193,17 +303,10 @@ describe('ClassLinkCallback (sign-in)', () => {
         expect(mocks.presentToast).toHaveBeenCalledWith(message, expect.anything());
     });
 
-    it('routes by the callback state', async () => {
-        render(<ClassLinkCallback />);
-        await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/wallet'));
-        expect(mocks.peek).toHaveBeenCalledWith('state-1');
-    });
-
     it('relaunches a state-less LaunchPad code through sign-in', async () => {
         mocks.search = '?code=launch-code';
         render(<ClassLinkCallback />);
         await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/auth/classlink/start'));
-        expect(mocks.peek).toHaveBeenCalledWith(null);
         expect(mocks.exchangeCode).not.toHaveBeenCalled();
     });
 
@@ -223,8 +326,8 @@ describe('ClassLinkCallback (School Connect)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         resetClassLinkCallbackClaims();
-        mocks.intent = 'connect';
         mocks.authStatus = 'ready';
+        mocks.walletReady = true;
         mocks.search = '?code=code-2&state=state-1';
         let stored: (typeof ATTEMPT & { redirectTo?: string }) | null = {
             ...ATTEMPT,
@@ -242,8 +345,8 @@ describe('ClassLinkCallback (School Connect)', () => {
         mocks.connect.mockResolvedValue({ isStudent: true, schoolName: 'Test High' });
         render(
             <>
-                <ClassLinkCallback />
-                <ClassLinkCallback />
+                <ClassLinkConnectCallback />
+                <ClassLinkConnectCallback />
             </>
         );
         await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/school-connect'));
@@ -252,11 +355,24 @@ describe('ClassLinkCallback (School Connect)', () => {
         expect(mocks.presentToast).toHaveBeenCalledTimes(1);
     });
 
+    it('waits for wallet initialization before starting School Connect', async () => {
+        mocks.walletReady = false;
+        mocks.connect.mockResolvedValue({ isStudent: false });
+        const { rerender } = render(<ClassLinkConnectCallback />);
+        expect(mocks.connect).not.toHaveBeenCalled();
+        expect(mocks.consume).not.toHaveBeenCalled();
+
+        mocks.walletReady = true;
+        rerender(<ClassLinkConnectCallback />);
+        await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/school-connect'));
+        expect(mocks.connect).toHaveBeenCalledTimes(1);
+    });
+
     it('shows a translated outage message when ClassLink is unavailable', async () => {
         mocks.connect.mockRejectedValue(
             Object.assign(new Error('unavailable'), { data: { code: 'SERVICE_UNAVAILABLE' } })
         );
-        render(<ClassLinkCallback />);
+        render(<ClassLinkConnectCallback />);
         await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/school-connect'));
         expect(mocks.presentToast).toHaveBeenCalledWith(
             m['login.classlink.unavailable'](),
@@ -266,7 +382,7 @@ describe('ClassLinkCallback (School Connect)', () => {
 
     it('leaves a non-student profile unchanged', async () => {
         mocks.connect.mockResolvedValue({ isStudent: false });
-        render(<ClassLinkCallback />);
+        render(<ClassLinkConnectCallback />);
         await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/school-connect'));
         expect(mocks.applyPrivate).not.toHaveBeenCalled();
     });
@@ -275,7 +391,7 @@ describe('ClassLinkCallback (School Connect)', () => {
         vi.useFakeTimers();
         try {
             mocks.authStatus = 'loading';
-            render(<ClassLinkCallback />);
+            render(<ClassLinkConnectCallback />);
             await vi.advanceTimersByTimeAsync(30_000);
             expect(mocks.consume).toHaveBeenCalledWith('state-1');
             expect(mocks.replace).toHaveBeenCalledWith('/login');

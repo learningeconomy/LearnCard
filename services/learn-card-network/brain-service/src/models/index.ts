@@ -185,6 +185,14 @@ const indexQueries = [
     'CREATE INDEX inbox_credential_created_idx IF NOT EXISTS FOR (i:InboxCredential) ON (i.createdAt)',
     'CREATE INDEX auth_grant_created_idx IF NOT EXISTS FOR (a:AuthGrant) ON (a.createdAt)',
     'CREATE INDEX auth_grant_challenge_idx IF NOT EXISTS FOR (a:AuthGrant) ON (a.challenge)',
+    // A delegate grant is looked up by its challenge and by its id: neither may be ambiguous.
+    'CREATE CONSTRAINT delegate_auth_grant_id_unique IF NOT EXISTS FOR (g:DelegateAuthGrant) REQUIRE g.id IS UNIQUE',
+    'CREATE CONSTRAINT delegate_auth_grant_challenge_unique IF NOT EXISTS FOR (g:DelegateAuthGrant) REQUIRE g.challenge IS UNIQUE',
+    'CREATE INDEX delegate_auth_grant_created_idx IF NOT EXISTS FOR (g:DelegateAuthGrant) ON (g.createdAt)',
+    // The record of a delegated request is completed by its id and reviewed by grant and by time.
+    'CREATE CONSTRAINT delegate_grant_audit_id_unique IF NOT EXISTS FOR (a:DelegateGrantAudit) REQUIRE a.id IS UNIQUE',
+    'CREATE INDEX delegate_grant_audit_grant_idx IF NOT EXISTS FOR (a:DelegateGrantAudit) ON (a.grantId)',
+    'CREATE INDEX delegate_grant_audit_timestamp_idx IF NOT EXISTS FOR (a:DelegateGrantAudit) ON (a.timestamp)',
     'CREATE INDEX contract_updated_idx IF NOT EXISTS FOR (c:ConsentFlowContract) ON (c.updatedAt)',
     'CREATE INDEX terms_updated_idx IF NOT EXISTS FOR (t:ConsentFlowTerms) ON (t.updatedAt)',
     'CREATE INDEX terms_status_idx IF NOT EXISTS FOR (t:ConsentFlowTerms) ON (t.status)',
@@ -277,30 +285,42 @@ const runIndexQuery = async (query: string): Promise<void> => {
     }
 };
 
-if (shouldCreateIndices) {
-    (async function createIndices() {
-        // Constraints first, then indexes, one schema statement at a time. Running the two
-        // lists concurrently made every cold start contend with itself for schema locks.
-        // The readiness promise is memoized, so refresh routes awaiting it later reuse this run.
-        try {
-            await ensureCredentialRefreshConstraints();
-        } catch (err) {
-            console.error('Error creating credential refresh constraints:', err);
+const createIndices = async (): Promise<void> => {
+    // Constraints first, then indexes, one schema statement at a time. Running the two
+    // lists concurrently made every cold start contend with itself for schema locks.
+    // The credential refresh readiness promise is memoized for routes that need it later.
+    try {
+        await ensureCredentialRefreshConstraints();
+    } catch (err) {
+        console.error('Error creating credential refresh constraints:', err);
+    }
+
+    try {
+        for (const query of indexQueries) {
+            await runIndexQuery(query);
         }
 
-        try {
-            for (const query of indexQueries) {
-                await runIndexQuery(query);
-            }
+        if (environment.NODE_ENV !== 'test') console.log('Ensured indices!');
+    } catch (err) {
+        console.error('Error creating indices:', err);
+    }
+};
 
-            if (environment.NODE_ENV !== 'test') console.log('Ensured indices!');
-        } catch (err) {
-            console.error('Error creating indices:', err);
-        }
-    })();
-}
+// Preserve eager initialization for serverless consumers, while allowing Docker startup
+// to wait for the exact same attempt instead of compiling migration queries concurrently.
+export const modelSchemaInitialization: Promise<void> = shouldCreateIndices
+    ? createIndices()
+    : Promise.resolve();
+
+export const waitForModelIndexes = async (): Promise<void> => {
+    if (shouldCreateIndices) {
+        await neogma.queryRunner.run('CALL db.awaitIndexes(120)');
+    }
+};
 
 export * from './AuthGrant';
+export * from './DelegateAuthGrant';
+export * from './DelegateGrantAudit';
 export * from './Role';
 export * from './Boost';
 export * from './Profile';

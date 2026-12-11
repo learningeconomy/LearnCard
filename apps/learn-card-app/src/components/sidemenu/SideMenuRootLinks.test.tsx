@@ -1,18 +1,18 @@
 import React from 'react';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BrandingEnum } from 'learn-card-base/components/headerBranding/headerBrandingHelpers';
 
 const mocks = vi.hoisted(() => ({
-    gate: { isAiEnabled: false, reason: 'disabled_user' },
+    gate: { isAiEnabled: false, reason: 'disabled_by_user' },
+    presentToast: vi.fn(),
     fetchProfile: vi.fn(),
     initWallet: vi.fn(),
 }));
 
-vi.mock('@ionic/react', () => ({
-    IonList: ({ children }: React.PropsWithChildren) => <nav>{children}</nav>,
-    IonMenuToggle: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+vi.mock('learn-card-base/ui/app-shell/AppMenuToggle', () => ({
+    AppMenuToggle: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock('launchdarkly-react-client-sdk', () => ({
     useFlags: () => ({ enableLearnCardAssistant: true }),
@@ -26,7 +26,7 @@ vi.mock('learn-card-base', () => ({
     useAiFeatureGate: () => mocks.gate,
     useGetCurrentLCNUser: () => ({ currentLCNUser: { did: 'did:key:learner' } }),
     useGetUnreadUserNotifications: () => ({ data: { notifications: [] } }),
-    useToast: () => ({ presentToast: vi.fn() }),
+    useToast: () => ({ presentToast: mocks.presentToast }),
     useWallet: () => ({ initWallet: mocks.initWallet }),
     useModal: () => ({ newModal: vi.fn() }),
 }));
@@ -39,6 +39,9 @@ vi.mock('learn-card-base/hooks/useDeviceTypeByWidth', () => ({
 }));
 vi.mock('../../paraglide/messages.js', () => ({
     'sidemenu.links.passport': () => 'Passport',
+    'launchpad.aiDisabledLocked': () => 'Locked by policy',
+    'launchpad.aiDisabledMinor': () => 'Age restricted',
+    'launchpad.aiDisabledPrivacy': () => 'Enable AI in settings',
 }));
 vi.mock('../../theme/hooks/useTheme', () => ({
     useTheme: () => ({
@@ -77,9 +80,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('sidebar assistant privacy', () => {
-    it.each(['disabled_user', 'disabled_minor'])(
+    it.each([
+        ['disabled_by_user', 'Enable AI in settings'],
+        ['disabled_minor', 'Age restricted'],
+        ['locked', 'Locked by policy'],
+    ])(
         'does not request an assistant profile for %s, but loads after AI is enabled',
-        async reason => {
+        async (reason, message) => {
             mocks.gate = { isAiEnabled: false, reason };
             const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
             const props = {
@@ -93,7 +100,8 @@ describe('sidebar assistant privacy', () => {
                 ),
             });
             await act(async () => {});
-            expect(screen.getByRole('button', { name: 'My Assistant' })).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'My Assistant' }));
+            expect(mocks.presentToast).toHaveBeenCalledWith(message, { type: 'error' });
             expect(mocks.fetchProfile).not.toHaveBeenCalled();
 
             mocks.gate = { isAiEnabled: true, reason: 'enabled' };

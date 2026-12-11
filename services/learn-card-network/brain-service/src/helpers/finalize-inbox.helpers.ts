@@ -23,6 +23,12 @@ import { getNotificationMessage } from '@helpers/notificationMessages';
 import { resolveRecipientLocale } from '@helpers/getRecipientLocale.helpers';
 import { getLearnCard, getEmptyLearnCard } from '@helpers/learnCard.helpers';
 import { logCredentialClaimed, logCredentialFailed } from '@helpers/activity.helpers';
+import {
+    admitDelegatedInboxClaim,
+    DelegatedInboxClaimRefused,
+    DELEGATED_INBOX_CLAIM_REFUSED_PUBLIC_MESSAGE,
+    isDelegatedInboxCredential,
+} from '@helpers/delegate-auth-request.helpers';
 import { handleConnectionPromptsForCredentialClaim } from '@helpers/connectionPrompt.helpers';
 import { decryptInboxCredential } from '@helpers/inbox-encryption.helpers';
 import { setCredentialSubjectIds } from '@helpers/credentialSubject.helpers';
@@ -190,6 +196,9 @@ export async function finalizeInboxCredentialsForProfile(
             }
 
             try {
+                // Another claim or expiry already ended it: not a new issuance failure.
+                if (!(await admitDelegatedInboxClaim(inboxCredential))) continue;
+
                 let finalCredential: VC | JWE;
                 let issued: IssuedCredential | undefined;
                 const credentialPayload = inboxCredential.refreshId
@@ -272,8 +281,14 @@ export async function finalizeInboxCredentialsForProfile(
                             profile,
                             senderProfile
                         ))
-                    )
+                    ) {
+                        // A delegate's credential is decided again: its grant may have changed
+                        // while it was signing. A refusal throws and is reported below.
+                        if (isDelegatedInboxCredential(inboxCredential)) {
+                            await admitDelegatedInboxClaim(inboxCredential);
+                        }
                         continue;
+                    }
                     finalCredential = issued.credential;
                 }
 
@@ -362,6 +377,10 @@ export async function finalizeInboxCredentialsForProfile(
 
                 // Log FAILED activity - chain to original activityId/integrationId if available
                 try {
+                    // A refusal names the grant for the owner; without the owner's profile the
+                    // entry falls to the recipient, who gets no more than the webhook does.
+                    const ownerDetail =
+                        !(error instanceof DelegatedInboxClaimRefused) || senderProfile;
                     await logCredentialFailed({
                         activityId: inboxCredential.activityId || undefined,
                         actorProfileId: senderProfile?.profileId || profile.profileId,
@@ -372,7 +391,10 @@ export async function finalizeInboxCredentialsForProfile(
                         integrationId: inboxCredential.integrationId || undefined,
                         source: 'claimLink',
                         metadata: {
-                            error: error instanceof Error ? error.message : 'Unknown error',
+                            error:
+                                error instanceof Error && ownerDetail
+                                    ? error.message
+                                    : DELEGATED_INBOX_CLAIM_REFUSED_PUBLIC_MESSAGE,
                         },
                     });
                 } catch (logError) {
@@ -394,13 +416,21 @@ export async function finalizeInboxCredentialsForProfile(
                             to: { did: inboxCredential.issuerDid },
                             message: {
                                 title: issuanceErrorMsg.title,
+                                // A refusal's grant and reason are for the owner's diagnostics
+                                // only; this webhook was supplied with the issuance.
                                 body:
-                                    error instanceof Error ? error.message : issuanceErrorMsg.body,
+                                    error instanceof Error &&
+                                    !(error instanceof DelegatedInboxClaimRefused)
+                                        ? error.message
+                                        : issuanceErrorMsg.body,
                             },
                             data: {
                                 inbox: {
                                     issuanceId: inboxCredential.id,
-                                    status: LCNInboxStatusEnumValidator.enum.PENDING,
+                                    status:
+                                        error instanceof DelegatedInboxClaimRefused
+                                            ? LCNInboxStatusEnumValidator.enum.EXPIRED
+                                            : LCNInboxStatusEnumValidator.enum.PENDING,
                                     recipient: {
                                         contactMethod: { type: cm.type, value: cm.value },
                                         learnCardId: profile.did,

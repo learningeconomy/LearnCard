@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { IonIcon } from '@ionic/react';
+import { AppIcon } from 'learn-card-base/ui/icon';
 import {
     arrowBackOutline,
     chatbubbleEllipsesOutline,
@@ -7,8 +7,8 @@ import {
     mailOutline,
     eyeOutline,
     paperPlaneOutline,
-} from 'ionicons/icons';
-import { Link, Prompt, useHistory } from 'react-router-dom';
+} from 'learn-card-base/icons/ionicons';
+import { Link, useBlocker, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { setInAppMessageOverride } from 'learn-card-base/in-app-messages/debugOverrideStore';
 import type { Campaign, CampaignStatus } from '@learncard/types';
@@ -37,7 +37,7 @@ import {
 } from './ui';
 
 const EditorForm: React.FC<{ api: CampaignApi; campaign?: Campaign }> = ({ api, campaign }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const [createdId, setCreatedId] = useState<string>();
     const [edited, setEdited] = useState<Set<keyof CampaignForm>>(() => new Set());
     const [saved, setSaved] = useState(campaign);
@@ -50,12 +50,22 @@ const EditorForm: React.FC<{ api: CampaignApi; campaign?: Campaign }> = ({ api, 
     const queries = useQueryClient();
     const dirty = JSON.stringify(form) !== baseline;
     const busy = Boolean(action.busy) || audienceBusy || dispatchBusy;
+    const leaveMessage = busy
+        ? 'A request is running. Leaving stops remaining batches, but the current request may still complete. Leave?'
+        : 'Discard unsaved campaign changes?';
+    // React Router 5's <Prompt> asked with window.confirm; keep that.
+    const blocker = useBlocker(dirty || busy);
+    useEffect(() => {
+        if (blocker.state !== 'blocked') return;
+        if (window.confirm(leaveMessage)) blocker.proceed();
+        else blocker.reset();
+    }, [blocker, leaveMessage]);
     // Replace only after the successful save has committed and Prompt has unblocked navigation.
     useEffect(() => {
         if (!createdId || dirty || busy) return;
         setCreatedId(undefined);
-        history.replace(`/admin/campaigns/${encodeURIComponent(createdId)}`);
-    }, [createdId, dirty, busy, history]);
+        navigate(`/admin/campaigns/${encodeURIComponent(createdId)}`, { replace: true });
+    }, [createdId, dirty, busy, navigate]);
     const validation = validateForm(form, saved?.status);
     const preview = previewMessage(form);
     useEffect(() => () => setInAppMessageOverride(null), []);
@@ -157,20 +167,12 @@ const EditorForm: React.FC<{ api: CampaignApi; campaign?: Campaign }> = ({ api, 
     });
     return (
         <div className="space-y-7">
-            <Prompt
-                when={dirty || busy}
-                message={
-                    busy
-                        ? 'A request is running. Leaving stops remaining batches, but the current request may still complete. Leave?'
-                        : 'Discard unsaved campaign changes?'
-                }
-            />
             <header className="space-y-5">
                 <Link
                     to="/admin/campaigns"
                     className="inline-flex items-center gap-2 text-sm text-grayscale-600 hover:text-grayscale-900 transition-colors"
                 >
-                    <IonIcon icon={arrowBackOutline} aria-hidden="true" /> Back to campaigns
+                    <AppIcon icon={arrowBackOutline} aria-hidden="true" /> Back to campaigns
                 </Link>
                 <div className="flex flex-wrap items-center justify-between gap-4">
                     <div className="flex min-w-0 items-center gap-3">
@@ -250,7 +252,7 @@ const EditorForm: React.FC<{ api: CampaignApi; campaign?: Campaign }> = ({ api, 
                                             key={key}
                                             className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition-colors ${form[key] ? 'border-emerald-600 bg-emerald-50' : 'border-grayscale-200 bg-white hover:bg-grayscale-10'}`}
                                         >
-                                            <IonIcon
+                                            <AppIcon
                                                 icon={icon}
                                                 aria-hidden="true"
                                                 className={`mt-0.5 shrink-0 text-xl ${form[key] ? 'text-emerald-700' : 'text-grayscale-600'}`}
@@ -429,7 +431,7 @@ const EditorForm: React.FC<{ api: CampaignApi; campaign?: Campaign }> = ({ api, 
                                 <span className="font-medium uppercase tracking-widest">
                                     Message overview
                                 </span>
-                                <IonIcon icon={eyeOutline} className="text-lg" aria-hidden="true" />
+                                <AppIcon icon={eyeOutline} className="text-lg" aria-hidden="true" />
                             </div>
                             <div className="space-y-3 rounded-2xl border border-grayscale-200 bg-white p-5 shadow-sm">
                                 <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
@@ -472,7 +474,7 @@ const EditorForm: React.FC<{ api: CampaignApi; campaign?: Campaign }> = ({ api, 
                                         if (preview?.success) setInAppMessageOverride(preview.data);
                                     }}
                                 >
-                                    <IonIcon icon={eyeOutline} aria-hidden="true" />
+                                    <AppIcon icon={eyeOutline} aria-hidden="true" />
                                     Preview message
                                 </button>
                                 <button
@@ -528,7 +530,7 @@ const EditorForm: React.FC<{ api: CampaignApi; campaign?: Campaign }> = ({ api, 
                                         disabled={transitionLocked}
                                         onClick={() => setConfirmation('test')}
                                     >
-                                        <IonIcon icon={paperPlaneOutline} aria-hidden="true" />
+                                        <AppIcon icon={paperPlaneOutline} aria-hidden="true" />
                                         Send Test to Me
                                     </button>
                                     <p className="text-xs leading-relaxed text-grayscale-600">

@@ -380,6 +380,37 @@ describe('persistent owner boundaries', () => {
         await expect(cached()).rejects.toThrow();
     });
 
+    test('a Recognition skill check requires the owner to have a tutor exchange under current consent', async () => {
+        const tutor = await database.createThread(owner);
+        const insights = await database.createThread(owner, 'Insights', { mode: 'ai-insights' });
+        const eligible = () => asOwner(() => database.hasTutorRecognitionExchange(owner, tutor));
+        const add = (thread: string, role: 'user' | 'assistant') =>
+            asOwner(() =>
+                database.addMessage(owner, thread, { role, content: 'Synthetic lesson message' })
+            );
+
+        await add(tutor, 'user');
+        expect(await eligible()).toBe(false);
+        await add(tutor, 'assistant');
+        expect(await eligible()).toBe(true);
+
+        await add(insights, 'user');
+        await add(insights, 'assistant');
+        expect(await asOwner(() => database.hasTutorRecognitionExchange(owner, insights))).toBe(
+            false
+        );
+        expect(
+            await asOwner(() => database.hasTutorRecognitionExchange(owner, 'other-thread'))
+        ).toBe(false);
+        await expect(database.hasTutorRecognitionExchange(owner, tutor)).rejects.toThrow();
+
+        revision = 'new-revision';
+        await add(tutor, 'user');
+        expect(await eligible()).toBe(false);
+        await add(tutor, 'assistant');
+        expect(await eligible()).toBe(true);
+    });
+
     test("changed consent excludes old derived history from model reads without deleting the owner's history", async () => {
         const thread = await database.createThread(owner);
         await asOwner(() =>

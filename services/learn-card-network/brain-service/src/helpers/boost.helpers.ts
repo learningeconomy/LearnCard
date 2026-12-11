@@ -3,6 +3,7 @@ import cloneDeep from 'lodash/cloneDeep';
 import type { Transaction } from 'neo4j-driver';
 import { neogma } from '@instance';
 import { lockClaimLinkRequestForStorage } from '@accesslayer/claim-link-request-fence';
+import type { ReferralSelfTestIssuanceClaim } from '@accesslayer/consentflowcontract/referral-self-test-issuance';
 import {
     CredentialFieldError,
     isDisplayOnlyAnchorTemplate,
@@ -58,6 +59,7 @@ import { DbTermsType } from 'types/consentflowcontract';
 import { appendBitstringStatusListEntries } from './status-list.helpers';
 import { getIssuedCredentialPayload } from './issuedCredentialStatus.helpers';
 import type { IssuedCredential } from '../types/credential';
+import type { Context } from '@routes';
 
 /** No commit was attempted: the caller can safely retry this claim's storage. */
 export class ClaimLinkStorageRejectedError extends Error {
@@ -165,6 +167,7 @@ export const sendBoost = async ({
     claimLinkOwnerToken,
     onStorageStart,
     forceSuggest = false,
+    referralSelfTestClaim,
 }: {
     from: CredentialIssuer;
     to: ProfileType;
@@ -187,6 +190,7 @@ export const sendBoost = async ({
     onStorageStart?: () => void;
     /** Contract writes: land as a suggestion even where the app could write (LC-2423). */
     forceSuggest?: boolean;
+    referralSelfTestClaim?: ReferralSelfTestIssuanceClaim;
 }): Promise<string> => {
     return trace(
         'boost',
@@ -308,6 +312,7 @@ export const sendBoost = async ({
                             listingId,
                             allowConsumedOneTime,
                             forceSuggest,
+                            ...(referralSelfTestClaim && { referralSelfTestClaim }),
                         })
                     );
                 }
@@ -399,6 +404,12 @@ export const sendBoost = async ({
     );
 };
 
+export const isDirectRecognitionClaimHolder = (user: Context['user']): boolean =>
+    user?.isChallengeValid === true &&
+    user.isHolderVerified === true &&
+    !user.isAuthGrant &&
+    !user.onBehalfOf;
+
 export const issueClaimLinkBoost = async (
     boost: BoostInstance,
     domain: string,
@@ -407,7 +418,8 @@ export const issueClaimLinkBoost = async (
     signingAuthorityForUser: SigningAuthorityForUserType,
     credentialId?: string,
     onStorageStart?: () => void,
-    claimLinkOwnerToken?: string
+    claimLinkOwnerToken?: string,
+    recognition = false
 ): Promise<string> => {
     const boostCredential = JSON.parse(boost.dataValues?.boost) as UnsignedVC | VC;
     const boostId = boost?.dataValues?.id;
@@ -425,6 +437,16 @@ export const issueClaimLinkBoost = async (
     }
 
     await injectObv3AlignmentsIntoCredentialForBoost(boostCredential, boost, domain);
+
+    if (recognition) {
+        appendTemplateEvidenceToCredential(boostCredential, {
+            evidence: {
+                type: ['Evidence'],
+                name: 'AI assessment',
+                narrative: 'An AI assessed this recognition. An authorized human approved it.',
+            },
+        });
+    }
 
     const vc = await issueCredentialWithSigningAuthority(
         from,

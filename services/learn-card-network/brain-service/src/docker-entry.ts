@@ -27,6 +27,8 @@ import {
 
 import { migrateLegacyConsentFlowContracts } from '@helpers/consentflow-legacy-migration.helpers';
 import { neogma } from '@instance';
+import { modelSchemaInitialization, waitForModelIndexes } from '@models';
+import { initializeDockerGraph } from '@helpers/docker-graph-startup.helpers';
 import { appRouter, type AppRouter, createContext } from './app';
 import { publicShareLinkCacheControlHeaders } from './routes';
 import { registerPublicShareLinkNoStore } from './public-share-link-http';
@@ -268,9 +270,14 @@ server.register(campaignUnsubscribeFastifyPlugin);
 
 (async () => {
     try {
-        // Complete the idempotent legacy backfill before accepting traffic. Every
-        // replica can safely run it; Neo4j node locks serialize first-time writes.
-        await migrateLegacyConsentFlowContracts();
+        // Do not compile the legacy backfill while this process is still creating
+        // schema rules or Neo4j is populating their indexes. It remains mandatory
+        // before accepting traffic, and is safe to retry if peer schema changes race it.
+        await initializeDockerGraph({
+            schemaInitialization: modelSchemaInitialization,
+            waitForIndexes: waitForModelIndexes,
+            migrateLegacyContracts: migrateLegacyConsentFlowContracts,
+        });
         await server.listen({ host: '0.0.0.0', port: Number(environment.PORT || 3000) });
 
         try {

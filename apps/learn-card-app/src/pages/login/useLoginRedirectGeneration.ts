@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 /**
  * Ownership token for the post-sign-in redirect. Every newer redirect attempt,
- * route change, auth identity change, or real unmount bumps the counter, which
+ * navigation, auth identity change, or real unmount bumps the counter, which
  * invalidates any attempt still awaiting its dashboard prime (#2107 review).
  */
 export type LoginRedirectGeneration = {
@@ -11,10 +11,9 @@ export type LoginRedirectGeneration = {
     isCurrent: (generation: number) => boolean;
 };
 
-type HistoryListener = { listen: (listener: () => void) => () => void };
-
 export const useLoginRedirectGeneration = (
-    history: HistoryListener,
+    /** `useLocation().key`: changes on every navigation, including same-path ones. */
+    locationKey: string,
     /** Changes on sign-out or a different signed-in user. */
     authIdentityKey: string
 ): LoginRedirectGeneration => {
@@ -24,20 +23,15 @@ export const useLoginRedirectGeneration = (
         isCurrent: value => value === generationRef.current,
     }));
 
-    useEffect(
-        () =>
-            history.listen(() => {
-                generationRef.current += 1;
-            }),
-        [history]
-    );
-
-    const identityRef = useRef(authIdentityKey);
+    const invalidatedRef = useRef({ locationKey, authIdentityKey });
     useEffect(() => {
-        if (identityRef.current === authIdentityKey) return;
-        identityRef.current = authIdentityKey;
+        const previous = invalidatedRef.current;
+        if (previous.locationKey === locationKey && previous.authIdentityKey === authIdentityKey) {
+            return;
+        }
+        invalidatedRef.current = { locationKey, authIdentityKey };
         generationRef.current += 1;
-    }, [authIdentityKey]);
+    }, [locationKey, authIdentityKey]);
 
     const mountedRef = useRef(false);
     useEffect(() => {

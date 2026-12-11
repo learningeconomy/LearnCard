@@ -20,10 +20,6 @@ vi.mock('@learncard/sss-key-manager', () => ({
     isWebAuthnSupported: () => true,
 }));
 
-vi.mock('@ionic/react', () => ({
-    IonIcon: ({ className }: { className?: string }) => <span className={className} />,
-}));
-
 vi.mock('learn-card-base', async () => ({
     getLogger: () => ({ error: vi.fn() }),
     isSameEscrowPinError: (await import('learn-card-base/auth-coordinator/errors'))
@@ -422,6 +418,26 @@ describe('RecoverySetupModal prompt integration', () => {
 
         await waitFor(() => expect(props.onSetupPasskey).toHaveBeenCalledOnce());
         expect(onCompleted).toHaveBeenCalledWith('passkey');
+    });
+
+    it('starts the passkey prompt on open when the caller already asked for it', async () => {
+        const { onCompleted, props } = renderModal('passkey', vi.fn(), { autoStart: true });
+
+        await waitFor(() => expect(props.onSetupPasskey).toHaveBeenCalledOnce());
+        expect(onCompleted).toHaveBeenCalledWith('passkey');
+    });
+
+    it('generates the phrase on open when the caller already asked for it, once', async () => {
+        const { onCompleted, props } = renderModal('phrase', vi.fn(), { autoStart: true });
+
+        await waitFor(() => expect(props.onGeneratePhrase).toHaveBeenCalledOnce());
+        expect(await screen.findByRole('button', { name: 'Next: check it' })).toBeInTheDocument();
+        expect(onCompleted).not.toHaveBeenCalled();
+    });
+
+    it('waits for the user without autoStart', () => {
+        const { props } = renderModal('passkey');
+        expect(props.onSetupPasskey).not.toHaveBeenCalled();
     });
 
     it('waits for phrase confirmation before reporting completion', async () => {

@@ -46,7 +46,7 @@ export const CHUNK_PREFETCH_ELEMENT_ID = 'lc-chunk-prefetch';
  * helpers/prefetchChunk; values are paths relative to the learn-card-app root (same as Vite's
  * PREFETCH_CHUNKS list in vite.config.mts).
  *
- * Keep in sync with ROUTE_WARM_KEYS below and with ROUTE_PRELOAD in Routes.tsx.
+ * Keep in sync with ROUTE_WARM_KEYS below and with ROUTE_PRELOAD in AppRoutes.tsx.
  */
 export const PREFETCH_CHUNKS = {
     'my-learncard': 'src/components/learncard/MyLearnCardModalContent.tsx',
@@ -121,6 +121,20 @@ export const ROUTE_WARM_KEYS: Record<string, PrefetchChunkKey> = {
     '/resume-builder': 'resume-builder',
 };
 
+export type PrefetchChunkList = Record<keyof typeof PREFETCH_CHUNKS, string[]>;
+
+/** Dev has no chunks: list the source module, which is what the dev server's import() requests. */
+export const devChunkPrefetchList = (base: string): PrefetchChunkList =>
+    Object.fromEntries(
+        Object.entries(PREFETCH_CHUNKS).map(([key, source]) => [key, [`${base}${source}`]])
+    ) as PrefetchChunkList;
+
+/** The JSON element prefetchChunk reads, as HTML. `<` is escaped so the JSON cannot end the tag. */
+export const chunkPrefetchElementHtml = (list: PrefetchChunkList): string =>
+    `<script type="application/json" id="${CHUNK_PREFETCH_ELEMENT_ID}">${JSON.stringify(
+        list
+    ).replace(/</g, '\\u003c')}</script>`;
+
 const staticClosure = (bundle: Record<string, BundleChunk>, start: string): Set<string> => {
     const seen = new Set<string>();
     const visit = (fileName: string) => {
@@ -137,18 +151,20 @@ const cssOf = (bundle: Record<string, BundleChunk>, files: Set<string>): Set<str
     new Set([...files].flatMap(file => [...(bundle[file]?.viteMetadata?.importedCss ?? [])]));
 
 /**
- * Files (relative to the build root) that loading `moduleId` will request and the entry page
- * hasn't already loaded: its chunk, its static imports, and their CSS. Empty when no chunk
- * contains the module, or when the entry already loaded that chunk.
+ * Files (relative to the build root) that loading `moduleId` will request and the page hasn't
+ * already loaded from its entry chunks: its chunk, its static imports, and their CSS. Empty when
+ * no chunk contains the module, or when an entry already loaded that chunk.
  */
 export const chunkPrefetchFiles = (
     bundle: Record<string, BundleChunk>,
-    entryFileName: string,
+    entryFileNames: string | readonly string[],
     moduleId: string
 ): string[] => {
     const target = findPrefetchChunk(bundle, moduleId);
     if (!target) return [];
-    const loaded = staticClosure(bundle, entryFileName);
+    const loaded = new Set(
+        [entryFileNames].flat().flatMap(entryFileName => [...staticClosure(bundle, entryFileName)])
+    );
     const needed = [...staticClosure(bundle, target.fileName)].filter(file => !loaded.has(file));
     const loadedCss = cssOf(bundle, loaded);
     const css = [...cssOf(bundle, new Set(needed))].filter(file => !loadedCss.has(file));

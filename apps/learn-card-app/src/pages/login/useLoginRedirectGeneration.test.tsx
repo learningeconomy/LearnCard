@@ -1,7 +1,8 @@
 import React from 'react';
 import { act, renderHook } from '@testing-library/react';
-import { createMemoryHistory } from 'history';
+import { useLocation } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+import { createTestHistory, TestRouter } from 'learn-card-base/test-utils/testRouter';
 
 import {
     commitLoginRedirectIfCurrent,
@@ -16,14 +17,19 @@ const deferred = () => {
     return { promise, resolve };
 };
 
+/** Wires the hook the way LoginContent does: RR8's location key plus the auth identity. */
+const useGenerationAtLocation = (identity: string) =>
+    useLoginRedirectGeneration(useLocation().key, identity);
+
 /** Mirrors LoginPage's commit: consume the pending redirect, navigate, PIN, onboarding. */
 const setup = (identity = 'user-a') => {
-    const history = createMemoryHistory({ initialEntries: ['/login'] });
+    const history = createTestHistory({ initialEntries: ['/login'] });
     const pending = { lcnRedirect: '/claim/abc' as string | null };
     const pin = vi.fn();
     const onboarding = vi.fn();
-    const hook = renderHook(({ id }) => useLoginRedirectGeneration(history, id), {
+    const hook = renderHook(({ id }) => useGenerationAtLocation(id), {
         initialProps: { id: identity },
+        wrapper: ({ children }) => <TestRouter history={history}>{children}</TestRouter>,
     });
 
     const attempt = (path: string, prime: Promise<void>) => {
@@ -35,7 +41,7 @@ const setup = (identity = 'user-a') => {
             () => prime,
             () => {
                 pending.lcnRedirect = null;
-                history.push(path);
+                void history.push(path);
                 pin();
                 onboarding();
             }
@@ -82,7 +88,7 @@ describe('login redirect ownership across a deferred dashboard prime', () => {
         const prime = deferred();
         const stale = attempt('/dashboard', prime.promise);
 
-        act(() => history.push('/wallet'));
+        await act(() => history.push('/wallet'));
         prime.resolve();
 
         await expect(stale).resolves.toBe(false);
@@ -126,9 +132,13 @@ describe('login redirect ownership across a deferred dashboard prime', () => {
     });
 
     it('does not treat a StrictMode effect replay as an unmount', async () => {
-        const history = createMemoryHistory({ initialEntries: ['/login'] });
-        const { result } = renderHook(() => useLoginRedirectGeneration(history, 'user-a'), {
-            wrapper: ({ children }) => <React.StrictMode>{children}</React.StrictMode>,
+        const history = createTestHistory({ initialEntries: ['/login'] });
+        const { result } = renderHook(() => useGenerationAtLocation('user-a'), {
+            wrapper: ({ children }) => (
+                <React.StrictMode>
+                    <TestRouter history={history}>{children}</TestRouter>
+                </React.StrictMode>
+            ),
         });
         const owner = result.current;
         const generation = owner.begin();

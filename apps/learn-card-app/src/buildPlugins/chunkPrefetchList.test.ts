@@ -4,7 +4,14 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { chunkPrefetchFiles, PREFETCH_CHUNKS, type BundleChunk } from './chunkPrefetchList';
+import {
+    chunkPrefetchElementHtml,
+    chunkPrefetchFiles,
+    devChunkPrefetchList,
+    PREFETCH_CHUNKS,
+    type BundleChunk,
+    type PrefetchChunkList,
+} from './chunkPrefetchList';
 
 const chunk = (
     fileName: string,
@@ -103,6 +110,16 @@ describe('chunkPrefetchFiles', () => {
                 inEntry,
                 'assets/index.js',
                 '/app/src/pages/issue/IssueCredentialPage.tsx'
+            )
+        ).toEqual([]);
+    });
+
+    it('skips files any entry already loads (React Router loads route modules and the client entry)', () => {
+        expect(
+            chunkPrefetchFiles(
+                bundle,
+                ['assets/index.js', 'assets/PhoneForm.js'],
+                '/app/src/Modal.tsx'
             )
         ).toEqual([]);
     });
@@ -227,5 +244,23 @@ describe('PREFETCH_CHUNKS split points', () => {
             }
         }
         expect(violations).toEqual([]);
+    });
+});
+
+describe('chunk prefetch element', () => {
+    it('lists source modules in dev', () => {
+        const list = devChunkPrefetchList('/');
+        expect(Object.keys(list)).toEqual(Object.keys(PREFETCH_CHUNKS));
+        expect(list['my-learncard']).toEqual([
+            '/src/components/learncard/MyLearnCardModalContent.tsx',
+        ]);
+    });
+
+    it('escapes < so the JSON cannot close the script element', () => {
+        expect(
+            chunkPrefetchElementHtml({ 'my-learncard': ['/a</script>.js'] } as PrefetchChunkList)
+        ).toBe(
+            '<script type="application/json" id="lc-chunk-prefetch">{"my-learncard":["/a\\u003c/script>.js"]}</script>'
+        );
     });
 });

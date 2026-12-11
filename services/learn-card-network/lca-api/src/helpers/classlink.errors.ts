@@ -21,12 +21,33 @@ export class ClassLinkStateIdMissing extends TRPCError {
     }
 }
 
+/**
+ * ClassLink verified the user but sent no roster ID (`classLink_sourcedId`), which we need to
+ * identify the account. Usually an account the district has not rostered.
+ */
+export class ClassLinkAccountNotRostered extends TRPCError {
+    readonly messageKey = 'classlink.accountNotRostered';
+
+    constructor() {
+        super({
+            code: 'BAD_REQUEST',
+            message:
+                "Your school hasn't set up this ClassLink account for LearnCard yet. Please contact your school.",
+        });
+        this.name = 'ClassLinkAccountNotRostered';
+    }
+}
+
+/**
+ * A rejected sign-in code or token. BAD_REQUEST rather than UNAUTHORIZED: a 401 tells the
+ * client its own session expired, so it refreshes and resends, replaying a single-use code.
+ */
 export class ClassLinkTokenInvalid extends TRPCError {
     readonly messageKey = 'classlink.tokenInvalid';
 
     constructor() {
         super({
-            code: 'UNAUTHORIZED',
+            code: 'BAD_REQUEST',
             message: 'We could not verify your sign-in. Please try again.',
         });
         this.name = 'ClassLinkTokenInvalid';
