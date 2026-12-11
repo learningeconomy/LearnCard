@@ -51,7 +51,7 @@
         "medianDefinition": "Al menos la mitad de los trabajadores gana igual o menos que la mediana, y al menos la mitad gana igual o más.",
         "middle80": "80 % central de los salarios: de {{lower}} a {{upper}} {{unit}}",
         "percentiles": "Del percentil 10 al 90",
-        "rangeDefinition": "Aproximadamente el 10 % gana menos que el valor inferior y aproximadamente el 10 % gana más que el superior.",
+        "rangeDefinition": "Los valores inferior y superior representan los salarios publicados de los percentiles 10 y 90 para esta ocupación.",
         "currencyUnavailable": "Moneda no disponible.",
         "unavailable": "Información salarial no disponible.",
         "medianUnavailable": "Salario mediano no disponible.",

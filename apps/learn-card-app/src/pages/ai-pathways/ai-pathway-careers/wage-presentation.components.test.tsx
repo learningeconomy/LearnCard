@@ -33,6 +33,9 @@ vi.mock('../../../helpers/globalSkillFrameworks.helpers', () => ({
     },
 }));
 
+const rangeExplanation =
+    'The lower and upper values represent the reported 10th- and 90th-percentile wages for this occupation.';
+
 // Entirely synthetic: not a captured CareerOneStop response or verified metadata.
 const wage: WageItem = {
     RateType: 'Annual',
@@ -64,6 +67,23 @@ afterEach(() => {
 });
 
 describe('career wage summaries with synthetic fixtures', () => {
+    it.each([false, true])(
+        'describes reported endpoints without strict tail counts when endpoints coincide=%j',
+        equal => {
+            const row = equal
+                ? { ...wage, Pct10: '100', Pct25: '100', Median: '100', Pct75: '100', Pct90: '100' }
+                : { ...wage, Pct25: wage.Median, Pct75: wage.Median };
+            render(<AiPathwayCareerSalaries occupation={occupation([row])} />);
+            expect(screen.getByText(rangeExplanation)).toBeVisible();
+            expect(screen.getByText('Middle 80% of wages')).toBeVisible();
+            expect(screen.getByText('10th to 90th percentile')).toBeVisible();
+            expect(
+                screen.getByText(equal ? '100 to 100 per year' : '82,460 to 214,670 per year')
+            ).toBeVisible();
+            expect(screen.queryByText(/earn below|earn above/)).not.toBeInTheDocument();
+            expect(Boolean(screen.queryByTestId('percentile-plot'))).toBe(!equal);
+        }
+    );
     it('shows median and full middle-80% amounts without unverified currency', () => {
         const { container } = render(<AiPathwayAvgSalaryDisplay presentation={model()} />);
         expect(screen.getByText('Median annual wage')).toBeInTheDocument();
@@ -74,7 +94,7 @@ describe('career wage summaries with synthetic fixtures', () => {
             'aria-expanded',
             'false'
         );
-        expect(screen.getByText(/About 10% earn below/)).toBeVisible();
+        expect(screen.getByText(rangeExplanation)).toBeVisible();
         expect(screen.getByText('Currency unavailable.')).toBeVisible();
         expect(container.textContent).not.toMatch(/\$|USD|160,000|Avg\.|Base Salary/);
     });
@@ -200,7 +220,7 @@ describe('career salary consumers', () => {
             expect(Boolean(screen.queryByTestId('percentile-plot'))).toBe(!compact);
             expect(screen.queryByTestId('legacy-chart')).not.toBeInTheDocument();
             const range = screen.getByText('82,460 to 214,670 per year');
-            const explanation = screen.getByText(/About 10% earn below/);
+            const explanation = screen.getByText(rangeExplanation);
             const chart = screen.queryByTestId('percentile-plot');
             expect(
                 (chart ?? range).compareDocumentPosition(explanation) &

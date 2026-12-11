@@ -169,6 +169,11 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
                 locale === 'ar' ? 'بيانات الأجور: 2001' : 'Wage data: 2001'
             );
             await expect(widget).toContainText('USD');
+            await expect(widget).toContainText(
+                locale === 'ar'
+                    ? 'تمثل قيمتا طرفي النطاق الأجور المنشورة عند المئينين العاشر والتسعين لهذه المهنة.'
+                    : 'The lower and upper values represent the reported 10th- and 90th-percentile wages for this occupation.'
+            );
         }
         await capture('salary-widget');
         if (scenario === 'missing-hourly') {

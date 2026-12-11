@@ -51,7 +51,7 @@
         "medianDefinition": "At least half of workers earn at or below the median, and at least half earn at or above it.",
         "middle80": "Middle 80% of wages: {{lower}} to {{upper}} {{unit}}",
         "percentiles": "10th to 90th percentile",
-        "rangeDefinition": "About 10% earn below the lower value and about 10% earn above the upper value.",
+        "rangeDefinition": "The lower and upper values represent the reported 10th- and 90th-percentile wages for this occupation.",
         "currencyUnavailable": "Currency unavailable.",
         "unavailable": "Wage information unavailable.",
         "medianUnavailable": "Median wage unavailable.",
