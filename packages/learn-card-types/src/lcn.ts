@@ -1875,6 +1875,27 @@ export const RecognitionBatchIdValidator = z.strictObject({
 });
 export type RecognitionBatchId = z.infer<typeof RecognitionBatchIdValidator>;
 
+const recognitionApprovalHash = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const RecognitionBatchSelectionValidator = z
+    .array(z.strictObject({ draftId: z.uuid(), reviewDigest: recognitionApprovalHash }))
+    .min(1)
+    .max(RECOGNITION_BATCH_LIMIT)
+    .refine(selected => new Set(selected.map(item => item.draftId)).size === selected.length);
+
+export const RecognitionAuthorizeCardApprovalInputValidator = RecognitionBatchIdValidator.extend({
+    challenge: recognitionApprovalHash,
+    selected: RecognitionBatchSelectionValidator,
+});
+
+export const RecognitionCardApprovalInputValidator = RecognitionBatchIdValidator.extend({
+    verifier: recognitionApprovalHash,
+    selectedDraftIds: RecognitionBatchInputValidator.shape.draftIds.refine(
+        ids => new Set(ids).size === ids.length
+    ),
+});
+export type RecognitionCardApprovalInput = z.infer<typeof RecognitionCardApprovalInputValidator>;
+
 export const RecognitionBatchStatusValidator = RecognitionBatchIdValidator.extend({
     expiresAt: z.iso.datetime(),
     draftCount: z.number().int().positive().max(RECOGNITION_BATCH_LIMIT),

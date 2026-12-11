@@ -5,6 +5,7 @@ import { useLocation, useParams } from 'react-router';
 import { currentUserStore, switchedProfileStore, useWallet } from 'learn-card-base';
 import { networkStore } from 'learn-card-base/stores/NetworkStore';
 import type { LCNClient } from '@learncard/network-brain-client';
+import { RECOGNITION_BATCH_LIMIT, RecognitionDraftReceiptValidator } from '@learncard/types';
 
 type Batch = Awaited<ReturnType<LCNClient['recognition']['reviewBatch']['query']>>;
 type Claim = Extract<Batch['nominations'][number], { status: 'approved' }>['claim'];
@@ -21,7 +22,15 @@ const claimUrl = (claim: Claim): string => {
     return url.href;
 };
 
-const ReviewBatch = ({ batchId, suggested }: { batchId: string; suggested: string[] }) => {
+const ReviewBatch = ({
+    batchId,
+    suggested,
+    cardChallenge,
+}: {
+    batchId: string;
+    suggested: string[];
+    cardChallenge?: string;
+}) => {
     const { initWallet } = useWallet();
     const [batch, setBatch] = useState<Batch>();
     const [selected, setSelected] = useState(() => new Set(suggested));
@@ -30,6 +39,7 @@ const ReviewBatch = ({ batchId, suggested }: { batchId: string; suggested: strin
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
     const [revision, setRevision] = useState(0);
+    const [connected, setConnected] = useState(false);
 
     const load = useEffectEvent(async (signal: AbortSignal) => {
         try {
@@ -58,6 +68,7 @@ const ReviewBatch = ({ batchId, suggested }: { batchId: string; suggested: strin
             ? [{ draftId: item.draftId, reviewDigest: item.reviewDigest }]
             : []
     );
+    const selectionAvailable = !cardChallenge || chosen.length === suggested.length;
 
     const reload = () => {
         setError('');
@@ -103,6 +114,26 @@ const ReviewBatch = ({ batchId, suggested }: { batchId: string; suggested: strin
         }
     };
 
+    const connectCard = async () => {
+        if (!cardChallenge || !selectionAvailable || approving || connected) return;
+        setApproving(true);
+        setError('');
+        try {
+            const wallet = await initWallet();
+            await wallet.invoke.getLCNClient().recognition.authorizeCardApproval.mutate({
+                batchId,
+                challenge: cardChallenge,
+                selected: chosen,
+            });
+            setConnected(true);
+            setNotice('Connected. Return to ChatGPT to approve the selected nominations.');
+        } catch {
+            setError('Could not connect this card. Try again or reopen the review from ChatGPT.');
+        } finally {
+            setApproving(false);
+        }
+    };
+
     const copy = async (claim: Claim) => {
         try {
             await navigator.clipboard.writeText(claimUrl(claim));
@@ -138,6 +169,16 @@ const ReviewBatch = ({ batchId, suggested }: { batchId: string; suggested: strin
                     {batch.issuerName && (
                         <p className="text-sm text-grayscale-600">For {batch.issuerName}</p>
                     )}
+                    {cardChallenge && (
+                        <p className="text-sm text-grayscale-600">
+                            Connect this card to approve the selected nominations in ChatGPT.
+                        </p>
+                    )}
+                    {!selectionAvailable && !connected && (
+                        <p role="alert" className="text-sm text-red-700">
+                            The selection changed. Refresh the card in ChatGPT and open it again.
+                        </p>
+                    )}
                     <ul className="flex flex-col gap-3">
                         {batch.nominations.map(item => (
                             <li
@@ -151,7 +192,7 @@ const ReviewBatch = ({ batchId, suggested }: { batchId: string; suggested: strin
                                                 type="checkbox"
                                                 className="mt-1"
                                                 checked={selected.has(item.draftId)}
-                                                disabled={approving}
+                                                disabled={approving || Boolean(cardChallenge)}
                                                 onChange={event => {
                                                     const checked = event.currentTarget.checked;
                                                     setSelected(current => {
@@ -186,13 +227,15 @@ const ReviewBatch = ({ batchId, suggested }: { batchId: string; suggested: strin
                                             <p>{item.recipientProfileId}</p>
                                             <p className="font-medium text-emerald-700">Approved</p>
                                         </div>
-                                        <button
-                                            className={secondaryClass}
-                                            type="button"
-                                            onClick={() => void copy(item.claim)}
-                                        >
-                                            Copy claim link
-                                        </button>
+                                        {!cardChallenge && (
+                                            <button
+                                                className={secondaryClass}
+                                                type="button"
+                                                onClick={() => void copy(item.claim)}
+                                            >
+                                                Copy claim link
+                                            </button>
+                                        )}
                                     </div>
                                 )}
                                 {item.status === 'unavailable' && (
@@ -206,20 +249,25 @@ const ReviewBatch = ({ batchId, suggested }: { batchId: string; suggested: strin
                     <button
                         type="button"
                         className={actionClass}
-                        disabled={approving || chosen.length === 0}
-                        onClick={() => void approve()}
+                        disabled={
+                            approving || connected || !selectionAvailable || chosen.length === 0
+                        }
+                        onClick={() => void (cardChallenge ? connectCard() : approve())}
                     >
                         {approving ? (
                             <span className="inline-flex items-center gap-2">
-                                <AppSpinner name="crescent" className="h-4 w-4" /> Approving…
+                                <AppSpinner name="crescent" className="h-4 w-4" />{' '}
+                                {cardChallenge ? 'Connecting…' : 'Approving…'}
                             </span>
+                        ) : cardChallenge ? (
+                            'Connect to ChatGPT'
                         ) : (
                             'Approve selected (' + chosen.length + ')'
                         )}
                     </button>
                 </>
             )}
-            {!loading && (
+            {!loading && !connected && (
                 <button
                     type="button"
                     className={secondaryClass}
@@ -239,16 +287,28 @@ const RecognitionBatchReviewPage = () => {
     const accountId = currentUserStore.useTracked.currentUser()?.uid;
     const switchedDid = switchedProfileStore.use.switchedDid();
     const networkUrl = networkStore.use.networkUrl();
-    const suggested = (new URLSearchParams(hash.slice(1)).get('selected') ?? '').split(',');
+    const params = new URLSearchParams(hash.slice(1));
+    const suggested = (params.get('selected') ?? '').split(',').filter(Boolean);
+    const cardChallenge = params.get('cardChallenge');
+    const validCardRequest =
+        cardChallenge === null ||
+        (/^[0-9a-f]{64}$/.test(cardChallenge) &&
+            suggested.length > 0 &&
+            suggested.length <= RECOGNITION_BATCH_LIMIT &&
+            new Set(suggested).size === suggested.length &&
+            suggested.every(
+                id => RecognitionDraftReceiptValidator.shape.draftId.safeParse(id).success
+            ));
 
     return (
         <AppPage>
             <AppContent style={{ '--background': '#fff' }}>
-                {batchId && /^[0-9a-f]{64}$/.test(batchId) ? (
+                {batchId && /^[0-9a-f]{64}$/.test(batchId) && validCardRequest ? (
                     <ReviewBatch
-                        key={JSON.stringify([batchId, accountId, switchedDid, networkUrl])}
+                        key={JSON.stringify([batchId, accountId, switchedDid, networkUrl, hash])}
                         batchId={batchId}
                         suggested={suggested}
+                        cardChallenge={cardChallenge ?? undefined}
                     />
                 ) : (
                     <p className="p-4 text-grayscale-900">This review link is unavailable.</p>
