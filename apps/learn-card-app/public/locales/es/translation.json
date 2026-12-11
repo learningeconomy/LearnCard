@@ -4615,7 +4615,8 @@
     },
     "endorsement": {
         "child": {
-            "title": "Avales de este elemento",
+            "title": "Avales",
+            "count": "Avales: {{count}}",
             "wholeRecordTitle": "Avales de todo el historial de aprendizaje",
             "requested": "<0>{{name}}</0> te ha pedido que avales un solo elemento de su historial de aprendizaje.",
             "partOf": "Parte de {{title}}",

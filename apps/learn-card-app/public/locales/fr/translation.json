@@ -4615,7 +4615,8 @@
     },
     "endorsement": {
         "child": {
-            "title": "Recommandations pour cet élément",
+            "title": "Recommandations",
+            "count": "Recommandations : {{count}}",
             "wholeRecordTitle": "Recommandations pour l’ensemble du dossier d’apprentissage",
             "requested": "<0>{{name}}</0> vous a demandé de recommander un seul élément de son dossier d’apprentissage.",
             "partOf": "Fait partie de {{title}}",

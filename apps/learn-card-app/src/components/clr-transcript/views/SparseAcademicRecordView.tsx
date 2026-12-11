@@ -4,6 +4,7 @@ import { ClrRecordDetails } from '../ClrRecordDetails';
 import ClrResultWithScaleList from '../ClrResultWithScaleList';
 import ClrAwardsSection from '../ClrAwardsSection';
 import { ClrOtherRecordsSection } from '../ClrOtherRecordsSection';
+import { ClrRecordEndorsementCount } from '../../clr-renderer/ClrRecordEndorsementCount';
 
 import { formatClrDate } from 'learn-card-base/helpers/credentials/clr/renderer';
 import type { ClrTranscriptDisplayModel } from 'learn-card-base/helpers/credentials/clr/renderer';
@@ -36,6 +37,9 @@ const SparseAcademicRecordView: React.FC<{
                                 <p className="text-[15px] font-semibold text-grayscale-900 truncate">
                                     {assessment.name?.value || 'Assessment'}
                                 </p>
+                                <ClrRecordEndorsementCount
+                                    recordId={assessment.sourceCredentialId}
+                                />
                                 {assessment.earnedAt?.value && (
                                     <p className="text-xs text-grayscale-500 shrink-0">
                                         {formatClrDate(assessment.earnedAt.value)}

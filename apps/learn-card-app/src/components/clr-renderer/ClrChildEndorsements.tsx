@@ -37,11 +37,13 @@ const ClrChildEndorsements = ({
     learnerDid,
     record,
     parentTitle,
+    onEndorsementDeleted,
 }: {
     view: ClrEndorsementView;
     learnerDid?: string;
     record?: ClrNormalizedRecord;
     parentTitle: string;
+    onEndorsementDeleted?: () => void;
 }) => {
     const [selection, setSelection] = useState<{
         record: ClrNormalizedRecord | undefined;
@@ -82,6 +84,7 @@ const ClrChildEndorsements = ({
             key={selection.target.id}
             target={selection.target}
             parentTitle={parentTitle}
+            onEndorsementDeleted={onEndorsementDeleted}
         />
     ) : (
         <SharedEndorsements
@@ -95,9 +98,11 @@ const ClrChildEndorsements = ({
 const OwnedEndorsements = ({
     target,
     parentTitle,
+    onEndorsementDeleted,
 }: {
     target: ClrChildEndorsementTarget;
     parentTitle: string;
+    onEndorsementDeleted?: () => void;
 }) => {
     const { initWallet } = useWallet();
     const { presentToast } = useToast();
@@ -170,19 +175,38 @@ const OwnedEndorsements = ({
             if (!(await wallet.index.LearnCloud.remove(entry.id)))
                 throw new Error('Unable to remove endorsement');
             setEntries(previous => previous.filter(item => item.id !== entry.id));
+            onEndorsementDeleted?.();
         } catch (error) {
             log.warn('clr.endorsement.remove-failed', error);
             presentToast(m['endorsement.child.saveFailed'](), { type: ToastTypeEnum.Error });
         }
     };
 
+    const hasEndorsements = status === 'ready' && entries.length > 0;
+
     return (
         <ClrRecordDrawerSection title={m['endorsement.child.title']()} flushBodyTop>
+            {hasEndorsements && (
+                <ul className="mb-6 divide-y divide-grayscale-200">
+                    {entries.map(entry => (
+                        <ClrEndorsementEntry
+                            key={entry.id}
+                            endorsement={entry.endorsement}
+                            relationship={entry.relationship}
+                            management={{
+                                visible: entry.visible,
+                                onVisibilityChange: visible => changeVisibility(entry, visible),
+                                onDelete: () => removeEndorsement(entry),
+                            }}
+                        />
+                    ))}
+                </ul>
+            )}
             <EndorsementCard
                 credential={target.credential}
                 categoryType={categoryType}
                 clrChild={{ targetId: target.id, parentTitle }}
-                showRequestHelper={status === 'ready' && entries.length === 0}
+                showRequestHelper={status === 'ready' && !hasEndorsements}
             />
             {status === 'loading' && (
                 <p role="status" className="mt-5 text-sm text-grayscale-600">
@@ -200,22 +224,6 @@ const OwnedEndorsements = ({
                 >
                     {m['endorsement.child.loadFailed']()}
                 </button>
-            )}
-            {status === 'ready' && entries.length > 0 && (
-                <ul className="mt-6 divide-y divide-grayscale-200">
-                    {entries.map(entry => (
-                        <ClrEndorsementEntry
-                            key={entry.id}
-                            endorsement={entry.endorsement}
-                            relationship={entry.relationship}
-                            management={{
-                                visible: entry.visible,
-                                onVisibilityChange: visible => changeVisibility(entry, visible),
-                                onDelete: () => removeEndorsement(entry),
-                            }}
-                        />
-                    ))}
-                </ul>
             )}
         </ClrRecordDrawerSection>
     );

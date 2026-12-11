@@ -30,6 +30,7 @@ type ClrRecordNavigatorOptions = {
     openPanel: (panel: React.ReactElement) => void;
     verificationSession?: ClrVerificationSession;
     endorsementView?: ClrEndorsementView;
+    onEndorsementDeleted?: () => void;
 };
 
 const LiveRecordDetails = ({
@@ -68,6 +69,7 @@ export const createClrRecordNavigator = ({
     openPanel: sendPanel,
     verificationSession,
     endorsementView,
+    onEndorsementDeleted,
 }: ClrRecordNavigatorOptions): ClrRecordNavigator => {
     const openPanel = (panel: React.ReactElement) => {
         sendPanel(
@@ -90,6 +92,7 @@ export const createClrRecordNavigator = ({
                         learnerDid={model.canonical.collection.subjectId?.value}
                         record={model.canonical.records.find(record => record.id === recordId)}
                         parentTitle={model.canonical.collection.name?.value ?? ''}
+                        onEndorsementDeleted={onEndorsementDeleted}
                     />
                 </Suspense>
             ) : undefined;

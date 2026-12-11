@@ -4668,7 +4668,8 @@
     "endorsement": {
         "optional": "Optional",
         "child": {
-            "title": "Endorsements of this item",
+            "title": "Endorsements",
+            "count": "Endorsements: {{count}}",
             "wholeRecordTitle": "Endorsements of the entire learning record",
             "requested": "<0>{{name}}</0> has requested your endorsement for one item in their learning record.",
             "partOf": "Part of {{title}}",

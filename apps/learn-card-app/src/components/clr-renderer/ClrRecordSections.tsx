@@ -11,6 +11,7 @@ import { getClrSectionLabel } from './labels';
 import * as m from '../../paraglide/messages.js';
 import type { ClrVerificationSnapshot } from 'learn-card-base/helpers/credentials/clr/verification.types';
 import { ClrRecordVerification } from '../clr-transcript/ClrVerificationSummary';
+import { ClrRecordEndorsementCount } from './ClrRecordEndorsementCount';
 
 /** Shared source-backed sections; only the section labels differ by collection layout. */
 export const ClrRecordSections = ({
@@ -85,15 +86,18 @@ export const ClrRecordSections = ({
                                     }
                                     data-clr-record-id={record.id}
                                 >
-                                    <button
-                                        type="button"
-                                        onClick={() => onSelectRecord(record.id)}
-                                        className="w-full rounded-[20px] text-start text-base font-semibold text-grayscale-900 hover:text-grayscale-700 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-emerald-600 wrap-anywhere"
-                                    >
-                                        {record.name?.value ??
-                                            record.credentialName?.value ??
-                                            m['clrRenderer.recordDetails']()}
-                                    </button>
+                                    <div className="flex items-start gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => onSelectRecord(record.id)}
+                                            className="min-w-0 flex-1 rounded-[20px] text-start text-base font-semibold text-grayscale-900 hover:text-grayscale-700 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-emerald-600 wrap-anywhere"
+                                        >
+                                            {record.name?.value ??
+                                                record.credentialName?.value ??
+                                                m['clrRenderer.recordDetails']()}
+                                        </button>
+                                        <ClrRecordEndorsementCount recordId={record.id} />
+                                    </div>
                                     {record.achievementTypes.length > 0 && (
                                         <p className="text-xs text-grayscale-600">
                                             {record.achievementTypes

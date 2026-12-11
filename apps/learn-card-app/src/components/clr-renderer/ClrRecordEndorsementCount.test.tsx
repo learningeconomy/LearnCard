@@ -1,0 +1,96 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { render, screen, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import type { ClrNormalizedRecord } from 'learn-card-base/helpers/credentials/clr/types';
+import { setLocale } from '../../paraglide/runtime.js';
+import { ClrRecordEndorsementCount, ClrRecordEndorsementCounts } from './ClrRecordEndorsementCount';
+import type { ClrEndorsementView } from './ClrChildEndorsements';
+
+const wallet = vi.hoisted(() => ({ get: vi.fn(), read: vi.fn(), shared: vi.fn(), did: '' }));
+vi.mock('learn-card-base', () => ({
+    useGetCurrentLCNUser: () => ({ currentLCNUser: { did: wallet.did } }),
+    useWallet: () => ({
+        initWallet: async () => ({
+            index: { LearnCloud: { get: wallet.get } },
+            read: { get: wallet.read },
+        }),
+    }),
+}));
+vi.mock('learn-card-base/helpers/walletHelpers', () => ({ getBespokeLearnCard: async () => ({}) }));
+vi.mock('./clrChildEndorsementTarget', () => ({
+    getClrRecordEndorsementTarget: async (record: ClrNormalizedRecord) =>
+        record.id === 'unsigned' ? undefined : { id: `signed:${record.id}` },
+}));
+vi.mock('./clrChildEndorsementSharing', () => ({
+    isEndorsementOfClrChild: (subject: string, target: string) => subject === target,
+    readSharedClrChildEndorsements: wallet.shared,
+}));
+
+const records = ['course', 'project', 'unsigned'].map(id => ({ id }) as ClrNormalizedRecord);
+const owner: ClrEndorsementView = { kind: 'owner' };
+const learnerDid = 'did:web:example.com:users:learner';
+const overview = (view: ClrEndorsementView, revision = 0) => (
+    <ClrRecordEndorsementCounts
+        records={records}
+        learnerDid={learnerDid}
+        view={view}
+        revision={revision}
+    >
+        {records.map(({ id }) => (
+            <section key={id} aria-label={id}>
+                <ClrRecordEndorsementCount recordId={id} />
+            </section>
+        ))}
+    </ClrRecordEndorsementCounts>
+);
+const item = (name: string) => within(screen.getByRole('region', { name }));
+
+beforeEach(() => {
+    wallet.get.mockReset();
+    wallet.read.mockReset();
+    wallet.shared.mockReset();
+    wallet.did = learnerDid;
+    setLocale('en', { reload: false });
+});
+
+it('counts only matching indexed endorsements per child and updates after deletion', async () => {
+    const courseRow = { id: 'endorsed', uri: 'course-vc', originalCredentialId: 'signed:course' };
+    wallet.get.mockResolvedValueOnce([
+        courseRow,
+        { ...courseRow, id: 'wrong-subject', uri: 'wrong-vc' },
+        { ...courseRow, id: 'second', uri: 'second-vc' },
+        { ...courseRow, id: 'outside', originalCredentialId: 'signed:unsigned' },
+    ]);
+    wallet.read.mockImplementation(async uri =>
+        uri === 'wrong-vc' ? 'signed:project' : 'signed:course'
+    );
+    const ui = render(overview(owner));
+    expect(await item('course').findByTitle('Endorsements: 2')).toBeVisible();
+    expect(item('project').queryByTitle(/Endorsements/)).not.toBeInTheDocument();
+    expect(item('unsigned').queryByTitle(/Endorsements/)).not.toBeInTheDocument();
+    wallet.get.mockResolvedValueOnce([courseRow]);
+    ui.rerender(overview(owner, 1));
+    expect(await item('course').findByTitle('Endorsements: 1')).toBeVisible();
+
+    wallet.did = 'did:web:example.com:users:someone-else';
+    ui.rerender(overview(owner, 1));
+    expect(item('course').queryByTitle(/Endorsements/)).not.toBeInTheDocument();
+    expect(wallet.get).toHaveBeenCalledTimes(2);
+});
+
+it('shows only shared projections, never private counts, and clears them when the link changes', async () => {
+    wallet.shared.mockImplementation(async (_wallet, target, access) =>
+        target.id === 'signed:project' && access.linkSecret === 'first' ? [{}] : []
+    );
+    const view = (linkSecret: string): ClrEndorsementView => ({
+        kind: 'shared',
+        access: { share: { kind: 'managed', id: 'link', contentVersion: 1 }, linkSecret },
+    });
+    const ui = render(overview(view('first')));
+    expect(await item('project').findByTitle('Endorsements: 1')).toBeVisible();
+    expect(item('course').queryByTitle(/Endorsements/)).not.toBeInTheDocument();
+    ui.rerender(overview(view('second')));
+    expect(item('project').queryByTitle(/Endorsements/)).not.toBeInTheDocument();
+    expect(wallet.get).not.toHaveBeenCalled();
+});
