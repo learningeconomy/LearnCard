@@ -7,6 +7,7 @@ export {
     type RecognitionBatchBrain,
     type RecognitionBinding,
     type RecognitionBrain,
+    type RecognitionBrainClient,
     type RecognitionBrainOptions,
 } from './brain';
 export * from './friday-nominations';
