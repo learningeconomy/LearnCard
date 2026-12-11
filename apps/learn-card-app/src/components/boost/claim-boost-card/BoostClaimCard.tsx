@@ -71,6 +71,7 @@ import {
     type ClrChildEndorsementTarget,
 } from '../../clr-renderer/clrChildEndorsementTarget';
 import { setSharedClrChildEndorsement } from '../../clr-renderer/clrChildEndorsementSharing';
+import { indexClrChildEndorsement } from './indexClrChildEndorsement';
 
 type BoostClaimCardProps = {
     credential: VC | VP;
@@ -354,46 +355,67 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                 // LC-1853: freeze pre-mutation profile snapshot for accurate totalItemsAfter.
                 capture();
             }
+            const handleSaveFailure = (error: unknown) => {
+                if (tracksClaimAttempt) {
+                    completeClaimAttempt(AnalyticsEvents.CREDENTIAL_CLAIM_FAILED, {
+                        error_code: getClaimErrorCode(error),
+                    });
+                }
+                setIsClaimLoading(false);
+                log.error('Unable to save credential', error);
+                presentToast(m['toasts.claimOops'](), {
+                    duration: 4000,
+                    type: ToastTypeEnum.Error,
+                });
+            };
             setIsClaimLoading(true);
+            let childEndorsementId: string | undefined;
+            if (child) {
+                try {
+                    if (!credentialUri) throw new Error('Missing endorsement delivery URI');
+                    childEndorsementId = await indexClrChildEndorsement({
+                        wallet,
+                        deliveryUri: credentialUri,
+                        endorsement: credential as VC,
+                        targetId: child.id,
+                        relationship,
+                        sharedUri,
+                    });
+                } catch (error) {
+                    handleSaveFailure(error);
+                    return;
+                }
+            }
             try {
                 mutate(
                     { uri: credentialUri, metadata: notification?.data?.metadata },
                     {
-                        async onSuccess() {
+                        async onSuccess(accepted) {
                             try {
-                                if (_isEndorsement) {
-                                    const stored = await wallet.invoke.storeEndorsement(
-                                        credential as VC,
-                                        {
-                                            credentialId,
-                                            relationship,
-                                            sharedUri,
-                                            visibility: !child && visibility ? 'public' : 'private',
-                                        }
-                                    );
-                                    if (child) {
-                                        if (!stored.indexed)
-                                            throw new Error('Endorsement was not indexed');
-                                        if (visibility) {
-                                            try {
-                                                await setSharedClrChildEndorsement(
-                                                    wallet.invoke,
-                                                    child,
-                                                    stored.id,
-                                                    {
-                                                        endorsement: credential as VC,
-                                                        relationship,
-                                                    }
-                                                );
-                                            } catch (error) {
-                                                log.warn('clr.endorsement.publish-failed', error);
-                                                presentToast(
-                                                    m['endorsement.child.publishFailed'](),
-                                                    { type: ToastTypeEnum.Error }
-                                                );
-                                            }
+                                if (child && childEndorsementId) {
+                                    if (!accepted) throw new Error('Endorsement was not accepted');
+                                    if (visibility) {
+                                        try {
+                                            await setSharedClrChildEndorsement(
+                                                wallet.invoke,
+                                                child,
+                                                childEndorsementId,
+                                                { endorsement: credential as VC, relationship }
+                                            );
+                                        } catch (error) {
+                                            log.warn('clr.endorsement.publish-failed', error);
+                                            presentToast(m['endorsement.child.publishFailed'](), {
+                                                type: ToastTypeEnum.Error,
+                                            });
                                         }
                                     }
+                                } else if (_isEndorsement) {
+                                    await wallet.invoke.storeEndorsement(credential as VC, {
+                                        credentialId,
+                                        relationship,
+                                        sharedUri,
+                                        visibility: visibility ? 'public' : 'private',
+                                    });
                                 } else if (duplicateResolution.action === 'save') {
                                     const addedToWallet = await addVCtoWallet({
                                         uri: credentialUri,
@@ -404,17 +426,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                                     }
                                 }
                             } catch (error) {
-                                if (tracksClaimAttempt) {
-                                    completeClaimAttempt(AnalyticsEvents.CREDENTIAL_CLAIM_FAILED, {
-                                        error_code: getClaimErrorCode(error),
-                                    });
-                                }
-                                setIsClaimLoading(false);
-                                log.error('Unable to save accepted credential', error);
-                                presentToast(m['toasts.claimOops'](), {
-                                    duration: 4000,
-                                    type: ToastTypeEnum.Error,
-                                });
+                                handleSaveFailure(error);
                                 return;
                             }
 
