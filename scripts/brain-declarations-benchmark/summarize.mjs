@@ -13,9 +13,11 @@ export function evaluate(producer, warm, jobs) {
     assert.deepEqual(producer.identity, warm.identity);
     assert.equal(producer.task.id, targetId);
     assert.equal(producer.task.hash, warm.task.hash);
+    assert.equal(producer.task.hash, warm.cold?.task?.hash);
     assert.deepEqual(producer.plannedIds, warm.plannedIds);
     assert.deepEqual(producer.outputs, warm.outputs);
     assert.deepEqual(warm.outputs, warm.normalOutputs);
+    assert.deepEqual(warm.outputs, warm.cold?.outputs);
     assert.ok(producer.outputs.length > 0);
     assert.ok(
         producer.transport.some(e => e.operation === 'store' && e.hash === producer.task.hash)
@@ -28,6 +30,10 @@ export function evaluate(producer, warm, jobs) {
         { hash: producer.task.hash },
         warm.transport
     );
+    assert.deepEqual(
+        validateTasks(warm.cold.tasks, warm.plannedIds, 'producer', undefined, []),
+        warm.cold.task
+    );
     for (const ms of [
         producer.commandMs,
         producer.task.durationMs,
@@ -37,6 +43,9 @@ export function evaluate(producer, warm, jobs) {
         warm.clientMs,
         warm.resolutionMs,
         warm.planMs,
+        warm.cold.planMs,
+        warm.cold.commandMs,
+        warm.cold.task.durationMs,
     ])
         assert.ok(Number.isFinite(ms) && ms >= 0, 'Invalid timing');
     const jobFor = name => {
@@ -83,9 +92,11 @@ export function formatSummary({
         '',
         `Producer full graph: **${seconds(producer.commandMs)}**; fresh declaration task: **${seconds(producer.task.durationMs)}**; complete producer job: **${seconds(producerJobMs)}**; payload upload: **${seconds(uploadMs)}**.`,
         '',
-        `Consumer normal Brain graph: **${seconds(warm.normalMs)}**; cached declaration full graph: **${seconds(warm.commandMs)}**; payload download: **${seconds(downloadMs)}**; downstream client build: **${seconds(warm.clientMs)}**; resolution check: **${seconds(warm.resolutionMs)}**; complete consumer job: **${seconds(consumerJobMs)}**.`,
+        `Same consumer runner: cold declaration full graph **${seconds(warm.cold.commandMs)}**, warm full graph **${seconds(warm.commandMs)}**, difference **${seconds(warm.cold.commandMs - warm.commandMs)}**; cold declaration task **${seconds(warm.cold.task.durationMs)}**. Cold graph planning: **${seconds(warm.cold.planMs)}**; warm graph planning: **${seconds(warm.planMs)}**.`,
         '',
-        'One sample per arm on different runners; the normal and pilot builds do different work. No reliable cached-task restore duration or PR critical-path savings can be inferred. This proof does not cache tests or modify production CI.',
+        `Consumer normal Brain graph: **${seconds(warm.normalMs)}**; payload download: **${seconds(downloadMs)}**; downstream client build: **${seconds(warm.clientMs)}**; resolution check: **${seconds(warm.resolutionMs)}**; complete consumer job: **${seconds(consumerJobMs)}**.`,
+        '',
+        'One same-runner cold/warm pair, with cold always first: filesystem and toolchain warming may bias the difference. The normal and pilot builds do different work. No reliable cached-task restore duration or PR critical-path savings can be inferred. This proof does not cache tests or modify production CI.',
         '',
     ].join('\n');
 }

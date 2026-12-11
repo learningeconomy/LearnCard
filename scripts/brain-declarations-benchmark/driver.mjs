@@ -7,7 +7,11 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { cacheServer, digest } from '../nx-artifact-cache/transport.mjs';
 import { targetId, validateGraph, verifySource } from './prepare.mjs';
-import { declarationManifest, overlayDeclarations } from './declarations.mjs';
+import {
+    declarationManifest,
+    overlayDeclarations,
+    validateClientOutputs,
+} from './declarations.mjs';
 
 const hook = 'nx-cache-pilot-observer.cjs';
 const outputDir = 'services/learn-card-network/brain-service/dist-declarations-pilot';
@@ -58,9 +62,9 @@ export function validateTasks(tasks, plannedIds, mode, manifest, events) {
     return task;
 }
 
-const command = (args, env) =>
+export const command = (args, env, options = {}) =>
     new Promise((resolve, reject) => {
-        const child = spawn('bun', args, { env, stdio: 'inherit' });
+        const child = spawn('bun', args, { ...options, env, stdio: 'inherit' });
         child.once('error', reject);
         child.once('close', code =>
             code === 0 ? resolve() : reject(new Error(`Nx exited with ${code ?? 'signal'}`))
@@ -139,6 +143,9 @@ async function main() {
             });
             normalMs = performance.now() - start;
             normalOutputs = await declarationManifest(normalDir);
+            // Do not reuse metadata or local results created by the normal build.
+            await rm(env.NX_CACHE_DIRECTORY, { recursive: true, force: true });
+            await rm(env.NX_WORKSPACE_DATA_DIRECTORY, { recursive: true, force: true });
         }
         const graphPath = path.join(resultPath, 'graph.json');
         const planStarted = performance.now();
@@ -146,6 +153,39 @@ async function main() {
         const planMs = performance.now() - planStarted;
         const plannedIds = validateGraph(JSON.parse(await readFile(graphPath, 'utf8')));
         const manifest = mode === 'warm' ? await verifyPayload(payloadPath, identity) : undefined;
+        let cold;
+        if (mode === 'warm') {
+            // Same runner, graph and source as the warm pass; cache reads and
+            // writes are disabled and workspace state is separate.
+            const coldEnv = {
+                ...env,
+                NX_SKIP_NX_CACHE: 'true',
+                NX_CACHE_DIRECTORY: path.join(resultPath, 'cold-local-cache'),
+                NX_WORKSPACE_DATA_DIRECTORY: path.join(resultPath, 'cold-workspace-data'),
+                LC_NX_PILOT_TASKS: path.join(resultPath, 'cold-tasks.json'),
+            };
+            const coldGraphPath = path.join(resultPath, 'cold-graph.json');
+            const coldPlanStart = performance.now();
+            await command(['x', 'nx', 'run', targetId, `--graph=${coldGraphPath}`], coldEnv);
+            const planMs = performance.now() - coldPlanStart;
+            assert.deepEqual(
+                validateGraph(JSON.parse(await readFile(coldGraphPath, 'utf8'))),
+                plannedIds,
+                'Cold and warm task graphs differ'
+            );
+            await rm(outputDir, { recursive: true, force: true });
+            const coldStart = performance.now();
+            await command(['x', 'nx', 'run', targetId], coldEnv);
+            const commandMs = performance.now() - coldStart;
+            const tasks = JSON.parse(await readFile(coldEnv.LC_NX_PILOT_TASKS, 'utf8'));
+            const task = validateTasks(tasks, plannedIds, 'producer', undefined, []);
+            assert.equal(task.hash, manifest.hash, 'Cold task hash differs from producer');
+            const outputs = await declarationManifest(outputDir, true);
+            assert.deepEqual(outputs, manifest.outputs, 'Cold and producer declarations differ');
+            assert.deepEqual(outputs, normalOutputs, 'Cold and normal declarations differ');
+            cold = { planMs, commandMs, task, tasks, outputs };
+            await rm(outputDir, { recursive: true, force: true });
+        }
         if (mode !== 'off') {
             server = await cacheServer(payloadPath, { writable: mode === 'producer' });
             env.NX_SELF_HOSTED_REMOTE_CACHE_SERVER = server.url;
@@ -189,10 +229,10 @@ async function main() {
                 'Client did not resolve restored Brain declarations'
             );
             const clientStart = performance.now();
-            await command(
-                ['--cwd', 'packages/learn-card-network/brain-client', 'run', 'build'],
-                env
-            );
+            const clientDir = 'packages/learn-card-network/brain-client';
+            await rm(path.join(clientDir, 'dist'), { recursive: true, force: true });
+            await command(['run', 'build'], env, { cwd: clientDir });
+            await validateClientOutputs(path.join(clientDir, 'dist'));
             clientMs = performance.now() - clientStart;
             assert.deepEqual(
                 await declarationManifest(normalDir),
@@ -249,6 +289,7 @@ async function main() {
                     plannedIds,
                     planMs,
                     commandMs,
+                    cold,
                     normalMs,
                     clientMs,
                     resolutionMs,

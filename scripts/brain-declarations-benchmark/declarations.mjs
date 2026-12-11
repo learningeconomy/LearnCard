@@ -57,3 +57,23 @@ export async function overlayDeclarations(pilot, normal, expected) {
     }
     assert.deepEqual(await declarationManifest(normal), expected, 'Overlay declarations differ');
 }
+
+// A successful shell exit alone is insufficient: Bun can print usage and exit
+// zero for an invalid invocation. Require the actual client build products.
+export async function validateClientOutputs(directory) {
+    const files = [
+        'index.cjs',
+        'brain-client.esm.js',
+        'brain-client.cjs.development.cjs',
+        'brain-client.cjs.production.min.cjs',
+        'index.d.ts',
+        'index.d.cts',
+    ];
+    for (const name of files) {
+        const stat = await lstat(path.join(directory, name));
+        assert.ok(
+            stat.isFile() && !stat.isSymbolicLink() && stat.size > 0,
+            `Missing or empty client output ${name}`
+        );
+    }
+}

@@ -1,17 +1,68 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+    chmod,
+    mkdtemp,
+    mkdir,
+    readFile,
+    realpath,
+    rm,
+    symlink,
+    writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { declarationManifest, overlayDeclarations } from './declarations.mjs';
+import {
+    declarationManifest,
+    overlayDeclarations,
+    validateClientOutputs,
+} from './declarations.mjs';
 import { validateGraph, targetId } from './prepare.mjs';
-import { validateTasks } from './driver.mjs';
+import { command, validateTasks } from './driver.mjs';
 import { evaluate, formatSummary } from './summarize.mjs';
 
 async function write(root, file, content) {
     await mkdir(path.dirname(path.join(root, file)), { recursive: true });
     await writeFile(path.join(root, file), content);
 }
+
+test('client build runs Bun in the client directory and requires freshly generated products', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'brain-client-probe-'));
+    try {
+        const bin = path.join(root, 'bin');
+        const client = path.join(root, 'client');
+        const output = path.join(client, 'dist');
+        const probe = path.join(root, 'invocation');
+        await mkdir(bin);
+        await mkdir(client);
+        await writeFile(
+            path.join(bin, 'bun'),
+            '#!/bin/sh\nprintf "%s\\n%s %s\\n" "$PWD" "$1" "$2" > "$CLIENT_PROBE"\n'
+        );
+        await chmod(path.join(bin, 'bun'), 0o755);
+        await command(
+            ['run', 'build'],
+            { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLIENT_PROBE: probe },
+            { cwd: client }
+        );
+        assert.equal(await readFile(probe, 'utf8'), `${await realpath(client)}\nrun build\n`);
+        await assert.rejects(validateClientOutputs(output));
+        for (const name of [
+            'index.cjs',
+            'brain-client.esm.js',
+            'brain-client.cjs.development.cjs',
+            'brain-client.cjs.production.min.cjs',
+            'index.d.ts',
+            'index.d.cts',
+        ])
+            await write(output, name, 'generated');
+        await validateClientOutputs(output);
+        await writeFile(path.join(output, 'index.d.ts'), '');
+        await assert.rejects(validateClientOutputs(output), /empty client output/);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
 
 test('compares all declaration and map paths and bytes, retaining bundle on overlay', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'brain-dts-'));
@@ -108,6 +159,13 @@ test('summary requires identical normal output and real cache hit', () => {
         plannedIds: ids,
         outputs: structuredClone(outputs),
         normalOutputs: structuredClone(outputs),
+        cold: {
+            task: { ...base },
+            tasks: [{ ...base }, dependency],
+            outputs: structuredClone(outputs),
+            commandMs: 2000,
+            planMs: 100,
+        },
         transport: [{ operation: 'hit', hash }],
         commandMs: 1000,
         normalMs: 3000,
@@ -142,4 +200,13 @@ test('summary requires identical normal output and real cache hit', () => {
     const miss = structuredClone(warm);
     miss.transport = [];
     assert.throws(() => evaluate(producer, miss, jobs), /hit/);
+    const coldMiss = structuredClone(warm);
+    coldMiss.cold.tasks[0].status = 'remote-cache';
+    assert.throws(() => evaluate(producer, coldMiss, jobs));
+    const coldHash = structuredClone(warm);
+    coldHash.cold.task.hash = '99999999';
+    assert.throws(() => evaluate(producer, coldHash, jobs));
+    const coldOutput = structuredClone(warm);
+    coldOutput.cold.outputs[0].sha256 = 'different';
+    assert.throws(() => evaluate(producer, coldOutput, jobs));
 });
