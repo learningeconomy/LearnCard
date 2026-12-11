@@ -12,7 +12,9 @@ import {
     type McpToolResponse,
 } from '@learncard/mcp';
 
+import { REGISTERED_CATEGORY_IDS } from '../v1/schemas';
 import type { HcpV1Caller, HcpV1Deps } from '../v1/service/deps';
+import { OAUTH_GRANT_PURPOSE_CODE } from '../v1/service/oauth-consent';
 import {
     createEntry,
     getEntry,
@@ -44,7 +46,7 @@ export type HcpMcpToolDeps = {
 const NOT_IMPLEMENTED_REPORT_SHARING =
     'hcp_reportSharing is not implemented in HCP v1; onward-sharing audit is planned (Draft 3 §5.2.8).';
 
-const clientCaller = (did: string): HcpV1Caller => ({ did, subjectDid: null });
+export const clientCaller = (did: string): HcpV1Caller => ({ did, subjectDid: null });
 
 const run = async (
     deps: HcpMcpToolDeps,
@@ -65,17 +67,31 @@ const run = async (
     }
 };
 
+/** The grant resource (grant-resource.ts) names the caller's exact purposes and categories. */
+const purposeInput = z
+    .string()
+    .url()
+    .describe(
+        `A purpose URI the grant reads for, matched exactly. A grant from OAuth sign-in reads for ${OAUTH_GRANT_PURPOSE_CODE}. Read the hcp://grant resource for this grant's purposes.`
+    );
+
+const categoriesInput = z
+    .array(z.string())
+    .describe(
+        `Category ids to search, e.g. ${REGISTERED_CATEGORY_IDS.join(', ')}. Use the id, not the OAuth scope (general_preferences, not hcp:general_preferences:read). Omit to search every category the grant reads.`
+    );
+
 const queryInputSchema = {
     query: z.string().min(1).max(2000),
-    purpose: z.string().url(),
-    categories: z.array(z.string()).optional(),
+    purpose: purposeInput,
+    categories: categoriesInput.optional(),
     purposeDescription: z.string().max(2000).optional(),
     maxEntries: z.number().int().min(1).max(20).optional(),
 };
 
 const getEntryInputSchema = {
     ref: z.string().min(1),
-    purpose: z.string().url(),
+    purpose: purposeInput,
     purposeDescription: z.string().max(2000).optional(),
     version: z.number().int().min(1).optional(),
 };
