@@ -110,6 +110,7 @@ export const DEFAULT_LEARNCARD_TENANT_CONFIG: TenantConfig = {
         classlinkTranscriptOptIn: false,
         classlinkPersonalEmail: false,
         classlinkKeepAccount: false,
+        classlinkPersonalEmailLoginHint: false,
         schoolConnect: false,
         pathways: false,
         dashboardHome: false,
