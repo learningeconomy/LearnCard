@@ -82,4 +82,21 @@ export const getClient = async (
     return trpc;
 };
 
+/**
+ * Client for lca-api's open (unauthenticated) procedures, such as ClassLink's authorize-URL and
+ * code-exchange routes. It sends no DID-Auth header, so it needs no wallet, no signing and no
+ * challenge requests: each call is a single HTTP request. Authenticated procedures called through
+ * it are rejected by the server; use {@link getClient} for those.
+ */
+export const getOpenClient = (url: string, extraHeaders?: Record<string, string>): Client =>
+    createTRPCClient<AppRouter>({
+        links: [
+            httpBatchLink({
+                url,
+                maxURLLength: LCA_API_MAX_URL_LENGTH,
+                ...(extraHeaders ? { headers: extraHeaders } : {}),
+            }),
+        ],
+    }) as Client;
+
 export default getClient;
