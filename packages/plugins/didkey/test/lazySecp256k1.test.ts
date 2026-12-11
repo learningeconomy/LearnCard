@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { getDidKeyPlugin } from '../src';
+import { deriveSecp256k1KeyBytesFromSeed, getDidKeyPlugin } from '../src';
 
 const makeLearnCard = () => {
     const invoke = {
@@ -39,10 +39,12 @@ describe('getDidKeyPlugin secp256k1', () => {
         expect(plugin.methods.getSubjectKeypair(learnCard, 'secp256k1')).toMatchObject({
             crv: 'secp256k1',
         });
+        const rawSeedBytes = new Uint8Array(32).fill(0x11);
+        const derivedSecpBytes = deriveSecp256k1KeyBytesFromSeed(rawSeedBytes);
+
         expect(invoke.generateSecp256k1KeyFromBytes).toHaveBeenCalledTimes(1);
-        expect(invoke.generateSecp256k1KeyFromBytes).toHaveBeenCalledWith(
-            new Uint8Array(32).fill(0x11)
-        );
+        expect(invoke.generateSecp256k1KeyFromBytes).toHaveBeenCalledWith(derivedSecpBytes);
+        expect(invoke.generateSecp256k1KeyFromBytes).not.toHaveBeenCalledWith(rawSeedBytes);
     });
 
     it('still rejects unknown algorithms', async () => {

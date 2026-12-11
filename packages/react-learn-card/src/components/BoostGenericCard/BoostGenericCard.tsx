@@ -23,6 +23,7 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
     customThumbComponent,
     innerOnClick,
     openDisabled,
+    openButtonAttributes,
     bgImgSrc,
     issuerName,
     customIssuerName,
@@ -39,6 +40,9 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
     lifecycleStatus = 'active',
 }) => {
     const t = useT();
+    const titleId = React.useId();
+    const issuerId = `${titleId}-issuer`;
+    const openLabel = openButtonAttributes?.['aria-label'];
     const thumbClass = TYPE_TO_WALLET_DARK_COLOR[type]
         ? `bg-${TYPE_TO_WALLET_DARK_COLOR[type]}`
         : 'bg-grayscale-50';
@@ -64,22 +68,23 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
         <div
             className={`boost-generic-card-wrapper flex bg-white flex-col shadow-bottom relative p-0 w-[160px] h-[285px] rounded-[20px] overflow-hidden ${className}`}
         >
+            <button
+                id={openButtonAttributes?.id}
+                aria-label={openLabel}
+                aria-labelledby={openLabel ? undefined : `${titleId} ${issuerId}`}
+                type="button"
+                disabled={openDisabled}
+                className="boost-generic-card-button absolute inset-0 z-10 h-full w-full appearance-none rounded-[20px] border-0 bg-transparent p-0"
+                onClick={handleInnerClick}
+            />
+
             {isInactive && (
                 <span
-                    className={`absolute top-[8px] ${pillLeft} z-20 rounded-full px-[9px] py-[3px] text-[10px] font-extrabold uppercase tracking-wide text-white`}
+                    className={`pointer-events-none absolute top-[8px] ${pillLeft} z-20 rounded-full px-[9px] py-[3px] text-[10px] font-extrabold uppercase tracking-wide text-white`}
                     style={{ backgroundColor: pillBg }}
                 >
                     {pillLabel}
                 </span>
-            )}
-
-            {optionsTriggerOnClick && (
-                <section
-                    className="absolute cursor-pointer h-[30px] w-[30px] top-[5px] right-[5px] rounded-full bg-white/70 flex items-center justify-center z-20"
-                    onClick={handleOptionsClick}
-                >
-                    <ThreeDotVertical className="h-[20px] w-[20px] text-grayscale-900" />
-                </section>
             )}
 
             {bgImgSrc && (
@@ -91,21 +96,9 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
                 </section>
             )}
 
-            <button
-                type="button"
-                disabled={openDisabled}
-                className="boost-generic-card-button z-10 flex flex-col grow rounded-[20px]"
-                onClick={handleInnerClick}
-            >
-                {/* Thumbnail — filter on the wrapper so it desaturates a
-                    customThumbComponent too, not just the default thumb section.
-                    The explicit width is load-bearing on iOS 18 WebKit: a bare block
-                    child of a <button> flex container is laid out shrink-to-fit there
-                    (UA align-items: flex-start per the HTML spec), so without it the
-                    badge collapses to its 116px circle and the header artwork stops
-                    running under the options button. iOS 26+/desktop engines compute
-                    align-items: normal and stretch, which masks the bug (LC-2066).
-                    width is spread last so nothing can ever override it. */}
+            {/* Positioned artwork can overlap the opener without intercepting taps. */}
+            <div className="pointer-events-none relative flex grow flex-col">
+                {/* Preserve the full-width iOS 18 thumbnail and its lifecycle filter (LC-2066). */}
                 <div style={{ ...inactiveMediaStyle, width: '100%' }}>
                     {customThumbComponent || (
                         <section className={defaultThumbClass}>
@@ -133,41 +126,43 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
                 >
                     <div className="px-1 flex flex-col items-center justify-center w-full">
                         {/* Title - dynamically size based on length */}
-                        {!customTitle ? (
-                            <p
-                                className={`
-                                ${customHeaderClass}
-                                font-medium text-center text-grayscale-900 line-clamp-2
-                                h-[50px] flex items-center justify-center
-                                ${
-                                    (title?.length ?? 0) > 35
-                                        ? 'text-[13px] leading-tight'
-                                        : 'text-[16px]'
-                                }
-                            `}
-                                style={inactiveTextStyle}
-                                title={title}
-                            >
-                                {title}
-                            </p>
-                        ) : (
-                            customTitle
-                        )}
+                        <div id={titleId} className="w-full">
+                            {customTitle || (
+                                <p
+                                    className={`
+                                    ${customHeaderClass}
+                                    font-medium text-center text-grayscale-900 line-clamp-2
+                                    h-[50px] flex items-center justify-center
+                                    ${
+                                        (title?.length ?? 0) > 35
+                                            ? 'text-[13px] leading-tight'
+                                            : 'text-[16px]'
+                                    }
+                                `}
+                                    style={inactiveTextStyle}
+                                    title={title}
+                                >
+                                    {title}
+                                </p>
+                            )}
+                        </div>
 
                         {/* Verifier & Issuer */}
                         <div className="mt-1 w-full px-4 text-center">
-                            <span className="line-clamp-2 wrap-break-word text-[12px] leading-snug text-grayscale-700">
+                            <div className="line-clamp-2 wrap-break-word text-[12px] leading-snug text-grayscale-700">
                                 {verifierBadge && (
-                                    <span className="mr-1 inline-block align-middle">
+                                    <div className="pointer-events-auto relative z-20 mr-1 inline-block align-middle">
                                         {verifierBadge}
-                                    </span>
+                                    </div>
                                 )}
-                                {customIssuerName || (
-                                    <span className="font-bold" style={inactiveTextStyle}>
-                                        {issuerName}
-                                    </span>
-                                )}
-                            </span>
+                                <div id={issuerId} className="inline">
+                                    {customIssuerName || (
+                                        <span className="font-bold" style={inactiveTextStyle}>
+                                            {issuerName}
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
                         </div>
 
                         {/* Date */}
@@ -179,11 +174,7 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
 
                         {/* Skills count if in modal */}
                         {isInSkillsModal && credential && (
-                            <AlignmentSkillsCount
-                                credential={credential}
-                                onClick={handleInnerClick}
-                                className="mt-[16px]"
-                            />
+                            <AlignmentSkillsCount credential={credential} className="mt-[16px]" />
                         )}
                     </div>
 
@@ -201,7 +192,18 @@ export const BoostGenericCard: React.FC<BoostGenericCardProps> = ({
                         </div>
                     )}
                 </section>
-            </button>
+            </div>
+
+            {optionsTriggerOnClick && (
+                <button
+                    type="button"
+                    aria-label={t('credential.moreOptions')}
+                    className="absolute top-[5px] right-[5px] z-20 flex h-[30px] w-[30px] cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-white/70 p-0"
+                    onClick={handleOptionsClick}
+                >
+                    <ThreeDotVertical className="h-[20px] w-[20px] text-grayscale-900" />
+                </button>
+            )}
 
             {/* Optional Check Button overlay */}
             {showChecked && (

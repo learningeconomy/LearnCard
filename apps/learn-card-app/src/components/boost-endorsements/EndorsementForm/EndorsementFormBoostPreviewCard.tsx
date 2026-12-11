@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { type JSX } from 'react';
 
 import SlimCaretRight from '../../svgs/SlimCaretRight';
 import { sanitizeImageUrl } from '@learncard/helpers';

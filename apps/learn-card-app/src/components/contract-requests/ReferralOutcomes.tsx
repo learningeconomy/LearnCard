@@ -36,7 +36,9 @@ export const ReferralOutcomes: React.FC<{
     const [busy, setBusy] = useState<string>();
     const [error, setError] = useState<string>();
     const [notice, setNotice] = useState<string>();
-    const uploaded = useRef<{ uri: string; audience: string; profileDid: string }>();
+    const uploaded = useRef<{ uri: string; audience: string; profileDid: string } | undefined>(
+        undefined
+    );
     const mounted = useRef(false);
     useEffect(() => {
         mounted.current = true;

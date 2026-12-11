@@ -23,6 +23,8 @@ export type LearnCloudPluginDependentMethods = {
     ) => Promise<VC>;
     crypto: () => Crypto;
     hash?: (message: string, algorithm?: string) => Promise<string | undefined>;
+    /** Raw hex seed, provided by @learncard/didkey-plugin. Used as the index HMAC key input. */
+    getKey?: () => string;
 };
 
 /** @group LearnCloud Plugin */

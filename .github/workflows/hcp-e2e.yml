@@ -1,0 +1,92 @@
+# HCP E2E (LC-2419): the app's /hcp/connect consent (direct, contract and OAuth sign-in
+# links) and an MCP client on a token from that consent, against a slim local stack:
+# Neo4j (container), the brain, the HCP OAuth AS + MCP sidecar and the app's Vite dev
+# server. Playwright starts the last three (apps/learn-card-app/playwright.hcp.config.ts).
+# No hosted services, no paid APIs; secrets are made fresh per run and masked.
+# PR-only on purpose: a main-capable trigger would also need an entry in
+# failure-notification.yml (see .github/tests/test-failure-notification.test.cjs).
+
+name: HCP E2E
+
+on:
+    pull_request:
+        types: [opened, synchronize, reopened]
+        paths:
+            - '.github/workflows/hcp-e2e.yml'
+            - 'apps/learn-card-app/**'
+            - 'packages/**'
+            - 'services/learn-card-network/brain-service/**'
+            - 'bun.lock'
+
+concurrency:
+    group: hcp-e2e-${{ github.head_ref || github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+env:
+    CI: true
+
+jobs:
+    hcp-e2e:
+        name: HCP connect, consent and MCP client (Playwright)
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        steps:
+            - name: Checkout Repo
+              uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            - name: Use Composite Setup Action
+              uses: ./.github/actions/setup
+              with:
+                  save-cache: 'false'
+
+            - name: Make test-only secrets
+              run: |
+                  for name in NEO4J_PASSWORD HCP_OAUTH_TOKEN_SECRET HCP_E2E_BRAIN_SEED; do
+                      value=$(openssl rand -hex 32)
+                      echo "::add-mask::$value"
+                      echo "$name=$value" >> "$GITHUB_ENV"
+                  done
+
+            - name: Start Neo4j on 127.0.0.1:27688
+              run: |
+                  NEO4J_AUTH="neo4j/${NEO4J_PASSWORD}" docker run -d --name hcp-e2e-neo4j \
+                      -p 127.0.0.1:27688:7687 -e NEO4J_AUTH neo4j:2026.09.0-community
+                  for _ in $(seq 1 90); do
+                      if docker logs hcp-e2e-neo4j 2>&1 | grep -q 'Started.'; then exit 0; fi
+                      sleep 2
+                  done
+                  docker logs hcp-e2e-neo4j 2>&1 | tail -50
+                  exit 1
+
+            - name: Build the packages the app and the test wallet load
+              env:
+                  SKIP_DIDKIT_NAPI: '1'
+                  NX_DAEMON: 'false'
+              run: bunx nx run-many -t build -p helpers init credential-library
+
+            - name: Install Playwright Firefox
+              working-directory: apps/learn-card-app
+              run: bunx playwright install --with-deps firefox
+
+            - name: Run HCP E2E
+              working-directory: apps/learn-card-app
+              run: bunx playwright test --config=playwright.hcp.config.ts
+
+            - name: Upload Playwright report
+              if: ${{ failure() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: hcp-e2e-report
+                  path: |
+                      apps/learn-card-app/playwright-report/hcp/
+                      apps/learn-card-app/test-results/hcp/
+                  retention-days: 14
+
+            - name: Stop Neo4j
+              if: ${{ always() }}
+              run: docker rm -f hcp-e2e-neo4j || true

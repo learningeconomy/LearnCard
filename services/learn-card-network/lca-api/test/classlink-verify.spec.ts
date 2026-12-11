@@ -12,6 +12,7 @@ import {
 } from '../src/helpers/classlink.helpers';
 import { apiFieldsResolver, resolveStateStudentId } from '../src/helpers/classlink.stateId';
 import {
+    ClassLinkAccountNotRostered,
     ClassLinkEmailMissing,
     ClassLinkProviderUnavailable,
     ClassLinkStateIdMissing,
@@ -175,12 +176,32 @@ describe('ClassLink token verification', () => {
         ['missing issued-at', { iat: undefined }],
         ['nonce mismatch', { nonce: 'wrong' }],
         ['missing nonce', { nonce: undefined }],
-        ['missing sourcedId', { classLink_sourcedId: undefined }],
-        ['blank sourcedId', { classLink_sourcedId: '  ' }],
         ['missing subject', { sub: undefined }],
         ['blank subject', { sub: '' }],
     ])('rejects invalid %s', async (_label, overrides) => {
         await expect(verify(await sign(overrides))).rejects.toBeInstanceOf(ClassLinkTokenInvalid);
+    });
+    it.each([
+        ['missing', undefined],
+        ['blank', '  '],
+    ])('reports a %s sourcedId as an account the district has not rostered', async (_l, id) => {
+        const error = await verify(await sign({ classLink_sourcedId: id })).catch(e => e);
+        expect(error).toBeInstanceOf(ClassLinkAccountNotRostered);
+        expect(error.code).toBe('BAD_REQUEST');
+    });
+    it('checks the nonce before reporting a missing sourcedId', async () => {
+        await expect(
+            verify(await sign({ classLink_sourcedId: undefined, nonce: 'wrong' }))
+        ).rejects.toBeInstanceOf(ClassLinkTokenInvalid);
+    });
+    it('treats a missing sourcedId plus another bad claim as an invalid token', async () => {
+        await expect(
+            verify(await sign({ classLink_sourcedId: undefined, classLink_tenant_id: '' }))
+        ).rejects.toBeInstanceOf(ClassLinkTokenInvalid);
+    });
+    it('rejects an invalid token as BAD_REQUEST so the client does not resend the code', async () => {
+        const error = await verify(await sign({ aud: 'other-client' })).catch(e => e);
+        expect(error.code).toBe('BAD_REQUEST');
     });
     it.each([-301, 301])('rejects issued-at skew %i', async skew => {
         await expect(verify(await sign({ iat: now() + skew }))).rejects.toBeInstanceOf(

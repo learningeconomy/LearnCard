@@ -1,5 +1,54 @@
 # @learncard/sd-jwt-vc-plugin
 
+## 1.0.4
+
+### Patch Changes
+
+- Updated dependencies [[`72b97d9018816575da590c4a320924ed2ef98b76`](https://github.com/learningeconomy/LearnCard/commit/72b97d9018816575da590c4a320924ed2ef98b76), [`191e7788779a754810992232edd7c632013a1b57`](https://github.com/learningeconomy/LearnCard/commit/191e7788779a754810992232edd7c632013a1b57)]:
+    - @learncard/didkit-plugin@2.0.4
+    - @learncard/core@11.0.4
+    - @learncard/vc-plugin@2.0.4
+
+## 1.0.3
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.3
+    - @learncard/didkit-plugin@2.0.3
+    - @learncard/vc-plugin@2.0.3
+
+## 1.0.2
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.2
+    - @learncard/didkit-plugin@2.0.2
+    - @learncard/vc-plugin@2.0.2
+
+## 1.0.1
+
+### Patch Changes
+
+- Updated dependencies [[`862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1`](https://github.com/learningeconomy/LearnCard/commit/862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1)]:
+    - @learncard/didkit-plugin@2.0.1
+    - @learncard/core@11.0.1
+    - @learncard/vc-plugin@2.0.1
+
+## 1.0.0
+
+### Major Changes
+
+- [#2201](https://github.com/learningeconomy/LearnCard/pull/2201) [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7) Thanks [@goblincore](https://github.com/goblincore)! - Require Node.js 24 or later for npm installation and use in Node.js. The LearnCard CLI and the CommonJS bundles for the Brain, LearnCloud, and LCA API clients now target Node.js 24. Upgrade Node.js before installing these releases.
+
+### Patch Changes
+
+- Updated dependencies [[`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7)]:
+    - @learncard/core@11.0.0
+    - @learncard/didkit-plugin@2.0.0
+    - @learncard/vc-plugin@2.0.0
+
 ## 0.2.26
 
 ### Patch Changes

@@ -20,9 +20,9 @@
 # accessibility label/placeholder XCUITest actually exposes.
 #
 # Video capture is on. ListArtifacts --type FILE returns artifact type VIDEO.
-# The summary links that presigned URL and the console page for the job.
+# The summary links uploaded GitHub evidence and the Device Farm job.
 #
-# The separate Slack job posts scheduled failures and all manual results.
+# The separate Slack job posts scheduled and manual results.
 
 name: Native smoke (AWS Device Farm)
 
@@ -130,6 +130,14 @@ jobs:
         permissions:
             contents: read
             id-token: write
+        outputs:
+            evidence_url: ${{ steps.evidence.outputs.artifact-url }}
+            failure_video_url: >-
+                ${{ steps.failure-video.outputs.artifact-url ||
+                    (steps.collect-evidence.outputs.failure_video != '' &&
+                    steps.collect-evidence.outputs.failure_video == steps.collect-evidence.outputs.single_video &&
+                    steps.evidence.outputs.artifact-url) || '' }}
+            failure_screenshot_url: ${{ steps.failure-screenshot.outputs.artifact-url }}
         steps:
             - name: Check pilot role configuration
               env:
@@ -157,11 +165,12 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.4.5
 
-            - name: Setup Bun cache
-              uses: actions/cache@v6
-              with:
+            - name: Restore Bun package cache
+              id: bun-package-cache
+              uses: actions/cache/restore@v6
+              with: &bun_package_cache
                   path: ~/.bun/install/cache
                   key: ${{ runner.os }}-bun-${{ hashFiles('candidate/bun.lock') }}
                   restore-keys: |
@@ -169,7 +178,26 @@ jobs:
 
             - name: Install workspace dependencies
               working-directory: candidate
-              run: bun install --frozen-lockfile && bunx nx build learn-card-app
+              run: bun install --frozen-lockfile
+
+            - name: Save Bun package cache after install
+              if: steps.bun-package-cache.outputs.cache-hit != 'true' && steps.bun-package-cache.outputs.cache-primary-key != ''
+              continue-on-error: true
+              uses: actions/cache/save@v6
+              with:
+                  path: ~/.bun/install/cache
+                  key: ${{ steps.bun-package-cache.outputs.cache-primary-key }}
+
+            - name: Build workspace dependencies
+              working-directory: candidate
+              run: &build_workspace_dependencies |
+                  if bun -e 'const { targets } = await Bun.file("apps/learn-card-app/project.json").json(); process.exit(targets?.["build-dependencies"] ? 0 : 1)'; then
+                      echo 'Using the LearnCard dependency-only Nx target.'
+                      bunx nx run learn-card-app:build-dependencies
+                  else
+                      echo 'The dependency-only target is unavailable in this checkout. Using the full LearnCard Nx build.'
+                      bunx nx build learn-card-app
+                  fi
 
             - name: Install app dependencies
               working-directory: candidate/apps/learn-card-app
@@ -247,19 +275,43 @@ jobs:
                   DEVICEFARM_PROJECT_ARN: ${{ vars.DEVICEFARM_PROJECT_ARN }}
               run: bun control/apps/learn-card-app/scripts/devicefarm-smoke.ts run
 
-            - name: Download Device Farm videos
+            - name: Collect Device Farm evidence
+              id: collect-evidence
               if: always()
               env:
                   SMOKE_OUT: ${{ runner.temp }}/native-smoke-results.json
-                  SMOKE_VIDEO_DIR: ${{ runner.temp }}/smoke-videos
-              run: bun control/apps/learn-card-app/scripts/devicefarm-smoke.ts videos
+                  SMOKE_REPORT_OUT: ${{ runner.temp }}/native-smoke-report.json
+                  SMOKE_EVIDENCE_DIR: ${{ runner.temp }}/smoke-evidence
+              run: bun control/apps/learn-card-app/scripts/devicefarm-smoke.ts evidence
 
-            - name: Upload Device Farm videos
+            - name: Upload Device Farm evidence
+              id: evidence
               if: always()
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
-                  name: devicefarm-videos-android
-                  path: ${{ runner.temp }}/smoke-videos
+                  name: devicefarm-evidence-android
+                  path: ${{ runner.temp }}/smoke-evidence/${{ steps.collect-evidence.outputs.single_video }}
+                  archive: ${{ steps.collect-evidence.outputs.single_video == '' }}
+                  if-no-files-found: ignore
+
+            - name: Upload failed sample video
+              id: failure-video
+              if: >-
+                  always() && steps.collect-evidence.outputs.failure_video != '' &&
+                  steps.collect-evidence.outputs.failure_video != steps.collect-evidence.outputs.single_video
+              uses: actions/upload-artifact@v7
+              with:
+                  path: ${{ runner.temp }}/smoke-evidence/${{ steps.collect-evidence.outputs.failure_video }}
+                  archive: false
+                  if-no-files-found: ignore
+
+            - name: Upload failed sample screenshot
+              id: failure-screenshot
+              if: always() && steps.collect-evidence.outputs.failure_screenshot != ''
+              uses: actions/upload-artifact@v7
+              with:
+                  path: ${{ runner.temp }}/smoke-evidence/${{ steps.collect-evidence.outputs.failure_screenshot }}
+                  archive: false
                   if-no-files-found: ignore
 
             - name: Upload device results
@@ -267,7 +319,7 @@ jobs:
               uses: actions/upload-artifact@v4
               with:
                   name: devicefarm-smoke-android
-                  path: ${{ runner.temp }}/native-smoke-results.json
+                  path: ${{ runner.temp }}/native-smoke-report.json
                   if-no-files-found: ignore
 
     ios:
@@ -282,6 +334,14 @@ jobs:
         permissions:
             contents: read
             id-token: write
+        outputs:
+            evidence_url: ${{ steps.evidence.outputs.artifact-url }}
+            failure_video_url: >-
+                ${{ steps.failure-video.outputs.artifact-url ||
+                    (steps.collect-evidence.outputs.failure_video != '' &&
+                    steps.collect-evidence.outputs.failure_video == steps.collect-evidence.outputs.single_video &&
+                    steps.evidence.outputs.artifact-url) || '' }}
+            failure_screenshot_url: ${{ steps.failure-screenshot.outputs.artifact-url }}
         steps:
             - name: Check pilot role configuration
               env:
@@ -309,19 +369,20 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.4.5
+                  no-cache: true
 
-            - name: Setup Bun cache
-              uses: actions/cache@v6
-              with:
-                  path: ~/.bun/install/cache
-                  key: ${{ runner.os }}-bun-${{ hashFiles('candidate/bun.lock') }}
-                  restore-keys: |
-                      ${{ runner.os }}-bun-
+            - name: Restore Bun package cache
+              uses: actions/cache/restore@v6
+              with: *bun_package_cache
 
             - name: Install workspace dependencies
               working-directory: candidate
-              run: bun install --frozen-lockfile && bunx nx build learn-card-app
+              run: bun install --frozen-lockfile
+
+            - name: Build workspace dependencies
+              working-directory: candidate
+              run: *build_workspace_dependencies
 
             - name: Install app dependencies
               working-directory: candidate/apps/learn-card-app
@@ -405,19 +466,43 @@ jobs:
                   DEVICEFARM_PROJECT_ARN: ${{ vars.DEVICEFARM_PROJECT_ARN }}
               run: bun control/apps/learn-card-app/scripts/devicefarm-smoke.ts run
 
-            - name: Download Device Farm videos
+            - name: Collect Device Farm evidence
+              id: collect-evidence
               if: always()
               env:
                   SMOKE_OUT: ${{ runner.temp }}/native-smoke-results.json
-                  SMOKE_VIDEO_DIR: ${{ runner.temp }}/smoke-videos
-              run: bun control/apps/learn-card-app/scripts/devicefarm-smoke.ts videos
+                  SMOKE_REPORT_OUT: ${{ runner.temp }}/native-smoke-report.json
+                  SMOKE_EVIDENCE_DIR: ${{ runner.temp }}/smoke-evidence
+              run: bun control/apps/learn-card-app/scripts/devicefarm-smoke.ts evidence
 
-            - name: Upload Device Farm videos
+            - name: Upload Device Farm evidence
+              id: evidence
               if: always()
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
-                  name: devicefarm-videos-ios
-                  path: ${{ runner.temp }}/smoke-videos
+                  name: devicefarm-evidence-ios
+                  path: ${{ runner.temp }}/smoke-evidence/${{ steps.collect-evidence.outputs.single_video }}
+                  archive: ${{ steps.collect-evidence.outputs.single_video == '' }}
+                  if-no-files-found: ignore
+
+            - name: Upload failed sample video
+              id: failure-video
+              if: >-
+                  always() && steps.collect-evidence.outputs.failure_video != '' &&
+                  steps.collect-evidence.outputs.failure_video != steps.collect-evidence.outputs.single_video
+              uses: actions/upload-artifact@v7
+              with:
+                  path: ${{ runner.temp }}/smoke-evidence/${{ steps.collect-evidence.outputs.failure_video }}
+                  archive: false
+                  if-no-files-found: ignore
+
+            - name: Upload failed sample screenshot
+              id: failure-screenshot
+              if: always() && steps.collect-evidence.outputs.failure_screenshot != ''
+              uses: actions/upload-artifact@v7
+              with:
+                  path: ${{ runner.temp }}/smoke-evidence/${{ steps.collect-evidence.outputs.failure_screenshot }}
+                  archive: false
                   if-no-files-found: ignore
 
             - name: Upload device results
@@ -425,7 +510,7 @@ jobs:
               uses: actions/upload-artifact@v4
               with:
                   name: devicefarm-smoke-ios
-                  path: ${{ runner.temp }}/native-smoke-results.json
+                  path: ${{ runner.temp }}/native-smoke-report.json
                   if-no-files-found: ignore
 
     report:
@@ -433,22 +518,32 @@ jobs:
         needs: [resolve-target, android, ios]
         if: always() && needs.resolve-target.result == 'success'
         runs-on: ubuntu-latest
+        outputs:
+            platform_alerts: ${{ steps.summary.outputs.platform_alerts }}
         steps:
             - uses: actions/checkout@v7
 
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.4.5
 
             - name: Download device results
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               continue-on-error: true
               with:
                   pattern: devicefarm-smoke-*
                   path: smoke-results
 
             - name: Write the job summary and require passes and confirmed pool deletion
+              id: summary
+              env:
+                  SMOKE_ANDROID_EVIDENCE_URL: ${{ needs.android.outputs.evidence_url }}
+                  SMOKE_IOS_EVIDENCE_URL: ${{ needs.ios.outputs.evidence_url }}
+                  SMOKE_ANDROID_FAILURE_VIDEO_URL: ${{ needs.android.outputs.failure_video_url }}
+                  SMOKE_IOS_FAILURE_VIDEO_URL: ${{ needs.ios.outputs.failure_video_url }}
+                  SMOKE_ANDROID_FAILURE_SCREENSHOT_URL: ${{ needs.android.outputs.failure_screenshot_url }}
+                  SMOKE_IOS_FAILURE_SCREENSHOT_URL: ${{ needs.ios.outputs.failure_screenshot_url }}
               run: bun apps/learn-card-app/scripts/devicefarm-smoke.ts summarize smoke-results
 
     notify-slack:
@@ -456,9 +551,7 @@ jobs:
         needs: [android, ios, report]
         if: >-
             always() && !cancelled() && github.ref == 'refs/heads/main' &&
-            vars.DEVICEFARM_SMOKE_SLACK_CHANNEL_ID != '' &&
-            (github.event_name == 'workflow_dispatch' || needs.android.result != 'success' ||
-             needs.ios.result != 'success' || needs.report.result != 'success')
+            vars.DEVICEFARM_SMOKE_SLACK_CHANNEL_ID != ''
         runs-on: ubuntu-latest
         timeout-minutes: 3
         steps:
@@ -473,16 +566,64 @@ jobs:
                   ANDROID: ${{ needs.android.result }}
                   IOS: ${{ needs.ios.result }}
                   SUMMARY: ${{ needs.report.result }}
+                  PLATFORM_ALERTS: ${{ needs.report.outputs.platform_alerts }}
               run: |
                   node --input-type=module <<'JS'
-                  import { postReleaseAlert } from './scripts/release-alerts/slack.mjs';
+                  import { escapeSlackText, postReleaseAlert } from './scripts/release-alerts/slack.mjs';
 
-                  const { CHANNEL, SLACK_BOT_TOKEN, ANDROID, IOS, SUMMARY } = process.env;
+                  const { CHANNEL, SLACK_BOT_TOKEN, ANDROID, IOS, SUMMARY, PLATFORM_ALERTS } = process.env;
                   const url = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+                  const statuses = new Map([
+                      ['success', { label: 'Passed', emoji: ':white_check_mark:' }],
+                      ['failure', { label: 'Failed', emoji: ':x:' }],
+                      ['skipped', { label: 'Skipped', emoji: ':fast_forward:' }],
+                      ['cancelled', { label: 'Cancelled', emoji: ':warning:' }],
+                  ]);
+                  const unknownStatus = { label: 'Unknown', emoji: ':warning:' };
+                  const alerts = JSON.parse(PLATFORM_ALERTS || '[]');
+                  const artifactLink = (url, label) =>
+                      /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+\/artifacts\/\d+$/.test(url)
+                          ? `<${url}|${escapeSlackText(label)}>`
+                          : '';
+                  const platforms = [
+                      ['android', 'Android', ANDROID],
+                      ['ios', 'iOS', IOS],
+                  ].map(([platform, label, result]) => {
+                      const alert = alerts.find(item => item.platform === platform) || {};
+                      const status = statuses.get(alert.scheduled === false ? 'skipped' : result) ?? unknownStatus;
+                      const os = alert.os ? `${label} ${escapeSlackText(alert.os)}` : '';
+                      const links = [];
+                      if (alert.evidenceUrl !== alert.videoUrl) {
+                          links.push(artifactLink(alert.evidenceUrl, alert.evidenceLabel || 'GitHub evidence'));
+                      }
+                      if (/^https:\/\/us-west-2\.console\.aws\.amazon\.com\/devicefarm\/home\?region=us-west-2#\/projects\/[\da-f-]+\/runs\/[\da-f-]+(?:\/jobs\/[\da-f-]+)?$/i.test(alert.sessionUrl)) {
+                          links.push(`<${alert.sessionUrl}|Device Farm>`);
+                      }
+                      const device = [escapeSlackText(alert.device), os].filter(Boolean).join(' · ');
+                      const title = [`*${label}*`, status.label, device].filter(Boolean).join(' · ');
+                      if (result === 'failure' || alert.reason) {
+                          const details = [
+                              escapeSlackText(alert.reason),
+                              artifactLink(alert.videoUrl, 'Video') || 'Video link unavailable',
+                              artifactLink(alert.screenshotUrl, 'Failure screenshot') || 'Failure screenshot link unavailable',
+                              ...links,
+                          ];
+                          return `${title}\n  ${details.filter(Boolean).join(' · ')}`;
+                      }
+                      const checkpoint = result === 'success' && alert.scheduled !== false
+                          ? `Last checkpoint: ${escapeSlackText(alert.lastCheckpoint || 'unavailable')}`
+                          : '';
+                      return [title, checkpoint, ...links].filter(Boolean).join(' · ');
+                  });
+                  const summaryStatus = statuses.get(SUMMARY) ?? unknownStatus;
                   await postReleaseAlert({
                       channel: CHANNEL,
                       token: SLACK_BOT_TOKEN,
-                      text: `Device Farm smoke: *${SUMMARY}* (Android: ${ANDROID}, iOS: ${IOS}). <${url}|View run and pool cleanup>`,
+                      text: [
+                          `*Device Farm smoke* · ${summaryStatus.emoji} ${summaryStatus.label}`,
+                          ...platforms,
+                          `<${url}|View smoke summary>`,
+                      ].join('\n'),
                   });
                   console.log('Device Farm smoke result accepted by Slack.');
                   JS

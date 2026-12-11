@@ -10,7 +10,13 @@ import type {
     ReferralAudienceInput,
     ReferralAudienceResult,
 } from '@learncard/types';
-import type { CampaignAudienceResult } from '@learncard/types';
+import type {
+    CampaignAudienceResult,
+    RecognitionDraftInput,
+    RecognitionDraftReceipt,
+    RecognitionTemplateList,
+    RecognitionTemplateListInput,
+} from '@learncard/types';
 import type {
     CreateReadableDeliveryRecipient,
     ReadableDeliveryRecipient,
@@ -1062,6 +1068,13 @@ export type LearnCardNetworkPluginMethods = {
     updateAuthGrant: (id: string, updates: Partial<AuthGrantType>) => Promise<boolean>;
     revokeAuthGrant: (id: string) => Promise<boolean>;
     getAPITokenForAuthGrant: (id: string) => Promise<string>;
+
+    /** Use a Recognition draft API token scoped to the requested template. */
+    draftRecognition: (input: RecognitionDraftInput) => Promise<RecognitionDraftReceipt>;
+    /** Lists eligible templates scoped to the Recognition draft API token. */
+    listRecognitionTemplates: (
+        input?: RecognitionTemplateListInput
+    ) => Promise<RecognitionTemplateList>;
 
     /** Queue 1–100 credentials; workers may start up to a minute later. Use sendCredentialViaInbox for immediate single issuance. */
     sendCredentialsViaInbox: (batch: IssueInboxCredentialBatch) => Promise<InboxBatchReceipt>;

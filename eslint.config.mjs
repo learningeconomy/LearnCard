@@ -167,7 +167,6 @@ export default tseslint.config(
         files: [
             'apps/learn-card-app/src/analytics/**/*.{ts,tsx}',
             'apps/learn-card-app/src/constants/sentry.ts',
-            'apps/learn-card-app/src/constants/userflow.ts',
             'apps/learn-card-app/src/theme/store/themeStore.ts',
         ],
         rules: {
@@ -222,6 +221,8 @@ export default tseslint.config(
             'services/learn-card-network/brain-service/consentFlowDeadlineLambda.ts',
             'services/learn-card-network/brain-service/shareLinkMaintenanceLambda.ts',
             'services/learn-card-network/brain-service/src/config/applyDockerStageConfig.ts',
+            // Pre-schema too: selects the opt-in HCP OAuth deployment layered onto stage config.
+            'services/learn-card-network/brain-service/src/config/stageConfig.ts',
             'services/learn-card-network/learn-cloud-service/lambda.ts',
             'services/learn-card-network/learn-cloud-service/didWebLambda.ts',
             'services/learn-card-network/learn-cloud-service/oidcLambda.ts',

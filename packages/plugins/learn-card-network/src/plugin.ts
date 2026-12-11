@@ -25,6 +25,7 @@ import {
     StoredCredentialEnvelope,
     StoredCredentialEnvelopeValidator,
     isStoredCredentialEnvelope,
+    MISSING_BOOST_ID_WARNING,
     ACT_AS_HEADER,
     HolderEncryptedHandoffValidator,
     type HolderEncryptedHandoff,
@@ -3352,6 +3353,7 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.authGrants.addAuthGrant.mutate(authGrant);
             },
+
             revokeAuthGrant: async (_learnCard, id) => {
                 await ensureUser();
 
@@ -3397,6 +3399,12 @@ export async function getLearnCardNetworkPlugin(
 
                 return apiToken;
             },
+
+            draftRecognition: async (_learnCard, input) =>
+                client.recognition.draftRecognition.mutate(input),
+
+            listRecognitionTemplates: async (_learnCard, input) =>
+                client.recognition.listRecognitionTemplates.query(input),
 
             sendCredentialViaInbox: async (_learnCard, issueInboxCredential) => {
                 await ensureUser();
@@ -4277,9 +4285,7 @@ export const getVerifyBoostPlugin = async (
                         }
 
                         if (!boostId) {
-                            verificationCheck.warnings.push(
-                                'Boost Authenticity could not be verified: Boost ID metadata is missing.'
-                            );
+                            verificationCheck.warnings.push(MISSING_BOOST_ID_WARNING);
                         }
 
                         if (boostCredentialErrors.length > 0) {

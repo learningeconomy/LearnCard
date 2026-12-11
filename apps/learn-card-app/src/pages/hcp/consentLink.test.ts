@@ -7,6 +7,9 @@ import {
     OAUTH_PURPOSE_CODE,
     parseConsentLink,
     requestFromOAuth,
+    OAUTH_DEFAULT_DURATION,
+    OAUTH_TEMPORARY_DURATIONS,
+    oauthApproveInput,
     requestFromOffer,
 } from './consentLink';
 
@@ -111,7 +114,7 @@ describe('HCP consent links', () => {
         if (plain.kind !== 'ok') throw new Error('expected a valid link');
         expect(plain.request.canSuggest).toBeUndefined();
         expect(grantRequestFor(plain.request, new Date())).not.toHaveProperty('canWrite');
-        expect(grantRequestFor(plain.request, new Date()).access[0]?.actions).toEqual(['read']);
+        expect(grantRequestFor(plain.request, new Date()).access?.[0]?.actions).toEqual(['read']);
     });
 
     it('rejects a bad or repeated suggest param', () => {
@@ -228,7 +231,42 @@ describe('HCP OAuth sign-in links', () => {
             client: { id: DID, name: 'Claude Code' },
             categories: ['health_context', 'general_preferences'],
             purpose: { code: OAUTH_PURPOSE_CODE, description: 'Use it' },
-            duration: '1h',
+            duration: '4h',
+        });
+        expect(requestFromOAuth(parsed.signIn, 'Use it', 'ongoing').duration).toBe('ongoing');
+    });
+
+    it('LC-2464: reads the client_id host, redirect host and localhost flag when present', () => {
+        const t = ticket({
+            ...claims,
+            client_id_host: 'claude.ai',
+            redirect_host: '127.0.0.1',
+            localhost_only: true,
+        });
+        const parsed = parseConsentLink(link({ oauth_request: t }), NOW);
+        expect(parsed).toMatchObject({
+            kind: 'oauth',
+            signIn: { clientIdHost: 'claude.ai', redirectHost: '127.0.0.1', localhostOnly: true },
+        });
+        const plain = parseConsentLink(
+            link({ oauth_request: ticket({ ...claims, client_id_host: null }) }),
+            NOW
+        );
+        expect(plain.kind === 'oauth' && 'clientIdHost' in plain.signIn).toBe(false);
+    });
+
+    it('LC-2464: the picker starts at 4h, and ongoing is only sent with its confirmation', () => {
+        expect(OAUTH_DEFAULT_DURATION).toBe('4h');
+        expect(OAUTH_TEMPORARY_DURATIONS).toEqual(['1h', '4h', '24h']);
+        expect(OAUTH_TEMPORARY_DURATIONS).not.toContain('ongoing');
+        expect(oauthApproveInput('t', { duration: '24h', ongoing: false })).toEqual({
+            ticket: 't',
+            duration: '24h',
+        });
+        expect(oauthApproveInput('t', { duration: '1h', ongoing: true })).toEqual({
+            ticket: 't',
+            duration: 'ongoing',
+            confirmOngoing: true,
         });
     });
 

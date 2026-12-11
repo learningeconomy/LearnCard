@@ -22,20 +22,103 @@
     },
     "classlinkPersonalEmail": {
         "title": "Añade un correo personal",
-        "body": "Para conservar tu cuenta cuando dejes la escuela.",
         "email": "Correo personal",
         "code": "Código de 6 dígitos",
         "send": "Enviar código",
         "sending": "Enviando…",
-        "verify": "Verificar",
-        "verifying": "Verificando…",
-        "skip": "Omitir por ahora",
-        "success": "Correo personal añadido.",
-        "schoolError": "Usa un correo personal, no el de tu escuela",
-        "conflictError": "Este correo ya está asociado a otra cuenta.",
-        "codeError": "El código no es válido o ha caducado. Inténtalo de nuevo.",
-        "limitError": "Has solicitado demasiados códigos. Inténtalo más tarde.",
-        "error": "Algo salió mal. Inténtalo de nuevo."
+        "verifying": "Comprobando…",
+        "skip": "Ahora no",
+        "success": "Correo añadido",
+        "codeError": "Ese código no funcionó. Revisa tu correo más reciente o envía uno nuevo.",
+        "limitError": "Demasiados intentos. Espera unos 10 minutos y vuelve a intentarlo.",
+        "error": "Algo salió mal. Inténtalo de nuevo.",
+        "checkEmail": "Revisa tu correo",
+        "sentTo": "Te enviamos un código a {{email}}.",
+        "changeEmail": "Usar otro correo",
+        "resend": "Reenviar código",
+        "resendIn": "Reenviar en {{seconds}} s"
+    },
+    "classlinkKeepAccount": {
+        "title": "Conserva tu cuenta después de la escuela",
+        "body": "Añade un correo personal para iniciar sesión. Seguirá funcionando cuando dejes la escuela.",
+        "storedNote": "Iniciarás sesión con este correo. Puedes cambiarlo cuando quieras.",
+        "notNow": "Ahora no",
+        "notAllowed": "Ahora mismo no puedes añadir un correo personal.",
+        "emailRejected": "Usa un correo personal en el que recibas mensajes, no el de tu escuela.",
+        "sharedEmail": "Otra cuenta ya usa ese correo. Prueba con otro.",
+        "methodTitle": "Un paso más",
+        "methodBody": "Añade una llave de acceso para iniciar sesión en un dispositivo nuevo.",
+        "addPasskey": "Añade una llave de acceso",
+        "addPhrase": "Guarda una frase de recuperación",
+        "doneTitle": "Todo listo",
+        "doneBody": "Inicia sesión con {{email}} cuando quieras. En un dispositivo nuevo, también introducirás tu PIN. Es posible que otros dispositivos te pidan iniciar sesión de nuevo.",
+        "remove": "Eliminar",
+        "removeConfirm": "¿Dejar de iniciar sesión con {{email}}? Iniciarás sesión con tu inicio de sesión escolar, y es posible que otros dispositivos te pidan iniciar sesión de nuevo.",
+        "removeAction": "Dejar de usarlo",
+        "removing": "Eliminando…",
+        "sectionTitle": "Tu cuenta",
+        "banner": {
+            "title": "Conserva tu cuenta después de la escuela",
+            "emailBody": "Añade un correo personal para iniciar sesión cuando dejes la escuela.",
+            "action": "Añadir correo",
+            "snoozeAria": "Recordármelo más tarde",
+            "pinBody": "Crea un PIN para iniciar sesión en un dispositivo nuevo.",
+            "pinAction": "Crear PIN",
+            "pinLockedBody": "Tu PIN está bloqueado. Crea uno nuevo para iniciar sesión en un dispositivo nuevo.",
+            "confirmPinBody": "Introduce tu PIN para terminar de configurar tu correo de inicio de sesión.",
+            "confirmPinAction": "Introducir PIN",
+            "confirmEmailBody": "Confirma tu correo de inicio de sesión para terminar de configurarlo."
+        },
+        "reason": {
+            "disabled": "Todavía no se puede añadir un correo personal.",
+            "districtOff": "Tu escuela no ha activado los correos personales.",
+            "studentsExcluded": "Tu escuela no permite que los estudiantes añadan un correo personal.",
+            "statusUnknown": "No pudimos comprobar tu cuenta. Inténtalo más tarde.",
+            "belowMinimumAge": "Todavía no tienes la edad para añadir un correo personal.",
+            "ageUnknown": "Tu escuela debe verificar tu edad antes de que puedas añadir un correo personal.",
+            "approvalRequired": "Primero tiene que aprobarlo tu madre, padre o tutor."
+        },
+        "pinTitle": "Crea un PIN",
+        "pinBody": "Introducirás este PIN cuando inicies sesión en un dispositivo nuevo.",
+        "doneBodyMethod": "Inicia sesión con {{email}} cuando quieras. En un dispositivo nuevo, también usarás tu método de recuperación. Es posible que otros dispositivos te pidan iniciar sesión de nuevo.",
+        "doneBodyNoEmail": "En un dispositivo nuevo, inicia sesión y luego introduce tu PIN. Es posible que otros dispositivos te pidan iniciar sesión de nuevo.",
+        "doneBodyMethodNoEmail": "En un dispositivo nuevo, inicia sesión y luego usa tu método de recuperación. Es posible que otros dispositivos te pidan iniciar sesión de nuevo.",
+        "done": "Listo",
+        "celebrateBody": "Ahora puedes iniciar sesión con tu correo personal.",
+        "titleTranscript": "Conserva tu expediente académico después de graduarte",
+        "titleLogin": "Conserva tu cuenta",
+        "saved": "Guardado",
+        "methodBodyPhrase": "Guarda una frase de recuperación para iniciar sesión en un dispositivo nuevo.",
+        "rowLabel": "Correo de inicio de sesión",
+        "rowAdd": "Añadir",
+        "rowDifferent": "Usa otro correo",
+        "removeCancel": "Cancelar",
+        "blockedOk": "Aceptar",
+        "addBirthDate": "Añadir fecha de nacimiento",
+        "rowNeedsBirthDate": "Necesita tu fecha de nacimiento",
+        "confirmPinTitle": "Introduce tu PIN",
+        "confirmPinBody": "Introduce tu PIN para terminar. Si lo olvidas, te escribiremos a {{email}}.",
+        "confirmPinNewInstead": "¿Lo olvidaste? Elige un PIN nuevo",
+        "confirmRetypeEmail": "Escribe tu correo de inicio de sesión para confirmar",
+        "confirmRetypeEmailMismatch": "Ese no es tu correo de inicio de sesión.",
+        "confirmPinThrottled": "Demasiados intentos. Inténtalo más tarde.",
+        "pinMismatch": "Ese PIN no coincide. Inténtalo de nuevo.",
+        "samePinRejected": "Elige un PIN nuevo para terminar.",
+        "finishOnSignInEmail": "Para terminar, inicia sesión con {{email}} en este dispositivo.",
+        "rowSchoolAlsoWorks": "El correo escolar también funciona",
+        "finishing": "Terminando…",
+        "cannotRemovePlaceholder": "Así es como inicias sesión. Puedes cambiar a otro correo.",
+        "finishRowTitle": "Termina de configurar tu correo de inicio de sesión",
+        "confirmPinBodyRetype": "Introduce tu PIN para terminar.",
+        "newPinBody": "Elige un PIN nuevo para terminar. Si lo olvidas, te escribiremos a {{email}}.",
+        "useCurrentPin": "Usar mi PIN actual",
+        "finishFailed": "Se cambió tu correo de inicio de sesión, pero no pudimos terminar de iniciar sesión en este dispositivo. Inténtalo de nuevo.",
+        "signOut": "Cerrar sesión",
+        "confirmEmailTitle": "Confirma tu correo de inicio de sesión",
+        "confirmEmailBody": "Escribe el correo con el que inicias sesión para terminar de configurarlo.",
+        "confirmEmailAction": "Confirmar",
+        "recentSignInRequired": "Por tu seguridad, vuelve a iniciar sesión antes de cambiar tu correo de inicio de sesión.",
+        "signInAgain": "Volver a iniciar sesión"
     },
     "transcriptOptIn": {
         "title": "Obtén tu expediente académico de {{state}}",
@@ -509,6 +592,33 @@
         "selectIntegrationFirst": "Selecciona primero una integración.",
         "enterDisplayName": "Introduce al menos un nombre visible.",
         "webhookUrl": "URL del webhook"
+    },
+    "recognitionConnect": {
+        "heading": "Conectar Recognition",
+        "primaryProfileRequired": "Usa tu perfil principal de LearnCard para conectar una organización.",
+        "switchToPrimaryProfile": "Cambiar al perfil principal",
+        "switchingProfile": "Cambiando de perfil…",
+        "switchProfileError": "No se pudo cambiar de perfil. Inténtalo de nuevo.",
+        "profileRequired": "Configura tu perfil de LearnCard antes de conectar una organización.",
+        "loadMoreOrganizations": "Cargar más organizaciones",
+        "loadMoreBadges": "Cargar más insignias",
+        "description": "{{app}} puede preparar nominaciones para la insignia que elijas. Una persona revisará y aprobará cada nominación antes de que el destinatario pueda aceptar la insignia.",
+        "invalidRequest": "Este enlace de conexión no es válido o ha caducado. Vuelve a empezar desde tu aplicación de chat.",
+        "loading": "Cargando la solicitud de conexión…",
+        "loadError": "No se pudo cargar esta solicitud. Inténtalo de nuevo o inicia otra solicitud desde tu aplicación de chat.",
+        "organization": "Organización",
+        "chooseOrganization": "Elige una organización",
+        "noOrganizations": "No hay organizaciones disponibles para esta cuenta.",
+        "badge": "Insignia",
+        "chooseBadge": "Elige una insignia",
+        "loadingBadges": "Cargando insignias…",
+        "badgesError": "No se pudieron cargar las insignias de esta organización. Inténtalo de nuevo.",
+        "noBadges": "Esta organización no tiene insignias publicadas disponibles para Recognition.",
+        "decisionError": "No se pudo completar la conexión. Inténtalo de nuevo o inicia otra solicitud desde tu aplicación de chat.",
+        "allow": "Permitir",
+        "deny": "No permitir",
+        "connecting": "Conectando…",
+        "returning": "Volviendo…"
     },
     "common": {
         "tryAgain": "Reintentar",
@@ -1233,6 +1343,7 @@
             "noCredentialsEarned": "Aún no has obtenido credenciales",
             "keepExploring": "¡Sigue explorando {{appName}}! Las credenciales que obtengas aparecerán aquí."
         },
+        "aiDisabledLocked": "Las funciones de IA están desactivadas para esta cuenta y no se pueden activar.",
         "aiDisabledMinor": "Las funciones de IA no están disponibles para usuarios menores de 18 años.",
         "aiDisabledPrivacy": "Las funciones de IA están deshabilitadas. Puedes habilitarlas en Privacidad y Datos desde tu perfil.",
         "actions": {
@@ -1486,11 +1597,15 @@
     },
     "login": {
         "classlink": {
+            "signingIn": "Iniciando sesión con ClassLink…",
+            "signingInWaiting": "Un momento, seguimos iniciando tu sesión…",
+            "signingInLongWait": "Esto está tardando un poco más de lo habitual. ¡Gracias por tu paciencia!",
             "cancelled": "El inicio de sesión con ClassLink fue cancelado.",
             "expired": "Ese enlace de inicio de sesión expiró. Por favor, inténtalo de nuevo.",
             "failed": "No pudimos iniciar sesión con ClassLink. Por favor, inténtalo de nuevo.",
             "timedOut": "El inicio de sesión con ClassLink tardó demasiado. Por favor, inténtalo de nuevo.",
-            "unavailable": "El inicio de sesión escolar no está disponible temporalmente. Por favor, inténtalo de nuevo en unos minutos."
+            "unavailable": "El inicio de sesión escolar no está disponible temporalmente. Por favor, inténtalo de nuevo en unos minutos.",
+            "personalEmailHint": "¿Dejaste tu escuela? Inicia sesión con tu correo personal."
         },
         "welcome": {
             "heading": "Bienvenido a {{brand}}",
@@ -1976,6 +2091,7 @@
             "deleteForever": "Eliminar para siempre",
             "loading": "Cargando...",
             "deleting": "Eliminando cuenta...",
+            "cleanupPending": "La eliminación de tu cuenta está incompleta. Vuelve a intentarlo para terminar.",
             "recentLoginRequired": "¡Se requiere un inicio de sesión reciente!",
             "reauthenticateHere": "Volver a autenticarse aquí",
             "fallbackPhrase": "ELIMINAR"
@@ -2426,6 +2542,11 @@
                 "title": "Configura un nuevo PIN de recuperación",
                 "body": "Tu PIN de recuperación anterior ya no se puede usar desde que se recuperó tu cuenta. Configura un nuevo PIN de 6 dígitos para restaurar la recuperación automática."
             },
+            "pinLocked": {
+                "title": "Tu PIN está bloqueado",
+                "body": "Se introdujo mal demasiadas veces. Configura un PIN nuevo para que vuelva a servirte para entrar.",
+                "action": "Configurar PIN nuevo"
+            },
             "useInstead": "Usar mi PIN de recuperación",
             "incorrect": "PIN incorrecto. Te quedan {{attempts}} intentos.",
             "locked": "Demasiados intentos. Aún puedes recuperar tu cuenta esperando 7 días.",
@@ -2703,12 +2824,15 @@
             "lostSchoolLogin": "Perdí el acceso a mi correo escolar o inicio de sesión",
             "title": "Restaura tu cuenta",
             "emailDescription": "Ingresa el correo personal de recuperación que verificaste anteriormente.",
+            "emailDescriptionSchool": "Introduce el correo de recuperación que agregaste.",
             "recoveryEmailLabel": "Correo de recuperación",
             "recoveryEmailPlaceholder": "tu@ejemplo.com",
             "sendCode": "Enviar código de recuperación",
             "sendingCode": "Enviando código...",
             "checkEmail": "Revisa tu correo",
             "codeDescription": "Ingresa el código de 6 dígitos enviado a tu correo de recuperación.",
+            "noCodeHint": "¿No llegó el código? Solo podemos enviarlo si este es el correo de recuperación de una cuenta con un método de recuperación configurado, como una llave de acceso, una frase de recuperación o un PIN. Revisa también tu carpeta de spam.",
+            "noCodeHintSchool": "¿No te llegó? Revisa la carpeta de spam. Cuentas escolares: si no llega ningún código, pide ayuda a tu escuela.",
             "codeLabel": "Código de recuperación",
             "verifyCode": "Verificar código",
             "chooseMethod": "Verifica tu cuenta",
@@ -2723,7 +2847,8 @@
             "tooManyAttempts": "Demasiados intentos incorrectos. Inténtalo más tarde.",
             "invalidCode": "El código es incorrecto o venció. Solicita uno nuevo e inténtalo otra vez.",
             "invalidRecoveryMethod": "Ese método no pudo verificar tu cuenta. Prueba otro método.",
-            "successDescriptionKept": "Tu cuenta está conectada a tu nuevo inicio de sesión. Tus otros dispositivos y métodos de recuperación siguen funcionando."
+            "successDescriptionKept": "Tu cuenta está conectada a tu nuevo inicio de sesión. Tus otros dispositivos y métodos de recuperación siguen funcionando.",
+            "signInInsteadSchool": "¿Agregaste un correo personal? Solo inicia sesión con él."
         },
         "cancel": {
             "invalidLink": {
@@ -2898,6 +3023,16 @@
             "codeShared": "Si también usas {{sender}} con esta cuenta, tu código puede llegar de {{sender}} en lugar de {{brand}}.",
             "updatesShared": "Si también usas {{sender}} con esta cuenta, algunos correos sobre esta solicitud pueden llegar de {{sender}} en lugar de {{brand}}."
         }
+    },
+    "recognition": {
+        "backToNotifications": "Volver a las notificaciones",
+        "claimBadge": "Reclamar insignia",
+        "claimError": "No se pudo abrir la solicitud de tu insignia. Inténtalo de nuevo.",
+        "claimReady": "Tu insignia está lista",
+        "claimUnavailable": "Esta insignia no está disponible para reclamar.",
+        "openingClaim": "Abriendo la solicitud de tu insignia…",
+        "reviewNomination": "Revisar nominación",
+        "reviewPending": "Una nominación de insignia está lista para revisión"
     },
     "alerts": {
         "announcement": "Anuncio",
@@ -4238,6 +4373,19 @@
             "topicSelectionQuestion": "¿Sobre qué te gustaría aprender?"
         },
         "checkingActiveSession": "Comprobando sesiones...",
+        "skillCheck": {
+            "awaitingReview": "Has superado la prueba. Tu insignia está en espera de revisión.",
+            "notificationHint": "Recibirás una notificación de LearnCard cuando esté lista.",
+            "numericAnswer": "Introduce un número",
+            "checking": "Comprobando disponibilidad…",
+            "loadError": "No se pudo cargar la comprobación de la habilidad.",
+            "send": "Enviar para revisión de la insignia",
+            "sending": "Comprobando tu respuesta…",
+            "sharing": "Si tu respuesta demuestra la habilidad, la persona que revise la insignia recibirá el resultado.",
+            "submitError": "No se pudo enviar tu respuesta. Inténtalo de nuevo.",
+            "title": "Comprobación opcional de la habilidad",
+            "tryAgain": "Revisa tu respuesta e inténtalo de nuevo."
+        },
         "finish": "Finalizar",
         "finishSession": "Finalizar sesión",
         "hasCompleted": "ha completado con éxito",
@@ -4412,6 +4560,7 @@
             }
         },
         "credential": {
+            "moreOptions": "Más opciones",
             "lifecycle": {
                 "revoked": "Revocada",
                 "suspended": "Suspendida"
@@ -4778,6 +4927,11 @@
     },
     "verification": {
         "title": "Verificaciones de credenciales",
+        "boostAssociation": {
+            "check": "Autenticidad:",
+            "notVerified": "Sin verificar",
+            "absent": "Esta credencial no tiene una vinculación firmada con LearnCard Network."
+        },
         "viewJson": "Ver json",
         "hideJson": "Ocultar json",
         "status": {
@@ -10808,6 +10962,13 @@
             "appSuggested": "{{app}} sugirió información para tu {{categories}}",
             "youAccepted": "Aceptaste una sugerencia para tu {{categories}}"
         },
+        "access": {
+            "title": "Tu información",
+            "intro": "{{app}} puede ver los tipos de información que elijas aquí. Puedes cambiarlo en cualquier momento.",
+            "groupLabel": "Información que {{app}} puede ver",
+            "chooseOne": "Elige al menos un tipo de información para continuar.",
+            "review": "Revisar y permitir"
+        },
         "connect": {
             "heading": "Compartir tu información",
             "title": "{{app}} quiere ver parte de tu información",
@@ -10830,7 +10991,13 @@
             "offeredBy": "Ofrecido por la cuenta de LearnCard de {{owner}}.",
             "appIdLabel": "ID de la app",
             "scopesLabel": "Acceso solicitado",
-            "oauthPurpose": "Usar tu información en {{app}}"
+            "oauthPurpose": "Usar tu información en {{app}}",
+            "clientHostLabel": "Sitio web de la app",
+            "nameLabel": "Se presenta como",
+            "redirectHostLabel": "Te devuelve a",
+            "localhostWarning": "Esta app se ejecuta en este dispositivo. Permítela solo si tú iniciaste este inicio de sesión.",
+            "ongoingOptIn": "Mantener el acceso hasta que yo lo detenga",
+            "ongoingNote": "{{app}} mantiene el acceso hasta que lo detengas en Apps con acceso."
         },
         "error": {
             "title": "Algo salió mal",

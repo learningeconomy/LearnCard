@@ -9,7 +9,6 @@ on:
             - '.gitmodules'
             - '.github/actions/setup/**'
             - 'packages/plugins/didkit/**'
-            - 'packages/learn-card-bridge-http/scripts/sync-didkit.ts'
             - 'lib/didkit'
             - 'lib/ssi'
     repository_dispatch:
@@ -51,7 +50,7 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
-            - uses: actions/checkout@v5
+            - uses: actions/checkout@v7
             - uses: ./.github/actions/setup
             - name: Install browser test engines
               working-directory: packages/plugins/didkit
@@ -66,15 +65,12 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - name: Checkout LearnCard
-              uses: actions/checkout@v5
+              uses: actions/checkout@v7
               with:
                   submodules: recursive
 
             - name: Setup Bun and install dependencies
               uses: ./.github/actions/setup
-
-            - name: Verify committed bridge DIDKit integrity
-              run: bun packages/learn-card-bridge-http/scripts/sync-didkit.ts
 
             - name: Setup Rust
               uses: dtolnay/rust-toolchain@stable
@@ -132,9 +128,6 @@ jobs:
 
             - name: Build DIDKit WASM
               run: packages/plugins/didkit/scripts/build-wasm-from-submodules.sh
-
-            - name: Verify generated bridge DIDKit integrity
-              run: bun packages/learn-card-bridge-http/scripts/sync-didkit.ts
 
             - name: Build DIDKit plugin
               run: bunx nx build didkit-plugin
@@ -202,7 +195,7 @@ jobs:
                   done
 
             - name: Checkout LearnCard source
-              uses: actions/checkout@v5
+              uses: actions/checkout@v7
               with:
                   fetch-depth: 0
                   ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'main' }}
@@ -314,10 +307,6 @@ jobs:
               if: steps.submodules.outputs.has_updates == 'true'
               run: packages/plugins/didkit/scripts/build-wasm-from-submodules.sh
 
-            - name: Verify generated bridge DIDKit integrity
-              if: steps.submodules.outputs.has_updates == 'true'
-              run: bun packages/learn-card-bridge-http/scripts/sync-didkit.ts
-
             - name: Prepare WASM upload metadata
               if: steps.submodules.outputs.has_updates == 'true'
               id: wasm
@@ -375,8 +364,6 @@ jobs:
                   if git diff --quiet -- \
                       lib/didkit \
                       lib/ssi \
-                      packages/learn-card-bridge-http/scripts/sync-didkit.ts \
-                      packages/learn-card-bridge-http/src/didkit_wasm_bg.wasm \
                       packages/plugins/didkit/src/didkit; then
                       echo "has_changes=false" >> "${GITHUB_OUTPUT}"
                       exit 0
@@ -385,10 +372,9 @@ jobs:
                   cat > .changeset/update-didkit-wasm.md <<EOF
                   ---
                   '@learncard/didkit-plugin': patch
-                  '@learncard/create-http-bridge': patch
                   ---
 
-                  Update DIDKit WASM from didkit ${DIDKIT_SHORT_SHA} and ssi ${SSI_SHORT_SHA}, including the HTTP bridge artifact and integrity pin.
+                  Update DIDKit WASM from didkit ${DIDKIT_SHORT_SHA} and ssi ${SSI_SHORT_SHA}.
                   EOF
 
                   echo "has_changes=true" >> "${GITHUB_OUTPUT}"
@@ -502,7 +488,5 @@ jobs:
                       .changeset/update-didkit-wasm.md
                       lib/didkit
                       lib/ssi
-                      packages/learn-card-bridge-http/scripts/sync-didkit.ts
-                      packages/learn-card-bridge-http/src/didkit_wasm_bg.wasm
                       packages/plugins/didkit/src/didkit/index.ts
                       packages/plugins/didkit/src/didkit/pkg

@@ -1,15 +1,42 @@
 import XCTest
 
 final class SmokeSignInWalletUITests: XCTestCase {
+    private enum Checkpoint: String {
+        case appLaunched = "app-launched"
+        case webBundleLoaded = "web-bundle-loaded"
+        case demoSignIn = "demo-sign-in"
+        case walletRendered = "wallet-rendered"
+        case credentialDetailsOpen = "credential-details-open"
+    }
+
+    private enum FailureClass: String {
+        case app, test, infra
+    }
+
     private let credentialTitle = "Capstone Project"
     private let credentialIssuer = "Hill Valley High School"
+    private let credentialButtonIDPrefix = "wallet-open-capstone-project-"
+    private let credentialButtonLabel = "Open Capstone Project"
+    private var pendingCheckpoint: (id: Checkpoint, kind: FailureClass) = (.appLaunched, .infra)
+    private var smokeApp: XCUIApplication?
+    private var recordedFailure = false
+    private var mayCaptureFailureScreenshot = true
 
     func testDemoEmailSignInOpensCredentialDetails() {
         continueAfterFailure = false
 
         let app = XCUIApplication()
+        smokeApp = app
+        pendingCheckpoint = (.appLaunched, .test)
         app.launch()
+        if app.state == .notRunning {
+            pendingCheckpoint = (.appLaunched, .app)
+            XCTFail("LearnCard stopped running after launch")
+            return
+        }
+        reached(.appLaunched)
 
+        pendingCheckpoint = (.webBundleLoaded, .test)
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 90), "LearnCard WebView did not launch")
 
@@ -25,6 +52,11 @@ final class SmokeSignInWalletUITests: XCTestCase {
             )
         ).firstMatch
         XCTAssertTrue(email.waitForExistence(timeout: 90), "Email field did not appear")
+        reached(.webBundleLoaded)
+
+        pendingCheckpoint = (.demoSignIn, .test)
+        // Keep failure screenshots out of sign-in fields and any unexpected OTP prompt.
+        mayCaptureFailureScreenshot = false
         email.tap()
         email.typeText("demo@learningeconomy.io")
 
@@ -53,55 +85,78 @@ final class SmokeSignInWalletUITests: XCTestCase {
             )
         ).firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 120), "Passport did not load after demo sign-in")
+        mayCaptureFailureScreenshot = true
+        reached(.demoSignIn)
 
-        let seeAll = web.buttons.matching(
-            NSPredicate(
-                format: "identifier == %@ OR label IN %@",
-                argumentArray: [
-                    "wallet-credentials-see-all",
-                    ["See all", "Ver todo", "Voir tout", "عرض الكل"],
-                ]
-            )
-        ).firstMatch
-        XCTAssertTrue(scrollToTappable(seeAll, in: web), "See all credentials was not tappable")
-        seeAll.tap()
+        pendingCheckpoint = (.walletRendered, .test)
+        let portfolioLabels = ["Portfolio", "Portafolio", "المحفظة"]
+        let portfolio = web.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates:
+            portfolioLabels.map { name in
+                NSPredicate(format: "label == %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@",
+                            name, "\(name) ", "\(name),")
+            }
+        )).firstMatch
+        guard scrollAndTap(portfolio, named: "Portfolio", in: web, timeout: 35) else {
+            XCTFail("The Portfolio category was not tappable")
+            return
+        }
 
-        let allCredentials = web.otherElements.matching(
+        let search = web.buttons.matching(
+            NSPredicate(format: "label IN %@", ["Search", "Buscar", "Rechercher", "بحث"])
+        ).firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 30), "Portfolio search did not appear")
+        reached(.walletRendered)
+
+        pendingCheckpoint = (.credentialDetailsOpen, .test)
+        search.tap()
+
+        let searchField = web.textFields.matching(NSPredicate(
+            format: "label IN %@ OR placeholderValue IN %@",
+            argumentArray: [
+                ["Search credentials...", "Buscar credenciales...", "Rechercher des titres...", "البحث في الشهادات..."],
+                ["Browse earned...", "Explorar obtenidos...", "Parcourir les obtenus...", "تصفّح المكتسبة..."],
+            ]
+        )).firstMatch
+        XCTAssertTrue(searchField.waitForExistence(timeout: 15), "Portfolio search field did not appear")
+        searchField.tap()
+        searchField.typeText(credentialTitle)
+
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            // Tapping the category heading keeps the search active while dismissing the keyboard.
+            let portfolioHeading = web.staticTexts.matching(NSCompoundPredicate(orPredicateWithSubpredicates:
+                portfolioLabels.map { NSPredicate(format: "label CONTAINS %@", $0) }
+            )).firstMatch
+            XCTAssertTrue(portfolioHeading.exists, "Portfolio heading was missing after entering the search")
+            portfolioHeading.tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "Portfolio search keyboard did not dismiss")
+        }
+
+        // Some WKWebView versions expose the loaded card's accessible name in place of its DOM ID.
+        let openCredential = web.buttons.matching(
             NSPredicate(
-                format: "identifier == %@ OR label IN %@",
-                argumentArray: [
-                    "wallet-all-credentials",
-                    [
-                        "All credentials", "Todas las credenciales",
-                        "Tous les justificatifs", "جميع الشهادات",
-                    ],
-                ]
+                format: "identifier BEGINSWITH %@ OR label == %@",
+                credentialButtonIDPrefix, "\(credentialButtonLabel), \(credentialIssuer)"
             )
         ).firstMatch
-        XCTAssertTrue(allCredentials.waitForExistence(timeout: 30), "All credentials did not open")
-        let openCredential = allCredentials.buttons.matching(
-            NSPredicate(
-                format: "label CONTAINS %@ AND label CONTAINS %@",
-                credentialTitle, credentialIssuer
-            )
-        ).firstMatch
-        XCTAssertTrue(
-            scrollToTappable(openCredential, in: allCredentials),
-            "The staging credential \(credentialTitle) did not become tappable"
-        )
-        openCredential.tap()
+        guard openCredential.waitForExistence(timeout: 90) else {
+            XCTFail("Portfolio search did not find \(credentialTitle)")
+            return
+        }
+        logHierarchy(of: openCredential, when: "found")
+        guard scrollAndTap(openCredential, named: credentialTitle, in: web, timeout: 30) else {
+            XCTFail("The Portfolio result \(credentialTitle) did not settle in the visible area")
+            return
+        }
 
         let details = web.descendants(matching: .any).matching(
-            NSPredicate(
-                format: "identifier BEGINSWITH %@ OR label IN %@",
-                argumentArray: [
-                    "credential-preview-content-",
-                    [
-                        "Credential details", "Detalles de la credencial",
-                        "Détails du justificatif", "تفاصيل بيانات الاعتماد",
-                    ],
-                ]
-            )
+            NSCompoundPredicate(orPredicateWithSubpredicates: [
+                NSPredicate(format: "identifier BEGINSWITH %@", "credential-preview-content-"),
+                regionLabels([
+                    "Credential details", "Detalles de la credencial",
+                    "Détails du justificatif", "تفاصيل بيانات الاعتماد",
+                ]),
+            ])
         ).firstMatch
         let title = details.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@", credentialTitle)
@@ -109,14 +164,16 @@ final class SmokeSignInWalletUITests: XCTestCase {
         let issuer = details.descendants(matching: .staticText).matching(
             NSPredicate(format: "label CONTAINS %@", credentialIssuer)
         ).firstMatch
-        let contentLoaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            title.exists && title.frame.intersects(web.frame) &&
-                issuer.exists && issuer.frame.intersects(web.frame)
-        }, object: nil)
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [contentLoaded], timeout: 30), .completed,
+        let contentLoaded = poll(timeout: 30) {
+            guard title.exists, issuer.exists, web.exists else { return false }
+            let viewport = web.frame
+            return title.frame.intersects(viewport) && issuer.frame.intersects(viewport)
+        }
+        XCTAssertTrue(
+            contentLoaded,
             "The details for \(credentialTitle) from \(credentialIssuer) did not appear"
         )
+        reached(.credentialDetailsOpen)
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Credential details opened"
@@ -124,14 +181,94 @@ final class SmokeSignInWalletUITests: XCTestCase {
         add(screenshot)
     }
 
-    private func scrollToTappable(_ button: XCUIElement, in container: XCUIElement) -> Bool {
-        let tappable = NSPredicate { _, _ in button.exists && button.isEnabled && button.isHittable }
-        for _ in 0..<8 {
-            let ready = XCTNSPredicateExpectation(predicate: tappable, object: nil)
-            if XCTWaiter.wait(for: [ready], timeout: 3) == .completed { return true }
-            container.swipeUp()
+    override func record(_ issue: XCTIssue) {
+        if !recordedFailure {
+            recordedFailure = true
+            let kind: FailureClass = issue.type == .system ? .infra : pendingCheckpoint.kind
+            print("LC_SMOKE_FAILURE \(pendingCheckpoint.id.rawValue) \(kind.rawValue)")
+            if mayCaptureFailureScreenshot, let app = smokeApp, app.state == .runningForeground {
+                let screenshot = XCTAttachment(screenshot: app.screenshot())
+                screenshot.name = "LC-Smoke-Failure"
+                screenshot.lifetime = .keepAlways
+                add(screenshot)
+            }
         }
-        let ready = XCTNSPredicateExpectation(predicate: tappable, object: nil)
-        return XCTWaiter.wait(for: [ready], timeout: 10) == .completed
+        super.record(issue)
+    }
+
+    private func reached(_ checkpoint: Checkpoint) {
+        let marker = "LC_SMOKE_CHECKPOINT \(checkpoint.rawValue)"
+        XCTContext.runActivity(named: marker) { _ in
+            print(marker)
+        }
+    }
+
+    private func regionLabels(_ names: [String]) -> NSPredicate {
+        // WebKit can append the accessibility role to the name, e.g. "All credentials, region".
+        return NSCompoundPredicate(orPredicateWithSubpredicates: names.map { name in
+            NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, "\(name),")
+        })
+    }
+
+    /// Prints the element's ancestor path and frames to Automation Output (LC-2471 hit-point triage).
+    private func logHierarchy(of element: XCUIElement, when moment: String) {
+        // Device Farm exposes no xcresult, so stdout is the only place this can be read.
+        print("[LC-2471] Capstone hierarchy (\(moment)) begin")
+        print(element.debugDescription)
+        print("[LC-2471] Capstone hierarchy (\(moment)) end")
+    }
+
+    private func scrollAndTap(
+        _ button: XCUIElement,
+        named name: String,
+        in web: XCUIElement,
+        timeout: TimeInterval
+    ) -> Bool {
+        print("[LC-2471] Waiting for \(name) in the WebView")
+        let clock = ProcessInfo.processInfo
+        var nextScrollAt = clock.systemUptime + 2
+        var previousFrame = CGRect.zero
+        return poll(timeout: timeout) {
+            guard web.exists else {
+                previousFrame = .zero
+                return false
+            }
+            let viewport = web.frame
+            let frame = button.exists ? button.frame : .zero
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            let safeViewport = viewport.insetBy(dx: 12, dy: 24)
+            if !frame.isEmpty && safeViewport.contains(center) {
+                defer { previousFrame = frame }
+                guard frame == previousFrame, button.isEnabled else { return false }
+                // WebKit can fail to supply a hit point for a visible accessibility element.
+                let centerOffset = CGVector(dx: center.x - viewport.minX, dy: center.y - viewport.minY)
+                print("[LC-2471] Tapping \(name) at the visible center \(center)")
+                web.coordinate(withNormalizedOffset: .zero).withOffset(centerOffset).tap()
+                return true
+            }
+
+            previousFrame = .zero
+            guard !viewport.isEmpty, clock.systemUptime >= nextScrollAt else { return false }
+            let start = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+            let end = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
+            if !frame.isEmpty && center.y < viewport.midY {
+                end.press(forDuration: 0.03, thenDragTo: start)
+            } else {
+                start.press(forDuration: 0.03, thenDragTo: end)
+            }
+            nextScrollAt = clock.systemUptime + 1
+            return false
+        }
+    }
+
+    /// Probe accessibility outside XCTWaiter so a waiter's deadline cannot interrupt a frame read.
+    private func poll(timeout: TimeInterval, until ready: () -> Bool) -> Bool {
+        let clock = ProcessInfo.processInfo
+        let deadline = clock.systemUptime + timeout
+        while clock.systemUptime < deadline {
+            if ready() { return true }
+            Thread.sleep(forTimeInterval: min(0.25, max(0, deadline - clock.systemUptime)))
+        }
+        return false
     }
 }

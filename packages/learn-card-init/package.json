@@ -1,6 +1,9 @@
 {
     "name": "@learncard/init",
-    "version": "3.0.1",
+    "version": "5.0.0",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "Primary initialization of LearnCard SDK",
     "type": "module",
     "main": "./dist/index.cjs",
@@ -46,9 +49,9 @@
         "url": "https://github.com/learningeconomy/LearnCard/issues"
     },
     "devDependencies": {
-        "@types/node": "^17.0.31",
+        "@types/node": "^24.0.0",
         "aqu": "0.4.3",
-        "esbuild": "^0.27.1",
+        "esbuild": "^0.28.2",
         "esbuild-plugin-copy": "^1.3.0",
         "jimp": "^0.16.1",
         "qrcode-reader": "^1.0.4",

@@ -115,7 +115,15 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
     const { initWallet } = useWallet();
     const { isMobile } = useDeviceTypeByWidth();
     const [credential, setCredential] = useState(_credential);
-    const [vcVerifications, setVCVerifications] = useState<VerificationItem[]>([]);
+    const [verificationResult, setVerificationResult] = useState<{
+        credential: VC;
+        items: VerificationItem[];
+    }>();
+    const currentVerification =
+        verificationResult && verificationResult.credential === credential
+            ? verificationResult
+            : undefined;
+    const vcVerifications = currentVerification?.items ?? [];
     const { data: resolvedCredential } = useGetResolvedCredential(credentialUri, !credential);
 
     const metadata = notification?.data?.metadata;
@@ -146,13 +154,18 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
     }, [resolvedCredential]);
 
     useEffect(() => {
+        if (!credential) return;
+        let cancelled = false;
         const verify = async () => {
             const wallet = await initWallet();
             const verifications = await wallet?.invoke?.verifyCredential(credential, {}, true);
-            setVCVerifications(verifications);
+            if (!cancelled) setVerificationResult({ credential, items: verifications });
         };
 
         verify();
+        return () => {
+            cancelled = true;
+        };
     }, [credential]);
 
     const { track } = useAnalytics();
@@ -246,7 +259,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
 
     // A credential that fails verification because it's revoked can't be claimed
     // (the backend rejects acceptCredential with "Credential has been revoked").
-    const isRevoked = vcVerifications.some(
+    const isRevoked = (verificationResult?.items ?? []).some(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
         (v: any) =>
             v?.status !== 'Success' &&
@@ -638,6 +651,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                 credential={selectedCredential}
                 // categoryType={categoryType}
                 verificationItems={vcVerifications}
+                verificationCredential={currentVerification?.credential}
                 hideEndorsementRequestCard={hideEndorsementRequestCard}
                 customLinkedCredentialsComponent={customLinkedCredentialsComponent}
                 renderMethodCredential={credential as VC}
@@ -761,6 +775,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                             credential={selectedCredential}
                             // categoryType={categoryType}
                             verificationItems={vcVerifications}
+                            verificationCredential={currentVerification?.credential}
                             hideEndorsementRequestCard={hideEndorsementRequestCard}
                             customLinkedCredentialsComponent={customLinkedCredentialsComponent}
                             renderMethodCredential={credential as VC}

@@ -31,9 +31,25 @@ This adds source selection to the existing **LearnCard Debug sign-in/credential 
 
 Scheduled runs and the default dispatch request a one-hour OIDC session. Jobs request six hours for repeated tests or when Android runs both frameworks in sequence, leaving time to delete the temporary device pool.
 
+## Build and cache timings
+
+Each platform builds the LearnCard workspace dependencies before building the configured staging web bundle once. A reviewed source older than the dependency-only target uses its existing full Nx build before the staging build. Both jobs restore the same lockfile-keyed Bun package cache. On a miss, Android saves the package cache immediately after a successful frozen workspace install, so the archive is available for later runs even if the build or smoke fails. The iOS job only restores it.
+
+For a timing comparison, use equivalent staging source, the same Espresso and XCUITest settings, and comparable devices. Record package cache restore and save, workspace install and build, staging web build, native packaging, Device Farm step, and job completion separately. Compare AWS metered minutes separately from GitHub elapsed time.
+
 ## Slack
 
-The **Notify Slack** job uses the repository's `SLACK_BOT_TOKEN` and `DEVICEFARM_SMOKE_SLACK_CHANNEL_ID` repository variable. The bot needs `chat:write` and access to the configured channel. Set the variable after confirming the channel. A configured delivery reports its own outcome in Actions. Scheduled failures and every manual completion send a notification. The notification includes platform results and a link to the summary.
+The **Notify Slack** job uses the repository's `SLACK_BOT_TOKEN` and `DEVICEFARM_SMOKE_SLACK_CHANNEL_ID` repository variable. The bot needs `chat:write` and access to the configured channel. Set the variable after confirming the channel. A configured delivery reports its own outcome in Actions. Scheduled and manual runs on `main` send a notification when they complete without cancellation. The heading uses one overall status icon, and the Android and iOS rows show the result, device model, OS version and last checkpoint when available. The first failed sample on each platform adds its failed checkpoint, failure class, assertion and links to the video, screenshot and Device Farm run when available.
+
+## Failure evidence
+
+Espresso and XCUITest mark app launch, rendered web sign-in UI, demo sign-in confirmed by the Passport heading, access to the credential list, and rendered Capstone Project details. The summary shows the last observed checkpoint and, on failure, the attempted checkpoint and class. A generic assertion or locator timeout is a test failure unless the test or provider supplies more specific evidence. A Device Farm setup or teardown failure is infrastructure. Only positive staging evidence should produce a `backend/staging` marker.
+
+The **GitHub evidence** link gives signed-in GitHub users a direct MP4 artifact when the recording is the only file. Multiple recordings and other evidence are packaged in a ZIP, which can include a short redacted assertion excerpt and the named failure screenshot where Device Farm exposes it. The GitHub summary and Slack message also link to the first failed sample's video and screenshot as individual artifacts. They indicate when either file is unavailable. The native tests take screenshots outside the auth-entry interval. The collector selects only the explicitly named failure image and omits signed URLs from the report. Use the AWS console link for full device logs.
+
+Update the existing pilot CloudFormation stack with `role.yml` and `CAPABILITY_IAM` to enable suite and test lookups and test-level artifact reads. The added read access is scoped to the pilot project. The workflow can still report the job message with the older role.
+
+After the reporting change reaches `main`, verify a green combined run and a reviewed staging-only test revision that deliberately fails the credential-details assertion after the wallet checkpoint. Check that the failed run preserves the original assertion, displays the last and failed checkpoints and class, and links to the video and screenshot in Actions and Slack.
 
 ## Recovering an interrupted run
 
