@@ -207,6 +207,7 @@ const LearnCardSlide1: React.FC<LearnCardSlideProps> = ({
                 )}
                 {!showDesktopNav && (
                     <p
+                        id="intro-swipe-to-continue"
                         className={`font-montserrat px-[15px] py-[8px] text-${textColors.secondary}`}
                     >
                         Swipe to continue
@@ -229,6 +230,7 @@ const LearnCardSlide2: React.FC<LearnCardSlideProps> = ({
         <>
             <section className="font-medium font-rubik flex flex-col items-center justify-center blue-gradient">
                 <h1
+                    id="intro-boosts-heading"
                     className={`text-3xl font-normal font-poppins mt-[10px] px-[10px] text-${textColors.primary}`}
                 >
                     Earn & Send Boosts
@@ -269,6 +271,7 @@ const LearnCardSlide3: React.FC<LearnCardSlideProps> = ({
         <>
             <section className="font-medium font-rubik flex flex-col items-center justify-center green-gradient">
                 <h1
+                    id="intro-ownership-heading"
                     className={`text-3xl font-normal font-poppins mt-[10px] text-${textColors.primary}`}
                 >
                     You Own Your {brandingConfig?.name}

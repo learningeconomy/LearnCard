@@ -51,7 +51,7 @@ final class SmokeSignInWalletUITests: XCTestCase {
                 ]
             )
         ).firstMatch
-        XCTAssertTrue(email.waitForExistence(timeout: 90), "Email field did not appear")
+        guard waitForEmail(email, afterOptionalIntroIn: web) else { return }
         reached(.webBundleLoaded)
 
         pendingCheckpoint = (.demoSignIn, .test)
@@ -200,6 +200,78 @@ final class SmokeSignInWalletUITests: XCTestCase {
         let marker = "LC_SMOKE_CHECKPOINT \(checkpoint.rawValue)"
         XCTContext.runActivity(named: marker) { _ in
             print(marker)
+        }
+    }
+
+    private func waitForEmail(_ email: XCUIElement, afterOptionalIntroIn web: XCUIElement) -> Bool {
+        let content = web.descendants(matching: .any)
+        let prompt = content.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@",
+            "intro-swipe-to-continue", "Swipe to continue"
+        ))
+        guard waitForIntroMarker(prompt, in: web, timeout: 90, orEmail: email) else {
+            XCTFail("Neither the email field nor the first-launch intro appeared")
+            return false
+        }
+        if email.exists { return true }
+
+        // Capacitor reads the first preferred language. LearnCard mirrors the intro for Arabic.
+        let swipeForward: () -> Void =
+            Locale.preferredLanguages.first?.prefix(2) == "ar" ? web.swipeRight : web.swipeLeft
+        print("[LC-2471] First-launch intro is visible")
+        let boosts = content.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@",
+            "intro-boosts-heading", "Earn & Send Boosts"
+        ))
+        swipeForward()
+        guard waitForIntroMarker(boosts, in: web, timeout: 15) else {
+            XCTFail("The first-launch intro did not advance to Earn & Send Boosts")
+            return false
+        }
+
+        let ownership = content.matching(NSPredicate(
+            format: "identifier == %@ OR label BEGINSWITH %@",
+            "intro-ownership-heading", "You Own Your "
+        ))
+        swipeForward()
+        guard waitForIntroMarker(ownership, in: web, timeout: 15) else {
+            XCTFail("The first-launch intro did not advance to the ownership slide")
+            return false
+        }
+
+        swipeForward()
+        guard email.waitForExistence(timeout: 30) else {
+            XCTFail("The email field did not appear after the first-launch intro")
+            return false
+        }
+        print("[LC-2471] First-launch intro completed")
+        return true
+    }
+
+    private func waitForIntroMarker(
+        _ marker: XCUIElementQuery,
+        in web: XCUIElement,
+        timeout: TimeInterval,
+        orEmail email: XCUIElement? = nil
+    ) -> Bool {
+        var previousFrame = CGRect.null
+        return poll(timeout: timeout) {
+            if email?.exists == true { return true }
+            let matches = marker.allElementsBoundByIndex
+            guard !matches.isEmpty else {
+                previousFrame = .null
+                return false
+            }
+
+            // WebKit can expose off-screen slides and multiple copies of the swipe prompt.
+            let viewport = web.frame
+            let center = viewport.insetBy(dx: viewport.width / 4, dy: 12)
+            let visible = matches.lazy.map { $0.frame }.first { frame in
+                !frame.isEmpty && center.contains(CGPoint(x: frame.midX, y: frame.midY))
+            }
+            defer { previousFrame = visible ?? .null }
+            // Let the horizontal animation finish and check that the native splash cleared.
+            return visible == previousFrame && !previousFrame.isNull && web.isHittable
         }
     }
 
