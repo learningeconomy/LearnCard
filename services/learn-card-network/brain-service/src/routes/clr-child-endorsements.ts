@@ -11,15 +11,19 @@ import {
     registerClrEndorsementShare,
     setClrEndorsementVisibility,
 } from '@accesslayer/clr-child-endorsements';
-import { clrChildEndorsementSchemaReady } from '@models';
+import { ensureClrChildEndorsementSchema } from '@models';
 import { getProductionDependencies } from '@routes/public-share-links';
 
 const requireClrEndorsementSchema = async (): Promise<void> => {
-    if (!(await clrChildEndorsementSchemaReady))
+    try {
+        await ensureClrChildEndorsementSchema();
+    } catch (cause) {
         throw new TRPCError({
             code: 'SERVICE_UNAVAILABLE',
             message: 'CLR endorsement storage is unavailable',
+            cause,
         });
+    }
 };
 
 export const clrChildEndorsementsRouter = t.router({

@@ -286,22 +286,20 @@ const runIndexQuery = async (query: string): Promise<void> => {
     }
 };
 
-// Serverless routes can receive a request before the remaining model indexes are ready.
-export const clrChildEndorsementSchemaReady = shouldCreateIndices
-    ? ensureClrChildEndorsementConstraints().then(
-          () => true,
-          error => {
-              console.error('Error creating CLR endorsement constraints:', error);
-              return false;
-          }
-      )
-    : Promise.resolve(true);
+// Serverless writes share startup's attempt, or retry if that attempt failed.
+export const ensureClrChildEndorsementSchema = shouldCreateIndices
+    ? ensureClrChildEndorsementConstraints
+    : () => Promise.resolve();
 
 const createIndices = async (): Promise<void> => {
     // Constraints first, then indexes, one schema statement at a time. Running the two
     // lists concurrently made every cold start contend with itself for schema locks.
     // The credential refresh readiness promise is memoized for routes that need it later.
-    await clrChildEndorsementSchemaReady;
+    try {
+        await ensureClrChildEndorsementSchema();
+    } catch (err) {
+        console.error('Error creating CLR endorsement constraints:', err);
+    }
 
     try {
         await ensureCredentialRefreshConstraints();
