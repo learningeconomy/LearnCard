@@ -166,6 +166,7 @@ const ClrTranscriptEvidenceList: React.FC<{
             {evidence.some(item => item.id?.value) && (
                 <MediaAttachmentsBox
                     inline={flat}
+                    compactPhotos={inline}
                     evidence={evidence
                         .filter(item => item.id?.value)
                         .map(item => toEvidenceAttachmentWithSource(item, sourceSummaries))}

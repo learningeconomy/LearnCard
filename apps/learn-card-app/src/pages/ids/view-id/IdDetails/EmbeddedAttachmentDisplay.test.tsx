@@ -146,9 +146,15 @@ it('previews an opaque photo upload and a video in CLR evidence, with file and l
     }).collection.evidence;
 
     render(<ClrTranscriptEvidenceList evidence={evidence} inline />);
-    const photoButton = await screen.findByRole('button', { name: 'Field journal photo' });
-    const preview = photoButton.querySelector('img');
+    const photoLink = await screen.findByRole('link', { name: 'Field journal photo' });
+    const preview = photoLink.querySelector('img');
+    const caption = screen.getByText('Field journal photo');
     expect(preview).toHaveAttribute('src', photo);
+    expect(caption.closest('a')).toBe(photoLink);
+    expect(photoLink).toHaveAttribute('href', photo);
+    expect(
+        preview!.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     const player = screen.getByLabelText('Field interview');
     expect(player).toHaveAttribute('src', video);
     expect(player).toHaveAttribute('controls');
@@ -156,15 +162,15 @@ it('previews an opaque photo upload and a video in CLR evidence, with file and l
     expect(screen.getByRole('button', { name: 'Project site' }).querySelector('img')).toBeNull();
     expect(screen.getByText('Recorded during fieldwork.')).toBeVisible();
 
-    fireEvent.click(photoButton);
+    fireEvent.click(photoLink);
     await waitFor(() =>
         expect(openAttachmentUrlMock).toHaveBeenCalledWith(photo, expect.any(String))
     );
     openAttachmentUrlMock.mockClear();
 
     fireEvent.error(preview!);
-    expect(photoButton.querySelector('img')).toBeNull();
-    fireEvent.click(photoButton);
+    expect(photoLink.querySelector('img')).toBeNull();
+    fireEvent.click(photoLink);
     await waitFor(() =>
         expect(openAttachmentUrlMock).toHaveBeenCalledWith(photo, expect.any(String))
     );

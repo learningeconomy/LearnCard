@@ -6,10 +6,11 @@ import { ClrEndorsementEntry } from './ClrEndorsementEntry';
 import { setLocale } from '../../paraglide/runtime.js';
 
 const confirm = vi.hoisted(() => vi.fn());
+const qualification = vi.hoisted(() => ({ text: '' }));
 
 vi.mock('learn-card-base', () => ({
     useConfirmation: () => confirm,
-    useGetVCInfo: () => ({ issuerName: 'Jordan Rivera' }),
+    useGetVCInfo: () => ({ issuerName: 'Jordan Rivera', endorsementComment: qualification.text }),
     UserProfilePicture: () => null,
 }));
 vi.mock('../clr-transcript/ClrTranscriptEvidenceList', () => ({ default: () => null }));
@@ -32,6 +33,7 @@ describe('CLR endorsement entry', () => {
     beforeEach(() => {
         setLocale('en', { reload: false });
         confirm.mockReset();
+        qualification.text = '';
         vi.stubGlobal(
             'ResizeObserver',
             class {
@@ -43,6 +45,7 @@ describe('CLR endorsement entry', () => {
     afterEach(() => vi.unstubAllGlobals());
 
     it('reads as ordinary content with no management or empty metadata for a shared viewer', () => {
+        qualification.text = ' \n ';
         const { container } = render(
             <ul>
                 <ClrEndorsementEntry endorsement={endorsement} />
@@ -50,6 +53,7 @@ describe('CLR endorsement entry', () => {
         );
         expect(screen.getByText('Jordan Rivera')).toBeVisible();
         expect(screen.getByText('Maya documented the field readings clearly.')).toBeVisible();
+        expect(screen.queryByText('Qualifications')).not.toBeInTheDocument();
         expect(screen.queryByRole('button')).not.toBeInTheDocument();
         expect(screen.queryByText('Hidden')).not.toBeInTheDocument();
         expect(container.querySelector('time')).not.toBeInTheDocument();
@@ -69,9 +73,12 @@ describe('CLR endorsement entry', () => {
                 />
             </ul>
         );
-        expect(screen.getByText('Field supervisor', { exact: false })).toHaveTextContent(
-            'Field supervisor · May 18, 2026'
+        expect(screen.getByText('Field supervisor', { exact: true })).toBeVisible();
+        expect(screen.getByText('May 18, 2026', { exact: true })).toHaveAttribute(
+            'datetime',
+            '2026-05-18T15:30:00.000Z'
         );
+        expect(screen.queryByText('·')).not.toBeInTheDocument();
         expect(screen.getByText('Hidden')).toBeVisible();
         await openActions();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Show endorsement' }));

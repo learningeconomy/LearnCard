@@ -29,6 +29,8 @@ export const ClrEndorsementEntry = ({
     const [working, setWorking] = useState(false);
     const name = issuerName?.trim() || m['endorsement.child.unknownEndorser']();
     const relation = relationship?.label?.trim();
+    const statement = endorsement.description?.trim();
+    const qualifications = endorsementComment?.trim();
     const issueDate = getIssuanceDate(endorsement);
     const date = issueDate ? new Date(issueDate) : undefined;
     const dateLabel =
@@ -56,7 +58,7 @@ export const ClrEndorsementEntry = ({
     };
 
     return (
-        <li className="min-w-0 space-y-2.5 py-4 first:pt-0 last:pb-0">
+        <li className="grid min-w-0 gap-2.5 py-4 first:pt-0 last:pb-0">
             <div className="flex items-start gap-3">
                 <div aria-hidden="true" className="size-10 shrink-0 overflow-hidden rounded-full">
                     {issuerProfileImageElement ?? (
@@ -69,33 +71,33 @@ export const ClrEndorsementEntry = ({
                 <div className="min-w-0 flex-1">
                     <p className="wrap-anywhere text-sm font-semibold text-grayscale-900">{name}</p>
                     {(relation || dateLabel || hidden) && (
-                        <p className="mt-0.5 wrap-anywhere text-sm leading-snug text-grayscale-600">
-                            {relation}
-                            {relation && dateLabel && <span aria-hidden="true"> · </span>}
-                            {dateLabel && <time dateTime={issueDate}>{dateLabel}</time>}
-                            {hidden && (
-                                <>
-                                    {(relation || dateLabel) && <span aria-hidden="true"> · </span>}
-                                    <span className="inline-flex items-center gap-1 align-middle">
-                                        <IonIcon
-                                            aria-hidden="true"
-                                            icon={eyeOffOutline}
-                                            className="size-4"
-                                        />
-                                        {m['endorsement.fullview.hidden']()}
-                                    </span>
-                                </>
+                        <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm leading-snug text-grayscale-600">
+                            {relation && <span className="wrap-anywhere">{relation}</span>}
+                            {dateLabel && (
+                                <time className="whitespace-nowrap" dateTime={issueDate}>
+                                    {dateLabel}
+                                </time>
                             )}
-                        </p>
+                            {hidden && (
+                                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                                    <IonIcon
+                                        aria-hidden="true"
+                                        icon={eyeOffOutline}
+                                        className="size-4"
+                                    />
+                                    {m['endorsement.fullview.hidden']()}
+                                </span>
+                            )}
+                        </div>
                     )}
                 </div>
                 {management && (
-                    <Menu as="div" className="relative -mt-1 shrink-0">
+                    <Menu as="div" className="relative shrink-0">
                         <MenuButton
                             type="button"
                             disabled={working}
                             aria-label={m['endorsement.child.entryActions']({ name })}
-                            className="flex size-10 items-center justify-center rounded-xl text-grayscale-700 hover:bg-grayscale-100 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:opacity-50"
+                            className="flex size-10 items-start justify-center rounded-xl pt-0.5 text-grayscale-700 hover:bg-grayscale-100 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:opacity-50"
                         >
                             <IonIcon
                                 aria-hidden="true"
@@ -157,20 +159,20 @@ export const ClrEndorsementEntry = ({
                     </Menu>
                 )}
             </div>
-            {endorsement.description && (
+            {statement && (
                 <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-grayscale-900">
-                    {endorsement.description}
+                    {statement}
                 </p>
             )}
-            {endorsementComment && (
-                <div className="space-y-1">
-                    <p className="text-xs font-medium text-grayscale-600">
+            {qualifications && (
+                <dl className="grid gap-0.5">
+                    <dt className="text-xs font-medium text-grayscale-600">
                         {m['endorsement.fullview.qualifications']()}
-                    </p>
-                    <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-grayscale-700">
-                        {endorsementComment}
-                    </p>
-                </div>
+                    </dt>
+                    <dd className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-grayscale-700">
+                        {qualifications}
+                    </dd>
+                </dl>
             )}
             <ClrTranscriptEvidenceList evidence={evidence} inline />
         </li>

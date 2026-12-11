@@ -111,6 +111,7 @@ type MediaAttachmentsBoxProps = {
     getFileMetadata?: (url: string) => MediaMetadata;
     getVideoMetadata?: (url: string) => VideoMetadata;
     inline?: boolean;
+    compactPhotos?: boolean;
 };
 
 const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
@@ -119,6 +120,7 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
     getFileMetadata = getFileMetadataHelper,
     getVideoMetadata = getVideoMetadataHelper,
     inline = false,
+    compactPhotos = false,
 }) => {
     const [documentMetadata, setDocumentMetadata] = useState<{
         [documentUrl: string]: MediaMetadata | undefined;
@@ -318,6 +320,22 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                             ? attachment.url
                             : !directVideo && videoMeta?.imageUrl
                         : undefined;
+                const compactPhoto = inline && compactPhotos && attachment.type === 'photo';
+                const image = inlineImage && (
+                    <img
+                        className={
+                            compactPhoto
+                                ? 'block max-h-36 max-w-full rounded-lg object-contain'
+                                : 'block max-h-60 max-w-full rounded-xl object-contain'
+                        }
+                        src={inlineImage}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        onError={dismissInlinePreview}
+                    />
+                );
 
                 const canOpen = Boolean(
                     previewUrl && attachment.type !== 'text' && (!inline || hasInlineSource)
@@ -376,8 +394,9 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
 
                 const content = inline ? (
                     <div className="min-w-0 space-y-1">
+                        {compactPhoto && image}
                         <p
-                            className={`wrap-anywhere font-medium text-grayscale-900 ${canOpen ? 'underline underline-offset-2' : ''}`}
+                            className={`wrap-anywhere font-medium ${compactPhoto && image ? 'text-xs text-grayscale-700' : 'text-grayscale-900'} ${canOpen ? 'underline underline-offset-2' : ''}`}
                         >
                             {title}
                         </p>
@@ -392,17 +411,7 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                                     {attachment.narrative}
                                 </p>
                             )}
-                        {inlineImage && (
-                            <img
-                                className="block max-h-60 max-w-full rounded-xl object-contain"
-                                src={inlineImage}
-                                alt=""
-                                loading="lazy"
-                                decoding="async"
-                                referrerPolicy="no-referrer"
-                                onError={dismissInlinePreview}
-                            />
-                        )}
+                        {!compactPhoto && image}
                     </div>
                 ) : (
                     <>
@@ -500,6 +509,26 @@ const MediaAttachmentsBox: React.FC<MediaAttachmentsBoxProps> = ({
                         title,
                         metadata
                     );
+
+                    if (compactPhoto) {
+                        return wrapWithSourceHeader(
+                            <a
+                                key={`${attachment.url}-${index}`}
+                                href={attachment.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-block w-36 max-w-full rounded-lg text-start text-sm focus-visible:outline-2 focus-visible:outline-emerald-600"
+                                onClick={e => {
+                                    e.stopPropagation();
+                                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                                    e.preventDefault();
+                                    void openAttachmentUrl(attachment.url, downloadName);
+                                }}
+                            >
+                                {content}
+                            </a>
+                        );
+                    }
 
                     const openButton = (
                         <button
