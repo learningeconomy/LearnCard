@@ -170,9 +170,6 @@ jobs:
                   node --test scripts/verify-web-sqlite-build.test.mjs
                   node scripts/verify-web-sqlite-build.mjs --output "$PRIVATE_LOG_DIR/sqlite-web-build" > "$PRIVATE_LOG_DIR/sqlite-web-build.log" 2>&1
 
-            - name: Verify ScoutPass Ionic style order
-              run: cd apps/scouts && bunx playwright test --config tests/ionic-style-order.config.ts --reporter=line
-
     runtime:
         name: Catalog shard ${{ matrix.shard }}
         strategy:

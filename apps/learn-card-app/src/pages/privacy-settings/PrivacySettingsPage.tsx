@@ -2,9 +2,9 @@ import { AnnouncementPreferences } from './AnnouncementPreferences';
 import { useVerifierHistoryEligibility } from '../../helpers/verifier-history/useEligibility';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 
-import { IonContent, IonPage, useIonViewWillEnter } from '@ionic/react';
+import { useViewWillEnter } from 'learn-card-base/ui/app-shell/AppOutlet';
 import { useFlags } from 'launchdarkly-react-client-sdk';
-import { useHistory } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import {
     AllowConnectionRequestsEnum,
     ProfileVisibilityEnum,
@@ -44,6 +44,7 @@ import type {
     ProfileVisibilityValue,
     SavedCredentialCollection,
 } from './DataSharingCenter.types';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 type PrivacySettingsProfile = {
     profileVisibility?: ProfileVisibilityValue;
@@ -54,7 +55,8 @@ type PrivacySettingsProfile = {
 
 const PrivacySettingsPage: React.FC = () => {
     const flags = useFlags();
-    const history = useHistory();
+    const navigate = useNavigate();
+    const location = useLocation();
     const historyEligible = useVerifierHistoryEligibility();
     const { newModal, closeModal } = useModal({
         desktop: ModalTypes.FullScreen,
@@ -77,8 +79,8 @@ const PrivacySettingsPage: React.FC = () => {
     const [openSavedOnEntry, setOpenSavedOnEntry] = useState(false);
     const [savingField, setSavingField] = useState<string | null>(null);
 
-    useIonViewWillEnter(() => {
-        const requested = new URLSearchParams(history.location.search).get('view') === 'saved';
+    useViewWillEnter(() => {
+        const requested = new URLSearchParams(location.search).get('view') === 'saved';
         setOpenSavedOnEntry(requested);
         if (hasEnteredRef.current) {
             void refreshSharedRef.current?.();
@@ -88,11 +90,14 @@ const PrivacySettingsPage: React.FC = () => {
 
     const handleSavedOpened = useCallback(() => {
         setOpenSavedOnEntry(false);
-        const search = new URLSearchParams(history.location.search);
+        const search = new URLSearchParams(location.search);
         if (search.get('view') !== 'saved') return;
         search.delete('view');
-        history.replace({ ...history.location, search: search.toString() });
-    }, [history]);
+        navigate(
+            { pathname: location.pathname, hash: location.hash, search: search.toString() },
+            { replace: true }
+        );
+    }, [navigate, location]);
     const handleUpdateShare = useCallback(
         (share: ShareLink) => {
             newModal(
@@ -318,8 +323,8 @@ const PrivacySettingsPage: React.FC = () => {
     ]);
 
     return (
-        <IonPage>
-            <IonContent>
+        <AppPage>
+            <AppContent>
                 <DataSharingCenterView
                     vm={vm}
                     announcements={
@@ -340,8 +345,8 @@ const PrivacySettingsPage: React.FC = () => {
                         />
                     }
                 />
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 

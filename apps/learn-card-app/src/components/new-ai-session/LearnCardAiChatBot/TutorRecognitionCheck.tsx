@@ -1,11 +1,11 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { IonIcon } from '@ionic/react';
+import { AppIcon } from 'learn-card-base/ui/icon';
 import {
     checkmarkCircleOutline,
     chevronDownOutline,
     clipboardOutline,
     refreshOutline,
-} from 'ionicons/icons';
+} from 'learn-card-base/icons/ionicons';
 import { aiPassportFetch } from 'learn-card-base/helpers/aiPassportAuth';
 import { LEARNCARD_AI_URL } from 'learn-card-base/constants/Networks';
 
@@ -150,7 +150,7 @@ const SkillCheck = ({ did, threadId }: Omit<Props, 'aiServiceUrl'>) => {
     if (check.status === 'awaiting_review') {
         return (
             <div role="status" className={`${CARD_CLASS} flex items-start gap-3 p-4`}>
-                <IonIcon
+                <AppIcon
                     icon={checkmarkCircleOutline}
                     className="mt-0.5 shrink-0 text-xl text-emerald-700"
                     aria-hidden="true"
@@ -173,10 +173,10 @@ const SkillCheck = ({ did, threadId }: Omit<Props, 'aiServiceUrl'>) => {
         <details className={`group ${CARD_CLASS}`}>
             <summary className="flex cursor-pointer list-none items-center gap-3 rounded-[19px] px-4 py-3 font-semibold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-600 [&::-webkit-details-marker]:hidden">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-                    <IonIcon icon={clipboardOutline} className="text-lg" aria-hidden="true" />
+                    <AppIcon icon={clipboardOutline} className="text-lg" aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1">{m['aiSession.skillCheck.title']()}</span>
-                <IonIcon
+                <AppIcon
                     icon={chevronDownOutline}
                     className="shrink-0 text-lg text-grayscale-600 transition-transform group-open:rotate-180 motion-reduce:transition-none"
                     aria-hidden="true"
@@ -214,7 +214,7 @@ const SkillCheck = ({ did, threadId }: Omit<Props, 'aiServiceUrl'>) => {
                         role="status"
                         className="flex items-start gap-2.5 rounded-xl bg-grayscale-100 px-3 py-3 leading-relaxed text-grayscale-800"
                     >
-                        <IonIcon
+                        <AppIcon
                             icon={refreshOutline}
                             className="mt-0.5 shrink-0 text-base text-grayscale-700"
                             aria-hidden="true"

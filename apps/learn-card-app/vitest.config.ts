@@ -38,7 +38,11 @@ export default createVitestConfig(happyDomPreset, {
         // DOMPurify's SVG sanitization and computed CSS serialization require jsdom semantics.
         environment: 'jsdom',
         setupFiles: ['./vitest.setup.ts'],
-        include: ['src/**/*.test.{ts,tsx}'],
+        // learn-card-base/src/ui holds the app-owned Ionic replacements; their DOM tests run here.
+        include: [
+            'src/**/*.test.{ts,tsx}',
+            '../../packages/learn-card-base/src/ui/**/*.test.{ts,tsx}',
+        ],
     },
     resolve: {
         alias: {

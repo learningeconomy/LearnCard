@@ -22,7 +22,7 @@ import {
     type Node as RfNode,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { useHistory, useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 
 import { pathwayStore } from '../../../stores/pathways';
 import { seedChosenRoute } from '../core/chosenRoute';
@@ -186,8 +186,8 @@ interface MapModeLocationState {
 const MapModeInner: React.FC = () => {
     const activePathway = pathwayStore.use.activePathway();
     const allPathways = pathwayStore.use.pathways();
-    const history = useHistory();
-    const location = useLocation<MapModeLocationState | undefined>();
+    const navigate = useNavigate();
+    const location = useLocation();
     const isDesktop = useIsDesktop();
 
     // Sub-pathway context — if the active pathway is embedded inside
@@ -590,12 +590,14 @@ const MapModeInner: React.FC = () => {
         (nodeId: string) => {
             if (!activePathway) return;
 
-            history.push(`/pathways/node/${activePathway.id}/${nodeId}`, {
-                returnTo: '/pathways/map',
-                restoreFocusId: nodeId,
-            } satisfies NodeDetailLocationState);
+            navigate(`/pathways/node/${activePathway.id}/${nodeId}`, {
+                state: {
+                    returnTo: '/pathways/map',
+                    restoreFocusId: nodeId,
+                } satisfies NodeDetailLocationState,
+            });
         },
-        [activePathway, history]
+        [activePathway, navigate]
     );
 
     // ------------------------------------------------------------------
@@ -1292,7 +1294,7 @@ const MapModeInner: React.FC = () => {
             `MainHeader` and `PathwaysHeader` are `shrink-0` siblings
             and the mode body is `flex-1 min-h-0`, so `h-full` here
             resolves to "exactly the space between the headers and
-            the bottom of `IonContent` (which Ionic itself sizes to
+            the bottom of `AppContent` (which the page itself sizes to
             page-minus-tab-bar-minus-safe-areas)".
 
             This replaces the previous `calc(100dvh - 220px)` magic
@@ -1300,7 +1302,7 @@ const MapModeInner: React.FC = () => {
             iOS chrome (dynamic island, home indicator, IonTabBar +
             its safe-area-bottom) and dragged the sticky
             `PathwaysHeader` out of view when its overshoot pushed
-            `IonContent` into a page-level scroll.
+            `AppContent` into a page-level scroll.
 
             `min-h-[420px]` stays so hyper-short desktop windows
             (landscape iPad split-view, tiny browser chrome) still

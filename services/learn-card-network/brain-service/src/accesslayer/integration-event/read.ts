@@ -1,5 +1,5 @@
 import { int } from 'neo4j-driver';
-import type { IntegrationEvent } from '@learncard/types';
+import { IntegrationEventDeliveryValidator, type IntegrationEvent } from '@learncard/types';
 
 import { neogma } from '@instance';
 import { toIntegrationEvent } from '@helpers/integration-events.helpers';
@@ -11,6 +11,30 @@ export type IntegrationEventPage = {
     eventPurgedThroughSeq: number;
     /** Records with a sequence number above afterSequence, oldest first. */
     records: IntegrationEvent[];
+};
+
+/** Look up the individual delivery queued for this integration by its source consent event ID. */
+export const readIntegrationEventDelivery = async (integrationId: string, eventId: string) => {
+    const result = await neogma.queryRunner.run(
+        `MATCH (record:IntegrationEvent {id: $deliveryKey, integrationId: $integrationId, eventId: $eventId})
+         WHERE record.purgeAt > $now
+         RETURN record { .type, .contractUri, .termsUri, .requestId,
+                         deliveryKey: record.id, state: record.deliveryState } AS delivery`,
+        {
+            deliveryKey: `${eventId}:${integrationId}`,
+            integrationId,
+            eventId,
+            now: new Date().toISOString(),
+        }
+    );
+    const row = result.records[0];
+    if (!row) return null;
+    const { termsUri, requestId, ...delivery } = row.get('delivery');
+    return IntegrationEventDeliveryValidator.parse({
+        ...delivery,
+        ...(termsUri && { termsUri }),
+        ...(requestId && { requestId }),
+    });
 };
 
 /**

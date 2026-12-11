@@ -36,6 +36,8 @@ export type McpToolDefinition = {
     oauthScopes?: readonly string[];
     /** Optional MCP Apps resource displayed with the tool's regular result. */
     uiResourceUri?: `ui://${string}`;
+    /** Optional audiences for the tool. This metadata does not authorize a call. */
+    uiVisibility?: readonly ('model' | 'app')[];
     handler: (args: Record<string, unknown>, context: McpToolContext) => Promise<McpToolResponse>;
 };
 
@@ -84,7 +86,10 @@ type LooseRegisterTool = (
         outputSchema?: McpSchemaShape;
         annotations: McpToolAnnotations & { title: string };
         _meta?: {
-            ui?: { resourceUri: `ui://${string}` };
+            ui?: {
+                resourceUri?: `ui://${string}`;
+                visibility?: ('model' | 'app')[];
+            };
             securitySchemes?: { type: 'oauth2'; scopes: string[] }[];
         };
     },
@@ -108,7 +113,14 @@ export const registerMcpTools = (
         if (seen.has(tool.name)) throw new Error(`Duplicate MCP tool name: ${tool.name}`);
         seen.add(tool.name);
         const meta = {
-            ...(tool.uiResourceUri ? { ui: { resourceUri: tool.uiResourceUri } } : {}),
+            ...(tool.uiResourceUri || tool.uiVisibility
+                ? {
+                      ui: {
+                          ...(tool.uiResourceUri ? { resourceUri: tool.uiResourceUri } : {}),
+                          ...(tool.uiVisibility ? { visibility: [...tool.uiVisibility] } : {}),
+                      },
+                  }
+                : {}),
             ...(tool.oauthScopes?.length
                 ? { securitySchemes: [{ type: 'oauth2' as const, scopes: [...tool.oauthScopes] }] }
                 : {}),

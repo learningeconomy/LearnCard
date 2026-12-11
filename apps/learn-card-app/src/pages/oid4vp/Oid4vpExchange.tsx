@@ -11,9 +11,8 @@ import {
 } from '../../helpers/verifier-history/account';
 import * as m from '../../paraglide/messages.js';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useHistory, useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import queryString from 'query-string';
-import { IonContent, IonPage } from '@ionic/react';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('oid4vp-exchange');
 
@@ -53,6 +52,7 @@ import { loadCandidatePool, type PooledCandidate, type WalletForCandidates } fro
 import { resilientPresentCredentials } from '../../helpers/oid4vc-resilience/resilientVp';
 import { useResilientExchange } from '../../hooks/useResilientExchange';
 import { RecoveryPromptModal } from '../../components/oid4vc-recovery/RecoveryPromptModal';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 interface ParsedSdJwtForConsent {
     disclosureKeys?: string[];
@@ -160,7 +160,7 @@ type Phase =
  * shared. Only on Approve do we touch the holder\u2019s keys.
  */
 const Oid4vpExchange: React.FC = () => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const { search } = useLocation();
     const params = queryString.parse(search);
     const isLoggedIn = useIsLoggedIn();
@@ -412,8 +412,8 @@ const Oid4vpExchange: React.FC = () => {
     );
 
     const handleCancel = useCallback(() => {
-        history.push('/');
-    }, [history]);
+        navigate('/');
+    }, [navigate]);
 
     const handleRetry = useCallback(() => {
         if (phase.kind !== 'error' || !phase.retryConsent) return;
@@ -436,8 +436,8 @@ const Oid4vpExchange: React.FC = () => {
 
     if (!requestUri) {
         return (
-            <IonPage>
-                <IonContent>
+            <AppPage>
+                <AppContent>
                     <ExchangeErrorDisplay
                         friendly={{
                             kind: 'request_invalid',
@@ -447,16 +447,16 @@ const Oid4vpExchange: React.FC = () => {
                             suggestion:
                                 'Scan the QR code or click the link the verifier gave you again.',
                         }}
-                        onCancel={() => history.push('/')}
+                        onCancel={() => navigate('/')}
                     />
-                </IonContent>
-            </IonPage>
+                </AppContent>
+            </AppPage>
         );
     }
 
     return (
-        <IonPage>
-            <IonContent>
+        <AppPage>
+            <AppContent>
                 {phase.kind === 'loading' && <RequestLoading />}
 
                 {phase.kind === 'consent' && (
@@ -474,7 +474,7 @@ const Oid4vpExchange: React.FC = () => {
                         request={phase.request}
                         selection={phase.selection}
                         dcqlSelection={phase.dcqlSelection}
-                        onDone={() => history.push('/')}
+                        onDone={() => navigate('/')}
                     />
                 )}
 
@@ -493,7 +493,7 @@ const Oid4vpExchange: React.FC = () => {
                         clientDisplay={phase.clientInfo?.display}
                         sharedCredentials={phase.sharedCredentials}
                         sharedClaimsBreakdown={phase.sharedClaimsBreakdown}
-                        onDone={() => history.push('/')}
+                        onDone={() => navigate('/')}
                     />
                 )}
 
@@ -517,15 +517,15 @@ const Oid4vpExchange: React.FC = () => {
                             })
                         }
                         onRetry={phase.retryConsent ? handleRetry : undefined}
-                        onCancel={() => history.push('/')}
+                        onCancel={() => navigate('/')}
                     />
                 )}
-            </IonContent>
+            </AppContent>
             <RecoveryPromptModal
                 prompt={resilience.pendingPrompt}
                 onResolve={resilience.resolvePrompt}
             />
-        </IonPage>
+        </AppPage>
     );
 };
 
