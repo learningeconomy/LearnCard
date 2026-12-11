@@ -60,7 +60,7 @@ const AiPathwayAvgSalaryDisplay: React.FC<{
         formatWageAmount(value, rateType, locale, 'full', presentation.attribution.currencyCode);
 
     return (
-        <div className="w-full min-w-0 flex flex-col items-start text-left font-poppins">
+        <div className="w-full min-w-0 flex flex-col items-start text-start font-poppins">
             <div className="flex items-center gap-1">
                 <p className="text-grayscale-700 text-[13px] font-semibold">{medianLabel}</p>
                 {!isCard && (
