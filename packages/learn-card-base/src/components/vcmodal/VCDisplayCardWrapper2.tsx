@@ -18,8 +18,11 @@ import {
 
 import { VC, VerificationItem, CredentialRecord } from '@learncard/types';
 import { applyLifecycleStatusToVerifications } from 'learn-card-base/helpers/lifecycleVerification.helpers';
-import { unwrapBoostCredential } from 'learn-card-base/helpers/credentialHelpers';
-import { getDefaultCategoryForCredential } from 'learn-card-base/helpers/credentialHelpers';
+import {
+    unwrapBoostCredential,
+    getDefaultCategoryForCredential,
+    getExistingAttachmentsOrEvidence,
+} from 'learn-card-base/helpers/credentialHelpers';
 import { ID_CARD_DISPLAY_TYPES } from 'learn-card-base/helpers/credentials/ids';
 import { formatDid } from 'learn-card-base/helpers/didHelpers';
 import { openAttachmentUrl } from '../../helpers/openAttachmentUrl';
@@ -312,9 +315,43 @@ export const VCDisplayCardWrapper2: React.FC<VCDisplayCardWrapper2Props> = ({
     // stays stable, freeing `formattedDisplayType` to carry the achievement
     // label (e.g. "Degree") — matching the boost preview path.
     const displayCredential = useMemo(() => {
-        if (!credential || credential?.display?.displayType || !displayType) return credential;
+        if (!credential) return credential;
+
+        // Derive media only for rendering; verification and other operations keep the signed input.
+        let mediaCredential = credential;
+        if (!credential.attachments?.length && Array.isArray(credential.evidence)) {
+            const attachments = getExistingAttachmentsOrEvidence(
+                credential.attachments ?? [],
+                credential.evidence
+            )
+                .filter(attachment => {
+                    if (!['photo', 'video', 'document', 'link'].includes(attachment.type))
+                        return false;
+                    if (
+                        typeof attachment.url !== 'string' ||
+                        !attachment.url.trim() ||
+                        /\s/.test(attachment.url)
+                    )
+                        return false;
+
+                    try {
+                        // A validation-only base accepts relative URLs; rendering keeps the original URL.
+                        const { protocol } = new URL(attachment.url, 'https://example.invalid/');
+                        return ['https:', 'http:', 'data:', 'blob:'].includes(protocol);
+                    } catch {
+                        return false;
+                    }
+                })
+                .map(attachment => ({
+                    ...attachment,
+                    title: typeof attachment.title === 'string' ? attachment.title : '',
+                }));
+            if (attachments.length > 0) mediaCredential = { ...credential, attachments };
+        }
+
+        if (credential.display?.displayType || !displayType) return mediaCredential;
         return {
-            ...credential,
+            ...mediaCredential,
             display: {
                 ...(credential.display ?? {}),
                 displayType: String(displayType).toLowerCase(),
