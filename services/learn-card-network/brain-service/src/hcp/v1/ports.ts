@@ -96,39 +96,12 @@ const isDeadlock = (error: unknown): boolean =>
             'Neo.TransientError.Transaction.DeadlockDetected'
     );
 
-let clientLockReady: Promise<void> | undefined;
-
-/**
- * `Profile` has no uniqueness constraint on `profileId`, so two concurrent MERGEs of the
- * same new owner can each create one. This label is ours and new, so its constraint is
- * safe to add on first use; MERGE on it is then atomic, and the lock node serializes the
- * owner's creation (a write lock held until the transaction ends).
- */
-const ensureClientLockConstraint = (): Promise<void> => {
-    clientLockReady ??= neogma.queryRunner
-        .run(
-            'CREATE CONSTRAINT hcp_oauth_client_lock_unique IF NOT EXISTS FOR (l:HcpOAuthClientLock) REQUIRE (l.key) IS UNIQUE'
-        )
-        .then(
-            () => undefined,
-            error => {
-                // Two cold starts can both see the rule missing; the loser is as good as done.
-                if (
-                    (error as { code?: string } | undefined)?.code ===
-                    'Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists'
-                )
-                    return;
-                clientLockReady = undefined;
-                throw error;
-            }
-        );
-    return clientLockReady;
-};
-
 /**
  * LC-2461: the OAuth client's ConsentFlow contract, created on first use. Its owner is a
  * private service profile standing for the client (never searchable or connectable),
- * created with it. The contract id is fixed, so concurrent first sign-ins create it
+ * created with it. Concurrent first sign-ins are serialized on one HcpOAuthClientLock node
+ * per client; its uniqueness constraint is created at startup with the other constraints
+ * (models/index.ts). The contract id is fixed, so concurrent first sign-ins create it
  * once: the loser finds it already there.
  */
 export const ensureOAuthClientContract = async (
@@ -139,7 +112,6 @@ export const ensureOAuthClientContract = async (
     if (await getContractDetailsById(spec.contractId)) return uri;
     const { profileId, displayName } = spec.owner;
     const did = spec.hcp.agents[0];
-    await ensureClientLockConstraint();
     const owner = await neogma.queryRunner.run(
         `MERGE (lock:HcpOAuthClientLock {key: $profileId})
         SET lock.locks = coalesce(lock.locks, 0) + 1
