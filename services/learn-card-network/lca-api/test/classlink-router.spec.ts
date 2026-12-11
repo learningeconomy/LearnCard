@@ -1014,13 +1014,13 @@ describe('ClassLink sign-in broker', () => {
         vi.mocked(verifyClassLinkIdToken).mockRejectedValue(new ClassLinkTokenInvalid());
         for (let i = 0; i < 200; i++)
             await expect(caller().exchangeCode(exchange)).rejects.toMatchObject({
-                code: 'UNAUTHORIZED',
+                code: 'BAD_REQUEST',
             });
         await expect(caller().exchangeCode(exchange)).rejects.toMatchObject({
             code: 'TOO_MANY_REQUESTS',
         });
         await expect(caller('other-ip').exchangeCode(exchange)).rejects.toMatchObject({
-            code: 'UNAUTHORIZED',
+            code: 'BAD_REQUEST',
         });
         expect(windows.get('classlink:rate:exchange:test-ip')).toBe(600);
         expect(counts.get('classlink:rate:exchange:test-ip')).toBe(200);
