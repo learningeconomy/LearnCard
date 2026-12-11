@@ -47,6 +47,16 @@ export type ClassLinkAuthorizeUrlFn = (args: {
  */
 export type ClassLinkLoginOutcome = 'started' | 'handled' | 'failed';
 
+export interface ClassLinkLoginOptions {
+    /**
+     * iOS only: let the auth sheet share Safari's cookies instead of using a private jar.
+     * Only for ClassLink LaunchPad launches, where the student is already signed into
+     * ClassLink in Safari on this device, so sharing exposes no session that isn't already
+     * there. Every other entry point stays ephemeral for shared school iPads.
+     */
+    shareBrowserSession?: boolean;
+}
+
 /**
  * Starts (or re-starts) a ClassLink sign-in attempt: generates PKCE state, requests
  * the authorize URL, then navigates (web) or opens the native auth session. Shared
@@ -57,7 +67,8 @@ export const runClassLinkLogin = async (
     getAuthorizeUrl: ClassLinkAuthorizeUrlFn,
     navigate: (path: string) => void,
     redirectTo?: string,
-    intent: ClassLinkAttemptIntent = 'signIn'
+    intent: ClassLinkAttemptIntent = 'signIn',
+    { shareBrowserSession = false }: ClassLinkLoginOptions = {}
 ): Promise<ClassLinkLoginOutcome> => {
     try {
         const attempt = await createClassLinkAttempt({
@@ -81,10 +92,12 @@ export const runClassLinkLogin = async (
                     callbackUrlPrefix: attempt.redirectUri,
                     callbackScheme: attempt.redirectUri.split(':')[0],
                     timeoutMs: CLASSLINK_NATIVE_SESSION_TIMEOUT_MS,
-                    // iOS keeps `ephemeral: true` (set inside openNativeAuthSession): ClassLink
-                    // is used on shared school iPads, so we deliberately do NOT share Safari's
-                    // cookie jar. Students may need to re-enter ClassLink credentials, but the
-                    // next student on the device never inherits the previous one's session.
+                    // iOS defaults to an ephemeral sheet: ClassLink is used on shared school
+                    // iPads, so we normally do NOT share Safari's cookie jar and the next
+                    // student never inherits the previous one's session. LaunchPad launches
+                    // opt out, because ClassLink's session is already in Safari and an
+                    // ephemeral sheet would make the student sign in again.
+                    ...(shareBrowserSession ? { ephemeral: false } : {}),
                 });
             } catch (e) {
                 if (e instanceof AuthSessionError) {

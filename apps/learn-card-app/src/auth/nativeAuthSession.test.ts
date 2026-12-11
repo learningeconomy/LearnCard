@@ -297,6 +297,24 @@ describe('openNativeAuthSession', () => {
             expect(mocks.browserOpen).not.toHaveBeenCalled();
         });
 
+        it('shares Safari cookies only when ephemeral: false is passed', async () => {
+            mocks.webAuthStart.mockResolvedValue({
+                url: `${CALLBACK_PREFIX}?code=abc&state=xyz`,
+            });
+
+            await openNativeAuthSession(AUTHORIZE_URL, {
+                callbackUrlPrefix: CALLBACK_PREFIX,
+                callbackScheme: 'com.learncard.app',
+                ephemeral: false,
+            });
+
+            expect(mocks.webAuthStart).toHaveBeenCalledWith({
+                url: AUTHORIZE_URL,
+                callbackScheme: 'com.learncard.app',
+                ephemeral: false,
+            });
+        });
+
         it('maps a CANCELED plugin rejection to a friendly AuthSessionError', async () => {
             mocks.webAuthStart.mockRejectedValue(
                 Object.assign(new Error('canceled'), {
