@@ -1,5 +1,175 @@
 # Changelog
 
+## 1.104.2
+
+### Patch Changes
+
+- [#2278](https://github.com/learningeconomy/LearnCard/pull/2278) [`9756fd4a8ba414b49c7b7bdc90bd38d60a327f3c`](https://github.com/learningeconomy/LearnCard/commit/9756fd4a8ba414b49c7b7bdc90bd38d60a327f3c) Thanks [@gerardopar](https://github.com/gerardopar)! - Show full-screen progress during ClassLink sign-in
+
+- Updated dependencies [[`72b97d9018816575da590c4a320924ed2ef98b76`](https://github.com/learningeconomy/LearnCard/commit/72b97d9018816575da590c4a320924ed2ef98b76)]:
+    - @learncard/didkey-plugin@3.0.0
+    - @learncard/lca-api-plugin@6.0.0
+    - @learncard/network-brain-client@3.1.3
+    - @learncard/credential-library@3.0.4
+    - @learncard/react@5.0.4
+    - @learncard/helpers@2.1.3
+    - @learncard/ler-rs-plugin@1.0.4
+    - @learncard/open-badge-v2-plugin@2.0.4
+    - @learncard/openid4vc-plugin@1.0.4
+    - @learncard/render-method-plugin@21.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.4
+    - @learncard/sss-key-manager@1.1.2
+
+## 1.104.1
+
+### Patch Changes
+
+- [#2246](https://github.com/learningeconomy/LearnCard/pull/2246) [`6f913b00be600f4d28d3db1f78ebd1ac5bad64c8`](https://github.com/learningeconomy/LearnCard/commit/6f913b00be600f4d28d3db1f78ebd1ac5bad64c8) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Bump Capgo default channels after Capacitor plugin patches so OTA bundles do not land on older native builds (learn-card-app 1.0.13 → 1.0.14, scouts 1.0.8 → 1.0.9).
+
+- Updated dependencies []:
+    - @learncard/credential-library@3.0.3
+    - @learncard/helpers@2.1.2
+    - @learncard/network-brain-client@3.1.2
+    - @learncard/didkey-plugin@2.0.3
+    - @learncard/lca-api-plugin@5.0.1
+    - @learncard/ler-rs-plugin@1.0.3
+    - @learncard/open-badge-v2-plugin@2.0.3
+    - @learncard/openid4vc-plugin@1.0.3
+    - @learncard/render-method-plugin@20.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.3
+    - @learncard/react@5.0.3
+    - @learncard/sss-key-manager@1.1.1
+
+## 1.104.0
+
+### Minor Changes
+
+- [#2083](https://github.com/learningeconomy/LearnCard/pull/2083) [`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713) Thanks [@Custard7](https://github.com/Custard7)! - ClassLink account continuity (LC-2409), app side. A "Keep your LearnCard after school" step (personal email, code, then a passkey or recovery phrase) appears at transcript arrival, on School Connect and as a dashboard banner, behind the new `classlinkKeepAccount` feature flag (off by default). `PersonalEmailPrompt` now follows the server's account-continuity decision instead of client-only student and minor checks. `useClassLinkAccountContinuity` undoes a pending sign-in email change (`reconcilePending`) while loading, at most once a minute per account, and signs the device back in with its custom token (`applySignInToken`). A change refused for want of a recent sign-in says so and offers "Sign in again". The login page's personal-email hint shows only with the keep-account flags on.
+
+### Patch Changes
+
+- Updated dependencies [[`e5c660c32b04275f25975a2a350176fd395d93fb`](https://github.com/learningeconomy/LearnCard/commit/e5c660c32b04275f25975a2a350176fd395d93fb), [`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713)]:
+    - @learncard/lca-api-plugin@5.0.0
+    - @learncard/sss-key-manager@1.1.0
+    - @learncard/network-brain-client@3.1.1
+    - @learncard/credential-library@3.0.2
+    - @learncard/helpers@2.1.1
+    - @learncard/didkey-plugin@2.0.2
+    - @learncard/ler-rs-plugin@1.0.2
+    - @learncard/open-badge-v2-plugin@2.0.2
+    - @learncard/openid4vc-plugin@1.0.2
+    - @learncard/render-method-plugin@19.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.2
+    - @learncard/react@5.0.2
+
+## 1.103.0
+
+### Minor Changes
+
+- [#2176](https://github.com/learningeconomy/LearnCard/pull/2176) [`36681c3113deabdba4c9544b1667dd20c5b06ac2`](https://github.com/learningeconomy/LearnCard/commit/36681c3113deabdba4c9544b1667dd20c5b06ac2) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - HCP access is chosen in ConsentFlow terms. `terms.hcp.categories` is the person's pick from the contract's HCP section, and HCP grants made from a ConsentFlow contract follow it. The confirmation screen for a `?contract=` link has category toggles, and consenting issues the grant from those terms. Terms with no `hcp` keep the contract's access.
+
+- [#2193](https://github.com/learningeconomy/LearnCard/pull/2193) [`9b171e7fa5c5ee933c9b6b9f0465ae0bfbdc1f6f`](https://github.com/learningeconomy/LearnCard/commit/9b171e7fa5c5ee933c9b6b9f0465ae0bfbdc1f6f) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Let MCP hosts sign in to HCP in production (LC-2464). The brain gets an `hcpAuth` Lambda that serves an OAuth authorization server and the MCP endpoint on each `auth.<tenant>` host listed in `HCP_OAUTH_TENANTS` (none by default). Access tokens are ES256 `at+jwt` signed by a KMS key, with a JWKS published from its public key. Clients can identify themselves with a Client ID Metadata Document URL, or register dynamically while `HCP_OAUTH_DCR_ENABLED` is on. Pending sign-ins and codes live in Redis. Rotating refresh tokens are stored hashed in Neo4j: a new refresh token is handed out only once its rotation has committed, a retried refresh within 30 seconds gets the same answer while the grant is still live, other reuse revokes that token family, and refresh never outlives the grant. A retried refresh within that window only gets the cached pair when it asks for the same scope; otherwise it is `invalid_scope`. CIMD fetches refuse `client_id` URLs whose host is a special-use IP literal before connecting. A tenant record must be an `auth.<tenant>` host with its MCP endpoint at `/mcp` and an https consent origin. The app adds a `/connect-app` consent page where the person picks 1, 4 (the default) or 24 hours, or opts in separately to ongoing access.
+
+### Patch Changes
+
+- [#2194](https://github.com/learningeconomy/LearnCard/pull/2194) [`b1191573bbdb01992e330b814c64ec3627350297`](https://github.com/learningeconomy/LearnCard/commit/b1191573bbdb01992e330b814c64ec3627350297) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Group the app's startup code into fewer chunks. A logged-out page load now fetches about 20 JavaScript files instead of about 400, with the same amount of code.
+
+- [#2253](https://github.com/learningeconomy/LearnCard/pull/2253) [`122e2a09614769421d7c82af782523b672391e72`](https://github.com/learningeconomy/LearnCard/commit/122e2a09614769421d7c82af782523b672391e72) Thanks [@rhen92](https://github.com/rhen92)! - chore: [LC-2452] Remove Userflow from LearnCard entirely
+
+- Updated dependencies [[`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`119b802c54cb77dd6c66b08dc6de9aecdeaefcdf`](https://github.com/learningeconomy/LearnCard/commit/119b802c54cb77dd6c66b08dc6de9aecdeaefcdf), [`822f3d93f26eb7e53d34bdb9c068f140bd217d2c`](https://github.com/learningeconomy/LearnCard/commit/822f3d93f26eb7e53d34bdb9c068f140bd217d2c)]:
+    - @learncard/network-brain-client@3.1.0
+    - @learncard/helpers@2.1.0
+    - @learncard/credential-library@3.0.1
+    - @learncard/didkey-plugin@2.0.1
+    - @learncard/lca-api-plugin@4.0.1
+    - @learncard/ler-rs-plugin@1.0.1
+    - @learncard/open-badge-v2-plugin@2.0.1
+    - @learncard/openid4vc-plugin@1.0.1
+    - @learncard/render-method-plugin@18.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.1
+    - @learncard/react@5.0.1
+    - @learncard/sss-key-manager@1.0.1
+
+## 1.102.0
+
+### Minor Changes
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Let people choose whether an app adds credentials directly or only suggests them (LC-2423). A contract write category may set `canWrite: false` (missing means true); terms keep the per-category boolean and add `write.credentials.canWrite[category]`. A write lands directly only when the person allowed the category, their `canWrite` is not false, and the contract's is not false; otherwise it lands as a suggestion: a pending credential with a `suggest` transaction and a `CREDENTIAL_SUGGESTED` notification. This covers writes, auto-boosts and refreshes. Senders can force a suggestion with `writeCredentialToContract(..., { mode: 'suggest' })`. Holders accept with `acceptCredential` or dismiss with the new `dismissContractSuggestion(credentialUri)` (a `dismiss` transaction). `getConsentFlowCredentials` returns only direct writes unless `actions` asks for suggestions, so the app's sync never accepts a suggestion. `contractWriteMode` in `@learncard/helpers` gives the effective mode, and a `canWrite` change is classified (true to false is relaxed, false to true is expanded_optional, with existing holders kept at suggest). The consent screen shows Off / Suggest only / Add directly per write category and starts new consents at Suggest only; the contract builder adds write categories with `canWrite: false` and an "Add directly" setting.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - HCP OAuth consent is now DID-authenticated. `/oauth/authorize` hands off to the LearnCard app's `/hcp/connect?oauth_request=<ticket>` (an HS256 ticket naming the client, its derived DID and the scopes). Allow calls the new `hcp.v1.oauth.approve({ ticket })` (DID auth), which issues a fresh 1-hour grant from the signed-in subject to the OAuth client's keyless DID `did:web:<AS host>:hcp:oauth-clients:<client_id>` (superseding an earlier one to the same client with the same scopes, so a re-login gets a full hour) and returns the AS's `/oauth/consent/complete?assertion=` URL. Don't allow calls the new `hcp.v1.oauth.deny({ ticket })`. The AS binds the code only from that signed assertion. Once the client and its registered redirect_uri are validated, consent errors (including Don't allow) redirect there with `error` and `state` (RFC 6749 §4.1.2.1) instead of a JSON 400, so `claude mcp login` fails fast. The typed subject/grant form is dev-only (`devTypedConsent`, refused in production). Adds `useHcpOAuthApprove`, `useHcpOAuthDeny` and an OAuth mode for the consent screen, and `HCP_MCP_DEV_STORE=neo4j` and `HCP_OAUTH_ISSUER_URL` for the local MCP dev server.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - `hcp.v1.entries.accept` now takes the `version` the person reviewed and, in both stores, only activates the entry if it is still `suggested` at that version. A suggestion revised mid-review fails with `version-conflict` instead of activating different content, and the suggestion-accepted audit event names the version actually accepted. My info passes the displayed version.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Add the HCP v1 access log (LC-2422). Every `hcp.v1.entries.query` and `entries.get` now records a Draft 3 `context.read` event with what it disclosed (entry ids, versions, `useUntil`), its purpose and retrieval id, before returning; if the event cannot be recorded, the read fails. A client refused a read under its own grant records the LearnCard event `https://learncard.com/hcp/v1/events/read-denied` (`data.reason: 'outside-grant'`); another app presenting that grant is logged too (`data.reason: 'not-grant-client'`) and gets the same `scope-denied`. `audit.list` returns both to the person, and the app's Activity tab shows them as plain sentences, such as "Demo Tutor saw your Goals and Learning".
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Add the HCP management screens behind the `enableHcp` LaunchDarkly flag (LC-2424). Dev builds always show them. From Privacy & data, "Apps that can see your info" opens three tabs:
+
+    - My info: add, edit and remove what apps may know, grouped by topic.
+    - Apps with access: who can see what, why, and until when, with Stop sharing.
+    - Activity: the log in plain sentences.
+
+    `/hcp/connect?client=…&name=…&categories=…&purpose=…` asks the person to allow an app read-only access.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Issue HCP grants from ConsentFlow contracts (LC-2421). A contract may carry an optional HCP section (`contract.hcp`: the agent DIDs allowed to act under it, categories, read actions, purposes and a duration). `hcp.v1.grants.offer` resolves what allowing would grant, with the contract's name and owner profile; `hcp.v1.grants.create` with `source: { type: 'consentflow', contractUri, contractVersion }` issues a grant that stores the resolved access and pins the contract version. A narrowing contract version applies to existing grants at once; a widening one waits until the person allows the contract again, which replaces the earlier grant. HCP grants create no ConsentFlow terms, and HCP changes never move terms holders. `classifyHcpChange` in `@learncard/helpers` classifies HCP section changes. The app's `/hcp/connect?contract=<uri>` link shows the contract owner's name instead of the unverified warning; the existing parameter link still works.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - HCP writes from apps land as suggestions by default (LC-2423). A grant gets `canWrite` (direct grants only, with a `write` action; contract grants never); without it a client's create stores the entry as `suggested`, which no client can read until the person accepts it with the new `hcp.v1.entries.accept`, and the client's disclosure says `suggested: true`. Dismissing is a withdraw. The app's My info shows suggestions with Accept and Dismiss, and Activity says when an app suggested something and when it was accepted.
+
+- [#2121](https://github.com/learningeconomy/LearnCard/pull/2121) [`4ed7c2118336bd3ab97faab700c6826160b6265f`](https://github.com/learningeconomy/LearnCard/commit/4ed7c2118336bd3ab97faab700c6826160b6265f) Thanks [@smurflo2](https://github.com/smurflo2)! - feat: [LC-2373] Attach referral-scoped outcomes with recipient-side verification. Add and remove selected outcomes from referral cards and Privacy & Data without changing category-wide sharing or sharing with other referrals. Expose outcome selections in consent data and derive proof, status, expected-issuer labels, and recognized issuer names independently of uploaded claims.
+
+    Bind positive recipient labels to the consenting learner and omit unproven registry names. Validate credential storage references, cap selections at 100, honor category filters, and record atomic audit deltas. Idempotent retries report unchanged state without duplicate events.
+
+    Use localized outcome-specific notifications and recheck queued attachment references against current selections. Omit issuer names for foreign or missing learner subjects, document current-DID attribution limits, and allow learners to remove legacy outcome references without admitting new unsupported attachments.
+
+    List the referral outcome attach and detach methods in the CLI's offline catalog. Both require `--write`.
+
+### Patch Changes
+
+- [#2181](https://github.com/learningeconomy/LearnCard/pull/2181) [`3b63d99cda89b7f528cd7f76e60b48a824b03bd8`](https://github.com/learningeconomy/LearnCard/commit/3b63d99cda89b7f528cd7f76e60b48a824b03bd8) Thanks [@goblincore](https://github.com/goblincore)! - Show a neutral Boost authenticity status in wallet, claim, and public share details when a standalone credential has no signed LearnCard Network association. Keep the credential's proof and other verification results visible separately. Share the verifier's existing missing association warning between the network plugin and the app. Allow callers of the React credential card to supply verification displays for the card back and ribbon footer.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Show compact digital IDs and verification references in CLR record drawers while keeping the full values available to copy.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Show incoming CLR credentials in the same transcript renderer used by Studies, including nested verification and record navigation, while keeping the existing claim controls. Recognize CLR credentials inside certified Boost wrappers and preserve ordinary credential previews.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Show the learner’s matching LearnCard Network profile name instead of a raw identifier in general and military transcript headers when available. Preserve the credential’s own readable name and the original identifier used for verification.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Present CLR record details in a cleaner right-hand drawer with a prominent verification verdict, collapsible verification evidence, and copyable achievement and learner IDs.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Polish CLR record drawer spacing and contrast, make expanded carets point down, and hide the earned-credit placeholder when no earned value is provided.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Describe issuer records that are not fully verified without implying that the recipient needs to take action. Keep the specific reason on each affected record.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Make transcript verification easier to scan with compact publisher and issuer disclosures, icon-and-text verdicts, and a single registry result per issuer. Expanded record evidence follows the content instead of reserving large blank areas.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Hand-test HCP suggestions (LC-2423): consent links with `suggest=1` Allow write with
+  `canWrite: false`, and the demo agent gains `suggest-link` / `suggest` for local runs.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Verify signed records inside learner record collections independently, with separate signature, validity, lifecycle and learner-match results. Show issuer-specific verification in wallet and shared views, including wrapped transcripts, without losing endorsements or original credential data. Add signed multi-issuer test fixtures and preserve conservative verification for ordinary shares.
+
+    Verify wrapped transcript signatures and status separately from Boost authenticity. Require matching Boost IDs and a trusted wrapper issuer before showing an all-clear for the share; let readers retry inconclusive proof, status, and registry checks. The network plugin exposes `checkBoostAuthenticity` so callers can check association and registry trust without rerunning credential proofs.
+
+- [#2233](https://github.com/learningeconomy/LearnCard/pull/2233) [`aa51e2b906b738e7d2133c2768355daed021ab5a`](https://github.com/learningeconomy/LearnCard/commit/aa51e2b906b738e7d2133c2768355daed021ab5a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Preserve newlines and simple `-` / `*` bullets when rendering credential About and Criteria text.
+
+- [#2124](https://github.com/learningeconomy/LearnCard/pull/2124) [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Upgrade the monorepo to React 19.3.1 (Ionic 8.7.2 and React Router 5.3.3 unchanged); every app and shared package now resolves one React. Replace the unmaintained react-code-input (it bundles React 16, whose elements React 19 rejects) with an in-repo code-entry input in learn-card-app and scouts that keeps paste, auto-advance, backspace and the numeric keypad. learn-card-base moves to Radix Popover 1.3 / Slot 1.5 and use-immer 0.11, which support React 19; scouts moves to qrcode.react 4, react-lottie-player 2 and use-immer 0.11.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Keep a suggested credential's card and show a retry toast when dismissing it fails.
+
+- [#2124](https://github.com/learningeconomy/LearnCard/pull/2124) [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - chore: upgrade Vite 6.4 to 8.3.8 and convert manualChunks to the function form Rolldown needs
+
+- Updated dependencies [[`3b63d99cda89b7f528cd7f76e60b48a824b03bd8`](https://github.com/learningeconomy/LearnCard/commit/3b63d99cda89b7f528cd7f76e60b48a824b03bd8), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5), [`aa51e2b906b738e7d2133c2768355daed021ab5a`](https://github.com/learningeconomy/LearnCard/commit/aa51e2b906b738e7d2133c2768355daed021ab5a), [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7), [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d), [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d)]:
+    - @learncard/react@5.0.0
+    - @learncard/helpers@2.0.0
+    - @learncard/network-brain-client@3.0.0
+    - @learncard/credential-library@3.0.0
+    - @learncard/didkey-plugin@2.0.0
+    - @learncard/embed-sdk@1.0.0
+    - @learncard/lca-api-plugin@4.0.0
+    - @learncard/ler-rs-plugin@1.0.0
+    - @learncard/open-badge-v2-plugin@2.0.0
+    - @learncard/openid4vc-plugin@1.0.0
+    - @learncard/render-method-plugin@17.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.0
+    - @learncard/sss-key-manager@1.0.0
+
 ## 1.101.4
 
 ### Patch Changes

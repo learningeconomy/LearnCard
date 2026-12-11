@@ -236,7 +236,12 @@ await exportLearnCardBundle(learnCard, {
     password,
 });
 
-const freshWallet = await initLearnCard({ seed: '0'.repeat(64), network: true });
+// Generate a random 32-byte hex seed and store it safely — you need it to access this wallet again.
+const seed = Array.from(crypto.getRandomValues(new Uint8Array(32)), b =>
+    b.toString(16).padStart(2, '0')
+).join('');
+
+const freshWallet = await initLearnCard({ seed, network: true });
 await importLearnCardBundle('./learncard-export.zip', {
     password,
     wallet: freshWallet,
@@ -268,6 +273,8 @@ npx @learncard/cli org apply ./org.yaml
 ```
 
 Reconciles a declarative YAML/JSON spec (issuer profile, signing authority, districts/managed profiles, service-account tokens) against the network. With a `learncard-hosted` signer, every managed profile also gets its own hosted signing authority registered, so API tokens acting as a district can sign through it. Idempotent — re-running with the same file makes no changes. Use `--dry-run` to preview, and `--secrets-out ./secrets.env` to save any newly created service-account tokens (required the first time a `serviceAccounts` entry is created; each is written as `NAME=token` with the account name upper-cased and hyphens replaced by underscores, e.g. `EA_CLR_ISSUER=…`). `branding` (on the issuer and on each managed profile) sets the profile image, hero image, bios, website, type, and wallet display colours; it is diffed field-by-field, so re-running only sends what changed and `display` colours are merged, never wiped. Images must be https URLs for now — host them and paste the link. Webhooks are not registered on the network — LearnCard calls `configuration.webhookUrl` per issuance — so the first `webhooks[].url` is saved as `WEBHOOK_URL` in `.env` for `doctor` and your issuer code to default to. Start from one of `examples/*.network.yaml` — `minimal`, `service-account`, `branded`, `self-hosted-signing`, `state-districts`, or `delegated-service-account` — each shows one idea.
+
+For referral programs, use one of the two outcome modes under `referralPrograms`. The [direct-issuance example](examples/hhusa-referrals.yaml) configures an authorized writer and outcome category. The [learner-uploaded example](examples/learner-uploaded-referral.yaml) uses `outcomes: { mode: learner-uploaded }` for a new program whose learners attach individual credentials under active consent. This mode provisions a dedicated version 2 readable-delivery recipient without adding an outcome writer or automatic category read/write requests. Existing programs cannot change outcome modes in place; create a fresh program and recipient. Preview the complete plan before applying, and keep the private handoff in an approved secret manager. Referral integration webhooks are separate from the organization-level webhook configuration described above. See the [referral provisioning guide](../../docs/how-to-guides/bootstrap-an-issuer-org.md#configure-a-referral-program) for the setup and acceptance flow.
 
 ```yaml
 issuer:

@@ -16,6 +16,8 @@
         "classlinkSso": true,
         "classlinkTranscriptOptIn": true,
         "classlinkPersonalEmail": true,
+        "classlinkKeepAccount": true,
+        "classlinkPersonalEmailLoginHint": true,
         "schoolConnect": true,
         "useSeededSkillFrameworks": true,
         "samplePersonas": [

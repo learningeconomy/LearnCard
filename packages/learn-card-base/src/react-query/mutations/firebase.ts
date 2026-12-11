@@ -1,10 +1,17 @@
+import { getClient } from '@learncard/lca-api-client';
 import { useMutation } from '@tanstack/react-query';
 import type { ContactMethodType } from '@learncard/types';
 import { useWallet, useToast, ToastTypeEnum } from 'learn-card-base';
-import { useIonAlert } from '@ionic/react';
-import { getCurrentUserPrivateKey } from 'learn-card-base/helpers/privateKeyHelpers';
+import {
+    getCurrentUserPrivateKey,
+    requireCurrentUserPrivateKey,
+} from 'learn-card-base/helpers/privateKeyHelpers';
+import { getSigningLearnCard } from 'learn-card-base/helpers/walletHelpers';
+import { networkStore } from 'learn-card-base/stores/NetworkStore';
+import { switchedProfileStore } from 'learn-card-base/stores/walletStore';
 
 import { getLogger } from '../../logging/logger';
+import { useAppAlert } from 'learn-card-base/ui/overlays';
 const log = getLogger('firebase');
 
 export const useSendLoginVerificationCode = (opts?: { showAlert?: boolean }) => {
@@ -12,7 +19,7 @@ export const useSendLoginVerificationCode = (opts?: { showAlert?: boolean }) => 
     const showAlert = opts?.showAlert ?? true;
 
     const { presentToast } = useToast();
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
 
     return useMutation<
         { success: boolean; message?: string },
@@ -53,21 +60,53 @@ export const useSendLoginVerificationCode = (opts?: { showAlert?: boolean }) => 
     });
 };
 
-export const useDeleteMyClassLinkData = () => {
-    const { initWallet } = useWallet();
-
-    return useMutation<{ deleted: number }, Error, void>({
-        mutationFn: async () => {
-            const wallet = await initWallet();
-            const result = await wallet?.invoke?.deleteMyClassLinkData();
-            return result ?? { deleted: 0 };
+/** Enrollment and deletion use the primary account signer, including after provider sign-out. */
+const getDeletionClient = async () => {
+    if (switchedProfileStore.get.isSwitchedProfile())
+        throw new Error('Account deletion requires the primary profile');
+    const signer = await getSigningLearnCard(await requireCurrentUserPrivateKey());
+    const tenantId = networkStore.get.tenantId();
+    return getClient(
+        networkStore.get.apiEndpoint(),
+        async challenge => {
+            const jwt = await signer.invoke.getDidAuthVp({ proofFormat: 'jwt', challenge });
+            if (typeof jwt !== 'string') throw new Error('Failed to sign account deletion');
+            return jwt;
         },
-    });
+        tenantId ? { 'X-Tenant-Id': tenantId } : undefined
+    );
 };
+
+export const useDeleteServerAccount = () =>
+    useMutation({
+        mutationFn: async (input: {
+            authToken: string;
+            providerType: 'firebase' | 'keycloak' | 'supertokens' | 'oidc';
+            operationId?: string;
+        }) =>
+            (await getDeletionClient()).keys.deleteUserKey.mutate({
+                ...input,
+                challenge: 'account-deletion',
+            }),
+    });
+
+export const useResumeAccountDeletion = () =>
+    useMutation({
+        mutationFn: async (operationId: string) =>
+            (await getDeletionClient()).keys.resumeAccountDeletion.mutate({
+                operationId,
+                challenge: 'account-deletion',
+            }),
+    });
+
+export const useDeleteMyClassLinkData = () =>
+    useMutation({
+        mutationFn: async () => (await getDeletionClient()).classlink.deleteMyData.mutate(),
+    });
 
 export const useVerifyContactMethodWithProofOfLogin = () => {
     const { initWallet } = useWallet();
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
     const { mutateAsync: getProofOfLoginVp } = useGetProofOfLoginVp();
 
     return useMutation<
@@ -111,7 +150,7 @@ export const useVerifyContactMethodWithProofOfLogin = () => {
 
 export const useGetProofOfLoginVp = (opts?: { showAlert?: boolean }) => {
     const { initWallet } = useWallet();
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
     const showAlert = opts?.showAlert ?? false;
 
     return useMutation<{ success: boolean; vp?: string; error?: string }, Error, { token: string }>(
@@ -158,7 +197,7 @@ export const useGetProofOfLoginVp = (opts?: { showAlert?: boolean }) => {
 
 export const useVerifyLoginVerificationCode = (opts?: { showAlert?: boolean }) => {
     const { initWallet } = useWallet();
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
     const showAlert = opts?.showAlert ?? true;
 
     return useMutation<
@@ -200,7 +239,7 @@ export const useVerifyLoginVerificationCode = (opts?: { showAlert?: boolean }) =
 
 export const useVerifyNetworkHandoffToken = () => {
     const { initWallet } = useWallet();
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
 
     return useMutation<
         {

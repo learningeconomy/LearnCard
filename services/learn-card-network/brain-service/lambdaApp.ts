@@ -15,6 +15,8 @@ import statusListsApp from './src/status-lists';
 import credentialRefreshApp from './src/credential-refresh';
 import campaignUnsubscribeApp from './src/campaign-unsubscribe';
 import { appRouter, createContext } from './src/app';
+import { createHcpAuthApp, hcpLambdaRequest } from './src/hcp';
+import { getRecognitionOAuthServer } from './src/recognition/oauth/runtime';
 import { publicShareLinkCacheControlHeaders } from './src/routes';
 import { deliverQueuedNotification } from './src/helpers/notificationQueue.helpers';
 import { processCampaignDispatchJob } from './src/helpers/campaign-queue.helpers';
@@ -66,6 +68,25 @@ const credentialRefreshProxy = serverlessHttp(toServerlessApplication(credential
 export const credentialRefreshHandler: typeof credentialRefreshProxy = async (event, context) => {
     await credentialRefreshApp.ready();
     return credentialRefreshProxy(event, context);
+};
+
+// LC-2464: HCP OAuth AS + MCP for auth.<tenant> hosts. Built on first request so a bad
+// HCP config fails that function's requests, not every handler's cold start.
+let hcpAuthProxy: ReturnType<typeof serverlessHttp> | undefined;
+export const hcpAuthHandler: ReturnType<typeof serverlessHttp> = async (event, context) => {
+    hcpAuthProxy ??= serverlessHttp(createHcpAuthApp(), { request: hcpLambdaRequest });
+    return hcpAuthProxy(event, context);
+};
+
+let recognitionOAuthProxy: ReturnType<typeof serverlessHttp> | undefined;
+export const recognitionOAuthHandler: ReturnType<typeof serverlessHttp> = async (
+    event,
+    context
+) => {
+    const oauth = getRecognitionOAuthServer();
+    if (!oauth) return { statusCode: 404, body: '' };
+    recognitionOAuthProxy ??= serverlessHttp(oauth.app);
+    return recognitionOAuthProxy(event, context);
 };
 
 const campaignUnsubscribeProxy = serverlessHttp(

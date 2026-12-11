@@ -1,13 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useHistory } from 'react-router-dom';
+import React, { useState, useEffect, useEffectEvent, useRef } from 'react';
+import { useNavigate } from 'react-router';
 import { Capacitor } from '@capacitor/core';
 import { getVCDisplayCardVariant } from '@learncard/react';
 import { useQueryClient } from '@tanstack/react-query';
 import moment from 'moment';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('claim-boost');
-
-import { IonPage, IonSpinner } from '@ionic/react';
 
 // import MainHeader from '../../components/main-header/MainHeader';
 import BoostFooterLayout from '../../components/accessibility/AccessibleBoostFooterLayout';
@@ -35,6 +33,7 @@ import {
     ToastTypeEnum,
     boostPreviewStore,
     connectionPromptKeys,
+    currentUserStore,
     switchedProfileStore,
     invalidateCredentialIndexQueries,
 } from 'learn-card-base';
@@ -64,7 +63,7 @@ import {
 import { getSavedClaimRecord, saveClaimToCollection } from './claimCollection';
 
 import { getEmojiFromDidString, getUserHandleFromDid } from 'learn-card-base/helpers/walletHelpers';
-import { VC, VerificationItem } from '@learncard/types';
+import { UnsignedVCValidator, VC, VCValidator, VerificationItem } from '@learncard/types';
 import { networkStore } from 'learn-card-base/stores/NetworkStore';
 
 import {
@@ -76,6 +75,8 @@ import {
 import { getSvgMustacheRenderMethod } from '@learncard/render-method-plugin';
 import { BoostPreviewDisplayViewEnum } from 'learn-card-base/stores/boostPreviewStore';
 import * as m from '../../paraglide/messages.js';
+import { AppPage } from 'learn-card-base/ui/chrome';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 class ClaimContextChangedError extends Error {
     constructor() {
@@ -163,7 +164,7 @@ const ClaimBoost: React.FC<{
     dismissClaimModal?: () => void;
     vc?: VC | null;
 }> = ({ uri, claimChallenge, dismissClaimModal = () => {}, vc }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const queryClient = useQueryClient();
     const query = usePathQuery();
     const isLoggedIn = useIsLoggedIn();
@@ -197,11 +198,35 @@ const ClaimBoost: React.FC<{
     const rawBoostUri = query.get('boostUri') || uri;
     const boostUri = rawBoostUri ? decodeURIComponent(rawBoostUri) : rawBoostUri;
     const challenge = query.get('challenge') || claimChallenge;
+    const recognitionChallenge = challenge?.startsWith('recognition-v1.') ? challenge : undefined;
+    const isRecognitionLink = Boolean(recognitionChallenge);
+    const accountId = currentUserStore.useTracked.currentUser()?.uid;
+    const switchedDid = switchedProfileStore.use.switchedDid();
+    const networkUrl = networkStore.use.networkUrl();
+    const recognitionSignInRequired = Boolean(
+        recognitionChallenge && boostUri && !vc && !isLoggedIn
+    );
+    const recognitionPreviewKey =
+        recognitionChallenge && boostUri && !vc && isLoggedIn
+            ? JSON.stringify([boostUri, recognitionChallenge, accountId, switchedDid, networkUrl])
+            : undefined;
 
-    const [loading, setLoading] = useState<boolean>(false);
+    const [legacyLoading, setLegacyLoading] = useState(false);
     const [isClaimLoading, setIsClaimLoading] = useState<boolean>(false);
     const [isClaimed, setIsClaimed] = useState<boolean>(false);
-    const [boost, setBoost] = useState<VC | null>(null);
+    const [legacyBoost, setLegacyBoost] = useState<VC | null>(null);
+    const [recognitionPreview, setRecognitionPreview] = useState<{
+        key: string;
+        boost: VC | null;
+    }>();
+    const boost = recognitionChallenge
+        ? recognitionPreviewKey === recognitionPreview?.key
+            ? (recognitionPreview?.boost ?? null)
+            : null
+        : legacyBoost;
+    const loading = recognitionChallenge
+        ? Boolean(recognitionPreviewKey && recognitionPreviewKey !== recognitionPreview?.key)
+        : legacyLoading;
     const [isFront, setIsFront] = useState(true);
     const [verificationResult, setVerificationResult] = useState<{
         credential: VC;
@@ -258,20 +283,20 @@ const ClaimBoost: React.FC<{
         handleCancel();
     };
 
-    const verify = async (credential: VC) => {
+    const verify = async (credential: VC, signal?: AbortSignal) => {
         const request = ++verificationRequestRef.current;
         const wallet = await initWallet();
         const verifications = await wallet?.invoke?.verifyCredential(credential, {}, true);
 
-        if (mountedRef.current && request === verificationRequestRef.current) {
+        if (mountedRef.current && !signal?.aborted && request === verificationRequestRef.current) {
             setVerificationResult({ credential, items: verifications });
         }
     };
 
-    const getBoost = async () => {
+    const getLegacyBoost = useEffectEvent(async () => {
         if (!boostUri) return;
         try {
-            setLoading(true);
+            setLegacyLoading(true);
 
             const result = await fetch(
                 `${networkStore.get.networkApiUrl()}/storage/resolve?uri=${encodeURIComponent(
@@ -283,15 +308,47 @@ const ClaimBoost: React.FC<{
 
             const boostVC: VC = await result.json();
 
-            setBoost(boostVC);
+            setLegacyBoost(boostVC);
             verify(boostVC);
             // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
         } catch (error: any) {
             log.error(error);
         } finally {
-            setLoading(false);
+            setLegacyLoading(false);
         }
-    };
+    });
+
+    const getRecognitionBoost = useEffectEvent(
+        async (key: string, uri: string, challenge: string, signal: AbortSignal) => {
+            try {
+                const wallet = await initWallet();
+                if (signal.aborted) return;
+
+                const result = await wallet.invoke
+                    .getLCNClient()
+                    .storage.resolve.query({ uri, challenge }, { signal });
+                if (signal.aborted) return;
+
+                const signed = VCValidator.safeParse(result);
+                // The Boost display accepts template fields before the recipient claims the signed badge.
+                const boost = signed.success
+                    ? signed.data
+                    : (UnsignedVCValidator.parse(result) as VC);
+                setRecognitionPreview({ key, boost });
+
+                if (
+                    signed.success &&
+                    (!Array.isArray(signed.data.proof) || signed.data.proof.length > 0)
+                ) {
+                    void verify(signed.data, signal).catch(() =>
+                        log.error('Could not verify recognition preview')
+                    );
+                }
+            } catch {
+                if (!signal.aborted) setRecognitionPreview({ key, boost: null });
+            }
+        }
+    );
 
     const handleCancel = () => {
         if (claimBusyRef.current) return;
@@ -323,7 +380,7 @@ const ClaimBoost: React.FC<{
         }
 
         dismissClaimModal?.();
-        history?.push('/');
+        navigate('/');
     };
 
     const beginClaimAttempt = (claimCredential?: VC) => {
@@ -424,7 +481,7 @@ const ClaimBoost: React.FC<{
                 if (duplicateResolution.action === 'skip') {
                     setIsClaimed(true);
                     dismissClaimModal?.();
-                    history.replace('/');
+                    navigate('/', { replace: true });
                     presentToast(m['claim.duplicate.skippedToast'](), {
                         type: ToastTypeEnum.Success,
                         hasDismissButton: true,
@@ -640,10 +697,11 @@ const ClaimBoost: React.FC<{
 
             sessionStorage.removeItem(session.storageKey);
             dismissClaimModal?.();
-            history.replace(
+            navigate(
                 category === CredentialCategoryEnum.family
                     ? `/families?boostUri=${encodeURIComponent(session.attempt.credentialUri!)}&showPreview=true`
-                    : '/'
+                    : '/',
+                { replace: true }
             );
             presentClaimSuccessToast();
         } catch (error) {
@@ -677,7 +735,7 @@ const ClaimBoost: React.FC<{
         if (duplicateResolution.action === 'skip') {
             setIsClaimed(true);
             dismissClaimModal?.();
-            history.replace('/');
+            navigate('/', { replace: true });
             presentToast(m['claim.duplicate.skippedToast'](), {
                 type: ToastTypeEnum.Success,
                 hasDismissButton: true,
@@ -699,7 +757,7 @@ const ClaimBoost: React.FC<{
             setIsClaimLoading(false);
             dismissClaimModal?.();
 
-            history.replace('/');
+            navigate('/', { replace: true });
 
             presentClaimSuccessToast();
         } catch (e) {
@@ -714,8 +772,24 @@ const ClaimBoost: React.FC<{
     };
 
     useEffect(() => {
-        getBoost();
-    }, []);
+        if (!isRecognitionLink) void getLegacyBoost();
+    }, [isRecognitionLink]);
+
+    useEffect(() => {
+        if (!recognitionPreviewKey || !boostUri || !recognitionChallenge) return;
+
+        const controller = new AbortController();
+        void getRecognitionBoost(
+            recognitionPreviewKey,
+            boostUri,
+            recognitionChallenge,
+            controller.signal
+        );
+        return () => {
+            controller.abort();
+            setRecognitionPreview(undefined);
+        };
+    }, [recognitionPreviewKey, boostUri, recognitionChallenge]);
 
     const _boost = credentialWithEdits ?? boost;
 
@@ -762,6 +836,7 @@ const ClaimBoost: React.FC<{
         actionButtonText = m['common.accept']();
         if (isFamily) actionButtonText = m['contacts.joinBoost']();
     }
+    if (recognitionSignInRequired) actionButtonText = m['common.login']();
     let claimStatusMessage = '';
     if (!vc) {
         if (claimProgress.status === 'working') {
@@ -892,7 +967,7 @@ const ClaimBoost: React.FC<{
     };
 
     return (
-        <IonPage className="claim-boost-a11y-surface">
+        <AppPage className="claim-boost-a11y-surface">
             <h1 className="sr-only">
                 {getCredentialName((renderMethodSource ?? {}) as VC) ||
                     m['claim.modal.credentialFallback']()}
@@ -916,7 +991,7 @@ const ClaimBoost: React.FC<{
                         isCheckingDuplicate ||
                         isClaimed ||
                         (!vc &&
-                            (!boost ||
+                            ((!boost && !recognitionSignInRequired) ||
                                 claimProgress.status === 'terminal' ||
                                 claimProgress.status === 'context-changed')),
                     useFullCloseButton: !isMobile,
@@ -927,7 +1002,7 @@ const ClaimBoost: React.FC<{
                         style={{
                             ...backgroundStyles,
                         }}
-                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0"
+                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview"
                     >
                         {/* <div
                         style={{
@@ -961,13 +1036,18 @@ const ClaimBoost: React.FC<{
                                         aria-live="polite"
                                         className="relative loading-spinner-container flex flex-col items-center justify-center h-full w-full"
                                     >
-                                        <IonSpinner aria-hidden="true" color="black" />
+                                        <AppSpinner aria-hidden="true" color="black" />
                                         <p className="mt-2 font-bold text-lg">
                                             {m['common.loading']()}
                                         </p>
                                     </section>
                                 )}
-                                {!loading && !boost && !vc && (
+                                {recognitionSignInRequired && (
+                                    <p className="text-center text-sm text-grayscale-600">
+                                        {m['claim.didAuth.loginRequired']()}
+                                    </p>
+                                )}
+                                {!loading && !boost && !vc && !recognitionSignInRequired && (
                                     <section className="h-full flex flex-col pt-[10px] px-[20px] text-center justify-center">
                                         <h1 className="text-center text-xl font-bold text-grayscale-800">
                                             {m['claim.notFound.title']()}
@@ -1029,7 +1109,7 @@ const ClaimBoost: React.FC<{
                     )}
                 </div>
             </BoostFooterLayout>
-        </IonPage>
+        </AppPage>
     );
 };
 

@@ -27,6 +27,7 @@ import NotificationAppNotificationCard from './NotificationAppNotificationCard';
 import NotificationCredentialStatusCard from './NotificationCredentialStatusCard';
 import NotificationCredentialRefreshedCard from './NotificationCredentialRefreshedCard';
 import { NotificationAnnouncementCard } from './NotificationAnnouncementCard';
+import { NotificationRecognitionCard } from './NotificationRecognitionCard';
 import { useQueryClient } from '@tanstack/react-query';
 
 type NotificationCardProps = {
@@ -67,6 +68,8 @@ export const NOTIFICATION_TYPES = {
     CREDENTIAL_UNSUSPENDED: 'CREDENTIAL_UNSUSPENDED',
     CREDENTIAL_REFRESHED: 'CREDENTIAL_REFRESHED',
     CREDENTIAL_SUGGESTED: 'CREDENTIAL_SUGGESTED',
+    RECOGNITION_REVIEW_PENDING: 'RECOGNITION_REVIEW_PENDING',
+    RECOGNITION_CLAIM_READY: 'RECOGNITION_CLAIM_READY',
 };
 
 import { getLogger } from 'learn-card-base';
@@ -509,11 +512,16 @@ const StandardNotificationCardContainer: React.FC<NotificationCardProps> = ({
 
 // Announcements carry authored copy and may come from a service DID. Do not resolve a
 // sender profile or run the legacy sender-name substitution on their title/body.
-export const NotificationCardContainer: React.FC<NotificationCardProps> = props =>
-    props.notification.type === NOTIFICATION_TYPES.ANNOUNCEMENT ? (
-        <NotificationAnnouncementCard {...props} />
-    ) : (
-        <StandardNotificationCardContainer {...props} />
-    );
+export const NotificationCardContainer: React.FC<NotificationCardProps> = props => {
+    switch (props.notification.type) {
+        case NOTIFICATION_TYPES.ANNOUNCEMENT:
+            return <NotificationAnnouncementCard {...props} />;
+        case NOTIFICATION_TYPES.RECOGNITION_REVIEW_PENDING:
+        case NOTIFICATION_TYPES.RECOGNITION_CLAIM_READY:
+            return <NotificationRecognitionCard {...props} />;
+        default:
+            return <StandardNotificationCardContainer {...props} />;
+    }
+};
 
 export default NotificationCardContainer;

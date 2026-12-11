@@ -1,6 +1,7 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CreateConsentContractModal from './CreateConsentContractModal';
 
 const state = vi.hoisted(() => ({
@@ -36,10 +37,13 @@ vi.mock('learn-card-base', () => ({
     ModalTypes: { Center: 'center', Right: 'right', FullScreen: 'fullscreen' },
     ToastTypeEnum: { Error: 'error', Success: 'success' },
 }));
-vi.mock('react-router-dom', () => ({
-    useHistory: () => ({}),
-    useLocation: () => ({ search: '' }),
-}));
+vi.mock('react-router', async () => {
+    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
+    return {
+        useNavigate: () => navigateFromHistory({}),
+        useLocation: () => ({ search: '' }),
+    };
+});
 vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
     useBrandingConfig: () => ({ name: 'LearnCard' }),
 }));
@@ -94,13 +98,18 @@ vi.mock(
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
+// The preview is the app's consent flow, which reads the query client (HCP grants).
+const withQueries = ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+);
+
 it('previews an unsaved request without publishing and reflects edits when reopened', () => {
     render(<CreateConsentContractModal />);
     const nameInput = screen.getByPlaceholderText('Contract Name *');
     fireEvent.change(nameInput, { target: { value: 'LC-2194 QA' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview Contract' }));
 
-    const preview = render(state.newModal.mock.calls[0][0]);
+    const preview = render(state.newModal.mock.calls[0][0], { wrapper: withQueries });
     expect(within(preview.container).getByText('LC-2194 QA')).toBeInTheDocument();
     const accept = within(preview.container).getByRole('button', { name: 'Accept' });
     expect(accept).toBeDisabled();
@@ -114,7 +123,7 @@ it('previews an unsaved request without publishing and reflects edits when reope
 
     fireEvent.change(nameInput, { target: { value: 'Updated QA request' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview Contract' }));
-    const reopened = render(state.newModal.mock.calls[1][0]);
+    const reopened = render(state.newModal.mock.calls[1][0], { wrapper: withQueries });
     expect(within(reopened.container).getByText('Updated QA request')).toBeInTheDocument();
     expect(within(reopened.container).getByRole('button', { name: 'Accept' })).toBeDisabled();
     expect(state.createContract).not.toHaveBeenCalled();

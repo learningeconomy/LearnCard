@@ -548,6 +548,26 @@ export const getLCAPlugin = async (
                     await updateLearnCard(_learnCard);
                     return client.classlink.verifyPersonalEmail.mutate(args);
                 },
+                classlinkGetAccountContinuity: async _learnCard => {
+                    await initialized;
+                    await updateLearnCard(_learnCard);
+                    return client.classlink.getAccountContinuity.query();
+                },
+                classlinkRemovePersonalEmail: async (_learnCard, args) => {
+                    await initialized;
+                    await updateLearnCard(_learnCard);
+                    return client.classlink.removePersonalEmail.mutate(args);
+                },
+                classlinkReconcilePersonalEmail: async _learnCard => {
+                    await initialized;
+                    await updateLearnCard(_learnCard);
+                    return client.classlink.reconcilePersonalEmail.mutate();
+                },
+                classlinkRecordRecentSignIn: async (_learnCard, args) => {
+                    await initialized;
+                    await updateLearnCard(_learnCard);
+                    return client.classlink.recordRecentSignIn.mutate(args);
+                },
                 classlinkExchangeCode: async (_learnCard, args) => {
                     await initialized;
                     await updateLearnCard(_learnCard);
@@ -863,6 +883,18 @@ export const getLCAPlugin = async (
                     throw new Error('Unable to connect to LCA API.');
                 },
                 classlinkVerifyPersonalEmail: async () => {
+                    throw new Error('Unable to connect to LCA API.');
+                },
+                classlinkGetAccountContinuity: async () => {
+                    throw new Error('Unable to connect to LCA API.');
+                },
+                classlinkRemovePersonalEmail: async () => {
+                    throw new Error('Unable to connect to LCA API.');
+                },
+                classlinkReconcilePersonalEmail: async () => {
+                    throw new Error('Unable to connect to LCA API.');
+                },
+                classlinkRecordRecentSignIn: async () => {
                     throw new Error('Unable to connect to LCA API.');
                 },
                 classlinkExchangeCode: async () => {

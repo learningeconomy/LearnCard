@@ -1,11 +1,12 @@
 import React from 'react';
 import { act, cleanup as cleanupScreen, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HcpEntry, HcpGrant } from 'learn-card-base/hcp/useHcp';
 
 import ActivitySection from './ActivitySection';
 import AppsSection from './AppsSection';
+import ConnectAppPage from './ConnectAppPage';
 import HcpConnectPage from './HcpConnectPage';
 import HcpPage from './HcpPage';
 import MyInfoSection from './MyInfoSection';
@@ -22,9 +23,11 @@ const state = vi.hoisted(() => ({
     refetch: vi.fn(),
     auth: { tag: 'ready', profile: { tag: 'present' } } as unknown,
     presentProfileSetup: vi.fn(),
-    offer: undefined as unknown,
-    offerPending: false,
-    offerRefetch: vi.fn(),
+    contract: undefined as unknown,
+    contractPending: false,
+    consented: [] as unknown[],
+    consentedLoading: false,
+    newModal: vi.fn(),
     approve: vi.fn(),
     deny: vi.fn(),
     approvePending: false,
@@ -39,6 +42,13 @@ vi.mock('learn-card-base', async () => {
         shouldPromptProfileOnboarding: real.shouldPromptProfileOnboarding,
         useAuthStatus: () => state.auth,
         useGetProfile: () => ({ refetch: vi.fn() }),
+        useContract: () => ({ isPending: state.contractPending, data: state.contract }),
+        useConsentedContracts: () => ({
+            isLoading: state.consentedLoading,
+            data: state.consented,
+        }),
+        useModal: () => ({ newModal: state.newModal }),
+        ModalTypes: { FullScreen: 'fullscreen' },
     };
 });
 
@@ -46,12 +56,11 @@ vi.mock('../../components/network-prompts/hooks/useJoinLCNetworkModal', () => ({
     default: () => ({ handlePresentJoinNetworkModal: state.presentProfileSetup }),
 }));
 
+vi.mock('../consentFlow/FullScreenConsentFlow', () => ({
+    default: () => null,
+}));
+
 vi.mock('learn-card-base/hcp/useHcp', () => ({
-    useHcpContractOffer: () => ({
-        isPending: state.offerPending,
-        data: state.offer,
-        refetch: state.offerRefetch,
-    }),
     useHcpChange: () => ({ mutate: state.mutate, isPending: false, isError: state.changeFailed }),
     useHcpOAuthApprove: () => ({
         mutate: state.approve,
@@ -100,16 +109,19 @@ const consentUrl = `/hcp/connect?${new URLSearchParams({
 
 const renderAt = (url: string) => {
     let current = '';
+    const LocationProbe = () => {
+        const location = useLocation();
+        current = location.pathname + location.search;
+        return null;
+    };
     render(
         <MemoryRouter initialEntries={[url]}>
-            <Route exact path="/hcp/connect" component={HcpConnectPage} />
-            <Route
-                path="*"
-                render={({ location }) => {
-                    current = location.pathname + location.search;
-                    return null;
-                }}
-            />
+            <Routes>
+                <Route path="/hcp/connect" element={<HcpConnectPage />} />
+                <Route path="/connect-app" element={<ConnectAppPage />} />
+                <Route path="*" element={null} />
+            </Routes>
+            <LocationProbe />
         </MemoryRouter>
     );
     return { location: () => current };
@@ -126,9 +138,11 @@ beforeEach(() => {
     state.refetch.mockReset();
     state.auth = { tag: 'ready', profile: { tag: 'present' } };
     state.presentProfileSetup.mockReset();
-    state.offer = undefined;
-    state.offerPending = false;
-    state.offerRefetch.mockReset();
+    state.contract = undefined;
+    state.contractPending = false;
+    state.consented = [];
+    state.consentedLoading = false;
+    state.newModal.mockReset();
     state.approve.mockReset();
     state.deny.mockReset();
     state.approvePending = false;
@@ -211,69 +225,89 @@ describe('HCP consent screen', () => {
 
 describe('HCP contract consent (LC-2421)', () => {
     const CONTRACT = 'lc:network:localhost%3A4324/trpc:contract:tutor';
-    const offer = {
-        contractUri: CONTRACT,
-        version: 3,
+    const details = {
+        uri: CONTRACT,
         name: 'Demo Tutor',
-        owner: { profileId: 'tutor-co', displayName: 'Tutor Co' },
-        agents: [CLIENT],
-        access: [
-            {
-                type: 'https://hcp.example/spec/authorization/context-access',
-                actions: ['read'],
+        owner: { did: 'did:example:owner' },
+        contract: {
+            hcp: {
+                agents: [CLIENT],
                 categories: ['goals_and_constraints', 'education_learner_profile'],
+                actions: ['read'],
                 purposes: [{ code: 'https://purpose.example/tutoring', description: 'Tutoring' }],
+                duration: 'ongoing',
             },
-        ],
-        duration: 'ongoing',
-        expiresAt: null,
+        },
     };
     const contractUrl = `/hcp/connect?${new URLSearchParams({ contract: CONTRACT })}`;
 
-    it("shows the contract's name and owner instead of the unverified warning", () => {
-        state.offer = offer;
-        renderAt(contractUrl);
-        expect(screen.getByText('Demo Tutor would like to see some of your info')).toBeTruthy();
-        expect(screen.getByText("Offered by Tutor Co's LearnCard account.")).toBeTruthy();
-        expect(screen.queryByText(/can't confirm who made this link/)).toBeNull();
-        expect(screen.getByText('Goals')).toBeTruthy();
-        expect(screen.getByText('Tutoring')).toBeTruthy();
-        expect(screen.getByText('Until you stop sharing')).toBeTruthy();
-    });
+    it("opens the contract's ConsentFlow confirmation, where the person picks what to share", () => {
+        state.contract = details;
+        renderAt(`${contractUrl}&client=${encodeURIComponent(CLIENT)}`);
 
-    it('Allow grants under the contract version shown, with nothing self-asserted', () => {
-        state.offer = offer;
-        renderAt(contractUrl);
-        fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
-        const [change] = state.mutate.mock.calls[0];
-        expect(change).toEqual({
-            kind: 'allow',
-            input: {
-                client: { id: CLIENT },
-                source: { type: 'consentflow', contractUri: CONTRACT, contractVersion: 3 },
-            },
+        expect(state.newModal).toHaveBeenCalledOnce();
+        const [flow] = state.newModal.mock.calls[0];
+        expect(flow.props).toMatchObject({
+            contractDetails: details,
+            hcpClient: CLIENT,
+            isPostConsent: false,
+            disableRedirect: true,
         });
+        // No grant is made from this page: it comes from the saved terms.
+        expect(state.mutate).not.toHaveBeenCalled();
+        expect(screen.queryByText(/can't confirm who made this link/)).toBeNull();
     });
 
-    it('waits for the contract, and refuses one it cannot resolve or an agent it does not name', () => {
-        state.offerPending = true;
+    it('can reopen the confirmation from the page', () => {
+        state.contract = details;
+        renderAt(contractUrl);
+        fireEvent.click(screen.getByRole('button', { name: 'Review and allow' }));
+        expect(state.newModal).toHaveBeenCalledTimes(2);
+    });
+
+    it('opens the review page instead when the contract changed since the person agreed', () => {
+        state.contract = details;
+        state.consented = [{ contract: { uri: CONTRACT }, status: 'needs_reconsent' }];
+        const { location } = renderAt(contractUrl);
+        expect(state.newModal).not.toHaveBeenCalled();
+        expect(location()).toBe(`/consent-flow/review?uri=${encodeURIComponent(CONTRACT)}`);
+    });
+
+    it('opens the confirmation as already consented when the person has terms', () => {
+        state.contract = details;
+        state.consented = [{ contract: { uri: CONTRACT }, status: 'live' }];
+        renderAt(contractUrl);
+        expect(state.newModal.mock.calls[0][0].props.isPostConsent).toBe(true);
+    });
+
+    it('waits for the contract, and refuses one with no HCP section or an agent it does not name', () => {
+        state.contractPending = true;
         const { unmount } = render(
             <MemoryRouter initialEntries={[contractUrl]}>
-                <Route exact path="/hcp/connect" component={HcpConnectPage} />
+                <Routes>
+                    <Route path="/hcp/connect" element={<HcpConnectPage />} />
+                    <Route path="/connect-app" element={<ConnectAppPage />} />
+                </Routes>
             </MemoryRouter>
         );
         expect(screen.getByRole('status')).toBeTruthy();
         unmount();
 
-        state.offerPending = false;
+        state.contractPending = false;
         renderAt(contractUrl);
         expect(screen.getByRole('alert').textContent).toContain("This link doesn't work");
         cleanupScreen();
 
-        state.offer = offer;
+        state.contract = { ...details, contract: {} };
+        renderAt(contractUrl);
+        expect(screen.getByRole('alert').textContent).toContain("This link doesn't work");
+        cleanupScreen();
+
+        state.contract = details;
         renderAt(`${contractUrl}&client=did:key:z6MkSomeoneElse`);
         expect(screen.getByRole('alert').textContent).toContain("This link doesn't work");
-        expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Review and allow' })).toBeNull();
+        expect(state.newModal).not.toHaveBeenCalled();
     });
 });
 
@@ -435,8 +469,11 @@ describe('HCP without a LearnCard profile', () => {
     const renderRoute = (url: string) =>
         render(
             <MemoryRouter initialEntries={[url]}>
-                <Route exact path="/hcp" component={HcpPage} />
-                <Route exact path="/hcp/connect" component={HcpConnectPage} />
+                <Routes>
+                    <Route path="/hcp" element={<HcpPage />} />
+                    <Route path="/hcp/connect" element={<HcpConnectPage />} />
+                    <Route path="/connect-app" element={<ConnectAppPage />} />
+                </Routes>
             </MemoryRouter>
         );
 
@@ -533,7 +570,7 @@ describe('HCP OAuth sign-in (MCP host)', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
             expect(state.approve).toHaveBeenCalledTimes(1);
             const [input, callbacks] = state.approve.mock.calls[0];
-            expect(input).toEqual({ ticket });
+            expect(input).toEqual({ ticket, duration: '4h' });
             expect(assign).not.toHaveBeenCalled();
             callbacks.onSuccess({
                 completeUrl: 'http://as.test/oauth/consent/complete?assertion=a',
@@ -597,5 +634,86 @@ describe('HCP OAuth sign-in (MCP host)', () => {
         renderAt(`/hcp/connect?oauth_request=${ticketFor(claims)}`);
         expect(screen.getByText("This link doesn't work")).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+    });
+});
+
+describe('LC-2464 /connect-app (production MCP sign-in)', () => {
+    const cimdClaims = {
+        ...oauthClaims,
+        client_id: 'https://claude.ai/oauth/mcp-client.json',
+        client_name: 'Totally Claude',
+        client_id_host: 'claude.ai',
+        redirect_host: '127.0.0.1',
+        localhost_only: true,
+        scope: 'hcp:general_preferences:read',
+    };
+    const at = (claims: Record<string, unknown> = cimdClaims) =>
+        renderAt(`/connect-app?oauth_request=${ticketFor(claims)}`);
+    const allowWith = () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+        return state.approve.mock.calls.at(-1)?.[0];
+    };
+
+    beforeEach(() => {
+        state.approve.mockReset();
+        state.approveFailed = false;
+    });
+
+    it('titles a CIMD client by its client_id host and shows where it sends you back', () => {
+        at();
+        expect(screen.getByText('claude.ai would like to see some of your info')).toBeTruthy();
+        expect(screen.queryByText('Totally Claude would like to see some of your info')).toBeNull();
+        expect(screen.getByText("App's website")).toBeTruthy();
+        expect(screen.getByText('127.0.0.1')).toBeTruthy();
+        expect(screen.getByRole('note').textContent).toContain('runs on this device');
+    });
+
+    it('starts at 4 hours, with ongoing unchecked', () => {
+        at();
+        expect((screen.getByLabelText('4 hours') as HTMLInputElement).checked).toBe(true);
+        expect((screen.getByLabelText('1 hour') as HTMLInputElement).checked).toBe(false);
+        expect((screen.getByLabelText('24 hours') as HTMLInputElement).checked).toBe(false);
+        expect(
+            (screen.getByLabelText('Keep access until I stop it') as HTMLInputElement).checked
+        ).toBe(false);
+        expect(screen.queryByLabelText('Until you stop sharing')).toBeNull();
+        expect(allowWith()).toEqual({ ticket: ticketFor(cimdClaims), duration: '4h' });
+    });
+
+    it.each([
+        ['1 hour', '1h'],
+        ['24 hours', '24h'],
+    ])('sends %s when picked', (label, duration) => {
+        at();
+        fireEvent.click(screen.getByLabelText(label));
+        expect(allowWith()).toEqual({ ticket: ticketFor(cimdClaims), duration });
+    });
+
+    it('sends ongoing only with its own confirmation, and says what it means', () => {
+        at();
+        fireEvent.click(screen.getByLabelText('Keep access until I stop it'));
+        expect(
+            screen.getByText('claude.ai keeps access until you stop it in Apps with access.')
+        ).toBeTruthy();
+        expect((screen.getByLabelText('4 hours') as HTMLInputElement).checked).toBe(false);
+        expect(allowWith()).toEqual({
+            ticket: ticketFor(cimdClaims),
+            duration: 'ongoing',
+            confirmOngoing: true,
+        });
+    });
+
+    it('takes only an OAuth ticket', () => {
+        renderAt(consentUrl.replace('/hcp/connect', '/connect-app'));
+        expect(screen.getByText("This link doesn't work")).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+    });
+
+    it("Don't Allow falls back to home when the brain cannot deny", () => {
+        const { location } = at();
+        fireEvent.click(screen.getByRole('button', { name: "Don't Allow" }));
+        const [, callbacks] = state.deny.mock.calls.at(-1)!;
+        act(() => callbacks.onError(new Error('bad ticket')));
+        expect(location()).toBe('/');
     });
 });

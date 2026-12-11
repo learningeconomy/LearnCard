@@ -1,8 +1,7 @@
 import React, { Suspense, useEffect } from 'react';
 import { InAppMessagesAnalyticsHost } from './analytics/InAppMessagesAnalyticsHost';
 import { SharedI18nProvider } from './i18n/SharedI18nProvider';
-import { createBrowserHistory } from 'history';
-import { IonReactRouter } from '@ionic/react-router';
+import { AppShellRouter } from 'learn-card-base/ui/app-shell/AppShellRouter';
 import { QueryClient, onlineManager } from '@tanstack/react-query';
 import { BatchedPersistQueryClientProvider } from './providers/BatchedPersistQueryClientProvider';
 import { connectivityStore, networkStore } from 'learn-card-base';
@@ -15,7 +14,9 @@ import {
     observeConnectionQuality,
     CONNECTIVITY_PROBE_PATH,
 } from 'learn-card-base';
-import { IonApp } from '@ionic/react';
+import { AppRoot } from 'learn-card-base/ui/app-shell/AppRoot';
+import { AppOverlayManager } from 'learn-card-base/ui/overlays/AppOverlayManager';
+import { ClassLinkBootFallback } from './pages/auth/ClassLinkProgress';
 import { LoadingPageDumb } from './pages/loadingPage/LoadingPage';
 
 import AppRouter from './AppRouter';
@@ -77,8 +78,6 @@ const DevDebugPanel =
     __APP_BUILD_ENV__.DEV || __APP_BUILD_ENV__.VITE_ENABLE_AUTH_DEBUG_WIDGET
         ? React.lazy(() => import('./components/debug/DevDebugPanel'))
         : null;
-
-const history = createBrowserHistory();
 
 const CACHE_TTL = 1000 * 60 * 60 * 24 * 7; // 1 Week
 
@@ -222,11 +221,13 @@ const FullApp: React.FC = () => {
             <AnalyticsContextProvider>
                 <div className="app-bar-top relative top-0 left-0 w-full z-[9999] bg-black" />
                 {/* <ReactQueryDevtools /> */}
-                <IonReactRouter history={history}>
+                <AppShellRouter>
                     <Suspense
                         fallback={
                             <FallbackMarker boundary="root">
-                                <LoadingPageDumb />
+                                <ClassLinkBootFallback>
+                                    <LoadingPageDumb />
+                                </ClassLinkBootFallback>
                             </FallbackMarker>
                         }
                     >
@@ -234,7 +235,7 @@ const FullApp: React.FC = () => {
                             <ThemeInitializer />
                             <ExternalAuthServiceProvider>
                                 <ModalsProvider>
-                                    <IonApp>
+                                    <AppRoot>
                                         <div id="modal-mid-root"></div>
                                         <ModalAccessibilityManager />
                                         <KeyboardFocusManager />
@@ -296,12 +297,16 @@ const FullApp: React.FC = () => {
                                                 <DevDebugPanel />
                                             </Suspense>
                                         )}
-                                    </IonApp>
+                                        {/* Renders useAppOverlayModal content (IonApp's
+                                            overlay manager rendered useIonModal content
+                                            here, outside the routes' contexts). */}
+                                        <AppOverlayManager />
+                                    </AppRoot>
                                 </ModalsProvider>
                             </ExternalAuthServiceProvider>
                         </AuthCoordinatorProvider>
                     </Suspense>
-                </IonReactRouter>
+                </AppShellRouter>
             </AnalyticsContextProvider>
         </BatchedPersistQueryClientProvider>
     );

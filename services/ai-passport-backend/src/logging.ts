@@ -78,7 +78,9 @@ const SAFE_EVENT_CODES = [
     'ai_local_processing_failed',
     'auth_verification_failed',
     'auth_verification_warning',
+    'recognition_staging_disabled',
     'request_failed',
+    'tutor_recognition_failed',
     'credential_ingestion_started',
     'credential_ingestion_completed',
     'credential_ingestion_failed',
@@ -257,11 +259,21 @@ export type AiInsightTimingTotals = Partial<
     Record<AiInsightTiming, { count: number; active: number; durationMs: number }>
 >;
 
+const TUTOR_RECOGNITION_STAGES = [
+    'connect',
+    'list_templates',
+    'validate_template',
+    'create_draft',
+    'assemble_batch',
+] as const;
+export type TutorRecognitionStage = (typeof TUTOR_RECOGNITION_STAGES)[number];
+
 export type SafeLogEventCode = (typeof SAFE_EVENT_CODES)[number];
 export type SafeLogMetrics = Partial<ProviderFailureDetails> & {
     assessmentStage?: AssessmentStage;
     assessmentLastCompletedStage?: AssessmentStage;
     stage?: AiInsightStage;
+    tutorRecognitionStage?: TutorRecognitionStage;
     lastCompletedStage?: AiInsightStage;
     elapsedMs?: number;
     timings?: AiInsightTimingTotals;
@@ -425,6 +437,12 @@ export const logSafeEvent = (
             )
                 event.verifierErrorKind = metrics.verifierErrorKind;
         }
+    }
+    if (code === 'tutor_recognition_failed') {
+        const { tutorRecognitionStage, trpcCode } = metrics;
+        if (tutorRecognitionStage && TUTOR_RECOGNITION_STAGES.includes(tutorRecognitionStage))
+            event.tutorRecognitionStage = tutorRecognitionStage;
+        if (trpcCode && LEARNCARD_TRPC_CODES.includes(trpcCode)) event.trpcCode = trpcCode;
     }
     if (code === 'ai_insight_response_constructed' && ![200, 204].includes(event.httpStatus ?? 0))
         delete event.httpStatus;

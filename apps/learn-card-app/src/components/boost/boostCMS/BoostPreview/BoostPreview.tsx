@@ -2,7 +2,6 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import isEqual from 'lodash-es/isEqual';
 
-import { IonPage } from '@ionic/react';
 import { getVCDisplayCardVariant, VCDisplayCard2 } from '@learncard/react';
 import VCDisplayCardWrapper2 from 'learn-card-base/components/vcmodal/VCDisplayCardWrapper2';
 import * as m from '../../../../paraglide/messages.js';
@@ -45,6 +44,7 @@ import {
 import { getSvgMustacheRenderMethod } from '@learncard/render-method-plugin';
 import { BoostPreviewDisplayViewEnum } from 'learn-card-base/stores/boostPreviewStore';
 import { AnalyticsEvents, useAnalytics } from '@analytics';
+import { AppPage } from 'learn-card-base/ui/chrome';
 
 export type IssueHistory = {
     id?: string | number;
@@ -455,7 +455,7 @@ const BoostPreview: React.FC<BoostPreviewProps> = ({
     );
 
     return (
-        <IonPage
+        <AppPage
             className={sharedOriginal ? 'sentry-block ph-no-capture' : undefined}
             data-html2canvas-ignore={sharedOriginal || undefined}
         >
@@ -478,7 +478,7 @@ const BoostPreview: React.FC<BoostPreviewProps> = ({
                     <section
                         id={`credential-preview-content-${previewContentId}`}
                         aria-label={m['nativeCredentials.credentialDetails']()}
-                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0"
+                        className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview"
                     >
                         <div
                             className={`w-full flex flex-col items-center justify-center overflow-x-auto ${boostPreviewWrapperCustomClass} ${
@@ -525,7 +525,7 @@ const BoostPreview: React.FC<BoostPreviewProps> = ({
                     <ReactCredentialIssuerPopover {...credentialIssuerPopoverProps} />
                 </div>
             </BoostFooterLayout>
-        </IonPage>
+        </AppPage>
     );
 };
 

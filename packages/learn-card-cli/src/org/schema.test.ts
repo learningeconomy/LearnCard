@@ -254,3 +254,79 @@ describe('examples/*.network.yaml', () => {
         }
     });
 });
+
+describe('referral outcome modes', () => {
+    const parse = (outcomes: unknown, delivery?: { readable: boolean }) =>
+        OrgSpecValidator.safeParse({
+            issuer: {
+                profileId: 'example-program',
+                displayName: 'Example Program',
+                signingAuthority: {
+                    type: 'self-hosted',
+                    name: 'example',
+                    did: 'did:web:example.org',
+                    endpoint: 'https://example.org/signer',
+                },
+            },
+            referralPrograms: [
+                {
+                    name: 'Example',
+                    partner: 'example-program',
+                    referrers: ['example-referrer'],
+                    outcomes,
+                    delivery,
+                },
+            ],
+        });
+    it('accepts uploads with only the mode, or with a valid owner-supplied issuer policy', () => {
+        expect(parse({ mode: 'learner-uploaded' }).success).toBe(true);
+        expect(
+            parse(
+                { mode: 'learner-uploaded', expectedIssuers: ['did:web:issuer.example'] },
+                { readable: true }
+            ).success
+        ).toBe(true);
+    });
+    it.each([
+        {},
+        { mode: 'typo' },
+        { issuer: 'example-program' },
+        { category: 'Achievement' },
+        { mode: 'learner-uploaded', issuer: 'example-writer' },
+        { mode: 'learner-uploaded', category: 'Achievement' },
+        { mode: 'learner-uploaded', required: true },
+        { mode: 'learner-uploaded', expectedIssuers: ['example-writer'] },
+        {
+            issuer: 'example-program',
+            category: 'Achievement',
+            expectedIssuers: ['did:web:issuer.example'],
+        },
+    ])('rejects incomplete or mixed outcome settings %j', outcomes => {
+        expect(parse(outcomes).success).toBe(false);
+    });
+    it('prevents enabling delivery for a recipient shared with a non-readable program', () => {
+        const spec = parse({ mode: 'learner-uploaded' }).data!;
+        const uploaded = spec.referralPrograms![0]!;
+        const direct = {
+            ...uploaded,
+            name: 'Direct example',
+            outcomes: { issuer: uploaded.partner, category: 'Achievement' },
+        };
+        expect(
+            OrgSpecValidator.safeParse({ ...spec, referralPrograms: [direct, uploaded] }).success
+        ).toBe(false);
+        expect(
+            OrgSpecValidator.safeParse({
+                ...spec,
+                referralPrograms: [{ ...direct, delivery: { readable: true } }, uploaded],
+            }).success
+        ).toBe(true);
+    });
+    it('rejects disabling readable delivery for uploads', () => {
+        expect(
+            parse({ mode: 'learner-uploaded' }, { readable: false }).error?.issues
+        ).toContainEqual(
+            expect.objectContaining({ path: ['referralPrograms', 0, 'delivery', 'readable'] })
+        );
+    });
+});

@@ -1,6 +1,6 @@
 {
     "name": "@learncard/didkit-plugin-node",
-    "version": "0.3.14",
+    "version": "1.0.4",
     "engines": {
         "node": ">=24"
     },

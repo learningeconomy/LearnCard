@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { cloneDeep, isEqual, omit } from 'lodash-es';
 import { Updater, useImmer } from 'use-immer';
+import { useQueryClient } from '@tanstack/react-query';
 
 import {
     useModal,
@@ -15,7 +16,7 @@ import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
 import useConsentFlow from './useConsentFlow';
 import useGuardianGate from '../../hooks/useGuardianGate';
 
-import { IonToggle } from '@ionic/react';
+import { AppToggle } from 'learn-card-base/ui/controls/AppToggle';
 import ConsentFlowFooter from './ConsentFlowFooter';
 import ConsentFlowReadSharing from './ConsentFlowReadSharing';
 import ConsentFlowWriteSharing from './ConsentFlowWriteSharing';
@@ -24,6 +25,9 @@ import PrivacyAndDataHeader from './PrivacyAndDataHeader';
 import { ContractAudience } from '../../components/contract-requests/ContractAudience';
 import { AddReferralOutcomeButton } from '../../components/contract-requests/AddReferralOutcomeButton';
 import ConsentFlowVerifiableDataSharingItem from './ConsentFlowVerifiableDataSharingItem';
+import ConsentFlowHcpAccess from './ConsentFlowHcpAccess';
+import { allowHcpFromTerms } from 'learn-card-base/hcp/allowFromTerms';
+import { chosenHcpCategories, hasHcpSection, needsHcpChoice } from './hcpTerms';
 
 import { curriedStateSlice } from '@learncard/helpers';
 import * as m from '../../paraglide/messages.js';
@@ -77,6 +81,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
     const brandingConfig = useBrandingConfig();
     const { guardedAction } = useGuardianGate();
     const currentUser = useCurrentUser();
+    const queryClient = useQueryClient();
 
     // Use passed termsUri/ownerDid if provided (e.g., from ManageDataSharingModal)
     // Otherwise fall back to useConsentFlow lookup
@@ -408,7 +413,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                         </p>
                                     </label>
 
-                                    <IonToggle
+                                    <AppToggle
                                         mode="ios"
                                         className="[--background:white]"
                                         color="emerald-700"
@@ -471,7 +476,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                     </p>
                                 </label>
 
-                                <IonToggle
+                                <AppToggle
                                     mode="ios"
                                     className="[--background:white]"
                                     color="emerald-700"
@@ -500,6 +505,14 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                             extraPersonalItems={verifiableDataPersonalItems}
                         />
                     </div>
+                )}
+
+                {hasHcpSection(contractDetails.contract) && (
+                    <ConsentFlowHcpAccess
+                        contractDetails={contractDetails}
+                        terms={terms}
+                        setTerms={setTerms}
+                    />
                 )}
 
                 <div className="text-sm leading-relaxed text-grayscale-600 rounded-2xl border border-grayscale-200 bg-white w-full p-4 flex flex-col gap-4">
@@ -535,7 +548,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                         </p>
                                     </label>
 
-                                    <IonToggle
+                                    <AppToggle
                                         mode="ios"
                                         className="[--background:white]"
                                         color="emerald-700"
@@ -573,7 +586,12 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                 compact
                 actionButtonLoading={updatingTerms}
                 actionButtonText={isPostConsent ? saveWord : undefined}
-                actionButtonDisabled={updatingTerms || loadingShareAllCredentials || !isUpdated}
+                actionButtonDisabled={
+                    updatingTerms ||
+                    loadingShareAllCredentials ||
+                    !isUpdated ||
+                    needsHcpChoice(terms, contractDetails.contract)
+                }
                 actionButtonColorClass={embedded ? 'bg-emerald-600' : undefined}
                 onActionButtonClick={async () => {
                     if (isPostConsent && isUpdated) {
@@ -582,6 +600,25 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                 await updateTerms(terms, shareDuration, () =>
                                     guardedAction(() => {})
                                 );
+                                // LC-2421: a category switched on needs a grant; switching
+                                // one off already narrows the app's access.
+                                const before = chosenHcpCategories(
+                                    initialTerms,
+                                    contractDetails.contract
+                                );
+                                const added = chosenHcpCategories(
+                                    terms,
+                                    contractDetails.contract
+                                ).some(category => !before.includes(category));
+                                if (added) {
+                                    // Only agents the person already connected: editing terms
+                                    // here must not reach the contract's other agents.
+                                    await allowHcpFromTerms(await initWallet(), {
+                                        contractUri: contractDetails.uri,
+                                        existingOnly: true,
+                                    });
+                                    void queryClient.invalidateQueries({ queryKey: ['hcp'] });
+                                }
                             });
                             presentToast('Successfully updated!', {
                                 type: ToastTypeEnum.Success,

@@ -57,7 +57,9 @@ for (const host of ['', 'localhost', '127.0.0.1', 'https://qdrant.example', 'qdr
 }
 for (const [event, enabled, release, manual, target, expected] of [
     ['push', '', 'false', '', '', ''],
-    ['push', 'true', 'false', '', '', 'staging'],
+    // Staging is its own job (mcp-staging-deploy.test.cjs); the production matrix never selects it.
+    ['push', 'true', 'false', '', '', ''],
+    ['workflow_dispatch', '', 'false', 'true', 'staging', ''],
     ['release', 'true', 'true', '', '', 'production'],
     ['release', '', 'true', '', '', ''],
     ['workflow_dispatch', '', 'false', 'true', 'production', 'production'],

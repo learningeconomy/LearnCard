@@ -1,22 +1,31 @@
 import React, { useState, useEffect } from 'react';
 import { useSignInAdapter } from 'learn-card-base';
-import { getLogger, useDeleteMyClassLinkData, getContactEmail } from 'learn-card-base';
+import {
+    getLogger,
+    useDeleteMyClassLinkData,
+    useAuthSessionProvider,
+    useDeleteServerAccount,
+    useResumeAccountDeletion,
+    getContactEmail,
+} from 'learn-card-base';
 const log = getLogger('delete-user-confirmation-prompt');
 
 import useFirebase from '../../hooks/useFirebase';
+import { useAppAuth } from '../../providers/AuthCoordinatorProvider';
+import { getAccountDeletionJournal, getAccountDeletionSession } from './accountDeletionJournal';
+import { deleteAccount } from './deleteAccount';
 import { useWallet } from 'learn-card-base';
 import { useCurrentUser, useModal } from 'learn-card-base';
 import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
 
 import { getAuthToken } from 'learn-card-base/helpers/authHelpers';
 
-import { IonCol, IonRow } from '@ionic/react';
+import { AppCol, AppRow } from 'learn-card-base/ui/layout';
 import WarningIcon from '../svgs/WarningIcon';
 import confirmationStore from 'learn-card-base/stores/confirmationStore';
 import deletingAccountStore from 'learn-card-base/stores/deletingAccountStore';
 import DeleteAccountModal from './DeleteAccountModal';
 
-import { AddressBookContact } from '../../pages/addressBook/addressBookHelpers';
 import * as m from '../../paraglide/messages.js';
 import { TransP } from '../../i18n/TransP';
 
@@ -30,6 +39,10 @@ const DeleteUserConfirmationPrompt: React.FC<{
     const { removeAllVCsFromWallet, initWallet } = useWallet();
     const { deleteFirebaseUser } = useFirebase();
     const { mutateAsync: deleteMyClassLinkData } = useDeleteMyClassLinkData();
+    const { mutateAsync: resumeAccountDeletion } = useResumeAccountDeletion();
+    const { mutateAsync: deleteServerAccount } = useDeleteServerAccount();
+    const { authProvider, forgetDevice } = useAppAuth();
+    const liveSessionProvider = useAuthSessionProvider();
     const currentUser = useCurrentUser();
     const { newModal } = useModal();
     const authToken = getAuthToken();
@@ -47,74 +60,94 @@ const DeleteUserConfirmationPrompt: React.FC<{
     );
 
     const [confirmationPhrase, setConfirmationPhrase] = useState<string>();
-    const [lcNetworkProfile, setLcNetworkProfile] = useState<AddressBookContact | null | undefined>(
-        null
-    );
     const [isLoading, setIsLoading] = useState<boolean>(false);
-    const [error, setError] = useState<string>('');
+    const [cleanupPending, setCleanupPending] = useState(false);
+    const [error, setError] = useState<'recent-login' | 'failed' | null>(null);
 
     useEffect(() => {
-        const getLCNeworkProfile = async () => {
-            try {
-                const wallet = await initWallet();
-                const profile = await wallet?.invoke?.getProfile();
-                if (profile) {
-                    setLcNetworkProfile(profile);
-                }
-            } catch (err) {
-                log.info('getLCNeworkProfile::err', err);
-            }
+        if (authToken === 'dummy') return;
+        let active = true;
+        void getAccountDeletionJournal()
+            .then(journal => journal.read())
+            .then(pending => {
+                if (active && pending) setCleanupPending(true);
+            })
+            .catch(cause => log.error('account.deletion.read_pending', cause));
+        return () => {
+            active = false;
         };
-
-        getLCNeworkProfile();
-    }, []);
+    }, [authToken, currentUser?.uid]);
 
     const canDelete = phrase === confirmationPhrase && !isLoading;
-
-    const handleLCNetworkProfileDelete = async () => {
-        const wallet = await initWallet();
-
-        if (lcNetworkProfile && lcNetworkProfile?.profileId) {
-            const deletedProfile = await wallet.invoke.deleteProfile();
-            log.info('deletedProfile::res', deletedProfile);
-        }
-    };
 
     const handleDeleteAccount = async (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
         e.preventDefault();
         deletingAccountStore.set.deletingAccount(true);
+        setError(null);
         setIsLoading(true);
         if (canDelete) {
             if (authToken === 'dummy') {
                 await removeAllVCsFromWallet();
-                await handleLCNetworkProfileDelete();
+                const wallet = await initWallet();
+                if (await wallet.invoke.getProfile()) await wallet.invoke.deleteProfile();
                 newModal(<DeleteAccountModal />, { sectionClassName: 'max-w-[350px]!' });
                 handleLogout(e);
                 confirmationStore.set.showConfirmation(true);
                 setIsLoading(false);
             } else {
-                const userDeleted = await deleteFirebaseUser();
+                let deletionSession!: Awaited<ReturnType<typeof getAccountDeletionSession>>;
+                const userDeleted = await deleteAccount({
+                    authProvider: liveSessionProvider ?? authProvider,
+                    getJournal: async () => {
+                        deletionSession = await getAccountDeletionSession();
+                        return deletionSession.journal;
+                    },
+                    getCurrentUserCreatedAt: () => adapter.getCurrentUser()?.createdAt,
+                    getCurrentUid: () => adapter.getCurrentUser()?.id,
+                    deleteServerAccount,
+                    resumeAccountDeletion,
+                    deleteFirebaseUser,
+                    deleteMyClassLinkData,
+                    removeAllCredentials: async () => {
+                        await deletionSession.assertCurrent();
+                        const wallet = await initWallet(deletionSession.seed);
+                        await deletionSession.assertCurrent();
+                        return removeAllVCsFromWallet(wallet);
+                    },
+                    deleteNetworkProfile: () => deletionSession.deleteNetworkProfile(),
+                    log,
+                });
 
                 if (userDeleted.success) {
-                    // Only after Firebase deletion succeeds: on auth/requires-recent-login the
-                    // account must keep its ClassLink link. Uses DID auth (the wallet still
-                    // works) and is idempotent; lca-api also cascades it server-side, so a
-                    // failure is logged and deletion still completes.
-                    await deleteMyClassLinkData().catch(error =>
-                        log.error('classlink.cleanup.failed', error)
+                    // The completed journal belongs to the original signer only. Do not
+                    // forget or log out a replacement account if the session changed.
+                    try {
+                        await deletionSession.assertCurrent();
+                    } catch (cause) {
+                        log.error('account.deletion.session_changed', cause);
+                        setCleanupPending(false);
+                        setError('failed');
+                        setIsLoading(false);
+                        deletingAccountStore.set.deletingAccount(false);
+                        return;
+                    }
+                    setCleanupPending(false);
+                    // The key share belongs to the deleted account: a later sign-in on this
+                    // device must not rebuild it.
+                    await forgetDevice().catch(cause =>
+                        log.error('account.deletion.forget_device', cause)
                     );
-                    await removeAllVCsFromWallet();
-                    await handleLCNetworkProfileDelete();
                     newModal(<DeleteAccountModal />, { sectionClassName: 'max-w-[350px]!' });
                     handleLogout(e);
                     confirmationStore.set.showConfirmation(true);
                     setIsLoading(false);
                 } else {
-                    if (userDeleted.message === 'auth/requires-recent-login') {
-                        setError(m['profile.delete.recentLoginRequired']());
-                    } else {
-                        setError(String(userDeleted.message ?? ''));
-                    }
+                    setCleanupPending(Boolean(userDeleted.cleanupPending));
+                    setError(
+                        userDeleted.message === 'auth/requires-recent-login'
+                            ? 'recent-login'
+                            : 'failed'
+                    );
                     setIsLoading(false);
                     deletingAccountStore.set.deletingAccount(false);
                 }
@@ -130,19 +163,19 @@ const DeleteUserConfirmationPrompt: React.FC<{
 
     return (
         <div>
-            <IonRow className="flex flex-col items-center justify-center bg-white text-black w-full pt-6">
-                <IonRow className="flex flex-col items-center justify-center bg-white text-black delete-user-icon-wrap">
+            <AppRow className="flex flex-col items-center justify-center bg-white text-black w-full pt-6">
+                <AppRow className="flex flex-col items-center justify-center bg-white text-black delete-user-icon-wrap">
                     <span aria-hidden="true">
                         <WarningIcon className="h-[48px] w-[48px]" />
                     </span>
-                </IonRow>
-                <IonRow className="flex flex-col items-center justify-center bg-white text-black">
+                </AppRow>
+                <AppRow className="flex flex-col items-center justify-center bg-white text-black">
                     <h1 className="ion-text-center mt-2 font-bold text-2xl tracking-wider bg-white">
                         {m['profile.delete.title']()}
                     </h1>
-                </IonRow>
-            </IonRow>
-            <IonRow className="flex flex-col items-center justify-center bg-white text-black">
+                </AppRow>
+            </AppRow>
+            <AppRow className="flex flex-col items-center justify-center bg-white text-black">
                 <p className="ion-text-center mt-2 font-normal text-sm tracking-wider bg-white px-2 delete-user-prompt-text max-w-[400px]">
                     <TransP
                         m={m['profile.delete.warning']}
@@ -164,8 +197,8 @@ const DeleteUserConfirmationPrompt: React.FC<{
                     <br />
                     {m['profile.delete.below']()}
                 </p>
-            </IonRow>
-            <IonRow className="flex flex-col items-center justify-center w-full ion-padding mt-3">
+            </AppRow>
+            <AppRow className="flex flex-col items-center justify-center w-full ion-padding mt-3">
                 <input
                     id="delete-account-confirmation"
                     autoCapitalize="on"
@@ -185,25 +218,33 @@ const DeleteUserConfirmationPrompt: React.FC<{
                             : 'delete-account-confirmation-description'
                     }
                 />
-                {error && (
+                {(error || cleanupPending) && (
                     <p
                         id="delete-account-error"
                         role="alert"
                         className="text-center login-input-error-msg"
                     >
-                        {error}{' '}
-                        <button
-                            type="button"
-                            onClick={handleReAuthenticateRedirect}
-                            className="text-mv_blue-700 font-bold mt-2"
-                        >
-                            {m['profile.delete.reauthenticateHere']()}
-                        </button>
+                        {error === 'recent-login' ? (
+                            <>
+                                {m['profile.delete.recentLoginRequired']()}{' '}
+                                <button
+                                    type="button"
+                                    onClick={handleReAuthenticateRedirect}
+                                    className="text-mv_blue-700 font-bold mt-2"
+                                >
+                                    {m['profile.delete.reauthenticateHere']()}
+                                </button>
+                            </>
+                        ) : cleanupPending ? (
+                            m['profile.delete.cleanupPending']()
+                        ) : (
+                            m['error.generic']()
+                        )}
                     </p>
                 )}
-            </IonRow>
-            <IonRow className="w-full bg-white">
-                <IonCol
+            </AppRow>
+            <AppRow className="w-full bg-white">
+                <AppCol
                     size="12"
                     className="w-full flex items-center justify-center flex-col pt-2 pb-4"
                 >
@@ -218,10 +259,12 @@ const DeleteUserConfirmationPrompt: React.FC<{
                     >
                         {isLoading
                             ? m['profile.delete.loading']()
-                            : m['profile.delete.deleteForever']()}
+                            : cleanupPending
+                              ? m['common.tryAgain']()
+                              : m['profile.delete.deleteForever']()}
                     </button>
-                </IonCol>
-            </IonRow>
+                </AppCol>
+            </AppRow>
         </div>
     );
 };
