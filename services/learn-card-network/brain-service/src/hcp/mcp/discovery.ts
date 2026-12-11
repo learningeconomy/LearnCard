@@ -5,6 +5,7 @@
  * claimed whole, and Core + HTTP Binding are still incomplete in v1. Clients read
  * `learncard_status` for what this host actually proves in Unit 3 tests.
  */
+import { protectedResourceMetadataUrl } from '../oauth/metadata';
 import { HCP_SPEC_PIN } from '../v1/service/meta';
 import { HCP_MCP_TOOL_NAMES } from './tools';
 
@@ -16,11 +17,15 @@ export type HcpDiscoveryUrls = {
     mcpPath?: string;
 };
 
-const trim = (url: string) => url.replace(/\/$/, '');
+/**
+ * Discovery and MCP routes sit at the host root, while the resource can be the MCP
+ * URL itself (a tenant's `https://auth.<tenant>/mcp`). Resolve paths against the
+ * resource's origin rather than appending to it.
+ */
+const atRoot = (resourceUrl: string, path: string) => new URL(path, resourceUrl).href;
 
 /** LC-adapted discovery document. Omits Draft 3 required `conformsTo`/`bindings` claims. */
 export const buildHcpConfiguration = (urls: HcpDiscoveryUrls): Record<string, unknown> => {
-    const resource = trim(urls.resourceUrl);
     const mcpPath = urls.mcpPath ?? '/mcp';
     return {
         hcp_version: '2.0-draft-3',
@@ -29,8 +34,8 @@ export const buildHcpConfiguration = (urls: HcpDiscoveryUrls): Record<string, un
         // §19 requires these when claiming. Empty until Core+MCP can be claimed whole (§18.1).
         conformsTo: [],
         bindings: [],
-        mcp_endpoint: `${resource}${mcpPath}`,
-        protected_resource_metadata: `${resource}/.well-known/oauth-protected-resource`,
+        mcp_endpoint: atRoot(urls.resourceUrl, mcpPath),
+        protected_resource_metadata: protectedResourceMetadataUrl(urls.resourceUrl),
         learncard_status: {
             mcp_tools: [...HCP_MCP_TOOL_NAMES],
             oauth_as_prm: true,
@@ -43,9 +48,8 @@ export const buildHcpConfiguration = (urls: HcpDiscoveryUrls): Record<string, un
 
 /** Settings object under capabilities.extensions[`example.hcp/hcp`] (§10.2). */
 export const buildHcpMcpExtension = (urls: HcpDiscoveryUrls): Record<string, unknown> => {
-    const resource = trim(urls.resourceUrl);
     return {
-        discovery: `${resource}/.well-known/hcp-configuration`,
+        discovery: atRoot(urls.resourceUrl, '/.well-known/hcp-configuration'),
         // Mirror discovery: no official Part URIs yet (§18.1).
         conformsTo: [],
     };

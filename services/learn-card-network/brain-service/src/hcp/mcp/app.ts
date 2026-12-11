@@ -25,6 +25,7 @@ import {
 } from '../oauth/metadata';
 import { createHcpVerifyAccessToken, requireHcpBearer } from './auth-bridge';
 import { buildHcpConfiguration, buildHcpMcpExtension, HCP_MCP_EXTENSION_ID } from './discovery';
+import { registerHcpGrantResource } from './grant-resource';
 import { createHcpMcpTools } from './tools';
 
 export const HCP_MCP_PATH = '/mcp';
@@ -41,12 +42,14 @@ export type CreateHcpMcpAppOptions = Omit<CreateHcpOAuthAppOptions, 'hcp'> & {
     mcpPath?: string;
 };
 
-/** Fresh McpServer with §10.2 extension registered before connect. */
+/** Fresh McpServer with §10.2 extension and the grant resource registered before connect. */
 export const createConfiguredHcpMcpServer = (
     tools: readonly McpToolDefinition[],
-    resourceUrl: string
+    resourceUrl: string,
+    hcp: HcpV1Deps
 ): McpServer => {
     const server = createMcpServer(HCP_MCP_SERVER_INFO, tools);
+    registerHcpGrantResource(server, hcp);
     server.server.registerCapabilities({
         tools: {},
         extensions: {
@@ -75,7 +78,7 @@ export const createHcpMcpApp = (options: CreateHcpMcpAppOptions): Express => {
     const metadataUrl = protectedResourceMetadataUrl(resourceUrl);
 
     // Fail at startup if a tool is missing annotations (same check createMcpApp does).
-    createConfiguredHcpMcpServer(tools, resourceUrl);
+    createConfiguredHcpMcpServer(tools, resourceUrl, options.hcp);
 
     // Draft 3 §19 / §10.2 discovery (LC-adapted; no official Part URI claims).
     app.get('/.well-known/hcp-configuration', (_req, res) => {
@@ -99,7 +102,7 @@ export const createHcpMcpApp = (options: CreateHcpMcpAppOptions): Express => {
                     sessionIdGenerator: undefined,
                     enableJsonResponse: true,
                 });
-                const server = createConfiguredHcpMcpServer(tools, resourceUrl);
+                const server = createConfiguredHcpMcpServer(tools, resourceUrl, options.hcp);
 
                 res.on('close', () => {
                     void server.close().catch(() => undefined);
