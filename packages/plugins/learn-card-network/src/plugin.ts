@@ -1430,6 +1430,8 @@ export async function getLearnCardNetworkPlugin(
             },
             getVisibleClrEndorsements: async (_learnCard, input) =>
                 client.publicShareLinks.clrEndorsements.mutate(input),
+            getVisibleClrEndorsementCounts: async (_learnCard, input) =>
+                client.publicShareLinks.clrEndorsementCounts.mutate(input),
             getOwnedClrEndorsementVisibility: async (_learnCard, targetId) => {
                 await ensureUser();
                 return client.clrChildEndorsements.getOwnedVisibility.mutate({ targetId });

@@ -14,14 +14,16 @@ export const ClrEndorsementShareValidator = z.discriminatedUnion('kind', [
         })
         .strict(),
 ]);
+const ClrEndorsementTargetIds = z
+    .array(ClrChildEndorsementTargetIdValidator)
+    .max(250)
+    .refine(ids => new Set(ids).size === ids.length);
+
 export const RegisterClrEndorsementShareInputValidator = z
     .object({
         share: ClrEndorsementShareValidator,
         capability: Capability,
-        targetIds: z
-            .array(ClrChildEndorsementTargetIdValidator)
-            .max(250)
-            .refine(ids => new Set(ids).size === ids.length),
+        targetIds: ClrEndorsementTargetIds,
     })
     .strict();
 export const GetVisibleClrEndorsementsInputValidator = z
@@ -32,6 +34,17 @@ export const GetVisibleClrEndorsementsInputValidator = z
         passcode: z.string().max(1024).optional(),
     })
     .strict();
+export const GetVisibleClrEndorsementCountsInputValidator =
+    GetVisibleClrEndorsementsInputValidator.omit({ targetId: true }).extend({
+        targetIds: ClrEndorsementTargetIds,
+    });
+export const VisibleClrEndorsementCountsValidator = z.array(
+    z.object({
+        targetId: ClrChildEndorsementTargetIdValidator,
+        count: z.number().int().positive().max(200),
+    })
+);
+
 export const SetClrEndorsementVisibilityInputValidator = z
     .object({
         targetId: ClrChildEndorsementTargetIdValidator,
@@ -51,6 +64,10 @@ export type RegisterClrEndorsementShareInput = z.infer<
 export type GetVisibleClrEndorsementsInput = z.infer<
     typeof GetVisibleClrEndorsementsInputValidator
 >;
+export type GetVisibleClrEndorsementCountsInput = z.infer<
+    typeof GetVisibleClrEndorsementCountsInputValidator
+>;
+export type VisibleClrEndorsementCounts = z.infer<typeof VisibleClrEndorsementCountsValidator>;
 export type SetClrEndorsementVisibilityInput = z.infer<
     typeof SetClrEndorsementVisibilityInputValidator
 >;

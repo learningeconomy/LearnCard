@@ -24,10 +24,12 @@ vi.mock('./clrChildEndorsementTarget', () => ({
 }));
 vi.mock('./clrChildEndorsementSharing', () => ({
     isEndorsementOfClrChild: (subject: string, target: string) => subject === target,
-    readSharedClrChildEndorsements: wallet.shared,
+    readSharedClrEndorsementCounts: wallet.shared,
 }));
 
-const records = ['course', 'project', 'unsigned'].map(id => ({ id }) as ClrNormalizedRecord);
+const records = ['course', 'project', 'field', 'assessment', 'award', 'lab', 'unsigned'].map(
+    id => ({ id }) as ClrNormalizedRecord
+);
 const owner: ClrEndorsementView = { kind: 'owner' };
 const learnerDid = 'did:web:example.com:users:learner';
 const overview = (view: ClrEndorsementView, revision = 0) => (
@@ -79,17 +81,33 @@ it('counts only matching indexed endorsements per child and updates after deleti
     expect(wallet.get).toHaveBeenCalledTimes(2);
 });
 
-it('shows only shared projections, never private counts, and clears them when the link changes', async () => {
-    wallet.shared.mockImplementation(async (_wallet, target, access) =>
-        target.id === 'signed:project' && access.linkSecret === 'first' ? [{}] : []
+it('requests one batch for a protected CLR and clears counts when the link changes', async () => {
+    wallet.shared.mockImplementation(async (_wallet, _targets, access) =>
+        access.linkSecret === 'first' ? [{ targetId: 'signed:project', count: 1 }] : []
     );
     const view = (linkSecret: string): ClrEndorsementView => ({
         kind: 'shared',
-        access: { share: { kind: 'managed', id: 'link', contentVersion: 1 }, linkSecret },
+        access: {
+            share: { kind: 'managed', id: 'link', contentVersion: 1 },
+            linkSecret,
+            passcode: 'password',
+        },
     });
     const ui = render(overview(view('first')));
     expect(await item('project').findByTitle('Endorsements: 1')).toBeVisible();
     expect(item('course').queryByTitle(/Endorsements/)).not.toBeInTheDocument();
+    expect(wallet.shared).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        [
+            'signed:course',
+            'signed:project',
+            'signed:field',
+            'signed:assessment',
+            'signed:award',
+            'signed:lab',
+        ],
+        expect.objectContaining({ passcode: 'password' })
+    );
     ui.rerender(overview(view('second')));
     expect(item('project').queryByTitle(/Endorsements/)).not.toBeInTheDocument();
     expect(wallet.get).not.toHaveBeenCalled();

@@ -40,9 +40,13 @@ const rateLimits = vi.hoisted(() => ({ enforceRateLimits: vi.fn(async () => unde
 vi.mock('@helpers/rateLimit.helpers', () => ({
     enforceRateLimits: rateLimits.enforceRateLimits,
 }));
-const endorsements = vi.hoisted(() => ({ read: vi.fn(async () => ['encrypted']) }));
+const endorsements = vi.hoisted(() => ({
+    read: vi.fn(async () => ['encrypted']),
+    count: vi.fn(),
+}));
 vi.mock('@accesslayer/clr-child-endorsements', () => ({
     getVisibleClrEndorsements: endorsements.read,
+    getVisibleClrEndorsementCounts: endorsements.count,
 }));
 
 import {
@@ -277,6 +281,82 @@ describe('live CLR endorsements', () => {
         await expect(makeCaller(changed).clrEndorsements(request)).rejects.toMatchObject({
             code: 'NOT_FOUND',
         });
+    });
+
+    it('reserves one protected attempt for six counts and leaves the drawer read available', async () => {
+        const protectedRecord = shareRecord({ passcodeHash: 'hash' });
+        let attempts = 0;
+        const reserve = vi.fn(async () => ++attempts <= 4);
+        const caller = makeCaller(
+            makeDependencies({
+                getShareLink: async () => protectedRecord,
+                passcodeAttempts: { reserve },
+                verifyPasscode: async (_hash, passcode) => passcode === 'correct',
+            })
+        );
+        const targetIds = ['a', 'b', 'c', 'd', 'e', 'f'].map(
+            byte => `urn:learncard:clr-child:sha256:${byte.repeat(64)}`
+        );
+        const batch = { share: request.share, capability: request.capability, targetIds };
+        const grants = [{ targetId: request.targetId, count: 2 }];
+        endorsements.count.mockReset().mockResolvedValue(grants);
+        await expect(caller.resolve({ id: SHARE_ID, passcode: 'correct' })).resolves.toMatchObject({
+            state: 'active',
+        });
+        await caller.content({ id: SHARE_ID, passcode: 'correct' });
+        await expect(
+            caller.clrEndorsementCounts({ ...batch, passcode: 'correct' })
+        ).resolves.toEqual(grants);
+        expect(endorsements.count).toHaveBeenCalledExactlyOnceWith(
+            batch.share,
+            batch.capability,
+            targetIds,
+            'owner-1'
+        );
+        expect(reserve).toHaveBeenCalledTimes(3);
+        await expect(caller.clrEndorsements({ ...request, passcode: 'correct' })).resolves.toEqual([
+            'encrypted',
+        ]);
+        expect(reserve).toHaveBeenCalledTimes(4);
+    });
+
+    it('does not release batched counts without valid current share access', async () => {
+        endorsements.count
+            .mockReset()
+            .mockResolvedValue([{ targetId: request.targetId, count: 1 }]);
+        const batch = {
+            share: request.share,
+            capability: request.capability,
+            targetIds: [request.targetId],
+        };
+        const protectedRecord = shareRecord({ passcodeHash: 'hash' });
+        const makeProtectedCaller = (getShareLink: () => Promise<ShareLinkRecord>) =>
+            makeCaller(
+                makeDependencies({
+                    getShareLink,
+                    verifyPasscode: async (_hash, passcode) => passcode === 'correct',
+                })
+            );
+        await expect(
+            makeProtectedCaller(async () => protectedRecord).clrEndorsementCounts({
+                ...batch,
+                passcode: 'wrong',
+            })
+        ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+        expect(endorsements.count).not.toHaveBeenCalled();
+
+        const getShareLink = vi.fn(async () => protectedRecord);
+        getShareLink
+            .mockResolvedValueOnce(protectedRecord)
+            .mockResolvedValueOnce(
+                shareRecord({ contentVersion: protectedRecord.contentVersion + 1 })
+            );
+        await expect(
+            makeProtectedCaller(getShareLink).clrEndorsementCounts({
+                ...batch,
+                passcode: 'correct',
+            })
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
 });
 

@@ -4,6 +4,7 @@ import type {
     ClrEndorsementShare,
     RegisterClrEndorsementShareInput,
     SetClrEndorsementVisibilityInput,
+    VisibleClrEndorsementCounts,
 } from '@learncard/types';
 
 const hash = (value: string): string => createHash('sha256').update(value).digest('hex');
@@ -152,4 +153,27 @@ export const getVisibleClrEndorsements = async (
         { key: grantKey(share, capability), targetId, owner: owner ?? null }
     );
     return result.records.map(row => row.get('ciphertext') as string);
+};
+
+/** Only count published entries for the requested intersection of this grant's targets. */
+export const getVisibleClrEndorsementCounts = async (
+    share: ClrEndorsementShare,
+    capability: string,
+    targetIds: string[],
+    owner?: string
+): Promise<VisibleClrEndorsementCounts> => {
+    const result = await neogma.queryRunner.run(
+        `
+        MATCH (g:ClrEndorsementGrant {key:$key})
+        WHERE $owner IS NULL OR g.owner = $owner
+        UNWIND $targetIds AS targetId
+        WITH g, targetId WHERE targetId IN g.targetIds
+        MATCH (e:ClrEndorsementEntry {owner:g.owner, targetId:targetId})
+        RETURN targetId, count(e) AS count`,
+        { key: grantKey(share, capability), targetIds, owner: owner ?? null }
+    );
+    return result.records.map(row => ({
+        targetId: row.get('targetId'),
+        count: row.get('count').toNumber(),
+    }));
 };

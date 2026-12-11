@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { neogma } from '@instance';
 import {
     getOwnedClrEndorsementVisibility,
+    getVisibleClrEndorsementCounts,
     getVisibleClrEndorsements,
     registerClrEndorsementShare,
     setClrEndorsementVisibility,
@@ -82,5 +83,66 @@ describe('CLR endorsement grants', () => {
                 owner
             )
         ).toEqual([]);
+    });
+
+    it('counts only requested, granted and published endorsements for the exact owner and revision', async () => {
+        const managed = { kind: 'managed' as const, id: randomUUID(), contentVersion: 1 };
+        const allowed = `urn:learncard:clr-child:sha256:${'e'.repeat(64)}`;
+        const excluded = `urn:learncard:clr-child:sha256:${'f'.repeat(64)}`;
+        const requested = [allowed, excluded];
+        await registerClrEndorsementShare(owner, {
+            share: managed,
+            capability,
+            targetIds: [allowed],
+        });
+        await setClrEndorsementVisibility(owner, {
+            targetId: allowed,
+            endorsementId: 'first',
+            ciphertext: 'one',
+        });
+        await setClrEndorsementVisibility(owner, {
+            targetId: allowed,
+            endorsementId: 'second',
+            ciphertext: 'two',
+        });
+        await setClrEndorsementVisibility(owner, {
+            targetId: excluded,
+            endorsementId: 'ungranted',
+            ciphertext: 'three',
+        });
+        await setClrEndorsementVisibility(other, {
+            targetId: allowed,
+            endorsementId: 'foreign',
+            ciphertext: 'other',
+        });
+
+        await expect(
+            getVisibleClrEndorsementCounts(managed, capability, requested, owner)
+        ).resolves.toEqual([{ targetId: allowed, count: 2 }]);
+        await expect(
+            getVisibleClrEndorsementCounts(managed, capability, [excluded], owner)
+        ).resolves.toEqual([]);
+        await expect(
+            getVisibleClrEndorsementCounts(managed, capability, requested, other)
+        ).resolves.toEqual([]);
+        await expect(
+            getVisibleClrEndorsementCounts(managed, 'd'.repeat(64), requested, owner)
+        ).resolves.toEqual([]);
+        await expect(
+            getVisibleClrEndorsementCounts(
+                { ...managed, contentVersion: 2 },
+                capability,
+                requested,
+                owner
+            )
+        ).resolves.toEqual([]);
+        await setClrEndorsementVisibility(owner, {
+            targetId: allowed,
+            endorsementId: 'first',
+            ciphertext: null,
+        });
+        await expect(
+            getVisibleClrEndorsementCounts(managed, capability, requested, owner)
+        ).resolves.toEqual([{ targetId: allowed, count: 1 }]);
     });
 });

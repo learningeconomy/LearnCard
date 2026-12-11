@@ -12,6 +12,7 @@ import {
 
 type Register = BespokeLearnCard['invoke']['registerClrEndorsementShare'];
 type ReadVisible = BespokeLearnCard['invoke']['getVisibleClrEndorsements'];
+type ReadVisibleCounts = BespokeLearnCard['invoke']['getVisibleClrEndorsementCounts'];
 type WriteVisible = BespokeLearnCard['invoke']['setClrEndorsementVisibility'];
 
 export type ClrEndorsementShareAccess = Omit<
@@ -29,6 +30,18 @@ export type ClrChildSharedEndorsement = z.infer<typeof sharedEndorsement>;
 
 const deriveCapability = async (linkSecret: string): Promise<string> =>
     hexClrEndorsementDigest(await digestClrEndorsementValue('share-access', linkSecret));
+
+/** Read the share's published counts without downloading each endorsement or repeating passcode checks. */
+export const readSharedClrEndorsementCounts = async (
+    wallet: { invoke: { getVisibleClrEndorsementCounts: ReadVisibleCounts } },
+    targetIds: string[],
+    { linkSecret, ...access }: ClrEndorsementShareAccess
+) =>
+    wallet.invoke.getVisibleClrEndorsementCounts({
+        ...access,
+        capability: await deriveCapability(linkSecret),
+        targetIds,
+    });
 
 /** Keep the read token distinct from the key that decrypts the immutable share. */
 export const registerClrEndorsementShare = async (

@@ -11,7 +11,7 @@ import type { ClrEndorsementView } from './ClrChildEndorsements';
 import { getClrRecordEndorsementTarget } from './clrChildEndorsementTarget';
 import {
     isEndorsementOfClrChild,
-    readSharedClrChildEndorsements,
+    readSharedClrEndorsementCounts,
     type ClrEndorsementShareAccess,
 } from './clrChildEndorsementSharing';
 
@@ -104,33 +104,26 @@ export const ClrRecordEndorsementCounts = ({
                 ).filter(entry => entry !== undefined)
             );
             if (!active || !targets.size) return;
-            const counts = new Map<string, number>();
+            const targetIds = [...new Set([...targets.values()].map(target => target.id))];
+            let countsByTarget: ReadonlyMap<string, number>;
             if (scope.owner) {
                 const wallet = await initWalletRef.current();
-                const ownerCounts = await readOwnerCounts(wallet, [
-                    ...new Set([...targets.values()].map(target => target.id)),
-                ]);
-                for (const [id, target] of targets) {
-                    const count = ownerCounts.get(target.id);
-                    if (count) counts.set(id, count);
-                }
+                countsByTarget = await readOwnerCounts(wallet, targetIds);
             } else if (scope.access) {
-                const access = scope.access;
                 const wallet = await getBespokeLearnCard('a');
-                const items = [...targets];
-                // The projection API is scoped to one signed child at a time.
-                for (let i = 0; active && i < items.length; i += 6) {
-                    await Promise.allSettled(
-                        items.slice(i, i + 6).map(async ([id, target]) => {
-                            const visible = await readSharedClrChildEndorsements(
-                                wallet,
-                                target,
-                                access
-                            );
-                            if (visible.length) counts.set(id, visible.length);
-                        })
-                    );
-                }
+                const visible = await readSharedClrEndorsementCounts(
+                    wallet,
+                    targetIds,
+                    scope.access
+                );
+                countsByTarget = new Map(visible.map(({ targetId, count }) => [targetId, count]));
+            } else {
+                return;
+            }
+            const counts = new Map<string, number>();
+            for (const [id, target] of targets) {
+                const count = countsByTarget.get(target.id);
+                if (count) counts.set(id, count);
             }
             if (active) setState({ scope, counts });
         };

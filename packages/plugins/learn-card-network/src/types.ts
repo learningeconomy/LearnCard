@@ -1,6 +1,8 @@
 import type {
     RegisterClrEndorsementShareInput,
     GetVisibleClrEndorsementsInput,
+    GetVisibleClrEndorsementCountsInput,
+    VisibleClrEndorsementCounts,
     SetClrEndorsementVisibilityInput,
 } from '@learncard/types';
 import type {
@@ -460,6 +462,9 @@ export type LearnCardNetworkPluginMethods = {
     acknowledgeShareLinkView: (receipt: string) => Promise<AcknowledgeViewOutput>;
     registerClrEndorsementShare: (input: RegisterClrEndorsementShareInput) => Promise<{ ok: true }>;
     getVisibleClrEndorsements: (input: GetVisibleClrEndorsementsInput) => Promise<string[]>;
+    getVisibleClrEndorsementCounts: (
+        input: GetVisibleClrEndorsementCountsInput
+    ) => Promise<VisibleClrEndorsementCounts>;
     setClrEndorsementVisibility: (input: SetClrEndorsementVisibilityInput) => Promise<{ ok: true }>;
     getOwnedClrEndorsementVisibility: (targetId: string) => Promise<string[]>;
 
