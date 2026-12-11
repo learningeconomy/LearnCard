@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { CLR_ENDORSEMENT_GRANT_TARGET_LIMIT } from '@learncard/types';
 import { useGetCurrentLCNUser, useWallet } from 'learn-card-base';
 import { getLogger } from 'learn-card-base/logging/logger';
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
@@ -63,7 +64,8 @@ export const ClrRecordEndorsementCounts = ({
         initWalletRef.current = initWallet;
     }, [initWallet]);
 
-    const { linkSecret, passcode, share } = view.kind === 'shared' ? view.access : {};
+    const { linkSecret, passcode, getAccessToken, share } =
+        view.kind === 'shared' ? view.access : {};
     const shareKind = share?.kind;
     const shareId = share?.id;
     const contentVersion = share?.kind === 'managed' ? share.contentVersion : undefined;
@@ -73,6 +75,7 @@ export const ClrRecordEndorsementCounts = ({
                 ? {
                       linkSecret,
                       passcode,
+                      getAccessToken,
                       share:
                           shareKind === 'managed' && contentVersion !== undefined
                               ? { kind: 'managed', id: shareId, contentVersion }
@@ -80,7 +83,17 @@ export const ClrRecordEndorsementCounts = ({
                   }
                 : undefined;
         return { records, learnerDid, owner, access };
-    }, [records, learnerDid, owner, linkSecret, passcode, shareKind, shareId, contentVersion]);
+    }, [
+        records,
+        learnerDid,
+        owner,
+        linkSecret,
+        passcode,
+        getAccessToken,
+        shareKind,
+        shareId,
+        contentVersion,
+    ]);
     const [state, setState] = useState<{
         scope: typeof scope;
         counts: ReadonlyMap<string, number>;
@@ -113,7 +126,7 @@ export const ClrRecordEndorsementCounts = ({
                 const wallet = await getBespokeLearnCard('a');
                 const visible = await readSharedClrEndorsementCounts(
                     wallet,
-                    targetIds,
+                    targetIds.slice(0, CLR_ENDORSEMENT_GRANT_TARGET_LIMIT),
                     scope.access
                 );
                 countsByTarget = new Map(visible.map(({ targetId, count }) => [targetId, count]));

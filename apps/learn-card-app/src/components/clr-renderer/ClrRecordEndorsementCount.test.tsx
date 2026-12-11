@@ -91,6 +91,7 @@ it('requests one batch for a protected CLR and clears counts when the link chang
             share: { kind: 'managed', id: 'link', contentVersion: 1 },
             linkSecret,
             passcode: 'password',
+            getAccessToken: async () => 'receipt',
         },
     });
     const ui = render(overview(view('first')));
@@ -106,9 +107,35 @@ it('requests one batch for a protected CLR and clears counts when the link chang
             'signed:award',
             'signed:lab',
         ],
-        expect.objectContaining({ passcode: 'password' })
+        expect.objectContaining({ passcode: 'password', getAccessToken: expect.any(Function) })
     );
     ui.rerender(overview(view('second')));
     expect(item('project').queryByTitle(/Endorsements/)).not.toBeInTheDocument();
     expect(wallet.get).not.toHaveBeenCalled();
+});
+
+it('requests counts for the first 250 eligible targets in a large shared CLR', async () => {
+    const largeRecords = Array.from(
+        { length: 251 },
+        (_, index) => ({ id: String(index) }) as ClrNormalizedRecord
+    );
+    wallet.shared.mockResolvedValue([{ targetId: 'signed:249', count: 1 }]);
+    const view: ClrEndorsementView = {
+        kind: 'shared',
+        access: { share: { kind: 'legacy', id: 'link' }, linkSecret: 'secret' },
+    };
+    render(
+        <ClrRecordEndorsementCounts
+            records={largeRecords}
+            learnerDid={learnerDid}
+            view={view}
+            revision={0}
+        >
+            <ClrRecordEndorsementCount recordId="249" />
+        </ClrRecordEndorsementCounts>
+    );
+    expect(await screen.findByTitle('Endorsements: 1')).toBeVisible();
+    expect(wallet.shared.mock.calls[0][1]).toEqual(
+        Array.from({ length: 250 }, (_, index) => `signed:${index}`)
+    );
 });

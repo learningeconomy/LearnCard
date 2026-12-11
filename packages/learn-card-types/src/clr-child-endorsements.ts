@@ -14,9 +14,10 @@ export const ClrEndorsementShareValidator = z.discriminatedUnion('kind', [
         })
         .strict(),
 ]);
+export const CLR_ENDORSEMENT_GRANT_TARGET_LIMIT = 250;
 const ClrEndorsementTargetIds = z
     .array(ClrChildEndorsementTargetIdValidator)
-    .max(250)
+    .max(CLR_ENDORSEMENT_GRANT_TARGET_LIMIT)
     .refine(ids => new Set(ids).size === ids.length);
 
 export const RegisterClrEndorsementShareInputValidator = z
@@ -32,6 +33,7 @@ export const GetVisibleClrEndorsementsInputValidator = z
         capability: Capability,
         targetId: ClrChildEndorsementTargetIdValidator,
         passcode: z.string().max(1024).optional(),
+        accessToken: z.string().nonempty().max(2048).optional(),
     })
     .strict();
 export const GetVisibleClrEndorsementCountsInputValidator =

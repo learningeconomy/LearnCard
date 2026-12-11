@@ -283,17 +283,20 @@ describe('live CLR endorsements', () => {
         });
     });
 
-    it('reserves one protected attempt for six counts and leaves the drawer read available', async () => {
-        const protectedRecord = shareRecord({ passcodeHash: 'hash' });
+    it('loads counts and all six protected drawers using the same content receipt', async () => {
+        let protectedRecord = shareRecord({ passcodeHash: 'hash' });
+        let now = new Date('2026-09-21T00:00:00.000Z');
         let attempts = 0;
-        const reserve = vi.fn(async () => ++attempts <= 4);
-        const caller = makeCaller(
-            makeDependencies({
+        const reserve = vi.fn(async () => ++attempts <= 6);
+        const dependencies = {
+            ...makeDependencies({
                 getShareLink: async () => protectedRecord,
                 passcodeAttempts: { reserve },
                 verifyPasscode: async (_hash, passcode) => passcode === 'correct',
-            })
-        );
+            }),
+            now: () => now,
+        };
+        const caller = makeCaller(dependencies);
         const targetIds = ['a', 'b', 'c', 'd', 'e', 'f'].map(
             byte => `urn:learncard:clr-child:sha256:${byte.repeat(64)}`
         );
@@ -303,21 +306,48 @@ describe('live CLR endorsements', () => {
         await expect(caller.resolve({ id: SHARE_ID, passcode: 'correct' })).resolves.toMatchObject({
             state: 'active',
         });
-        await caller.content({ id: SHARE_ID, passcode: 'correct' });
-        await expect(
-            caller.clrEndorsementCounts({ ...batch, passcode: 'correct' })
-        ).resolves.toEqual(grants);
+        const { clrEndorsementAccess } = await caller.content({
+            id: SHARE_ID,
+            passcode: 'correct',
+        });
+        expect(clrEndorsementAccess?.token).toBeTruthy();
+        const accessToken = clrEndorsementAccess!.token;
+        await expect(caller.clrEndorsementCounts({ ...batch, accessToken })).resolves.toEqual(
+            grants
+        );
         expect(endorsements.count).toHaveBeenCalledExactlyOnceWith(
             batch.share,
             batch.capability,
             targetIds,
             'owner-1'
         );
+        for (const targetId of targetIds) {
+            await expect(
+                caller.clrEndorsements({ ...request, targetId, accessToken })
+            ).resolves.toEqual(['encrypted']);
+        }
+        await expect(
+            makeCaller(dependencies, { sourceIp: '203.0.113.8' }).clrEndorsementCounts({
+                ...batch,
+                accessToken,
+            })
+        ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+        const original = protectedRecord;
+        protectedRecord = { ...original, passcodeHash: 'changed', version: 4 };
+        await expect(caller.clrEndorsementCounts({ ...batch, accessToken })).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        protectedRecord = original;
+        now = new Date(clrEndorsementAccess!.expiresAt);
+        await expect(caller.clrEndorsements({ ...request, accessToken })).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        expect(reserve).toHaveBeenCalledTimes(2);
+        const renewed = await caller.content({ id: SHARE_ID, passcode: 'correct' });
+        await expect(
+            caller.clrEndorsements({ ...request, accessToken: renewed.clrEndorsementAccess?.token })
+        ).resolves.toEqual(['encrypted']);
         expect(reserve).toHaveBeenCalledTimes(3);
-        await expect(caller.clrEndorsements({ ...request, passcode: 'correct' })).resolves.toEqual([
-            'encrypted',
-        ]);
-        expect(reserve).toHaveBeenCalledTimes(4);
     });
 
     it('does not release batched counts without valid current share access', async () => {

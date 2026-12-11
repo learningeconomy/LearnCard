@@ -6,6 +6,7 @@ import {
 } from './clrChildEndorsementTarget';
 import {
     readSharedClrChildEndorsements,
+    readSharedClrEndorsementCounts,
     registerClrEndorsementShare,
     setSharedClrChildEndorsement,
     type ClrEndorsementShareAccess,
@@ -96,6 +97,48 @@ describe('CLR child endorsement associations', () => {
                 learner
             )
         ).toEqual([]);
+    });
+
+    it('uses a refreshed receipt without forwarding the passcode for counts or details', async () => {
+        const getAccessToken = vi.fn().mockResolvedValue('receipt');
+        const protectedAccess = { ...access, passcode: 'private-passcode', getAccessToken };
+        const counts = vi.fn().mockResolvedValue([]);
+        const read = vi.fn().mockResolvedValue([]);
+        const target = (await getClrChildEndorsementTarget(child))!;
+        await readSharedClrEndorsementCounts(
+            { invoke: { getVisibleClrEndorsementCounts: counts } },
+            [target.id],
+            protectedAccess
+        );
+        await readSharedClrChildEndorsements(
+            { invoke: { getVisibleClrEndorsements: read, verifyEndorsement: vi.fn() } },
+            target,
+            protectedAccess
+        );
+        for (const request of [counts.mock.calls[0][0], read.mock.calls[0][0]]) {
+            expect(request.accessToken).toBe('receipt');
+            expect(request).not.toHaveProperty('passcode');
+        }
+        expect(getAccessToken).toHaveBeenCalledTimes(2);
+    });
+
+    it('registers only the first 250 distinct targets in share order', async () => {
+        const children = Array.from({ length: 251 }, (_, index) => ({
+            ...child,
+            id: `urn:uuid:item-${index}`,
+        }));
+        const expected = await getClrEndorsementTargetsForShare([parent(children)], learner);
+        const register = vi.fn(async () => ({ ok: true as const }));
+        await registerClrEndorsementShare(
+            { registerClrEndorsementShare: register },
+            access,
+            [parent(children)],
+            learner
+        );
+        expect(expected).toHaveLength(251);
+        expect(register).toHaveBeenCalledWith(
+            expect.objectContaining({ targetIds: expected.slice(0, 250) })
+        );
     });
 
     it('reopens the same share with only currently visible endorsements of the selected signed item', async () => {

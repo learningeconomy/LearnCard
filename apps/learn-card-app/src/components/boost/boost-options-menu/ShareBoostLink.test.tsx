@@ -4,10 +4,11 @@ import { QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-q
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as m from '../../../paraglide/messages.js';
 
-const { createLink, track, getProfile } = vi.hoisted(() => ({
+const { createLink, track, getProfile, initWallet } = vi.hoisted(() => ({
     createLink: vi.fn(),
     track: vi.fn(),
     getProfile: vi.fn(),
+    initWallet: vi.fn(),
 }));
 
 vi.mock('learn-card-base', () => {
@@ -23,7 +24,7 @@ vi.mock('learn-card-base', () => {
         ToastTypeEnum: { Error: 'error' },
         useToast: () => ({ presentToast: vi.fn() }),
         useTenantBaseUrl: () => 'http://localhost:3000',
-        useWallet: () => ({ initWallet: vi.fn() }),
+        useWallet: () => ({ initWallet }),
     };
 });
 vi.mock('learn-card-base/helpers/credentialHelpers', () => ({
@@ -78,6 +79,34 @@ describe('ShareBoostLink error recovery', () => {
         getProfile.mockReturnValue({ data: undefined });
     });
     afterEach(cleanup);
+
+    it('keeps a legacy CLR link usable when optional projection setup fails late', async () => {
+        createLink.mockResolvedValue({
+            link: 'https://learncard.app/share-boost?uri=credential&seed=secret&pin=1234',
+        });
+        initWallet.mockRejectedValueOnce(new Error('secret'));
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+        try {
+            render(
+                <QueryClientProvider client={client}>
+                    <ShareBoostLink
+                        boost={{ ...credential, type: ['VerifiableCredential', 'ClrCredential'] }}
+                        categoryType={'Achievement' as never}
+                        compact
+                    />
+                </QueryClientProvider>
+            );
+            expect(await screen.findByRole('img', { name: /share.*qr code/i })).toBeInTheDocument();
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+            expect(warning).toHaveBeenCalledWith(
+                'CLR endorsement sharing could not be enabled for this link'
+            );
+        } finally {
+            warning.mockRestore();
+            client.clear();
+        }
+    });
 
     it.each([
         ['compact', true],

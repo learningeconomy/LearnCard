@@ -113,6 +113,40 @@ describe('share publication boundary', () => {
             proofPurpose: 'authentication',
         });
     });
+    it('prepares the original encrypted share when late CLR grant registration fails', async () => {
+        const wallet = mockWallet();
+        const learner = 'did:web:network.example.test:users:learner';
+        const child = {
+            ...fixtureCredential,
+            type: ['VerifiableCredential', 'AchievementCredential'],
+            credentialSubject: { id: learner },
+        };
+        const clr = {
+            ...fixtureCredential,
+            type: ['VerifiableCredential', 'ClrCredential'],
+            credentialSubject: { id: learner, verifiableCredential: [child] },
+        };
+        vi.mocked(wallet.read.get).mockResolvedValue(clr);
+        vi.mocked(wallet.invoke.getProfile).mockResolvedValue({ profileId: 'owner', did: learner });
+        wallet.invoke.registerClrEndorsementShare = vi.fn().mockRejectedValue(new Error('secret'));
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const prepared = await prepareShare(wallet, ['source'], 'Title', '');
+            const payload = (await decryptSharePayload({
+                shareId: prepared.input.id,
+                contentVersion: 1,
+                key: prepared.key,
+                envelope: prepared.input.envelope,
+            })) as { presentation: { verifiableCredential: VC[] } };
+            expect(payload.presentation.verifiableCredential).toEqual([clr]);
+            expect(wallet.invoke.registerClrEndorsementShare).toHaveBeenCalledOnce();
+            expect(warning).toHaveBeenCalledWith(
+                'CLR endorsement sharing could not be enabled for this link'
+            );
+        } finally {
+            warning.mockRestore();
+        }
+    });
     it('signs manual categories in click order and leaves original credentials unchanged', async () => {
         const wallet = mockWallet();
         const secondCredential = { ...fixtureCredential, id: 'urn:credential:two' };

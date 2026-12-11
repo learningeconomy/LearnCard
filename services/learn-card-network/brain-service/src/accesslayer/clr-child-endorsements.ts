@@ -50,38 +50,50 @@ export const registerClrEndorsementShare = async (
 ): Promise<boolean> => {
     await ensureConstraints();
     const key = grantKey(input.share, input.capability);
-    // Abandoned preparations and superseded revisions cannot authorize reads.
-    // Retain current revisions and give in-flight preparations a full day to commit.
-    await neogma.queryRunner.run(
-        `
-        MATCH (g:ClrEndorsementGrant {owner:$owner, kind:'managed'})
-        WHERE g.createdAt < timestamp() - 86400000
-        OPTIONAL MATCH (s:ShareLink {id:g.shareId})
-        WITH g, s
-        WHERE s IS NULL OR s.ownerProfileId <> $owner OR s.contentVersion <> g.contentVersion OR s.status = 'stopped'
-        WITH g LIMIT 50 DELETE g`,
-        { owner }
-    );
+    // Serialize cleanup, quota checks and eviction with other registrations for this owner.
+    // Uncommitted preparations get a day to commit; a matching expired share is already dead.
     const result = await neogma.queryRunner.run(
         `
         MATCH (p:Profile {profileId:$owner})
         SET p.clrEndorsementLock = coalesce(p.clrEndorsementLock, 0) + 1
         WITH p
+        CALL {
+            WITH p
+            MATCH (g:ClrEndorsementGrant {owner:$owner, kind:'managed'})
+            OPTIONAL MATCH (s:ShareLink {id:g.shareId})
+            WITH g, s
+            WHERE (g.createdAt < timestamp() - 86400000 AND
+                (s IS NULL OR s.ownerProfileId <> $owner OR s.contentVersion <> g.contentVersion OR s.status = 'stopped'))
+                OR (s.ownerProfileId = $owner AND s.contentVersion = g.contentVersion
+                    AND s.expiresAt IS NOT NULL AND s.expiresAt <= $now)
+            WITH g LIMIT 50
+            DELETE g
+            RETURN count(*) AS cleaned
+        }
+        WITH p
         OPTIONAL MATCH (existing:ClrEndorsementGrant {owner:$owner})
-        WITH p, count(existing) AS grantCount
+        WITH count(existing) AS grantCount
         OPTIONAL MATCH (current:ClrEndorsementGrant {key:$key})
         WITH grantCount, current
-        WHERE current IS NOT NULL OR grantCount < 1000
+        WHERE current IS NULL OR current.owner = $owner
+        OPTIONAL MATCH (legacy:ClrEndorsementGrant {owner:$owner, kind:'legacy'})
+        WHERE current IS NULL AND grantCount = 1000
+        WITH grantCount, current, legacy
+        ORDER BY legacy.createdAt, legacy.key
+        WITH grantCount, current, head(collect(legacy)) AS oldestLegacy
+        WHERE current IS NOT NULL OR grantCount < 1000 OR oldestLegacy IS NOT NULL
         MERGE (g:ClrEndorsementGrant {key:$key})
         ON CREATE SET g.owner = $owner, g.createdAt = timestamp(), g.kind = $kind,
             g.shareId = $shareId, g.contentVersion = $contentVersion
-        WITH g WHERE g.owner = $owner
+        WITH g, oldestLegacy WHERE g.owner = $owner
+        FOREACH (_ IN CASE WHEN oldestLegacy IS NULL THEN [] ELSE [1] END | DELETE oldestLegacy)
         SET g.targetIds = $targetIds
         RETURN g.key AS key`,
         {
             owner,
             key,
             targetIds: input.targetIds,
+            now: new Date().toISOString(),
             kind: input.share.kind,
             shareId: input.share.id,
             contentVersion: input.share.kind === 'managed' ? input.share.contentVersion : null,

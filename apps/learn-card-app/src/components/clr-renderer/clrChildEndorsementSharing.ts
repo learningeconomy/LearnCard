@@ -1,4 +1,10 @@
-import { decodeBase64Url, encodeBase64Url, VCValidator, type VC } from '@learncard/types';
+import {
+    CLR_ENDORSEMENT_GRANT_TARGET_LIMIT,
+    decodeBase64Url,
+    encodeBase64Url,
+    VCValidator,
+    type VC,
+} from '@learncard/types';
 import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
 import { getSingleClrSubject } from 'learn-card-base/helpers/credentials/clr/selectors';
 import { stringify } from 'learn-card-base/helpers/jsonHelpers';
@@ -17,9 +23,10 @@ type WriteVisible = BespokeLearnCard['invoke']['setClrEndorsementVisibility'];
 
 export type ClrEndorsementShareAccess = Omit<
     Parameters<ReadVisible>[0],
-    'targetId' | 'capability'
+    'targetId' | 'capability' | 'accessToken'
 > & {
     linkSecret: string;
+    getAccessToken?: () => Promise<string | undefined>;
 };
 
 const sharedEndorsement = z.object({
@@ -35,13 +42,16 @@ const deriveCapability = async (linkSecret: string): Promise<string> =>
 export const readSharedClrEndorsementCounts = async (
     wallet: { invoke: { getVisibleClrEndorsementCounts: ReadVisibleCounts } },
     targetIds: string[],
-    { linkSecret, ...access }: ClrEndorsementShareAccess
-) =>
-    wallet.invoke.getVisibleClrEndorsementCounts({
+    { linkSecret, getAccessToken, passcode, ...access }: ClrEndorsementShareAccess
+) => {
+    const token = await getAccessToken?.();
+    return wallet.invoke.getVisibleClrEndorsementCounts({
         ...access,
+        ...(token !== undefined ? { accessToken: token } : { passcode }),
         capability: await deriveCapability(linkSecret),
-        targetIds,
+        targetIds: targetIds.slice(0, CLR_ENDORSEMENT_GRANT_TARGET_LIMIT),
     });
+};
 
 /** Keep the read token distinct from the key that decrypts the immutable share. */
 export const registerClrEndorsementShare = async (
@@ -50,7 +60,10 @@ export const registerClrEndorsementShare = async (
     credentials: readonly VC[],
     learnerDid: string
 ): Promise<void> => {
-    const targetIds = await getClrEndorsementTargetsForShare(credentials, learnerDid);
+    const targetIds = (await getClrEndorsementTargetsForShare(credentials, learnerDid)).slice(
+        0,
+        CLR_ENDORSEMENT_GRANT_TARGET_LIMIT
+    );
     if (!targetIds.length) return;
     await invoke.registerClrEndorsementShare({
         share: access.share,
@@ -105,10 +118,12 @@ export const readSharedClrChildEndorsements = async (
         invoke: Pick<BespokeLearnCard['invoke'], 'getVisibleClrEndorsements' | 'verifyEndorsement'>;
     },
     target: ClrChildEndorsementTarget,
-    { linkSecret, ...access }: ClrEndorsementShareAccess
+    { linkSecret, getAccessToken, passcode, ...access }: ClrEndorsementShareAccess
 ): Promise<ClrChildSharedEndorsement[]> => {
+    const token = await getAccessToken?.();
     const ciphertexts = await wallet.invoke.getVisibleClrEndorsements({
         ...access,
+        ...(token !== undefined ? { accessToken: token } : { passcode }),
         capability: await deriveCapability(linkSecret),
         targetId: target.id,
     });

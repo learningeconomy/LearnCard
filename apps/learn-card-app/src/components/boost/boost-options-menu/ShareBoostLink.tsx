@@ -287,6 +287,10 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                                             profile.did
                                         );
                                     }
+                                } catch {
+                                    console.warn(
+                                        'CLR endorsement sharing could not be enabled for this link'
+                                    );
                                 } finally {
                                     setPublishingClrAccess(false);
                                 }

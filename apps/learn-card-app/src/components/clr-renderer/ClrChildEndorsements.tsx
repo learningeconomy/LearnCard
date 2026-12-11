@@ -237,20 +237,39 @@ const SharedEndorsements = ({
     access: ClrEndorsementShareAccess;
 }) => {
     const [entries, setEntries] = useState<ClrChildSharedEndorsement[]>([]);
+    const [failed, setFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
     useEffect(() => {
         let active = true;
         setEntries([]);
+        setFailed(false);
         void getBespokeLearnCard('a')
             .then(wallet => readSharedClrChildEndorsements(wallet, target, access))
             .then(endorsements => {
                 if (active) setEntries(endorsements);
             })
-            .catch(error => log.warn('clr.endorsement.shared.load-failed', error));
+            .catch(error => {
+                log.warn('clr.endorsement.shared.load-failed', error);
+                if (active) setFailed(true);
+            });
         return () => {
             active = false;
         };
-    }, [target, access]);
+    }, [target, access, attempt]);
 
+    if (failed) {
+        return (
+            <ClrRecordDrawerSection title={m['endorsement.child.title']()}>
+                <button
+                    type="button"
+                    className="text-sm text-grayscale-900 underline"
+                    onClick={() => setAttempt(previous => previous + 1)}
+                >
+                    {m['endorsement.child.loadFailed']()}
+                </button>
+            </ClrRecordDrawerSection>
+        );
+    }
     if (!entries.length) return null;
     return (
         <ClrRecordDrawerSection title={m['endorsement.child.title']()}>

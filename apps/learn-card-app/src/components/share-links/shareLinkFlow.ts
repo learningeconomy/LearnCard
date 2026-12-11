@@ -431,15 +431,19 @@ const prepareEncryptedRevision = async (
         decrypt: value => wallet.invoke.decryptDagJwe(value),
     });
 
-    await registerClrEndorsementShare(
-        wallet.invoke,
-        {
-            share: { kind: 'managed', id: options.id, contentVersion: options.contentVersion },
-            linkSecret: options.key,
-        },
-        credentials,
-        profile.did ?? ownerDid
-    );
+    try {
+        await registerClrEndorsementShare(
+            wallet.invoke,
+            {
+                share: { kind: 'managed', id: options.id, contentVersion: options.contentVersion },
+                linkSecret: options.key,
+            },
+            credentials,
+            profile.did ?? ownerDid
+        );
+    } catch {
+        console.warn('CLR endorsement sharing could not be enabled for this link');
+    }
 
     return { envelope, ownerEncryptedRecovery, ownerDid, payload };
 };

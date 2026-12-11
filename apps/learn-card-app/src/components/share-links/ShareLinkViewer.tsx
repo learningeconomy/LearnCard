@@ -18,7 +18,12 @@ import {
     bookmarkOutline,
 } from 'ionicons/icons';
 import { Clipboard } from '@capacitor/clipboard';
-import type { ShareLinkPublicState, SharePayload, VC } from '@learncard/types';
+import type {
+    ShareLinkPublicContentView,
+    ShareLinkPublicState,
+    SharePayload,
+    VC,
+} from '@learncard/types';
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import {
     buildShareLinkUrl,
@@ -59,6 +64,7 @@ import {
     ClrTranscriptSurface,
 } from 'learn-card-base/helpers/credentials/clr/renderer';
 import { ClrRenderer } from '../clr-renderer/ClrRenderer';
+import type { ClrEndorsementView } from '../clr-renderer/ClrChildEndorsements';
 import {
     createClrCertificationCheck,
     getClrCredentialVerifier,
@@ -68,6 +74,7 @@ type Ready = {
     payload: SharePayload;
     metadata: Extract<ShareLinkPublicState, { state: 'active' }>;
     receipt: string;
+    clrEndorsementAccess: ShareLinkPublicContentView['clrEndorsementAccess'];
 };
 type ViewState =
     | 'loading'
@@ -155,6 +162,46 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
     const [actionError, setActionError] = useState<'copy' | 'download' | 'try_later'>();
     const [passcode, setPasscode] = useState('');
     const [submittedPasscode, setSubmittedPasscode] = useState<string>();
+    const endorsementView = useMemo<ClrEndorsementView | undefined>(() => {
+        if (!ready) return;
+        const { contentVersion } = ready.payload;
+        let access = ready.clrEndorsementAccess;
+        let renewal: Promise<string | undefined> | undefined;
+        const getAccessToken =
+            access &&
+            (async (): Promise<string | undefined> => {
+                if (access && access.expiresAt > Date.now() + 15_000) return access.token;
+                renewal ??= getBespokeLearnCard('a')
+                    .then(wallet =>
+                        shareWallet(wallet).invoke.getShareLinkContent(id, submittedPasscode)
+                    )
+                    .then(content => {
+                        if (
+                            content.id !== id ||
+                            content.contentVersion !== contentVersion ||
+                            !content.clrEndorsementAccess
+                        )
+                            throw new Error(
+                                'The shared credential or its endorsement access changed'
+                            );
+                        access = content.clrEndorsementAccess;
+                        return access.token;
+                    })
+                    .finally(() => {
+                        renewal = undefined;
+                    });
+                return renewal;
+            });
+        return {
+            kind: 'shared',
+            access: {
+                share: { kind: 'managed', id, contentVersion },
+                linkSecret: hash.slice(1),
+                passcode: submittedPasscode,
+                getAccessToken,
+            },
+        };
+    }, [id, hash, ready, submittedPasscode]);
     const [passcodeError, setPasscodeError] = useState(false);
     const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
     const saveButtonRef = useRef<HTMLButtonElement>(null);
@@ -398,7 +445,12 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                     if (cancelled) return;
                     const payload = validated.manifest;
                     const members = payload.presentation.verifiableCredential;
-                    setReady({ payload, metadata, receipt: content.receipt });
+                    setReady({
+                        payload,
+                        metadata,
+                        receipt: content.receipt,
+                        clrEndorsementAccess: content.clrEndorsementAccess,
+                    });
                     setProofs(members.map(() => 'checking'));
                     setState('ready');
                 } catch {
@@ -866,20 +918,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                                         verification={
                                                             clrVerifications[index] ?? clr.pending
                                                         }
-                                                        endorsementView={{
-                                                            kind: 'shared',
-                                                            access: {
-                                                                share: {
-                                                                    kind: 'managed',
-                                                                    id,
-                                                                    contentVersion:
-                                                                        ready.payload
-                                                                            .contentVersion,
-                                                                },
-                                                                linkSecret: hash.slice(1),
-                                                                passcode: submittedPasscode,
-                                                            },
-                                                        }}
+                                                        endorsementView={endorsementView}
                                                         onRetryVerification={() =>
                                                             setVerificationAttempt(
                                                                 value => value + 1

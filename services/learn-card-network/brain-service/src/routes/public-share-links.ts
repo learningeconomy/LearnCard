@@ -50,6 +50,8 @@ import type { ShareLinkRecord } from '../models/ShareLink';
 import { shareAttachmentTuple } from '@accesslayer/share-link/attachment';
 import {
     mintShareAttachmentAccessToken,
+    mintClrEndorsementAccess,
+    verifyClrEndorsementAccess,
     verifyShareAttachmentAccessToken,
 } from '@helpers/share-link-attachment-access';
 
@@ -283,7 +285,17 @@ export const createPublicShareLinksRouter = (
             return classification.record;
         };
         const first = await readActive();
-        const access = await passcodeAccepted(first, input.passcode, dependencies, sourceIp);
+        const access = input.accessToken
+            ? verifyClrEndorsementAccess(
+                  input.accessToken,
+                  first,
+                  dependencies.namespace,
+                  sourceIp,
+                  dependencies.now()
+              )
+                ? 'accepted'
+                : 'rejected'
+            : await passcodeAccepted(first, input.passcode, dependencies, sourceIp);
         if (access === 'try_later')
             throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: 'try again later' });
         if (access !== 'accepted')
@@ -804,12 +816,27 @@ export const createPublicShareLinksRouter = (
                 const envelope = ShareEnvelopeValidator.safeParse(fetched.value.envelope);
                 if (!envelope.success) notFound();
 
+                let clrEndorsementAccess: ReturnType<typeof mintClrEndorsementAccess> | undefined;
+                if (finalRecord.passcodeHash) {
+                    try {
+                        clrEndorsementAccess = mintClrEndorsementAccess(
+                            finalRecord,
+                            dependencies.namespace,
+                            ctx.sourceIp,
+                            dependencies.now()
+                        );
+                    } catch {
+                        dependencies.reportFailure('clr_endorsement_access');
+                    }
+                }
+
                 return {
                     id: finalRecord.id,
                     contentVersion: finalRecord.contentVersion,
                     envelope: envelope.data,
                     contentUrl: dependencies.contentUrlFor(finalRecord.id),
                     receipt,
+                    ...(clrEndorsementAccess && { clrEndorsementAccess }),
                 };
             }),
 
