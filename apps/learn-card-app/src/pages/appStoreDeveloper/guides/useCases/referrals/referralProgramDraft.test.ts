@@ -117,7 +117,13 @@ describe('referral program draft', () => {
     });
 
     it('imports explicit defaults with the same meaning as the CLI', () => {
-        const draft = { ...makeDraft(), verifiableDataFields: [], readable: false, webhookEnv: '' };
+        const draft = {
+            ...makeDraft(),
+            outcomeCategory: 'Achievement' as const,
+            verifiableDataFields: [],
+            readable: false,
+            webhookEnv: '',
+        };
         const spec = validateReferralProgramDraft(draft).data!;
         const program = spec.referralPrograms![0]!;
         const yaml = exportReferralProgramYaml({
