@@ -323,12 +323,15 @@ export const getLCAPlugin = async (
                     );
                 },
                 hash: async (_learnCard, message, algorithm = 'PBKDF2-HMAC-SHA256') => {
+                    // The account wallet (no did:web) hashes with its own seed, so there's
+                    // nothing here to wait for. Waiting on LCA API would hold up every LearnCloud
+                    // index query behind a sign-in it doesn't use.
+                    if (!useCustomHash || algorithm !== 'PBKDF2-HMAC-SHA256') return undefined;
+
                     await initialized;
                     await updateLearnCard(_learnCard);
 
-                    if (!useCustomHash || algorithm !== 'PBKDF2-HMAC-SHA256' || !encryptionJwk) {
-                        return undefined;
-                    }
+                    if (!encryptionJwk) return undefined;
 
                     const crypto = learnCard.invoke.crypto();
 
