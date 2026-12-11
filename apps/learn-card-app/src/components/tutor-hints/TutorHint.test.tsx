@@ -425,3 +425,46 @@ describe('tutor hint keyboard activation and blur', () => {
         expect(popover()).not.toBeNull();
     });
 });
+
+describe('tutor hint mixed pointer and keyboard pins', () => {
+    const setup = () =>
+        render(
+            <>
+                <MarkdownRenderer tutorHints>{SAMPLE}</MarkdownRenderer>
+                <button type="button">after</button>
+            </>
+        );
+
+    it('closes a keyboard pin made after a pointer pin was dismissed with Escape', async () => {
+        setup();
+        const button = hintButton('NTT');
+        // Click pins it; in browsers that focus a clicked button, focus lands on the term.
+        await userEvent.click(button);
+        button.focus();
+        expect(popover()).not.toBeNull();
+        pressKey('Escape');
+        expect(popover()).toBeNull();
+        expect(button).toHaveFocus();
+        // Enter reopens it as a keyboard pin.
+        pressActivationKey(button, 'Enter');
+        expect(popover()).not.toBeNull();
+        await userEvent.tab();
+        expect(button).not.toHaveFocus();
+        expect(button).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('keeps a pointer pin made after a keyboard pin was dismissed with Escape', () => {
+        setup();
+        const button = hintButton('NTT');
+        button.focus();
+        pressActivationKey(button, 'Enter');
+        expect(popover()).not.toBeNull();
+        pressKey('Escape');
+        expect(popover()).toBeNull();
+        pointer(button, 'pointerdown', 'touch');
+        fireEvent.click(button);
+        expect(popover()).not.toBeNull();
+        fireEvent.blur(button);
+        expect(button).toHaveAttribute('aria-expanded', 'true');
+    });
+});

@@ -46,6 +46,11 @@ const TutorHint: React.FC<TutorHintProps> = props => {
     const popoverRef = useRef<HTMLDivElement>(null);
     const pinnedRef = useRef(false);
     const pointerFocusRef = useRef(false);
+    // How the current pin was created. This is recorded per pin, not inferred from how focus
+    // arrived, because a pointer focus can outlive the pointer pin that Escape dismissed.
+    const pinSourceRef = useRef<'pointer' | 'keyboard' | null>(null);
+    // Set by a pointerdown on the trigger and consumed by the click that follows it.
+    const pointerClickRef = useRef(false);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const popoverId = useId();
 
@@ -59,6 +64,7 @@ const TutorHint: React.FC<TutorHintProps> = props => {
     const close = useCallback(() => {
         clearHoverTimer();
         pinnedRef.current = false;
+        pinSourceRef.current = null;
         setOpen(false);
     }, []);
 
@@ -148,23 +154,29 @@ const TutorHint: React.FC<TutorHintProps> = props => {
                 }}
                 onPointerDown={() => {
                     pointerFocusRef.current = true;
+                    pointerClickRef.current = true;
                 }}
                 onBlur={() => {
                     // A pin from a tap or click should survive a blur, because the outside
                     // pointerdown closes it. A pin from Enter or Space is keyboard activation,
                     // so moving keyboard focus away closes the definition.
-                    const pinnedByPointer = pinnedRef.current && pointerFocusRef.current;
                     pointerFocusRef.current = false;
-                    if (!pinnedByPointer) close();
+                    pointerClickRef.current = false;
+                    if (pinSourceRef.current !== 'pointer') close();
                 }}
                 onClick={event => {
                     event.preventDefault();
                     clearHoverTimer();
+                    // A click that follows a pointerdown on the trigger is a pointer pin. Enter
+                    // or Space fires a click with no pointerdown, so that pin is keyboard.
+                    const fromPointer = pointerClickRef.current;
+                    pointerClickRef.current = false;
                     if (pinnedRef.current) {
                         close();
                         return;
                     }
                     pinnedRef.current = true;
+                    pinSourceRef.current = fromPointer ? 'pointer' : 'keyboard';
                     setOpen(true);
                 }}
             >
