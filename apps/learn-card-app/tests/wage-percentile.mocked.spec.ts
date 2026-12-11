@@ -17,7 +17,7 @@ for (const scenario of ['annual', 'hourly', 'tied', 'partial']) {
                 body: `const style = document.createElement('style'); style.textContent = ${JSON.stringify(css)}; document.head.append(style);`,
             });
         });
-        await page.route('**/src/i18n/index.tsx', route =>
+        await page.route('**/src/i18n/index.tsx*', route =>
             route.fulfill({
                 contentType: 'application/javascript',
                 body: 'export const useLocale = () => "en";',

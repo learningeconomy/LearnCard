@@ -84,6 +84,36 @@ describe('career wage summaries with synthetic fixtures', () => {
             expect(Boolean(screen.queryByTestId('percentile-plot'))).toBe(!equal);
         }
     );
+    it('preserves a pinned tooltip across parent renders and equivalent refetches, but closes for changed wages', async () => {
+        const original = occupation();
+        const Parent = ({ data, tick }: { data: OccupationDetailsResponse; tick: number }) => (
+            <div data-render={tick}>
+                <AiPathwayCareerSalaries occupation={data} />
+            </div>
+        );
+        const view = render(<Parent data={original} tick={0} />);
+        const pin = () => fireEvent.click(view.container.querySelector('[data-percentile="50"]')!);
+        pin();
+        expect(screen.getByRole('tooltip')).toHaveTextContent('135,980');
+        view.rerender(<Parent data={original} tick={1} />);
+        expect(screen.getByRole('tooltip')).toHaveTextContent('135,980');
+        const refetched = structuredClone(original);
+        view.rerender(<Parent data={refetched} tick={2} />);
+        expect(screen.getByRole('tooltip')).toHaveTextContent('135,980');
+        const changed = occupation([{ ...wage, Median: '140000' }]);
+        view.rerender(<Parent data={changed} tick={3} />);
+        await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+        pin();
+        expect(screen.getByRole('tooltip')).toHaveTextContent('140,000');
+        view.rerender(
+            <Parent
+                data={{ ...changed, Wages: { ...changed.Wages, WageYear: 'different-year' } }}
+                tick={4}
+            />
+        );
+        await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    });
+
     it('shows median and full middle-80% amounts without unverified currency', () => {
         const { container } = render(<AiPathwayAvgSalaryDisplay presentation={model()} />);
         expect(screen.getByText('Median annual wage')).toBeInTheDocument();
