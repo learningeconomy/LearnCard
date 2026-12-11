@@ -9,19 +9,14 @@ import {
     redirectStore,
 } from 'learn-card-base';
 import { useClassLinkExchangeCode } from 'learn-card-base/react-query/mutations/firebase';
-import { LoadingPageDumb } from '../loadingPage/LoadingPage';
 import { useFirebase } from '../../hooks/useFirebase';
 import { useAuthCoordinator } from '../../providers/AuthCoordinatorProvider';
-import {
-    consumeClassLinkAttempt,
-    peekClassLinkAttemptIntent,
-} from '../../auth/classlink/classlinkPkce';
+import { consumeClassLinkAttempt, CLASSLINK_START_PATH } from '../../auth/classlink/classlinkPkce';
 import {
     claimClassLinkCallback,
     getClassLinkCallbackKey,
 } from '../../auth/classlink/classlinkCallbackGuard';
 import { CLASSLINK_TIMEOUT_ERROR } from '../../auth/classlink/startClassLinkLogin';
-import ClassLinkConnectCallback from './ClassLinkConnectCallback';
 import {
     setClassLinkDisplayName,
     clearClassLinkDisplayName,
@@ -53,15 +48,25 @@ const shouldRestartLaunch = (code: string | null): boolean => {
     return true;
 };
 
-const ClassLinkSignInCallback: React.FC = () => {
+const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
+    onSignInComplete,
+}) => {
     const query = usePathQuery();
     const navigate = useNavigate();
-    const { logout: coordinatorLogout } = useAuthCoordinator();
+    const { logout: coordinatorLogout, state, walletReady } = useAuthCoordinator();
     const { signInWithCustomFirebaseToken } = useFirebase();
     const { mutateAsync: exchangeCode } = useClassLinkExchangeCode();
     const { presentToast } = useToast();
     const hasRun = useRef(false);
     const currentAuthUser = authUserStore.get.currentUser();
+    // Seeded/local-key startup can have a ready wallet before the auth-user store is
+    // populated. The explicit account switch still needs the normal logout cleanup.
+    const hasPreviousSession = Boolean(
+        currentAuthUser ||
+        walletReady ||
+        state.status === 'ready' ||
+        ('authUser' in state && state.authUser)
+    );
 
     useEffect(() => {
         if (hasRun.current) return;
@@ -92,7 +97,7 @@ const ClassLinkSignInCallback: React.FC = () => {
             }
 
             if (!state && shouldRestartLaunch(code)) {
-                navigate('/auth/classlink/start', { replace: true });
+                navigate(CLASSLINK_START_PATH, { replace: true });
                 return;
             }
 
@@ -107,7 +112,7 @@ const ClassLinkSignInCallback: React.FC = () => {
 
             const attempt = await consumeClassLinkAttempt(state);
             if (!attempt && shouldRestartLaunch(code)) {
-                navigate('/auth/classlink/start', { replace: true });
+                navigate(CLASSLINK_START_PATH, { replace: true });
                 return;
             }
             if (!attempt) {
@@ -128,7 +133,7 @@ const ClassLinkSignInCallback: React.FC = () => {
                 });
 
                 if (response?.token) {
-                    if (currentAuthUser) {
+                    if (hasPreviousSession) {
                         await coordinatorLogout();
                     }
                     // Throws on failure so the catch below shows the error and returns to
@@ -148,6 +153,7 @@ const ClassLinkSignInCallback: React.FC = () => {
                             : undefined;
                     if (requestRedirect && destination)
                         redirectStore.set.clearRequestRedirect(requestRedirect.requestId);
+                    onSignInComplete?.();
                     navigate(destination || attempt.redirectTo || '/wallet', { replace: true });
                 } else {
                     throw new Error('No token returned');
@@ -187,16 +193,11 @@ const ClassLinkSignInCallback: React.FC = () => {
         signInWithCustomFirebaseToken,
         exchangeCode,
         presentToast,
-        currentAuthUser,
+        hasPreviousSession,
+        onSignInComplete,
     ]);
 
-    return <LoadingPageDumb />;
+    return null;
 };
 
-const ClassLinkCallback: React.FC = () => {
-    const query = usePathQuery();
-    const [intent] = React.useState(() => peekClassLinkAttemptIntent(query.get('state')));
-    return intent === 'connect' ? <ClassLinkConnectCallback /> : <ClassLinkSignInCallback />;
-};
-
-export default ClassLinkCallback;
+export default ClassLinkSignInCallback;

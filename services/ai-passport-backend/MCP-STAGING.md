@@ -1,5 +1,7 @@
 # Staging MCP server (mcp-learncard-staging)
 
+The same staging Fly app can also host Recognition on a dedicated hostname. See the [Recognition staging runbook](../learn-card-network/recognition-mcp/STAGING.md) for enrollment and OAuth setup.
+
 A second Fly app that runs the same image as production `mcp-learncard`, pointed at staging
 backends. Config: `fly.mcp.staging.toml`. Pushes to `main` deploy it from CI once the setup in
 [CI deploy](#ci-deploy) is done. The runbook below does the same by hand.

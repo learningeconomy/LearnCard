@@ -205,7 +205,7 @@ jobs:
                   bun test scripts/keycloak-realm-inputs.test.ts scripts/edge-tenant-stage.test.ts
                   bun run lc keycloak realm-inputs keycloak-staging --check
             - name: Set up Terraform
-              uses: hashicorp/setup-terraform@v3
+              uses: hashicorp/setup-terraform@v4
               with:
                   terraform_version: 1.15.8
                   terraform_wrapper: false

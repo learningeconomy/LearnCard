@@ -67,6 +67,7 @@ export default createVitestConfig(brainServicePreset, {
             'src/config/environment.test.ts',
             'src/config/stageConfig.test.ts',
             'src/config/serverlessFunctionEnv.test.ts',
+            'src/config/hcpOAuthDeployment.test.ts',
             'bootstrapLambda.test.ts',
             'contractEventsLambdaApp.test.ts',
             'consentFlowDeadlineLambda.test.ts',
@@ -111,7 +112,9 @@ export default createVitestConfig(brainServicePreset, {
             'src/recognition/drafts.test.ts',
             'src/recognition/approvals.test.ts',
             'src/recognition/batches.test.ts',
+            'src/recognition/oauth/*.test.ts',
             'src/routes/recognition.test.ts',
+            'src/recognition/notifications.test.ts',
         ],
     },
 });

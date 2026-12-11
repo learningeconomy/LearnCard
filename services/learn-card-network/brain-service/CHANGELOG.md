@@ -1,5 +1,49 @@
 # @learncard/network-brain-service
 
+## 5.5.3
+
+### Patch Changes
+
+- [#2270](https://github.com/learningeconomy/LearnCard/pull/2270) [`be1f50674f451712d49d4586286095115474e1b9`](https://github.com/learningeconomy/LearnCard/commit/be1f50674f451712d49d4586286095115474e1b9) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - HCP OAuth now signs with ES384 on a P-384 KMS key (was ES256 on P-256): the JWKS publishes `crv: P-384`, verifiers accept only ES384, and the KMS signer requires an `ECC_NIST_P384` key with `ECDSA_SHA_384`. The CloudFormation key gets a new logical ID (`HcpOAuthSigningKeyP384`) because KeySpec cannot change in place; the alias name is unchanged. The official LearnCard staging deploy now serves the HCP OAuth AS on `auth.staging.network.learncard.com` (a second custom domain on the same HTTP API, consent on `https://staging.learncard.ai`). It is opt-in through `HCP_OAUTH_DEPLOYMENT=learncard-staging`, which only that deploy sets; other dev, Docker and self-hosted deploys map no auth host and keep their own HCP config, and `bun run hcp:oauth-smoke <base URL>` checks a deployed tenant host.
+
+- Updated dependencies [[`72b97d9018816575da590c4a320924ed2ef98b76`](https://github.com/learningeconomy/LearnCard/commit/72b97d9018816575da590c4a320924ed2ef98b76), [`6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7`](https://github.com/learningeconomy/LearnCard/commit/6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7), [`191e7788779a754810992232edd7c632013a1b57`](https://github.com/learningeconomy/LearnCard/commit/191e7788779a754810992232edd7c632013a1b57)]:
+    - @learncard/didkey-plugin@3.0.0
+    - @learncard/didkit-plugin@2.0.4
+    - @learncard/didkit-plugin-node@1.0.4
+    - @learncard/types@7.4.0
+    - @learncard/credential-library@3.0.4
+    - @learncard/core@11.0.4
+    - @learncard/helpers@2.1.3
+    - @learncard/did-web-plugin@2.0.4
+    - @learncard/encryption-plugin@2.0.4
+    - @learncard/learn-card-plugin@2.0.4
+    - @learncard/vc-plugin@2.0.4
+    - @learncard/vc-templates-plugin@2.0.4
+    - @learncard/crypto-plugin@3.0.4
+    - @learncard/dynamic-loader-plugin@2.0.4
+    - @learncard/expiration-plugin@2.0.4
+
+## 5.5.2
+
+### Patch Changes
+
+- Updated dependencies [[`ea337166057bed7ebee4e1e1312b89d3031ce467`](https://github.com/learningeconomy/LearnCard/commit/ea337166057bed7ebee4e1e1312b89d3031ce467)]:
+    - @learncard/types@7.3.0
+    - @learncard/credential-library@3.0.3
+    - @learncard/core@11.0.3
+    - @learncard/helpers@2.1.2
+    - @learncard/did-web-plugin@2.0.3
+    - @learncard/didkey-plugin@2.0.3
+    - @learncard/didkit-plugin@2.0.3
+    - @learncard/didkit-plugin-node@1.0.3
+    - @learncard/encryption-plugin@2.0.3
+    - @learncard/learn-card-plugin@2.0.3
+    - @learncard/vc-plugin@2.0.3
+    - @learncard/vc-templates-plugin@2.0.3
+    - @learncard/crypto-plugin@3.0.3
+    - @learncard/dynamic-loader-plugin@2.0.3
+    - @learncard/expiration-plugin@2.0.3
+
 ## 5.5.1
 
 ### Patch Changes

@@ -32,6 +32,7 @@ import { getResolvedTenantConfig } from '../../config/tenantConfigState';
 
 /** Path the callback route listens on, for both the web origin and the native universal link. */
 export const CLASSLINK_CALLBACK_PATH = '/auth/classlink/callback';
+export const CLASSLINK_START_PATH = '/auth/classlink/start';
 
 const STORAGE_KEY = 'learncard:classlink:attempt';
 /** Mirrors the Keycloak reauth intent TTL (`keycloakReauth.ts`). */
@@ -220,6 +221,18 @@ export const peekClassLinkAttemptIntent = (
     } catch {
         return 'signIn';
     }
+};
+
+export type ClassLinkPage = 'start' | ClassLinkAttemptIntent;
+
+/** Match the public routes, including the optional trailing slash accepted by React Router. */
+export const getClassLinkPage = (pathname: string, search: string): ClassLinkPage | null => {
+    const path = pathname.toLowerCase().replace(/\/$/, '');
+    if (path === CLASSLINK_START_PATH) return 'start';
+    if (path === CLASSLINK_CALLBACK_PATH) {
+        return peekClassLinkAttemptIntent(new URLSearchParams(search).get('state'));
+    }
+    return null;
 };
 
 /**

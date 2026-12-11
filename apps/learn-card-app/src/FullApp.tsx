@@ -12,6 +12,7 @@ import {
 } from 'learn-card-base';
 import { AppRoot } from 'learn-card-base/ui/app-shell/AppRoot';
 import { AppOverlayManager } from 'learn-card-base/ui/overlays/AppOverlayManager';
+import { ClassLinkBootFallback } from './pages/auth/ClassLinkProgress';
 import { LoadingPageDumb } from './pages/loadingPage/LoadingPage';
 
 import AppRouter from './AppRouter';
@@ -214,7 +215,9 @@ const FullApp: React.FC = () => {
                     <Suspense
                         fallback={
                             <FallbackMarker boundary="root">
-                                <LoadingPageDumb />
+                                <ClassLinkBootFallback>
+                                    <LoadingPageDumb />
+                                </ClassLinkBootFallback>
                             </FallbackMarker>
                         }
                     >

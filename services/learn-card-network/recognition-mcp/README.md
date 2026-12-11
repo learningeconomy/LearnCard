@@ -22,6 +22,8 @@ Set `batchReview.siteOrigin` to the LearnCard site using the same Brain environm
 
 See [Friday nominations](./FRIDAY.md) for the scheduled workload and [ChatGPT pilot](./CHATGPT-PILOT.md) for the disposable browser demo.
 
+For the dedicated staging host and single organization enrollment, see the [staging pilot runbook](./STAGING.md).
+
 ## Verification
 
 Run `bunx nx run recognition-mcp:test` and `bunx nx run recognition-mcp:typecheck` after installing the workspace dependencies. The tests exercise the app and the Brain client over loopback HTTP with fixture credentials.

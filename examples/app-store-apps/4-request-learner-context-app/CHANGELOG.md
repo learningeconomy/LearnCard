@@ -1,5 +1,19 @@
 # @learncard/app-store-demo-request-learner-context
 
+## 1.0.38
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/partner-connect@1.0.4
+
+## 1.0.37
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/partner-connect@1.0.3
+
 ## 1.0.36
 
 ### Patch Changes

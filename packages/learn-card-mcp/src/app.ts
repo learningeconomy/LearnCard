@@ -42,6 +42,8 @@ export type McpAuthOptions = {
     issuerUrl: string;
     /** Preserve issuer identifiers that differ from their URL serialization. */
     preserveIssuerIdentifier?: boolean;
+    /** Publish resource metadata only when the issuer hosts its own OAuth endpoints. */
+    externalAuthorizationServer?: boolean;
     /** Public URL of this MCP server. */
     baseUrl: string;
     scopesSupported?: string[];
@@ -160,26 +162,30 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
         resourceMetadataUrl.pathname = auth.protectedResourceMetadataPath;
     }
 
-    if (issuer !== oauth.issuerUrl.href) {
-        // Mount first so discovery preserves the issuer before the SDK router can normalize it.
-        app.use(
-            mcpAuthMetadataRouter({
-                oauthMetadata: { ...createOAuthMetadata(oauth), issuer },
-                resourceServerUrl: oauth.baseUrl,
-                scopesSupported: oauth.scopesSupported,
-            })
-        );
+    const resourceMetadata = () =>
+        metadataHandler({
+            resource: oauth.baseUrl.href,
+            authorization_servers: [issuer],
+            scopes_supported: oauth.scopesSupported,
+        });
+
+    if (auth.externalAuthorizationServer) {
+        app.use(new URL(canonicalMetadataUrl).pathname, resourceMetadata());
+    } else {
+        if (issuer !== oauth.issuerUrl.href) {
+            // Mount first so discovery preserves the issuer before the SDK router can normalize it.
+            app.use(
+                mcpAuthMetadataRouter({
+                    oauthMetadata: { ...createOAuthMetadata(oauth), issuer },
+                    resourceServerUrl: oauth.baseUrl,
+                    scopesSupported: oauth.scopesSupported,
+                })
+            );
+        }
+        app.use(mcpAuthRouter(oauth));
     }
-    app.use(mcpAuthRouter(oauth));
     if (resourceMetadataUrl.href !== canonicalMetadataUrl) {
-        app.use(
-            resourceMetadataUrl.pathname,
-            metadataHandler({
-                resource: oauth.baseUrl.href,
-                authorization_servers: [issuer],
-                scopes_supported: oauth.scopesSupported,
-            })
-        );
+        app.use(resourceMetadataUrl.pathname, resourceMetadata());
     }
 
     if (options.skills?.length) {

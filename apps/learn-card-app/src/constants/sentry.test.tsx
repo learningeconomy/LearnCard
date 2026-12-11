@@ -139,6 +139,30 @@ describe('useSentryIdentify diagnostic collection lifecycle', () => {
         setSentryOptionalTelemetryEnabled(false);
     });
 
+    it('drops replay segments containing Recognition consent URLs without dropping error events', async () => {
+        setSentryOptionalTelemetryEnabled(true);
+        initSentryFromTenant();
+        const options = vi.mocked(init).mock.calls[0][0];
+        const transport = options.transport!({
+            url: 'https://sentry.example/api/1/envelope/',
+            recordDroppedEvent: vi.fn(),
+        } as never);
+        const ticket = 'a'.repeat(43);
+        const loginReturn =
+            '/login?redirectTo=' + encodeURIComponent(`/recognition/connect?request=${ticket}`);
+        await transport.send([
+            {},
+            [
+                [{ type: 'replay_event' }, { urls: [loginReturn] }],
+                [{ type: 'replay_recording' }, new Uint8Array()],
+            ],
+        ] as never);
+        expect(sentrySend).not.toHaveBeenCalled();
+        await transport.send([{}, [[{ type: 'event' }, { message: 'security error' }]]] as never);
+        expect(sentrySend).toHaveBeenCalledOnce();
+        setSentryOptionalTelemetryEnabled(false);
+    });
+
     it('keeps replay envelopes blocked until every outstanding prior-session stop settles', async () => {
         initSentryFromTenant();
         const options = vi.mocked(init).mock.calls[0][0];

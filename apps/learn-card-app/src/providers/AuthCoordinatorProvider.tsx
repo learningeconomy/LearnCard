@@ -22,11 +22,15 @@ import React, {
     useContext,
     useState,
     useEffect,
+    useLayoutEffect,
     useMemo,
     useCallback,
     useRef,
 } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { useLocation } from 'react-router';
+import { getClassLinkPage, type ClassLinkPage } from '../auth/classlink/classlinkPkce';
+import { useClassLinkDestinationProgress } from '../pages/auth/useClassLinkDestinationProgress';
 import { clearClassLinkDisplayName } from '../auth/classlink/classlinkDisplayName';
 
 import type { LCNProfile } from '@learncard/types';
@@ -67,6 +71,7 @@ import {
 
 import currentUserStore from 'learn-card-base/stores/currentUserStore';
 import { walletStore, switchedProfileStore } from 'learn-card-base/stores/walletStore';
+import { clearInAppMessageRequest } from 'learn-card-base/in-app-messages/deepLinkRequestStore';
 import { pushUtilities } from 'learn-card-base/utils/pushUtilities';
 import { getRandomBaseColor } from 'learn-card-base/helpers/colorHelpers';
 import { getCurrentUserPrivateKey } from 'learn-card-base/helpers/privateKeyHelpers';
@@ -126,6 +131,8 @@ import {
     countUserConfiguredRecoveryMethods,
     mergeAuthUserIntoCurrentUser,
     shouldResetWalletOnStatus,
+    isWalletReadyForAccount,
+    clearSwitchedProfileSelection,
     decidePinPromptAfterReady,
     settleEscrowRecoveryMarker,
     secureFlowOffersPin,
@@ -416,6 +423,12 @@ export interface AppAuthContextValue extends AuthCoordinatorContextValue {
     /** Whether the wallet has been initialized */
     walletReady: boolean;
 
+    /** Shared presentation state for the ClassLink account handoff. */
+    classLinkPage: ClassLinkPage | null;
+    classLinkSignInHandoff: boolean;
+    classLinkDestinationProgress: boolean;
+    onClassLinkSignInComplete: () => void;
+
     /** Whether the user is fully logged in (has a wallet) */
     isLoggedIn: boolean;
 
@@ -525,17 +538,47 @@ const AuthSessionManager: React.FC<{
     authProvider: AuthProvider | null;
 }> = ({ children, authProvider }) => {
     const coordinator = useBaseAuthCoordinator();
+    const { pathname, search } = useLocation();
+    // Keep the callback intent stable even after its stored attempt is consumed.
+    const classLinkPage = useMemo(() => getClassLinkPage(pathname, search), [pathname, search]);
+    const classLinkSignInRoute = classLinkPage === 'start' || classLinkPage === 'signIn';
     const { presentToast } = useToast();
     const signInAdapter = useSignInAdapter();
     const queryClient = useQueryClient();
     const authConfig = getAuthConfig();
 
     // --- Enriched state ---
-    const [wallet, setWallet] = useState<BespokeLearnCard | null>(null);
+    const [walletSession, setWalletSession] = useState<{
+        wallet: BespokeLearnCard;
+        accountDid: string;
+    } | null>(null);
+    const wallet = walletSession?.wallet ?? null;
+    // Bind readiness to the account that constructed the wallet, not the active
+    // profile DID (a managed profile has its own DID).
+    const classLinkWalletReady = isWalletReadyForAccount(
+        coordinator.state,
+        walletSession?.accountDid
+    );
+    const classLinkInitializing =
+        !classLinkWalletReady &&
+        coordinator.state.status !== 'idle' &&
+        coordinator.state.status !== 'needs_setup' &&
+        coordinator.state.status !== 'needs_recovery' &&
+        coordinator.state.status !== 'error';
+    const {
+        onSignInComplete: onClassLinkSignInComplete,
+        showDestinationProgress: classLinkDestinationProgress,
+    } = useClassLinkDestinationProgress(
+        classLinkPage,
+        classLinkInitializing,
+        coordinator.state.status === 'idle'
+    );
+    const classLinkSignIn = classLinkSignInRoute || classLinkDestinationProgress;
+
     const [lcnProfile, setLcnProfile] = useState<LCNProfile | null>(null);
     const [lcnProfileLoading, setLcnProfileLoading] = useState(false);
 
-    const walletInitRef = useRef(false);
+    const walletInitAccountRef = useRef<string | null>(null);
     // Monotonic token guarding against a slow/stale wallet init resolving late
     // and clobbering a newer attempt (e.g. after logout or a profile switch).
     const walletInitGenerationRef = useRef(0);
@@ -719,6 +762,30 @@ const AuthSessionManager: React.FC<{
     }, []);
     const [showRecoveryPinReset, setShowRecoveryPinReset] = useState(false);
     const readyDid = coordinator.state.status === 'ready' ? coordinator.state.did : undefined;
+    const previousReadyDid = useRef(readyDid);
+    const previousClassLinkHandoff = useRef(classLinkSignIn);
+    useLayoutEffect(() => {
+        const previous = previousReadyDid.current;
+        const wasHandoff = previousClassLinkHandoff.current;
+        previousReadyDid.current = readyDid;
+        previousClassLinkHandoff.current = classLinkSignIn;
+        if ((!classLinkSignIn && !wasHandoff) || !previous || previous === readyDid) return;
+        // The previous account has actually left. Discard prompt-owned callbacks;
+        // never carry them into the school account after the handoff.
+        setDeviceLinkVisible(false);
+        setSecureAccountOpen(false);
+        setRecoveryPinSetupReason(null);
+        recoveryPinSetupReasonRef.current = null;
+        pinSetupCallbacksRef.current = {};
+        recoveredViaEscrowRef.current = null;
+        wasNewUserRef.current = false;
+        sawNeedsSetupRef.current = false;
+        setShowRecoveryPinReset(false);
+        setShowRecoverySetup(false);
+        recoverySetupOptionsRef.current = {};
+        recoveryRequestCloseRef.current = null;
+    }, [classLinkSignIn, readyDid]);
+
     const readyPinEnabled =
         coordinator.state.status === 'ready' ? coordinator.state.escrowPin?.enabled : undefined;
     const readyEnrollment =
@@ -1158,14 +1225,13 @@ const AuthSessionManager: React.FC<{
         // explicit "reconnect" tap) while running the offline fallback — never
         // spin doomed rebuilds on unrelated re-renders or while still offline.
         const shouldUpgrade = inOfflineMode && !isOffline && (justReconnected || upgradeRequested);
-        if (walletInitRef.current && !shouldUpgrade) return;
+        const { privateKey, did } = coordinator.state;
+        if (walletInitAccountRef.current === did && !shouldUpgrade) return;
 
         // Block wallet init until phone-only user has linked an email
         if (showEmailLinkGate) return;
 
-        const { privateKey, did } = coordinator.state;
-
-        walletInitRef.current = true;
+        walletInitAccountRef.current = did;
         const generation = ++walletInitGenerationRef.current;
         const isStale = () => walletInitGenerationRef.current !== generation;
 
@@ -1200,7 +1266,7 @@ const AuthSessionManager: React.FC<{
                     mode = 'offline';
                 } catch (e2) {
                     log.error('Offline wallet init also failed', e2);
-                    if (!isStale()) walletInitRef.current = false;
+                    if (!isStale()) walletInitAccountRef.current = null;
                     return;
                 }
             }
@@ -1210,7 +1276,7 @@ const AuthSessionManager: React.FC<{
 
             if (!newWallet) {
                 log.error('Failed to initialize wallet from private key');
-                walletInitRef.current = false;
+                walletInitAccountRef.current = null;
                 return;
             }
 
@@ -1218,7 +1284,7 @@ const AuthSessionManager: React.FC<{
             // methods) must never gate the app shell, or a stalled call offline
             // would leave the user stuck on the loader with a valid wallet.
             walletStore.set.wallet(newWallet);
-            setWallet(newWallet);
+            setWalletSession({ wallet: newWallet, accountDid: did });
             walletModeRef.current = mode;
             walletModeStore.set.mode(mode);
 
@@ -1315,12 +1381,16 @@ const AuthSessionManager: React.FC<{
     // flash the full-screen loader over the already-rendered app and rebuild an
     // identical wallet.
     useEffect(() => {
-        if (shouldResetWalletOnStatus(coordinator.state.status) && wallet) {
-            setWallet(null);
+        if (
+            shouldResetWalletOnStatus(coordinator.state.status) &&
+            (wallet || walletInitAccountRef.current)
+        ) {
+            walletInitGenerationRef.current += 1;
+            setWalletSession(null);
             setLcnProfile(null);
             setRecoveryMethodCount(null);
             recoveryMethodReadRef.current += 1;
-            walletInitRef.current = false;
+            walletInitAccountRef.current = null;
             walletModeRef.current = null;
             walletModeStore.set.mode(null);
             recoveredViaEscrowRef.current = null;
@@ -1406,6 +1476,8 @@ const AuthSessionManager: React.FC<{
         [signInAdapter]
     );
     const clearCachedAccount = useCallback(() => {
+        clearInAppMessageRequest();
+        clearSwitchedProfileSelection();
         authUserStore.set.setUser(null);
         authStore.set.typeOfLogin(null);
         currentUserStore.set.currentUser(null);
@@ -1586,6 +1658,10 @@ const AuthSessionManager: React.FC<{
             // Layer 0: Wallet
             wallet,
             walletReady,
+            classLinkPage,
+            classLinkSignInHandoff: classLinkSignIn,
+            classLinkDestinationProgress,
+            onClassLinkSignInComplete,
             isLoggedIn,
 
             // Layer 2: LCN Profile
@@ -1620,6 +1696,10 @@ const AuthSessionManager: React.FC<{
             coordinator,
             wallet,
             walletReady,
+            classLinkPage,
+            classLinkSignIn,
+            classLinkDestinationProgress,
+            onClassLinkSignInComplete,
             isLoggedIn,
             lcnProfile,
             lcnProfileLoading,
@@ -1642,7 +1722,7 @@ const AuthSessionManager: React.FC<{
     return (
         <AppAuthContext.Provider value={enrichedValue}>
             {children}
-            {coordinator.state.status === 'ready' && (
+            {!classLinkSignIn && coordinator.state.status === 'ready' && (
                 <div
                     className="fixed inset-x-4 z-[10000] max-w-md mx-auto space-y-v3-2"
                     style={{ top: 'calc(1.5rem + var(--ion-safe-area-top, 0px))' }}
@@ -1672,7 +1752,7 @@ const AuthSessionManager: React.FC<{
             )}
 
             {/* ── Recovery overlay ─────────────────────────────── */}
-            {showRecovery && (
+            {showRecovery && (!classLinkSignInRoute || status !== 'needs_recovery') && (
                 <RecoveryFlowModal
                     escrowRecovery={{
                         // PIN sign-in is offered with a bound login and, for a lost login,
@@ -2004,7 +2084,8 @@ const AuthSessionManager: React.FC<{
             )}
 
             {/* ── Post-PIN-sign-in review (once; before any PIN prompt) ── */}
-            {coordinator.state.status === 'ready' &&
+            {!classLinkSignIn &&
+                coordinator.state.status === 'ready' &&
                 coordinator.state.pinSignIn &&
                 !secureAccountOpen && (
                     <PinSignInReviewSheet
@@ -2030,7 +2111,8 @@ const AuthSessionManager: React.FC<{
                 )}
 
             {/* ── Secure my account / sign out of all other devices ── */}
-            {secureAccountOpen &&
+            {!classLinkSignIn &&
+                secureAccountOpen &&
                 authProvider &&
                 coordinator.state.status === 'ready' &&
                 (secureSessionValid === null ? (
@@ -2089,7 +2171,8 @@ const AuthSessionManager: React.FC<{
                 ))}
 
             {/* ── Choose a new PIN (wrong entries recorded against the current PIN) ── */}
-            {pinChangeOpen &&
+            {!classLinkSignIn &&
+                pinChangeOpen &&
                 !recoveryPinSetupReason &&
                 coordinator.state.status === 'ready' &&
                 !coordinator.state.pinSignIn &&
@@ -2106,7 +2189,8 @@ const AuthSessionManager: React.FC<{
                     />
                 )}
 
-            {recoveryPinSetupReason &&
+            {!classLinkSignIn &&
+                recoveryPinSetupReason &&
                 coordinator.state.status === 'ready' &&
                 !coordinator.state.pinSignIn &&
                 !secureAccountOpen && (
@@ -2169,7 +2253,7 @@ const AuthSessionManager: React.FC<{
             )}
 
             {/* ── Device link overlay (approver) ────────────── */}
-            {deviceLinkVisible && coordinator.state.status === 'ready' && (
+            {!classLinkSignIn && deviceLinkVisible && coordinator.state.status === 'ready' && (
                 <DeviceLinkOverlay
                     did={coordinator.state.did}
                     keyDerivation={keyDerivation}
@@ -2181,7 +2265,8 @@ const AuthSessionManager: React.FC<{
             )}
 
             {/* ── Recovery setup prompt (new users) ───────────── */}
-            {showRecoverySetup &&
+            {!classLinkSignIn &&
+                showRecoverySetup &&
                 authProvider &&
                 coordinator.state.status === 'ready' &&
                 keyDerivation.setupRecoveryMethod &&
@@ -2544,6 +2629,10 @@ const AuthCoordinatorSessionProvider: React.FC<AppAuthCoordinatorProviderProps> 
     // Consolidates all app-specific store/DB/storage clearing in one place.
     const handleAppLogout = useCallback(async () => {
         clearClassLinkDisplayName();
+        // Unlike IndexedDB teardown, this memory-only intent can be cleared
+        // synchronously as soon as account logout begins.
+        clearInAppMessageRequest();
+        clearSwitchedProfileSelection();
         try {
             await queryClient.clear();
         } catch (e) {

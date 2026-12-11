@@ -34,7 +34,10 @@ describe('tutor system prompts', () => {
                 expect(prompt).toContain(
                     "don't credit them with an insight they didn't actually say"
                 );
-                expect(prompt).toContain('keep probing until they do');
+                expect(prompt).toContain('without naming the missing procedure, term, or answer');
+                expect(prompt).toContain(
+                    'After two unsuccessful vague or partial attempts at the same idea'
+                );
             });
 
             it('opens by gauging what the learner already knows', () => {

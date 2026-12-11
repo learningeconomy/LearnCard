@@ -102,7 +102,14 @@ const ClaimBoost = lazyWithRetry(() => import('./pages/claimBoost/ClaimBoost'));
 const RecognitionBatchReviewPage = lazyWithRetry(
     () => import('./pages/recognition/RecognitionBatchReviewPage')
 );
+const RecognitionConnectPage = lazyWithRetry(
+    () => import('./pages/recognition/RecognitionConnectPage')
+);
 const ApproveAccount = lazyWithRetry(() => import('./pages/approveAccount/ApproveAccount'));
+
+const RecognitionClaimPage = lazyWithRetry(
+    () => import('./pages/recognition/RecognitionClaimPage')
+);
 
 const SocialBadgesPage = lazyWithRetry(() => import('./pages/socialBadgesPage/SocialBadgesPage'));
 
@@ -142,8 +149,6 @@ const PublishSignInGate = lazyWithRetry(
 const FamilyPage = lazyWithRetry(() => import('./pages/familyPage/FamilyPage'));
 const SchoolConnectPage = lazyWithRetry(() => import('./pages/schoolConnect/SchoolConnectPage'));
 const AuthHandoff = lazyWithRetry(() => import('./pages/auth/AuthHandoff'));
-const ClassLinkCallback = lazyWithRetry(() => import('./pages/auth/ClassLinkCallback'));
-const ClassLinkStart = lazyWithRetry(() => import('./pages/auth/ClassLinkStart'));
 
 // App Store Developer Portal
 const DeveloperPortalRoutes = lazyWithRetry(
@@ -217,12 +222,16 @@ const PrivateRoute = ({
                     ? `/login?redirectTo=${encodeURIComponent(getInAppMessageEntryPath(location.pathname))}`
                     : path === '/notifications'
                       ? '/login?redirectTo=%2Fnotifications'
-                      : path === '/recognition/review/:batchId'
+                      : path === '/recognition/review/:batchId' ||
+                          path === '/recognition/claim/:draftId'
                         ? '/login?redirectTo=' +
                           encodeURIComponent(location.pathname + location.hash)
                         : path === '/account/secure'
                           ? '/login?redirectTo=%2Faccount%2Fsecure'
-                          : path === '/hcp' || path === '/hcp/connect' || path === '/connect-app'
+                          : path === '/hcp' ||
+                              path === '/hcp/connect' ||
+                              path === '/connect-app' ||
+                              path === '/recognition/connect'
                             ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
                             : '/login'
             }
@@ -302,8 +311,6 @@ export const Routes: React.FC = () => {
                         <Route path="/legal/privacy" element={<PrivacyPolicyPage />} />
                         <Route path="/share-creds/:uri/:seed" element={<ViewCredsBundle />} />
                         <Route path="/auth/handoff" element={<AuthHandoff />} />
-                        <Route path="/auth/classlink/callback" element={<ClassLinkCallback />} />
-                        <Route path="/auth/classlink/start" element={<ClassLinkStart />} />
                         <Route path="/share-boost" element={<ViewSharedBoost />} />
                         <Route path="/verify/resume" element={<VerifySharedResume />} />
                         <Route path="/waitingsofa/*" element={<LoadingPage2 />} />
@@ -637,11 +644,29 @@ export const Routes: React.FC = () => {
                         <Route path="/invite" element={<InvitePage />} />
                         <Route path="/claim/boost" element={<ClaimBoost />} />
                         <Route
+                            path="/recognition/connect"
+                            element={
+                                <PrivateRoute
+                                    path="/recognition/connect"
+                                    component={RecognitionConnectPage}
+                                />
+                            }
+                        />
+                        <Route
                             path="/recognition/review/:batchId"
                             element={
                                 <PrivateRoute
                                     path="/recognition/review/:batchId"
                                     component={RecognitionBatchReviewPage}
+                                />
+                            }
+                        />
+                        <Route
+                            path="/recognition/claim/:draftId"
+                            element={
+                                <PrivateRoute
+                                    path="/recognition/claim/:draftId"
+                                    component={RecognitionClaimPage}
                                 />
                             }
                         />

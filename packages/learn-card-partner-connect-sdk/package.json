@@ -1,6 +1,6 @@
 {
     "name": "@learncard/partner-connect",
-    "version": "1.0.2",
+    "version": "1.0.4",
     "engines": {
         "node": ">=24"
     },
