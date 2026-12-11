@@ -4,6 +4,7 @@ const path = require('node:path');
 const workflow = 'nx-artifact-producer.yml';
 const artifactName = 'nx-main-build-payloads';
 const isCommitSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
+exports.trustedProducerEvent = event => ['workflow_dispatch', 'schedule', 'push'].includes(event);
 
 exports.consumerRange = (eventName, payload, repository) => {
     if (eventName === 'merge_group') {
@@ -35,7 +36,7 @@ exports.lookupRequest = deadline => {
 
 exports.eligible = (run, repository, baseSha, now = Date.now()) =>
     run.conclusion === 'success' &&
-    run.event === 'workflow_dispatch' &&
+    exports.trustedProducerEvent(run.event) &&
     run.head_branch === 'main' &&
     run.path === `.github/workflows/${workflow}` &&
     run.head_repository?.full_name === repository &&
@@ -58,9 +59,8 @@ exports.selectProducer = async ({ github, context, core }) => {
             ...repo,
             workflow_id: workflow,
             branch: 'main',
-            event: 'workflow_dispatch',
             status: 'success',
-            per_page: 10,
+            per_page: 100,
             request: request(),
         });
         for (const run of data.workflow_runs) {
@@ -92,12 +92,15 @@ exports.selectProducer = async ({ github, context, core }) => {
             );
             core.setOutput('run-id', String(run.id));
             core.setOutput('artifact-id', String(matches[0].id));
+            core.setOutput('selection-status', 'selected');
             core.info(`Selected main producer ${run.id} at ${run.head_sha}`);
             return;
         }
+        core.setOutput('selection-status', 'no-eligible-producer');
         core.notice('No eligible main producer; the pilot will execute without shared cache.');
     } catch {
         // Cache availability must never replace or prevent the required tests.
+        core.setOutput('selection-status', 'lookup-error');
         core.notice('Producer lookup unavailable; the pilot will execute without shared cache.');
     }
 };

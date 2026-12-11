@@ -110,7 +110,7 @@ jobs:
               run: node --test scripts/ci-test-retries/*.test.cjs
 
             - name: Test artifact pilot contracts
-              run: node --test scripts/nx-artifact-cache/pilot.test.mjs
+              run: node --test scripts/nx-artifact-cache/pilot.test.mjs scripts/nx-artifact-cache/report.test.mjs
 
             - name: Test queue batch shadow observation
               run: node --test scripts/e2e-hosted/queue-batch-shadow.test.mjs scripts/e2e-hosted/observe-queue-batch.test.mjs scripts/e2e-hosted/queue-proof-shadow.test.mjs
@@ -204,6 +204,27 @@ jobs:
                   name: >-
                       ${{ format('{0}-{1}', github.event_name == 'pull_request' && 'nx-pilot-pr-evidence' || 'nx-pilot-queue-evidence', github.run_attempt) }}
                   path: ${{ runner.temp }}/nx-pilot/result.json
+                  retention-days: 7
+
+            - name: Summarize Nx build cache availability
+              if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+              continue-on-error: true
+              env:
+                  LC_NX_SELECTION_OUTCOME: ${{ steps.nx-pilot.outcome }}
+                  LC_NX_SELECTION_STATUS: ${{ steps.nx-pilot.outputs.selection-status }}
+                  LC_NX_DOWNLOAD_OUTCOME: ${{ steps.nx-pilot-download.outcome }}
+                  LC_NX_TEST_OUTCOME: ${{ steps.tests.outcome }}
+                  LC_NX_PRODUCER_RUN_ID: ${{ steps.nx-pilot.outputs.run-id }}
+              run: node scripts/nx-artifact-cache/report.mjs
+
+            - name: Upload Nx cache availability report
+              if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+              timeout-minutes: 1
+              continue-on-error: true
+              uses: actions/upload-artifact@v4
+              with:
+                  name: nx-cache-summary-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/nx-cache-summary/report.json
                   retention-days: 7
 
             - name: Summarize test retries

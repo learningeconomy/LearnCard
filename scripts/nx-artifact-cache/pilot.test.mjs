@@ -12,6 +12,7 @@ import {
     readObservation,
     startCache,
     validatePolicy,
+    validateProducerContext,
     validateResults,
 } from './run.mjs';
 
@@ -103,10 +104,13 @@ test('producer eligibility rejects untrusted branches/events, wrong workflow/rep
         created_at: new Date().toISOString(),
     };
     const check = r => eligible(r, repository, baseSha);
-    assert.equal(check(run), true);
+    for (const event of ['workflow_dispatch', 'schedule', 'push']) {
+        assert.equal(check({ ...run, event }), true, event);
+    }
     for (const bad of [
         { conclusion: 'failure' },
         { event: 'pull_request' },
+        { event: 'workflow_run' },
         { head_branch: 'feature' },
         { path: '.github/workflows/other.yml' },
         { head_repository: { full_name: 'fork/LearnCard' } },
@@ -116,6 +120,19 @@ test('producer eligibility rejects untrusted branches/events, wrong workflow/rep
     ]) {
         assert.equal(check({ ...run, ...bad }), false);
     }
+});
+
+test('producer only builds the checked-out main commit on trusted events', () => {
+    for (const event of ['workflow_dispatch', 'schedule', 'push']) {
+        assert.doesNotThrow(() =>
+            validateProducerContext(headSha, headSha, 'refs/heads/main', event)
+        );
+    }
+    assert.throws(() => validateProducerContext(headSha, baseSha, 'refs/heads/main', 'push'));
+    assert.throws(() => validateProducerContext(headSha, headSha, 'refs/heads/feature', 'push'));
+    assert.throws(() =>
+        validateProducerContext(headSha, headSha, 'refs/heads/main', 'pull_request')
+    );
 });
 
 test('the consumer range comes from the eligible event payload', () => {
@@ -212,7 +229,7 @@ test('lookup failure and a non-ancestor producer select no artifact and preserve
             },
         },
     });
-    assert.deepEqual(outputs, { active: 'true' });
+    assert.deepEqual(outputs, { active: 'true', 'selection-status': 'lookup-error' });
     const run = {
         conclusion: 'success',
         event: 'workflow_dispatch',
@@ -241,7 +258,7 @@ test('lookup failure and a non-ancestor producer select no artifact and preserve
         },
     });
     assert.equal(artifactRequests, 0);
-    assert.deepEqual(outputs, { active: 'true' });
+    assert.deepEqual(outputs, { active: 'true', 'selection-status': 'no-eligible-producer' });
 });
 
 test('native payload transport authenticates reads and discards consumer writes', async t => {
@@ -280,9 +297,10 @@ test('successful selection binds the immutable artifact to the ancestor run and 
         head_repository: { full_name: repository },
         created_at: new Date().toISOString(),
     };
-    for (const context of [
-        consumerContext('merge_group', { merge_group: mergeGroup }),
-        consumerContext('pull_request', { pull_request: pullRequest }),
+    for (const [event, context] of [
+        ['workflow_dispatch', consumerContext('merge_group', { merge_group: mergeGroup })],
+        ['schedule', consumerContext('pull_request', { pull_request: pullRequest })],
+        ['push', consumerContext('pull_request', { pull_request: pullRequest })],
     ]) {
         const outputs = {};
         await selectProducer({
@@ -297,7 +315,10 @@ test('successful selection binds the immutable artifact to the ancestor run and 
             github: {
                 rest: {
                     actions: {
-                        listWorkflowRuns: async () => ({ data: { workflow_runs: [run] } }),
+                        listWorkflowRuns: async args => {
+                            assert.equal(args.event, undefined);
+                            return { data: { workflow_runs: [{ ...run, event }] } };
+                        },
                         listWorkflowRunArtifacts: async args => {
                             assert.equal(args.run_id, 42);
                             return {
@@ -323,7 +344,12 @@ test('successful selection binds the immutable artifact to the ancestor run and 
                 },
             },
         });
-        assert.deepEqual(outputs, { active: 'true', 'run-id': '42', 'artifact-id': '7' });
+        assert.deepEqual(outputs, {
+            active: 'true',
+            'run-id': '42',
+            'artifact-id': '7',
+            'selection-status': 'selected',
+        });
         assert.deepEqual(JSON.parse(await readFile(path.join(dir, 'nx-pilot-producer.json'))), {
             runId: 42,
             runAttempt: 2,
@@ -440,7 +466,9 @@ test('workflow uses trusted build artifacts and retains required fresh test exec
     const producer = await readFile('.github/workflows/nx-artifact-producer.yml', 'utf8');
     assert.match(producer, /if: github.ref == 'refs\/heads\/main'/);
     assert.match(producer, /workflow_dispatch:/);
-    assert.doesNotMatch(producer, /pull_request_target|schedule:|push:/);
+    assert.match(producer, /schedule:\s*\n\s*- cron: '23 5 \*\/3 \* \*'/);
+    assert.match(producer, /push:\s*\n\s*branches: \[main\]/);
+    assert.doesNotMatch(producer, /pull_request_target|pull_request:/);
     assert.match(producer, /nx-pilot-payloads/);
     assert.doesNotMatch(producer, /\.nx-cache|node_modules\/\.cache/);
 });
