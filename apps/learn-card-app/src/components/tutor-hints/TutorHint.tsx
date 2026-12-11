@@ -150,8 +150,12 @@ const TutorHint: React.FC<TutorHintProps> = props => {
                     pointerFocusRef.current = true;
                 }}
                 onBlur={() => {
+                    // A pin from a tap or click should survive a blur, because the outside
+                    // pointerdown closes it. A pin from Enter or Space is keyboard activation,
+                    // so moving keyboard focus away closes the definition.
+                    const pinnedByPointer = pinnedRef.current && pointerFocusRef.current;
                     pointerFocusRef.current = false;
-                    if (!pinnedRef.current) close();
+                    if (!pinnedByPointer) close();
                 }}
                 onClick={event => {
                     event.preventDefault();

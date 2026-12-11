@@ -21,6 +21,14 @@ const pointer = (element: Element, type: string, pointerType: string) => {
     fireEvent(element, event);
 };
 
+// user-event v12's type() clicks the element before typing, which would toggle a hint, so
+// send the key events and the click a browser fires when Enter or Space activates a button.
+const pressActivationKey = (element: HTMLElement, key: 'Enter' | ' ') => {
+    fireEvent.keyDown(element, { key });
+    fireEvent.keyUp(element, { key });
+    fireEvent.click(element, { detail: 0 });
+};
+
 const pressKey = (key: string) => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key });
 };
@@ -346,5 +354,74 @@ describe('tutor hint Escape after hover', () => {
         expect(popover()).toBeNull();
         expect(button).not.toHaveFocus();
         expect(button).toHaveAttribute('aria-expanded', 'false');
+    });
+});
+
+describe('tutor hint keyboard activation and blur', () => {
+    const setup = () =>
+        render(
+            <>
+                <button type="button">before</button>
+                <MarkdownRenderer tutorHints>{SAMPLE}</MarkdownRenderer>
+                <button type="button">after</button>
+            </>
+        );
+
+    it('closes a definition opened with Tab and Enter once Tab moves focus to the next control', async () => {
+        setup();
+        screen.getByRole('button', { name: 'before' }).focus();
+        await userEvent.tab();
+        const button = hintButton('NTT');
+        expect(button).toHaveFocus();
+        pressActivationKey(button, 'Enter');
+        expect(popover()).not.toBeNull();
+        await userEvent.tab();
+        expect(hintButton('ML-KEM')).toHaveFocus();
+        expect(button).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('closes a definition opened with Tab and Space once Tab moves focus away', async () => {
+        setup();
+        screen.getByRole('button', { name: 'before' }).focus();
+        await userEvent.tab();
+        const button = hintButton('NTT');
+        pressActivationKey(button, ' ');
+        expect(popover()).not.toBeNull();
+        await userEvent.tab();
+        expect(hintButton('ML-KEM')).toHaveFocus();
+        expect(button).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('keeps the existing single Escape close after keyboard activation and leaves focus on the term', async () => {
+        setup();
+        screen.getByRole('button', { name: 'before' }).focus();
+        await userEvent.tab();
+        const button = hintButton('NTT');
+        pressActivationKey(button, 'Enter');
+        expect(popover()).not.toBeNull();
+        pressKey('Escape');
+        expect(popover()).toBeNull();
+        expect(button).toHaveFocus();
+    });
+
+    it('keeps a tapped definition pinned when the tap blurs the trigger', () => {
+        setup();
+        const button = hintButton('NTT');
+        pointer(button, 'pointerdown', 'touch');
+        fireEvent.click(button);
+        expect(popover()).not.toBeNull();
+        fireEvent.blur(button);
+        expect(popover()).not.toBeNull();
+        expect(button).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('keeps a mouse hover definition while the pointer stays on the term', async () => {
+        setup();
+        const button = hintButton('NTT');
+        pointer(button, 'pointerover', 'mouse');
+        pointer(button, 'pointerenter', 'mouse');
+        expect(popover()).not.toBeNull();
+        await new Promise(resolve => setTimeout(resolve, 200));
+        expect(popover()).not.toBeNull();
     });
 });
