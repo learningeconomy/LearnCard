@@ -1,8 +1,9 @@
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { builds } from './transport.mjs';
 
-const allowedBuilds = new Set(['core:build', 'helpers:build', 'types:build']);
+const allowedBuilds = new Set(builds.map(project => `${project}:build`));
 
 // These figures are meaningful only when the pilot observed and validated every
 // planned task. A fallback is not a zero-hit observation or a hash miss.
@@ -20,7 +21,9 @@ export function cacheReport({
     else if (selectionStatus === 'selected') {
         availability =
             downloadOutcome === 'success' ? 'artifact-downloaded' : 'download-unavailable';
-    } else if (selectionStatus === 'no-eligible-producer' || selectionStatus === 'lookup-error') {
+    } else if (
+        ['no-eligible-producer', 'lookup-error', 'ineligible-event'].includes(selectionStatus)
+    ) {
         availability = selectionStatus;
     } else availability = 'selection-unavailable';
 
@@ -47,16 +50,20 @@ export function cacheReport({
 
 export function formatSummary(report) {
     const count = value => (value === null ? 'unknown' : String(value));
+    const observationNote =
+        report.eligibleBuilds === null && report.testOutcome === 'failure'
+            ? 'The test step failed; task observations were not validated, so counts are unknown, not cache misses.'
+            : 'Unknown counts mean task observations were not validated; they are not cache misses.';
     return [
         '### Nx build cache availability',
         '',
-        `Producer: **${report.availability}**; download: ${report.downloadOutcome ?? 'unknown'}; test step: ${report.testOutcome ?? 'unknown'}.`,
+        `Availability: **${report.availability}**; download: ${report.downloadOutcome ?? 'unknown'}; test step: ${report.testOutcome ?? 'unknown'}.`,
         `Pilot state: ${report.cacheState ?? 'not observed'}; producer run: ${report.producerRunId ?? 'none'}.`,
         '',
         `Eligible builds scheduled: **${count(report.eligibleBuilds)}**; observed build hits: **${count(report.buildHits)}**; eligible builds run fresh: **${count(report.freshBuilds)}**.`,
         `Verified live consumption: **${report.liveConsumed === null ? 'unknown' : report.liveConsumed}**.`,
         '',
-        'Unknown counts mean the pilot could not validate task observations; they are not cache misses. Tests are always run fresh.',
+        `${observationNote} Tests are always run fresh.`,
         '',
     ].join('\n');
 }

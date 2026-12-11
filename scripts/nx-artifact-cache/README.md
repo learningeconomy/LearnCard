@@ -49,7 +49,10 @@ commit must equal or precede the PR event's base commit or the merge group's
 base commit.
 For a PR it must also equal or precede the frozen test base, which can differ
 from the event base when `main` moves before the job starts.
-Lookup has a 20-second total budget and a five-second limit per request.
+Lookup requests only runs created in the previous seven days and has a
+20-second total budget and a five-second limit per request. An older PR base
+may still require ancestry checks against several newer producers; exhausting
+the budget is reported as `lookup-error`, not as a definitive absence.
 Artifact download and diagnostic upload each have a one-minute step limit.
 
 ## Correctness and evidence
@@ -105,7 +108,7 @@ availability reporting address that gap. Other causes of low counts remain:
   Merge queue consumption requires the `LC_NX_ARTIFACT_PILOT` opt-in; fork PRs,
   other target branches, and manually dispatched Test jobs use ordinary Nx.
 
-The summary's `availability` field distinguishes `no-eligible-producer`,
+The summary's `availability` field distinguishes `ineligible-event`, `no-eligible-producer`,
 `lookup-error`, `download-unavailable`, `selection-unavailable`, and
 `not-enabled-or-ineligible` from `artifact-downloaded`. Inspect `cacheState`
 and the detailed evidence for verification or compatibility failures. An
@@ -141,7 +144,7 @@ time and the independent E2E critical path.
 ## Local checks
 
 ```sh
-node --test scripts/nx-artifact-cache/pilot.test.mjs scripts/nx-artifact-cache/report.test.mjs
+node --test scripts/nx-artifact-cache/pilot.test.mjs scripts/nx-artifact-cache/report.test.mjs scripts/nx-artifact-cache/trigger-coverage.test.mjs
 node --test scripts/nx-artifact-cache/native.test.mjs
 ```
 

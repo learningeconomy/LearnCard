@@ -34,7 +34,7 @@ test('validated eligible builds distinguish hits, fresh builds, and zero schedul
 });
 
 test('fallback and invalid observations do not claim zero hits or misses', () => {
-    for (const status of ['no-eligible-producer', 'lookup-error']) {
+    for (const status of ['no-eligible-producer', 'lookup-error', 'ineligible-event']) {
         const report = cacheReport({
             ...defaults,
             selectionStatus: status,
@@ -55,6 +55,14 @@ test('fallback and invalid observations do not claim zero hits or misses', () =>
     assert.equal(invalid.buildHits, null);
     assert.equal(invalid.eligibleBuilds, null);
     assert.equal(invalid.liveConsumed, null);
+});
+
+test('summary identifies a failed test step when observations are unavailable', () => {
+    const report = cacheReport({ ...defaults, testOutcome: 'failure' });
+    const summary = formatSummary(report);
+    assert.match(summary, /Availability: \*\*artifact-downloaded\*\*/);
+    assert.match(summary, /test step failed; task observations were not validated/);
+    assert.match(summary, /unknown, not cache misses/);
 });
 
 test('disabled selection and download failures are reported independently', () => {

@@ -49,10 +49,14 @@ exports.selectProducer = async ({ github, context, core }) => {
     const repo = context.repo;
     const repository = `${repo.owner}/${repo.repo}`;
     const range = exports.consumerRange(context.eventName, context.payload, repository);
-    if (!range) return;
+    if (!range) {
+        core.setOutput('selection-status', 'ineligible-event');
+        return;
+    }
     core.setOutput('active', 'true');
     const { baseSha } = range;
     const deadline = Date.now() + 20_000;
+    const created = `>=${new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()}`;
     const request = () => exports.lookupRequest(deadline);
     try {
         const { data } = await github.rest.actions.listWorkflowRuns({
@@ -60,6 +64,7 @@ exports.selectProducer = async ({ github, context, core }) => {
             workflow_id: workflow,
             branch: 'main',
             status: 'success',
+            created,
             per_page: 100,
             request: request(),
         });

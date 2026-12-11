@@ -203,7 +203,14 @@ test('an ineligible PR does not look up or activate any producer artifact', asyn
     });
     assert.equal(requests, 0);
     assert.notEqual(outputs.active, 'true');
+    assert.equal(outputs['selection-status'], 'ineligible-event');
     assert.equal(outputs['artifact-id'], undefined);
+    await selectProducer({
+        context: consumerContext('merge_group', { merge_group: { base_sha: 'invalid' } }),
+        core: { setOutput: (key, value) => (outputs[key] = value) },
+        github: {},
+    });
+    assert.equal(outputs['selection-status'], 'ineligible-event');
 });
 
 test('lookup failure and a non-ancestor producer select no artifact and preserve fresh fallback', async () => {
@@ -303,6 +310,7 @@ test('successful selection binds the immutable artifact to the ancestor run and 
         ['push', consumerContext('pull_request', { pull_request: pullRequest })],
     ]) {
         const outputs = {};
+        const started = Date.now();
         await selectProducer({
             context,
             core: {
@@ -317,6 +325,12 @@ test('successful selection binds the immutable artifact to the ancestor run and 
                     actions: {
                         listWorkflowRuns: async args => {
                             assert.equal(args.event, undefined);
+                            assert.match(args.created, /^>=\d{4}-\d\d-\d\dT/);
+                            const cutoff = Date.parse(args.created.slice(2));
+                            const retention = 7 * 24 * 60 * 60 * 1000;
+                            assert.ok(
+                                cutoff >= started - retention && cutoff <= Date.now() - retention
+                            );
                             return { data: { workflow_runs: [{ ...run, event }] } };
                         },
                         listWorkflowRunArtifacts: async args => {
