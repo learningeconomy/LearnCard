@@ -2040,6 +2040,13 @@
                 "startOver": "Recommencer",
                 "saveFailedSkip": "Impossible d'enregistrer votre PIN. Réessayez, ou ignorez cette étape pour le moment et configurez-le plus tard.",
                 "hint": "Vous pouvez le modifier ou le supprimer à tout moment dans les Paramètres."
+            },
+            "protect": {
+                "title": "Protégez votre compte",
+                "bodyPasskey": "Ajoutez une clé d’accès pour pouvoir vous connecter sur un nouvel appareil.",
+                "bodyPhrase": "Enregistrez une phrase de récupération pour pouvoir vous connecter sur un nouvel appareil.",
+                "passkey": "Configurer une clé d’accès",
+                "phrase": "Enregistrer la phrase de récupération"
             }
         },
         "transcript": {
