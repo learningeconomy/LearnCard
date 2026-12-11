@@ -4623,6 +4623,12 @@
             "supportingEvidence": "Evidencia de respaldo",
             "unavailable": "No puedes solicitar un aval para este elemento.",
             "view": "Ver aval",
+            "entryActions": "Acciones para el aval de {{name}}",
+            "show": "Mostrar aval",
+            "hide": "Ocultar aval",
+            "delete": "Eliminar aval…",
+            "confirmDelete": "¿Eliminar el aval de {{name}}?",
+            "unknownEndorser": "Persona que avala desconocida",
             "saveFailed": "No pudimos actualizar este aval. Inténtalo de nuevo.",
             "publishFailed": "Aval aceptado. No pudimos confirmar si se ve en los enlaces. Comprueba la visibilidad desde el elemento.",
             "loadFailed": "No pudimos cargar los avales. Inténtalo de nuevo."

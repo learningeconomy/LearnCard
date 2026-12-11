@@ -4676,6 +4676,12 @@
             "supportingEvidence": "Supporting evidence",
             "unavailable": "You can’t request an endorsement for this item.",
             "view": "View Endorsement",
+            "entryActions": "Actions for {{name}}’s endorsement",
+            "show": "Show endorsement",
+            "hide": "Hide endorsement",
+            "delete": "Delete endorsement…",
+            "confirmDelete": "Delete {{name}}’s endorsement?",
+            "unknownEndorser": "Unknown endorser",
             "saveFailed": "Couldn’t update this endorsement. Try again.",
             "publishFailed": "Endorsement accepted. Couldn’t confirm that it’s visible on links. Check its visibility from the item.",
             "loadFailed": "Couldn’t load endorsements. Try again."

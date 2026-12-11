@@ -4623,6 +4623,12 @@
             "supportingEvidence": "Justificatifs",
             "unavailable": "Vous ne pouvez pas demander de recommandation pour cet élément.",
             "view": "Voir la recommandation",
+            "entryActions": "Actions pour la recommandation de {{name}}",
+            "show": "Afficher la recommandation",
+            "hide": "Masquer la recommandation",
+            "delete": "Supprimer la recommandation…",
+            "confirmDelete": "Supprimer la recommandation de {{name}} ?",
+            "unknownEndorser": "Auteur de la recommandation inconnu",
             "saveFailed": "Impossible de mettre à jour cette recommandation. Réessayez.",
             "publishFailed": "Recommandation acceptée. Impossible de confirmer sa visibilité dans les liens. Vérifiez la visibilité depuis l’élément.",
             "loadFailed": "Impossible de charger les recommandations. Réessayez."

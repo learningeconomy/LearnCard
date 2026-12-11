@@ -11,7 +11,7 @@ import { getDefaultCategoryForCredential } from 'learn-card-base/helpers/credent
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import type { ClrNormalizedRecord } from 'learn-card-base/helpers/credentials/clr/types';
 import EndorsementCard from '../boost-endorsements/EndorsementCard';
-import EndorsementFullView from '../boost-endorsements/EndorsementsList/EndorsementFullView';
+import { ClrEndorsementEntry } from './ClrEndorsementEntry';
 import { ClrRecordDrawerSection } from '../clr-transcript/ClrRecordDrawerSection';
 import {
     getClrRecordEndorsementTarget,
@@ -104,7 +104,6 @@ const OwnedEndorsements = ({
     const [entries, setEntries] = useState<OwnerEntry[]>([]);
     const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
     const [attempt, setAttempt] = useState(0);
-    const [deletingId, setDeletingId] = useState<string>();
     const categoryType = getDefaultCategoryForCredential(
         target.credential
     ) as CredentialCategoryEnum;
@@ -165,7 +164,6 @@ const OwnedEndorsements = ({
         }
     };
     const removeEndorsement = async (entry: OwnerEntry) => {
-        setDeletingId(entry.id);
         try {
             if (!(await changeVisibility(entry, false))) return;
             const wallet = await initWallet();
@@ -175,18 +173,17 @@ const OwnedEndorsements = ({
         } catch (error) {
             log.warn('clr.endorsement.remove-failed', error);
             presentToast(m['endorsement.child.saveFailed'](), { type: ToastTypeEnum.Error });
-        } finally {
-            setDeletingId(undefined);
         }
     };
 
     return (
         <ClrRecordDrawerSection title={m['endorsement.child.title']()}>
-            <div className="space-y-4">
+            <div className="space-y-5">
                 <EndorsementCard
                     credential={target.credential}
                     categoryType={categoryType}
                     clrChild={{ targetId: target.id, parentTitle }}
+                    showRequestHelper={status === 'ready' && entries.length === 0}
                 />
                 {status === 'loading' && (
                     <p role="status" className="text-sm text-grayscale-600">
@@ -206,26 +203,20 @@ const OwnedEndorsements = ({
                     </button>
                 )}
                 {status === 'ready' && entries.length > 0 && (
-                    <div className="divide-y divide-grayscale-200 border-t border-grayscale-200">
+                    <ul className="divide-y divide-grayscale-200">
                         {entries.map(entry => (
-                            <EndorsementFullView
+                            <ClrEndorsementEntry
                                 key={entry.id}
-                                credential={target.credential}
-                                categoryType={categoryType}
                                 endorsement={entry.endorsement}
-                                metadata={{
-                                    id: entry.id,
-                                    relationship: entry.relationship,
-                                    visibility: entry.visible ? 'public' : 'private',
+                                relationship={entry.relationship}
+                                management={{
+                                    visible: entry.visible,
+                                    onVisibilityChange: visible => changeVisibility(entry, visible),
+                                    onDelete: () => removeEndorsement(entry),
                                 }}
-                                onChangeVisibility={visible => changeVisibility(entry, visible)}
-                                showDeleteButton
-                                readOnly={deletingId === entry.id}
-                                handleDeleteEndorsement={() => void removeEndorsement(entry)}
-                                drawer
                             />
                         ))}
-                    </div>
+                    </ul>
                 )}
             </div>
         </ClrRecordDrawerSection>
@@ -257,22 +248,15 @@ const SharedEndorsements = ({
     if (!entries.length) return null;
     return (
         <ClrRecordDrawerSection title={m['endorsement.child.title']()}>
-            <div className="space-y-3">
+            <ul className="divide-y divide-grayscale-200">
                 {entries.map((entry, index) => (
-                    <details key={entry.endorsement.id ?? index}>
-                        <summary className="cursor-pointer rounded-sm text-sm font-medium text-grayscale-900 focus-visible:outline-2 focus-visible:outline-emerald-600">
-                            {entry.endorsement.name || m['endorsement.child.view']()}
-                        </summary>
-                        <EndorsementFullView
-                            credential={target.credential}
-                            endorsement={entry.endorsement}
-                            metadata={{ relationship: entry.relationship, visibility: 'public' }}
-                            readOnly
-                            drawer
-                        />
-                    </details>
+                    <ClrEndorsementEntry
+                        key={entry.endorsement.id ?? index}
+                        endorsement={entry.endorsement}
+                        relationship={entry.relationship}
+                    />
                 ))}
-            </div>
+            </ul>
         </ClrRecordDrawerSection>
     );
 };

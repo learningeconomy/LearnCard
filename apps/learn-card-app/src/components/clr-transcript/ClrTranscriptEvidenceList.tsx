@@ -146,7 +146,8 @@ const ClrTranscriptEvidenceList: React.FC<{
     compact?: boolean;
     sourceSummaries?: Record<string, ClrEvidenceSourceSummary>;
     drawer?: boolean;
-}> = ({ evidence, compact = false, sourceSummaries, drawer = false }) => {
+    inline?: boolean;
+}> = ({ evidence, compact = false, sourceSummaries, drawer = false, inline = false }) => {
     if (evidence.length === 0) return null;
 
     if (compact) {
@@ -157,11 +158,13 @@ const ClrTranscriptEvidenceList: React.FC<{
         );
     }
 
+    const flat = drawer || inline;
+
     const content = (
         <div className="space-y-v3-3">
             {evidence.some(item => item.id?.value) && (
                 <MediaAttachmentsBox
-                    inline={drawer}
+                    inline={flat}
                     evidence={evidence
                         .filter(item => item.id?.value)
                         .map(item => toEvidenceAttachmentWithSource(item, sourceSummaries))}
@@ -173,7 +176,7 @@ const ClrTranscriptEvidenceList: React.FC<{
                     <section
                         key={`${item.sourceCredentialId}-${index}`}
                         className={
-                            drawer
+                            flat
                                 ? 'space-y-v3-1'
                                 : 'space-y-v3-2 rounded-[20px] border border-grayscale-200 bg-white p-4'
                         }
