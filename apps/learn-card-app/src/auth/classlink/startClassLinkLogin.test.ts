@@ -58,22 +58,6 @@ describe('startClassLinkLogin', () => {
         expect(navigate).toHaveBeenCalledWith('/auth/classlink/callback?code=abc&state=state-1');
     });
 
-    it('shares the browser session on the sheet only when asked (LaunchPad launches)', async () => {
-        openSession.mockResolvedValue(
-            'com.example.app://auth/classlink/callback?code=abc&state=state-1'
-        );
-        await runClassLinkLogin(getAuthorizeUrl, vi.fn(), undefined, 'signIn', {
-            shareBrowserSession: true,
-        });
-        expect(openSession).toHaveBeenLastCalledWith(
-            'https://idp.example/authorize?x=1',
-            expect.objectContaining({ ephemeral: false })
-        );
-
-        await runClassLinkLogin(getAuthorizeUrl, vi.fn());
-        expect(openSession.mock.lastCall?.[1]).not.toHaveProperty('ephemeral');
-    });
-
     it('marks the native session in flight only while the sheet is open', async () => {
         let inFlightDuringSession: boolean | undefined;
         openSession.mockImplementation(async () => {

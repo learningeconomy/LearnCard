@@ -33,6 +33,11 @@ import { getResolvedTenantConfig } from '../../config/tenantConfigState';
 /** Path the callback route listens on, for both the web origin and the native universal link. */
 export const CLASSLINK_CALLBACK_PATH = '/auth/classlink/callback';
 export const CLASSLINK_START_PATH = '/auth/classlink/start';
+/**
+ * Marks a callback-route URL as a forwarded LaunchPad launch code (native only): the code
+ * came from ClassLink, not from an attempt this app started, so there is no state to check.
+ */
+export const CLASSLINK_LAUNCH_PARAM = 'launch';
 
 const STORAGE_KEY = 'learncard:classlink:attempt';
 /** Mirrors the Keycloak reauth intent TTL (`keycloakReauth.ts`). */

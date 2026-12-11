@@ -1605,7 +1605,14 @@
             "failed": "No pudimos iniciar sesión con ClassLink. Por favor, inténtalo de nuevo.",
             "timedOut": "El inicio de sesión con ClassLink tardó demasiado. Por favor, inténtalo de nuevo.",
             "unavailable": "El inicio de sesión escolar no está disponible temporalmente. Por favor, inténtalo de nuevo en unos minutos.",
-            "personalEmailHint": "¿Dejaste tu escuela? Inicia sesión con tu correo personal."
+            "personalEmailHint": "¿Dejaste tu escuela? Inicia sesión con tu correo personal.",
+            "launchConfirm": {
+                "title": "¿Continuar como {{name}}?",
+                "titleNoName": "¿Continuar con tu cuenta escolar?",
+                "body": "Abriste LearnCard desde ClassLink. Continúa solo si esta es tu cuenta.",
+                "continue": "Continuar",
+                "cancel": "No soy yo"
+            }
         },
         "welcome": {
             "heading": "Bienvenido a {{brand}}",

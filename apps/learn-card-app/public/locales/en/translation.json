@@ -1769,7 +1769,14 @@
             "failed": "We couldn't sign you in with ClassLink. Please try again.",
             "timedOut": "ClassLink sign-in took too long. Please try again.",
             "unavailable": "School sign-in is temporarily unavailable. Please try again in a few minutes.",
-            "personalEmailHint": "Left your school? Sign in with your personal email."
+            "personalEmailHint": "Left your school? Sign in with your personal email.",
+            "launchConfirm": {
+                "title": "Continue as {{name}}?",
+                "titleNoName": "Continue with your school account?",
+                "body": "You opened LearnCard from ClassLink. Continue only if this is your account.",
+                "continue": "Continue",
+                "cancel": "Not me"
+            }
         },
         "welcome": {
             "heading": "Welcome to {{brand}}",

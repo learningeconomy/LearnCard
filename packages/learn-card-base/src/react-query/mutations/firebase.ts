@@ -342,3 +342,19 @@ export const useClassLinkExchangeCode = () => {
         },
     });
 };
+
+/**
+ * Redeems the code ClassLink sends with a LaunchPad launch. The code was not requested by
+ * this app, so confirm the returned account with the user before signing in with it.
+ */
+export const useClassLinkExchangeLaunchCode = () => {
+    const { initWallet } = useWallet();
+
+    return useMutation<{ token: string; displayName?: string }, Error, { code: string }>({
+        mutationFn: async args => {
+            // Errors propagate unwrapped so callers keep the tRPC `data.code`.
+            const wallet = await initWallet('aaa');
+            return wallet.invoke.classlinkExchangeLaunchCode(args);
+        },
+    });
+};

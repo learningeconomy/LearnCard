@@ -507,6 +507,13 @@ export type LCAPluginMethods = {
         redirectUri: string;
         nonce: string;
     }) => Promise<{ token: string; displayName?: string }>;
+    /**
+     * Redeem the code ClassLink sends with a LaunchPad launch. It has no state, PKCE or nonce,
+     * so callers must confirm the returned account with the user before signing in.
+     */
+    classlinkExchangeLaunchCode: (args: {
+        code: string;
+    }) => Promise<{ token: string; displayName?: string }>;
     classlinkGetConnection: () => Promise<SchoolConnection>;
     classlinkConnect: (args: {
         code: string;

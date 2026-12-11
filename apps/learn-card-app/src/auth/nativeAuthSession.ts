@@ -47,14 +47,6 @@ export interface OpenNativeAuthSessionOptions {
      * Interactive IdP logins (e.g. ClassLink district search + federated MFA) need longer.
      */
     timeoutMs?: number;
-    /**
-     * iOS only. Defaults to `true`: the `ASWebAuthenticationSession` gets a private cookie jar.
-     * Pass `false` to share Safari's cookies, so an IdP session the user already has in Safari
-     * (e.g. a ClassLink LaunchPad launch) completes without signing in again. iOS then shows its
-     * "wants to use … to sign in" consent prompt. Ignored by the system-browser fallback, which
-     * always shares the browser's cookies.
-     */
-    ephemeral?: boolean;
 }
 
 const WebAuthSession = registerPlugin<WebAuthSessionPlugin>('WebAuthSession');
@@ -66,8 +58,7 @@ const openViaWebAuthSession = async (
     plugin: WebAuthSessionPlugin,
     url: string,
     callbackScheme: string,
-    timeoutMs: number = WEB_AUTH_SESSION_TIMEOUT_MS,
-    ephemeral = true
+    timeoutMs: number = WEB_AUTH_SESSION_TIMEOUT_MS
 ): Promise<string> => {
     let timedOut = false;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
@@ -86,7 +77,7 @@ const openViaWebAuthSession = async (
         const deadline = Date.now() + PRESENTATION_TIMEOUT_MS;
         while (!timedOut) {
             try {
-                return await plugin.start({ url, callbackScheme, ephemeral });
+                return await plugin.start({ url, callbackScheme, ephemeral: true });
             } catch (error) {
                 // Only retry when native confirms no session started. Retrying
                 // other failures could reuse an already-consumed login ticket.
@@ -230,8 +221,7 @@ export const openNativeAuthSession = async (
             WebAuthSession,
             url,
             options.callbackScheme,
-            options.timeoutMs,
-            options.ephemeral
+            options.timeoutMs
         );
     }
     return openViaSystemBrowser(url, options);

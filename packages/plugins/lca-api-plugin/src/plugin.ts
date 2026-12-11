@@ -455,6 +455,11 @@ export const getLCAPlugin = async (
                     await updateLearnCard(_learnCard);
                     return client.classlink.exchangeCode.mutate(args);
                 },
+                classlinkExchangeLaunchCode: async (_learnCard, args) => {
+                    await initialized;
+                    await updateLearnCard(_learnCard);
+                    return client.classlink.exchangeLaunchCode.mutate(args);
+                },
                 deleteMyClassLinkData: async _learnCard => {
                     await initialized;
                     await updateLearnCard(_learnCard);
@@ -779,6 +784,9 @@ export const getLCAPlugin = async (
                     throw new Error('Unable to connect to LCA API.');
                 },
                 classlinkExchangeCode: async () => {
+                    throw new Error('Unable to connect to LCA API.');
+                },
+                classlinkExchangeLaunchCode: async () => {
                     throw new Error('Unable to connect to LCA API.');
                 },
                 classlinkGetConnection: async () => {
