@@ -82,6 +82,7 @@ export const EndorsementRequestOptions: React.FC<{
     const [shareLink, setShareLink] = useState<string | undefined>('');
     const [isGeneratingShareLink, setIsGeneratingShareLink] = useState<boolean>(false);
     const [linkGenerationFailed, setLinkGenerationFailed] = useState(false);
+    const [identityAttempt, setIdentityAttempt] = useState(0);
     const [isSendingEmail, setIsSendingEmail] = useState<boolean>(false);
 
     const { mutate: shareEarnedBoost, isPending: isLinkLoading } = useShareBoostMutation();
@@ -239,6 +240,7 @@ export const EndorsementRequestOptions: React.FC<{
         let cancelled = false;
 
         setShareLink(undefined);
+        setLinkGenerationFailed(false);
         setIsGeneratingShareLink(true);
 
         void (clrChild ? Promise.resolve(clrChild.targetId) : getEndorsementTargetId(credential))
@@ -254,7 +256,7 @@ export const EndorsementRequestOptions: React.FC<{
         return () => {
             cancelled = true;
         };
-    }, [credential, clrChild?.targetId]);
+    }, [credential, clrChild?.targetId, identityAttempt]);
 
     useEffect(() => {
         generateShareLink();
@@ -350,10 +352,14 @@ export const EndorsementRequestOptions: React.FC<{
                 <p className="text-[17px] text-grayscale-900 text-left mb-2">
                     {m['endorsement.request.options.howToSend']()}
                 </p>
-                {clrChild && linkGenerationFailed && (
+                {linkGenerationFailed && (
                     <button
                         type="button"
-                        onClick={generateShareLink}
+                        onClick={() =>
+                            credentialId
+                                ? generateShareLink()
+                                : setIdentityAttempt(attempt => attempt + 1)
+                        }
                         className="rounded-[20px] border border-grayscale-300 px-4 py-3 text-sm font-medium text-grayscale-700 hover:bg-grayscale-10"
                     >
                         {m['endorsement.request.draft.tryAgain']()}

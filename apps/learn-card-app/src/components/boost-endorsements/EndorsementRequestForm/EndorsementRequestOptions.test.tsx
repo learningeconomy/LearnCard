@@ -214,6 +214,45 @@ describe('EndorsementRequestOptions', () => {
         );
     });
 
+    it('retries a failed standalone request and copies the regenerated link', async () => {
+        render(
+            <EndorsementRequestOptions
+                credential={credential}
+                shareCredentialUri="lc:credential:record-a"
+                categoryType={'Achievement' as never}
+                endorsementRequest={{ email: '', text: '' }}
+                setEndorsementRequest={vi.fn()}
+            />
+        );
+
+        await waitFor(() => expect(mutateMock).toHaveBeenCalledOnce());
+        act(() => {
+            mutateMock.mock.calls[0][1].onError(new Error('Network unavailable'));
+            mutateMock.mock.calls[0][1].onSettled();
+        });
+
+        expect(screen.getByRole('button', { name: /copy link/i })).toBeDisabled();
+        expect(screen.getByRole('button', { name: /get code/i })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+        expect(mutateMock).toHaveBeenCalledTimes(2);
+        expect(screen.getByRole('button', { name: /generating/i })).toBeDisabled();
+
+        act(() => {
+            mutateMock.mock.calls[1][1].onSuccess({
+                link: 'https://learncard.app/share-boost?uri=credential%3Aretry&seed=retry-seed&pin=5678',
+            });
+            mutateMock.mock.calls[1][1].onSettled();
+        });
+
+        expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /copy link/i }));
+        await waitFor(() =>
+            expect(clipboardWriteMock).toHaveBeenCalledWith({
+                string: 'http://localhost:3000/?uri=credential%3Aretry&seed=retry-seed&pin=5678&credentialId=credential%3Atest&endorsementRequest=true',
+            })
+        );
+    });
+
     it('reports malformed generated links without enabling request actions', async () => {
         render(
             <EndorsementRequestOptions
@@ -263,6 +302,24 @@ describe('EndorsementRequestOptions', () => {
             error,
             expect.objectContaining({ stage: 'identity-resolution' })
         );
+    });
+
+    it('retries credential identity resolution before generating a request', async () => {
+        targetIdMock.mockRejectedValueOnce(new Error('Identity unavailable'));
+        render(
+            <EndorsementRequestOptions
+                credential={credential}
+                shareCredentialUri="lc:credential:record-a"
+                categoryType={'Achievement' as never}
+                endorsementRequest={{ email: '', text: '' }}
+                setEndorsementRequest={vi.fn()}
+            />
+        );
+
+        fireEvent.click(await screen.findByRole('button', { name: /try again/i }));
+        await waitFor(() => expect(mutateMock).toHaveBeenCalledOnce());
+        expect(targetIdMock).toHaveBeenCalledTimes(2);
+        expect(screen.getByRole('button', { name: /generating/i })).toBeDisabled();
     });
 
     it('logs the share mutation stage without exposing credential values', async () => {
