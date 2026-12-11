@@ -2084,6 +2084,13 @@
                 "startOver": "Start over",
                 "saveFailedSkip": "Couldn't save your PIN. Try again, or skip for now and set it up later.",
                 "hint": "You can change or remove it anytime in Settings."
+            },
+            "protect": {
+                "title": "Protect your account",
+                "bodyPasskey": "Add a passkey so you can sign in on a new device.",
+                "bodyPhrase": "Save a recovery phrase so you can sign in on a new device.",
+                "passkey": "Set Up Passkey",
+                "phrase": "Save Recovery Phrase"
             }
         },
         "transcript": {

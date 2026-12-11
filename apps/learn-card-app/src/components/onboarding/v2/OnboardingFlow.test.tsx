@@ -33,6 +33,9 @@ const mocks = vi.hoisted(() => ({
     transcriptArrived: false,
     transcriptRequested: true,
     showPin: false as boolean | Promise<boolean>,
+    // null: still loading, so no "Protect your account" step (the default here).
+    recoveryMethodCount: null as number | null,
+    openRecoverySetup: vi.fn(),
     keepAccountNextStep: undefined as 'email' | 'pin' | 'method' | 'done' | undefined,
     keepAccountPinRecoverable: true,
     keepAccountHasSchoolEmail: true,
@@ -127,7 +130,12 @@ vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
     useBrandingConfig: () => ({ name: 'LearnCard' }),
 }));
 vi.mock('../../../providers/AuthCoordinatorProvider', () => ({
-    useAppAuth: () => ({ state: { status: 'ready', did: 'did:key:z6MkOnboarding' } }),
+    useAppAuth: () => ({
+        state: { status: 'ready', did: 'did:key:z6MkOnboarding' },
+        capabilities: { recovery: true },
+        recoveryMethodCount: mocks.recoveryMethodCount,
+        openRecoverySetup: mocks.openRecoverySetup,
+    }),
 }));
 vi.mock('./requiredPinStep', async importOriginal => ({
     ...(await importOriginal<typeof import('./requiredPinStep')>()),
@@ -139,7 +147,10 @@ vi.mock('../../../hooks/useTranscriptPrompt', () => ({
 vi.mock('../../classlink/keepAccountSession', () => ({
     markKeepAccountAskedThisSession: mocks.markOnboardingFinished,
 }));
-vi.mock('@learncard/sss-key-manager', () => ({ generateEd25519PrivateKey: vi.fn() }));
+vi.mock('@learncard/sss-key-manager', () => ({
+    generateEd25519PrivateKey: vi.fn(),
+    isWebAuthnSupported: () => false,
+}));
 vi.mock('@tanstack/react-query', () => ({
     useQueryClient: () => ({ resetQueries: vi.fn(), refetchQueries: mocks.refetchQueries }),
 }));
@@ -293,6 +304,7 @@ beforeEach(() => {
     mocks.createProfile.mockResolvedValue('did:web:example.com');
     mocks.isClassLinkStudent = false;
     mocks.transcriptFlag = false;
+    mocks.recoveryMethodCount = null;
     mocks.transcriptsGetStatus.mockResolvedValue({
         eligible: true,
         stateDisplayName: 'Example State',
@@ -882,6 +894,55 @@ describe('ClassLink transcript onboarding step', () => {
             fireEvent.click(await screen.findByText('Not now keep account'));
             await screen.findByText(m['onboarding.transcript.onItsWay']());
             expect(screen.queryByTestId('onboarding-pin-step')).not.toBeInTheDocument();
+        });
+
+        it('asks an account with no escrow and no recovery method to protect it instead', async () => {
+            mocks.transcriptArrived = true;
+            mocks.showPin = false;
+            mocks.recoveryMethodCount = 0;
+            mocks.keepAccountNextStep = 'email';
+            mocks.keepAccountHasSchoolEmail = false;
+            await finishTranscript();
+
+            fireEvent.click(await screen.findByText('Not now keep account'));
+            await screen.findByTestId('protect-account-step');
+            expect(screen.queryByTestId('onboarding-pin-step')).not.toBeInTheDocument();
+            // No skip until the user has tried setup once.
+            expect(screen.queryByText(m['onboarding.v2.pin.skip']())).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: /passkey|recovery phrase/i }));
+            const options = mocks.openRecoverySetup.mock.calls[0]![0];
+            expect(options).toMatchObject({ autoStart: true });
+            await act(async () => options.onCompleted('phrase'));
+            await screen.findByText(m['onboarding.transcript.onItsWay']());
+        });
+
+        it('lets the user skip protecting the account after closing setup', async () => {
+            mocks.transcriptArrived = true;
+            mocks.recoveryMethodCount = 0;
+            mocks.keepAccountNextStep = 'email';
+            mocks.keepAccountHasSchoolEmail = false;
+            await finishTranscript();
+
+            fireEvent.click(await screen.findByText('Not now keep account'));
+            fireEvent.click(
+                await screen.findByRole('button', { name: /passkey|recovery phrase/i })
+            );
+            await act(async () => mocks.openRecoverySetup.mock.calls[0]![0].onClosed());
+            fireEvent.click(await screen.findByText(m['onboarding.v2.pin.skip']()));
+            await screen.findByText(m['onboarding.transcript.onItsWay']());
+        });
+
+        it('does not ask an account that already has a recovery method', async () => {
+            mocks.transcriptArrived = true;
+            mocks.recoveryMethodCount = 1;
+            mocks.keepAccountNextStep = 'email';
+            mocks.keepAccountHasSchoolEmail = false;
+            await finishTranscript();
+
+            fireEvent.click(await screen.findByText('Not now keep account'));
+            await screen.findByText(m['onboarding.transcript.onItsWay']());
+            expect(screen.queryByTestId('protect-account-step')).not.toBeInTheDocument();
         });
 
         it('leaving the step with the answer unknown still asks an enrolled account for its PIN', async () => {

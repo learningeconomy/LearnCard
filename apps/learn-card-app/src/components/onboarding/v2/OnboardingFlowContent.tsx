@@ -54,7 +54,8 @@ import { resolvePostOnboardingRedirect } from './postOnboardingRedirect';
 
 import { RecoveryPinStep } from './RecoveryPinStep';
 import { waitForEscrowEnrollment } from './waitForEscrowEnrollment';
-import { decideOnboardingPinStep } from './requiredPinStep';
+import { decideOnboardingPinStep, shouldOfferProtectStep } from './requiredPinStep';
+import { ProtectAccountStep } from './ProtectAccountStep';
 import {
     readRecoveryPinPromptFlag,
     writeRecoveryPinPromptFlag,
@@ -105,7 +106,14 @@ const log = getLogger('onboarding-flow-v2');
 export const KEEP_ACCOUNT_DECISION_WAIT_MS = 2000;
 
 type Step =
-    'age-country' | 'profile' | 'pin' | 'transcript' | 'keepAccount' | 'checkingPin' | 'celebrate';
+    | 'age-country'
+    | 'profile'
+    | 'pin'
+    | 'protect'
+    | 'transcript'
+    | 'keepAccount'
+    | 'checkingPin'
+    | 'celebrate';
 
 type OnboardingFlowProps = {
     onSuccess?: () => void;
@@ -115,7 +123,21 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
     const adapter = useSignInAdapter();
     const authUser = authUserStore.use.currentUser();
     const { newModal, closeModal } = useModal();
-    const { state: coordinatorState, setupNewKey, setEscrowPin, authProvider } = useAppAuth();
+    const {
+        state: coordinatorState,
+        setupNewKey,
+        setEscrowPin,
+        authProvider,
+        capabilities,
+        recoveryMethodCount,
+        openRecoverySetup,
+    } = useAppAuth();
+    // Read when the PIN step is decided (after async waits), so through a ref.
+    const recoveryInfoRef = useRef({
+        recoverySupported: capabilities.recovery,
+        recoveryMethodCount,
+    });
+    recoveryInfoRef.current = { recoverySupported: capabilities.recovery, recoveryMethodCount };
     // Async handlers must read the live coordinator state, not their render-time snapshot.
     const coordinatorStateRef = useRef(coordinatorState);
     coordinatorStateRef.current = coordinatorState;
@@ -200,6 +222,7 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
             case 'profile':
                 return { step_id: 'profile', step_index: 2 } as const;
             case 'pin':
+            case 'protect':
                 return { step_id: 'pin', step_index: 3 } as const;
             case 'transcript':
                 return { step_id: 'transcript', step_index: 3 } as const;
@@ -287,9 +310,19 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
     // The keep-account step set the sign-in email (celebrate says so).
     const [keptAccountEmail, setKeptAccountEmail] = useState(false);
 
-    /** The PIN step when escrow allows it (see `decidePinStep`), then celebrate. */
+    /**
+     * The PIN step when escrow allows it (see `decidePinStep`); otherwise "Protect your
+     * account" for an account with no way back in (see `shouldOfferProtectStep`); then
+     * celebrate.
+     */
     const goToPinStep = useCallback(async (): Promise<void> => {
-        setStep((await decidePinStep()) ? 'pin' : 'celebrate');
+        if (await decidePinStep()) return setStep('pin');
+        const state = coordinatorStateRef.current;
+        const offerProtect = shouldOfferProtectStep({
+            ...recoveryInfoRef.current,
+            escrowEnrolled: state.status === 'ready' && state.escrowEnrollment === 'enrolled',
+        });
+        setStep(offerProtect ? 'protect' : 'celebrate');
     }, [decidePinStep]);
 
     /**
@@ -1507,6 +1540,18 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
                     // PIN prompt asks again on a later start (see requiredPinStep.ts).
                     onSkip={() => setStep('celebrate')}
                     setPin={setEscrowPin}
+                />
+            )}
+
+            {step === 'protect' && (
+                <ProtectAccountStep
+                    openRecoverySetup={openRecoverySetup}
+                    onComplete={() => {
+                        trackOnboardingStepCompleted('pin', 3);
+                        setStep('celebrate');
+                    }}
+                    // The dashboard recovery banner asks again later.
+                    onSkip={() => setStep('celebrate')}
                 />
             )}
 
