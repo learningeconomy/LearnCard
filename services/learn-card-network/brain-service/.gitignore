@@ -10,6 +10,8 @@ node_modules
 
 # production
 /dist
+/dist-cache-pilot
+/tsconfig.cache-pilot.*.json
 /build
 
 # misc
