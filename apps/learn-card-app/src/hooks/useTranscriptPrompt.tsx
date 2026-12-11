@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
     useIsLoggedIn,
     useFeatureConfig,
@@ -90,7 +90,7 @@ export const TranscriptPromptSheet: React.FC<{
     );
 };
 
-export const useTranscriptPrompt = () => {
+export const useTranscriptPrompt = (suspended = false) => {
     const isLoggedIn = useIsLoggedIn();
     const features = useFeatureConfig();
     const { state: coordinatorState, providerOverlayOpen } = useAppAuth();
@@ -98,9 +98,16 @@ export const useTranscriptPrompt = () => {
     const { initWallet } = useWallet();
     const isOnboardingOpen = redirectStore.use.isOnboardingOpen();
     const hasShownRef = useRef(false);
+    const handoffGeneration = useRef(0);
+    useLayoutEffect(() => {
+        if (!suspended) return;
+        handoffGeneration.current += 1;
+        hasShownRef.current = false;
+    }, [suspended]);
 
     // Never stacked over a provider overlay (e.g. the first-time PIN prompt): wait for it.
     const isReady =
+        !suspended &&
         coordinatorState.status === 'ready' &&
         isLoggedIn &&
         !isOnboardingOpen &&
@@ -120,9 +127,11 @@ export const useTranscriptPrompt = () => {
 
         // Claim the session slot before any await so concurrent effect runs cannot stack modals.
         hasShownRef.current = true;
+        const generation = handoffGeneration.current;
         const checkAndShowPrompt = async () => {
             try {
                 const wallet = await initWallet();
+                if (generation !== handoffGeneration.current) return;
                 const did = wallet.id.did();
                 const shownAt = Number(localStorage.getItem(getTranscriptPromptKey(did)));
                 const daysSinceShown = (Date.now() - shownAt) / (1000 * 60 * 60 * 24);
@@ -134,6 +143,7 @@ export const useTranscriptPrompt = () => {
                 const sheetOptions = { className: 'bg-transparent!' };
                 const sheetTypes = { desktop: ModalTypes.Center, mobile: ModalTypes.BottomSheet };
                 const reopenKeepAccount = (): void => {
+                    if (generation !== handoffGeneration.current) return;
                     newModal(
                         <div className="p-6 bg-white rounded-t-[20px] max-h-[90vh] overflow-y-auto">
                             <KeepAccountSheet

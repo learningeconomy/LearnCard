@@ -13,6 +13,8 @@ import ViewSharedBoost from './components/creds-bundle/ViewSharedBoost';
 import MobileNavBar from './components/mobile-nav-bar/MobileNavBar';
 import { prefetchRoutes, ROUTE_PRELOAD } from './routing/routePreload';
 import { afterFirstScreen } from 'learn-card-base/helpers/firstScreen';
+import { ClassLinkRouteGate } from './pages/auth/ClassLinkHandoff';
+import { ClassLinkAwareModals } from './pages/auth/ClassLinkAwareModals';
 import LoginLoadingPage from './pages/login/LoginPageLoader/LoginLoader';
 import GenericErrorBoundary from './components/generic/GenericErrorBoundary';
 import { ShareInsightsWithUserWrapper } from './pages/ai-insights/share-insights/ShareInsightsWithUser';
@@ -62,7 +64,7 @@ import MyLearnCardModal, {
 } from './components/learncard/MyLearnCardModal';
 import { useSentryIdentify } from './constants/useSentryIdentify';
 
-import { Modals, getLogger } from 'learn-card-base';
+import { getLogger } from 'learn-card-base';
 import { SharedI18nProvider } from './i18n/SharedI18nProvider';
 import { LocaleProfileSync } from './i18n/useSyncLocaleToProfile';
 import { useSetAnalyticsUserId, useAnalytics, useScreenView } from '@analytics';
@@ -83,7 +85,15 @@ const log = getLogger('app-router');
 const AppRouter: React.FC = () => {
     const location = useLocation();
     const isShareViewer = isShareViewerPath(location.pathname);
-    const { state: coordinatorState, walletReady } = useAppAuth();
+    const {
+        state: coordinatorState,
+        walletReady,
+        classLinkPage,
+        classLinkSignInHandoff: signInHandoff,
+        classLinkDestinationProgress,
+        onClassLinkSignInComplete,
+    } = useAppAuth();
+    const showDestinationProgress = classLinkDestinationProgress && !isShareViewer;
 
     // Initial-load gate: when true, render the loader instead of <Routes>.
     //
@@ -118,7 +128,10 @@ const AppRouter: React.FC = () => {
     // Share viewers and the public pages in rendersBeforeAuth don't depend on who is signed in
     // (or wait for useAuthSettled where they do), so they skip the gate.
     const initLoading = !isShareViewer && !rendersBeforeAuth(location.pathname) && !authSettled;
-    useDashboardPathMark('shell_commit', !showOfflineBootGate && !initLoading);
+    useDashboardPathMark(
+        'shell_commit',
+        !showOfflineBootGate && !initLoading && !showDestinationProgress
+    );
 
     // Native splash bridge. The Capacitor splash is configured with
     // launchAutoHide=false so it stays visible during the entire JS bootstrap
@@ -443,7 +456,7 @@ const AppRouter: React.FC = () => {
     useScreenView();
     useAutoVerifyContactMethodWithProofOfLogin();
     useFinalizeInboxCredentials();
-    useTranscriptPrompt();
+    useTranscriptPrompt(signInHandoff);
 
     const saved_email = window.localStorage.getItem('emailForSignIn');
 
@@ -534,6 +547,8 @@ const AppRouter: React.FC = () => {
     // recreated, resetting its internal step state (bouncing the user back to
     // the age gate). Keeping it as a persistent sibling of the loader/app
     // content preserves the live modal instance across the transition. It
+    // An explicit ClassLink account handoff is the exception: it discards prompt
+    // instances from the account being replaced. The ordinary modal host
     // must also survive error fallbacks: the LC-2086 feedback flow lets an
     // error boundary open a feedback composer through the modal host, so the
     // host cannot unmount when the guarded surface swaps to its fallback.
@@ -548,43 +563,53 @@ const AppRouter: React.FC = () => {
                 <div id="app-router" style={{ display: `${showScanner ? 'none' : 'block'}` }}>
                     {showOfflineBootGate ? (
                         <OfflineBootGate />
-                    ) : initLoading ? (
-                        <LoginLoadingPage />
                     ) : (
-                        <>
-                            <a
-                                href="#main"
-                                onClick={event => {
-                                    event.preventDefault();
-                                    document.getElementById('main')?.focus();
-                                }}
-                                className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:left-4 focus-visible:top-4 focus-visible:z-[10000] focus-visible:rounded-[20px] focus-visible:bg-white focus-visible:px-4 focus-visible:py-3 focus-visible:text-sm focus-visible:font-medium focus-visible:text-grayscale-900 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
-                            >
-                                Skip to main content
-                            </a>
-                            <AppSplitPane
-                                contentId="main"
-                                className={
-                                    collapsed
-                                        ? 'side-menu-split-pane-container-collapsed'
-                                        : 'side-menu-split-pane-container-visible'
-                                }
-                            >
-                                <GenericErrorBoundary>
-                                    <AppSideMenu
-                                        hidden={hideSideMenu}
-                                        branding={BrandingEnum.learncard}
-                                    />
-                                    <div id="main" tabIndex={-1} className="w-full">
-                                        <MobileNavBar />
-                                    </div>
-                                </GenericErrorBoundary>
-                            </AppSplitPane>
-                        </>
+                        <ClassLinkRouteGate
+                            handlerKey={location.key}
+                            page={classLinkPage}
+                            showDestinationProgress={showDestinationProgress}
+                            initializing={initLoading}
+                            onSignInComplete={onClassLinkSignInComplete}
+                        >
+                            {initLoading ? (
+                                <LoginLoadingPage />
+                            ) : (
+                                <>
+                                    <a
+                                        href="#main"
+                                        onClick={event => {
+                                            event.preventDefault();
+                                            document.getElementById('main')?.focus();
+                                        }}
+                                        className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:left-4 focus-visible:top-4 focus-visible:z-[10000] focus-visible:rounded-[20px] focus-visible:bg-white focus-visible:px-4 focus-visible:py-3 focus-visible:text-sm focus-visible:font-medium focus-visible:text-grayscale-900 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                    >
+                                        Skip to main content
+                                    </a>
+                                    <AppSplitPane
+                                        contentId="main"
+                                        className={
+                                            collapsed
+                                                ? 'side-menu-split-pane-container-collapsed'
+                                                : 'side-menu-split-pane-container-visible'
+                                        }
+                                    >
+                                        <GenericErrorBoundary>
+                                            <AppSideMenu
+                                                hidden={hideSideMenu}
+                                                branding={BrandingEnum.learncard}
+                                            />
+                                            <div id="main" tabIndex={-1} className="w-full">
+                                                <MobileNavBar />
+                                            </div>
+                                        </GenericErrorBoundary>
+                                    </AppSplitPane>
+                                </>
+                            )}
+                        </ClassLinkRouteGate>
                     )}
                 </div>
             </GenericErrorBoundary>
-            <Modals />
+            <ClassLinkAwareModals suspended={signInHandoff} />
         </SharedI18nProvider>
     );
 };

@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.104.2
+
+### Patch Changes
+
+- [#2278](https://github.com/learningeconomy/LearnCard/pull/2278) [`9756fd4a8ba414b49c7b7bdc90bd38d60a327f3c`](https://github.com/learningeconomy/LearnCard/commit/9756fd4a8ba414b49c7b7bdc90bd38d60a327f3c) Thanks [@gerardopar](https://github.com/gerardopar)! - Show full-screen progress during ClassLink sign-in
+
+- Updated dependencies [[`72b97d9018816575da590c4a320924ed2ef98b76`](https://github.com/learningeconomy/LearnCard/commit/72b97d9018816575da590c4a320924ed2ef98b76)]:
+    - @learncard/didkey-plugin@3.0.0
+    - @learncard/lca-api-plugin@6.0.0
+    - @learncard/network-brain-client@3.1.3
+    - @learncard/credential-library@3.0.4
+    - @learncard/react@5.0.4
+    - @learncard/helpers@2.1.3
+    - @learncard/ler-rs-plugin@1.0.4
+    - @learncard/open-badge-v2-plugin@2.0.4
+    - @learncard/openid4vc-plugin@1.0.4
+    - @learncard/render-method-plugin@21.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.4
+    - @learncard/sss-key-manager@1.1.2
+
+## 1.104.1
+
+### Patch Changes
+
+- [#2246](https://github.com/learningeconomy/LearnCard/pull/2246) [`6f913b00be600f4d28d3db1f78ebd1ac5bad64c8`](https://github.com/learningeconomy/LearnCard/commit/6f913b00be600f4d28d3db1f78ebd1ac5bad64c8) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Bump Capgo default channels after Capacitor plugin patches so OTA bundles do not land on older native builds (learn-card-app 1.0.13 → 1.0.14, scouts 1.0.8 → 1.0.9).
+
+- Updated dependencies []:
+    - @learncard/credential-library@3.0.3
+    - @learncard/helpers@2.1.2
+    - @learncard/network-brain-client@3.1.2
+    - @learncard/didkey-plugin@2.0.3
+    - @learncard/lca-api-plugin@5.0.1
+    - @learncard/ler-rs-plugin@1.0.3
+    - @learncard/open-badge-v2-plugin@2.0.3
+    - @learncard/openid4vc-plugin@1.0.3
+    - @learncard/render-method-plugin@20.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.3
+    - @learncard/react@5.0.3
+    - @learncard/sss-key-manager@1.1.1
+
 ## 1.104.0
 
 ### Minor Changes

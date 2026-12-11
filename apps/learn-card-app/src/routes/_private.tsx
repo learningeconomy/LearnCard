@@ -11,13 +11,14 @@ const RESUMABLE_PATHS = new Set([
     '/hcp',
     '/hcp/connect',
     '/connect-app',
+    '/recognition/connect',
 ]);
 
 /** Where a signed-out visitor to a private path goes. Most paths don't come back after login. */
 export const loginRedirectFor = (pathname: string, search = '', hash = ''): string => {
     const path = (pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname).toLowerCase();
-    // Recognition review links carry the selected grants in the fragment.
-    if (/^\/recognition\/review\/[^/]+$/.test(path))
+    // Recognition review and claim links carry their state in the fragment.
+    if (/^\/recognition\/(?:review|claim)\/[^/]+$/.test(path))
         return `/login?redirectTo=${encodeURIComponent(pathname + hash)}`;
     // In-app message links keep their original (case-preserved, still-encoded) message ID.
     if (/^\/m\/[^/]+$/.test(path))

@@ -9,7 +9,7 @@ import { builds } from './transport.mjs';
 const repo = process.cwd();
 
 test(
-    'native build producer feeds affected-test dependencies; misses and failures still execute',
+    'native build producer feeds queue and PR test dependencies, with fresh tests on hits and misses',
     { timeout: 120_000 },
     async t => {
         const root = await mkdtemp(path.join(tmpdir(), 'nx-artifact-native-'));
@@ -121,6 +121,8 @@ test(
                 breakPlan = false,
                 breakObservation = false,
                 frozenRange = false,
+                pullRequest = false,
+                frozenPrBase = base,
             } = {}
         ) => {
             const runnerTemp = path.join(root, `runner-${++attempt}`);
@@ -137,13 +139,14 @@ test(
                     })
                 );
             }
+            const sourceSha = git('rev-parse', 'HEAD');
             const env = {
                 ...process.env,
                 CI: 'true',
                 GITHUB_ACTIONS: 'true',
                 GITHUB_EVENT_NAME: mode === 'produce' ? 'workflow_dispatch' : 'merge_group',
                 GITHUB_REF: 'refs/heads/main',
-                GITHUB_SHA: git('rev-parse', 'HEAD'),
+                GITHUB_SHA: sourceSha,
                 GITHUB_RUN_ID: mode === 'produce' ? '101' : String(101 + attempt),
                 GITHUB_RUN_ATTEMPT: '1',
                 RUNNER_TEMP: runnerTemp,
@@ -170,9 +173,35 @@ test(
                 'NX_HEAD',
                 'GITHUB_STEP_SUMMARY',
                 'LC_CI_TEST_REPORT_DIR',
+                'GITHUB_EVENT_PATH',
             ])
                 delete env[key];
-            if (frozenRange) {
+            if (pullRequest) {
+                const repository = { full_name: 'learningeconomy/LearnCard' };
+                const eventPath = path.join(runnerTemp, 'event.json');
+                const mergeSha = 'f'.repeat(40);
+                assert.notEqual(mergeSha, sourceSha);
+                delete env.LC_NX_PILOT_BASE;
+                await writeFile(
+                    eventPath,
+                    JSON.stringify({
+                        repository,
+                        pull_request: {
+                            head: { sha: sourceSha, ref: 'fixture-pr', repo: repository },
+                            base: { sha: base, ref: 'main', repo: repository },
+                        },
+                    })
+                );
+                Object.assign(env, {
+                    GITHUB_EVENT_NAME: 'pull_request',
+                    GITHUB_EVENT_PATH: eventPath,
+                    GITHUB_REF: 'refs/pull/7/merge',
+                    GITHUB_REPOSITORY: repository.full_name,
+                    GITHUB_SHA: mergeSha,
+                    NX_BASE: frozenPrBase,
+                    NX_HEAD: sourceSha,
+                });
+            } else if (frozenRange) {
                 env.NX_BASE = base;
                 env.NX_HEAD = env.GITHUB_SHA;
                 // The event range would select no work. The caller's frozen
@@ -207,30 +236,95 @@ test(
         assert.equal(produced.code, 0, produced.output);
         assert.equal(produced.tasks.length, 3);
         const originalFiles = await readdir(produced.artifact);
-        for (const name of builds)
-            await rm(path.join(cwd, 'packages', name, 'dist'), { recursive: true });
+        const removeBuildOutputs = async () => {
+            for (const name of builds)
+                await rm(path.join(cwd, 'packages', name, 'dist'), { recursive: true });
+        };
+        const assertWarmBuildsAndFreshTest = async result => {
+            assert.equal(result.code, 0, result.output);
+            assert.equal(result.report.liveConsumed, true);
+            assert.equal(result.report.producer.runId, '101');
+            for (const task of produced.tasks) {
+                const restored = result.tasks.find(row => row.id === task.id);
+                assert.equal(restored.status, 'remote-cache', task.id);
+                assert.equal(restored.hash, task.hash, task.id);
+                assert.ok(
+                    result.report.transport.some(
+                        row => row.operation === 'hit' && row.hash === task.hash
+                    ),
+                    task.id
+                );
+            }
+            assert.equal(result.tasks.find(row => row.id === 'core:test').status, 'success');
+            assert.equal(await readFile(path.join(counts, 'core-build'), 'utf8'), '1');
+        };
+        await removeBuildOutputs();
         await put('packages/core/tests/marker.txt', 'test-only change');
         commit();
         const warm = await run('consume', { artifact: produced.artifact, frozenRange: true });
-        assert.equal(warm.code, 0, warm.output);
+        await assertWarmBuildsAndFreshTest(warm);
         assert.equal(warm.report.baseSha, base);
         assert.equal(warm.report.queueBaseSha, git('rev-parse', 'HEAD'));
-        assert.equal(warm.report.liveConsumed, true);
-        assert.equal(warm.report.producer.runId, '101');
-        for (const task of produced.tasks) {
-            const restored = warm.tasks.find(row => row.id === task.id);
-            assert.equal(restored.status, 'remote-cache', task.id);
-            assert.equal(restored.hash, task.hash, task.id);
-        }
-        assert.equal(warm.tasks.find(row => row.id === 'core:test').status, 'success');
-        assert.equal(await readFile(path.join(counts, 'core-build'), 'utf8'), '1');
         assert.equal(await readFile(path.join(counts, 'core-test'), 'utf8'), '1');
+
+        await removeBuildOutputs();
+        const warmPR = await run('consume', { artifact: produced.artifact, pullRequest: true });
+        await assertWarmBuildsAndFreshTest(warmPR);
+        assert.equal(warmPR.report.event, 'pull_request');
+        assert.equal(warmPR.report.sourceSha, git('rev-parse', 'HEAD'));
+        assert.equal(warmPR.report.baseSha, base);
+        assert.equal(warmPR.report.prBaseSha, base);
+        assert.equal(warmPR.report.queueBaseSha, undefined);
+        assert.equal(await readFile(path.join(counts, 'core-test'), 'utf8'), '2');
+
         const cold = await run('consume');
         assert.equal(cold.code, 0, cold.output);
         assert.equal(cold.report.liveConsumed, false);
         assert.equal(cold.report.cacheState, 'unavailable-or-incompatible');
         assert.ok(cold.tasks.every(task => task.status === 'success'));
-        assert.equal(await readFile(path.join(counts, 'core-test'), 'utf8'), '2');
+        assert.equal(await readFile(path.join(counts, 'core-test'), 'utf8'), '3');
+
+        await removeBuildOutputs();
+        const coldPR = await run('consume', { pullRequest: true });
+        assert.equal(coldPR.code, 0, coldPR.output);
+        assert.equal(coldPR.report.cacheState, 'unavailable-or-incompatible');
+        assert.equal(coldPR.report.liveConsumed, false);
+        assert.ok(coldPR.tasks.every(task => task.status === 'success'));
+        assert.equal(await readFile(path.join(counts, 'core-test'), 'utf8'), '4');
+
+        // Keep the same inputs and PR event base while simulating a rewritten main.
+        const unrelatedBase = git(
+            '-c',
+            'user.name=Fixture',
+            '-c',
+            'user.email=fixture@example.invalid',
+            '-c',
+            'commit.gpgsign=false',
+            'commit-tree',
+            `${base}^{tree}`,
+            '-m',
+            'unrelated frozen PR base'
+        );
+        await removeBuildOutputs();
+        const stalePR = await run('consume', {
+            artifact: produced.artifact,
+            pullRequest: true,
+            frozenPrBase: unrelatedBase,
+        });
+        assert.equal(stalePR.code, 0, stalePR.output);
+        assert.equal(stalePR.report.prBaseSha, base);
+        assert.equal(stalePR.report.baseSha, unrelatedBase);
+        assert.equal(stalePR.report.cacheState, 'producer-not-ancestor');
+        assert.equal(stalePR.report.liveConsumed, false);
+        assert.deepEqual(stalePR.report.transport, []);
+        for (const task of produced.tasks) {
+            const rebuilt = stalePR.tasks.find(row => row.id === task.id);
+            assert.equal(rebuilt?.status, 'success', task.id);
+            assert.equal(rebuilt.hash, task.hash, task.id);
+        }
+        assert.equal(stalePR.tasks.find(row => row.id === 'core:test')?.status, 'success');
+        assert.equal(await readFile(path.join(counts, 'core-test'), 'utf8'), '5');
+
         const unobserved = await run('consume', {
             artifact: produced.artifact,
             breakObservation: true,

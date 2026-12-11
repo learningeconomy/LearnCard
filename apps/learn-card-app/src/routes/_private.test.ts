@@ -31,6 +31,15 @@ describe('loginRedirectFor', () => {
         );
     });
 
+    it('keeps the fragment of a recognition claim link and the query of a recognition connect link', () => {
+        expect(redirectTarget(loginRedirectFor('/recognition/claim/d1', '', '#k=v'))).toBe(
+            '/recognition/claim/d1#k=v'
+        );
+        expect(redirectTarget(loginRedirectFor('/recognition/connect', '?client=x'))).toBe(
+            '/recognition/connect?client=x'
+        );
+    });
+
     it('sends other private paths to plain /login', () => {
         expect(loginRedirectFor('/Wallet', '?x=1')).toBe('/login');
         expect(loginRedirectFor('/m/a/b')).toBe('/login');

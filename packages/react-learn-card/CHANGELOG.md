@@ -1,5 +1,21 @@
 # @welibraryos/react-learn-card
 
+## 5.0.4
+
+### Patch Changes
+
+- Updated dependencies [[`72b97d9018816575da590c4a320924ed2ef98b76`](https://github.com/learningeconomy/LearnCard/commit/72b97d9018816575da590c4a320924ed2ef98b76)]:
+    - @learncard/init@5.0.0
+    - @learncard/helpers@2.1.3
+
+## 5.0.3
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/helpers@2.1.2
+    - @learncard/init@4.0.3
+
 ## 5.0.2
 
 ### Patch Changes

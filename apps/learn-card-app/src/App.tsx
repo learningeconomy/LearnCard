@@ -7,6 +7,7 @@ import { AppRoot } from 'learn-card-base/ui/app-shell/AppRoot';
 import { initAppPlatform } from 'learn-card-base/ui/app-shell/appPlatform';
 // Eager: registers the app-overlay Escape / back-button listeners (FullApp is lazy).
 import 'learn-card-base/ui/overlays/overlayStack';
+import { ClassLinkBootFallback } from './pages/auth/ClassLinkProgress';
 import LoginLoadingPage from './pages/login/LoginPageLoader/LoginLoader';
 
 import { lazyWithRetry, useIsLoggedIn } from 'learn-card-base';
@@ -82,7 +83,9 @@ const App: React.FC = () => {
             <React.Suspense
                 fallback={
                     <AppRoot>
-                        <LoginLoadingPage />
+                        <ClassLinkBootFallback>
+                            <LoginLoadingPage />
+                        </ClassLinkBootFallback>
                     </AppRoot>
                 }
             >

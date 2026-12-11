@@ -1,4 +1,5 @@
 import type { UnifiedAuthState } from 'learn-card-base';
+import { switchedProfileStore } from 'learn-card-base/stores/walletStore';
 import { getContactEmail } from 'learn-card-base/helpers/syntheticEmail';
 
 type AuthStatus = UnifiedAuthState['status'];
@@ -82,6 +83,19 @@ export const mergeAuthUserIntoCurrentUser = <
     }
 
     return { ...currentUser, uid, email, phoneNumber };
+};
+
+/** UI readiness is tied to the account that initialized the wallet, independent of
+ * the wallet's selected managed profile. Never treat another account's wallet as ready. */
+export const isWalletReadyForAccount = (
+    state: UnifiedAuthState,
+    walletAccountDid: string | undefined
+): boolean => state.status === 'ready' && walletAccountDid === state.did;
+
+/** Reset the in-memory profile selection as well as its persisted storage on session loss. */
+export const clearSwitchedProfileSelection = (): void => {
+    switchedProfileStore.set.switchedDid(undefined);
+    switchedProfileStore.set.profileType(null);
 };
 
 export type EscrowRecoveryKind = 'pin' | 'hold';
