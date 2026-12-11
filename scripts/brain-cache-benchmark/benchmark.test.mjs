@@ -160,7 +160,10 @@ test('summary requires matched hashes, output bytes, hits and completed jobs', (
                     : [],
         });
     }
-    assert.match(formatSummary(evaluate(reports, jobs)), /does not cache tests/);
+    const summary = formatSummary(evaluate(reports, jobs));
+    assert.match(summary, /does not cache tests/);
+    assert.match(summary, /warm-1 \| [^|]+ \| — \|/);
+    assert.match(summary, /does not report a reliable restore duration/);
     const changed = structuredClone(reports);
     changed['warm-1'].outputs[0].sha256 = 'different';
     assert.throws(() => evaluate(changed, jobs), /output bytes/);

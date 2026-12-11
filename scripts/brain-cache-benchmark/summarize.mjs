@@ -123,13 +123,13 @@ export function formatSummary(rows) {
     ];
     for (const row of rows)
         lines.push(
-            `| ${row.key} | ${seconds(row.commandMs)}s | ${seconds(row.taskMs)}s | ${seconds(row.planMs)}s | ${seconds(row.downloadMs)}s | ${seconds(row.jobMs)}s | ${seconds(row.queueMs)}s | ${row.cpu} / ${row.image} |`
+            `| ${row.key} | ${seconds(row.commandMs)}s | ${row.mode === 'warm' ? '—' : `${seconds(row.taskMs)}s`} | ${seconds(row.planMs)}s | ${seconds(row.downloadMs)}s | ${seconds(row.jobMs)}s | ${seconds(row.queueMs)}s | ${row.cpu} / ${row.image} |`
         );
     lines.push(
         '',
         `Mean complete off job: **${seconds(mean(off.map(row => row.jobMs)))}s**; mean warm job: **${seconds(mean(warm.map(row => row.jobMs)))}s**. Difference: **${seconds(mean(off.map(row => row.jobMs)) - mean(warm.map(row => row.jobMs)))}s**. Producer job: **${seconds(producer.jobMs)}s** plus **${seconds(producer.queueMs)}s** queue wait.`,
         '',
-        'All warm samples must demonstrate the same native task hash, an authenticated HTTP hit and byte-identical pilot outputs to the fresh samples. Two observations per arm and different runner CPUs can produce noise; do not extrapolate the difference to full CI or claim producer amortization without further measurements.',
+        'Nx does not report a reliable restore duration for a cached task, so warm task times are omitted; the full build graph and complete job include restore work. All warm samples must demonstrate the same native task hash, an authenticated HTTP hit and byte-identical pilot outputs to the fresh samples. Two observations per arm and different runner CPUs can produce noise; do not extrapolate the difference to full CI or claim producer amortization without further measurements.',
         ''
     );
     return lines.join('\n');
