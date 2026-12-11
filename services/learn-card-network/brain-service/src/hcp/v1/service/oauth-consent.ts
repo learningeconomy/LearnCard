@@ -419,6 +419,9 @@ export type OAuthClientContract = {
 export const OAUTH_CONTRACT_DURATION: ConsentFlowContractHcp['duration'] =
     OAUTH_DEFAULT_GRANT_DURATION;
 
+/** Appended to the name of a client the AS did not verify (not a CIMD client_id URL). */
+export const OAUTH_UNVERIFIED_MARKER = '(unverified)';
+
 const hex = (value: string, length: number) =>
     createHash('sha256').update(value).digest('hex').slice(0, length);
 
@@ -430,9 +433,13 @@ export const oauthClientContract = (
         isRegisteredCategory
     );
     if (categories.length === 0) return null;
-    // For a CIMD client the verified client_id host, as on the old consent screen; the
-    // name is whatever the client says.
-    const name = (ticket.clientIdHost ?? ticket.clientName).slice(0, 200);
+    // For a CIMD client the verified client_id host, as on the old consent screen. A
+    // registered (DCR) client's name is whatever it said at registration, so the contract
+    // carries it marked as unverified: the name is the title and the owner's display name
+    // wherever the person sees this client.
+    const name = ticket.clientIdHost
+        ? ticket.clientIdHost.slice(0, 200)
+        : `${ticket.clientName.slice(0, 200 - OAUTH_UNVERIFIED_MARKER.length - 1)} ${OAUTH_UNVERIFIED_MARKER}`;
     const description = `Use your info in ${name}`.slice(0, 1000);
     return {
         contractId: `${OAUTH_CLIENT_ID_PREFIX}${hex(`${ticket.clientDid}\n${categories.join(' ')}`, 32)}`,

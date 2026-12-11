@@ -66,7 +66,28 @@ describe('oauthClientContract (LC-2461)', () => {
         expect(OAUTH_CONTRACT_DURATION).toBe('4h');
         // The verified CIMD host names it, not the self-asserted client_name.
         expect(contract.name).toBe('claude.ai');
-        expect(oauthClientContract({ ...ticket, clientIdHost: null })!.name).toBe('Claude Code');
+        expect(oauthClientContract({ ...ticket, clientIdHost: null })!.name).toBe(
+            'Claude Code (unverified)'
+        );
+    });
+
+    it("marks a registered (DCR) client's self-asserted name as unverified, and only that one", () => {
+        const dcr = oauthClientContract({ ...ticket, clientIdHost: null })!;
+        expect(dcr.name).toBe('Claude Code (unverified)');
+        expect(dcr.owner.displayName).toBe('Claude Code (unverified)');
+        expect(dcr.description).toBe('Use your info in Claude Code (unverified)');
+        // A long name still ends with the marker, within the contract name's limit.
+        const long = oauthClientContract({
+            ...ticket,
+            clientIdHost: null,
+            clientName: 'x'.repeat(300),
+        })!;
+        expect(long.name).toHaveLength(200);
+        expect(long.name.endsWith(' (unverified)')).toBe(true);
+        // A CIMD client is named by its verified host, unmarked.
+        const cimd = oauthClientContract(ticket)!;
+        expect(cimd.name).toBe('claude.ai');
+        expect(cimd.name).not.toContain('unverified');
     });
 
     it('is one contract per client and set of categories, owned by one profile per client', () => {

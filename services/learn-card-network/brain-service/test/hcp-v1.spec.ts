@@ -1563,6 +1563,24 @@ describe('HCP v1 OAuth sign-in through ConsentFlow (LC-2461)', () => {
         });
     });
 
+    it("carries a registered client's self-asserted name marked as unverified, not a CIMD client's", async () => {
+        const own = subject.clients.fullAuth.hcp.v1.oauth;
+        const nameOf = async (contractUri: string) =>
+            (await subject.clients.fullAuth.contracts.getConsentFlowContract({ uri: contractUri }))
+                .name;
+        const dcr = await own.contract({
+            ticket: await ticket({
+                clientDid: `${CLIENT_DID}-dcr`,
+                clientId: 'hcp_oauth_dcr',
+                clientKind: 'registered',
+                clientIdHost: null,
+            }),
+        });
+        expect(await nameOf(dcr.contractUri)).toBe('Totally Claude (unverified)');
+        const cimd = await own.contract({ ticket: await ticket() });
+        expect(await nameOf(cimd.contractUri)).toBe('claude.example');
+    });
+
     it('creates one owner and one contract when the first sign-ins of a new client race', async () => {
         const own = subject.clients.fullAuth.hcp.v1.oauth;
         // From a clean graph: nothing exists yet for any of these clients.
