@@ -99,7 +99,7 @@ Open a learning record in **Passport → Studies**, choose an item, then select 
 
 Send the link to someone who can vouch for that item. It contains the selected item, its evidence, and the learning record’s title, not the rest of the record. They can review the item and sign in to send their own statement.
 
-Open the endorsement in **Alerts** to approve or dismiss it. Approved endorsements are listed under **Endorsements of this item**, separate from any endorsement of the entire record. The visibility switch controls what people see when they reopen shared links that support item endorsements. Hiding an endorsement doesn’t recall copies viewers already saved.
+Open the endorsement in **Alerts** to approve or dismiss it. Approved endorsements are listed under **Endorsements** in the item details, separate from any endorsement of the entire record. The learning record shows a count beside each endorsed item. Use the **…** menu beside an endorser to hide, show, or delete their endorsement. On supported shared links, viewers only see and count visible endorsements. Hiding an endorsement doesn’t recall copies viewers already saved.
 
 ### Receiving Credentials from a Website
 
