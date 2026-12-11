@@ -497,7 +497,7 @@ const getAppAuthContext = (): React.Context<AppAuthContextValue | null> => {
     return globalScope[APP_AUTH_CONTEXT_KEY];
 };
 
-const AppAuthContext = getAppAuthContext();
+export const AppAuthContext = getAppAuthContext();
 
 /**
  * Hook to access the enriched app auth context.
