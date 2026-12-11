@@ -9,6 +9,9 @@ import type { Plugin, ViteDevServer } from 'vite';
  */
 export const DEV_SERVER_READY_PATH = '/__lc-dev-ready';
 
+/** The page registry: every route's page, each behind a dynamic import. */
+export const PAGE_REGISTRY_MODULE = '/src/routing/pages.ts';
+
 export const DEV_SERVER_WARMUP_URLS = [
     '/src/entry.client.tsx',
     '/src/root.tsx',
@@ -17,7 +20,7 @@ export const DEV_SERVER_WARMUP_URLS = [
     // first sign-in used to discover this graph in the browser and abort Firefox's
     // module import (the page stays on the HydrateFallback "Loading").
     '/src/FullApp.tsx',
-    '/src/AppRoutes.tsx',
+    PAGE_REGISTRY_MODULE,
     '/src/pages/developer/DeveloperSignInPage.tsx',
     '/src/components/app-url-listener/AppUrlListener.tsx',
 ] as const;
@@ -70,7 +73,7 @@ export const originForViteServer = (server: ViteDevServer): string => {
  * `warmupRequest(FullApp)` plus `waitForRequestsIdle` already transforms the
  * static package graph those routes need.
  */
-// FullApp and Routes are still in DEV_SERVER_WARMUP_URLS (warmupRequest +
+// FullApp and the page registry are still in DEV_SERVER_WARMUP_URLS (warmupRequest +
 // waitForRequestsIdle). Seeding them here would walk the entire /src graph
 // over HTTP (~2000 modules, ~50s) and is what blew the CI readiness budget.
 const HTTP_WARMUP_SEEDS = [
@@ -88,7 +91,7 @@ const HTTP_WARMUP_SEEDS = [
 /** Readiness requires both of these to load with a 2xx; everything else is best effort. */
 export const HTTP_WARMUP_REQUIRED = ['/developer/sign-in', '/src/entry.client.tsx'] as const;
 
-const HTTP_WARMUP_SKIP_PREFIXES = ['/src/FullApp.tsx', '/src/AppRoutes.tsx'] as const;
+export const HTTP_WARMUP_SKIP_PREFIXES = ['/src/FullApp.tsx', PAGE_REGISTRY_MODULE] as const;
 
 const isAppModule = (pathname: string): boolean =>
     pathname.startsWith('/src/') || pathname.startsWith('/@id/');

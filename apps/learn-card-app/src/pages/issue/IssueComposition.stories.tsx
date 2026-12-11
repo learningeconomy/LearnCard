@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useQueryClient } from '@tanstack/react-query';
 import { within, userEvent, expect, waitFor } from 'storybook/test';
 
+import { AppAuthContext, type AppAuthContextValue } from '../../providers/AuthCoordinatorProvider';
 import { IssueCredentialView } from './IssueCredentialView';
 import { getTypeByObv3, type CredentialTypeEntry } from './components/credentialTypeCatalog';
 import { useCredentialIdentity } from './components/useCredentialIdentity';
@@ -39,6 +40,13 @@ type Story = StoryObj<typeof IssueCredentialView>;
 
 const noop = () => {};
 
+// MainHeader waits for auth to settle (useAuthSettled). Stories have no coordinator, so
+// provide the signed-out slice it reads.
+const signedOutAuth = {
+    state: { status: 'idle' },
+    walletReady: false,
+} as AppAuthContextValue;
+
 const SeedProfiles: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const queryClient = useQueryClient();
     const seeded = React.useRef(false);
@@ -52,7 +60,7 @@ const SeedProfiles: React.FC<{ children: React.ReactNode }> = ({ children }) => 
         );
         seeded.current = true;
     }
-    return <>{children}</>;
+    return <AppAuthContext.Provider value={signedOutAuth}>{children}</AppAuthContext.Provider>;
 };
 const initialTemplate = (
     credentialType: CredentialTypeEntry['baseSimpleType'] = 'badge'

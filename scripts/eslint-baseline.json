@@ -1,5 +1,5 @@
 {
-    "apps/learn-card-app/src/AppRoutes.tsx": {
+    "apps/learn-card-app/src/Routes.tsx": {
         "0611cb41a438115a5cd0bbf91d666040f8cfd5337cebd0155fcbfd13404d909e": 1,
         "80ec18b41ed0243ba58c74130095acd24863c60b03c46ad7acc6ba2913a405c8": 1,
         "843cb45cc849989dc186c5b4e6f89308cb79105a54728c08f091edb2a55eac23": 1,

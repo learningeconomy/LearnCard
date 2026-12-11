@@ -9,9 +9,11 @@ import { VC } from '@learncard/types';
 export const FamilyBoostPreviewFrontFace: React.FC<{
     credential: VC;
     handleClaim?: () => void;
+    /** Disables the claim button, e.g. while the account is still restoring. */
+    claimDisabled?: boolean;
     claimStatusText?: string;
     hideFrontFaceDetails?: boolean;
-}> = ({ credential, handleClaim, claimStatusText, hideFrontFaceDetails }) => {
+}> = ({ credential, handleClaim, claimDisabled, claimStatusText, hideFrontFaceDetails }) => {
     const thumbnail = credential?.image;
     const familyName = credential?.name;
     const familyMotto = credential?.credentialSubject?.achievement?.description;
@@ -42,8 +44,10 @@ export const FamilyBoostPreviewFrontFace: React.FC<{
 
                 {!hideFrontFaceDetails && (
                     <button
+                        type="button"
                         onClick={handleClaim}
-                        className="bg-grayscale-900 text-white font-poppins font-semibold w-full rounded-full py-2 my-2"
+                        disabled={claimDisabled}
+                        className="disabled:opacity-60 bg-grayscale-900 text-white font-poppins font-semibold w-full rounded-full py-2 my-2"
                     >
                         {_claimStatusText}
                     </button>

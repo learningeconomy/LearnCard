@@ -4,6 +4,10 @@ import { installNetwork } from './mocks/network';
 import { TEST_USER_PROFILE_ID, TEST_USER_SEED } from './constants';
 import { waitForAuthenticatedState } from './test.helpers';
 
+// The URL changes once the route's clientLoader resolves, which waits up to 4s for the page's code.
+// On a cold dev server in CI, a page's first load can take longer than the 5s default.
+const FIRST_VISIT = { timeout: 15_000 };
+
 test('closing search and changing wallet categories clear the search @mocked', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 });
     const trpc = await installNetwork(page);
@@ -27,7 +31,7 @@ test('closing search and changing wallet categories clear the search @mocked', a
 
     await waitForAuthenticatedState(page, { path: '/wallet', profileId: TEST_USER_PROFILE_ID });
     await page.getByRole('button', { name: /Badges/i }).click();
-    await expect(page).toHaveURL(/\/socialBadges/);
+    await expect(page).toHaveURL(/\/socialBadges/, FIRST_VISIT);
 
     const controls = [
         page.getByRole('tab', { name: 'Earned' }),
@@ -58,7 +62,7 @@ test('closing search and changing wallet categories clear the search @mocked', a
     await page.goBack();
     await expect(page).toHaveURL(/\/wallet/);
     await page.getByRole('button', { name: /Experiences/i }).click();
-    await expect(page).toHaveURL(/\/workhistory/i);
+    await expect(page).toHaveURL(/\/workhistory/i, FIRST_VISIT);
     await expect(openSearch).toBeVisible();
     await openSearch.click();
     await expect(search).toHaveValue('');

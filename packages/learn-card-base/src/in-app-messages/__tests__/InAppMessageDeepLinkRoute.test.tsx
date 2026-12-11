@@ -185,6 +185,20 @@ it.each([
     expect(getInAppMessageRequest()).toBeNull();
 });
 
+it('replaces the login entry for a message link with a query string and fragment', async () => {
+    const history = createTestHistory({ initialEntries: ['/previous', '/login'], initialIndex: 1 });
+
+    await act(async () =>
+        resumeAuthRedirect(history.router.navigate, '/m/Abc%2FDef?from=email#intro')
+    );
+    await waitFor(() => expect(history.location.pathname).toBe('/m/Abc%2FDef'));
+    expect(history.location.search).toBe('?from=email');
+    expect(history.location.hash).toBe('#intro');
+    expect(history.action).toBe('REPLACE');
+    await act(() => history.goBack());
+    expect(history.location.pathname).toBe('/previous');
+});
+
 it('preserves push navigation for redirects outside safe message links', async () => {
     const history = createTestHistory({ initialEntries: ['/login'] });
 

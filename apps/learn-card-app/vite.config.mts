@@ -367,12 +367,12 @@ const browserStdlibAliases = Object.fromEntries(
     Object.entries(stdlibbrowser).filter(([name]) => name !== 'module' && name !== 'node:module')
 );
 
-// Lazy modules every launch loads right after the entry: the app shell, the route table (AppRoutes), and
-// the pages AppRouter preloads (dashboard, wallet). Their static graphs share one chunk.
+// Lazy modules every launch loads right after the entry: the app shell and the pages AppRouter
+// preloads (dashboard, wallet). Their static graphs share one chunk. The route table is React
+// Router's route config (src/routes.ts), so there is no route-table module to group here.
 // LoginPage is not here: it has no ROUTE_PRELOAD entry, so a signed-in launch must not load it.
 const BOOT_ROOTS = [
     'src/FullApp.tsx',
-    'src/AppRoutes.tsx',
     'src/pages/dashboard/DashboardPage.tsx',
     'src/pages/wallet/WalletPage.tsx',
 ];

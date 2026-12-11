@@ -7,6 +7,7 @@ import AppListingPage from './AppListingPage';
 
 const state = vi.hoisted(() => ({
     installed: true,
+    authSettled: true,
     install: vi.fn(),
     modal: null as React.ReactNode,
     toast: vi.fn(),
@@ -20,6 +21,7 @@ const state = vi.hoisted(() => ({
         launch_config_json: JSON.stringify({ url: 'https://partner.test/app' }),
     },
 }));
+vi.mock('../../providers/useAuthSettled', () => ({ useAuthSettled: () => state.authSettled }));
 vi.mock('./useAppStore', () => ({
     default: () => ({
         usePublicListing: () => ({ data: state.listing, isLoading: false }),
@@ -86,6 +88,7 @@ vi.mock('../../components/credentials/AppInstallConsentModal', () => ({
 }));
 beforeEach(() => {
     state.installed = true;
+    state.authSettled = true;
     state.modal = null;
     state.install.mockReset().mockResolvedValue(true);
     state.toast.mockClear();
@@ -171,4 +174,21 @@ it('does not pull a learner back after they leave while installation is pending'
     await act(() => history.goBack());
     await act(async () => complete(true));
     expect(history.location.pathname).toBe('/wallet');
+});
+
+it('does not launch from a cached installed result until the account has restored', async () => {
+    state.authSettled = false;
+    const { history, view } = setup();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(history.location.pathname).toBe('/app/library');
+
+    state.authSettled = true;
+    view.rerender(
+        <TestRouter history={history}>
+            <Routes>
+                <Route path="/app/:listingId" element={<AppListingPage />} />
+            </Routes>
+        </TestRouter>
+    );
+    await waitFor(() => expect(history.location.pathname).toBe('/apps/library'));
 });

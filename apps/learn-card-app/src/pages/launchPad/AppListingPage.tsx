@@ -25,6 +25,7 @@ import redirectStore from 'learn-card-base/stores/redirectStore';
 import { ThreeDotVertical } from '@learncard/react';
 import TrashBin from '../../components/svgs/TrashBin';
 
+import { useAuthSettled } from '../../providers/useAuthSettled';
 import useAppStore from './useAppStore';
 import { buildEmbedUrlWithPath } from './buildEmbedUrlWithPath';
 import { EmbedIframeModal } from './EmbedIframeModal';
@@ -99,6 +100,8 @@ const AppListingPage: React.FC = () => {
     const initialPath = launchQuery.get('path') ?? undefined;
     const launchedRef = useRef<string | null>(null);
     const isLoggedIn = useIsLoggedIn();
+    // This page renders before sign-in settles (routing/authGate), so the install button waits.
+    const authSettled = useAuthSettled();
     const { newModal, closeModal, replaceModal } = useModal();
     const { presentToast } = useToast();
     const confirm = useConfirmation();
@@ -185,8 +188,9 @@ const AppListingPage: React.FC = () => {
     useEffect(() => {
         // Only run once per mount
         if (didAutoTriggerRef.current) return;
-        // Must be logged in with resolved install status, listing loaded, intent matching
-        if (!isLoggedIn) return;
+        // Must be signed in (and restored) with resolved install status, listing loaded, intent
+        // matching. A disabled install query isn't "loading", so check authSettled explicitly.
+        if (!authSettled || !isLoggedIn) return;
         if (isCheckingInstalled) return;
         if (!listing) return;
         if (installIntent?.listingId !== listingId) return;
@@ -223,6 +227,7 @@ const AppListingPage: React.FC = () => {
     }, [
         installIntent,
         isOnboardingOpen,
+        authSettled,
         isLoggedIn,
         isCheckingInstalled,
         listing,
@@ -609,8 +614,10 @@ const AppListingPage: React.FC = () => {
 
     // An installed listing is a transient entry page. Installation still requires consent.
     useEffect(() => {
+        // A persisted "installed" result must not launch before the account has restored.
         if (
             !launchRequested ||
+            !authSettled ||
             !isLoggedIn ||
             isCheckingInstalled ||
             !isInstalled ||
@@ -623,6 +630,7 @@ const AppListingPage: React.FC = () => {
         launchRequested,
         listingId,
         location.search,
+        authSettled,
         isLoggedIn,
         isCheckingInstalled,
         isInstalled,
@@ -766,7 +774,7 @@ const AppListingPage: React.FC = () => {
 
                                 {/* Action Buttons */}
                                 <div className="flex items-center gap-3 w-full sm:w-auto">
-                                    {isLoggedIn && isCheckingInstalled ? (
+                                    {!authSettled || (isLoggedIn && isCheckingInstalled) ? (
                                         <button
                                             disabled
                                             className="flex-1 sm:flex-none px-8 py-3 rounded-full bg-gray-100 text-gray-400 font-semibold"

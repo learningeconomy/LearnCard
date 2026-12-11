@@ -8,12 +8,14 @@ import FamilyBoostPreviewBackFace from './FamilyBoostPreviewBackFace';
 export const FamilyBoostPreview: React.FC<{
     credential: VC;
     handleClaim?: () => void;
+    claimDisabled?: boolean;
     isFront?: boolean;
     claimStatusText?: string;
     hideFrontFaceDetails?: boolean;
 }> = ({
     credential,
     handleClaim,
+    claimDisabled,
     isFront = true,
     claimStatusText,
     hideFrontFaceDetails = false,
@@ -24,6 +26,7 @@ export const FamilyBoostPreview: React.FC<{
                 <FamilyBoostPreviewFrontFace
                     credential={credential}
                     handleClaim={handleClaim}
+                    claimDisabled={claimDisabled}
                     claimStatusText={claimStatusText}
                     hideFrontFaceDetails={hideFrontFaceDetails}
                 />

@@ -3,7 +3,7 @@ import { matchRoutes } from 'react-router';
 
 import { DEVELOPER_SUBMIT_PATH, isPublishLinkPath } from './developerPortalPaths';
 
-// Same shape as AppRoutes.tsx (`/app-store/developer/*`) + DeveloperPortalRoutes (`submit`).
+// Same shape as routing/routeTable.ts (`/app-store/developer/*`) + DeveloperPortalRoutes (`submit`).
 const routes = [
     {
         path: '/app-store/developer/*',
