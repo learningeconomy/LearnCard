@@ -135,6 +135,71 @@ describe('createFirebaseAuthProvider', () => {
             expect(user?.email).toBeUndefined();
         });
 
+        it('reads the escrow-only recovery contact claim when there is no sign-in email', async () => {
+            const getIdTokenResult = vi.fn().mockResolvedValue({
+                claims: { recoveryContactEmail: ' Student@Example.EDU ' },
+            });
+            const provider = createFirebaseAuthProvider(
+                createConfig({
+                    getAuth: () => ({
+                        currentUser: createMockCurrentUser({
+                            email: 'user-1@users.classlink.invalid',
+                            getIdTokenResult,
+                        }),
+                    }),
+                })
+            );
+
+            const user = await provider.getCurrentUser();
+
+            expect(user?.email).toBeUndefined();
+            expect(user?.recoveryContactEmail).toBe('student@example.edu');
+        });
+
+        it('ignores the contact claim when the account has a sign-in email', async () => {
+            const getIdTokenResult = vi.fn().mockResolvedValue({
+                claims: { recoveryContactEmail: 'other@example.edu' },
+            });
+            const provider = createFirebaseAuthProvider(
+                createConfig({
+                    getAuth: () => ({ currentUser: createMockCurrentUser({ getIdTokenResult }) }),
+                })
+            );
+
+            const user = await provider.getCurrentUser();
+
+            expect(user?.email).toBe('test@example.com');
+            expect(user).not.toHaveProperty('recoveryContactEmail');
+            expect(getIdTokenResult).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['a failed token read', vi.fn().mockRejectedValue(new Error('offline'))],
+            [
+                'a synthetic address',
+                vi.fn().mockResolvedValue({
+                    claims: { recoveryContactEmail: 'x@users.classlink.invalid' },
+                }),
+            ],
+            [
+                'a non-string claim',
+                vi.fn().mockResolvedValue({ claims: { recoveryContactEmail: 42 } }),
+            ],
+        ])('treats %s as no contact', async (_label, getIdTokenResult) => {
+            const provider = createFirebaseAuthProvider(
+                createConfig({
+                    getAuth: () => ({
+                        currentUser: createMockCurrentUser({ email: null, getIdTokenResult }),
+                    }),
+                })
+            );
+
+            const user = await provider.getCurrentUser();
+
+            expect(user?.id).toBe('user-1');
+            expect(user).not.toHaveProperty('recoveryContactEmail');
+        });
+
         it('omits email and phone when not present', async () => {
             const provider = createFirebaseAuthProvider(
                 createConfig({

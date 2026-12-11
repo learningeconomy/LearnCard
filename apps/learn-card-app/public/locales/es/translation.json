@@ -2040,6 +2040,13 @@
                 "startOver": "Empezar de nuevo",
                 "saveFailedSkip": "No se pudo guardar tu PIN. Inténtalo de nuevo u omítelo por ahora y configúralo más tarde.",
                 "hint": "Puedes cambiarlo o eliminarlo en cualquier momento en Configuración."
+            },
+            "protect": {
+                "title": "Protege tu cuenta",
+                "bodyPasskey": "Agrega una llave de acceso para poder iniciar sesión en un dispositivo nuevo.",
+                "bodyPhrase": "Guarda una frase de recuperación para poder iniciar sesión en un dispositivo nuevo.",
+                "passkey": "Configurar llave de acceso",
+                "phrase": "Guardar frase de recuperación"
             }
         },
         "transcript": {

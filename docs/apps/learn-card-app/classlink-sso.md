@@ -22,6 +22,14 @@ sequenceDiagram
     App->>App: Sign in to your account
 ```
 
+## Your account backup and PIN
+
+Every ClassLink account is protected the same way, whatever your district has set up with LearnCard. During sign-up you create a 6-digit PIN. LearnCard keeps an encrypted backup of your account linked to your school email, so you can sign in on a new device with ClassLink and your PIN.
+
+Your school email is used only for this backup, for example to send a code if you need to reset your PIN. It doesn't become a way to sign in, and it never connects your school account to another LearnCard account.
+
+If your district hasn't given you an email, LearnCard asks you to add a passkey or save a recovery phrase instead, so you can always get back into your account.
+
 ## Keeping access after leaving school
 
 Personal email sign-in is off by default. When enabled, each district can allow it for non-students only or include eligible students. Your district can also turn the prompt off.
@@ -34,7 +42,7 @@ Once signed in with a verified ClassLink account, you may be eligible to request
 
 ## Troubleshooting
 
-- **No school email**: You can sign in with ClassLink even if your district hasn't given you an email address, or uses one LearnCard can't confirm. LearnCard never sends mail to an address it can't confirm, so you won't get sign-in codes or account notices there.
+- **No school email**: You can sign in with ClassLink even if your district hasn't given you an email address. LearnCard asks you to add a passkey or save a recovery phrase so you can get back into your account. If your district's email can't be used to sign in, you won't get sign-in codes there, but LearnCard may still send account backup codes to it (for example, to reset your PIN).
 - **"You already have a LearnCard account with this email"**: Your school email already has its own LearnCard account. Sign in the way you usually do (for example with an email code), then open **School Connect** to connect your school account to it.
 - **"Your school account is connected to a LearnCard account that now signs in another way"**: You recovered your account and it no longer uses a sign-in that ClassLink can open directly. Sign in the way you usually do, then open **School Connect** to reconnect your school account.
 - **"This LearnCard account is already connected to a different school account"**: Each LearnCard account can be connected to one school account. Sign in with the school account that's already connected.

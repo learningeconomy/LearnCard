@@ -532,6 +532,7 @@ export class AuthCoordinator {
                 const noContact = this.escrowNoContactAccount;
                 const knownNoContact =
                     !ready.authUser?.email &&
+                    !ready.authUser?.recoveryContactEmail &&
                     noContact?.did === ready.did &&
                     noContact.userId === ready.authUser?.id;
                 if ((gate.allowed || requirePriorEnrollment) && !knownNoContact) {
@@ -1524,7 +1525,8 @@ export class AuthCoordinator {
     private recoveryContactOptions(ready: {
         authUser?: AuthUser;
     }): { recoveryEmail?: string; recoveryLanguage?: string } | undefined {
-        const recoveryEmail = ready.authUser?.email;
+        // The sign-in email, else a server-asserted escrow-only contact (ClassLink).
+        const recoveryEmail = ready.authUser?.email ?? ready.authUser?.recoveryContactEmail;
         const recoveryLanguage = this.config.getRecoveryLanguage?.();
         if (!recoveryEmail && !recoveryLanguage) return undefined;
         return { recoveryEmail, recoveryLanguage };

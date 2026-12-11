@@ -19,6 +19,7 @@ export interface FirebaseAuthConfig {
             displayName: string | null;
             photoURL: string | null;
             getIdToken: (forceRefresh?: boolean) => Promise<string>;
+            getIdTokenResult?: () => Promise<{ claims: Record<string, unknown> }>;
             metadata?: { creationTime?: string };
         } | null;
     };
@@ -45,19 +46,38 @@ export interface FirebaseAuthConfig {
     nativeGetIdToken?: (forceRefresh?: boolean) => Promise<string>;
 }
 
+type FirebaseCurrentUser = NonNullable<ReturnType<FirebaseAuthConfig['getAuth']>['currentUser']>;
+
+/**
+ * The `recoveryContactEmail` claim lca-api puts in a ClassLink sign-in's custom token, read
+ * only when the account has no sign-in email. Best effort: a failed token read means no
+ * contact (escrow then reports `no-contact`, as before), never a failed sign-in.
+ */
+const readRecoveryContactClaim = async (cu: FirebaseCurrentUser): Promise<string | undefined> => {
+    try {
+        const claim = (await cu.getIdTokenResult?.())?.claims.recoveryContactEmail;
+        return typeof claim === 'string' ? getContactEmail(claim.trim().toLowerCase()) : undefined;
+    } catch {
+        return undefined;
+    }
+};
+
 /** Map a live Firebase currentUser to a generic AuthUser. */
-const firebaseUserToAuthUser = (
-    cu: NonNullable<ReturnType<FirebaseAuthConfig['getAuth']>['currentUser']>
-): AuthUser => ({
-    id: cu.uid,
+const firebaseUserToAuthUser = async (cu: FirebaseCurrentUser): Promise<AuthUser> => {
     // Synthetic ClassLink placeholders are not contact emails; expose them as no email.
-    email: getContactEmail(cu.email),
-    phone: cu.phoneNumber || undefined,
-    displayName: cu.displayName || undefined,
-    photoUrl: cu.photoURL || undefined,
-    providerType: 'firebase' as AuthProviderType,
-    createdAt: cu.metadata?.creationTime ? new Date(cu.metadata.creationTime) : undefined,
-});
+    const email = getContactEmail(cu.email);
+    const recoveryContactEmail = email ? undefined : await readRecoveryContactClaim(cu);
+    return {
+        id: cu.uid,
+        email,
+        ...(recoveryContactEmail ? { recoveryContactEmail } : {}),
+        phone: cu.phoneNumber || undefined,
+        displayName: cu.displayName || undefined,
+        photoUrl: cu.photoURL || undefined,
+        providerType: 'firebase' as AuthProviderType,
+        createdAt: cu.metadata?.creationTime ? new Date(cu.metadata.creationTime) : undefined,
+    };
+};
 
 /**
  * Create an AuthProvider for Firebase Authentication.

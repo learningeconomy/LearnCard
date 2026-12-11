@@ -77,6 +77,13 @@ export interface AuthUser {
     photoUrl?: string;
     providerType: AuthProviderType;
 
+    /**
+     * A server-asserted address to seal escrow recovery to when the account has no sign-in
+     * `email` (e.g. a ClassLink account whose school email is not a trusted sign-in email).
+     * Only an escrow contact: never a sign-in email, never used to find or join accounts.
+     */
+    recoveryContactEmail?: string;
+
     /** Account creation timestamp (when available from the auth provider) */
     createdAt?: Date;
 }

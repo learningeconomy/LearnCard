@@ -842,7 +842,7 @@ describe('AuthCoordinator', () => {
         });
 
         describe('no contact email (no-contact)', () => {
-            const run = async (email?: string) => {
+            const run = async (email?: string, recoveryContactEmail?: string) => {
                 const ensureEscrowEnrollment = vi
                     .fn()
                     .mockResolvedValue({ enrolled: false, reason: 'no-contact' });
@@ -850,7 +850,7 @@ describe('AuthCoordinator', () => {
                     state: 'not-enrolled',
                     escrowPin: { state: 'none', enabled: false, attemptsRemaining: 0 },
                 });
-                const user = { ...mockUser, email };
+                const user = { ...mockUser, email, recoveryContactEmail };
                 const { coordinator } = setup({
                     authProvider: { getCurrentUser: vi.fn().mockResolvedValue(user) },
                     keyDerivation: { ensureEscrowEnrollment, getEscrowEnrollmentState },
@@ -886,6 +886,34 @@ describe('AuthCoordinator', () => {
                 const { ensureEscrowEnrollment, refresh } = await run('student@example.com');
                 await refresh();
                 expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(2);
+            });
+
+            it('seals to the escrow-only recovery contact when there is no sign-in email', async () => {
+                const { ensureEscrowEnrollment, refresh } = await run(
+                    undefined,
+                    'student@school.example'
+                );
+                expect(ensureEscrowEnrollment).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        options: expect.objectContaining({
+                            recoveryEmail: 'student@school.example',
+                        }),
+                    })
+                );
+                await refresh();
+                expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(2);
+            });
+
+            it('prefers the sign-in email over the recovery contact', async () => {
+                const { ensureEscrowEnrollment } = await run(
+                    'student@example.com',
+                    'student@school.example'
+                );
+                expect(ensureEscrowEnrollment).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        options: expect.objectContaining({ recoveryEmail: 'student@example.com' }),
+                    })
+                );
             });
         });
 
