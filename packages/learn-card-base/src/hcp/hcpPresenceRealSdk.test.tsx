@@ -90,7 +90,7 @@ describe('confirming absence through the real SDK index', () => {
     it('withdraws after the delete commits even though an earlier read filled the page cache', async () => {
         const forget = vi.fn().mockResolvedValue({ withdrawn: [] });
         const wallet = await buildWallet(forget);
-        await beginHcpDeleteIntent(wallet, URI, [URI]);
+        beginHcpDeleteIntent(wallet, URI, [URI]);
         await flushPendingHcpForget(wallet, DID);
         expect(forget).not.toHaveBeenCalled();
         expect(getPendingHcpForget(DID)?.intents).toHaveLength(1);
@@ -109,7 +109,7 @@ describe('confirming absence through the real SDK index', () => {
             { uri: URI },
             { records: [], hasMore: false }
         );
-        await beginHcpDeleteIntent(wallet, URI, [URI]);
+        beginHcpDeleteIntent(wallet, URI, [URI]);
 
         await flushPendingHcpForget(wallet, DID);
 
@@ -128,7 +128,7 @@ describe('confirming absence through the real SDK index', () => {
             { uri: URI },
             { records: [stale], hasMore: false }
         );
-        await beginHcpDeleteIntent(wallet, URI, [URI]);
+        beginHcpDeleteIntent(wallet, URI, [URI]);
         server.uris.delete(URI);
 
         await flushPendingHcpForget(wallet, DID);
@@ -143,7 +143,7 @@ describe('confirming absence through the real SDK index', () => {
             input.cursor
                 ? { records: [{ encryptedRecord: { id: 'r', uri: URI } }], hasMore: false }
                 : { records: [], hasMore: true, cursor: 'page-2' };
-        await beginHcpDeleteIntent(wallet, URI, [URI]);
+        beginHcpDeleteIntent(wallet, URI, [URI]);
 
         await flushPendingHcpForget(wallet, DID);
 
@@ -168,7 +168,7 @@ describe('confirming absence through the real SDK index', () => {
         const wallet = await buildWallet(forget);
         server.respond = respond as never;
         server.uris.delete(URI); // the record really is gone, but we couldn't prove it
-        await beginHcpDeleteIntent(wallet, URI, [URI]);
+        beginHcpDeleteIntent(wallet, URI, [URI]);
 
         await flushPendingHcpForget(wallet, DID);
 

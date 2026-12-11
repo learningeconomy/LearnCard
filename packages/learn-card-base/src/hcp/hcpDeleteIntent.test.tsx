@@ -141,7 +141,7 @@ describe('withdrawal intent saved before the wallet delete', () => {
         const { wallet, walletUris, forget, releaseSqlite } = setup();
         releaseSqlite();
         // Intent saved, remote delete committed, app stopped before the intent was settled.
-        await beginHcpDeleteIntent(wallet, RECORD.uri, [RECORD.uri]);
+        beginHcpDeleteIntent(wallet, RECORD.uri, [RECORD.uri]);
         walletUris.delete(RECORD.uri);
         expect(stored()?.intents).toHaveLength(1);
         expect(stored()?.uris).toEqual([]);
@@ -155,7 +155,7 @@ describe('withdrawal intent saved before the wallet delete', () => {
     it('keeps an unconfirmed intent when the wallet cannot be checked, and retries later', async () => {
         const { wallet, get, forget, releaseSqlite } = setup();
         releaseSqlite();
-        await beginHcpDeleteIntent(wallet, RECORD.uri, [RECORD.uri]);
+        beginHcpDeleteIntent(wallet, RECORD.uri, [RECORD.uri]);
         get.mockRejectedValue(new Error('offline'));
 
         await restart();
@@ -239,10 +239,8 @@ describe('withdrawal intent saved before the wallet delete', () => {
         }
     );
 
-    it('refuses the delete when the intent cannot be saved to disk and the brain cannot withdraw now', async () => {
+    it('refuses the delete when the intent cannot be saved to disk', async () => {
         const { remove, forget, releaseSqlite } = setup();
-        // No durable intent, and the account can't confirm the withdrawal: refuse.
-        forget.mockRejectedValue(new Error('offline'));
         releaseSqlite();
         vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
             throw new DOMException('quota', 'QuotaExceededError');
@@ -259,6 +257,6 @@ describe('withdrawal intent saved before the wallet delete', () => {
         });
         expect(String(error)).toContain("Couldn't save a record of this deletion");
         expect(remove).not.toHaveBeenCalled();
-        expect(forget).toHaveBeenCalledWith({ uris: [RECORD.uri] });
+        expect(forget).not.toHaveBeenCalled();
     });
 });
