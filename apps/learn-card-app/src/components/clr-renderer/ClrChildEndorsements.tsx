@@ -177,48 +177,46 @@ const OwnedEndorsements = ({
     };
 
     return (
-        <ClrRecordDrawerSection title={m['endorsement.child.title']()}>
-            <div className="space-y-5">
-                <EndorsementCard
-                    credential={target.credential}
-                    categoryType={categoryType}
-                    clrChild={{ targetId: target.id, parentTitle }}
-                    showRequestHelper={status === 'ready' && entries.length === 0}
-                />
-                {status === 'loading' && (
-                    <p role="status" className="text-sm text-grayscale-600">
-                        {m['common.loading']()}
-                    </p>
-                )}
-                {status === 'error' && (
-                    <button
-                        type="button"
-                        className="self-start text-sm text-grayscale-900 underline"
-                        onClick={() => {
-                            setStatus('loading');
-                            setAttempt(value => value + 1);
-                        }}
-                    >
-                        {m['endorsement.child.loadFailed']()}
-                    </button>
-                )}
-                {status === 'ready' && entries.length > 0 && (
-                    <ul className="divide-y divide-grayscale-200">
-                        {entries.map(entry => (
-                            <ClrEndorsementEntry
-                                key={entry.id}
-                                endorsement={entry.endorsement}
-                                relationship={entry.relationship}
-                                management={{
-                                    visible: entry.visible,
-                                    onVisibilityChange: visible => changeVisibility(entry, visible),
-                                    onDelete: () => removeEndorsement(entry),
-                                }}
-                            />
-                        ))}
-                    </ul>
-                )}
-            </div>
+        <ClrRecordDrawerSection title={m['endorsement.child.title']()} flushBodyTop>
+            <EndorsementCard
+                credential={target.credential}
+                categoryType={categoryType}
+                clrChild={{ targetId: target.id, parentTitle }}
+                showRequestHelper={status === 'ready' && entries.length === 0}
+            />
+            {status === 'loading' && (
+                <p role="status" className="mt-5 text-sm text-grayscale-600">
+                    {m['common.loading']()}
+                </p>
+            )}
+            {status === 'error' && (
+                <button
+                    type="button"
+                    className="mt-5 text-sm text-grayscale-900 underline"
+                    onClick={() => {
+                        setStatus('loading');
+                        setAttempt(value => value + 1);
+                    }}
+                >
+                    {m['endorsement.child.loadFailed']()}
+                </button>
+            )}
+            {status === 'ready' && entries.length > 0 && (
+                <ul className="mt-6 divide-y divide-grayscale-200">
+                    {entries.map(entry => (
+                        <ClrEndorsementEntry
+                            key={entry.id}
+                            endorsement={entry.endorsement}
+                            relationship={entry.relationship}
+                            management={{
+                                visible: entry.visible,
+                                onVisibilityChange: visible => changeVisibility(entry, visible),
+                                onDelete: () => removeEndorsement(entry),
+                            }}
+                        />
+                    ))}
+                </ul>
+            )}
         </ClrRecordDrawerSection>
     );
 };
