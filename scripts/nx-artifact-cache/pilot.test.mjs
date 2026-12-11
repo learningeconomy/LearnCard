@@ -325,11 +325,12 @@ test('successful selection binds the immutable artifact to the ancestor run and 
                     actions: {
                         listWorkflowRuns: async args => {
                             assert.equal(args.event, undefined);
-                            assert.match(args.created, /^>=\d{4}-\d\d-\d\dT/);
+                            assert.match(args.created, /^>=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
                             const cutoff = Date.parse(args.created.slice(2));
                             const retention = 7 * 24 * 60 * 60 * 1000;
                             assert.ok(
-                                cutoff >= started - retention && cutoff <= Date.now() - retention
+                                cutoff >= started - retention - 999 &&
+                                    cutoff <= Date.now() - retention
                             );
                             return { data: { workflow_runs: [{ ...run, event }] } };
                         },
@@ -372,6 +373,190 @@ test('successful selection binds the immutable artifact to the ancestor run and 
             artifactDigest: 'sha256:test',
         });
     }
+});
+
+const producerRun = (id, overrides = {}) => ({
+    id,
+    run_attempt: 1,
+    conclusion: 'success',
+    event: 'push',
+    head_branch: 'main',
+    path: '.github/workflows/nx-artifact-producer.yml',
+    head_sha: id.toString(16).padStart(40, '0'),
+    head_repository: { full_name: repository },
+    created_at: new Date().toISOString(),
+    ...overrides,
+});
+
+const withProducerTemp = async t => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'nx-pilot-ordered-selection-'));
+    const previous = process.env.RUNNER_TEMP;
+    process.env.RUNNER_TEMP = dir;
+    t.after(async () => {
+        if (previous === undefined) delete process.env.RUNNER_TEMP;
+        else process.env.RUNNER_TEMP = previous;
+        await rm(dir, { recursive: true, force: true });
+    });
+    return dir;
+};
+
+const runSelection = async ({ list, compare, artifacts }) => {
+    const outputs = {};
+    await selectProducer({
+        context: consumerContext('pull_request', { pull_request: pullRequest }),
+        core: {
+            setOutput: (key, value) => (outputs[key] = value),
+            info() {},
+            notice() {},
+        },
+        github: {
+            rest: {
+                actions: { listWorkflowRuns: list, listWorkflowRunArtifacts: artifacts },
+                repos: { compareCommitsWithBasehead: compare },
+            },
+        },
+    });
+    return outputs;
+};
+
+test('parallel ancestry probes remain bounded and select the newest available ancestor in order', async t => {
+    const dir = await withProducerTemp(t);
+    const runs = Array.from({ length: 10 }, (_, i) => producerRun(i + 1));
+    let active = 0;
+    let peak = 0;
+    const artifactsSeen = [];
+    const outputs = await runSelection({
+        list: async () => ({ data: { workflow_runs: runs, total_count: runs.length } }),
+        compare: async ({ basehead }) => {
+            const id = parseInt(basehead.slice(0, 40), 16);
+            peak = Math.max(peak, ++active);
+            // Later candidates finish first; they must not overtake earlier ones.
+            await new Promise(resolve => setTimeout(resolve, id === 7 ? 20 : 2));
+            active--;
+            return { data: { status: id < 7 ? 'diverged' : 'ahead' } };
+        },
+        artifacts: async ({ run_id }) => {
+            artifactsSeen.push(run_id);
+            return { data: { artifacts: [{ name: 'nx-main-build-payloads', id: 900 + run_id }] } };
+        },
+    });
+    assert.equal(peak, 4);
+    assert.deepEqual(artifactsSeen, [7]);
+    assert.equal(outputs['run-id'], '7');
+    assert.equal(outputs['selection-status'], 'selected');
+    assert.equal(JSON.parse(await readFile(path.join(dir, 'nx-pilot-producer.json'))).runId, 7);
+});
+
+test('uncertain earlier ancestry fails closed even when a later candidate is an ancestor', async t => {
+    await withProducerTemp(t);
+    for (const earlier of ['error', 'timeout', 'unknown']) {
+        let artifactRequests = 0;
+        const outputs = await runSelection({
+            list: async () => ({ data: { workflow_runs: [producerRun(1), producerRun(2)] } }),
+            compare: async ({ basehead }) => {
+                if (basehead.startsWith(producerRun(1).head_sha)) {
+                    await new Promise(resolve => setTimeout(resolve, 5));
+                    if (earlier === 'timeout')
+                        throw Object.assign(new Error('timeout'), { name: 'TimeoutError' });
+                    if (earlier === 'error') throw new Error('unavailable');
+                    return { data: { status: 'unexpected' } };
+                }
+                return { data: { status: 'ahead' } };
+            },
+            artifacts: async () => {
+                artifactRequests++;
+                return { data: { artifacts: [] } };
+            },
+        });
+        assert.equal(outputs['selection-status'], 'lookup-error', earlier);
+        assert.equal(outputs['artifact-id'], undefined);
+        assert.equal(artifactRequests, 0);
+    }
+});
+
+test('a selected candidate aborts stalled later probes without discarding the verified result', async t => {
+    await withProducerTemp(t);
+    let aborted = false;
+    const outputs = await runSelection({
+        list: async () => ({ data: { workflow_runs: [producerRun(1), producerRun(2)] } }),
+        compare: async ({ basehead, request }) => {
+            if (basehead.startsWith(producerRun(1).head_sha))
+                return { data: { status: 'identical' } };
+            return await new Promise((resolve, reject) => {
+                request.signal.addEventListener(
+                    'abort',
+                    () => {
+                        aborted = true;
+                        reject(new Error('aborted'));
+                    },
+                    { once: true }
+                );
+            });
+        },
+        artifacts: async () => ({
+            data: { artifacts: [{ name: 'nx-main-build-payloads', id: 1 }] },
+        }),
+    });
+    assert.equal(outputs['selection-status'], 'selected');
+    assert.equal(outputs['run-id'], '1');
+    assert.equal(aborted, true);
+});
+
+test('parallel probing never compares or selects untrusted producer runs', async t => {
+    await withProducerTemp(t);
+    const untrusted = producerRun(1, { head_repository: { full_name: 'fork/LearnCard' } });
+    const valid = producerRun(2);
+    const compared = [];
+    const outputs = await runSelection({
+        list: async () => ({ data: { workflow_runs: [untrusted, valid] } }),
+        compare: async ({ basehead }) => {
+            compared.push(basehead);
+            return { data: { status: 'ahead' } };
+        },
+        artifacts: async ({ run_id }) => ({
+            data: { artifacts: [{ name: 'nx-main-build-payloads', id: run_id }] },
+        }),
+    });
+    assert.deepEqual(compared, [`${valid.head_sha}...${baseSha}`]);
+    assert.equal(outputs['run-id'], '2');
+});
+
+test('lookup pages beyond 100 results and memoizes ancestry for repeated producer commits', async t => {
+    await withProducerTemp(t);
+    const repeated = producerRun(1).head_sha;
+    const newer = Array.from({ length: 100 }, (_, i) => producerRun(i + 1, { head_sha: repeated }));
+    const older = producerRun(101);
+    const pages = [];
+    const compared = [];
+    const outputs = await runSelection({
+        list: async ({ page }) => {
+            pages.push(page);
+            return { data: { workflow_runs: page === 1 ? newer : [older], total_count: 101 } };
+        },
+        compare: async ({ basehead }) => {
+            compared.push(basehead);
+            return { data: { status: basehead.startsWith(repeated) ? 'behind' : 'ahead' } };
+        },
+        artifacts: async () => ({
+            data: { artifacts: [{ name: 'nx-main-build-payloads', id: 101 }] },
+        }),
+    });
+    assert.deepEqual(pages, [1, 2]);
+    assert.equal(compared.length, 2);
+    assert.equal(outputs['run-id'], '101');
+});
+
+test('an incomplete producer listing is reported as unavailable, not an absence', async () => {
+    const outputs = await runSelection({
+        list: async () => ({ data: { workflow_runs: [], total_count: 101 } }),
+        compare: async () => {
+            throw new Error('unexpected comparison');
+        },
+        artifacts: async () => {
+            throw new Error('unexpected download');
+        },
+    });
+    assert.equal(outputs['selection-status'], 'lookup-error');
 });
 
 test('manifest validates exact trusted run, runtime identity, three targets and payload integrity', async t => {
@@ -480,7 +665,7 @@ test('workflow uses trusted build artifacts and retains required fresh test exec
     const producer = await readFile('.github/workflows/nx-artifact-producer.yml', 'utf8');
     assert.match(producer, /if: github.ref == 'refs\/heads\/main'/);
     assert.match(producer, /workflow_dispatch:/);
-    assert.match(producer, /schedule:\s*\n\s*- cron: '23 5 \*\/3 \* \*'/);
+    assert.match(producer, /schedule:\s*\n\s*- cron: '23 5 \* \* \*'/);
     assert.match(producer, /push:\s*\n\s*branches: \[main\]/);
     assert.doesNotMatch(producer, /pull_request_target|pull_request:/);
     assert.match(producer, /nx-pilot-payloads/);

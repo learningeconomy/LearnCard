@@ -12,8 +12,8 @@ may schedule none of the three builds or may have different build inputs from
 
 ## Publish and verify a cache
 
-1. The producer runs on relevant changes pushed to `main` and at 05:23 UTC
-   every third day of the month, and can also be dispatched manually on `main`.
+1. The producer runs on relevant changes pushed to `main` and daily at
+   05:23 UTC, and can also be dispatched manually on `main`.
    Wait for a successful `nx-artifact-producer.yml` run. Artifacts expire after seven days;
    if automatic refresh is delayed or fails, manually dispatch the workflow on
    `main` and inspect its result. The manifest records the implementation files'
@@ -49,10 +49,11 @@ commit must equal or precede the PR event's base commit or the merge group's
 base commit.
 For a PR it must also equal or precede the frozen test base, which can differ
 from the event base when `main` moves before the job starts.
-Lookup requests only runs created in the previous seven days and has a
-20-second total budget and a five-second limit per request. An older PR base
-may still require ancestry checks against several newer producers; exhausting
-the budget is reported as `lookup-error`, not as a definitive absence.
+Lookup requests only runs created in the previous seven days and checks up to
+four producer commits concurrently, while selecting candidates in newest-first
+order. It has a 20-second total budget and a five-second limit per request. An
+older PR base may still require checks against several newer producers;
+exhausting the budget is reported as `lookup-error`, not as a definitive absence.
 Artifact download and diagnostic upload each have a one-minute step limit.
 
 ## Correctness and evidence
