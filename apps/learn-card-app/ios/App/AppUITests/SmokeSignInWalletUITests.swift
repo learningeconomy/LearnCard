@@ -51,7 +51,7 @@ final class SmokeSignInWalletUITests: XCTestCase {
                 ]
             )
         ).firstMatch
-        XCTAssertTrue(email.waitForExistence(timeout: 90), "Email field did not appear")
+        guard waitForEmail(email, afterOptionalIntroIn: web) else { return }
         reached(.webBundleLoaded)
 
         pendingCheckpoint = (.demoSignIn, .test)
@@ -200,6 +200,105 @@ final class SmokeSignInWalletUITests: XCTestCase {
         let marker = "LC_SMOKE_CHECKPOINT \(checkpoint.rawValue)"
         XCTContext.runActivity(named: marker) { _ in
             print(marker)
+        }
+    }
+
+    private func waitForEmail(_ email: XCUIElement, afterOptionalIntroIn web: XCUIElement) -> Bool {
+        let content = web.descendants(matching: .any)
+        // WebKit may expose intro text without the corresponding DOM IDs.
+        let prompt = content.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@",
+            "intro-swipe-to-continue", "Swipe to continue"
+        ))
+        guard waitForIntroMarker(prompt, in: web, timeout: 90, orEmail: email) else {
+            XCTFail("Neither the email field nor the first-launch intro appeared")
+            return false
+        }
+        if email.exists { return true }
+
+        // Capacitor reads the first preferred language. LearnCard mirrors the intro for Arabic.
+        var swipeRight = Locale.preferredLanguages.first?.prefix(2) == "ar"
+        func swipeForward() {
+            // Drag across the slide below its artwork, clear of the system gesture edges.
+            let left = web.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.68))
+            let right = web.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.68))
+            let (start, end) = swipeRight ? (left, right) : (right, left)
+            start.press(forDuration: 0.03, thenDragTo: end)
+        }
+
+        print("[LC-2471] First-launch intro is visible")
+        let boosts = content.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@",
+            "intro-boosts-heading", "Earn & Send Boosts"
+        ))
+        let ownership = content.matching(NSPredicate(
+            format: "identifier == %@ OR label BEGINSWITH %@",
+            "intro-ownership-heading", "You Own Your"
+        ))
+        swipeForward()
+        if !waitForIntroMarker(boosts, in: web, timeout: 5) {
+            // A saved app language can differ from the device language. Retry once while
+            // the prompt is stationary and neither later slide is entering the viewport.
+            if waitForIntroMarker(prompt, in: web, timeout: 2),
+               introMarkerFrame(ownership, in: web, centered: false) == nil,
+               introMarkerFrame(boosts, in: web, centered: false) == nil {
+                swipeRight.toggle()
+                print("[LC-2471] Retrying the first intro swipe in the opposite direction")
+                swipeForward()
+            }
+            guard waitForIntroMarker(boosts, in: web, timeout: 10) else {
+                XCTFail("The first-launch intro did not advance to Earn & Send Boosts")
+                return false
+            }
+        }
+
+        swipeForward()
+        guard waitForIntroMarker(ownership, in: web, timeout: 15) else {
+            XCTFail("XCTest could not identify the first-launch ownership slide after swiping")
+            return false
+        }
+
+        swipeForward()
+        guard email.waitForExistence(timeout: 30) else {
+            XCTFail("The email field did not appear after the first-launch intro")
+            return false
+        }
+        print("[LC-2471] First-launch intro completed")
+        return true
+    }
+
+    private func waitForIntroMarker(
+        _ marker: XCUIElementQuery,
+        in web: XCUIElement,
+        timeout: TimeInterval,
+        orEmail email: XCUIElement? = nil
+    ) -> Bool {
+        var previousFrame = CGRect.null
+        return poll(timeout: timeout) {
+            if email?.exists == true { return true }
+            guard let visible = introMarkerFrame(marker, in: web), web.isHittable else {
+                previousFrame = .null
+                return false
+            }
+            // Wait for the slide to settle across two polls with the WebView ready for input.
+            defer { previousFrame = visible }
+            return visible == previousFrame
+        }
+    }
+
+    private func introMarkerFrame(
+        _ marker: XCUIElementQuery, in web: XCUIElement, centered: Bool = true
+    ) -> CGRect? {
+        let matches = marker.allElementsBoundByIndex
+        guard !matches.isEmpty else { return nil }
+
+        // WebKit can expose off-screen slides and multiple copies of the swipe prompt.
+        let viewport = web.frame
+        let center = viewport.insetBy(dx: viewport.width / 4, dy: 12)
+        return matches.lazy.map { $0.frame }.first { frame in
+            guard !frame.isEmpty else { return false }
+            if !centered { return frame.intersects(viewport) }
+            return center.contains(CGPoint(x: frame.midX, y: frame.midY))
         }
     }
 
