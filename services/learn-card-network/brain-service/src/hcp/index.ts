@@ -13,15 +13,9 @@ import { createRedisKv, type RedisLike } from './oauth/kv';
 import { createNeo4jHcpV1DepsFactory } from './v1/neo4j-deps';
 import { oauthSigner, oauthTenants } from './v1/ports';
 import { hcpV1Router } from './v1/router';
-import { createNeo4jHcpV1Store, ensureHcpV1Schema } from './v1/store/neo4j';
+import { createNeo4jHcpV1Store } from './v1/store/neo4j';
 
-// Create the v1 schema at boot, when the brain creates its other indexes. The store waits
-// for it before every query, so a failure here only logs; the next store call retries.
-if (environment.NODE_ENV === 'production' || !environment.NEO4J_SKIP_INDICES) {
-    ensureHcpV1Schema().catch((error: unknown) => {
-        console.error('Error creating HCP v1 schema:', error);
-    });
-}
+export { ensureHcpV1Schema } from './v1/store/neo4j';
 
 export const hcpRouter = t.router({
     v1: hcpV1Router,

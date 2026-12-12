@@ -339,10 +339,11 @@ src/hcp/
 
 - Neo4j labels stay version-named (`HcpV1*`). A future v2 gets its own `HcpV2*`
   labels and a one-time copy of v1 data, not a shared or migrated label set.
-- **Schema at startup.** The `hcp_v1_*` constraints and indexes are created at boot
-  (`src/hcp/index.ts` starts `ensureHcpV1Schema`), in their own step apart from the brain's
-  `createIndices`. Every store read and write waits for it. If a statement fails, the
-  store's calls fail and the next call tries the schema again.
+- **Schema at startup.** The `hcp_v1_*` constraints and indexes are created by their own step,
+  `ensureHcpV1Schema`, apart from the brain's `createIndices`. The Docker entry runs it after
+  the other schema and its migration and stops startup if it fails. Every store read and
+  write also waits for it, so a Lambda, which has no boot step, creates it on its first
+  request. A failed attempt isn't kept; the next call tries again.
 
 ## Before real users
 

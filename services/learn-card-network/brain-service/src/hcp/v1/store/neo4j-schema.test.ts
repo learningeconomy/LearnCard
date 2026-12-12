@@ -100,4 +100,17 @@ describe('Neo4j HCP v1 store schema gate', () => {
         const { createNeo4jHcpV1Store } = await load();
         await expect(createNeo4jHcpV1Store().refFor('g1', 'e1', 'ref-a')).resolves.toBe('ref');
     });
+
+    it('retries a deadlocked statement instead of failing the schema', async () => {
+        let failures = 2;
+        db.onSchema = async query => {
+            if (query.includes('hcp_v1_event_id') && failures-- > 0)
+                throw Object.assign(new Error('deadlock'), {
+                    code: 'Neo.TransientError.Transaction.DeadlockDetected',
+                });
+        };
+        const { createNeo4jHcpV1Store } = await load();
+        await expect(createNeo4jHcpV1Store().refFor('g1', 'e1', 'ref-a')).resolves.toBe('ref');
+        expect(failures).toBe(-1);
+    });
 });

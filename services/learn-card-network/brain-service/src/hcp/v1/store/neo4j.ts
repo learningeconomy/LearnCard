@@ -55,27 +55,40 @@ export const HCP_V1_SCHEMA_QUERIES = [
     'CREATE INDEX hcp_v1_event_subject IF NOT EXISTS FOR (n:HcpV1Event) ON (n.subjectDid, n.timestamp)',
 ] as const;
 
+const SCHEMA_ATTEMPTS = 5;
+
 let schemaReady: Promise<void> | undefined;
 
 /**
- * Creates the v1 schema, once per process. The brain starts it at boot (src/hcp/index.ts),
- * apart from createIndices, and every store read and write waits for it. It fails if any
- * statement fails, and a failure is not kept: the next call tries again. A peer that
- * created the same rule first counts as done.
+ * Creates the v1 schema, once per process. The Docker entry runs it after the brain's other
+ * schema and its migration (so their DDL doesn't race), and every store read and write waits
+ * for it, so a Lambda, which has no boot step, creates it on its first request. It rejects
+ * if any statement fails and doesn't keep the failure: the next call tries again. A deadlock
+ * or other transient error retries the statement, and a peer that created the same rule
+ * first counts as done.
  */
 export const ensureHcpV1Schema = (): Promise<void> => {
     schemaReady ??= (async (): Promise<void> => {
         const session = neogma.driver.session();
         try {
             for (const query of HCP_V1_SCHEMA_QUERIES) {
-                try {
-                    await session.executeWrite(tx => tx.run(query));
-                } catch (error) {
-                    if (
-                        (error as { code?: string } | null)?.code !==
-                        'Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists'
-                    )
-                        throw error;
+                for (let attempt = 1; ; attempt++) {
+                    try {
+                        await session.executeWrite(tx => tx.run(query));
+                        break;
+                    } catch (error) {
+                        const { code, retriable } = (error ?? {}) as {
+                            code?: string;
+                            retriable?: boolean;
+                        };
+                        if (code === 'Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists')
+                            break;
+                        const transient =
+                            retriable === true ||
+                            code === 'Neo.TransientError.Transaction.DeadlockDetected';
+                        if (!transient || attempt === SCHEMA_ATTEMPTS) throw error;
+                        await new Promise(resolve => setTimeout(resolve, 100 * attempt));
+                    }
                 }
             }
         } finally {
