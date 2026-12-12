@@ -2,10 +2,10 @@
 
 ## Properties
 
-| Name            | Type                                                                                                                                                       | Description | Notes      |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
-| **credentials** | [**ContractsUpdateConsentFlowContractRequestChangesContractReadCredentials**](ContractsUpdateConsentFlowContractRequestChangesContractReadCredentials.md)  |             | [optional] |
-| **personal**    | [**Dict[str, ContractsCreateConsentFlowContractRequestContractReadPersonalValue]**](ContractsCreateConsentFlowContractRequestContractReadPersonalValue.md) |             | [optional] |
+| Name            | Type                                                                                                                                                        | Description | Notes      |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
+| **credentials** | [**ContractsUpdateConsentFlowContractRequestChangesContractWriteCredentials**](ContractsUpdateConsentFlowContractRequestChangesContractWriteCredentials.md) |             | [optional] |
+| **personal**    | [**Dict[str, ContractsCreateConsentFlowContractRequestContractReadPersonalValue]**](ContractsCreateConsentFlowContractRequestContractReadPersonalValue.md)  |             | [optional] |
 
 ## Example
 

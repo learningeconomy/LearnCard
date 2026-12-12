@@ -2,12 +2,15 @@
 
 ## Properties
 
-| Name                  | Type                                                                                                                        | Description | Notes |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------- | ----- |
-| **did**               | **str**                                                                                                                     |             |
-| **contract_uri**      | **str**                                                                                                                     |             |
-| **boost_uri**         | **str**                                                                                                                     |             |
-| **signing_authority** | [**BoostSendBoostViaSigningAuthorityRequestSigningAuthority**](BoostSendBoostViaSigningAuthorityRequestSigningAuthority.md) |             |
+| Name                        | Type                                                                                                                                                                          | Description | Notes      |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
+| **did**                     | **str**                                                                                                                                                                       |             |
+| **contract_uri**            | **str**                                                                                                                                                                       |             |
+| **boost_uri**               | **str**                                                                                                                                                                       |             |
+| **signing_authority**       | [**BoostSendBoostViaSigningAuthorityRequestSigningAuthority**](BoostSendBoostViaSigningAuthorityRequestSigningAuthority.md)                                                   |             |
+| **mode**                    | **str**                                                                                                                                                                       |             | [optional] |
+| **expected_external_grant** | [**ContractsWriteCredentialToContractViaSigningAuthorityRequestExpectedExternalGrant**](ContractsWriteCredentialToContractViaSigningAuthorityRequestExpectedExternalGrant.md) |             | [optional] |
+| **referral_self_test**      | [**ContractsWriteCredentialToContractViaSigningAuthorityRequestReferralSelfTest**](ContractsWriteCredentialToContractViaSigningAuthorityRequestReferralSelfTest.md)           |             | [optional] |
 
 ## Example
 

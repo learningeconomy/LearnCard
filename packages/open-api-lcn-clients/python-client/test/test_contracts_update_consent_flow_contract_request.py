@@ -38,6 +38,9 @@ class TestContractsUpdateConsentFlowContractRequest(unittest.TestCase):
                 uri = '',
                 changes = openapi_client.models.contracts_update_consent_flow_contract_request_changes.contracts_updateConsentFlowContract_request_changes(
                     contract = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract.contracts_updateConsentFlowContract_request_changes_contract(
+                        expected_issuers = [
+                            'did:8:?x!u\'K}qz^sEC)lJ*=-jQ+\'6`%cClu,k\'!\'su[.'
+                            ], 
                         read = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_read.contracts_updateConsentFlowContract_request_changes_contract_read(
                             anonymize = True, 
                             credentials = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_read_credentials.contracts_updateConsentFlowContract_request_changes_contract_read_credentials(
@@ -53,7 +56,23 @@ class TestContractsUpdateConsentFlowContractRequest(unittest.TestCase):
                                     default_enabled = True, 
                                     reason = '', )
                                 }, ), 
-                        write = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_write.contracts_updateConsentFlowContract_request_changes_contract_write(), ), 
+                        write = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_write.contracts_updateConsentFlowContract_request_changes_contract_write(), 
+                        hcp = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_hcp.contracts_updateConsentFlowContract_request_changes_contract_hcp(
+                            agents = [
+                                '0'
+                                ], 
+                            categories = [
+                                '0'
+                                ], 
+                            actions = [
+                                'read'
+                                ], 
+                            purposes = [
+                                openapi_client.models.contracts_create_consent_flow_contract_request_contract_hcp_purposes_inner.contracts_createConsentFlowContract_request_contract_hcp_purposes_inner(
+                                    code = '0', 
+                                    description = '0', )
+                                ], 
+                            duration = '1h', ), ), 
                     name = '', 
                     subtitle = '', 
                     description = '', 
@@ -79,13 +98,24 @@ class TestContractsUpdateConsentFlowContractRequest(unittest.TestCase):
                 reason = '',
                 reconsent_deadline = datetime.datetime.strptime('2013-10-20 19:20:30.00', '%Y-%m-%d %H:%M:%S.%f'),
                 dry_run = True,
-                expected_version = 0
+                expected_version = 0,
+                referral_audience = openapi_client.models.contracts_update_consent_flow_contract_request_referral_audience.contracts_updateConsentFlowContract_request_referralAudience(
+                    recipients = [
+                        '0'
+                        ], 
+                    expected_recipients = [
+                        '0'
+                        ], 
+                    allow_reconsent = True, )
             )
         else:
             return ContractsUpdateConsentFlowContractRequest(
                 uri = '',
                 changes = openapi_client.models.contracts_update_consent_flow_contract_request_changes.contracts_updateConsentFlowContract_request_changes(
                     contract = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract.contracts_updateConsentFlowContract_request_changes_contract(
+                        expected_issuers = [
+                            'did:8:?x!u\'K}qz^sEC)lJ*=-jQ+\'6`%cClu,k\'!\'su[.'
+                            ], 
                         read = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_read.contracts_updateConsentFlowContract_request_changes_contract_read(
                             anonymize = True, 
                             credentials = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_read_credentials.contracts_updateConsentFlowContract_request_changes_contract_read_credentials(
@@ -101,7 +131,23 @@ class TestContractsUpdateConsentFlowContractRequest(unittest.TestCase):
                                     default_enabled = True, 
                                     reason = '', )
                                 }, ), 
-                        write = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_write.contracts_updateConsentFlowContract_request_changes_contract_write(), ), 
+                        write = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_write.contracts_updateConsentFlowContract_request_changes_contract_write(), 
+                        hcp = openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_hcp.contracts_updateConsentFlowContract_request_changes_contract_hcp(
+                            agents = [
+                                '0'
+                                ], 
+                            categories = [
+                                '0'
+                                ], 
+                            actions = [
+                                'read'
+                                ], 
+                            purposes = [
+                                openapi_client.models.contracts_create_consent_flow_contract_request_contract_hcp_purposes_inner.contracts_createConsentFlowContract_request_contract_hcp_purposes_inner(
+                                    code = '0', 
+                                    description = '0', )
+                                ], 
+                            duration = '1h', ), ), 
                     name = '', 
                     subtitle = '', 
                     description = '', 

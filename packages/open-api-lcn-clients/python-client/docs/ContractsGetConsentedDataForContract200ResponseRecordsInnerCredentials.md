@@ -2,9 +2,10 @@
 
 ## Properties
 
-| Name           | Type                     | Description | Notes |
-| -------------- | ------------------------ | ----------- | ----- |
-| **categories** | **Dict[str, List[str]]** |             |
+| Name           | Type                                                                                                                                                                                    | Description | Notes      |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
+| **categories** | **Dict[str, List[str]]**                                                                                                                                                                |             |
+| **selected**   | [**List[ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentialsSelectedInner]**](ContractsGetConsentedDataForContract200ResponseRecordsInnerCredentialsSelectedInner.md) |             | [optional] |
 
 ## Example
 

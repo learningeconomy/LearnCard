@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, field_
 from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
 from openapi_client.models.contracts_get_consented_data_for_did200_response_records_inner_guardian_approval import ContractsGetConsentedDataForDid200ResponseRecordsInnerGuardianApproval
+from openapi_client.models.contracts_get_terms_transaction_history200_response_records_inner_outcome_change import ContractsGetTermsTransactionHistory200ResponseRecordsInnerOutcomeChange
 from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_transactions_inner_referral import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerReferral
 from openapi_client.models.storage_resolve200_response_any_of1 import StorageResolve200ResponseAnyOf1
 from typing import Optional, Set
@@ -34,6 +35,7 @@ class ContractsGetTermsTransactionHistory200ResponseRecordsInner(BaseModel):
     expires_at: Optional[StrictStr] = Field(default=None, alias="expiresAt")
     one_time: Optional[StrictBool] = Field(default=None, alias="oneTime")
     terms: Optional[StorageResolve200ResponseAnyOf1] = None
+    outcome_change: Optional[ContractsGetTermsTransactionHistory200ResponseRecordsInnerOutcomeChange] = Field(default=None, alias="outcomeChange")
     guardian_approval: Optional[ContractsGetConsentedDataForDid200ResponseRecordsInnerGuardianApproval] = Field(default=None, alias="guardianApproval")
     referral: Optional[CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerReferral] = None
     id: StrictStr
@@ -45,13 +47,13 @@ class ContractsGetTermsTransactionHistory200ResponseRecordsInner(BaseModel):
     reconsent_deadline: Optional[StrictStr] = Field(default=None, alias="reconsentDeadline")
     new_options_until: Optional[StrictStr] = Field(default=None, alias="newOptionsUntil")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["expiresAt", "oneTime", "terms", "guardianApproval", "referral", "id", "action", "kind", "date", "uris", "consentedVersion", "reconsentDeadline", "newOptionsUntil"]
+    __properties: ClassVar[List[str]] = ["expiresAt", "oneTime", "terms", "outcomeChange", "guardianApproval", "referral", "id", "action", "kind", "date", "uris", "consentedVersion", "reconsentDeadline", "newOptionsUntil"]
 
     @field_validator('action')
     def action_validate_enum(cls, value):
         """Validates the enum"""
-        if value not in set(['consent', 'update', 'sync', 'withdraw', 'write', 'reconsent']):
-            raise ValueError("must be one of enum values ('consent', 'update', 'sync', 'withdraw', 'write', 'reconsent')")
+        if value not in set(['consent', 'update', 'sync', 'withdraw', 'write', 'reconsent', 'suggest', 'dismiss', 'referral']):
+            raise ValueError("must be one of enum values ('consent', 'update', 'sync', 'withdraw', 'write', 'reconsent', 'suggest', 'dismiss', 'referral')")
         return value
 
     @field_validator('kind')
@@ -107,6 +109,9 @@ class ContractsGetTermsTransactionHistory200ResponseRecordsInner(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of terms
         if self.terms:
             _dict['terms'] = self.terms.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of outcome_change
+        if self.outcome_change:
+            _dict['outcomeChange'] = self.outcome_change.to_dict()
         # override the default output from pydantic by calling `to_dict()` of guardian_approval
         if self.guardian_approval:
             _dict['guardianApproval'] = self.guardian_approval.to_dict()
@@ -133,6 +138,7 @@ class ContractsGetTermsTransactionHistory200ResponseRecordsInner(BaseModel):
             "expiresAt": obj.get("expiresAt"),
             "oneTime": obj.get("oneTime"),
             "terms": StorageResolve200ResponseAnyOf1.from_dict(obj["terms"]) if obj.get("terms") is not None else None,
+            "outcomeChange": ContractsGetTermsTransactionHistory200ResponseRecordsInnerOutcomeChange.from_dict(obj["outcomeChange"]) if obj.get("outcomeChange") is not None else None,
             "guardianApproval": ContractsGetConsentedDataForDid200ResponseRecordsInnerGuardianApproval.from_dict(obj["guardianApproval"]) if obj.get("guardianApproval") is not None else None,
             "referral": CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerReferral.from_dict(obj["referral"]) if obj.get("referral") is not None else None,
             "id": obj.get("id"),

@@ -31,8 +31,9 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsReadCr
     shared: Optional[List[StrictStr]] = None
     share_all: Optional[StrictBool] = Field(default=None, alias="shareAll")
     share_until: Optional[StrictStr] = Field(default=None, alias="shareUntil")
+    field_generation: Optional[StrictStr] = Field(default=None, alias="fieldGeneration")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["sharing", "shared", "shareAll", "shareUntil"]
+    __properties: ClassVar[List[str]] = ["sharing", "shared", "shareAll", "shareUntil", "fieldGeneration"]
 
     model_config = ConfigDict(
         validate_by_name=True,
@@ -94,7 +95,8 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsReadCr
             "sharing": obj.get("sharing"),
             "shared": obj.get("shared"),
             "shareAll": obj.get("shareAll"),
-            "shareUntil": obj.get("shareUntil")
+            "shareUntil": obj.get("shareUntil"),
+            "fieldGeneration": obj.get("fieldGeneration")
         }
         # Missing properties must remain unset; explicit nulls still participate in validation.
         _obj = cls.model_validate({key: value for key, value in _values.items() if key in obj})

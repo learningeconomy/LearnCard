@@ -36,7 +36,8 @@ class TestContractsMarkContractRequestAsSeenRequest(unittest.TestCase):
         if include_optional:
             return ContractsMarkContractRequestAsSeenRequest(
                 contract_uri = '',
-                target_profile_id = ''
+                target_profile_id = '',
+                request_id = '0'
             )
         else:
             return ContractsMarkContractRequestAsSeenRequest(

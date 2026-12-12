@@ -17,8 +17,10 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Any, ClassVar, Dict, List, Optional
+from typing_extensions import Annotated
+from openapi_client.models.contracts_create_consent_flow_contract_request_contract_hcp import ContractsCreateConsentFlowContractRequestContractHcp
 from openapi_client.models.contracts_create_consent_flow_contract_request_contract_read import ContractsCreateConsentFlowContractRequestContractRead
 from openapi_client.models.contracts_create_consent_flow_contract_request_contract_write import ContractsCreateConsentFlowContractRequestContractWrite
 from typing import Optional, Set
@@ -29,9 +31,11 @@ class ContractsCreateConsentFlowContractRequestContract(BaseModel):
     """
     ContractsCreateConsentFlowContractRequestContract
     """ # noqa: E501
+    expected_issuers: Optional[Annotated[List[Annotated[str, Field(strict=True, max_length=2048)]], Field(max_length=50)]] = Field(default=None, alias="expectedIssuers")
     read: Optional[ContractsCreateConsentFlowContractRequestContractRead] = None
     write: Optional[ContractsCreateConsentFlowContractRequestContractWrite] = None
-    __properties: ClassVar[List[str]] = ["read", "write"]
+    hcp: Optional[ContractsCreateConsentFlowContractRequestContractHcp] = None
+    __properties: ClassVar[List[str]] = ["expectedIssuers", "read", "write", "hcp"]
 
     model_config = ConfigDict(
         validate_by_name=True,
@@ -77,6 +81,9 @@ class ContractsCreateConsentFlowContractRequestContract(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of write
         if self.write:
             _dict['write'] = self.write.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of hcp
+        if self.hcp:
+            _dict['hcp'] = self.hcp.to_dict()
         return _dict
 
     @classmethod
@@ -89,8 +96,10 @@ class ContractsCreateConsentFlowContractRequestContract(BaseModel):
             return cls.model_validate(obj)
 
         _values = {
+            "expectedIssuers": obj.get("expectedIssuers"),
             "read": ContractsCreateConsentFlowContractRequestContractRead.from_dict(obj["read"]) if obj.get("read") is not None else None,
-            "write": ContractsCreateConsentFlowContractRequestContractWrite.from_dict(obj["write"]) if obj.get("write") is not None else None
+            "write": ContractsCreateConsentFlowContractRequestContractWrite.from_dict(obj["write"]) if obj.get("write") is not None else None,
+            "hcp": ContractsCreateConsentFlowContractRequestContractHcp.from_dict(obj["hcp"]) if obj.get("hcp") is not None else None
         }
         # Missing properties must remain unset; explicit nulls still participate in validation.
         _obj = cls.model_validate({key: value for key, value in _values.items() if key in obj})

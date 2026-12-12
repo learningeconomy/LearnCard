@@ -2,9 +2,10 @@
 
 ## Properties
 
-| Name           | Type                | Description | Notes |
-| -------------- | ------------------- | ----------- | ----- |
+| Name           | Type                | Description | Notes      |
+| -------------- | ------------------- | ----------- | ---------- |
 | **categories** | **Dict[str, bool]** |             |
+| **can_write**  | **Dict[str, bool]** |             | [optional] |
 
 ## Example
 

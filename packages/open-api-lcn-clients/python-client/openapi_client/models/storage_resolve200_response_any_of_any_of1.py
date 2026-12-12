@@ -17,10 +17,12 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict
-from typing import Any, ClassVar, Dict, List
-from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_contract_write import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Any, ClassVar, Dict, List, Optional
+from typing_extensions import Annotated
+from openapi_client.models.storage_resolve200_response_any_of_any_of1_hcp import StorageResolve200ResponseAnyOfAnyOf1Hcp
 from openapi_client.models.storage_resolve200_response_any_of_any_of1_read import StorageResolve200ResponseAnyOfAnyOf1Read
+from openapi_client.models.storage_resolve200_response_any_of_any_of1_write import StorageResolve200ResponseAnyOfAnyOf1Write
 from typing import Optional, Set
 from typing_extensions import Self
 from pydantic_core import to_jsonable_python
@@ -29,10 +31,12 @@ class StorageResolve200ResponseAnyOfAnyOf1(BaseModel):
     """
     StorageResolve200ResponseAnyOfAnyOf1
     """ # noqa: E501
+    expected_issuers: Optional[Annotated[List[Annotated[str, Field(strict=True, max_length=2048)]], Field(max_length=50)]] = Field(default=None, alias="expectedIssuers")
     read: StorageResolve200ResponseAnyOfAnyOf1Read
-    write: CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite
+    write: StorageResolve200ResponseAnyOfAnyOf1Write
+    hcp: Optional[StorageResolve200ResponseAnyOfAnyOf1Hcp] = None
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["read", "write"]
+    __properties: ClassVar[List[str]] = ["expectedIssuers", "read", "write", "hcp"]
 
     model_config = ConfigDict(
         validate_by_name=True,
@@ -80,6 +84,9 @@ class StorageResolve200ResponseAnyOfAnyOf1(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of write
         if self.write:
             _dict['write'] = self.write.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of hcp
+        if self.hcp:
+            _dict['hcp'] = self.hcp.to_dict()
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
@@ -97,8 +104,10 @@ class StorageResolve200ResponseAnyOfAnyOf1(BaseModel):
             return cls.model_validate(obj)
 
         _values = {
+            "expectedIssuers": obj.get("expectedIssuers"),
             "read": StorageResolve200ResponseAnyOfAnyOf1Read.from_dict(obj["read"]) if obj.get("read") is not None else None,
-            "write": CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite.from_dict(obj["write"]) if obj.get("write") is not None else None
+            "write": StorageResolve200ResponseAnyOfAnyOf1Write.from_dict(obj["write"]) if obj.get("write") is not None else None,
+            "hcp": StorageResolve200ResponseAnyOfAnyOf1Hcp.from_dict(obj["hcp"]) if obj.get("hcp") is not None else None
         }
         # Missing properties must remain unset; explicit nulls still participate in validation.
         _obj = cls.model_validate({key: value for key, value in _values.items() if key in obj})

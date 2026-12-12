@@ -2,13 +2,14 @@
 
 ## Properties
 
-| Name         | Type     | Description | Notes      |
-| ------------ | -------- | ----------- | ---------- |
-| **area**     | **str**  |             |
-| **type**     | **str**  |             |
-| **key**      | **str**  |             |
-| **required** | **bool** |             |
-| **reason**   | **str**  |             | [optional] |
+| Name          | Type     | Description | Notes      |
+| ------------- | -------- | ----------- | ---------- |
+| **area**      | **str**  |             |
+| **type**      | **str**  |             |
+| **key**       | **str**  |             |
+| **required**  | **bool** |             |
+| **reason**    | **str**  |             | [optional] |
+| **can_write** | **bool** |             | [optional] |
 
 ## Example
 
