@@ -339,11 +339,12 @@ src/hcp/
 
 - Neo4j labels stay version-named (`HcpV1*`). A future v2 gets its own `HcpV2*`
   labels and a one-time copy of v1 data, not a shared or migrated label set.
+- **Schema at startup.** The `hcp_v1_*` constraints and indexes are created at
+  startup with the brain's other schema (`models/index.ts` `indexQueries`, run by
+  `createIndices()`), not lazily by the store.
 
 ## Before real users
 
-- **Schema by migration.** Constraints and indexes are created lazily on the first
-  query (`store/neo4j.ts` `ensureSchema`). Create them in a migration instead.
 - **Query paging.** A query considers only the 500 most recently updated entries
   (`QUERY_CANDIDATE_LIMIT`); older ones are never found. Page through all of them.
 - **Entry list paging.** `entries.list` returns the 500 most recently updated entries

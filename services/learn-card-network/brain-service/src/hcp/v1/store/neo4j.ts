@@ -34,56 +34,7 @@ export const HCP_V1_LABELS = [
     'HcpV1RefreshToken',
 ] as const;
 
-const SCHEMA_QUERIES = [
-    'CREATE CONSTRAINT hcp_v1_entry_id IF NOT EXISTS FOR (n:HcpV1ContextEntry) REQUIRE n.id IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_entry_version IF NOT EXISTS FOR (n:HcpV1EntryVersion) REQUIRE (n.entryId, n.version) IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_ref_entry IF NOT EXISTS FOR (n:HcpV1EntryRef) REQUIRE (n.grantId, n.entryId) IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_ref IF NOT EXISTS FOR (n:HcpV1EntryRef) REQUIRE (n.grantId, n.ref) IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_grant_id IF NOT EXISTS FOR (n:HcpV1Grant) REQUIRE n.grantId IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_event_id IF NOT EXISTS FOR (n:HcpV1Event) REQUIRE n.eventId IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_oauth_client_id IF NOT EXISTS FOR (n:HcpV1OAuthClient) REQUIRE n.clientId IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_refresh_token_hash IF NOT EXISTS FOR (n:HcpV1RefreshToken) REQUIRE n.tokenHash IS UNIQUE',
-    'CREATE INDEX hcp_v1_refresh_family IF NOT EXISTS FOR (n:HcpV1RefreshToken) ON (n.familyId)',
-    'CREATE INDEX hcp_v1_refresh_grant IF NOT EXISTS FOR (n:HcpV1RefreshToken) ON (n.grantId)',
-    'CREATE INDEX hcp_v1_entry_subject IF NOT EXISTS FOR (n:HcpV1ContextEntry) ON (n.subjectDid, n.updatedAt)',
-    'CREATE INDEX hcp_v1_version_subject IF NOT EXISTS FOR (n:HcpV1EntryVersion) ON (n.subjectDid)',
-    'CREATE INDEX hcp_v1_grant_subject IF NOT EXISTS FOR (n:HcpV1Grant) ON (n.subjectDid, n.status)',
-    'CREATE INDEX hcp_v1_event_subject IF NOT EXISTS FOR (n:HcpV1Event) ON (n.subjectDid, n.timestamp)',
-];
-
-let schemaReady: Promise<void> | undefined;
-
-/**
- * Idempotent; competing cold starts may race on DDL, which is tolerated.
- * TODO(before real users): create these in a migration, not lazily (README).
- */
-const ensureSchema = (): Promise<void> => {
-    schemaReady ??= (async (): Promise<void> => {
-        const session = neogma.driver.session();
-        try {
-            for (const query of SCHEMA_QUERIES) {
-                try {
-                    await session.executeWrite(tx => tx.run(query));
-                } catch (error) {
-                    if (
-                        (error as { code?: string } | null)?.code !==
-                        'Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists'
-                    )
-                        throw error;
-                }
-            }
-        } finally {
-            await session.close();
-        }
-    })().catch((error: unknown) => {
-        schemaReady = undefined;
-        throw error;
-    });
-    return schemaReady;
-};
-
 const write = async <T>(fn: (tx: ManagedTransaction) => Promise<T>): Promise<T> => {
-    await ensureSchema();
     const session = neogma.driver.session();
     try {
         return await session.executeWrite(fn);
@@ -93,7 +44,6 @@ const write = async <T>(fn: (tx: ManagedTransaction) => Promise<T>): Promise<T> 
 };
 
 const read = async <T>(fn: (tx: ManagedTransaction) => Promise<T>): Promise<T> => {
-    await ensureSchema();
     const session = neogma.driver.session();
     try {
         return await session.executeRead(fn);
