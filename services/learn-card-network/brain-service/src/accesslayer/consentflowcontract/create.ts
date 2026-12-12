@@ -8,6 +8,7 @@ import { DbContractType } from 'types/consentflowcontract';
 import { flattenObject, inflateObject } from '@helpers/objects.helpers';
 
 export const createConsentFlowContract = async ({
+    id: fixedId,
     contract,
     ownerProfileId,
     referralProgram,
@@ -24,6 +25,11 @@ export const createConsentFlowContract = async ({
     image = '',
     expiresAt,
 }: {
+    /**
+     * A fixed id instead of a random one, for a contract the brain provisions itself
+     * (LC-2461: one per HCP OAuth client). Nothing is created when it already exists.
+     */
+    id?: string;
     contract: ConsentFlowContractType;
     ownerProfileId: string;
     referralProgram?: string;
@@ -40,7 +46,7 @@ export const createConsentFlowContract = async ({
     image?: string;
     expiresAt?: string;
 }): Promise<DbContractType> => {
-    const id = uuid();
+    const id = fixedId ?? uuid();
     const createdAt = new Date().toISOString();
     const uniqueRecipientIds = [...new Set(recipientIds)].filter(id => id !== ownerProfileId);
     const uniqueWriterIds = [...new Set(writerIds)];
@@ -65,6 +71,7 @@ export const createConsentFlowContract = async ({
     const query = new QueryBuilder(
         new BindParam({
             ownerProfileId,
+            id,
             referralProgram: referralProgram ?? null,
             recipientIds: uniqueRecipientIds,
             writerIds: uniqueWriterIds,
@@ -108,6 +115,12 @@ export const createConsentFlowContract = async ({
                WITH owner WHERE NOT EXISTS {
                    MATCH (owner)<-[:CREATED_BY]-(:ConsentFlowContract {referralProgram: $referralProgram})
                }`
+                    : ''
+            }
+            ${
+                fixedId
+                    ? `SET owner.fixedContractLock = coalesce(owner.fixedContractLock, 0) + 1
+               WITH owner WHERE NOT EXISTS { MATCH (:ConsentFlowContract {id: $id}) }`
                     : ''
             }
             OPTIONAL MATCH (recipient:Profile) WHERE recipient.profileId IN $recipientIds

@@ -11,7 +11,7 @@ import { z } from 'zod';
 
 import { openRoute, privateScopedRoute, t } from '@routes';
 
-import { oauthConsentConfig } from './ports';
+import { ensureOAuthClientContract, oauthConsentConfig } from './ports';
 import {
     ContractOfferInputSchema,
     ContractOfferSchema,
@@ -35,6 +35,7 @@ import {
     OAuthDenyInputSchema,
     OAuthApproveResultSchema,
     OAuthDenyResultSchema,
+    OAuthContractResultSchema,
     QueryInputSchema,
     QueryResultSchema,
     ReviseEntryInputSchema,
@@ -54,7 +55,12 @@ import { HcpV1Error, type HcpV1ErrorType } from './service/errors';
 import { exportContext, listAudit, listOwnEntries } from './service/governance';
 import { createGrant, getContractOffer, getGrant, listGrants, revokeGrant } from './service/grants';
 import { hcpV1Meta } from './service/meta';
-import { approveOAuthRequest, denyOAuthRequest } from './service/oauth-consent';
+import {
+    approveOAuthFromTerms,
+    approveOAuthRequest,
+    denyOAuthRequest,
+    prepareOAuthConsent,
+} from './service/oauth-consent';
 import { createNeo4jHcpV1DepsFactory } from './neo4j-deps';
 
 const depsFor = createNeo4jHcpV1DepsFactory();
@@ -395,6 +401,44 @@ const oauthRouter = t.router({
         .output(OAuthApproveResultSchema)
         .mutation(({ ctx, input }) =>
             approveOAuthRequest(depsFor(), callerOf(ctx.user), input, requireOAuthConsentConfig())
+        ),
+    contract: hcpRoute
+        .meta({
+            openapi: {
+                protect: true,
+                method: 'POST',
+                path: '/hcp/v1/oauth/contract',
+                tags: TAGS,
+                summary: "An HCP OAuth client's ConsentFlow contract",
+                description:
+                    "LearnCard addition (LC-2461), Context Subject only. Verifies the HCP OAuth AS's signed request ticket and returns the ConsentFlow contract the person accepts to let the client in: one per client and set of requested categories, created on first use. Accepting it and issuing the grant from the terms comes before oauth.approveFromTerms.",
+            },
+            requiredScope: WRITE,
+        })
+        .input(OAuthDenyInputSchema)
+        .output(OAuthContractResultSchema)
+        .mutation(({ ctx, input }) =>
+            prepareOAuthConsent(callerOf(ctx.user), input, requireOAuthConsentConfig(), contract =>
+                ensureOAuthClientContract(contract, ctx.domain)
+            )
+        ),
+    approveFromTerms: hcpRoute
+        .meta({
+            openapi: {
+                protect: true,
+                method: 'POST',
+                path: '/hcp/v1/oauth/approve-from-terms',
+                tags: TAGS,
+                summary: 'Allow an HCP OAuth client from ConsentFlow terms',
+                description:
+                    "LearnCard addition (LC-2461), Context Subject only. Verifies the HCP OAuth AS's signed request ticket, finds the grant the person's ConsentFlow terms issued to the client during this sign-in, and returns the AS URL that completes it. The token follows those terms.",
+            },
+            requiredScope: WRITE,
+        })
+        .input(OAuthDenyInputSchema)
+        .output(OAuthApproveResultSchema)
+        .mutation(({ ctx, input }) =>
+            approveOAuthFromTerms(depsFor(), callerOf(ctx.user), input, requireOAuthConsentConfig())
         ),
     deny: hcpRoute
         .meta({

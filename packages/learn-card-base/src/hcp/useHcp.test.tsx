@@ -14,7 +14,8 @@ import {
     useHcpChange,
     useHcpContractOffer,
     useHcpEntries,
-    useHcpOAuthApprove,
+    useHcpOAuthApproveFromTerms,
+    useHcpOAuthContract,
     useHcpOAuthDeny,
 } from './useHcp';
 
@@ -39,7 +40,10 @@ const makeHcp = () => ({
         revoke: { mutate: vi.fn().mockResolvedValue({ grantId: 'g1', status: 'revoked' }) },
     },
     oauth: {
-        approve: {
+        contract: {
+            mutate: vi.fn().mockResolvedValue({ contractUri: 'lc:oauth', clientDid: 'did:web:c' }),
+        },
+        approveFromTerms: {
             mutate: vi.fn().mockResolvedValue({
                 completeUrl: 'http://as.test/oauth/consent/complete?assertion=a',
                 grantId: 'g2',
@@ -167,14 +171,25 @@ describe('HCP hooks', () => {
         expect(result.current.data).toEqual({ contractUri: 'lc:c', version: 2 });
     });
 
-    it('approves an OAuth request ticket and returns where to finish signing in', async () => {
+    it("resolves an OAuth request ticket to the client's ConsentFlow contract (LC-2461)", async () => {
         const { hcp, wrapper } = setup();
-        const { result } = renderHook(() => useHcpOAuthApprove(), { wrapper });
+        const { result } = renderHook(() => useHcpOAuthContract(), { wrapper });
         let out: unknown;
         await act(async () => {
             out = await result.current.mutateAsync({ ticket: 't.k.n' });
         });
-        expect(hcp.oauth.approve.mutate).toHaveBeenCalledWith({ ticket: 't.k.n' });
+        expect(hcp.oauth.contract.mutate).toHaveBeenCalledWith({ ticket: 't.k.n' });
+        expect(out).toEqual({ contractUri: 'lc:oauth', clientDid: 'did:web:c' });
+    });
+
+    it('approves an OAuth request ticket from terms and returns where to finish signing in', async () => {
+        const { hcp, wrapper } = setup();
+        const { result } = renderHook(() => useHcpOAuthApproveFromTerms(), { wrapper });
+        let out: unknown;
+        await act(async () => {
+            out = await result.current.mutateAsync({ ticket: 't.k.n' });
+        });
+        expect(hcp.oauth.approveFromTerms.mutate).toHaveBeenCalledWith({ ticket: 't.k.n' });
         expect(out).toEqual({
             completeUrl: 'http://as.test/oauth/consent/complete?assertion=a',
             grantId: 'g2',

@@ -53,3 +53,16 @@ describe('outcome privacy summaries', () => {
         expect(buildPermissionText(record)).not.toContain('Selected outcomes');
     });
 });
+
+describe('HCP privacy summaries (LC-2461)', () => {
+    it('counts the HCP categories the person chose as read access', () => {
+        const record = outcomeOnly();
+        record.terms.outcomes = [];
+        record.terms.hcp = { categories: ['general_preferences', 'health_context'] };
+        expect(summarizeContractPermissions(record)).toEqual({ read: 2, write: 0 });
+        expect(summarizeConsent([record]).canRead).toBe(1);
+
+        record.terms.hcp = { categories: [] };
+        expect(summarizeContractPermissions(record)).toEqual({ read: 0, write: 0 });
+    });
+});

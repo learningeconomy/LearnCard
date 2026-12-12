@@ -8,10 +8,14 @@ import { ProfileType } from 'types/profile';
 export const transformProfileId = (rawInput: string): string =>
     rawInput.toLowerCase().replaceAll(':', '%3A');
 
-export const PublicProfileIdValidator = LCNProfileValidator.shape.profileId.refine(
-    profileId => !transformProfileId(profileId).startsWith('sample-'),
-    { message: 'Profile IDs beginning with "sample-" are reserved.' }
-);
+export const PublicProfileIdValidator = LCNProfileValidator.shape.profileId
+    .refine(profileId => !transformProfileId(profileId).startsWith('sample-'), {
+        message: 'Profile IDs beginning with "sample-" are reserved.',
+    })
+    // LC-2461: the brain owns these: each stands for an HCP OAuth client and owns its contract.
+    .refine(profileId => !transformProfileId(profileId).startsWith('hcp-oauth-'), {
+        message: 'Profile IDs beginning with "hcp-oauth-" are reserved.',
+    });
 
 /** Legacy service flags never override an explicit child classification. */
 export const isServiceProfileExemptFromGuardianship = (

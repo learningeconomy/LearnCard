@@ -27,7 +27,12 @@ import { AddReferralOutcomeButton } from '../../components/contract-requests/Add
 import ConsentFlowVerifiableDataSharingItem from './ConsentFlowVerifiableDataSharingItem';
 import ConsentFlowHcpAccess from './ConsentFlowHcpAccess';
 import { allowHcpFromTerms } from 'learn-card-base/hcp/allowFromTerms';
-import { chosenHcpCategories, hasHcpSection, needsHcpChoice } from './hcpTerms';
+import {
+    chosenHcpCategories,
+    hasHcpSection,
+    isOAuthClientContract,
+    needsHcpChoice,
+} from './hcpTerms';
 
 import { curriedStateSlice } from '@learncard/helpers';
 import * as m from '../../paraglide/messages.js';
@@ -601,7 +606,9 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                     guardedAction(() => {})
                                 );
                                 // LC-2421: a category switched on needs a grant; switching
-                                // one off already narrows the app's access.
+                                // one off already narrows the app's access. Not for an OAuth
+                                // client's contract (LC-2461): its host stays connected on the
+                                // grant from its sign-in.
                                 const before = chosenHcpCategories(
                                     initialTerms,
                                     contractDetails.contract
@@ -610,7 +617,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                     terms,
                                     contractDetails.contract
                                 ).some(category => !before.includes(category));
-                                if (added) {
+                                if (added && !isOAuthClientContract(contractDetails)) {
                                     // Only agents the person already connected: editing terms
                                     // here must not reach the contract's other agents.
                                     await allowHcpFromTerms(await initWallet(), {

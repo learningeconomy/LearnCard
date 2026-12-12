@@ -38,6 +38,7 @@ import { useAiConsentToggle } from '../../hooks/useAiConsentToggle';
 import { useContractProfileFieldLabel } from '../../hooks/useContractProfileFieldLabel';
 import TransP from '../../i18n/TransP';
 import { buildPermissionText } from './consentSummary';
+import { categoryName } from '../../pages/hcp/hcpModel';
 import { hasOpenNewOptionsWindow } from '@learncard/helpers';
 
 type ManageDataSharingModalProps = {
@@ -601,7 +602,8 @@ const PermissionsList: React.FC<{ contract: ConsentedContract }> = ({ contract }
               .map(([category]) => category)
         : [];
 
-    const hasReadCategories = acceptedReadCategories.length > 0;
+    const hcpCategories = contract.terms?.hcp?.categories ?? [];
+    const hasReadCategories = acceptedReadCategories.length > 0 || hcpCategories.length > 0;
     const hasWriteCategories = acceptedWriteCategories.length > 0;
     const outcomeCount = contract.terms?.outcomes?.length ?? 0;
 
@@ -646,6 +648,14 @@ const PermissionsList: React.FC<{ contract: ConsentedContract }> = ({ contract }
                                 </span>
                             );
                         })}
+                        {hcpCategories.map(category => (
+                            <span
+                                key={`hcp:${category}`}
+                                className="inline-flex items-center gap-1 px-2 py-1 bg-white text-cyan-700 rounded-full text-xs font-medium border border-cyan-200"
+                            >
+                                {categoryName(category)}
+                            </span>
+                        ))}
                     </div>
                 ) : !outcomeCount ? (
                     <p className="text-xs text-cyan-600 italic">

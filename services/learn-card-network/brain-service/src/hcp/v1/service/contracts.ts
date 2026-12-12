@@ -43,6 +43,17 @@ export const liveTerms = (terms: HcpTerms | null, now: Date): terms is HcpTerms 
 export const namesContract = (contractUri: string, contractId: string): boolean =>
     contractUri.endsWith(`:${contractId}`);
 
+/**
+ * LC-2461: the id prefix the brain reserves for what it provisions for an HCP OAuth
+ * client (the client's service profile and its contract). No person can take a profile id
+ * with it (PublicProfileIdValidator).
+ */
+export const OAUTH_CLIENT_ID_PREFIX = 'hcp-oauth-';
+
+/** Whether this contract is one the brain made for an OAuth client's sign-in. */
+export const isOAuthClientContract = (contract: Pick<HcpContract, 'owner'>): boolean =>
+    contract.owner.profileId.startsWith(OAUTH_CLIENT_ID_PREFIX);
+
 /** The access a contract's HCP section grants, or null when it is not valid HCP access. */
 export const contractAccess = (hcp: ConsentFlowContractHcp): AccessDetail[] | null => {
     const parsed = AccessDetailSchema.safeParse({

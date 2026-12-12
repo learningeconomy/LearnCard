@@ -2,7 +2,25 @@
  * LC-2421: the person's HCP choice lives in their ConsentFlow terms (`terms.hcp`), a
  * subset of the categories the contract's HCP section offers.
  */
-import type { ConsentFlowContract, ConsentFlowTerms } from '@learncard/types';
+import type {
+    ConsentFlowContract,
+    ConsentFlowContractDetails,
+    ConsentFlowTerms,
+} from '@learncard/types';
+
+/**
+ * LC-2461: the brain gives the contract of an HCP OAuth client's sign-in an id with this
+ * prefix (the last segment of its URI, `...:contract:<id>`).
+ */
+const OAUTH_CLIENT_CONTRACT_PREFIX = 'hcp-oauth-';
+
+/**
+ * Whether this is the contract an OAuth client signs in through. The host holds a token
+ * bound to the grant from its sign-in, so the grant is not re-issued from Privacy & data:
+ * a new grant would supersede that one and disconnect the host.
+ */
+export const isOAuthClientContract = (details: Pick<ConsentFlowContractDetails, 'uri'>): boolean =>
+    details.uri.split(':').pop()?.startsWith(OAUTH_CLIENT_CONTRACT_PREFIX) === true;
 
 export const contractHcpCategories = (contract: ConsentFlowContract | undefined): string[] =>
     contract?.hcp?.categories ?? [];

@@ -5,15 +5,22 @@
  */
 import { GetPublicKeyCommand, KMSClient, SignCommand } from '@aws-sdk/client-kms';
 import { environment } from '@environment';
+import { neogma } from '@instance';
+import { createConsentFlowContract } from '@accesslayer/consentflowcontract/create';
 import {
+    getContractDetailsById,
     getContractDetailsByUri,
     getContractTermsByUri,
 } from '@accesslayer/consentflowcontract/relationships/read';
 import { getServerDidWebDID } from '@helpers/learnCard.helpers';
-import { getUriParts } from '@helpers/uri.helpers';
+import { constructUri, getUriParts } from '@helpers/uri.helpers';
 
 import type { HcpContracts } from './service/deps';
-import { hcpMaxTokenLifetimeSeconds, type OAuthConsentConfig } from './service/oauth-consent';
+import {
+    hcpMaxTokenLifetimeSeconds,
+    type OAuthClientContract,
+    type OAuthConsentConfig,
+} from './service/oauth-consent';
 import {
     isProductionTenant,
     parseHcpOAuthTenants,
@@ -28,6 +35,14 @@ import {
 
 /** The HCP Provider identifier: this brain instance's did:web. */
 export const providerId = (): string => getServerDidWebDID();
+
+/**
+ * ConsentFlow stores "no expiry" as a blank string as well as no value (the app's
+ * Privacy & data edit sends `expiresAt: ''`), and treats both as open-ended
+ * (isConsentExpiryActive). HCP reads them the same way.
+ */
+const expiryOrNull = (expiresAt: string | null | undefined): string | null =>
+    expiresAt?.trim() ? expiresAt : null;
 
 /** ConsentFlow contracts, read through the brain's contract access layer (LC-2421). */
 export const contracts: HcpContracts = {
@@ -52,7 +67,7 @@ export const contracts: HcpContracts = {
                 displayName: contractOwner.displayName || contractOwner.profileId,
             },
             status: contract.status ?? 'active',
-            expiresAt: contract.expiresAt ?? null,
+            expiresAt: expiryOrNull(contract.expiresAt),
             hcp: contract.contract.hcp ?? null,
         };
     },
@@ -72,10 +87,136 @@ export const contracts: HcpContracts = {
             consenterDid: details.consenter.did,
             contractId: details.contract.id,
             status: details.terms.status,
-            expiresAt: details.terms.expiresAt ?? null,
+            expiresAt: expiryOrNull(details.terms.expiresAt),
             hcpCategories: details.terms.terms.hcp?.categories ?? null,
         };
     },
+};
+
+const isDeadlock = (error: unknown): boolean =>
+    [error, (error as { cause?: unknown } | undefined)?.cause].some(
+        candidate =>
+            (candidate as { code?: string } | undefined)?.code ===
+            'Neo.TransientError.Transaction.DeadlockDetected'
+    );
+
+/**
+ * LC-2461: the schema the OAuth client's contract creation relies on. `Profile` has no
+ * uniqueness constraint on `profileId`, so two concurrent MERGEs of the same new owner can
+ * each create one. A MERGE on this lock label is atomic only with its uniqueness
+ * constraint, so no read or write of an OAuth client's contract runs before it exists.
+ */
+export const HCP_OAUTH_SCHEMA_QUERIES = [
+    'CREATE CONSTRAINT hcp_oauth_client_lock_unique IF NOT EXISTS FOR (l:HcpOAuthClientLock) REQUIRE (l.key) IS UNIQUE',
+] as const;
+
+const SCHEMA_ATTEMPTS = 5;
+
+let oauthSchemaReady: Promise<void> | undefined;
+
+/**
+ * Creates the OAuth client schema, once per process. The Docker entry runs it after the
+ * brain's other schema and its migration, before serving, so a failure stops startup; a
+ * Lambda, which has no boot step, creates it on the first sign-in. It rejects if a
+ * statement fails and doesn't keep the failure: the next call tries again. A deadlock or
+ * other transient error retries the statement, and a peer that created the same rule
+ * first counts as done.
+ */
+export const ensureHcpOAuthSchema = (): Promise<void> => {
+    oauthSchemaReady ??= (async (): Promise<void> => {
+        const session = neogma.driver.session();
+        try {
+            for (const query of HCP_OAUTH_SCHEMA_QUERIES) {
+                for (let attempt = 1; ; attempt++) {
+                    try {
+                        await session.executeWrite(tx => tx.run(query));
+                        break;
+                    } catch (error) {
+                        const { code, retriable } = (error ?? {}) as {
+                            code?: string;
+                            retriable?: boolean;
+                        };
+                        if (code === 'Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists')
+                            break;
+                        const transient =
+                            retriable === true ||
+                            code === 'Neo.TransientError.Transaction.DeadlockDetected';
+                        if (!transient || attempt === SCHEMA_ATTEMPTS) throw error;
+                        await new Promise(resolve => setTimeout(resolve, 100 * attempt));
+                    }
+                }
+            }
+        } finally {
+            await session.close();
+        }
+    })().catch((error: unknown) => {
+        oauthSchemaReady = undefined;
+        throw error;
+    });
+    return oauthSchemaReady;
+};
+
+/**
+ * LC-2461: the OAuth client's ConsentFlow contract, created on first use. Its owner is a
+ * private service profile standing for the client (never searchable or connectable),
+ * created with it. Concurrent first sign-ins are serialized on one HcpOAuthClientLock node
+ * per client, whose uniqueness constraint ensureHcpOAuthSchema creates. The contract id
+ * is fixed, so concurrent first sign-ins create it once: the loser finds it already there.
+ */
+export const ensureOAuthClientContract = async (
+    spec: OAuthClientContract,
+    domain: string
+): Promise<string> => {
+    // Before the lookup too: nothing reads or writes a client's contract without the schema.
+    await ensureHcpOAuthSchema();
+    const uri = constructUri('contract', spec.contractId, domain);
+    if (await getContractDetailsById(spec.contractId)) return uri;
+    const { profileId, displayName } = spec.owner;
+    const did = spec.hcp.agents[0];
+    const owner = await neogma.queryRunner.run(
+        `MERGE (lock:HcpOAuthClientLock {key: $profileId})
+        SET lock.locks = coalesce(lock.locks, 0) + 1
+        WITH lock
+        MERGE (owner:Profile {profileId: $profileId})
+        ON CREATE SET owner.did = $did, owner.displayName = $displayName,
+            owner.displayNameLower = toLower($displayName), owner.shortBio = '', owner.bio = '',
+            owner.isServiceProfile = true, owner.profileVisibility = 'private',
+            owner.allowConnectionRequests = 'invite_only'
+        RETURN owner.did AS did`,
+        // The client's keyless HCP DID: nobody can sign as it, so nobody can sign in as
+        // this profile.
+        { profileId, displayName, did }
+    );
+    // The profile id is reserved (PublicProfileIdValidator); this also refuses any
+    // profile that got it some other way, so no person ever owns a client's contract.
+    if (owner.records[0]?.get('did') !== did) {
+        throw new Error(`Profile ${profileId} does not stand for ${did}`);
+    }
+    // Concurrent first sign-ins all reach here: the owner's lock (see createConsentFlowContract)
+    // lets one create the contract and the rest find it, but Neo4j may pick one as a
+    // deadlock victim first. That is transient, so try again; a loser that finds the
+    // contract already made is done.
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await createConsentFlowContract({
+                id: spec.contractId,
+                ownerProfileId: profileId,
+                name: spec.name,
+                description: spec.description,
+                reasonForAccessing: spec.description,
+                contract: {
+                    read: { credentials: { categories: {} }, personal: {} },
+                    write: { credentials: { categories: {} }, personal: {} },
+                    hcp: spec.hcp,
+                },
+            });
+            return uri;
+        } catch (error) {
+            if (await getContractDetailsById(spec.contractId)) return uri;
+            if (!isDeadlock(error) || attempt === 5) throw error;
+            await new Promise(resolve => setTimeout(resolve, 50 * attempt));
+        }
+    }
 };
 
 /** The `auth.<tenant>` AS records this deployment serves (HCP_OAUTH_TENANTS). */

@@ -1,7 +1,7 @@
 /**
  * Enforces the HCP coupling rule (see v1/README.md "Coupling"):
- *  - only `src/app.ts` (the router) and the profile delete (the subject-data
- *    cascade) import `src/hcp`, and only its index;
+ *  - only `src/app.ts` (the router), the Docker entry (the schema step) and the profile
+ *    delete (the subject-data cascade) import `src/hcp`, and only its index;
  *  - nothing outside `src/hcp` imports a version folder;
  *  - non-version siblings under `src/hcp` (e.g. `oauth/`) may import a version;
  *  - inside a version, brain internals are imported only by its ports, its Neo4j
@@ -38,7 +38,7 @@ const target = (file: string, specifier: string): string | null => {
 };
 
 /** Files outside `src/hcp` that may import its index, and nothing deeper. */
-const ROOT_IMPORTERS = new Set(['app.ts', 'accesslayer/profile/delete.ts']);
+const ROOT_IMPORTERS = new Set(['app.ts', 'docker-entry.ts', 'accesslayer/profile/delete.ts']);
 
 const inside = (path: string, dir: string): boolean => !relative(dir, path).startsWith('..');
 
@@ -59,7 +59,7 @@ describe('HCP module coupling', () => {
         expect(versions).toContain('v1');
     });
 
-    it('is imported only by app.ts and the profile delete, and only through its index', () => {
+    it('is imported only by app.ts, docker-entry.ts and the profile delete, and only through its index', () => {
         const violations = srcFiles
             .filter(file => !inside(file, HCP))
             .flatMap(file =>

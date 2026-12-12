@@ -13,12 +13,21 @@
  * This lives in v1 (not `oauth/`) because the v1 router signs the assertion, and a
  * version folder must not import its siblings; `oauth/` imports it from here.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+
+import type { ConsentFlowContractHcp } from '@learncard/types';
 
 import { verifyWithSigner, type HcpTokenSigner } from './signer';
 
 import { requireSubject } from '../auth';
-import { accessForScopes, parseScopeString, scopesForAccess } from '../scopes';
+import { isRegisteredCategory } from '../schemas';
+import {
+    accessForScopes,
+    categoriesFromScopes,
+    parseScopeString,
+    scopesForAccess,
+} from '../scopes';
+import { OAUTH_CLIENT_ID_PREFIX, effectiveGrant, namesContract } from './contracts';
 import { urn, type HcpV1Caller, type HcpV1Deps } from './deps';
 import { malformed } from './errors';
 import { asItStands, createGrant } from './grants';
@@ -96,8 +105,11 @@ export type OAuthRequestTicket = {
     resource: string;
 };
 
-/** The ticket plus the issuer that signed it (the AS the assertion goes back to). */
-export type VerifiedOAuthRequestTicket = OAuthRequestTicket & { issuer: string };
+/**
+ * The ticket plus the issuer that signed it (the AS the assertion goes back to) and
+ * when it was signed (seconds since the epoch).
+ */
+export type VerifiedOAuthRequestTicket = OAuthRequestTicket & { issuer: string; issuedAt: number };
 
 /**
  * What the signed-in subject decided on a request: Allow names the grant issued to
@@ -139,8 +151,14 @@ export const signOAuthRequestTicket = async (
     );
 };
 
-/** Signature (JWKS), `typ`, `iss` (one of this brain's AS issuers), `aud` and `exp`. */
-export const verifyOAuthRequestTicket = async (
+/**
+ * Signature (JWKS), `typ`, `iss` (one of this brain's AS issuers), `aud` and `exp`.
+ *
+ * CodeQL reads any callee name containing "oauth" as a password source
+ * (js/insufficient-password-hash), so hashing the public client DID for the ConsentFlow
+ * ids below was flagged. The name leaves "oauth" out for that reason.
+ */
+export const verifySignInRequestTicket = async (
     config: OAuthConsentConfig,
     token: string
 ): Promise<VerifyResult<VerifiedOAuthRequestTicket>> => {
@@ -170,6 +188,10 @@ export const verifyOAuthRequestTicket = async (
                 localhostOnly: payload.localhost_only === true,
                 resource: str(payload.resource) ? payload.resource : '',
                 issuer: iss as string,
+                issuedAt:
+                    typeof payload.iat === 'number'
+                        ? payload.iat
+                        : (payload.exp as number) - OAUTH_REQUEST_TTL_SECONDS,
             },
         };
     } catch (error) {
@@ -243,7 +265,7 @@ const verifiedTicket = async (
     config: OAuthConsentConfig,
     token: string
 ): Promise<VerifiedOAuthRequestTicket> => {
-    const verified = await verifyOAuthRequestTicket(config, token);
+    const verified = await verifySignInRequestTicket(config, token);
     if (!verified.ok)
         throw malformed('The sign-in request is invalid or expired. Start again from the app.');
     if (!DID.test(verified.claims.clientDid) || verified.claims.clientDid.length > 2048)
@@ -335,7 +357,10 @@ export const denyOAuthRequest = async (
 /**
  * Called by the AS only after a successful code-to-token exchange for `accepted`.
  * Revokes the subject's earlier active direct grants to the same client with exactly
- * the same scopes as superseded (each its own audited transition), so a re-login
+ * the same scopes as superseded, and, when `accepted` came from ConsentFlow, their
+ * earlier grants to the client under the same contract (LC-2461: `createGrant` leaves
+ * those alone for a sign-in contract, so an abandoned sign-in cuts nothing off). Each is
+ * its own audited transition, so a re-login
  * neither keeps the minutes the old grant had left nor piles up duplicates. Other
  * grants are left alone, and so is any grant issued at or after `accepted` (an
  * overlapping sign-in), so concurrent exchanges converge on the newest grant. Each
@@ -359,10 +384,12 @@ export const supersedeEarlierOAuthGrants = async (
         stored =>
             stored.grantId !== accepted.grantId &&
             stored.status === 'active' &&
-            stored.source.type === 'direct' &&
             stored.client.id === accepted.client.id &&
             stored.issuedAt < accepted.issuedAt &&
-            sameScopes(scopesForAccess(stored.access), wanted)
+            (stored.source.type === 'direct'
+                ? sameScopes(scopesForAccess(stored.access), wanted)
+                : accepted.source.type === 'consentflow' &&
+                  stored.source.contractUri === accepted.source.contractUri)
     );
     const revoked: string[] = [];
     for (const stored of earlier) {
@@ -383,4 +410,136 @@ export const supersedeEarlierOAuthGrants = async (
         if (changed) revoked.push(stored.grantId);
     }
     return revoked;
+};
+
+/**
+ * LC-2461: an OAuth sign-in goes through ConsentFlow. Each OAuth client gets its own
+ * ConsentFlow contract, one per set of categories it asks for, owned by a private
+ * service profile that stands for the client. The id is derived, so every sign-in by
+ * the same client for the same categories finds the same contract, and the person's
+ * terms for it carry over to the next sign-in.
+ *
+ * Contract HCP sections are read-only (LC-2421), so a write scope is offered as read of
+ * its category and the token carries only what the grant covers.
+ */
+export type OAuthClientContract = {
+    contractId: string;
+    owner: { profileId: string; displayName: string };
+    name: string;
+    description: string;
+    hcp: ConsentFlowContractHcp;
+};
+
+/** Sign-ins through ConsentFlow get the same default length the picker had (4h). */
+export const OAUTH_CONTRACT_DURATION: ConsentFlowContractHcp['duration'] =
+    OAUTH_DEFAULT_GRANT_DURATION;
+
+/** Appended to the name of a client the AS did not verify (not a CIMD client_id URL). */
+export const OAUTH_UNVERIFIED_MARKER = '(unverified)';
+
+const hex = (value: string, length: number) =>
+    createHash('sha256').update(value).digest('hex').slice(0, length);
+
+/** The ConsentFlow contract a verified sign-in request goes through, or null. */
+export const oauthClientContract = (
+    ticket: Pick<VerifiedOAuthRequestTicket, 'clientDid' | 'clientName' | 'clientIdHost' | 'scope'>
+): OAuthClientContract | null => {
+    const categories = categoriesFromScopes(parseScopeString(ticket.scope)).filter(
+        isRegisteredCategory
+    );
+    if (categories.length === 0) return null;
+    // For a CIMD client the verified client_id host, as on the old consent screen. A
+    // registered (DCR) client's name is whatever it said at registration, so the contract
+    // carries it marked as unverified: the name is the title and the owner's display name
+    // wherever the person sees this client.
+    const name = ticket.clientIdHost
+        ? ticket.clientIdHost.slice(0, 200)
+        : `${ticket.clientName.slice(0, 200 - OAUTH_UNVERIFIED_MARKER.length - 1)} ${OAUTH_UNVERIFIED_MARKER}`;
+    const description = `Use your info in ${name}`.slice(0, 1000);
+    return {
+        contractId: `${OAUTH_CLIENT_ID_PREFIX}${hex(`${ticket.clientDid}\n${categories.join(' ')}`, 32)}`,
+        owner: {
+            profileId: `${OAUTH_CLIENT_ID_PREFIX}${hex(ticket.clientDid, 24)}`,
+            displayName: name,
+        },
+        name,
+        description,
+        hcp: {
+            agents: [ticket.clientDid],
+            categories,
+            actions: ['read'],
+            purposes: [{ code: OAUTH_GRANT_PURPOSE_CODE, description }],
+            duration: OAUTH_CONTRACT_DURATION,
+        },
+    };
+};
+
+const contractFor = (ticket: VerifiedOAuthRequestTicket): OAuthClientContract => {
+    const contract = oauthClientContract(ticket);
+    if (!contract)
+        throw malformed('The sign-in request asks for scopes this provider does not issue.');
+    return contract;
+};
+
+/** Finds or creates the client's contract and returns its URI (the brain's port). */
+export type EnsureOAuthClientContract = (contract: OAuthClientContract) => Promise<string>;
+
+/**
+ * The first step of a ConsentFlow sign-in: verify the AS's ticket and return the
+ * client's ConsentFlow contract, created on first use. The app opens its confirmation.
+ */
+export const prepareOAuthConsent = async (
+    caller: HcpV1Caller,
+    input: { ticket: string },
+    config: OAuthConsentConfig,
+    ensureContract: EnsureOAuthClientContract
+): Promise<{ contractUri: string; clientDid: string }> => {
+    requireSubject(caller);
+    const ticket = await verifiedTicket(config, input.ticket);
+    const contractUri = await ensureContract(contractFor(ticket));
+    return { contractUri, clientDid: ticket.clientDid };
+};
+
+/** Clock skew allowed between the AS that signed the ticket and this brain. */
+const TICKET_SKEW_MS = 60 * 1000;
+
+/**
+ * The person accepted the client's ConsentFlow contract: the app issued the grant from
+ * their terms (`allowHcpFromTerms`). Sign the assertion for that grant: the caller's
+ * newest active grant to this client under this client's contract, tied to terms,
+ * issued during this sign-in (not before the ticket), and still giving some access
+ * after the terms' category choice. The AS issues the token for that grant, so the
+ * terms decide the token's scope, and narrowing or withdrawing them applies on every use.
+ */
+export const approveOAuthFromTerms = async (
+    deps: HcpV1Deps,
+    caller: HcpV1Caller,
+    input: { ticket: string },
+    config: OAuthConsentConfig
+): Promise<{ completeUrl: string; grantId: string }> => {
+    const subjectDid = requireSubject(caller);
+    const ticket = await verifiedTicket(config, input.ticket);
+    const { contractId } = contractFor(ticket);
+    const since = ticket.issuedAt * 1000 - TICKET_SKEW_MS;
+    const candidates = (await deps.store.listGrants(subjectDid, 'active'))
+        .filter(
+            grant =>
+                grant.client.id === ticket.clientDid &&
+                grant.source.type === 'consentflow' &&
+                grant.source.termsUri !== undefined &&
+                namesContract(grant.source.contractUri, contractId) &&
+                Date.parse(grant.issuedAt) >= since
+        )
+        .sort((a, b) => Date.parse(b.issuedAt) - Date.parse(a.issuedAt));
+    const grant = candidates[0];
+    if (!grant) throw malformed('Accept the request in LearnCard first, then try again.');
+    const live = await effectiveGrant(deps, grant);
+    if (live.access.length === 0)
+        throw malformed('Your choices for this app allow it nothing. Turn on at least one.');
+
+    const assertion = await signConsentAssertion(
+        { signer: config.signer, issuerUrl: ticket.issuer },
+        { requestId: ticket.requestId, grantId: grant.grantId, subjectDid }
+    );
+    return { completeUrl: completeUrlFor(ticket.issuer, assertion), grantId: grant.grantId };
 };

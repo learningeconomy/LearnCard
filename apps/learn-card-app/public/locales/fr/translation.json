@@ -11198,15 +11198,12 @@
             "badBody": "Demandez un nouveau lien à l'appli et réessayez.",
             "unverified": "N'autorisez que les applis en qui vous avez confiance. LearnCard ne peut pas confirmer qui a créé ce lien.",
             "offeredBy": "Proposé par le compte LearnCard de {{owner}}.",
-            "appIdLabel": "ID de l'app",
-            "scopesLabel": "Accès demandé",
             "oauthPurpose": "Utiliser vos infos dans {{app}}",
-            "clientHostLabel": "Site de l'app",
             "nameLabel": "Se présente comme",
+            "clientHostLabel": "Site de l'app",
             "redirectHostLabel": "Vous renvoie vers",
             "localhostWarning": "Cette app s'exécute sur cet appareil. Autorisez-la seulement si vous avez lancé cette connexion vous-même.",
-            "ongoingOptIn": "Garder l'accès jusqu'à ce que je l'arrête",
-            "ongoingNote": "{{app}} garde l'accès jusqu'à ce que vous l'arrêtiez dans Apps avec accès."
+            "selfAsserted": "N'importe qui peut choisir ce nom, et LearnCard ne l'a pas vérifié."
         },
         "error": {
             "title": "Un problème est survenu",

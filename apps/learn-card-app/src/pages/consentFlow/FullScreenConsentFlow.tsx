@@ -26,6 +26,7 @@ import ConsentFlowConnecting from './ConsentFlowConnecting';
 import ConsentFlowConfirmation from './ConsentFlowConfirmation';
 import ConsentFlowGetAnAdultPrompt from './ConsentFlowGetAnAdult';
 import { hasHcpSection } from './hcpTerms';
+import type { OAuthClientInfo } from './OAuthClientNotice';
 import { namedHcpApp } from './hcpNamedApp';
 import AiPassportAppProfileConnectedView from '../../components/ai-passport-apps/AiPassportAppProfileConnectedView/AiPassportAppProfileConnectedView';
 
@@ -78,6 +79,13 @@ type FullScreenConsentFlowProps = {
      * offer Connect to the named app when it has no active grant.
      */
     hcpConnect?: boolean;
+    /**
+     * LC-2461: an MCP sign-in for a contract the person already accepted. Continue issues
+     * the grant from their saved terms (to `hcpClient`), then calls successCallback.
+     */
+    continueAfterConsent?: boolean;
+    /** LC-2461: the MCP host signing in; its checked and unchecked details show before Accept. */
+    oauthClient?: OAuthClientInfo;
     onCloseCallback?: () => void;
     onBackCallback?: () => void;
 };
@@ -100,6 +108,8 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
     expectedRequestId,
     hcpClient,
     hcpConnect = false,
+    continueAfterConsent = false,
+    oauthClient,
     onCloseCallback,
     onBackCallback,
 }) => {
@@ -381,6 +391,22 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
             return result;
         });
 
+    const handleContinue = async () => {
+        setStep(ConsentFlowStep.connecting);
+        try {
+            await allowHcp();
+        } catch {
+            presentToast(m['hcp.error.allow'](), {
+                type: ToastTypeEnum.Error,
+                hasDismissButton: true,
+            });
+            setStep(ConsentFlowStep.confirmation);
+            return;
+        }
+        successCallback?.();
+        if (shouldCloseAllModals) closeAllModals();
+    };
+
     const handleNextStep = async () => {
         if (step === ConsentFlowStep.getAnAdult) {
             try {
@@ -411,6 +437,8 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
                 contractDetails={contractDetails}
                 app={app}
                 handleAccept={handleAccept}
+                onContinue={continueAfterConsent ? () => void handleContinue() : undefined}
+                oauthClient={oauthClient}
                 isPreview={isPreview}
                 isPostConsent={isPostConsent || isPostConsentLocal}
                 hcpConnectClient={

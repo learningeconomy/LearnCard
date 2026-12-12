@@ -11261,15 +11261,12 @@
             "badBody": "Ask the app for a new link and try again.",
             "unverified": "Only allow apps you trust. LearnCard can't confirm who made this link.",
             "offeredBy": "Offered by {{owner}}'s LearnCard account.",
-            "appIdLabel": "App ID",
-            "scopesLabel": "Access requested",
             "oauthPurpose": "Use your info in {{app}}",
-            "clientHostLabel": "App's website",
             "nameLabel": "Calls itself",
+            "clientHostLabel": "App's website",
             "redirectHostLabel": "Sends you back to",
             "localhostWarning": "This app runs on this device. Only allow it if you started this sign-in yourself.",
-            "ongoingOptIn": "Keep access until I stop it",
-            "ongoingNote": "{{app}} keeps access until you stop it in Apps with access."
+            "selfAsserted": "Anyone can pick this name, and LearnCard hasn't checked it."
         },
         "error": {
             "title": "Something went wrong",

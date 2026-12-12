@@ -4,12 +4,7 @@ import {
     DEFAULT_PURPOSE_CODE,
     contractGrantRequest,
     grantRequestFor,
-    OAUTH_PURPOSE_CODE,
     parseConsentLink,
-    requestFromOAuth,
-    OAUTH_DEFAULT_DURATION,
-    OAUTH_TEMPORARY_DURATIONS,
-    oauthApproveInput,
     requestFromOffer,
 } from './consentLink';
 
@@ -226,14 +221,6 @@ describe('HCP OAuth sign-in links', () => {
                 canWrite: false,
             },
         });
-        if (parsed.kind !== 'oauth') throw new Error('expected oauth');
-        expect(requestFromOAuth(parsed.signIn, 'Use it')).toEqual({
-            client: { id: DID, name: 'Claude Code' },
-            categories: ['health_context', 'general_preferences'],
-            purpose: { code: OAUTH_PURPOSE_CODE, description: 'Use it' },
-            duration: '4h',
-        });
-        expect(requestFromOAuth(parsed.signIn, 'Use it', 'ongoing').duration).toBe('ongoing');
     });
 
     it('LC-2464: reads the client_id host, redirect host and localhost flag when present', () => {
@@ -253,21 +240,6 @@ describe('HCP OAuth sign-in links', () => {
             NOW
         );
         expect(plain.kind === 'oauth' && 'clientIdHost' in plain.signIn).toBe(false);
-    });
-
-    it('LC-2464: the picker starts at 4h, and ongoing is only sent with its confirmation', () => {
-        expect(OAUTH_DEFAULT_DURATION).toBe('4h');
-        expect(OAUTH_TEMPORARY_DURATIONS).toEqual(['1h', '4h', '24h']);
-        expect(OAUTH_TEMPORARY_DURATIONS).not.toContain('ongoing');
-        expect(oauthApproveInput('t', { duration: '24h', ongoing: false })).toEqual({
-            ticket: 't',
-            duration: '24h',
-        });
-        expect(oauthApproveInput('t', { duration: '1h', ongoing: true })).toEqual({
-            ticket: 't',
-            duration: 'ongoing',
-            confirmOngoing: true,
-        });
     });
 
     it.each([

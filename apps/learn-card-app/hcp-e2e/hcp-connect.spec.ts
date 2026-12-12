@@ -1,5 +1,10 @@
 import { test, expect } from './helpers/fixtures';
-import { allowAndRedeem, openConsent, prepareOAuthSignIn } from './helpers/flows';
+import {
+    allowAndRedeem,
+    expectConsentFlow,
+    openConsent,
+    prepareOAuthSignIn,
+} from './helpers/flows';
 import { exchangeCode, oauthClientDid } from './helpers/oauth';
 import { agentDid, grantsOf, newContract, newPerson, signIn } from './helpers/person';
 import { ISSUER_URL } from './stack';
@@ -119,7 +124,7 @@ test.describe('HCP connect and consent', () => {
         ).toBeGreaterThanOrEqual(1);
     });
 
-    test('OAuth sign-in: Allow hands the client a code that redeems for its grant', async ({
+    test('OAuth sign-in goes through ConsentFlow, and the token follows the terms (LC-2461)', async ({
         page,
     }) => {
         const person = await newPerson();
@@ -129,25 +134,35 @@ test.describe('HCP connect and consent', () => {
         try {
             await openConsent(page, oauth);
             const clientDid = oauthClientDid(oauth.clientId);
-            await expect(page.getByText(clientDid, { exact: true })).toBeVisible();
-            for (const scope of scopes) {
-                await expect(page.getByText(scope, { exact: true })).toBeVisible();
-            }
-            await expect(page.getByRole('radio', { name: '4 hours', exact: true })).toBeChecked();
-            await expect(
-                page.getByText("It can only look. It can't change anything.")
-            ).toBeVisible();
+            // The ConsentFlow confirmation, with a toggle per category, why and how long.
+            await expect(page.getByRole('switch', { name: 'Learning' })).toBeChecked();
+            await expect(page.getByRole('switch', { name: 'Preferences' })).toBeChecked();
+            await expect(page.getByText('Use your info in E2E MCP Host').first()).toBeVisible();
+            await expect(page.getByText('4 hours').first()).toBeVisible();
+            await expect(page.getByRole('radio', { name: '4 hours', exact: true })).toHaveCount(0);
 
+            // The person turns Learning off before accepting.
+            await page.getByRole('switch', { name: 'Learning' }).uncheck();
             const { hit, token } = await allowAndRedeem(page, oauth);
             expect(hit.searchParams.get('state')).toBe(oauth.state);
             expect(hit.searchParams.get('iss')).toBe(ISSUER_URL);
-            expect(token.scope?.split(' ').sort()).toEqual(scopes);
+            expect(token.scope).toBe('hcp:general_preferences:read');
 
             const grants = await grantsOf(person);
             expect(grants).toHaveLength(1);
             expect(grants[0]!.client.id).toBe(clientDid);
+            expect(grants[0]!.source).toMatchObject({ type: 'consentflow' });
+            expect(grants[0]!.access.flatMap(detail => detail.categories)).toEqual([
+                'general_preferences',
+            ]);
             expect(grants[0]!.grantType).toBe('temporary');
             expectExpiresInAbout(grants[0]!.expiresAt, 4);
+
+            // Privacy & data lists it like any other ConsentFlow consent.
+            const consented = await person.wallet.invoke.getConsentedContracts();
+            expect(consented.records.map(record => record.contract.name)).toContain(
+                'E2E MCP Host (unverified)'
+            );
         } finally {
             await oauth.callback.close();
         }
@@ -161,6 +176,8 @@ test.describe('HCP connect and consent', () => {
         const oauth = await prepareOAuthSignIn('E2E Denied Host', 'hcp:general_preferences:read');
         try {
             await openConsent(page, oauth);
+            // Close the confirmation; the page behind it offers Don't Allow.
+            await page.getByRole('button', { name: 'Cancel', exact: true }).click();
             await page.getByRole('button', { name: "Don't Allow", exact: true }).click();
 
             const hit = await oauth.callback.next();
@@ -199,11 +216,7 @@ test.describe('HCP connect and consent', () => {
             await page.waitForURL(url => `${url.pathname}${url.search}` === redirectTo, {
                 timeout: 60_000,
             });
-            await expect(
-                page.getByRole('heading', {
-                    name: 'E2E Later Host would like to see some of your info',
-                })
-            ).toBeVisible({ timeout: 60_000 });
+            await expectConsentFlow(page, 'E2E Later Host');
 
             await allowAndRedeem(page, oauth);
             expect(await grantsOf(person)).toHaveLength(1);
