@@ -102,8 +102,15 @@ export class FakeSignCommand {
 }
 
 export type FakeKms = {
-    privateKey: KeyObject;
+    /** The private key the alias points at right now. */
+    readonly privateKey: KeyObject;
+    /** The key ARN the alias points at right now. */
+    readonly keyArn: string;
     calls: string[];
+    /** KeyId of each Sign call, in order. */
+    signKeyIds: string[];
+    /** Repoint the alias at a fresh key (UpdateAlias); returns the new key ARN. */
+    repointAlias(): string;
     client: { send(command: unknown): Promise<unknown> };
     commands: {
         GetPublicKeyCommand: typeof FakeGetPublicKeyCommand;
@@ -111,25 +118,49 @@ export type FakeKms = {
     };
 };
 
+const ARN_PREFIX = 'arn:aws:kms:us-east-1:000000000000:key/';
+
+/**
+ * One alias over a growing set of keys, like KMS: any KeyId that is not a known key ARN
+ * is the alias and resolves to its current target. GetPublicKey returns the resolved key
+ * ARN as KeyId, the way KMS does; Sign by key ARN uses that key even after a repoint.
+ */
 export const createFakeKms = (
     overrides: Partial<{ KeySpec: string; KeyUsage: string; SigningAlgorithms: string[] }> = {}
 ): FakeKms => {
-    const { privateKey } = generateKeyPairSync('ec', { namedCurve: HCP_JWK_CRV });
+    const keys = new Map<string, KeyObject>();
+    let target = '';
+    const addKey = () => {
+        target = `${ARN_PREFIX}${keys.size.toString().padStart(8, '0')}-0000-4000-8000-000000000000`;
+        keys.set(target, generateKeyPairSync('ec', { namedCurve: HCP_JWK_CRV }).privateKey);
+        return target;
+    };
+    addKey();
+    const resolve = (keyId: string) => (keys.has(keyId) ? keyId : target);
     const calls: string[] = [];
+    const signKeyIds: string[] = [];
     return {
-        privateKey,
+        get privateKey() {
+            return keys.get(target)!;
+        },
+        get keyArn() {
+            return target;
+        },
         calls,
+        signKeyIds,
+        repointAlias: addKey,
         commands: { GetPublicKeyCommand: FakeGetPublicKeyCommand, SignCommand: FakeSignCommand },
         client: {
             async send(command: unknown) {
                 if (command instanceof FakeGetPublicKeyCommand) {
                     calls.push('GetPublicKey');
+                    const keyArn = resolve(command.input.KeyId);
                     return {
-                        KeyId: command.input.KeyId,
+                        KeyId: keyArn,
                         KeySpec: HCP_KMS_KEY_SPEC,
                         KeyUsage: 'SIGN_VERIFY',
                         SigningAlgorithms: [HCP_KMS_SIGNING_ALGORITHM],
-                        PublicKey: createPublicKey(privateKey).export({
+                        PublicKey: createPublicKey(keys.get(keyArn)!).export({
                             format: 'der',
                             type: 'spki',
                         }),
@@ -138,6 +169,7 @@ export const createFakeKms = (
                 }
                 if (command instanceof FakeSignCommand) {
                     calls.push('Sign');
+                    signKeyIds.push(command.input.KeyId);
                     if (
                         command.input.MessageType !== 'DIGEST' ||
                         command.input.Message.length !== HCP_FIELD_BYTES
@@ -145,7 +177,8 @@ export const createFakeKms = (
                         throw new Error('ValidationException: expected a SHA-384 digest');
                     if (command.input.SigningAlgorithm !== HCP_KMS_SIGNING_ALGORITHM)
                         throw new Error('ValidationException: wrong signing algorithm');
-                    return { Signature: signDigestDer(privateKey, command.input.Message) };
+                    const key = keys.get(resolve(command.input.KeyId))!;
+                    return { Signature: signDigestDer(key, command.input.Message) };
                 }
                 throw new Error('unexpected KMS command');
             },
