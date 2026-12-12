@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.90.60
+
+### Patch Changes
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - fix: address post-Ionic-removal regressions across `learn-card-base`, `learn-card-app`, and `scoutpass-app`:
+    - Define `--app-safe-area-*` tokens and modal/chrome safe-area rules in ScoutPass `variables.css` and add `, 0px` fallbacks in `learn-card-base/ui` stylesheets.
+    - Fix mobile tab bar selectors in ScoutPass and LearnCard App `nav.scss`, plus dead `ion-grid`/`ion-spinner` selectors in ScoutPass troop and logout modals.
+    - Fix `AppContent` ancestor detection for `.app-menu`/`.app-popover`, restore `--app-color-primary`/`--app-color-danger` fallback tokens in `overlays.css`, and repair remaining dead `ion-*` CSS rules in `learn-card-base/ui`.
+    - Keep overlay hidden state in React state across prop re-renders, compute popover/toast/loading stack z-index on present, blur focused `<textarea>` elements, fix `CredentialIssuerPopover` dismiss via `dismissClosestOverlay`, and mark `overlayStack.ts` and UI stylesheets in `learn-card-base` `sideEffects`.
+    - Pause `.app-spinner` via `@media (prefers-reduced-motion: reduce)`, remove dead `ReducedMotionManager`, load theme variables and `AppOverlayManager` in Storybook preview, and clean up leftover `@ionic/react` test mocks and `ion-*` E2E selectors.
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - fix: address #2157 review findings after the Ionic removal:
+    - Route Android hardware Back through the overlay stack (Capacitor `backButton` listener): the top-most overlay is dismissed when it allows it, otherwise Back goes back in history, then leaves the app.
+    - Anchor `AppSelect` menus opened from the keyboard (Enter / Space) to the select button instead of the viewport's top-left corner.
+    - `animated={false}` overlays now jump to their visible end state instead of staying at the first keyframe.
+    - ScoutPass Android live reload: `start:android-server` serves plain HTTP so the WebView's `http://localhost:3000` matches the dev server.
+    - `AppSpinner` pauses under `prefers-reduced-motion` again: the per-variant `animation` shorthands were overriding the reduced-motion pause.
+    - Android hardware Back closes an open side menu (`AppMenu`) before going back in history.
+    - iOS: a focused text field that the keyboard covers is scrolled into view when the keyboard opens, replacing Ionic's input scroll assist.
+    - Content padding overrides on `AppContent` use `[&>.app-content-scroll]:px-0` instead of the dead `[&::part(scroll)]:px-0`, so VC modal and boost preview/claim cards are edge to edge again.
+    - Add `NOTICES` with the MIT license text for the vendored Ionic Framework and Ionicons code.
+
+- [`814d934353fb046ef42b8152369fe5e88bc277fc`](https://github.com/learningeconomy/LearnCard/commit/814d934353fb046ef42b8152369fe5e88bc277fc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: move from React Router 5 to React Router 8. learn-card-app now builds with React Router framework mode (SPA mode, `ssr: false`), prerendering static shells for `/login`, `/legal/terms` and `/legal/privacy`; the build fails if HTML for `/s/`, `/share-boost` or `/verify/resume` is ever emitted. Scouts and learn-card-base use React Router 8 in library mode.
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: remove Ionic. learn-card-base, learn-card-app and scouts now run on the app-owned `learn-card-base/ui` components (AppRoot, AppShellRouter, AppTabs, overlays, controls, layout) with Ionic's global CSS vendored under `learn-card-base/ui/global`; `@ionic/react`, `@ionic/react-router`, `@ionic/core`, `ionicons` and `@ionic/cli` are no longer dependencies.
+
+- [`814d934353fb046ef42b8152369fe5e88bc277fc`](https://github.com/learningeconomy/LearnCard/commit/814d934353fb046ef42b8152369fe5e88bc277fc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Follow-up React Router 8 fixes: default `NODE_ENV` to `production` in `docker-build` and `lc.ts` builds, preserve `location.state` on `BoostCMS` leave confirmation, restrict chunk-prefetch HTML injection to app shells in `finalizeStaticBuild`, migrate share-links and visual test harnesses to RR8 routing, and initialize Sentry before mounting Scouts routes so RR8 route instrumentation attaches.
+
+- Updated dependencies []:
+    - @learncard/helpers@2.1.4
+    - @learncard/didkey-plugin@3.0.1
+    - @learncard/lca-api-plugin@6.0.1
+    - @learncard/react@5.0.5
+    - @learncard/sss-key-manager@1.1.3
+
 ## 1.90.59
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
     "name": "@learncard/render-method-plugin",
-    "version": "21.0.0",
+    "version": "22.0.0",
     "engines": {
         "node": ">=24"
     },

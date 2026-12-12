@@ -1,5 +1,14 @@
 # @learncard/linked-claims-plugin
 
+## 1.0.5
+
+### Patch Changes
+
+- Updated dependencies [[`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f)]:
+    - @learncard/types@7.5.0
+    - @learncard/core@11.0.5
+    - @learncard/vc-plugin@2.0.5
+
 ## 1.0.4
 
 ### Patch Changes

@@ -1,5 +1,28 @@
 # @learncard/cli
 
+## 6.1.0
+
+### Minor Changes
+
+- [#2209](https://github.com/learningeconomy/LearnCard/pull/2209) [`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f) Thanks [@goblincore](https://github.com/goblincore)! - Add guided referral setup with a learner preview, safe staging self-test retries, and production review backed by a time-limited staging receipt. The portal and CLI share direct referral validation and contract planning. The LearnCard Network SDK and HTTP API can check delivery of a specific integration event. Webhook configuration can guard changes against the reviewed URL, secret version, and paused state.
+
+### Patch Changes
+
+- Updated dependencies [[`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f)]:
+    - @learncard/types@7.5.0
+    - @learncard/holder-continuity@2.0.5
+    - @learncard/core@11.0.5
+    - @learncard/init@5.0.1
+    - @learncard/network-brain-client@3.1.4
+    - @learncard/didkey-plugin@3.0.1
+    - @learncard/didkit-plugin@2.0.5
+    - @learncard/lca-api-plugin@6.0.1
+    - @learncard/learn-cloud-plugin@3.0.5
+    - @learncard/ler-rs-plugin@1.0.5
+    - @learncard/linked-claims-plugin@1.0.5
+    - @learncard/open-badge-v2-plugin@2.0.5
+    - @learncard/render-method-plugin@22.0.0
+
 ## 6.0.0
 
 ### Major Changes

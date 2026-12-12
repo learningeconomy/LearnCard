@@ -1,6 +1,6 @@
 {
     "name": "@learncard/recognition-mcp",
-    "version": "0.0.4",
+    "version": "0.0.5",
     "private": true,
     "description": "LearnCard Recognition MCP service for badge templates and nominations",
     "type": "module",

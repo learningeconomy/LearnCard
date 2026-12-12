@@ -1,5 +1,12 @@
 # @learncard/sss-key-manager
 
+## 1.1.3
+
+### Patch Changes
+
+- Updated dependencies [[`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f)]:
+    - @learncard/types@7.5.0
+
 ## 1.1.2
 
 ### Patch Changes

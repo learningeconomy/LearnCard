@@ -1,5 +1,13 @@
 # @welibraryos/react-learn-card
 
+## 5.0.5
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/helpers@2.1.4
+    - @learncard/init@5.0.1
+
 ## 5.0.4
 
 ### Patch Changes
