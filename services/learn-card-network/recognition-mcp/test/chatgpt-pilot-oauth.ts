@@ -25,7 +25,11 @@ import {
     type RecognitionOAuthClaims,
 } from '../src/auth';
 
-const CHATGPT_CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
+const CHAT_CALLBACKS = [
+    'https://chatgpt.com/connector_platform_oauth_redirect',
+    'https://claude.ai/api/mcp/auth_callback',
+];
+const CALLBACK_ORIGINS = CHAT_CALLBACKS.map(url => new URL(url).origin).join(' ');
 const ACCESS_SECONDS = 60 * 60;
 const scopes = [RECOGNITION_AUTHOR_SCOPE, RECOGNITION_DRAFT_SCOPE];
 const secret = () => randomBytes(32).toString('base64url');
@@ -40,11 +44,7 @@ const validSecret = (configured: string, submitted: unknown): boolean => {
 };
 
 /** Auth for a single disposable test organization. The host owns the enrollment. */
-export const createChatGptPilotOAuth = (
-    resource: URL,
-    getEnrollment: () => Enrollment,
-    callback = CHATGPT_CALLBACK
-) => {
+export const createChatGptPilotOAuth = (resource: URL, getEnrollment: () => Enrollment) => {
     const consentCode = secret();
     const clients = new Map<string, OAuthClientInformationFull>();
     const pending = new Map<string, Pending>();
@@ -76,7 +76,7 @@ export const createChatGptPilotOAuth = (
                 if (
                     clients.size >= 16 ||
                     info.redirect_uris.length !== 1 ||
-                    info.redirect_uris[0] !== callback ||
+                    !CHAT_CALLBACKS.includes(info.redirect_uris[0]!) ||
                     !['none', 'client_secret_post'].includes(
                         info.token_endpoint_auth_method ?? 'none'
                     )
@@ -94,7 +94,7 @@ export const createChatGptPilotOAuth = (
         },
         authorize: async (client, params, res) => {
             if (
-                params.redirectUri !== callback ||
+                !client.redirect_uris.includes(params.redirectUri) ||
                 params.resource?.href !== resource.href ||
                 !/^[A-Za-z0-9_-]{43}$/.test(params.codeChallenge)
             ) {
@@ -184,19 +184,18 @@ export const createChatGptPilotOAuth = (
             !/^[A-Za-z0-9_-]{43}$/.test(ticket) ||
             !pending.has(ticket)
         ) {
-            return res.status(400).send('The consent expired. Reconnect from ChatGPT.');
+            return res.status(400).send('The consent expired. Reconnect from your chat app.');
         }
         res.set({
             'Cache-Control': 'no-store',
             'Referrer-Policy': 'same-origin',
-            'Content-Security-Policy':
-                "default-src 'none'; form-action 'self' https://chatgpt.com; frame-ancestors 'none'; style-src 'unsafe-inline'",
+            'Content-Security-Policy': `default-src 'none'; form-action 'self' ${CALLBACK_ORIGINS}; frame-ancestors 'none'; style-src 'unsafe-inline'`,
         });
         return res.type('html').send(`<!doctype html><html lang="en">
             <meta charset="utf-8"><meta name="viewport" content="width=device-width">
             <title>Connect to LearnCard Recognition</title>
             <style>body { font: 16px/1.5 system-ui; max-width: 420px; margin: 4rem auto; padding: 0 1rem; color: #18224e; } input, button { font: inherit; padding: .6rem; } input { display: block; max-width: 100%; margin: .5rem 0 1rem; } button { border: 0; border-radius: 20px; background: #18224e; color: white; padding-inline: 1rem; }</style>
-            <h1>Connect Recognition to ChatGPT</h1>
+            <h1>Connect Recognition to your chat app</h1>
             <p>Use the pilot account to create and preview badges and review nominations. A signed-in LearnCard reviewer must separately approve any claims.</p>
             <form method="post">
                 <input type="hidden" name="ticket" value="${ticket}">
@@ -213,7 +212,7 @@ export const createChatGptPilotOAuth = (
             const ticket = req.body.ticket;
             const entry = typeof ticket === 'string' ? pending.get(ticket) : undefined;
             if (req.get('origin') !== resource.origin || !entry || entry.until <= Date.now()) {
-                return res.status(400).send('The consent expired. Reconnect from ChatGPT.');
+                return res.status(400).send('The consent expired. Reconnect from your chat app.');
             }
             if (consentFailures >= 12) return res.status(429).send('Restart the pilot to connect.');
             if (!validSecret(consentCode, req.body.key)) {

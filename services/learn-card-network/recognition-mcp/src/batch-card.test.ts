@@ -51,8 +51,10 @@ class CardNode {
     descendants = (): CardNode[] => this.children.flatMap(child => [child, ...child.descendants()]);
 }
 
-const mountCard = () => {
+const mountCard = ({ chatGptBridge = true } = {}) => {
     const root = new CardNode('main');
+    const documentElement = { style: {} as Record<string, string> };
+    const timers = new Map<number, number>();
     const openExternal = vi.fn().mockResolvedValue(undefined);
     const postMessage = vi.fn();
     const parent = { postMessage };
@@ -61,10 +63,11 @@ const mountCard = () => {
         document: {
             createElement: (name: string) => new CardNode(name),
             getElementById: () => root,
+            documentElement,
         },
         window: {
             parent,
-            openai: { openExternal },
+            ...(chatGptBridge ? { openai: { openExternal } } : {}),
             addEventListener: (_name: string, listener: typeof receive) => {
                 receive = listener;
             },
@@ -73,7 +76,13 @@ const mountCard = () => {
         URL,
         URLSearchParams,
         TextEncoder,
-        setTimeout: () => 0,
+        ResizeObserver: class {
+            observe = () => undefined;
+        },
+        setTimeout: (_callback: () => void, delay: number) => {
+            timers.set(timers.size + 1, delay);
+            return timers.size;
+        },
         clearTimeout: () => undefined,
     });
     const receiveMessage = (message: Record<string, unknown>) =>
@@ -93,7 +102,20 @@ const mountCard = () => {
         choice.events.get('change')!();
     };
 
-    return { find, load, openExternal, postMessage, receiveMessage, select };
+    const findRequest = (method: string) =>
+        postMessage.mock.calls.map(([message]) => message).find(item => item.method === method);
+
+    return {
+        documentElement,
+        find,
+        findRequest,
+        load,
+        openExternal,
+        postMessage,
+        receiveMessage,
+        select,
+        timers,
+    };
 };
 
 describe('Recognition batch card', () => {
@@ -273,5 +295,82 @@ describe('Recognition batch card', () => {
         expect(postMessage.mock.calls.some(([message]) => message.method === 'tools/call')).toBe(
             false
         );
+    });
+
+    describe('in a standard MCP Apps host such as Claude', () => {
+        it('opens the review through the host and approves after the reviewer returns', async () => {
+            const { find, findRequest, load, receiveMessage, select } = mountCard({
+                chatGptBridge: false,
+            });
+            load(batch);
+            select(0);
+            find('button', 'Review selected in LearnCard').events.get('click')!();
+            await vi.waitFor(() => expect(findRequest('ui/open-link')).toBeDefined());
+            const link = findRequest('ui/open-link');
+            expect(new URL(link.params.url).origin).toBe(siteOrigin);
+            expect(find('button', 'Approve selected')).toBeUndefined();
+
+            receiveMessage({ id: link.id, result: {} });
+            await vi.waitFor(() => expect(find('button', 'Approve selected').disabled).toBe(false));
+        });
+
+        it.each([
+            ['an error result', { result: { isError: true } }],
+            ['a protocol error', { error: { code: -32000, message: 'Denied' } }],
+        ])('does not offer approval when the host answers with %s', async (_name, reply) => {
+            const { find, findRequest, load, receiveMessage, select } = mountCard({
+                chatGptBridge: false,
+            });
+            load(batch);
+            select(0);
+            find('button', 'Review selected in LearnCard').events.get('click')!();
+            await vi.waitFor(() => expect(findRequest('ui/open-link')).toBeDefined());
+
+            receiveMessage({ id: findRequest('ui/open-link').id, ...reply });
+            await vi.waitFor(() =>
+                expect(find('button', 'Review selected in LearnCard').disabled).toBe(false)
+            );
+            expect(find('button', 'Approve selected')).toBeUndefined();
+        });
+
+        it('leaves time for a person to answer a host confirmation', async () => {
+            const { find, findRequest, load, select, timers } = mountCard({
+                chatGptBridge: false,
+            });
+            load(batch);
+            select(0);
+            find('button', 'Review selected in LearnCard').events.get('click')!();
+            await vi.waitFor(() => expect(findRequest('ui/open-link')).toBeDefined());
+
+            expect(timers.get(findRequest('ui/initialize').id)).toBe(10_000);
+            expect(timers.get(findRequest('ui/open-link').id)).toBe(120_000);
+        });
+
+        it('follows the chat theme, including later changes', async () => {
+            const { documentElement, findRequest, receiveMessage } = mountCard({
+                chatGptBridge: false,
+            });
+            receiveMessage({
+                id: findRequest('ui/initialize').id,
+                result: { hostContext: { theme: 'dark' } },
+            });
+            await vi.waitFor(() => expect(documentElement.style.colorScheme).toBe('dark'));
+
+            receiveMessage({
+                method: 'ui/notifications/host-context-changed',
+                params: { theme: 'light' },
+            });
+            expect(documentElement.style.colorScheme).toBe('light');
+
+            receiveMessage({
+                method: 'ui/notifications/host-context-changed',
+                params: { displayMode: 'fullscreen' },
+            });
+            expect(documentElement.style.colorScheme).toBe('light');
+        });
+    });
+
+    it('names no particular chat app', () => {
+        expect(recognitionBatchCardResource.html).not.toMatch(/ChatGPT|Claude/u);
     });
 });

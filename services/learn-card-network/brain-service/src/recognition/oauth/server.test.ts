@@ -155,6 +155,41 @@ describe('Recognition CIMD OAuth server', () => {
         expect(resolve).toHaveBeenCalledExactlyOnceWith(clientId);
     });
 
+    it('accepts the client metadata Claude publishes for its connectors', async () => {
+        const claudeId = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+        const claudeCallback = 'https://claude.ai/api/mcp/auth_callback';
+        // Mirrors the document served at claudeId.
+        resolve.mockResolvedValue(
+            validateCimdDocument(
+                claudeId,
+                JSON.stringify({
+                    client_id: claudeId,
+                    client_name: 'Claude',
+                    client_uri: 'https://claude.ai',
+                    redirect_uris: [claudeCallback],
+                    grant_types: [
+                        'authorization_code',
+                        'refresh_token',
+                        'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                    ],
+                    response_types: ['code'],
+                    token_endpoint_auth_method: 'none',
+                })
+            )
+        );
+        const claude = { client_id: claudeId, redirect_uri: claudeCallback };
+        const verifier = createCodeVerifier();
+        const started = await authorize(verifier, claude);
+        const ticket = new URL(started.headers.get('location')!).searchParams.get('request')!;
+        expect(await issuer.getPendingRequest(ticket)).toMatchObject({ clientName: 'Claude' });
+
+        const decision = await issuer.completeConsent(ticket, prepareApproval);
+        const redirect = new URL(decision!.redirectUrl);
+        expect(redirect.origin + redirect.pathname).toBe(claudeCallback);
+        const token = await exchange(redirect.searchParams.get('code')!, verifier, claude);
+        expect(await token.json()).toMatchObject({ token_type: 'Bearer' });
+    });
+
     it.each([
         ['transient', 503, 'temporarily_unavailable'],
         ['terminal', 400, 'invalid_client'],
