@@ -166,6 +166,7 @@ test('Deploy excludes only projects returned by a verified proof and retains fre
             '--target=test',
             '--base=base',
             '--head=head',
+            '--output-style=stream',
             ...(projects ? [`--exclude=${projects}`] : []),
         ]);
     }

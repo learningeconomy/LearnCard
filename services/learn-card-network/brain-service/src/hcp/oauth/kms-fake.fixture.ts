@@ -3,10 +3,17 @@
  * key and answers GetPublicKey (SPKI DER) and Sign with MessageType DIGEST the way KMS
  * does: ECDSA over the 48-byte digest as given (no second hash), DER-encoded.
  *
- * Node's crypto always hashes before ECDSA, so the digest signature is computed here
- * with plain BigInt arithmetic (RFC 6979 is not needed for a test fake; k is random).
+ * Node's ECDSA signing APIs hash their input. To sign an existing digest, calculate
+ * the ECDSA scalars here and use native ECDH for the expensive point multiplication.
+ * RFC 6979 is not needed for this test fake; k is random.
  */
-import { createPublicKey, generateKeyPairSync, randomBytes, type KeyObject } from 'node:crypto';
+import {
+    createECDH,
+    createPublicKey,
+    generateKeyPairSync,
+    randomBytes,
+    type KeyObject,
+} from 'node:crypto';
 
 import {
     HCP_FIELD_BYTES,
@@ -16,22 +23,9 @@ import {
 } from '../v1/service/jws-profile';
 
 // P-384 (FIPS 186-5 / SEC 2 secp384r1).
-const P = BigInt(
-    '0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff'
-);
 const N = BigInt(
     '0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973'
 );
-const A = P - 3n;
-const G: Point = [
-    BigInt(
-        '0xaa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7'
-    ),
-    BigInt(
-        '0x3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f'
-    ),
-];
-type Point = [bigint, bigint] | null;
 
 const mod = (a: bigint, m: bigint) => ((a % m) + m) % m;
 const inv = (a: bigint, m: bigint): bigint => {
@@ -42,26 +36,6 @@ const inv = (a: bigint, m: bigint): bigint => {
         [s0, s1] = [s1, s0 - q * s1];
     }
     return mod(s0, m);
-};
-const add = (p: Point, q: Point): Point => {
-    if (!p) return q;
-    if (!q) return p;
-    if (p[0] === q[0] && mod(p[1] + q[1], P) === 0n) return null;
-    const l =
-        p[0] === q[0] && p[1] === q[1]
-            ? mod((3n * p[0] * p[0] + A) * inv(2n * p[1], P), P)
-            : mod((q[1] - p[1]) * inv(q[0] - p[0], P), P);
-    const x = mod(l * l - p[0] - q[0], P);
-    return [x, mod(l * (p[0] - x) - p[1], P)];
-};
-const mul = (k: bigint, p: Point): Point => {
-    let result: Point = null;
-    let addend = p;
-    for (let e = k; e > 0n; e >>= 1n) {
-        if (e & 1n) result = add(result, addend);
-        addend = add(addend, addend);
-    }
-    return result;
 };
 const big = (bytes: Uint8Array) => BigInt(`0x${Buffer.from(bytes).toString('hex') || '0'}`);
 const derInt = (v: bigint) => {
@@ -76,9 +50,13 @@ export const signDigestDer = (privateKey: KeyObject, digest: Uint8Array): Buffer
     const d = big(Buffer.from(privateKey.export({ format: 'jwk' }).d!, 'base64url'));
     const z = big(digest);
     for (;;) {
-        const k = mod(big(randomBytes(48)), N);
-        if (k === 0n) continue;
-        const r = mod(mul(k, G)![0], N);
+        const kBytes = randomBytes(HCP_FIELD_BYTES);
+        const k = big(kBytes);
+        if (k === 0n || k >= N) continue;
+        const point = createECDH('secp384r1');
+        point.setPrivateKey(kBytes);
+        // Uncompressed P-384 point is 0x04 || x || y; ECDSA uses x modulo N.
+        const r = mod(big(point.getPublicKey().subarray(1, 1 + HCP_FIELD_BYTES)), N);
         if (r === 0n) continue;
         const s = mod(inv(k, N) * (z + r * d), N);
         if (s === 0n) continue;
