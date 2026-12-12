@@ -256,22 +256,6 @@ const indexQueries = [
     // (sender)-[:CREDENTIAL_SENT { activityId }]->(credential). Without this index every
     // activity row scans all CREDENTIAL_SENT relationships.
     'CREATE INDEX credential_sent_activity_id_idx IF NOT EXISTS FOR ()-[r:CREDENTIAL_SENT]-() ON (r.activityId)',
-    // HCP v1 constraints and indexes, previously created lazily by the store on first
-    // query (see hcp/v1/store/neo4j.ts).
-    'CREATE CONSTRAINT hcp_v1_entry_id IF NOT EXISTS FOR (n:HcpV1ContextEntry) REQUIRE n.id IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_entry_version IF NOT EXISTS FOR (n:HcpV1EntryVersion) REQUIRE (n.entryId, n.version) IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_ref_entry IF NOT EXISTS FOR (n:HcpV1EntryRef) REQUIRE (n.grantId, n.entryId) IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_ref IF NOT EXISTS FOR (n:HcpV1EntryRef) REQUIRE (n.grantId, n.ref) IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_grant_id IF NOT EXISTS FOR (n:HcpV1Grant) REQUIRE n.grantId IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_event_id IF NOT EXISTS FOR (n:HcpV1Event) REQUIRE n.eventId IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_oauth_client_id IF NOT EXISTS FOR (n:HcpV1OAuthClient) REQUIRE n.clientId IS UNIQUE',
-    'CREATE CONSTRAINT hcp_v1_refresh_token_hash IF NOT EXISTS FOR (n:HcpV1RefreshToken) REQUIRE n.tokenHash IS UNIQUE',
-    'CREATE INDEX hcp_v1_refresh_family IF NOT EXISTS FOR (n:HcpV1RefreshToken) ON (n.familyId)',
-    'CREATE INDEX hcp_v1_refresh_grant IF NOT EXISTS FOR (n:HcpV1RefreshToken) ON (n.grantId)',
-    'CREATE INDEX hcp_v1_entry_subject IF NOT EXISTS FOR (n:HcpV1ContextEntry) ON (n.subjectDid, n.updatedAt)',
-    'CREATE INDEX hcp_v1_version_subject IF NOT EXISTS FOR (n:HcpV1EntryVersion) ON (n.subjectDid)',
-    'CREATE INDEX hcp_v1_grant_subject IF NOT EXISTS FOR (n:HcpV1Grant) ON (n.subjectDid, n.status)',
-    'CREATE INDEX hcp_v1_event_subject IF NOT EXISTS FOR (n:HcpV1Event) ON (n.subjectDid, n.timestamp)',
 ];
 
 const wait = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
