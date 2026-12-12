@@ -38,6 +38,9 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsWr
                 credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_terms_write_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_terms_write_credentials(
                     categories = {
                         'key' : True
+                        }, 
+                    can_write = {
+                        'key' : True
                         }, ),
                 personal = {
                     'key' : True
@@ -47,6 +50,9 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsWr
             return CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsWrite(
                 credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_terms_write_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_terms_write_credentials(
                     categories = {
+                        'key' : True
+                        }, 
+                    can_write = {
                         'key' : True
                         }, ),
                 personal = {

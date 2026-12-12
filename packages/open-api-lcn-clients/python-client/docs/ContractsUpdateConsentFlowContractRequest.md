@@ -2,14 +2,15 @@
 
 ## Properties
 
-| Name                   | Type                                                                                                        | Description | Notes      |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
-| **uri**                | **str**                                                                                                     |             |
-| **changes**            | [**ContractsUpdateConsentFlowContractRequestChanges**](ContractsUpdateConsentFlowContractRequestChanges.md) |             |
-| **reason**             | **str**                                                                                                     |             | [optional] |
-| **reconsent_deadline** | **datetime**                                                                                                |             | [optional] |
-| **dry_run**            | **bool**                                                                                                    |             | [optional] |
-| **expected_version**   | **int**                                                                                                     |             | [optional] |
+| Name                   | Type                                                                                                                          | Description | Notes      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
+| **uri**                | **str**                                                                                                                       |             |
+| **changes**            | [**ContractsUpdateConsentFlowContractRequestChanges**](ContractsUpdateConsentFlowContractRequestChanges.md)                   |             |
+| **reason**             | **str**                                                                                                                       |             | [optional] |
+| **reconsent_deadline** | **datetime**                                                                                                                  |             | [optional] |
+| **dry_run**            | **bool**                                                                                                                      |             | [optional] |
+| **expected_version**   | **int**                                                                                                                       |             | [optional] |
+| **referral_audience**  | [**ContractsUpdateConsentFlowContractRequestReferralAudience**](ContractsUpdateConsentFlowContractRequestReferralAudience.md) |             | [optional] |
 
 ## Example
 

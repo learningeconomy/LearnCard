@@ -82,6 +82,13 @@ class TestContractsApi(unittest.TestCase):
         """
         pass
 
+    def test_contracts_dismiss_contract_suggestion(self) -> None:
+        """Test case for contracts_dismiss_contract_suggestion
+
+        Dismiss a suggested credential
+        """
+        pass
+
     def test_contracts_forward_contract_request_to_profile(self) -> None:
         """Test case for contracts_forward_contract_request_to_profile
 
@@ -142,6 +149,20 @@ class TestContractsApi(unittest.TestCase):
         """Test case for contracts_get_consented_data_for_did
 
         Get the data that has been consented by a did
+        """
+        pass
+
+    def test_contracts_get_contract_connections(self) -> None:
+        """Test case for contracts_get_contract_connections
+
+        Get the current connections of a contract
+        """
+        pass
+
+    def test_contracts_get_contract_request(self) -> None:
+        """Test case for contracts_get_contract_request
+
+        Get one contract request by its request ID
         """
         pass
 
@@ -240,6 +261,13 @@ class TestContractsApi(unittest.TestCase):
         """Test case for contracts_update_consented_contract_terms
 
         Updates Contract Terms
+        """
+        pass
+
+    def test_contracts_update_referral_outcome(self) -> None:
+        """Test case for contracts_update_referral_outcome
+
+        Attach or remove a referral outcome
         """
         pass
 

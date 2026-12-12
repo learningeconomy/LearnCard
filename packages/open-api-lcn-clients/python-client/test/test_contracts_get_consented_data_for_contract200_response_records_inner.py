@@ -40,7 +40,12 @@ class TestContractsGetConsentedDataForContract200ResponseRecordsInner(unittest.T
                         'key' : [
                             ''
                             ]
-                        }, ),
+                        }, 
+                    selected = [
+                        openapi_client.models.contracts_get_consented_data_for_contract_200_response_records_inner_credentials_selected_inner.contracts_getConsentedDataForContract_200_response_records_inner_credentials_selected_inner(
+                            category = 'Outcome', 
+                            uri = '', )
+                        ], ),
                 personal = {
                     'key' : ''
                     },
@@ -53,7 +58,12 @@ class TestContractsGetConsentedDataForContract200ResponseRecordsInner(unittest.T
                         'key' : [
                             ''
                             ]
-                        }, ),
+                        }, 
+                    selected = [
+                        openapi_client.models.contracts_get_consented_data_for_contract_200_response_records_inner_credentials_selected_inner.contracts_getConsentedDataForContract_200_response_records_inner_credentials_selected_inner(
+                            category = 'Outcome', 
+                            uri = '', )
+                        ], ),
                 personal = {
                     'key' : ''
                     },

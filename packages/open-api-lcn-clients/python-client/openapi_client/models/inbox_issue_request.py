@@ -35,7 +35,7 @@ class InboxIssueRequest(BaseModel):
     credential: Optional[InboxIssueRequestCredential] = None
     template_uri: Optional[StrictStr] = Field(default=None, description="URI of a boost template to use for issuance. The boost credential will be resolved and used. Mutually exclusive with credential field.", alias="templateUri")
     refresh: Optional[StrictBool] = Field(default=None, description="Allocate managed refresh before signing. Requires unsigned content and a registered signing authority; binds the holder on claim.")
-    idempotency_key: Optional[Annotated[str, Field(min_length=1, strict=True, max_length=200)]] = Field(default=None, alias="idempotencyKey")
+    idempotency_key: Optional[Annotated[str, Field(min_length=1, strict=True, max_length=200)]] = Field(default=None, description="Issuer-scoped replay key. Ordinary issuance uses the durable inbox queue: confirmed results replay for 24 hours; uncertain outcomes remain blocked for reconciliation. Managed refresh retains its existing lifecycle.", alias="idempotencyKey")
     configuration: Optional[InboxIssueRequestConfiguration] = None
     __properties: ClassVar[List[str]] = ["recipient", "credential", "templateUri", "refresh", "idempotencyKey", "configuration"]
 

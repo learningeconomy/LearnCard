@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from typing import Any, ClassVar, Dict, List, Optional
 from typing import Optional, Set
 from typing_extensions import Self
@@ -28,7 +28,8 @@ class ContractsConsentToContractRequestTermsWriteCredentials(BaseModel):
     ContractsConsentToContractRequestTermsWriteCredentials
     """ # noqa: E501
     categories: Optional[Dict[str, StrictBool]] = None
-    __properties: ClassVar[List[str]] = ["categories"]
+    can_write: Optional[Dict[str, StrictBool]] = Field(default=None, alias="canWrite")
+    __properties: ClassVar[List[str]] = ["categories", "canWrite"]
 
     model_config = ConfigDict(
         validate_by_name=True,
@@ -80,7 +81,8 @@ class ContractsConsentToContractRequestTermsWriteCredentials(BaseModel):
             return cls.model_validate(obj)
 
         _values = {
-            "categories": obj.get("categories")
+            "categories": obj.get("categories"),
+            "canWrite": obj.get("canWrite")
         }
         # Missing properties must remain unset; explicit nulls still participate in validation.
         _obj = cls.model_validate({key: value for key, value in _values.items() if key in obj})

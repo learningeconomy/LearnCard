@@ -47,7 +47,8 @@ class TestContractsGetTermsTransactionHistoryRequestQueryTerms(unittest.TestCase
                                     ''
                                     ], 
                                 share_all = True, 
-                                share_until = '', )
+                                share_until = '', 
+                                field_generation = '', )
                             }, ), 
                     personal = {
                         'key' : ''
