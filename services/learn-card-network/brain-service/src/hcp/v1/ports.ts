@@ -16,7 +16,11 @@ import { getServerDidWebDID } from '@helpers/learnCard.helpers';
 import { constructUri, getUriParts } from '@helpers/uri.helpers';
 
 import type { HcpContracts } from './service/deps';
-import type { OAuthClientContract, OAuthConsentConfig } from './service/oauth-consent';
+import {
+    hcpMaxTokenLifetimeSeconds,
+    type OAuthClientContract,
+    type OAuthConsentConfig,
+} from './service/oauth-consent';
 import {
     isProductionTenant,
     parseHcpOAuthTenants,
@@ -239,6 +243,9 @@ export const oauthSigner = (): HcpTokenSigner | null => {
               keyId: kmsKeyId,
               client: new KMSClient({}),
               commands: { GetPublicKeyCommand, SignCommand },
+              // Production uses the default access-token lifetime; an AS built with a
+              // longer one refuses this signer at startup (createHcpOAuthApp).
+              maxTokenLifetimeSeconds: hcpMaxTokenLifetimeSeconds(),
           })
         : localSignerFromSecret(secret!);
     assertSignerAllowed(signer, {

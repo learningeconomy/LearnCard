@@ -41,6 +41,21 @@ export const CONSENT_ASSERTION_TYP = 'hcp-consent';
 export const OAUTH_REQUEST_AUDIENCE = 'urn:learncard:hcp:oauth-consent';
 export const OAUTH_REQUEST_TTL_SECONDS = 10 * 60;
 export const CONSENT_ASSERTION_TTL_SECONDS = 120;
+/**
+ * Default access-token lifetime: 15 minutes. Short enough that refresh (and its live
+ * grant re-read) does real work even on a 1 h grant; HCP Draft 3 §13.4 caps access
+ * tokens at 24 h. Lives here with the other HCP token lifetimes; oauth/tokens re-exports it.
+ */
+export const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
+
+/**
+ * The longest JWT the HCP signer issues, given the AS access-token lifetime. A KMS
+ * signer's rotation bounds derive from this, and the AS refuses a longer access token.
+ */
+export const hcpMaxTokenLifetimeSeconds = (
+    accessTokenTtlSeconds: number = DEFAULT_ACCESS_TOKEN_TTL_SECONDS
+): number =>
+    Math.max(accessTokenTtlSeconds, OAUTH_REQUEST_TTL_SECONDS, CONSENT_ASSERTION_TTL_SECONDS);
 
 /**
  * The purpose an OAuth-issued grant reads under. OAuth scopes carry no purpose, so
