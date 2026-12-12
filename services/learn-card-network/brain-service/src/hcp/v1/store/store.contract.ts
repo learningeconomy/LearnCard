@@ -9,6 +9,7 @@ import type {
     EntryRecord,
     EntryVersion,
     HcpV1Store,
+    StoredCredentialLink,
     StoredEvent,
     StoredGrant,
     StoredRefreshToken,
@@ -102,6 +103,22 @@ const event = (
     purpose: null,
     grantId: null,
     data: { version: 1 },
+    ...options,
+});
+
+const link = (
+    sourceKey: string,
+    options: Partial<StoredCredentialLink> = {}
+): StoredCredentialLink => ({
+    subjectDid: SUBJECT,
+    sourceKey,
+    state: 'added',
+    entryId: `urn:uuid:${sourceKey}-entry`,
+    sourceUris: [`lc:network:example.com/trpc:credential:${sourceKey}`],
+    forgetUri: null,
+    profileId: 'contract-profile',
+    createdAt: at(0),
+    updatedAt: at(0),
     ...options,
 });
 
@@ -714,6 +731,36 @@ export const describeHcpV1StoreContract = (
                 });
             });
 
+            it('insertEntryWithCredentialLink: a failed event leaves no entry and no link', async () => {
+                await expect(
+                    store.insertEntryWithCredentialLink(
+                        entry('urn:uuid:e'),
+                        dup(),
+                        link('a', { entryId: 'urn:uuid:e' }),
+                        null
+                    )
+                ).rejects.toThrow();
+                expect(await store.getEntry(SUBJECT, 'urn:uuid:e')).toBeNull();
+                expect(await store.listVersions(SUBJECT)).toEqual([]);
+                expect(await store.getCredentialLink(SUBJECT, 'a')).toBeNull();
+                expect(await eventIds()).toEqual([DUP]);
+            });
+
+            it('insertEntryWithCredentialLink: a failed event leaves an existing link unchanged', async () => {
+                const dismissed = link('b', { state: 'dismissed', entryId: null });
+                await store.putCredentialLink(dismissed, null);
+                await expect(
+                    store.insertEntryWithCredentialLink(
+                        entry('urn:uuid:e'),
+                        dup(),
+                        link('b', { entryId: 'urn:uuid:e' }),
+                        { entryId: null }
+                    )
+                ).rejects.toThrow();
+                expect(await store.getEntry(SUBJECT, 'urn:uuid:e')).toBeNull();
+                expect(await store.getCredentialLink(SUBJECT, 'b')).toEqual(dismissed);
+            });
+
             it('insertGrant: a failed event leaves no grant', async () => {
                 await expect(store.insertGrant(grant('urn:uuid:g'), dup())).rejects.toThrow();
                 expect(await store.getGrant('urn:uuid:g')).toBeNull();
@@ -728,6 +775,106 @@ export const describeHcpV1StoreContract = (
                     status: 'active',
                     statusChangedAt: null,
                 });
+            });
+        });
+
+        describe('entry stored with its credential link (LC-2419)', () => {
+            it('stores the entry, its event and the link together', async () => {
+                expect(
+                    await store.insertEntryWithCredentialLink(
+                        entry('urn:uuid:e'),
+                        audit({ eventId: 'urn:uuid:c1' }),
+                        link('a', { entryId: 'urn:uuid:e' }),
+                        null
+                    )
+                ).toBe(true);
+                expect((await store.getEntry(SUBJECT, 'urn:uuid:e'))?.header.status).toBe('active');
+                expect(await store.getCredentialLink(SUBJECT, 'a')).toEqual(
+                    link('a', { entryId: 'urn:uuid:e' })
+                );
+            });
+
+            it('serializes concurrent re-adds of one dismissed credential: exactly one wins', async () => {
+                // Repeated, so a race between the check and the write shows up reliably.
+                for (let round = 0; round < 10; round++) {
+                    const key = `re-add-${round}`;
+                    await store.putCredentialLink(
+                        link(key, { state: 'dismissed', entryId: null }),
+                        null
+                    );
+                    const ids = [0, 1, 2].map(n => `urn:uuid:${key}-entry-${n}`);
+                    const results = await Promise.all(
+                        ids.map(id =>
+                            store.insertEntryWithCredentialLink(
+                                entry(id),
+                                audit(),
+                                link(key, { entryId: id }),
+                                { entryId: null }
+                            )
+                        )
+                    );
+                    expect(results.filter(Boolean)).toHaveLength(1);
+                    const winner = ids[results.indexOf(true)]!;
+                    expect((await store.getCredentialLink(SUBJECT, key))?.entryId).toBe(winner);
+                    // Losers stored nothing: no active entry is left unlinked.
+                    for (const id of ids.filter(id => id !== winner))
+                        expect(await store.getEntry(SUBJECT, id)).toBeNull();
+                }
+            });
+
+            it('stores nothing when the link compare-and-set loses', async () => {
+                await store.putCredentialLink(link('a'), null);
+                expect(
+                    await store.insertEntryWithCredentialLink(
+                        entry('urn:uuid:e'),
+                        audit(),
+                        link('a', { entryId: 'urn:uuid:e' }),
+                        null
+                    )
+                ).toBe(false);
+                expect(await store.getEntry(SUBJECT, 'urn:uuid:e')).toBeNull();
+                expect(await store.getCredentialLink(SUBJECT, 'a')).toEqual(link('a'));
+            });
+        });
+
+        describe('credential links', () => {
+            it('creates a link once per subject and sourceKey', async () => {
+                expect(await store.putCredentialLink(link('a'), null)).toBe(true);
+                expect(
+                    await store.putCredentialLink(link('a', { entryId: 'urn:uuid:other' }), null)
+                ).toBe(false);
+                expect(
+                    await store.putCredentialLink(link('a', { subjectDid: OTHER_SUBJECT }), null)
+                ).toBe(true);
+
+                expect(await store.getCredentialLink(SUBJECT, 'a')).toEqual(link('a'));
+                expect(await store.getCredentialLink(SUBJECT, 'missing')).toBeNull();
+                expect(await store.listCredentialLinks(SUBJECT)).toEqual([link('a')]);
+            });
+
+            it('updates a link only from the expected entryId, null included', async () => {
+                await store.putCredentialLink(link('b'), null);
+                const dismissed = link('b', {
+                    state: 'dismissed',
+                    entryId: null,
+                    updatedAt: at(3),
+                });
+
+                expect(
+                    await store.putCredentialLink(dismissed, { entryId: 'urn:uuid:stale' })
+                ).toBe(false);
+                expect(
+                    await store.putCredentialLink(dismissed, { entryId: 'urn:uuid:b-entry' })
+                ).toBe(true);
+                expect(await store.getCredentialLink(SUBJECT, 'b')).toEqual(dismissed);
+
+                const readded = link('b', { entryId: 'urn:uuid:b2', updatedAt: at(4) });
+                expect(await store.putCredentialLink(readded, { entryId: 'urn:uuid:b' })).toBe(
+                    false
+                );
+                expect(await store.putCredentialLink(readded, { entryId: null })).toBe(true);
+                expect(await store.getCredentialLink(SUBJECT, 'b')).toEqual(readded);
+                expect(await store.putCredentialLink(link('none'), { entryId: null })).toBe(false);
             });
         });
 
@@ -758,8 +905,14 @@ export const describeHcpV1StoreContract = (
             await seed(SUBJECT, 'mine');
             await seed(OTHER_SUBJECT, 'theirs');
 
+            await store.putCredentialLink(link('mine-cred'), null);
+            await store.putCredentialLink(link('theirs-cred', { subjectDid: OTHER_SUBJECT }), null);
+
             await store.deleteSubjectData(SUBJECT);
             await store.deleteSubjectData(SUBJECT);
+
+            expect(await store.listCredentialLinks(SUBJECT)).toEqual([]);
+            expect(await store.listCredentialLinks(OTHER_SUBJECT)).toHaveLength(1);
 
             expect(await store.getEntry(SUBJECT, 'urn:uuid:mine-e')).toBeNull();
             expect(await store.getEntryVersion('urn:uuid:mine-e', 1)).toBeNull();

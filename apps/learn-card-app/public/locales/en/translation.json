@@ -11232,7 +11232,10 @@
             "emptyTitle": "No activity yet",
             "emptyBody": "When you or an app uses your info, you'll see it here.",
             "appSuggested": "{{app}} suggested info for your {{categories}}",
-            "youAccepted": "You accepted a suggestion for your {{categories}}"
+            "youAccepted": "You accepted a suggestion for your {{categories}}",
+            "youAddedFromCredential": "You added info from a credential to {{categories}}",
+            "credentialRevoked": "Info from a revoked credential was removed from your {{categories}}",
+            "credentialDeleted": "You deleted a credential, so its info was removed from your {{categories}}"
         },
         "access": {
             "title": "Your info",
@@ -11282,6 +11285,25 @@
             "title": "Set up your profile first",
             "body": "Your info is tied to your LearnCard profile. Set it up, then come back here.",
             "setUp": "Set up profile"
+        },
+        "credentials": {
+            "addToMyInfo": "Add to My info",
+            "added": "Added to My info",
+            "alreadyAdded": "Already in My info",
+            "cantAdd": "This credential can't be added to My info",
+            "addFailed": "Couldn't add this credential. Try again.",
+            "confirmHealth": "This credential has health information. Add it to My info? Apps you let see your health info could see it.",
+            "suggestionsTitle": "Suggested from your credentials",
+            "suggestionsBody": "Nothing is added until you choose Add.",
+            "backfillOne": "One of your credentials could go in My info.",
+            "backfill": "{{count}} of your credentials could go in My info.",
+            "review": "Review",
+            "notNow": "Not now",
+            "add": "Add",
+            "fromCredential": "From a credential",
+            "fromNamedCredential": "From your credential: {{name}}",
+            "suspended": "The credential this came from is suspended. Apps can still see this until you remove it.",
+            "forgetPending": "You deleted a credential, but My info couldn't remove the info drawn from it yet. We keep trying. Until then, apps you share My info with can still see it. To remove it now, use Remove on the entries below marked as from a credential."
         }
     }
 }

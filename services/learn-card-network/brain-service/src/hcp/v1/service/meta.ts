@@ -6,6 +6,7 @@ import {
     REGISTERED_CATEGORY_IDS,
     type Meta,
 } from '../schemas';
+import { CREDENTIAL_CATEGORY, CREDENTIAL_CATEGORY_DESCRIPTION } from '../credentials/mapping';
 
 /** The Draft 3 text this module implements. Keep in sync with README.md. */
 export const HCP_SPEC_PIN = {
@@ -29,6 +30,11 @@ export const HCP_V1_OPERATIONS = [
     'grants.revoke',
     'audit.list',
     'export',
+    'credentials.lookup',
+    'credentials.add',
+    'credentials.dismiss',
+    'credentials.status',
+    'credentials.forget',
 ] as const;
 
 /** Discovery for v1, using Draft 3 §19 member names where they apply. */
@@ -37,12 +43,16 @@ export const hcpV1Meta = (): Meta => ({
     api_version: 'v1',
     spec: { ...HCP_SPEC_PIN },
     operations: [...HCP_V1_OPERATIONS],
-    // Registered categories only: custom ones are per subject and meta is public.
-    supported_categories: REGISTERED_CATEGORY_IDS.map(id => ({
-        id,
-        ...REGISTERED_CATEGORIES[id],
-        registry: '1',
-    })),
+    // Registered categories, and the one custom category v1 itself writes (LC-2419).
+    // Other custom categories are per subject, and meta is public.
+    supported_categories: [
+        ...REGISTERED_CATEGORY_IDS.map(id => ({
+            id,
+            ...REGISTERED_CATEGORIES[id],
+            registry: '1',
+        })),
+        { id: CREDENTIAL_CATEGORY, ...CREDENTIAL_CATEGORY_DESCRIPTION },
+    ],
     category_registry: '1',
     custom_categories: {
         accepted: 'uri',

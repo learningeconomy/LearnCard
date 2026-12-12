@@ -12,6 +12,13 @@ import { getLogger } from '../../logging/logger';
 import { connectionPromptKeys } from '../connectionPrompts';
 import { invalidateBoostRecipientQueries } from '../queries/queries';
 import { invalidateCredentialIndexQueries } from '../queries/credentialIndexCache';
+import {
+    beginHcpDeleteIntent,
+    classifyHcpDeleteError,
+    type HcpDeleteOutcome,
+    flushPendingHcpForget,
+    hcpProfileDidOf,
+} from '../../hcp/forgetHcpCredentials';
 const log = getLogger('mutations');
 
 export const getDeletedUrisForCredentialRecord = (record: LCR): string[] => {
@@ -278,24 +285,54 @@ export const useDeleteCredentialRecord = () => {
             try {
                 log.debug('deleting record (in mutation)', record);
                 const wallet = await initWallet();
+                const hcpOwnerDid = hcpProfileDidOf(wallet);
                 await wallet.cache.flushIndex();
                 const recordToDelete = await resolveRecordForDeletion(wallet, record);
                 const category = getRecordCategory(record);
                 const deletedUris = getDeletedUrisForCredentialRecord(recordToDelete);
 
-                // Direct deletion using the record ID - no need to search for it
-                if (recordToDelete.id) {
-                    try {
-                        await wallet.index.LearnCloud.remove(recordToDelete.id);
-                    } catch (error) {
-                        if (
-                            !record.ignoreMissingRemoteRecord ||
-                            !isMissingCredentialRecordError(error)
-                        ) {
-                            throw error;
-                        }
-                    }
+                // LC-2419: save the withdrawal intent before the remote delete can commit, so an
+                // app that stops before the cleanup below still withdraws on restart. Throws
+                // (refusing the delete) if the intent can't be saved to disk.
+                // The intent belongs to the profile this wallet speaks for, read once here; a
+                // profile switch mid-delete mustn't move it or flush another profile's queue.
+                const hcpIntent = beginHcpDeleteIntent(
+                    wallet,
+                    recordToDelete.uri,
+                    [recordToDelete.uri, ...deletedUris],
+                    hcpOwnerDid
+                );
+                // No record id means no request is made.
+                let deleteOutcome: HcpDeleteOutcome = 'not-sent';
 
+                try {
+                    // Direct deletion using the record ID - no need to search for it
+                    if (recordToDelete.id) {
+                        try {
+                            // From here the request may reach the server before we hear back.
+                            deleteOutcome = 'unknown';
+                            await wallet.index.LearnCloud.remove(recordToDelete.id);
+                            deleteOutcome = 'deleted';
+                        } catch (error) {
+                            deleteOutcome = classifyHcpDeleteError(error);
+                            if (
+                                !record.ignoreMissingRemoteRecord ||
+                                !isMissingCredentialRecordError(error)
+                            ) {
+                                throw error;
+                            }
+                        }
+                    } else {
+                        log.error('Record ID not provided for deletion');
+                    }
+                } finally {
+                    // A returned delete is confirmed, and one the server rejected (or that was
+                    // never sent) drops the intent. Anything else (timeout, connection error,
+                    // 5xx) keeps it for reconciliation, since the server may still commit.
+                    await hcpIntent.settle(deleteOutcome);
+                }
+
+                if (recordToDelete.id) {
                     // Also try SQLite index for completeness (if available)
                     try {
                         const sqliteIndex = await wallet.index.SQLite?.get?.().catch(err =>
@@ -311,21 +348,17 @@ export const useDeleteCredentialRecord = () => {
                     } catch (error) {
                         log.error('SQLite removal error:', error);
                     }
-
-                    try {
-                        record.onLocalDeleteComplete?.();
-                    } catch (error) {
-                        log.error('Local delete completion callback failed:', error);
-                    }
-                } else {
-                    log.error('Record ID not provided for deletion');
-
-                    try {
-                        record.onLocalDeleteComplete?.();
-                    } catch (error) {
-                        log.error('Local delete completion callback failed:', error);
-                    }
                 }
+
+                try {
+                    record.onLocalDeleteComplete?.();
+                } catch (error) {
+                    log.error('Local delete completion callback failed:', error);
+                }
+
+                // LC-2419: entries drawn from this credential go with it, once the intent above
+                // is confirmed. Not awaited; the saved queue and retry hook cover failures.
+                void flushPendingHcpForget(wallet, hcpIntent.profileDid);
 
                 return {
                     uri: recordToDelete.uri,

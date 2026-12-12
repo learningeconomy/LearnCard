@@ -159,6 +159,12 @@ export const appNames = (grants: readonly HcpGrant[], events: readonly HcpEvent[
  */
 export const READ_DENIED_EVENT = 'https://learncard.com/hcp/v1/events/read-denied';
 
+/** Withdrawal reasons the brain records for entries drawn from credentials (LC-2419). */
+export const CREDENTIAL_REVOKED_REASON = 'source credential revoked';
+export const CREDENTIAL_DELETED_REASON = 'source credential deleted';
+/** `record.provenance.source` of an entry the person added from a credential. */
+export const CREDENTIAL_PROVENANCE_SOURCE = 'learncard-credential';
+
 /** LC-2423: the person accepted an app's suggestion (hcp/v1/schemas.ts SUGGESTION_ACCEPTED_EVENT). */
 export const SUGGESTION_ACCEPTED_EVENT = 'https://learncard.com/hcp/v1/events/suggestion-accepted';
 
@@ -184,8 +190,9 @@ export const activitySentence = (event: HcpEvent, names: ReadonlyMap<string, str
         case 'context.created':
             if (byApp && event.data.suggested === true)
                 return m['hcp.activity.appSuggested']({ app, categories });
-            return byApp
-                ? m['hcp.activity.appAdded']({ app, categories })
+            if (byApp) return m['hcp.activity.appAdded']({ app, categories });
+            return event.data.fromCredential === true
+                ? m['hcp.activity.youAddedFromCredential']({ categories })
                 : m['hcp.activity.youAdded']({ categories });
         case SUGGESTION_ACCEPTED_EVENT:
             return m['hcp.activity.youAccepted']({ categories });
@@ -194,6 +201,11 @@ export const activitySentence = (event: HcpEvent, names: ReadonlyMap<string, str
                 ? m['hcp.activity.appUpdated']({ app, categories })
                 : m['hcp.activity.youUpdated']({ categories });
         case 'context.withdrawn':
+            // LC-2419: the brain withdraws an entry whose credential was revoked or deleted.
+            if (event.data.reason === CREDENTIAL_REVOKED_REASON)
+                return m['hcp.activity.credentialRevoked']({ categories });
+            if (event.data.reason === CREDENTIAL_DELETED_REASON)
+                return m['hcp.activity.credentialDeleted']({ categories });
             return byApp
                 ? m['hcp.activity.appRemoved']({ app, categories })
                 : m['hcp.activity.youRemoved']({ categories });

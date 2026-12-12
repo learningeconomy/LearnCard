@@ -155,3 +155,4 @@ export * from './credential-materialization';
 export * from './achievement-template-validation';
 export * from './recognition-template-preview';
 export * from './age-policy';
+export * from './hcp-credential-mapping';

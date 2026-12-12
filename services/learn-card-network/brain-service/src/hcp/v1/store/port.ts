@@ -92,6 +92,37 @@ export type EventFilter = {
     until?: string;
 };
 
+/**
+ * LearnCard addition: the internal link from an entry to the credential it was drawn
+ * from. Never disclosed to clients (Draft 3 §7.4 withholds `source`). One per subject
+ * and `sourceKey` (the credential id, or a hash of it), so a credential maps to at most
+ * one live entry, and a dismissed one is not suggested again.
+ */
+export type CredentialLinkState = 'added' | 'dismissed';
+
+export type StoredCredentialLink = {
+    subjectDid: string;
+    sourceKey: string;
+    state: CredentialLinkState;
+    /** The entry made from the credential; null while dismissed. */
+    entryId: string | null;
+    /**
+     * Every network URI the profile held for this credential when it was added, for its
+     * lifecycle status: revoking any of them withdraws the entry. Empty when LearnCard
+     * can't track it (lc:cloud only, or stored encrypted).
+     */
+    sourceUris: string[];
+    /**
+     * The wallet URI the person sent (often their encrypted LearnCloud copy), used only
+     * to match a delete from their wallet. Never used for lifecycle, never shown to clients.
+     */
+    forgetUri: string | null;
+    /** The profile that holds the credential, for its lifecycle status. */
+    profileId: string;
+    createdAt: string;
+    updatedAt: string;
+};
+
 /** Keyset position: events strictly older than this (timestamp, eventId) pair. */
 export type EventPosition = { timestamp: string; eventId: string };
 
@@ -219,10 +250,36 @@ export interface HcpV1Store {
     /**
      * Deletes everything v1 holds for a subject, in one transaction: entries, all
      * their versions, grants where they are the subject, refs under those grants or
-     * to those entries, and their audit events. Idempotent. Used when the profile
+     * to those entries, credential links, and their audit events. Idempotent. Used when the profile
      * is deleted; nothing of the subject remains, not even the audit log.
      */
     deleteSubjectData(subjectDid: string): Promise<void>;
+
+    getCredentialLink(subjectDid: string, sourceKey: string): Promise<StoredCredentialLink | null>;
+    /** Every credential link the subject holds, in no set order. */
+    listCredentialLinks(subjectDid: string): Promise<StoredCredentialLink[]>;
+    /**
+     * Writes `link` only when the stored link's entryId is `expected.entryId`, or, when
+     * `expected` is null, only when no link exists for its subject and sourceKey. One
+     * atomic check; returns whether it wrote.
+     */
+    putCredentialLink(
+        link: StoredCredentialLink,
+        expected: { entryId: string | null } | null
+    ): Promise<boolean>;
+
+    /**
+     * LC-2419: stores a new entry (with its first version and `event`) and its
+     * credential `link` in one atomic write, with the same compare-and-set as
+     * `putCredentialLink`. Returns false, storing nothing, when the link's
+     * compare-and-set fails. If any write fails, nothing is stored.
+     */
+    insertEntryWithCredentialLink(
+        entry: EntryRecord,
+        event: StoredEvent,
+        link: StoredCredentialLink,
+        expected: { entryId: string | null } | null
+    ): Promise<boolean>;
 
     /**
      * Saves a registered OAuth client so it outlives the process. Client ids are

@@ -11169,7 +11169,10 @@
             "emptyTitle": "Aún no hay actividad",
             "emptyBody": "Cuando tú o una app usen tu información, lo verás aquí.",
             "appSuggested": "{{app}} sugirió información para tu {{categories}}",
-            "youAccepted": "Aceptaste una sugerencia para tu {{categories}}"
+            "youAccepted": "Aceptaste una sugerencia para tu {{categories}}",
+            "youAddedFromCredential": "Agregaste información de una credencial a {{categories}}",
+            "credentialRevoked": "Se quitó información de una credencial revocada de tu {{categories}}",
+            "credentialDeleted": "Eliminaste una credencial, así que se quitó su información de tu {{categories}}"
         },
         "access": {
             "title": "Tu información",
@@ -11219,6 +11222,25 @@
             "title": "Primero configura tu perfil",
             "body": "Tu información está vinculada a tu perfil de LearnCard. Configúralo y luego vuelve aquí.",
             "setUp": "Configurar perfil"
+        },
+        "credentials": {
+            "addToMyInfo": "Agregar a Mi información",
+            "added": "Agregada a Mi información",
+            "alreadyAdded": "Ya está en Mi información",
+            "cantAdd": "Esta credencial no se puede agregar a Mi información",
+            "addFailed": "No se pudo agregar esta credencial. Inténtalo de nuevo.",
+            "confirmHealth": "Esta credencial tiene información de salud. ¿Agregarla a Mi información? Las apps a las que permitas ver tu información de salud podrían verla.",
+            "suggestionsTitle": "Sugerencias de tus credenciales",
+            "suggestionsBody": "No se agrega nada hasta que elijas Agregar.",
+            "backfillOne": "Una de tus credenciales podría ir en Mi información.",
+            "backfill": "{{count}} de tus credenciales podrían ir en Mi información.",
+            "review": "Revisar",
+            "notNow": "Ahora no",
+            "add": "Agregar",
+            "fromCredential": "De una credencial",
+            "fromNamedCredential": "De tu credencial: {{name}}",
+            "suspended": "La credencial de la que viene está suspendida. Las apps todavía pueden verla hasta que la quites.",
+            "forgetPending": "Eliminaste una credencial, pero Mi información aún no pudo quitar la información que salió de ella. Seguimos intentándolo. Mientras tanto, las apps con las que compartes Mi información todavía pueden verla. Para quitarla ahora, usa Quitar en las entradas de abajo marcadas como provenientes de una credencial."
         }
     }
 }

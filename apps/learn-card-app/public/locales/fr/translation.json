@@ -11169,7 +11169,10 @@
             "emptyTitle": "Aucune activité",
             "emptyBody": "Quand vous ou une appli utilisez vos infos, cela apparaît ici.",
             "appSuggested": "{{app}} a suggéré une info pour {{categories}}",
-            "youAccepted": "Vous avez accepté une suggestion pour {{categories}}"
+            "youAccepted": "Vous avez accepté une suggestion pour {{categories}}",
+            "youAddedFromCredential": "Vous avez ajouté une info d'un justificatif à {{categories}}",
+            "credentialRevoked": "Une info d'un justificatif révoqué a été retirée de vos {{categories}}",
+            "credentialDeleted": "Vous avez supprimé un justificatif, son info a donc été retirée de vos {{categories}}"
         },
         "access": {
             "title": "Vos informations",
@@ -11219,6 +11222,25 @@
             "title": "Configurez d'abord votre profil",
             "body": "Vos informations sont liées à votre profil LearnCard. Configurez-le, puis revenez ici.",
             "setUp": "Configurer le profil"
+        },
+        "credentials": {
+            "addToMyInfo": "Ajouter à Mes infos",
+            "added": "Ajouté à Mes infos",
+            "alreadyAdded": "Déjà dans Mes infos",
+            "cantAdd": "Ce justificatif ne peut pas être ajouté à Mes infos",
+            "addFailed": "Impossible d'ajouter ce justificatif. Réessayez.",
+            "confirmHealth": "Ce justificatif contient des infos de santé. Ajouter à Mes infos ? Les apps autorisées à voir vos infos de santé pourraient le voir.",
+            "suggestionsTitle": "Suggestions issues de vos justificatifs",
+            "suggestionsBody": "Rien n'est ajouté tant que vous ne choisissez pas Ajouter.",
+            "backfillOne": "Un de vos justificatifs pourrait aller dans Mes infos.",
+            "backfill": "{{count}} de vos justificatifs pourraient aller dans Mes infos.",
+            "review": "Voir",
+            "notNow": "Plus tard",
+            "add": "Ajouter",
+            "fromCredential": "Issu d'un justificatif",
+            "fromNamedCredential": "Issu de votre justificatif : {{name}}",
+            "suspended": "Le justificatif d'origine est suspendu. Les apps peuvent encore voir cette info jusqu'à ce que vous la retiriez.",
+            "forgetPending": "Vous avez supprimé un justificatif, mais Mes infos n'a pas encore pu retirer les infos qui en proviennent. Nous continuons d'essayer. En attendant, les apps avec lesquelles vous partagez Mes infos peuvent encore les voir. Pour les retirer maintenant, utilisez Retirer sur les entrées ci-dessous marquées comme provenant d'un justificatif."
         }
     }
 }
