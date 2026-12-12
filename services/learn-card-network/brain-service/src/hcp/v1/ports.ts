@@ -97,17 +97,74 @@ const isDeadlock = (error: unknown): boolean =>
     );
 
 /**
+ * LC-2461: the schema the OAuth client's contract creation relies on. `Profile` has no
+ * uniqueness constraint on `profileId`, so two concurrent MERGEs of the same new owner can
+ * each create one. A MERGE on this lock label is atomic only with its uniqueness
+ * constraint, so no read or write of an OAuth client's contract runs before it exists.
+ */
+export const HCP_OAUTH_SCHEMA_QUERIES = [
+    'CREATE CONSTRAINT hcp_oauth_client_lock_unique IF NOT EXISTS FOR (l:HcpOAuthClientLock) REQUIRE (l.key) IS UNIQUE',
+] as const;
+
+const SCHEMA_ATTEMPTS = 5;
+
+let oauthSchemaReady: Promise<void> | undefined;
+
+/**
+ * Creates the OAuth client schema, once per process. The Docker entry runs it after the
+ * brain's other schema and its migration, before serving, so a failure stops startup; a
+ * Lambda, which has no boot step, creates it on the first sign-in. It rejects if a
+ * statement fails and doesn't keep the failure: the next call tries again. A deadlock or
+ * other transient error retries the statement, and a peer that created the same rule
+ * first counts as done.
+ */
+export const ensureHcpOAuthSchema = (): Promise<void> => {
+    oauthSchemaReady ??= (async (): Promise<void> => {
+        const session = neogma.driver.session();
+        try {
+            for (const query of HCP_OAUTH_SCHEMA_QUERIES) {
+                for (let attempt = 1; ; attempt++) {
+                    try {
+                        await session.executeWrite(tx => tx.run(query));
+                        break;
+                    } catch (error) {
+                        const { code, retriable } = (error ?? {}) as {
+                            code?: string;
+                            retriable?: boolean;
+                        };
+                        if (code === 'Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists')
+                            break;
+                        const transient =
+                            retriable === true ||
+                            code === 'Neo.TransientError.Transaction.DeadlockDetected';
+                        if (!transient || attempt === SCHEMA_ATTEMPTS) throw error;
+                        await new Promise(resolve => setTimeout(resolve, 100 * attempt));
+                    }
+                }
+            }
+        } finally {
+            await session.close();
+        }
+    })().catch((error: unknown) => {
+        oauthSchemaReady = undefined;
+        throw error;
+    });
+    return oauthSchemaReady;
+};
+
+/**
  * LC-2461: the OAuth client's ConsentFlow contract, created on first use. Its owner is a
  * private service profile standing for the client (never searchable or connectable),
  * created with it. Concurrent first sign-ins are serialized on one HcpOAuthClientLock node
- * per client; its uniqueness constraint is created at startup with the other constraints
- * (models/index.ts). The contract id is fixed, so concurrent first sign-ins create it
- * once: the loser finds it already there.
+ * per client, whose uniqueness constraint ensureHcpOAuthSchema creates. The contract id
+ * is fixed, so concurrent first sign-ins create it once: the loser finds it already there.
  */
 export const ensureOAuthClientContract = async (
     spec: OAuthClientContract,
     domain: string
 ): Promise<string> => {
+    // Before the lookup too: nothing reads or writes a client's contract without the schema.
+    await ensureHcpOAuthSchema();
     const uri = constructUri('contract', spec.contractId, domain);
     if (await getContractDetailsById(spec.contractId)) return uri;
     const { profileId, displayName } = spec.owner;

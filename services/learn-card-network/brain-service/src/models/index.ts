@@ -165,9 +165,6 @@ const indexQueries = [
     'CREATE INDEX contract_request_invite_delivery_idx IF NOT EXISTS FOR (i:ContractRequestInvite) ON (i.deliveryPending, i.deliveryNextAt)',
     ...contractEventMaintenanceSchema,
     'CREATE INDEX profileId_idx IF NOT EXISTS FOR (p:Profile) ON (p.profileId)',
-    // LC-2461: one lock node per HCP OAuth client, so concurrent first sign-ins create
-    // its owner profile once (see hcp/v1/ports.ts ensureOAuthClientContract).
-    'CREATE CONSTRAINT hcp_oauth_client_lock_unique IF NOT EXISTS FOR (l:HcpOAuthClientLock) REQUIRE (l.key) IS UNIQUE',
     'CREATE CONSTRAINT credential_share_preview_id_unique IF NOT EXISTS FOR (p:CredentialSharePreview) REQUIRE p.id IS UNIQUE',
     'CREATE INDEX profile_did_idx IF NOT EXISTS FOR (p:Profile) ON (p.did)',
     'CREATE TEXT INDEX profileId_text_idx IF NOT EXISTS FOR (n:Profile) ON (n.profileId)',
