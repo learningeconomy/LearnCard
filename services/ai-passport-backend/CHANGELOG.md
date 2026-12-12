@@ -1,5 +1,20 @@
 # ai-passport-backend
 
+## 0.0.12
+
+### Patch Changes
+
+- [#2236](https://github.com/learningeconomy/LearnCard/pull/2236) [`4ac5c193ecb6e289b7c46079c6672e035ad52cdc`](https://github.com/learningeconomy/LearnCard/commit/4ac5c193ecb6e289b7c46079c6672e035ad52cdc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Add inline tutor hints to AI Sessions. The tutor can mark an unfamiliar term or acronym as `{{term|short definition}}`, and the chat renders it as a subtly marked term with a small definition popover that opens on hover, keyboard focus, or tap. Hints are parsed in tutor output only, the incomplete-annotation cleanup runs only while the tutor message is streaming, Streamdown's default Markdown plugins (tables, strikethrough, task lists) are kept, and the popover renders inside the session modal's overlay so it appears above the modal.
+
+    Code detection for hint annotations now uses the Markdown parser's own source ranges, so annotations inside blockquoted fences, indented code blocks, and inline code spans that cross a newline stay literal. One Escape closes every open hint at once and leaves focus where it was.
+
+- Updated dependencies [[`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f)]:
+    - @learncard/types@7.5.0
+    - @learncard/init@5.0.1
+    - @learncard/network-brain-client@3.1.4
+    - @learncard/didkit-plugin@2.0.5
+    - @learncard/recognition-mcp@0.0.5
+
 ## 0.0.11
 
 ### Patch Changes

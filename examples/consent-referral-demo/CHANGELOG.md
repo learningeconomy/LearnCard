@@ -1,5 +1,14 @@
 # consent-referral-demo
 
+## 0.0.19
+
+### Patch Changes
+
+- Updated dependencies [[`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f)]:
+    - @learncard/types@7.5.0
+    - @learncard/init@5.0.1
+    - @learncard/lca-api-plugin@6.0.1
+
 ## 0.0.18
 
 ### Patch Changes

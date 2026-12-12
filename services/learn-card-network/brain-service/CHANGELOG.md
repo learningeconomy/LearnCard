@@ -1,5 +1,34 @@
 # @learncard/network-brain-service
 
+## 5.6.0
+
+### Minor Changes
+
+- [#2209](https://github.com/learningeconomy/LearnCard/pull/2209) [`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f) Thanks [@goblincore](https://github.com/goblincore)! - Add guided referral setup with a learner preview, safe staging self-test retries, and production review backed by a time-limited staging receipt. The portal and CLI share direct referral validation and contract planning. The LearnCard Network SDK and HTTP API can check delivery of a specific integration event. Webhook configuration can guard changes against the reviewed URL, secret version, and paused state.
+
+### Patch Changes
+
+- [#2283](https://github.com/learningeconomy/LearnCard/pull/2283) [`2ce2a3b97c2619ce07c08a99442645dadfa6283d`](https://github.com/learningeconomy/LearnCard/commit/2ce2a3b97c2619ce07c08a99442645dadfa6283d) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Fix HTTP 415 from the HCP MCP endpoint (`/mcp`) on the `hcpAuth` Lambda. serverless-http's mock request fills `headers` but not `rawHeaders`, and the MCP SDK's transport (through `@hono/node-server`) reads `Content-Type` from `rawHeaders`, so it saw no Content-Type behind API Gateway. `hcpAuthHandler` now passes a `request` option that fills `rawHeaders` from `headers`. A regression test runs the OAuth flow and MCP `initialize` plus `tools/list` through the serverless-http handler with API Gateway HTTP API v2 events.
+
+- [#2247](https://github.com/learningeconomy/LearnCard/pull/2247) [`c5750e8ed78c317124f8eb77de790ab1f0efc09c`](https://github.com/learningeconomy/LearnCard/commit/c5750e8ed78c317124f8eb77de790ab1f0efc09c) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - HCP OAuth now signs with the KMS key its alias resolved to, not the alias, so a token's `kid` always matches the key that signed it. Rotation is staged: when an instance sees the alias move, it publishes the new key in the JWKS first and only signs with it 10 minutes later, once every instance publishes it and cached JWKS responses have expired. Each key only signs tokens that expire within 30 minutes of the last lookup that saw it behind the alias (refresh interval + switch delay + the longest token lifetime the signer is built for), and a key that leaves the alias stays published and accepted for that same window. If lookups keep failing, an instance stops signing once a new token could outlive that window. Unknown-`kid` lookups now respect the retry backoff, and the authorization server refuses an access-token lifetime its signer was not built for.
+
+- Updated dependencies [[`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f)]:
+    - @learncard/types@7.5.0
+    - @learncard/credential-library@3.0.5
+    - @learncard/core@11.0.5
+    - @learncard/helpers@2.1.4
+    - @learncard/did-web-plugin@2.0.5
+    - @learncard/didkey-plugin@3.0.1
+    - @learncard/didkit-plugin@2.0.5
+    - @learncard/didkit-plugin-node@1.0.5
+    - @learncard/encryption-plugin@2.0.5
+    - @learncard/learn-card-plugin@2.0.5
+    - @learncard/vc-plugin@2.0.5
+    - @learncard/vc-templates-plugin@2.0.5
+    - @learncard/crypto-plugin@3.0.5
+    - @learncard/dynamic-loader-plugin@2.0.5
+    - @learncard/expiration-plugin@2.0.5
+
 ## 5.5.3
 
 ### Patch Changes

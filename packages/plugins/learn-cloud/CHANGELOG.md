@@ -1,5 +1,16 @@
 # learn-card-core
 
+## 3.0.5
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.5
+    - @learncard/helpers@2.1.4
+    - @learncard/learn-cloud-client@2.0.0
+    - @learncard/didkey-plugin@3.0.1
+    - @learncard/didkit-plugin@2.0.5
+
 ## 3.0.4
 
 ### Patch Changes
