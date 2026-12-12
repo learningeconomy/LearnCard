@@ -119,7 +119,7 @@ public class SmokeSignInWalletTest {
 
             checkpoint = "credential-details-open";
             openCredentialDetails();
-            report("LC_SMOKE_CHECKPOINT " + checkpoint);
+            throw new AssertionError("Deliberate post-sign-in failure for screenshot verification");
         } catch (RuntimeException | AssertionError failure) {
             report("LC_SMOKE_FAILURE " + checkpoint + " " + failureClass);
             // The auth flow can expose a code. Capture only before entry starts or after sign-in.
