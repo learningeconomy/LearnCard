@@ -4,9 +4,9 @@ Claude uses the same disposable pilot, tools, and review cards as the [ChatGPT p
 
 ## Connect
 
-1. Start the HTTPS tunnel and the fixture as described in [Start the pilot](./CHATGPT-PILOT.md#start-the-pilot). The fixture runs for up to an hour and stops as soon as the first badge is claimed.
+1. Start the HTTPS tunnel and the fixture as described in [Start the pilot](./CHATGPT-PILOT.md#start-the-pilot). The fixture runs for up to an hour and stops as soon as the first badge is claimed. Do not use a Cloudflare quick tunnel (`trycloudflare.com`): Cloudflare blocks Claude's requests there.
 2. In Claude, open **Customize → Connectors** and add a custom connector. On Team and Enterprise plans, an owner or an authorized admin adds it in the organization settings first.
-3. Enter the tunnel origin with its trailing slash, such as `https://example.trycloudflare.com/`. If Claude asks how to register, choose automatic registration (DCR).
+3. Enter the tunnel origin with its trailing slash, such as `https://pilot.example.com/`. If Claude asks how to register, choose automatic registration (DCR).
 4. Choose **Connect**, then enter the test organization code from `private-session.json`.
 
 A new tunnel address needs a new connector. Remove the old one first.
@@ -25,6 +25,7 @@ Afterwards, stop the tunnel and remove the connector.
 ## If something looks wrong
 
 - **The connector will not connect.** Check that the address matches `LEARNCARD_RECOGNITION_PILOT_URL` exactly, including the trailing slash.
+- **Sign-in works, then Claude cannot finish connecting.** Open `requests.log` in the pilot directory. If nothing follows a successful `/token` request, the tunnel may be blocking Claude. Send a request to the tunnel with `curl -A Claude-User`. A `403` confirms it.
 - **Claude answers in text without a card.** Ask it to call the tool by name. Cards belong to `preview_recognition_template`, `prepare_recognition_batch`, and `get_recognition_batch_status`.
 - **A nomination tool reports missing access.** Reconnect after enrolling the L4 badge.
 - **The card shows an old version.** Start a new chat after reconnecting.

@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile, writeFile } from 'node:fs/promises';
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -63,6 +63,7 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
         const draftConfigPath = `${pilotDirectory}/published-l4.json`;
         const batchPath = `${pilotDirectory}/friday-batch.json`;
         const finishedPath = `${pilotDirectory}/finished.json`;
+        const requestsPath = `${pilotDirectory}/requests.log`;
         const redisContainer = await new GenericContainer('redis:7-alpine')
             .withExposedPorts(6379)
             .start();
@@ -211,6 +212,33 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
             });
             const app = express();
             app.set('trust proxy', 'loopback');
+            // Outcomes only: query strings, field values, codes, and tokens stay out of the log.
+            app.use((req, res, next) => {
+                let error: unknown;
+                const json = res.json.bind(res);
+                res.json = body => {
+                    if (res.statusCode >= 400) error = body?.error_description ?? body?.error;
+                    return json(body);
+                };
+                res.on('close', () => {
+                    const body = req.body && typeof req.body === 'object' ? req.body : {};
+                    const entry = {
+                        at: new Date().toISOString(),
+                        method: req.method,
+                        path: req.originalUrl.split('?')[0],
+                        status: res.writableFinished ? res.statusCode : 'aborted',
+                        client: req.get('user-agent')?.slice(0, 80),
+                        scope: req.query.scope,
+                        resource: req.query.resource ?? body.resource,
+                        fields: Object.keys(body),
+                        rpc: body.method,
+                        tool: body.params?.name,
+                        error,
+                    };
+                    void appendFile(requestsPath, JSON.stringify(entry) + '\n', { mode: 0o600 });
+                });
+                next();
+            });
             app.use(oauth.router);
             app.use(browser.router);
             app.use(recognition);

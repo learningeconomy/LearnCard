@@ -31,10 +31,9 @@ const register = (callback: string) =>
         body: JSON.stringify({ redirect_uris: [callback], token_endpoint_auth_method: 'none' }),
     });
 
-it.each([
-    ['ChatGPT', 'https://chatgpt.com/connector_platform_oauth_redirect'],
-    ['Claude', 'https://claude.ai/api/mcp/auth_callback'],
-])('connects %s through registration, consent, and token exchange', async (_name, callback) => {
+const CLAUDE_CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
+
+const connect = async (callback: string, tokenTarget: Record<string, string>) => {
     const registration = await register(callback);
     expect(registration.status).toBe(201);
     const { client_id: clientId } = (await registration.json()) as { client_id: string };
@@ -69,20 +68,42 @@ it.each([
     const redirect = new URL(approval.headers.get('location')!);
     expect(redirect.origin + redirect.pathname).toBe(callback);
 
-    const token = await fetch(`${origin}/token`, {
+    return fetch(`${origin}/token`, {
         method: 'POST',
         body: new URLSearchParams({
             grant_type: 'authorization_code',
             client_id: clientId,
             redirect_uri: callback,
-            resource: resource.href,
+            ...tokenTarget,
             code: redirect.searchParams.get('code')!,
             code_verifier: verifier,
         }),
     });
+};
+
+it.each([
+    ['ChatGPT', 'https://chatgpt.com/connector_platform_oauth_redirect'],
+    ['Claude', CLAUDE_CALLBACK],
+])('connects %s through registration, consent, and token exchange', async (_name, callback) => {
+    const token = await connect(callback, { resource: resource.href });
     expect(await token.json()).toMatchObject({ scope: RECOGNITION_AUTHOR_SCOPE });
+});
+
+it('rejects a token request for another resource', async () => {
+    const token = await connect(CLAUDE_CALLBACK, { resource: 'https://other.example.test/' });
+    expect(token.status).toBe(400);
 });
 
 it('rejects a callback outside the supported chat apps', async () => {
     expect((await register('https://assistant.example/callback')).status).toBe(400);
+});
+
+it('advertises only the access this organization can grant', async () => {
+    // Chat apps request every advertised scope. Nominations need a published badge first.
+    for (const path of ['oauth-protected-resource', 'oauth-authorization-server']) {
+        const metadata = await fetch(`${origin}/.well-known/${path}`);
+        expect(await metadata.json()).toMatchObject({
+            scopes_supported: [RECOGNITION_AUTHOR_SCOPE],
+        });
+    }
 });

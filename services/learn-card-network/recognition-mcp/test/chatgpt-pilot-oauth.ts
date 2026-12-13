@@ -157,7 +157,19 @@ export const createChatGptPilotOAuth = (resource: URL, getEnrollment: () => Enro
         },
     };
 
+    const getGrantableScopes = () =>
+        scopes.filter(scope => scope === RECOGNITION_AUTHOR_SCOPE || getEnrollment().grantId);
+
     const router = express.Router();
+    // Chat apps request every advertised scope, so advertise only what consent can grant.
+    router.use('/.well-known', (_req, res, next) => {
+        const json = res.json.bind(res);
+        res.json = body =>
+            json(
+                body?.scopes_supported ? { ...body, scopes_supported: getGrantableScopes() } : body
+            );
+        next();
+    });
     const oauth = {
         provider,
         issuerUrl: resource,
@@ -222,11 +234,7 @@ export const createChatGptPilotOAuth = (resource: URL, getEnrollment: () => Enro
             pending.delete(ticket);
             const organization = getEnrollment();
             const requested = entry.params.scopes?.length ? entry.params.scopes : scopes;
-            const granted = scopes.filter(
-                scope =>
-                    requested.includes(scope) &&
-                    (scope === RECOGNITION_AUTHOR_SCOPE || organization.grantId)
-            );
+            const granted = getGrantableScopes().filter(scope => requested.includes(scope));
             const redirect = new URL(entry.params.redirectUri);
             if (entry.params.state !== undefined)
                 redirect.searchParams.set('state', entry.params.state);
