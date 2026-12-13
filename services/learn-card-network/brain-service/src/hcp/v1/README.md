@@ -339,11 +339,14 @@ src/hcp/
 
 - Neo4j labels stay version-named (`HcpV1*`). A future v2 gets its own `HcpV2*`
   labels and a one-time copy of v1 data, not a shared or migrated label set.
+- **Schema at startup.** The `hcp_v1_*` constraints and indexes are created by their own step,
+  `ensureHcpV1Schema`, apart from the brain's `createIndices`. The Docker entry runs it after
+  the other schema and its migration and stops startup if it fails. Every store read and
+  write also waits for it, so a Lambda, which has no boot step, creates it on its first
+  request. A failed attempt isn't kept; the next call tries again.
 
 ## Before real users
 
-- **Schema by migration.** Constraints and indexes are created lazily on the first
-  query (`store/neo4j.ts` `ensureSchema`). Create them in a migration instead.
 - **Query paging.** A query considers only the 500 most recently updated entries
   (`QUERY_CANDIDATE_LIMIT`); older ones are never found. Page through all of them.
 - **Entry list paging.** `entries.list` returns the 500 most recently updated entries
