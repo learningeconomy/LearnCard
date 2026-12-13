@@ -54,10 +54,17 @@ class CardNode {
 const mountCard = ({ chatGptBridge = true } = {}) => {
     const root = new CardNode('main');
     const documentElement = { style: {} as Record<string, string> };
-    const timers = new Map<number, number>();
+    let lastDelay: number | undefined;
+    const replyDelays = new Map<string, number | undefined>();
     const openExternal = vi.fn().mockResolvedValue(undefined);
     const postMessage = vi.fn();
-    const parent = { postMessage };
+    const parent = {
+        postMessage: (message: { id?: number; method: string }, targetOrigin: string) => {
+            // Each request starts its reply timer right before it is sent.
+            if (message.id) replyDelays.set(message.method, lastDelay);
+            postMessage(message, targetOrigin);
+        },
+    };
     let receive: (event: unknown) => void = () => {};
     new Script(script!).runInNewContext({
         document: {
@@ -80,8 +87,8 @@ const mountCard = ({ chatGptBridge = true } = {}) => {
             observe = () => undefined;
         },
         setTimeout: (_callback: () => void, delay: number) => {
-            timers.set(timers.size + 1, delay);
-            return timers.size;
+            lastDelay = delay;
+            return 1;
         },
         clearTimeout: () => undefined,
     });
@@ -113,8 +120,8 @@ const mountCard = ({ chatGptBridge = true } = {}) => {
         openExternal,
         postMessage,
         receiveMessage,
+        replyDelays,
         select,
-        timers,
     };
 };
 
@@ -334,7 +341,7 @@ describe('Recognition batch card', () => {
         });
 
         it('leaves time for a person to answer a host confirmation', async () => {
-            const { find, findRequest, load, select, timers } = mountCard({
+            const { find, findRequest, load, replyDelays, select } = mountCard({
                 chatGptBridge: false,
             });
             load(batch);
@@ -342,8 +349,27 @@ describe('Recognition batch card', () => {
             find('button', 'Review selected in LearnCard').events.get('click')!();
             await vi.waitFor(() => expect(findRequest('ui/open-link')).toBeDefined());
 
-            expect(timers.get(findRequest('ui/initialize').id)).toBe(10_000);
-            expect(timers.get(findRequest('ui/open-link').id)).toBe(120_000);
+            expect(replyDelays.get('ui/initialize')).toBe(10_000);
+            expect(replyDelays.get('ui/open-link')).toBe(120_000);
+        });
+
+        it('keeps the LearnCard review available while the chat has not answered', async () => {
+            const { find, findRequest, load, postMessage, select } = mountCard({
+                chatGptBridge: false,
+            });
+            load(batch);
+            select(0);
+            find('button', 'Review selected in LearnCard').events.get('click')!();
+            await vi.waitFor(() => expect(findRequest('ui/open-link')).toBeDefined());
+            expect(find('button', 'Review selected in LearnCard').disabled).toBe(true);
+            expect(find('button', 'Review in LearnCard').disabled).toBe(false);
+
+            find('button', 'Review in LearnCard').events.get('click')!();
+            const links = postMessage.mock.calls
+                .map(([message]) => message)
+                .filter(message => message.method === 'ui/open-link');
+            expect(links).toHaveLength(2);
+            expect(links[1].params.url).toBe(reviewUrl + '#selected=' + draftId);
         });
 
         it('follows the chat theme, including later changes', async () => {

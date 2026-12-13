@@ -303,8 +303,8 @@ const render = (result) => {
     reconnect.addEventListener('click', () => { void approveSelection(true); });
 
     const review = element('button', 'Review in LearnCard');
+    // Stays available while a chat is slow to answer, so the reviewer is never stuck.
     review.type = 'button';
-    review.disabled = approving;
     review.addEventListener('click', async () => {
         try {
             await openReview(batch.reviewUrl, getSelectedDraftIds());

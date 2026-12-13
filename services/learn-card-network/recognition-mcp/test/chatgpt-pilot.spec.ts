@@ -235,7 +235,10 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                         tool: body.params?.name,
                         error,
                     };
-                    void appendFile(requestsPath, JSON.stringify(entry) + '\n', { mode: 0o600 });
+                    // A failed log write must not fail the pilot.
+                    appendFile(requestsPath, JSON.stringify(entry) + '\n', {
+                        mode: 0o600,
+                    }).catch(() => undefined);
                 });
                 next();
             });
