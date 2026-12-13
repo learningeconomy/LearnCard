@@ -60,4 +60,4 @@ The 30-minute scheduler window applies to preparing the batch. A standalone nomi
 
 An exact retry keeps the original nomination ID and expiration. Reusing the same idempotency key with different evidence, a different recipient, or a different template returns a conflict.
 
-When the command reports `awaiting_approval`, the reviewer can open the LearnCard notification or ask ChatGPT with the pilot Recognition app to open the returned batch ID. In ChatGPT, select the nominees, connect the exact selection as a signed-in LearnCard reviewer, and return to the card to approve. The connection lasts up to five minutes. Each approved recipient can open their LearnCard claim notification and accept the badge.
+When the command reports `awaiting_approval`, the reviewer can open the LearnCard notification or ask a connected chat app, such as ChatGPT or Claude, to open the returned batch ID. In the card, select the nominees, connect the exact selection as a signed-in LearnCard reviewer, and return to the card to approve. The connection lasts up to five minutes. Each approved recipient can open their LearnCard claim notification and accept the badge.

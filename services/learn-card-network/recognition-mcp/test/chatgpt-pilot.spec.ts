@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile, writeFile } from 'node:fs/promises';
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -34,7 +34,8 @@ import { startRecognitionClaimSigner } from './claim-signing-fixture';
 const publicUrl = process.env.LEARNCARD_RECOGNITION_PILOT_URL;
 const pilotDirectory = process.env.LEARNCARD_RECOGNITION_PILOT_DIR;
 const pilotPort = Number(process.env.LEARNCARD_RECOGNITION_PILOT_PORT);
-const waitLimit = 30 * 60 * 1000;
+// Matches the pilot's access-token lifetime, leaving room to set up a recording.
+const waitLimit = 60 * 60 * 1000;
 const getFile = async (path: string) =>
     readFile(path, 'utf8').catch(error => {
         if (error.code !== 'ENOENT') throw error;
@@ -62,6 +63,7 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
         const draftConfigPath = `${pilotDirectory}/published-l4.json`;
         const batchPath = `${pilotDirectory}/friday-batch.json`;
         const finishedPath = `${pilotDirectory}/finished.json`;
+        const requestsPath = `${pilotDirectory}/requests.log`;
         const redisContainer = await new GenericContainer('redis:7-alpine')
             .withExposedPorts(6379)
             .start();
@@ -118,7 +120,7 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
             await owner.invoke.setPrimaryRegisteredSigningAuthority(signer.endpoint, signer.name);
             const signerDid = signer.did;
             const authorGrantId = await owner.invoke.addAuthGrant({
-                name: 'Pilot ChatGPT authoring',
+                name: 'Pilot chat authoring',
                 scope: 'recognition:author',
             });
             const authorToken = await owner.invoke.getAPITokenForAuthGrant(authorGrantId);
@@ -210,6 +212,36 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
             });
             const app = express();
             app.set('trust proxy', 'loopback');
+            // Outcomes only: query strings, field values, codes, and tokens stay out of the log.
+            app.use((req, res, next) => {
+                let error: unknown;
+                const json = res.json.bind(res);
+                res.json = body => {
+                    if (res.statusCode >= 400) error = body?.error_description ?? body?.error;
+                    return json(body);
+                };
+                res.on('close', () => {
+                    const body = req.body && typeof req.body === 'object' ? req.body : {};
+                    const entry = {
+                        at: new Date().toISOString(),
+                        method: req.method,
+                        path: req.originalUrl.split('?')[0],
+                        status: res.writableFinished ? res.statusCode : 'aborted',
+                        client: req.get('user-agent')?.slice(0, 80),
+                        scope: req.query.scope,
+                        resource: req.query.resource ?? body.resource,
+                        fields: Object.keys(body),
+                        rpc: body.method,
+                        tool: body.params?.name,
+                        error,
+                    };
+                    // A failed log write must not fail the pilot.
+                    appendFile(requestsPath, JSON.stringify(entry) + '\n', {
+                        mode: 0o600,
+                    }).catch(() => undefined);
+                });
+                next();
+            });
             app.use(oauth.router);
             app.use(browser.router);
             app.use(recognition);
@@ -226,7 +258,9 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                 }),
                 { flag: 'wx', mode: 0o600 }
             );
-            console.log('ChatGPT pilot is ready. Private login codes are in the pilot directory.');
+            console.log(
+                'Recognition pilot is ready. Private login codes are in the pilot directory.'
+            );
 
             const stopAt = Date.now() + waitLimit - 30_000;
             while (!receipt && Date.now() < stopAt) {
@@ -241,7 +275,7 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                             (found.status !== 'PROVISIONAL' && found.status !== 'LIVE') ||
                             !found.name?.startsWith('L4')
                         )
-                            throw new Error('Select the published L4 badge from ChatGPT.');
+                            throw new Error('Select the published L4 badge from the chat.');
                         const id = await owner.invoke.addAuthGrant({
                             name: 'Friday L4 nominations',
                             scope: `recognition:draft:${boostId}`,
