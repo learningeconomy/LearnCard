@@ -15,7 +15,7 @@ A new tunnel address needs a new connector. Remove the old one first.
 
 1. Start a new chat with the connector enabled. Paste a synthetic rubric with L3, L4, and L5 criteria, and ask Claude to show the L4 badge with `preview_recognition_template`.
 2. Ask Claude to save one badge per level, then publish those exact drafts.
-3. Enroll the published L4 badge through `published-l4.json`, as in the [ChatGPT pilot](./CHATGPT-PILOT.md#run-the-demo). Then disconnect and reconnect the connector. The first connection can only author badges. Reconnecting adds access to nominations.
+3. Enroll the published L4 badge through `published-l4.json`, as in the [ChatGPT pilot](./CHATGPT-PILOT.md#run-the-demo). Then remove the connector from Claude and add it again with the same address. The first connection can only author badges, and disconnecting and reconnecting it keeps that access. Adding it again gives Claude access to nominations.
 4. Ask Claude to open the review card for the `batchId` in `friday-batch.json`. Select the nomination and choose **Review selected in LearnCard**. Claude may ask you to confirm the link.
 5. Sign in as the test reviewer, check the evidence, and choose **Connect to chat**. Return to the card and choose **Approve selected**.
 6. Open `/pilot/notifications/recipient` on the tunnel origin and claim the badge as the recipient.
@@ -27,5 +27,5 @@ Afterwards, stop the tunnel and remove the connector.
 - **The connector will not connect.** Check that the address matches `LEARNCARD_RECOGNITION_PILOT_URL` exactly, including the trailing slash.
 - **Sign-in works, then Claude cannot finish connecting.** Open `requests.log` in the pilot directory. If nothing follows a successful `/token` request, the tunnel may be blocking Claude. Send a request to the tunnel with `curl -A Claude-User`. A `403` confirms it.
 - **Claude answers in text without a card.** Ask it to call the tool by name. Cards belong to `preview_recognition_template`, `prepare_recognition_batch`, and `get_recognition_batch_status`.
-- **A nomination tool reports missing access.** Reconnect after enrolling the L4 badge.
-- **The card shows an old version.** Start a new chat after reconnecting.
+- **A nomination tool reports missing access.** After enrolling the L4 badge, remove the connector and add it again. Disconnecting and reconnecting is not enough.
+- **The card shows an old version.** Start a new chat after adding the connector again.
