@@ -81,21 +81,33 @@ jobs:
         permissions:
             contents: read
             actions: read
+        outputs:
+            eligible: ${{ steps.target.outputs.eligible }}
+            source_sha: ${{ steps.target.outputs.source_sha }}
+            deploy_run_id: ${{ steps.target.outputs.deploy_run_id }}
+            channel: ${{ steps.target.outputs.channel }}
+            bundle_version: ${{ steps.target.outputs.bundle_version }}
         steps:
             - uses: actions/checkout@v7
               with:
                   ref: ${{ github.sha }}
                   persist-credentials: false
             - name: Validate deployment provenance
+              id: target
               uses: actions/github-script@v7
               with:
                   script: |
                       const { resolveCapgoSmokeTrigger } = require('./.github/scripts/resolve-capgo-smoke-trigger.cjs');
                       const target = await resolveCapgoSmokeTrigger({ github, context });
+                      core.setOutput('eligible', String(target.eligible));
                       if (!target.eligible) {
                           await core.summary.addHeading('CapGo deployment skipped').addRaw('No eligible staging upload was found.').write();
                           return;
                       }
+                      core.setOutput('source_sha', target.sha);
+                      core.setOutput('deploy_run_id', target.deploy_run_id);
+                      core.setOutput('channel', target.channel);
+                      core.setOutput('bundle_version', target.bundle_version);
                       await core.summary.addHeading('CapGo deployment — device check not yet implemented').addTable([
                           ['Deployment run', target.deploy_run_id],
                           ['Source SHA', target.sha],

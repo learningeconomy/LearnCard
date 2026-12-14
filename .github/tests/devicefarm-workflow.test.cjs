@@ -39,6 +39,13 @@ test('CapGo preflight reads deployment metadata without starting native jobs or 
     assert.equal(job.environment, undefined);
     assert.match(job.steps[1].with.script, /resolveCapgoSmokeTrigger/);
     assert.match(job.steps[1].with.script, /device check not yet implemented/);
+    assert.deepEqual(job.outputs, {
+        eligible: '${{ steps.target.outputs.eligible }}',
+        source_sha: '${{ steps.target.outputs.source_sha }}',
+        deploy_run_id: '${{ steps.target.outputs.deploy_run_id }}',
+        channel: '${{ steps.target.outputs.channel }}',
+        bundle_version: '${{ steps.target.outputs.bundle_version }}',
+    });
     assert.match(workflow.jobs['resolve-target'].if, /github.event_name != 'workflow_run'/);
 });
 
