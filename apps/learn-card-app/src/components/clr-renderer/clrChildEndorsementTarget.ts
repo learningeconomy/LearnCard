@@ -6,6 +6,7 @@ import type {
     ClrNormalizedRecord,
 } from 'learn-card-base/helpers/credentials/clr/types';
 import { stringify } from 'learn-card-base/helpers/jsonHelpers';
+import { isClrKeyDid, isClrProfileDid } from './clrLearnerIdentity';
 
 const targetPrefix = 'urn:learncard:clr-child:sha256:';
 const encoder = new TextEncoder();
@@ -36,7 +37,7 @@ export const getClrChildEndorsementTarget = async (
     const did = subject?.id;
     if (
         typeof did !== 'string' ||
-        !/^did:web:[^:]+:users:[\w.~-]+$/.test(did) ||
+        (!isClrProfileDid(did) && !isClrKeyDid(did)) ||
         (learnerDid !== undefined && learnerDid !== did) ||
         !source.id ||
         !/^[a-z][a-z\d+.-]*:\S+$/i.test(source.id) ||
@@ -67,18 +68,16 @@ export const getClrRecordEndorsementTarget = (
         ? getClrChildEndorsementTarget(record.sourceCredential, learnerDid)
         : Promise.resolve(undefined);
 
-export const getClrEndorsementTargetsForShare = async (
-    credentials: readonly VC[],
-    learnerDid: string
-): Promise<string[]> => {
-    const models = credentials.flatMap(credential => {
+export const getSharedClrModels = (credentials: readonly VC[]): ClrNormalizedModel[] =>
+    credentials.flatMap(credential => {
         const source = credential.type?.includes('CertifiedBoostCredential')
             ? (credential.boostCredential as VC | undefined)
             : credential;
         return source?.type?.includes('ClrCredential') ? [normalizeClrCredential(source)] : [];
     });
-    return getClrTargetsForModels(models, learnerDid);
-};
+
+export const getClrEndorsementTargetsForShare = (credentials: readonly VC[], learnerDid: string) =>
+    getClrTargetsForModels(getSharedClrModels(credentials), learnerDid);
 
 /** Registration and viewing must use the same signed snapshot order across the whole bundle. */
 export const getClrTargetsForModels = async (

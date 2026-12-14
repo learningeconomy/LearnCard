@@ -3,7 +3,6 @@ import {
     CredentialCategoryEnum,
     ToastTypeEnum,
     getLogger,
-    useGetCurrentLCNUser,
     useToast,
     useWallet,
 } from 'learn-card-base';
@@ -11,6 +10,7 @@ import { getDefaultCategoryForCredential } from 'learn-card-base/helpers/credent
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import type { ClrNormalizedRecord } from 'learn-card-base/helpers/credentials/clr/types';
 import EndorsementCard from '../boost-endorsements/EndorsementCard';
+import { useIsClrOwner } from './useIsClrOwner';
 import { ClrEndorsementEntry } from './ClrEndorsementEntry';
 import { ClrRecordDrawerSection } from '../clr-transcript/ClrRecordDrawerSection';
 import {
@@ -65,13 +65,7 @@ const ClrChildEndorsements = ({
         };
     }, [record, learnerDid]);
 
-    const { currentLCNUser } = useGetCurrentLCNUser();
-    const owner =
-        view.kind === 'owner' &&
-        learnerDid &&
-        currentLCNUser &&
-        'did' in currentLCNUser &&
-        currentLCNUser.did === learnerDid;
+    const owner = useIsClrOwner(view.kind === 'owner' ? learnerDid : undefined);
     if (view.kind === 'owner' && !owner) return null;
     if (!selection || selection.record !== record) return null;
     if (!selection.target) {

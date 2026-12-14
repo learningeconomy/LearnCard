@@ -107,7 +107,8 @@ it('requests one batch for a protected CLR and clears counts when the link chang
             'signed:award',
             'signed:lab',
         ],
-        expect.objectContaining({ passcode: 'password', getAccessToken: expect.any(Function) })
+        expect.objectContaining({ passcode: 'password', getAccessToken: expect.any(Function) }),
+        learnerDid
     );
     ui.rerender(overview(view('second')));
     expect(item('project').queryByTitle(/Endorsements/)).not.toBeInTheDocument();

@@ -33,6 +33,9 @@ const child: VC = {
         proofValue: 'signed-fixture',
     },
 };
+const keyDid = 'did:key:zLearner';
+const identity = { did: () => keyDid };
+const resolveDid = vi.fn().mockResolvedValue({ id: learner, controller: keyDid });
 const sibling = { ...child, id: 'urn:uuid:training-record' };
 const parent = (children: VC[], subject = learner): VC => ({
     ...child,
@@ -99,6 +102,43 @@ describe('CLR child endorsement associations', () => {
                 learner
             )
         ).toEqual([]);
+    });
+
+    it('keeps the profile and its own key in distinct grants while excluding managed accounts', async () => {
+        const keyChild = { ...child, credentialSubject: { id: keyDid } };
+        const bundle = [parent([child]), parent([keyChild], keyDid)];
+        const register = vi.fn().mockResolvedValue({ ok: true });
+        const wallet = {
+            id: identity,
+            invoke: { registerClrEndorsementShare: register, resolveDid },
+        };
+        await registerClrEndorsementShare(wallet, access, bundle, learner);
+        const keyTarget = (await getClrChildEndorsementTarget(keyChild))!;
+        const profileTarget = (await getClrChildEndorsementTarget(child))!;
+        const grants = new Map(
+            register.mock.calls.map(([grant]) => [grant.capability, grant.targetIds])
+        );
+        expect(grants.size).toBe(2);
+        const viewer = {
+            invoke: {
+                getVisibleClrEndorsementCounts: vi.fn().mockResolvedValue([]),
+                getVisibleClrEndorsements: vi.fn().mockResolvedValue([]),
+            },
+        };
+        for (const target of [keyTarget, profileTarget]) {
+            await readSharedClrEndorsementCounts(viewer, [target.id], access, target.learnerDid);
+            await readSharedClrChildEndorsements(viewer, target, access);
+            for (const call of [
+                viewer.invoke.getVisibleClrEndorsementCounts,
+                viewer.invoke.getVisibleClrEndorsements,
+            ]) {
+                expect(grants.get(call.mock.lastCall![0].capability)).toEqual([target.id]);
+            }
+        }
+        register.mockClear();
+        resolveDid.mockResolvedValueOnce({ id: otherLearner, controller: 'did:key:zOther' });
+        await registerClrEndorsementShare(wallet, access, bundle, otherLearner);
+        expect(register).not.toHaveBeenCalled();
     });
 
     it('uses a refreshed receipt without forwarding the passcode for counts or details', async () => {
@@ -244,10 +284,14 @@ describe('CLR child endorsement associations', () => {
             };
             await registerClrEndorsementShare(
                 {
-                    registerClrEndorsementShare: async ({ capability, targetIds }) => {
-                        expect(targetIds.length).toBeLessThanOrEqual(250);
-                        grants.set(capability, targetIds);
-                        return { ok: true };
+                    id: identity,
+                    invoke: {
+                        resolveDid,
+                        registerClrEndorsementShare: async ({ capability, targetIds }) => {
+                            expect(targetIds.length).toBeLessThanOrEqual(250);
+                            grants.set(capability, targetIds);
+                            return { ok: true };
+                        },
                     },
                 },
                 viewer,
@@ -331,7 +375,7 @@ describe('CLR child endorsement associations', () => {
             },
         };
         await registerClrEndorsementShare(
-            { registerClrEndorsementShare: register },
+            { id: identity, invoke: { registerClrEndorsementShare: register, resolveDid } },
             access,
             [parent([sibling, child])],
             learner

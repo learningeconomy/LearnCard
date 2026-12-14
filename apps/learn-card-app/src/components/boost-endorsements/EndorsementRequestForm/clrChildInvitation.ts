@@ -1,5 +1,6 @@
 import type { VC, VP } from '@learncard/types';
 import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
+import { isClrKeyDid, isClrProfileController } from '../../clr-renderer/clrLearnerIdentity';
 import {
     getClrChildEndorsementTarget,
     isClrChildEndorsementTargetId,
@@ -9,9 +10,14 @@ import {
 export const CLR_CHILD_INVITATION_CONTEXT = {
     lcClrChildTarget: 'https://learncard.com/ns/clr-child-target',
     lcClrParentTitle: 'https://learncard.com/ns/clr-parent-title',
+    lcClrLearnerProfile: 'https://learncard.com/ns/clr-learner-profile',
 };
 
-type ChildInvitation = VP & { lcClrChildTarget?: unknown; lcClrParentTitle?: unknown };
+type ChildInvitation = VP & {
+    lcClrChildTarget?: unknown;
+    lcClrParentTitle?: unknown;
+    lcClrLearnerProfile?: unknown;
+};
 
 export const verifyClrChildInvitation = async (
     wallet: BespokeLearnCard,
@@ -45,5 +51,19 @@ export const verifyClrChildInvitation = async (
         !vcCheck.checks?.includes('proof')
     )
         return undefined;
-    return { ...target, parentTitle: invitation.lcClrParentTitle?.trim() || undefined };
+    const profile = invitation.lcClrLearnerProfile;
+    if (isClrKeyDid(target.learnerDid)) {
+        if (
+            typeof profile !== 'string' ||
+            !(await isClrProfileController(wallet.invoke, profile, target.learnerDid))
+        )
+            return undefined;
+    } else if (profile !== undefined) {
+        return undefined;
+    }
+    return {
+        ...target,
+        learnerDid: typeof profile === 'string' ? profile : target.learnerDid,
+        parentTitle: invitation.lcClrParentTitle?.trim() || undefined,
+    };
 };

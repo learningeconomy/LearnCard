@@ -13,6 +13,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import { getClrChildEndorsementTarget } from '../../clr-renderer/clrChildEndorsementTarget';
 import { CLR_CHILD_INVITATION_CONTEXT } from './clrChildInvitation';
+import { getClrLearnerProfile, ownsClrSubject } from '../../clr-renderer/clrLearnerIdentity';
 import Mail from 'learn-card-base/svgs/Mail';
 
 import {
@@ -124,8 +125,14 @@ export const EndorsementRequestOptions: React.FC<{
                 setIsGeneratingShareLink(true);
                 try {
                     const owner = await initWallet();
-                    const target = await getClrChildEndorsementTarget(credential, owner.id.did());
-                    if (!target || target.id !== clrChild.targetId) {
+                    const profileDid = await getClrLearnerProfile(owner);
+                    const target = await getClrChildEndorsementTarget(credential);
+                    if (
+                        !profileDid ||
+                        !target ||
+                        target.id !== clrChild.targetId ||
+                        !(await ownsClrSubject(owner, profileDid, target.learnerDid))
+                    ) {
                         throw new Error('Invalid child endorsement target');
                     }
                     if (!credential.proof) throw new Error('Unsigned child credential');
@@ -141,6 +148,14 @@ export const EndorsementRequestOptions: React.FC<{
                     const pin = secret.slice(60);
                     const parentTitle = clrChild.parentTitle.trim();
                     const reader = await getBespokeLearnCard(secret);
+                    // A key-addressed child needs proof from that exact key. Bind the delivery
+                    // profile inside the signed presentation, never in the request URL.
+                    const keySubject = target.learnerDid !== profileDid;
+                    const verificationMethod = keySubject
+                        ? await owner.invoke.didToVerificationMethod(target.learnerDid)
+                        : owner.id.did() === profileDid
+                          ? undefined
+                          : `${profileDid}#owner`;
                     const presentation = await owner.invoke.issuePresentation(
                         {
                             '@context': [
@@ -150,15 +165,20 @@ export const EndorsementRequestOptions: React.FC<{
                                 CLR_CHILD_INVITATION_CONTEXT,
                             ],
                             type: ['VerifiablePresentation'],
-                            holder: owner.id.did(),
+                            holder: target.learnerDid,
+                            ...(keySubject && { lcClrLearnerProfile: profileDid }),
                             verifiableCredential: [credential],
                             lcClrChildTarget: target.id,
                             ...(parentTitle && { lcClrParentTitle: parentTitle }),
                         } satisfies UnsignedVP & {
                             lcClrChildTarget: string;
+                            lcClrLearnerProfile?: string;
                             lcClrParentTitle?: string;
                         },
-                        { proofPurpose: 'authentication' }
+                        {
+                            proofPurpose: 'authentication',
+                            ...(verificationMethod && { verificationMethod }),
+                        }
                     );
                     const uri = await owner.store.LearnCloud.uploadEncrypted?.(presentation, {
                         recipients: [reader.id.did()],

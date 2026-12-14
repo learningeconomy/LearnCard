@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     presentToast: vi.fn(),
     resolveDelivery: vi.fn(),
     readIndex: vi.fn(),
+    getProfile: vi.fn(),
     addToIndex: vi.fn(),
     updateIndex: vi.fn(),
     publish: vi.fn(),
@@ -44,8 +45,12 @@ vi.mock('learn-card-base', () => ({
     ModalTypes: { Right: 'right' },
     useWallet: () => ({
         initWallet: async () => ({
-            id: { did: () => learnerDid },
-            invoke: { verifyCredential: mocks.verifyOuter },
+            id: { did: () => 'did:key:zLearner' },
+            invoke: {
+                verifyCredential: mocks.verifyOuter,
+                getProfile: mocks.getProfile,
+                resolveDid: async () => ({ id: learnerDid, controller: 'did:key:zLearner' }),
+            },
             index: {
                 LearnCloud: {
                     get: mocks.readIndex,
@@ -241,6 +246,9 @@ describe('incoming credential preview', () => {
 });
 
 describe('claiming a CLR child endorsement', () => {
+    beforeEach(() => {
+        mocks.getProfile.mockResolvedValue({ did: learnerDid });
+    });
     const endorsement = {
         ...transcript,
         type: ['VerifiableCredential', 'EndorsementCredential'],
@@ -260,6 +268,15 @@ describe('claiming a CLR child endorsement', () => {
         );
     const approve = () =>
         fireEvent.click(screen.getByRole('button', { name: 'Approve endorsement' }));
+
+    it('does not approve after switching away from the authenticated learner', async () => {
+        mocks.getProfile.mockResolvedValueOnce({ did: 'did:web:network.example.test:users:other' });
+        claim(vi.fn());
+        approve();
+        await waitFor(() => expect(mocks.presentToast).toHaveBeenCalled());
+        expect(mocks.addToIndex).not.toHaveBeenCalled();
+        expect(mocks.accept).not.toHaveBeenCalled();
+    });
 
     it('leaves a failed index write unaccepted and completes the same approval after reopening', async () => {
         const done = vi.fn();

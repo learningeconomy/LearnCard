@@ -77,7 +77,7 @@ export const EndorsementDraftRequestSuccess: React.FC<{
         issueeName,
         issueeProfile,
         loading: isCredentialInfoLoading,
-    } = useGetVCInfo(credential, categoryType);
+    } = useGetVCInfo(credential, categoryType, childLearnerDid);
     const recipientDid = issueeProfile && 'did' in issueeProfile ? issueeProfile.did : undefined;
     const draftEndorsementRequest = endorsementsRequestStore.useTracked.endorsementRequest();
     const shareLinkInfo = endorsementsRequestStore.useTracked.credentialInfo();

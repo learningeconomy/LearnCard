@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { Capacitor } from '@capacitor/core';
 import { getVCDisplayCardVariant } from '@learncard/react';
 import { getLogger } from 'learn-card-base';
+import { getClrLearnerProfile } from '../../clr-renderer/clrLearnerIdentity';
 const log = getLogger('boost-claim-card');
 
 import { useAppAlert } from 'learn-card-base/ui/overlays/useAppAlert';
@@ -347,7 +348,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
             (!child ||
                 child.id !== claimedChildId ||
                 child.id !== credentialId ||
-                child.learnerDid !== wallet.id.did())
+                child.learnerDid !== (await getClrLearnerProfile(wallet).catch(() => undefined)))
         ) {
             presentToast(m['endorsement.child.unavailable'](), { type: ToastTypeEnum.Error });
             return;

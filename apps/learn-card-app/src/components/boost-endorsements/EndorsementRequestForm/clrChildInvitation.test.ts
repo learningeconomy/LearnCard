@@ -62,6 +62,35 @@ describe('child endorsement invitation', () => {
         ).toBeUndefined();
     });
 
+    it('routes a key holder only to its verified controller profile', async () => {
+        const key = 'did:key:zLearner';
+        const invitation = {
+            ...presentation,
+            holder: key,
+            verifiableCredential: [{ ...child, credentialSubject: { id: key } }],
+            lcClrLearnerProfile: learner,
+        } as unknown as VP;
+        const reader = wallet();
+        reader.invoke.resolveDid = vi
+            .fn()
+            .mockResolvedValueOnce({ id: learner, controller: key })
+            .mockResolvedValueOnce({ id: learner, controller: 'did:key:zOther' })
+            .mockResolvedValueOnce({ id: 'did:web:example.com:users:other', controller: key });
+        expect(await verifyClrChildInvitation(reader, invitation, id)).toMatchObject({
+            learnerDid: learner,
+            credential: { credentialSubject: { id: key } },
+        });
+        expect(await verifyClrChildInvitation(reader, invitation, id)).toBeUndefined();
+        expect(await verifyClrChildInvitation(reader, invitation, id)).toBeUndefined();
+        expect(
+            await verifyClrChildInvitation(
+                reader,
+                { ...presentation, lcClrLearnerProfile: learner } as VP,
+                id
+            )
+        ).toBeUndefined();
+    });
+
     it('preserves the verified child when the holder did not supply a parent title', async () => {
         const untitled = { ...presentation, lcClrParentTitle: undefined } as VP;
         const result = await verifyClrChildInvitation(wallet(), untitled, id);

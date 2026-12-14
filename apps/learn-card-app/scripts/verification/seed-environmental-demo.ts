@@ -60,9 +60,6 @@ await writeFile(handoffPath, JSON.stringify({ learner, endorser, issuer }, null,
 const learnerLc = existingLearner
     ? await getVerificationLearnCard(stack, learner.seed)
     : await getVerificationProfile(stack, learner.profileId, learner.displayName, learner.seed);
-if (existingLearner && (await learnerLc.invoke.getProfile())?.profileId !== learner.profileId) {
-    throw new Error('The learner handoff does not match a profile on this local preview');
-}
 await getVerificationProfile(stack, endorser.profileId, endorser.displayName, endorser.seed);
 const issuerLc = await getVerificationProfile(
     stack,
@@ -71,7 +68,22 @@ const issuerLc = await getVerificationProfile(
     issuer.seed
 );
 const issuerDid = issuerLc.id.did();
-const learnerDid = learnerLc.id.did();
+const learnerProfile = await learnerLc.invoke.getProfile();
+if (
+    !learnerProfile ||
+    !('did' in learnerProfile) ||
+    learnerProfile.profileId !== learner.profileId
+) {
+    throw new Error('The demo needs an authenticated learner profile');
+}
+// SDK-created profiles haven't opened Alerts yet. Route the first endorsement to this
+// preview rather than relying on the server's default notification port.
+if (!('notificationsWebhook' in learnerProfile) || !learnerProfile.notificationsWebhook) {
+    await learnerLc.invoke.updateProfile({
+        notificationsWebhook: new URL('/api/notifications/send', stack.lcaApi).href,
+    });
+}
+const learnerDid = learnerProfile.did;
 const validFrom = '2026-05-18T12:00:00.000Z';
 const issuerProfile = { id: issuerDid, type: ['Profile'], name: issuer.displayName };
 type Draft = Parameters<typeof issuerLc.invoke.issueCredential>[0];

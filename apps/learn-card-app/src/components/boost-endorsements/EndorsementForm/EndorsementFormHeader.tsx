@@ -13,15 +13,15 @@ export const EndorsementFormHeader: React.FC<{
     endorsementVC?: VC;
     categoryType: CredentialCategoryEnum;
     isRequest?: boolean;
-    isClrChild?: boolean;
+    childLearnerDid?: string;
     mode?: EndorsementFormModeEnum;
-}> = ({ credential, endorsementVC, categoryType, isRequest, isClrChild, mode }) => {
+}> = ({ credential, endorsementVC, categoryType, isRequest, childLearnerDid, mode }) => {
     const {
         issueeProfile,
         issueeName,
         title: credentialTitle,
         subjectProfileImageElement,
-    } = useGetVCInfo(credential);
+    } = useGetVCInfo(credential, categoryType, childLearnerDid);
     const { issuerName: endorserName } = useGetVCInfo(endorsementVC);
 
     const boldSpan = <span className="font-semibold" />;
@@ -52,7 +52,7 @@ export const EndorsementFormHeader: React.FC<{
             {isRequest ? (
                 <TransP
                     m={
-                        isClrChild
+                        childLearnerDid
                             ? m['endorsement.child.requested']
                             : m['endorsement.form.header.requestText']
                     }

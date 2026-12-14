@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useGetCurrentLCNUser, useWallet } from 'learn-card-base';
+import { useWallet } from 'learn-card-base';
+import { useIsClrOwner } from './useIsClrOwner';
 import { getLogger } from 'learn-card-base/logging/logger';
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import type { ClrNormalizedRecord } from 'learn-card-base/helpers/credentials/clr/types';
@@ -50,13 +51,7 @@ export const ClrRecordEndorsementCounts = ({
     view: ClrEndorsementView;
     revision: number;
 }>) => {
-    const { currentLCNUser } = useGetCurrentLCNUser();
-    const owner =
-        view.kind === 'owner' &&
-        !!learnerDid &&
-        !!currentLCNUser &&
-        'did' in currentLCNUser &&
-        currentLCNUser.did === learnerDid;
+    const owner = useIsClrOwner(view.kind === 'owner' ? learnerDid : undefined);
     const { initWallet } = useWallet();
     const initWalletRef = useRef(initWallet);
     useEffect(() => {
@@ -128,7 +123,8 @@ export const ClrRecordEndorsementCounts = ({
                 const visible = await readSharedClrEndorsementCounts(
                     wallet,
                     targetIds,
-                    scope.access
+                    scope.access,
+                    scope.learnerDid
                 );
                 countsByTarget = new Map(visible.map(({ targetId, count }) => [targetId, count]));
             } else {

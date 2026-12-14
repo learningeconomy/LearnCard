@@ -75,7 +75,7 @@ export const EndorsementRequestModal: React.FC<{
         subjectProfileImageElement,
         title,
         loading: recipientLoading,
-    } = useGetVCInfo(credential, categoryType);
+    } = useGetVCInfo(credential, categoryType, childLearnerDid);
 
     const recipientId = issueeProfile?.profileId;
     const senderId = currentLCNUser?.profileId;

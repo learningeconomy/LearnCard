@@ -282,7 +282,7 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                                         throw new Error('Unable to open the generated CLR share');
                                     }
                                     await registerClrEndorsementShare(
-                                        wallet.invoke,
+                                        wallet,
                                         {
                                             share: { kind: 'legacy', id: uri },
                                             linkSecret: `${seed}${pin}`,

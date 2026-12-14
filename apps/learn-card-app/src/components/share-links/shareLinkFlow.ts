@@ -56,10 +56,11 @@ import {
 } from 'learn-card-base/helpers/credentials/clr/verification';
 import { normalizeClrCredential } from 'learn-card-base/helpers/credentials/clr/normalize';
 import { registerClrEndorsementShare } from '../clr-renderer/clrChildEndorsementSharing';
+import type { ClrIdentityWallet } from '../clr-renderer/clrLearnerIdentity';
 
 /** Narrow boundary shared by browser adapters and tests; no app-wide wallet store coupling. */
 export interface ShareWallet {
-    id: { did(): string };
+    id: ClrIdentityWallet['id'];
     read: { get(uri: string): Promise<unknown> };
     index: {
         LearnCloud: {
@@ -78,6 +79,7 @@ export interface ShareWallet {
         getProfile(): Promise<
             { profileId: string; displayName?: string; did?: string } | undefined
         >;
+        resolveDid: ClrIdentityWallet['invoke']['resolveDid'];
         registerClrEndorsementShare(input: RegisterClrEndorsementShareInput): Promise<{ ok: true }>;
         issuePresentation(vp: UnsignedVP, options: { proofPurpose: string }): Promise<VP>;
         createDagJwe(value: unknown, recipients: string[]): Promise<ShareOwnerRecovery>;
@@ -429,7 +431,7 @@ const prepareEncryptedRevision = async (
 
     const register = (current: ShareWallet) =>
         registerClrEndorsementShare(
-            current.invoke,
+            current,
             {
                 share: { kind: 'managed', id: options.id, contentVersion: options.contentVersion },
                 linkSecret: options.key,

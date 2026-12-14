@@ -71,7 +71,8 @@ export const EndorsementForm: React.FC<{
     });
     const { issueeProfile, loading: isCredentialInfoLoading } = useGetVCInfo(
         credential,
-        categoryType
+        categoryType,
+        childLearnerDid
     );
     const { presentToast } = useToast();
 
@@ -176,7 +177,7 @@ export const EndorsementForm: React.FC<{
                     credential={credential}
                     categoryType={categoryType}
                     isRequest={isRequest}
-                    isClrChild={Boolean(childLearnerDid)}
+                    childLearnerDid={childLearnerDid}
                 />
                 <div className="flex w-full flex-col items-center bg-grayscale-100 px-4 py-4">
                     <EndorsementFormBoostPreviewCard
@@ -188,6 +189,7 @@ export const EndorsementForm: React.FC<{
                     <div className="w-full h-[1px] bg-grayscale-300 mt-4 mb-2" />
                     <EndorsementRelationshipForm
                         credential={credential}
+                        childLearnerDid={childLearnerDid}
                         categoryType={categoryType}
                         endorsement={endorsement}
                         setEndorsement={setEdorsement}
