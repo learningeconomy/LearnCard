@@ -899,75 +899,94 @@ export const runDeviceFarmPlan = async (
     log(`created temporary device pool ${poolArn}`);
     const result: SmokeResultFile = { platform: request.platform, device: label, runs: [] };
     const { runs } = result;
+    let retryUsed = false;
     try {
         for (const session of request.sessions) {
             for (let run = 1; run <= request.runs; run += 1) {
-                const started = now();
-                const context = {
-                    platform: request.platform,
-                    device: label,
-                    run,
-                    framework: session.framework,
-                };
-                try {
-                    const runArn = await client.scheduleRun({
-                        projectArn: request.projectArn,
-                        appArn: uploaded.app ?? '',
-                        devicePoolArn: poolArn,
-                        name: `lc-smoke-${session.framework}-${run}-${sha}`.slice(0, 256),
-                        test: session.test(uploaded),
-                        executionConfiguration: {
-                            jobTimeoutMinutes: DEVICE_FARM_JOB_TIMEOUT_MINUTES,
-                            videoCapture: true,
-                        },
-                    });
-                    log(`scheduled ${session.framework} ${runArn}`);
-                    let interpreted: SmokeDeviceRun | null = null;
-                    const deadline = started + runTimeoutMs;
-                    while (now() < deadline) {
-                        const current = await client.getRun(runArn);
-                        log(
-                            `${request.platform} ${session.framework} run ${run} ${current.status ?? 'unknown'} ${current.result ?? ''}`
-                        );
-                        if ((current.status ?? '').toUpperCase() !== 'COMPLETED') {
-                            await sleep(pollIntervalMs);
-                            continue;
+                for (let attempt = 1; attempt <= 2; attempt += 1) {
+                    const started = now();
+                    const context = {
+                        platform: request.platform,
+                        device: label,
+                        run,
+                        framework: session.framework,
+                    };
+                    try {
+                        const runArn = await client.scheduleRun({
+                            projectArn: request.projectArn,
+                            appArn: uploaded.app ?? '',
+                            devicePoolArn: poolArn,
+                            name: `lc-smoke-${session.framework}-${run}-attempt-${attempt}-${sha}`.slice(
+                                0,
+                                256
+                            ),
+                            test: session.test(uploaded),
+                            executionConfiguration: {
+                                jobTimeoutMinutes: DEVICE_FARM_JOB_TIMEOUT_MINUTES,
+                                videoCapture: true,
+                            },
+                        });
+                        log(`scheduled ${session.framework} ${runArn}`);
+                        let interpreted: SmokeDeviceRun | null = null;
+                        const deadline = started + runTimeoutMs;
+                        while (now() < deadline) {
+                            const current = await client.getRun(runArn);
+                            log(
+                                `${request.platform} ${session.framework} run ${run} ${current.status ?? 'unknown'} ${current.result ?? ''}`
+                            );
+                            if ((current.status ?? '').toUpperCase() !== 'COMPLETED') {
+                                await sleep(pollIntervalMs);
+                                continue;
+                            }
+                            interpreted = await readRunEvidence(client, current, context);
+                            break;
                         }
-                        interpreted = await readRunEvidence(client, current, context);
-                        break;
-                    }
-                    if (!interpreted) {
-                        await client.stopRun(runArn).catch(() => undefined);
-                        runs.push({
-                            ...errorRun(
+                        if (!interpreted) {
+                            await client.stopRun(runArn).catch(() => undefined);
+                            runs.push({
+                                ...errorRun(
+                                    request.platform,
+                                    `${label} (${session.framework})`,
+                                    run,
+                                    'Timed out waiting for Device Farm'
+                                ),
+                                status: 'timed_out',
+                                durationSeconds: Math.max(0, Math.round((now() - started) / 1000)),
+                                buildId: runArn,
+                                sessionUrl: deviceFarmConsoleUrl(runArn),
+                            });
+                        } else {
+                            runs.push(
+                                interpreted.durationSeconds === null
+                                    ? {
+                                          ...interpreted,
+                                          durationSeconds: Math.max(
+                                              0,
+                                              Math.round((now() - started) / 1000)
+                                          ),
+                                      }
+                                    : interpreted
+                            );
+                        }
+                    } catch (error) {
+                        const detail = error instanceof Error ? error.message : String(error);
+                        log(`${request.platform} ${session.framework} run ${run} error: ${detail}`);
+                        runs.push(
+                            errorRun(
                                 request.platform,
                                 `${label} (${session.framework})`,
                                 run,
-                                'Timed out waiting for Device Farm'
-                            ),
-                            status: 'timed_out',
-                            durationSeconds: Math.max(0, Math.round((now() - started) / 1000)),
-                            buildId: runArn,
-                            sessionUrl: deviceFarmConsoleUrl(runArn),
-                        });
-                        continue;
+                                detail
+                            )
+                        );
                     }
-                    runs.push(
-                        interpreted.durationSeconds === null
-                            ? {
-                                  ...interpreted,
-                                  durationSeconds: Math.max(
-                                      0,
-                                      Math.round((now() - started) / 1000)
-                                  ),
-                              }
-                            : interpreted
-                    );
-                } catch (error) {
-                    const detail = error instanceof Error ? error.message : String(error);
-                    log(`${request.platform} ${session.framework} run ${run} error: ${detail}`);
-                    runs.push(
-                        errorRun(request.platform, `${label} (${session.framework})`, run, detail)
+                    const sample = runs[runs.length - 1]!;
+                    sample.attempt = attempt;
+                    sample.sampleId = `${session.framework}:${run}`;
+                    if (sample.status === 'passed' || attempt === 2 || retryUsed) break;
+                    retryUsed = true;
+                    log(
+                        `${request.platform} ${session.framework} run ${run} failed; retrying once`
                     );
                 }
             }

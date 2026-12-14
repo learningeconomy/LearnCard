@@ -29,7 +29,9 @@ This adds source selection to the existing **LearnCard Debug sign-in/credential 
 2. In GitHub, create the `devicefarm-smoke-staging` environment and permit deployments from the `main` branch only. Set `DEVICEFARM_SMOKE_ROLE_ARN` and set `DEVICEFARM_PROJECT_ARN` if using a different project ID from the template default. Supply the existing development signing inputs used by the workflow, including the match access, Apple API key, and app and team variables. See the **Build XCUITest IPA and test runner** step for the full list.
 3. Run **Native smoke (AWS Device Farm)** from **Actions** using `main`. Review the Android, iOS, and **Smoke summary** jobs. The summary reports the pool ARN and confirms deletion when Device Farm no longer finds that pool.
 
-Scheduled runs and the default dispatch request a one-hour OIDC session. Jobs request six hours for repeated tests or when Android runs both frameworks in sequence, leaving time to delete the temporary device pool.
+Jobs request a six-hour OIDC session so one retry and temporary pool cleanup can finish even when Device Farm is slow.
+
+Each platform retries its first failed Device Farm sample once using the same build and device pool. A pass on retry is reported as flaky, with a count in the run summary and Slack; both attempts and their evidence are retained in the GitHub artifacts. A second failure remains a failure. With multiple repeats or Android frameworks, the platform has one retry total; later failures remain failures. Build, upload, device-selection, and pool-creation errors happen before a sample can be retried and remain infrastructure failures. Pool cleanup must still succeed for the job to pass. Flaky counts are recorded per workflow run in the summary and result artifact; no long-term aggregate is maintained.
 
 ## Build and cache timings
 

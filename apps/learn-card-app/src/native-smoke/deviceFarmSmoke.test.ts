@@ -23,6 +23,7 @@ import {
     parseSmokeRuns,
     resolveProjectArn,
     runAndroidOnDeviceFarm,
+    runDeviceFarmPlan,
     runIosXcuiOnDeviceFarm,
     scheduleInstrumentationInput,
     scheduleRunInput,
@@ -622,6 +623,80 @@ describe('device farm maestro package', () => {
 });
 
 describe('native smoke runners', () => {
+    it.each(['android', 'ios'] as const)(
+        'retries only failed %s samples and reports recovered and persistent failures',
+        async platform => {
+            for (const outcomes of [
+                ['PASSED'],
+                ['FAILED', 'PASSED'],
+                ['FAILED', 'FAILED'],
+                ['FAILED', 'PASSED', 'FAILED'],
+            ] as const) {
+                const selected =
+                    platform === 'ios'
+                        ? device({
+                              platform: 'IOS',
+                              manufacturer: 'Apple',
+                              name: 'iPhone 16',
+                              os: '18',
+                          })
+                        : device();
+                let scheduled = 0;
+                const client: DeviceFarmClient = {
+                    listDevices: vi.fn(async () => [selected]),
+                    createUpload: vi.fn(async () => ({ arn: 'upload', url: 'https://upload' })),
+                    putBytes: vi.fn(async () => undefined),
+                    getUpload: vi.fn(async () => ({ status: 'SUCCEEDED' })),
+                    createDevicePool: vi.fn(async () => 'pool'),
+                    deleteDevicePool: vi.fn(async () => undefined),
+                    devicePoolExists: vi.fn(async () => false),
+                    scheduleRun: vi.fn(async () => `run-${++scheduled}`),
+                    getRun: vi.fn(async arn => ({
+                        arn,
+                        status: 'COMPLETED',
+                        result: outcomes[scheduled - 1],
+                    })),
+                    listJobs: vi.fn(async () => []),
+                    listSuites: vi.fn(async () => []),
+                    listTests: vi.fn(async () => []),
+                    listArtifacts: vi.fn(async () => []),
+                    stopRun: vi.fn(async () => undefined),
+                };
+                const result = await runDeviceFarmPlan(
+                    {
+                        platform,
+                        projectArn: FALLBACK_PROJECT_ARN,
+                        runs: outcomes.length === 3 ? 2 : 1,
+                        sha: 'abc',
+                        runId: 'test',
+                        sessions: [
+                            {
+                                framework: platform === 'ios' ? 'xctest' : 'espresso',
+                                uploads: [],
+                                test: () => ({
+                                    type: platform === 'ios' ? 'XCTEST_UI' : 'INSTRUMENTATION',
+                                    testPackageArn: 'test',
+                                }),
+                            },
+                        ],
+                    },
+                    client,
+                    { now: () => 0, sleep: async () => undefined }
+                );
+                expect(scheduled).toBe(outcomes.length);
+                expect(result.runs.map(run => run.attempt)).toEqual(
+                    outcomes.map((_, i) => (i === 1 ? 2 : 1))
+                );
+                const report = summarizeDeviceFarm([result], [platform]);
+                expect(report.failed).toBe(outcomes.at(-1) === 'FAILED');
+                expect(
+                    report.platformAlerts.find(alert => alert.platform === platform)?.flakyCount
+                ).toBe(outcomes.length >= 2 && outcomes[1] === 'PASSED' ? 1 : 0);
+                if (outcomes.length >= 2) expect(report.markdown).toContain('(retry)');
+            }
+        }
+    );
+
     it('defaults to espresso and accepts each Android framework choice', () => {
         expect(parseAndroidFrameworks(undefined)).toEqual(['espresso']);
         expect(parseAndroidFrameworks('maestro')).toEqual(['maestro']);

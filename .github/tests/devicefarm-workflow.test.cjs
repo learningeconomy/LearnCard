@@ -610,6 +610,26 @@ const renderSlackAlert = ({ android, ios, summary, alerts }) => {
     });
 };
 
+test('Slack reports recovered failures as warnings instead of failed alerts', () => {
+    const slack = renderSlackAlert({
+        android: 'success',
+        ios: 'success',
+        summary: 'success',
+        alerts: [
+            {
+                platform: 'android',
+                device: 'Galaxy',
+                flakyCount: 1,
+                reason: 'test — first attempt failed',
+            },
+        ],
+    });
+    assert.match(slack, /Device Farm smoke\* · :warning: Flaky/);
+    assert.match(slack, /Android\* · Flaky \(1 recovered\)/);
+    assert.match(slack, /first attempt failed/);
+    assert.doesNotMatch(slack, /:x: Failed/);
+});
+
 test('Slack links the named evidence and Device Farm run for a classified failure', () => {
     const evidenceUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/2';
     const videoUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/3';
@@ -734,9 +754,7 @@ test('Slack handles an unavailable OS and a device that was not scheduled', () =
         ],
     });
     assert.ok(
-        slack.includes(
-            '\n*Android* · Passed · Galaxy S25+ · Last checkpoint: unavailable\n'
-        )
+        slack.includes('\n*Android* · Passed · Galaxy S25+ · Last checkpoint: unavailable\n')
     );
     assert.ok(slack.includes('\n*iOS* · Skipped\n'));
     assert.doesNotMatch(slack, /undefined|null/);

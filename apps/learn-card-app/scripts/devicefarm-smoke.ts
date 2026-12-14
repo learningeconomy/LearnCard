@@ -30,6 +30,7 @@ import { patchSmokeCapacitorConfig } from '../src/native-smoke/patchSmokeNativeC
 import {
     collectSmokeLogDiagnostics,
     safeSmokeText,
+    unresolvedFailure,
     type SmokeLogDiagnostics,
     type SmokeResultFile,
 } from '../src/native-smoke/smokeResult';
@@ -445,13 +446,18 @@ const saveEvidence = async (): Promise<void> => {
         return;
     }
     const result = JSON.parse(await readFile(outPath, 'utf8')) as SmokeResultFile;
-    const firstFailure = result.runs.find(sample => sample.status !== 'passed');
+    const firstFailure =
+        unresolvedFailure(result.runs) ?? result.runs.find(sample => sample.status !== 'passed');
     let failureVideo = '';
     let failureScreenshot = '';
     await mkdir(directory, { recursive: true });
     for (const sample of result.runs) {
         const slug = sample.device.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
-        const prefix = join(directory, `${result.platform}-run-${sample.run}-${slug}`);
+        const retrySuffix = sample.attempt === 2 ? '-retry' : '';
+        const prefix = join(
+            directory,
+            `${result.platform}-run-${sample.run}${retrySuffix}-${slug}`
+        );
         if (sample.videoUrl) {
             try {
                 const response = await fetchEvidence(sample.videoUrl, 120_000);
