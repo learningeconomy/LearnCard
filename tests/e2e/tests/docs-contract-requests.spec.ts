@@ -61,7 +61,7 @@ describe('Docs: contract request integrator snippets', () => {
         const partnerGrant = await createReferralToken(partner);
         const referrerGrant = await createReferralToken(
             referrer,
-            'contracts:write contracts-data:read'
+            'contracts:read contracts:write contracts-data:read'
         );
         const runtimeReferrer = await initLearnCard({
             apiKey: referrerGrant.token,
@@ -184,8 +184,20 @@ describe('Docs: contract request integrator snippets', () => {
             },
         });
 
+        const referrerGrant = await createReferralToken(
+            referrer,
+            'contracts:read contracts:write contracts-data:read'
+        );
+        const runtimeReferrer = await initLearnCard({
+            apiKey: referrerGrant.token,
+            didkit: readFile(
+                require.resolve('@learncard/didkit-plugin/dist/didkit/didkit_wasm_bg.wasm')
+            ),
+            network: 'http://localhost:4000/trpc',
+        });
+
         const email = `docs-invite-${suffix}@example.com`;
-        const sent = await sendReferralByEmail(referrer, {
+        const sent = await sendReferralByEmail(runtimeReferrer, {
             contractUri,
             email,
             reference: `docs-invite-${suffix}`,
@@ -193,29 +205,34 @@ describe('Docs: contract request integrator snippets', () => {
         expect(sent).toEqual({ requestId: expect.any(String), status: 'pending' });
         // An identical retry returns the same request.
         expect(
-            await sendReferralByEmail(referrer, {
+            await sendReferralByEmail(runtimeReferrer, {
                 contractUri,
                 email,
                 reference: `docs-invite-${suffix}`,
             })
         ).toEqual(sent);
 
-        const tracked = await trackReferral(referrer, { contractUri, requestId: sent.requestId });
+        const tracked = await trackReferral(runtimeReferrer, {
+            contractUri,
+            requestId: sent.requestId,
+        });
         expect(tracked).toMatchObject({
             requestId: sent.requestId,
             status: 'pending',
             externalReferenceId: `docs-invite-${suffix}`,
             target: { email },
         });
-        const listed = await referrer.invoke.getContractSentRequests(contractUri);
+        const listed = await runtimeReferrer.invoke.getContractSentRequests(contractUri);
         expect(listed).toHaveLength(1);
         expect(listed[0]?.target).toEqual({ email });
 
-        expect(await cancelReferral(referrer, { contractUri, requestId: sent.requestId })).toBe(
-            true
-        );
         expect(
-            (await trackReferral(referrer, { contractUri, requestId: sent.requestId })).status
+            await cancelReferral(runtimeReferrer, { contractUri, requestId: sent.requestId })
+        ).toBe(true);
+        expect(
+            (await trackReferral(runtimeReferrer, { contractUri, requestId: sent.requestId }))
+                .status
         ).toBe('cancelled');
+        await referrer.invoke.revokeAuthGrant(referrerGrant.grantId);
     }, 120_000);
 });

@@ -140,7 +140,7 @@ Call `configureReferralPartner(partner, { recipientProfileId: referrerProfileId,
 // Never log the returned token or include it in a browser bundle.
 export const createReferralToken = async (
     account,
-    scope = 'contracts:write contracts-data:read contracts-data:write'
+    scope = 'contracts:read contracts:write contracts-data:read contracts-data:write'
 ) => {
     const grantId = await account.invoke.addAuthGrant({ name: 'Referral integration', scope });
     const token = await account.invoke.getAPITokenForAuthGrant(grantId);
@@ -152,11 +152,16 @@ export const createReferralToken = async (
 
 | Scope                  | Purpose                                                             | Additional authorization                                            |
 | ---------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `contracts:read`       | List sent requests and read request status.                         | Existing contract access and request visibility rules still apply.  |
 | `contracts:write`      | Send, mark seen, deny or cancel a request; create/update contracts. | The action's owner, writer, recipient or target role still applies. |
 | `contracts-data:read`  | Read the user's currently permitted data.                           | Owner or current data recipient, with valid consent.                |
 | `contracts-data:write` | Issue an outcome through the contract.                              | Owner or explicit writer, with permitted category.                  |
 
-Use `createReferralToken(partner)` for a backend that needs all three operations. A recipient-only referrer generally needs just `createReferralToken(referrer, 'contracts:write contracts-data:read')`. Scopes authorize API operations across that account; they are not a per-contract grant and do not add a recipient or writer role. Store the returned token in your secret manager, retain `grantId` for revocation, and use `revokeAuthGrant(grantId)` when retiring access. Create the grant using a seed-backed admin client; do not give that seed to the external mediator.
+Use `createReferralToken(partner)` for a backend that sends and polls referrals, reads permitted outcomes, and issues outcomes. A recipient-only referrer generally needs just `createReferralToken(referrer, 'contracts:read contracts:write contracts-data:read')`. Scopes authorize API operations across that account; they are not a per-contract grant and do not add a recipient or writer role. Store the returned token in your secret manager, retain `grantId` for revocation, and use `revokeAuthGrant(grantId)` when retiring access. Create the grant using a seed-backed admin client; do not give that seed to the external mediator.
+
+Existing referrer grants containing **both** `contracts:write` and `contracts-data:read` continue to authorize sent-request and request-status reads until those grants are rotated. Neither legacy scope alone permits polling. This exception applies only to those two read routes: cancel and mark-seen require `contracts:write`, and reading consented outcomes still requires `contracts-data:read` plus current data access. New tokens should include `contracts:read`; existing grants are not modified automatically.
+
+In **Admin Tools → API Tokens → Create** or **Developer Portal → API Tokens → Create**, choose **Referral Integration** for sending, polling, and reading permitted outcomes. Use **Custom scopes** (or **Custom** in Admin Tools) to enter a smaller space-separated set. **Contract Data (Read)** permits outcome reads only; it does not authorize request polling.
 
 For runtime SDK calls, initialize a separate client with `initLearnCard({ apiKey: token, network: networkUrl })`. For HTTP calls, send `Authorization: Bearer <token>`. `brainApiUrl` below is the REST API base (for example `https://network.learncard.com/api` or `http://localhost:4000/api`); `networkUrl` is the SDK endpoint (for example `http://localhost:4000/trpc`).
 
