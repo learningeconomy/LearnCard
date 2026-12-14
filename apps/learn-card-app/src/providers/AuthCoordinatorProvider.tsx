@@ -2265,7 +2265,7 @@ const AuthSessionManager: React.FC<{
                                 aria-label={m['recovery.verifyingSession']()}
                                 onDismiss={closeRecoverySetup}
                             >
-                                <div className="p-8 flex flex-col items-center">
+                                <div className="p-8 flex flex-col items-center justify-center min-h-[100dvh] sm:min-h-0">
                                     <div className="w-8 h-8 border-2 border-grayscale-200 border-t-emerald-600 rounded-full animate-spin mb-3" />
                                     <p className="text-sm text-grayscale-500">
                                         {m['recovery.verifyingSession']()}
@@ -2274,7 +2274,7 @@ const AuthSessionManager: React.FC<{
                                     <button
                                         type="button"
                                         onClick={closeRecoverySetup}
-                                        className="mt-5 py-3 px-4 rounded-[20px] border border-grayscale-300 text-grayscale-700 font-medium text-sm hover:bg-grayscale-10 transition-colors"
+                                        className="mt-5 py-3 px-4 rounded-[20px] border border-grayscale-300 text-grayscale-700 font-medium text-sm hover:bg-grayscale-10 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                     >
                                         {m['common.cancel']()}
                                     </button>

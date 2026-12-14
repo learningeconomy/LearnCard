@@ -61,7 +61,7 @@ export const ProtectAccountStep: React.FC<ProtectAccountStepProps> = ({
                     <h1 className="text-3xl mb-3 font-semibold text-grayscale-900">
                         {m['onboarding.v2.protect.title']()}
                     </h1>
-                    <p className="text-sm text-grayscale-600 leading-relaxed">
+                    <p className="text-base text-grayscale-600 leading-relaxed">
                         {method === 'passkey'
                             ? m['onboarding.v2.protect.bodyPasskey']()
                             : m['onboarding.v2.protect.bodyPhrase']()}
