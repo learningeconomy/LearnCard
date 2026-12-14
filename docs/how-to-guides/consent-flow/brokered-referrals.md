@@ -159,7 +159,7 @@ export const createReferralToken = async (
 
 Use `createReferralToken(partner)` for a backend that sends and polls referrals, reads permitted outcomes, and issues outcomes. A recipient-only referrer generally needs just `createReferralToken(referrer, 'contracts:read contracts:write contracts-data:read')`. Scopes authorize API operations across that account; they are not a per-contract grant and do not add a recipient or writer role. Store the returned token in your secret manager, retain `grantId` for revocation, and use `revokeAuthGrant(grantId)` when retiring access. Create the grant using a seed-backed admin client; do not give that seed to the external mediator.
 
-Existing referrer grants containing **both** `contracts:write` and `contracts-data:read` continue to authorize sent-request and request-status reads until those grants are rotated. Neither legacy scope alone permits polling. This exception applies only to those two read routes: cancel and mark-seen require `contracts:write`, and reading consented outcomes still requires `contracts-data:read` plus current data access. New tokens should include `contracts:read`; existing grants are not modified automatically.
+Existing referrer grants containing **both** `contracts:write` and `contracts-data:read` continue to authorize sent-request listing (including pages) and request-status reads until those grants are rotated. Neither legacy scope alone permits polling. This exception applies only to these request reads: cancel and mark-seen require `contracts:write`, and reading consented outcomes still requires `contracts-data:read` plus current data access. New tokens should include `contracts:read`; existing grants are not modified automatically.
 
 In **Admin Tools → API Tokens → Create** or **Developer Portal → API Tokens → Create**, choose **Referral Integration** for sending, polling, and reading permitted outcomes. Use **Custom scopes** (or **Custom** in Admin Tools) to enter a smaller space-separated set. **Contract Data (Read)** permits outcome reads only; it does not authorize request polling.
 
@@ -199,7 +199,16 @@ export const cancelReferral = async (referrer, { contractUri, requestId }) =>
 // Reconcile current state when a webhook is delayed or unavailable.
 // The caller sees only requests and data its role and current consent allow.
 export const pollReferral = async (client, { contractUri, learnerDid }) => {
-    const requests = await client.invoke.getContractSentRequests(contractUri);
+    const requests = [];
+    let requestCursor;
+    do {
+        const page = await client.invoke.getPaginatedContractSentRequests(contractUri, {
+            limit: 25,
+            ...(requestCursor ? { cursor: requestCursor } : {}),
+        });
+        requests.push(...page.records);
+        requestCursor = page.hasMore ? page.cursor : undefined;
+    } while (requestCursor);
     const records = [];
     let cursor;
     let hasMore;
@@ -336,7 +345,11 @@ If you own the contract or are the current referrer, send a different `externalR
 
 ## Poll when webhooks are unavailable
 
-Call `pollReferral(referrer, { contractUri, learnerDid })` from the module above on a bounded schedule suited to your integration. `getContractSentRequests` returns the caller's visible invitation statuses, including email invitations; a row for an email-addressed request has `target.email` and no `profile` until it is accepted. The brain route `getConsentedDataForDid` is named `getConsentFlowDataForDid` in the SDK; it returns paginated current data across permitted contracts, so the example reads every page and filters by `contractUri`.
+Call `pollReferral(referrer, { contractUri, learnerDid })` from the module above on a bounded schedule suited to your integration. The example follows `getPaginatedContractSentRequests` pages of 25 visible invitations. Each page returns `{ records, hasMore, cursor? }`; pass the cursor back only when `hasMore` is true. The maximum page size is 200, and limits must be positive integers. Email-addressed rows have `target.email` and no `profile` until accepted.
+
+For large integrations, process each page before fetching the next. `getContractSentRequests` keeps its array return type and the updated SDK follows pages without truncation, but that convenience method and this example accumulate the full list in client memory. The legacy REST array endpoint remains available and unbounded, so large calls can still exceed the approximately 29-second timeout. Use `GET /consent-flow-contracts/sent-requests/page` for bounded HTTP requests. See [pagination and compatibility](../../sdks/learncard-network/contract-requests-and-events.md#polling-fallback) for ordering, cursor rules and server compatibility.
+
+The brain route `getConsentedDataForDid` is named `getConsentFlowDataForDid` in the SDK; it returns paginated current data across permitted contracts, so the example reads every page and filters by `contractUri`. These reads retain their default of 25 and now reject limits above 200 rather than silently truncating outcomes.
 
 For HTTP-only clients, use `GET /consent-flow-contracts/sent-requests?contractUri=<encoded-uri>` and `POST /consent-flow-contract/data-for-did` with `{ "did": "<learner-did>", "limit": 25 }`, passing the read token as a bearer token. Follow `hasMore`/`cursor` for the data response. The paths are relative to `brainApiUrl`. Request status alone is not proof of current consent: an accepted referral remains accepted after withdrawal, while current data reads return no permitted record. Polling cannot recover a missed event history or trigger credential acceptance and client synchronization.
 

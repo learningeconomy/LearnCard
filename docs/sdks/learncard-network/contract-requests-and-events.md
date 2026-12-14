@@ -142,7 +142,27 @@ Withdrawing consent revokes current data access and preserves its transaction hi
 
 ## Polling fallback
 
-Use `getContractSentRequests(contractUri)` to reconcile visible invitation statuses, or `getContractRequest(contractUri, requestId)` for one request. Each row has `target`; a row for an email-addressed request has no `profile` until it is accepted, and email invitations that have not reached a profile are listed too. The brain route `getConsentedDataForDid` is exposed by the SDK as `getConsentFlowDataForDid(did, { limit, cursor })`; follow pagination and filter records by `contractUri`. An accepted request can outlive consent, so always read current permitted data before relying on the decision. Polling does not claim credentials or run client synchronization. See the [integrator example](../../how-to-guides/consent-flow/brokered-referrals.md#poll-when-webhooks-are-unavailable).
+Use `getPaginatedContractSentRequests(contractUri, { limit, cursor })` to reconcile visible invitation statuses, or `getContractRequest(contractUri, requestId)` for one request. Each row has `target`; a row for an email-addressed request has no `profile` until it is accepted, and email invitations that have not reached a profile are listed too.
+
+```typescript
+let cursor;
+do {
+    const page = await referrer.invoke.getPaginatedContractSentRequests(contractUri, {
+        limit: 100,
+        ...(cursor ? { cursor } : {}),
+    });
+    // Process page.records before requesting the next page.
+    cursor = page.hasMore ? page.cursor : undefined;
+} while (cursor);
+```
+
+The page shape is `{ records, hasMore, cursor? }`. The default limit is **25** and the maximum is **200**; limits must be positive integers. The final page has `hasMore: false` and no cursor. Order is ascending send time, then request ID, with a stable database identity as the final tie-breaker for legacy rows. Cursors are opaque and belong to the same contract and authenticated caller. Pages traverse a stable dataset without duplicates or omissions; they are not a snapshot across concurrent request changes or email attachments. Authorization and email redaction are checked on every page. Request reads require `contracts:read` or the legacy combination of both `contracts:write` and `contracts-data:read`, plus existing contract access and visibility.
+
+REST uses `GET /consent-flow-contracts/sent-requests/page?contractUri=...&limit=100&cursor=...`, with each query value URL encoded. Existing `getContractSentRequests(contractUri)` calls still return an array: the updated SDK follows bounded pages until completion. Its signature and result shape are unchanged, but it collects the full list in client memory. If the first page call definitively reports that the procedure is unavailable, this compatibility method uses the older server's array procedure. Authorization, validation, missing-contract, timeout, and other errors propagate; failures after paging starts also propagate without restarting through the array endpoint. The explicit paginated method requires a server exposing the new page route.
+
+Older SDKs and REST clients can still use `GET /consent-flow-contracts/sent-requests`, which returns the full array without truncation. That legacy endpoint and the older-server SDK fallback remain unbounded and can exceed the approximately 29-second API timeout; migrate large integrations to a server supporting pagination and process each page independently.
+
+The brain route `getConsentedDataForDid` is exposed by the SDK as `getConsentFlowDataForDid(did, { limit, cursor })`; follow pagination and filter records by `contractUri`. Consented-data reads per contract, per learner, and across contracts now also require a positive integer limit of at most **200**, retaining their default of **25**. Oversized limits are rejected rather than silently truncated. An accepted request can outlive consent, so always read current permitted data before relying on the decision. Polling does not claim credentials or run client synchronization. See the [integrator example](../../how-to-guides/consent-flow/brokered-referrals.md#poll-when-webhooks-are-unavailable).
 
 ## Webhook events
 
@@ -203,4 +223,4 @@ Inline dispatch looks up only the current event by ID. The scheduler uses indexe
 
 Existing owner-only contracts and consent calls require no migration. `sendAiInsightsContractRequest` retains its boolean output and `type: "AI Insight"`, `shareLink`, and `contractUri` notification metadata. Legacy writer seen/upsert and legacy cancellation/deletion behavior remain available for legacy requests. The AI-specific shared-insights list excludes attributed generic requests.
 
-REST paths and response schemas are generated from the brain-service tRPC router. The TypeScript brain client inherits route types; the network plugin exposes the invoke methods above. Python client generation follows the repository's published OpenAPI workflow after deployment.
+REST paths and response schemas are generated from the brain-service tRPC router. The TypeScript brain client inherits route types; the network plugin exposes the invoke methods above. Regenerate Python clients from the checked-out source using `bash packages/open-api-lcn-clients/generate-python.sh` with Docker and the repository prerequisites. That workflow exports the router schema offline and includes the new paginated method and read-limit validation.
