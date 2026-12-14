@@ -253,7 +253,9 @@ export const smokePlatformAlerts = (
                 ...(cleanupUnconfirmed
                     ? ['infra — device pool cleanup unconfirmed', cleanupDetail]
                     : []),
-                failureClassFor(failure),
+                cleanupUnconfirmed && failureClassFor(failure) === 'infra'
+                    ? ''
+                    : failureClassFor(failure),
                 failure.failedCheckpoint
                     ? `failed at ${failure.failedCheckpoint}`
                     : 'failed checkpoint: unavailable',
@@ -340,7 +342,11 @@ export const renderSmokeSummary = (
             ...(run.evidenceWarnings ?? []),
         ].flatMap(note => (note ? [escapeCell(note)] : []));
         if (run.failedTest) notes.unshift(escapeMarkdown(safeSmokeTestName(run.failedTest)));
-        if (notes.length) lines.push('', `- ${run.platform} run ${run.run}: ${notes.join(' · ')}`);
+        if (notes.length)
+            lines.push(
+                '',
+                `- ${run.platform} run ${run.run}${run.attempt === 2 ? ' (retry)' : ''}: ${notes.join(' · ')}`
+            );
     }
 
     const failureAlerts = platformAlerts.filter(alert => alert.reason);
@@ -369,8 +375,11 @@ export const renderSmokeSummary = (
             );
             continue;
         }
-        const passed = platformRuns.filter(run => run.status === 'passed').length;
-        lines.push(`${platform}: ${passed}/${platformRuns.length} passed.`);
+        const samples = platformRuns.filter(run => run.attempt !== 2);
+        const passed = samples.filter(
+            run => run.status === 'passed' || recovered(platformRuns, run)
+        ).length;
+        lines.push(`${platform}: ${passed}/${samples.length} passed.`);
         const flakes = flakyCount(platformRuns);
         if (flakes) lines.push(`${platform}: ${flakes} flaky occurrence(s) passed on retry.`);
     }

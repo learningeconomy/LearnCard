@@ -690,6 +690,9 @@ describe('native smoke runners', () => {
                 );
                 const report = summarizeDeviceFarm([result], [platform]);
                 expect(report.failed).toBe(outcomes.at(-1) === 'FAILED');
+                const expectedRatio =
+                    outcomes.length === 3 ? '1/2' : outcomes.at(-1) === 'PASSED' ? '1/1' : '0/1';
+                expect(report.markdown).toContain(`${platform}: ${expectedRatio} passed.`);
                 expect(
                     report.platformAlerts.find(alert => alert.platform === platform)?.flakyCount
                 ).toBe(outcomes.length >= 2 && outcomes[1] === 'PASSED' ? 1 : 0);
@@ -773,6 +776,9 @@ describe('native smoke runners', () => {
         const uncertain = ['stop denied', 'stop never completes', 'schedule error'].includes(
             scenario
         );
+        if (scenario === 'slow stop') expect(result.runs[0]?.durationSeconds).toBe(1);
+        if (scenario === 'definite rejection' || scenario === 'schedule error')
+            expect(result.runs[0]?.durationSeconds).toBeNull();
         if (uncertain) {
             expect(scheduled).toBe(1);
             expect(client.deleteDevicePool).not.toHaveBeenCalled();

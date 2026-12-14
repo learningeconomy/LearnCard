@@ -967,6 +967,9 @@ export const runDeviceFarmPlan = async (
                         );
                     } catch (error) {
                         const detail = error instanceof Error ? error.message : String(error);
+                        const durationSeconds = runArn
+                            ? Math.max(0, Math.round((now() - started) / 1000))
+                            : null;
                         log(`${request.platform} ${session.framework} run ${run} error: ${detail}`);
                         // A failed schedule call can be ambiguous: AWS may have accepted it
                         // even if the runner did not receive the ARN. Never start another run.
@@ -1004,6 +1007,7 @@ export const runDeviceFarmPlan = async (
                                 detail === 'Timed out waiting for Device Farm'
                                     ? 'timed_out'
                                     : 'error',
+                            durationSeconds,
                             buildId: runArn ?? null,
                             sessionUrl: runArn ? deviceFarmConsoleUrl(runArn) : null,
                         });

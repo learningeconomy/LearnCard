@@ -145,7 +145,7 @@ describe('renderSmokeSummary', () => {
 
         expect(alerts[0]?.lastCheckpoint).toBe('credential-details-open');
         expect(alerts[1]?.reason).toBe(
-            'infra — device pool cleanup unconfirmed — infra — failed checkpoint: unavailable — last checkpoint: unavailable — assertion: unavailable — Device Farm detail: Host unavailable at [url redacted] — Device Farm suite lookup failed (AccessDeniedException)'
+            'infra — device pool cleanup unconfirmed — failed checkpoint: unavailable — last checkpoint: unavailable — assertion: unavailable — Device Farm detail: Host unavailable at [url redacted] — Device Farm suite lookup failed (AccessDeniedException)'
         );
         expect(alerts[1]?.videoUrl).toBeUndefined();
         expect(summary).toContain('assertion: unavailable — Device Farm detail: Host unavailable');
@@ -207,6 +207,40 @@ describe('renderSmokeSummary', () => {
         );
         expect(alerts[0]?.reason).toContain('Expected credential');
         expect(alerts[0]?.reason).not.toContain('admin@example.test');
+    });
+
+    it('labels notes for both attempts and reports one final outcome per sample', () => {
+        const first: SmokeDeviceRun = {
+            ...passed,
+            status: 'failed',
+            attempt: 1,
+            sampleId: 'espresso:1',
+            videoStatus: 'First recording',
+        };
+        const retry: SmokeDeviceRun = {
+            ...passed,
+            attempt: 2,
+            sampleId: 'espresso:1',
+            videoStatus: 'Retry recording',
+        };
+        const files: SmokeResultFile[] = [
+            {
+                platform: 'android',
+                device: passed.device,
+                runs: [first, retry],
+                cleanup: { status: 'deleted', poolArn: 'pool' },
+            },
+        ];
+        const summary = renderSmokeSummary(files, []);
+        expect(summary).toContain('android: 1/1 passed.');
+        expect(summary).toContain('android: 1 flaky occurrence(s) passed on retry.');
+        expect(summary).toContain('- android run 1: First recording');
+        expect(summary).toContain('- android run 1 (retry): Retry recording');
+        const failedRetry = renderSmokeSummary(
+            [{ ...files[0]!, runs: [first, { ...retry, status: 'failed' }] }],
+            []
+        );
+        expect(failedRetry).toContain('android: 0/1 passed.');
     });
 });
 
