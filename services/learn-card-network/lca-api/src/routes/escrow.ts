@@ -19,6 +19,7 @@ import {
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { ESCROW_PIN_MAX_ATTEMPTS } from '@learncard/sss-key-manager';
+import { ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE } from '@learncard/types';
 import {
     ESCROW_PIN_LOCKED_MESSAGE,
     ESCROW_PIN_UNAVAILABLE_MESSAGE,
@@ -121,8 +122,7 @@ import {
 
 import { cancelHoldInEnclave } from '../services/escrow-enclave/cancellation';
 /** Shown when a waiting-period reset is refused for a shared school address (LC-2485). */
-export const SHARED_SCHOOL_CONTACT_MESSAGE =
-    "We can't send a reset code to your school email. Sign in with your PIN, passkey or recovery phrase instead.";
+export const SHARED_SCHOOL_CONTACT_MESSAGE = ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE;
 
 const unavailableMessage = 'Automatic recovery is not available for this account.';
 const killSwitchMessage = 'Automatic recovery is temporarily unavailable. Please try again later.';

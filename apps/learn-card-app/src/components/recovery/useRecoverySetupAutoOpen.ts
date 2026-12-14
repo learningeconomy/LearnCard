@@ -46,7 +46,7 @@ export const useRecoverySetupAutoOpen = (params: {
             wasProtectStepOffered(did);
         if (!noWayBackIn && !contactShared) return;
         markRecoverySetupAutoOpened(did);
-        openRecoverySetup({});
+        openRecoverySetup({ reason: contactShared ? 'shared-contact' : 'no-way-back-in' });
     }, [
         did,
         recoverySupported,

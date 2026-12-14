@@ -27,7 +27,7 @@ describe('useRecoverySetupAutoOpen', () => {
         const { rerender } = renderHook(p => useRecoverySetupAutoOpen(p), {
             initialProps: { ...base, openRecoverySetup: open },
         });
-        expect(open).toHaveBeenCalledExactlyOnceWith({});
+        expect(open).toHaveBeenCalledExactlyOnceWith({ reason: 'no-way-back-in' });
         rerender({ ...base, openRecoverySetup: open });
         renderHook(() => useRecoverySetupAutoOpen({ ...base, openRecoverySetup: open }));
         expect(open).toHaveBeenCalledTimes(1);
@@ -56,7 +56,7 @@ describe('useRecoverySetupAutoOpen', () => {
                 openRecoverySetup: open,
             })
         );
-        expect(open).toHaveBeenCalledTimes(1);
+        expect(open).toHaveBeenCalledExactlyOnceWith({ reason: 'shared-contact' });
     });
 
     it.each([

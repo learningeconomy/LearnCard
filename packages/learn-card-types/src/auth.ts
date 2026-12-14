@@ -372,6 +372,21 @@ export const ESCROW_PIN_UNAVAILABLE_MESSAGE = 'PIN recovery is not available for
 export const ESCROW_PIN_MISMATCH_PATTERN = /^Incorrect PIN\. (\d+) attempts left\.$/;
 /** LC-2409: lca-api's refusal of a PIN confirm (`reason: 'pin_change_required'`). */
 export const ESCROW_PIN_CHANGE_REQUIRED_MESSAGE = 'Choose a new PIN to continue.';
+
+/**
+ * LC-2485: lca-api refuses a waiting-period reset (412) when the backup is sealed to a
+ * ClassLink school address another account now also has. Clients match this message.
+ */
+export const ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE =
+    "We can't send a reset code to your school email. Sign in with your PIN, passkey or recovery phrase instead.";
+
+/** Thrown by the escrow client for `ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE`. */
+export class EscrowSharedContactError extends Error {
+    constructor() {
+        super(ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE);
+        this.name = 'EscrowSharedContactError';
+    }
+}
 /** LC-2409: lca-api's answer to a PIN confirm whose PIN did not match (no count). */
 export const ESCROW_CONFIRM_WRONG_PIN_MESSAGE = 'Incorrect PIN.';
 /** LC-2409: lca-api's hourly limit on PIN confirms (`TOO_MANY_REQUESTS`); try again later. */

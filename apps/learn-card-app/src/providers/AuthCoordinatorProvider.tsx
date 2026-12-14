@@ -174,6 +174,7 @@ import {
 } from '../components/recovery/recoveryPinPromptFlag';
 import {
     RecoverySetupModal,
+    type RecoverySetupReason,
     type RecoverySetupType,
 } from '../components/recovery/RecoverySetupModal';
 import { DeviceLinkModal } from '../components/device-link/DeviceLinkModal';
@@ -186,6 +187,8 @@ const log = getLogger('auth-coordinator');
 
 export interface RecoverySetupOptions {
     initialMethod?: RecoverySetupType;
+    /** Set when the app opened setup by itself: shows the user why. */
+    reason?: RecoverySetupReason;
     /**
      * Start `initialMethod` right away (the passkey OS prompt, or generating the recovery
      * phrase) for a caller whose own button already asked for it. The modal stays open
@@ -2419,6 +2422,7 @@ const AuthSessionManager: React.FC<{
                                 existingMethods={[]}
                                 maskedRecoveryEmail={null}
                                 initialMethod={recoverySetupOptionsRef.current.initialMethod}
+                                reason={recoverySetupOptionsRef.current.reason}
                                 autoStart={recoverySetupOptionsRef.current.autoStart}
                                 onCompleted={completeRecoverySetup}
                                 onSetupPasskey={async () => {

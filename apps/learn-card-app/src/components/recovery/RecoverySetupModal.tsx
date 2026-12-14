@@ -43,6 +43,8 @@ interface RecoverySetupModalProps extends Partial<AutomaticRecoveryProps> {
     existingMethods: { type: string; createdAt: string }[];
     maskedRecoveryEmail?: string | null;
     isActivationPending?: boolean;
+    /** Why the window opened on its own (`RecoverySetupOptions.reason`): one line of context. */
+    reason?: RecoverySetupReason;
     initialMethod?: RecoverySetupType;
     /**
      * Start `initialMethod` on open (passkey: the OS prompt; phrase: generate the words)
@@ -74,6 +76,9 @@ const isValidChallengeOptions = (
     options.length === challengeCount &&
     options.every(choices => Array.isArray(choices) && choices.length > 1);
 
+/** Why recovery setup opened by itself (shown as one line of context). */
+export type RecoverySetupReason = 'no-way-back-in' | 'shared-contact';
+
 export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
     onSetupPasskey,
     onGeneratePhrase,
@@ -87,6 +92,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
     existingMethods,
     maskedRecoveryEmail,
     isActivationPending = false,
+    reason,
     initialMethod,
     autoStart = false,
     emailAvailable = true,
@@ -737,6 +743,17 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                           })
                         : m['recovery.setupRecovery']()}
                 </p>
+
+                {reason && (
+                    <p
+                        className="mt-3 p-3 bg-grayscale-10 border border-grayscale-200 rounded-2xl text-sm text-grayscale-700 leading-relaxed text-start"
+                        data-testid="recovery-setup-reason"
+                    >
+                        {reason === 'shared-contact'
+                            ? m['recovery.setupReason.sharedContact']()
+                            : m['recovery.setupReason.noWayBackIn']()}
+                    </p>
+                )}
             </div>
 
             <div className="mb-6 rounded-2xl border border-grayscale-200 bg-white divide-y divide-grayscale-100">
