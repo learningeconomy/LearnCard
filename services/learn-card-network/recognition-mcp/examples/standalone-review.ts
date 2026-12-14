@@ -59,8 +59,8 @@ const findTemplate = async (client: Client, badgeId: string) => {
 };
 
 const required = (name: string): string => {
-    const value = process.env[name];
-    requireMatch(value && value.trim(), 'invalid configuration');
+    const value = process.env[name]?.trim();
+    requireMatch(value, 'invalid configuration');
     return value;
 };
 

@@ -313,8 +313,9 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
             process.stdout.write(`\n${result.digest}\n\n`);
         } else {
             const operationId = randomUUID();
-            const runStandalone = (evidence = evidenceUrl) =>
-                promisify(execFile)(
+            const runStandalone = (evidence = evidenceUrl, paddedEnvironment = false) => {
+                const envValue = (value: string) => (paddedEnvironment ? ` ${value}\n` : value);
+                return promisify(execFile)(
                     process.execPath,
                     [fileURLToPath(new URL('../examples/standalone-review.ts', import.meta.url))],
                     {
@@ -322,16 +323,17 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
                             ...process.env,
                             RECOGNITION_MCP_URL: mcpUrl.href,
                             RECOGNITION_REVIEW_ORIGIN: 'https://learncard.example.test',
-                            RECOGNITION_ACCESS_TOKEN: oauthToken,
-                            RECOGNITION_BADGE_ID: boostId,
+                            RECOGNITION_ACCESS_TOKEN: envValue(oauthToken),
+                            RECOGNITION_BADGE_ID: envValue(boostId),
                             RECOGNITION_RECIPIENT_PROFILE_ID: recipientProfileId,
                             RECOGNITION_EVIDENCE_BASE_URL: 'https://example.com/recognition-demo/',
                             RECOGNITION_EVIDENCE_URL: evidence,
-                            RECOGNITION_OPERATION_ID: operationId,
+                            RECOGNITION_OPERATION_ID: envValue(operationId),
                         },
                         timeout: 30_000,
                     }
                 );
+            };
 
             for (const invalidEvidence of [
                 'https://example.com/unapproved-fixture',
@@ -347,7 +349,7 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
             expect(createdDrafts).toHaveLength(0);
 
             const { stdout } = await runStandalone();
-            await expect(runStandalone()).resolves.toMatchObject({ stdout });
+            await expect(runStandalone(evidenceUrl, true)).resolves.toMatchObject({ stdout });
             expect(createdDrafts).toHaveLength(2);
             expect(createdDrafts[1]).toEqual(createdDrafts[0]);
 

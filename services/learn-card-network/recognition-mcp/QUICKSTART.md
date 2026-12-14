@@ -1,12 +1,12 @@
 # Use Recognition MCP from any compatible client
 
-Recognition helps an organization design badges from a rubric and nominate people for badges. This guide uses a generic MCP client and hands review off to LearnCard. The client needs Streamable HTTP and OAuth support. In-chat cards are an optional client capability.
+Recognition helps an organization design badges from a rubric and nominate people for badges. This guide uses a generic MCP client and hands review off to LearnCard. The client needs Streamable HTTP and OAuth support. For in-chat preview and approval, follow the [ChatGPT pilot](./CHATGPT-PILOT.md) or the [Claude pilot](./CLAUDE-PILOT.md). Both guides use disposable local services. The same LearnCard review link works for clients without cards.
 
 ## Connect and check access
 
 1. Get the exact HTTPS Recognition MCP endpoint and LearnCard review origin from your LearnCard pilot operator. Use the same environment for the server, organization, badge, reviewer and recipient. Preserve the endpoint path and trailing slash supplied by the operator.
-2. Before requesting a token, have the pilot operator create the organization's grant and enroll your OAuth client against it. `recognition:draft` binds to a live grant for an eligible published badge. `recognition:author` uses a separate grant when authoring is configured. The server looks up its own Brain credential. See the [staging enrollment runbook](./STAGING.md).
-3. Add the endpoint as a Streamable HTTP remote MCP server. Follow its OAuth discovery metadata and authorize against the advertised issuer with the exact Recognition endpoint as the OAuth resource. Use the operator's supported client registration and redirect URI. For authorization-code clients use PKCE. The client keeps its OAuth tokens in its credential store.
+2. Use the enrollment supported by the host. For operator-managed enrollment, have the operator create the grant and enroll the client before requesting a token. For [self-serve enrollment](./STAGING.md#self-serve-sign-in-with-chatgpt), use a client that supports OAuth Client ID Metadata Documents (CIMD), sign in to LearnCard, and select an organization and published badge during consent. This creates one revocable `recognition:draft` grant for that badge. Template authoring uses a separate `recognition:author` grant when configured.
+3. Add the endpoint as a Streamable HTTP remote MCP server. Follow its OAuth discovery metadata and authorize against the advertised issuer with the exact Recognition endpoint as the OAuth resource. Use the client registration and redirect URI supported by that issuer. Authorization-code clients use PKCE and keep their OAuth tokens in their credential store. Recognition uses a server-owned credential for Brain calls.
 4. Discover tool names and argument schemas with `tools/list`. For a draft connection, confirm `list_recognition_templates`, `draft_recognition`, `prepare_recognition_batch`, and `get_recognition_batch_status` are all available before creating a nomination. Call `list_recognition_templates` to check for the expected badge. Follow `nextCursor` as `cursor` even if a page is empty. For an author-only connection, use `preview_recognition_template` with a valid sample badge as the read-only check. If access is missing, check the environment and enrollment. Reauthorize if the grant was replaced.
 
 ## Instructions for an agent
@@ -27,7 +27,7 @@ Give these instructions to the agent in its workflow configuration. Clients that
 
 ## Verify a standalone staging handoff
 
-Use a staging pilot organization with one published badge and a registered signing authority, a test recipient with a verified profile ID, and an owner or configured delegate who can sign in to LearnCard. Use an operator-approved public HTTPS directory of synthetic evidence. Check the fixture is visible without sign-in and contains only sample data. Complete enrollment and then OAuth for the standalone client. The [SDK example](./examples/standalone-review.ts) uses that client's issued Recognition access token.
+Use a staging pilot organization with one published badge and a registered signing authority, a test recipient with a verified profile ID, and an owner or configured delegate who can sign in to LearnCard. Use an operator-approved public HTTPS directory of synthetic evidence. Check the fixture is visible without sign-in and contains only sample data. Check that Recognition's protected-resource metadata and the advertised issuer's discovery document are reachable. Complete the supported enrollment and consent flow before running the [SDK example](./examples/standalone-review.ts) with that client's issued Recognition access token. The example takes care of the MCP handoff after consent.
 
 Provide these values through your local environment. Supply the token through your credential store or a private shell session.
 
