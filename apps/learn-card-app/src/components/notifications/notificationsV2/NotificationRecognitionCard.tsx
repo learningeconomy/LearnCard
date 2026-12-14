@@ -90,7 +90,7 @@ export const NotificationRecognitionCard = ({ notification, className }: Props) 
                 {unreadIndicator}
                 <div
                     aria-hidden="true"
-                    className={`flex h-[90px] w-[90px] shrink-0 items-center justify-center rounded-full border-4 border-white text-white ${iconCircleStyles}`}
+                    className={`flex size-[72px] shrink-0 items-center justify-center rounded-full border-4 border-white text-white min-[360px]:size-[90px] ${iconCircleStyles}`}
                 >
                     <AppIcon icon={ribbonOutline} className="h-10 w-10" />
                 </div>
@@ -111,12 +111,12 @@ export const NotificationRecognitionCard = ({ notification, className }: Props) 
                         )}
                     </p>
                     {(destination !== '/notifications' || notification._id) && (
-                        <div className="mt-3 flex w-full items-center justify-between gap-2">
+                        <div className="mt-3 flex w-full items-center justify-between gap-1 min-[360px]:gap-2">
                             {destination !== '/notifications' && (
                                 <button
                                     type="button"
                                     onClick={open}
-                                    className={`${notificationCardStyles.primaryButton} ${unclaimedButtonStyles} min-h-[42px] w-[143px] min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500`}
+                                    className={`${notificationCardStyles.primaryButton} ${unclaimedButtonStyles} min-h-[42px] w-[143px] min-w-0 max-[359px]:px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500`}
                                 >
                                     {action}
                                 </button>
