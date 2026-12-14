@@ -1,5 +1,7 @@
 # Recognition in ChatGPT
 
+To use Claude, start here and then follow the [Claude pilot](./CLAUDE-PILOT.md).
+
 The pilot uses a synthetic organization, test accounts, and a registered test signing authority. Brain, Redis, and Neo4j run locally. The temporary HTTPS connection exposes the pilot MCP and the two test-account views. The test accounts are separate from the ChatGPT user and the fixture grants live only for this run.
 
 ## Start the pilot
@@ -17,7 +19,7 @@ The local server listens on `127.0.0.1`, which is an address only this computer 
    Publishing keeps the badge editable and ready for nominations. Ask ChatGPT to lock it only if you want to make it immutable.
 
 3. Put `{"boostId":"<published L4 id>"}` in `published-l4.json` inside the private pilot directory. This test operation enrolls the exact published template in the scheduled draft grant and runs the same Friday workload at a simulated Friday time against a merged-PR fixture. Existing OAuth author tokens do not gain new permissions. Reconnect and consent to the draft scope after enrollment.
-4. Open the resulting batch from `friday-batch.json` by asking ChatGPT to call `get_recognition_batch_status` with its batch ID. Select nominations and choose **Review selected in LearnCard**. Sign in to LearnCard as the test reviewer, check the selected nominations and evidence, and choose **Connect to ChatGPT**. Return to the card and choose **Approve selected**. The card displays the updated status.
+4. Open the resulting batch from `friday-batch.json` by asking ChatGPT to call `get_recognition_batch_status` with its batch ID. Select nominations and choose **Review selected in LearnCard**. Sign in to LearnCard as the test reviewer, check the selected nominations and evidence, and choose **Connect to chat**. Return to the card and choose **Approve selected**. The card displays the updated status.
 5. The disposable fixture exposes a test inbox at `/pilot/notifications/reviewer` and `/pilot/notifications/recipient`. These views render the Brain test notifications for the signed-in account. As the recipient, open the **Claim badge** notice and accept the badge on the claim screen. The pilot verifies the registered authority's signature and checks that the recipient has exactly one badge.
 
 The fixture verifies the claim and terminates its temporary services. Stop the HTTPS tunnel and disconnect the disposable ChatGPT plugin after recording. The browser fixture uses dedicated test views backed by the same Brain procedures as the LearnCard app. A staging rollout uses the first-party LearnCard pages, hosted identity and enrollment, and a persistent scheduler.

@@ -70,6 +70,6 @@ To enable automatic approval, sign in as the organization owner and open **Appro
 
 The runner reports `awaiting_approval` when some nominations still need review and `approved` when all are approved. If any nominations are already approved, `batch.approvedCount` gives their count. Out-of-policy and over-limit nominations still appear in the review queue.
 
-For nominations that need review, open the LearnCard notification or ask ChatGPT with the pilot Recognition app to open the returned batch ID. In ChatGPT, select the nominees, connect the selection as a signed-in LearnCard reviewer, and return to the card to approve. The connection lasts up to five minutes.
+For nominations that need review, open the LearnCard notification or ask a connected chat app, such as ChatGPT or Claude, to open the returned batch ID. In the card, select the nominees, connect the exact selection as a signed-in LearnCard reviewer, and return to the card to approve. The connection lasts up to five minutes.
 
 Each approved recipient receives a LearnCard claim notification. Brain uses the organization's registered signing authority when the intended recipient accepts the badge.

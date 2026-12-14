@@ -244,9 +244,9 @@ export const createChatGptPilotBrowser = (options: {
                     'Review Friday nominations',
                     `
                 ${readCardFragment(res.locals.reviewNonce)}
-                <p>${card ? 'Connect the selected nominations to your ChatGPT review card.' : 'Review the badge and evidence before creating the claim link.'}</p>
+                <p>${card ? 'Connect the selected nominations to your chat review card.' : 'Review the badge and evidence before creating the claim link.'}</p>
                 ${card ? '' : reviewLinks(review.nominations)}
-                ${candidates.length ? `<form method="post">${evidence}<button>${card ? 'Connect to ChatGPT' : 'Approve selected nominations'}</button></form>` : ''}`
+                ${candidates.length ? `<form method="post">${evidence}<button>${card ? 'Connect to chat' : 'Approve selected nominations'}</button></form>` : ''}`
                 )
             );
         } catch {
@@ -286,8 +286,8 @@ export const createChatGptPilotBrowser = (options: {
                     .type('html')
                     .send(
                         document(
-                            'Connected to ChatGPT',
-                            '<p>Return to the ChatGPT card and choose Approve selected.</p>'
+                            'Connected to chat',
+                            '<p>Return to the card in your chat and choose Approve selected.</p>'
                         )
                     );
             }
