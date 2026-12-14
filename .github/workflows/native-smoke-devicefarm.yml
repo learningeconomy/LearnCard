@@ -27,6 +27,9 @@
 name: Native smoke (AWS Device Farm)
 
 on:
+    workflow_run:
+        workflows: ['CapGo Staging Deploy']
+        types: [completed]
     schedule:
         - cron: '17 9 * * MON,WED,FRI'
           timezone: America/New_York
@@ -57,7 +60,7 @@ on:
                     - both
 
 concurrency:
-    group: native-smoke-devicefarm-${{ github.ref }}
+    group: native-smoke-devicefarm-${{ github.event_name == 'workflow_run' && format('capgo-{0}', github.event.workflow_run.id) || github.ref }}
     cancel-in-progress: false
 
 permissions:
@@ -71,9 +74,38 @@ env:
     SMOKE_ANDROID_FRAMEWORK: ${{ inputs.android_framework || 'espresso' }}
 
 jobs:
+    capgo-preflight:
+        name: Inspect CapGo staging deployment (WIP)
+        if: github.event_name == 'workflow_run' && github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            actions: read
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+            - name: Validate deployment provenance
+              uses: actions/github-script@v7
+              with:
+                  script: |
+                      const { resolveCapgoSmokeTrigger } = require('./.github/scripts/resolve-capgo-smoke-trigger.cjs');
+                      const target = await resolveCapgoSmokeTrigger({ github, context });
+                      if (!target.eligible) {
+                          await core.summary.addHeading('CapGo deployment skipped').addRaw('No eligible staging upload was found.').write();
+                          return;
+                      }
+                      await core.summary.addHeading('CapGo deployment — device check not yet implemented').addTable([
+                          ['Deployment run', target.deploy_run_id],
+                          ['Source SHA', target.sha],
+                          ['Channel', target.channel],
+                          ['Expected bundle', target.bundle_version],
+                      ]).write();
+
     resolve-target:
         name: Authorize reviewed source
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'workflow_run'
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -550,7 +582,7 @@ jobs:
         name: Notify Slack
         needs: [android, ios, report]
         if: >-
-            always() && !cancelled() && github.ref == 'refs/heads/main' &&
+            always() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' &&
             vars.DEVICEFARM_SMOKE_SLACK_CHANNEL_ID != ''
         runs-on: ubuntu-latest
         timeout-minutes: 3
