@@ -74,11 +74,11 @@ beforeEach(() => {
     });
 });
 
-it('connects exactly the selected nominations and leaves approval to the ChatGPT card', async () => {
+it('connects exactly the selected nominations and leaves approval to the chat card', async () => {
     review.authorizeCardApproval.mutate.mockResolvedValue({ expiresAt: '2027-01-01T00:00:00Z' });
     openReview(draftId, challenge);
 
-    const connect = await screen.findByRole('button', { name: 'Connect to ChatGPT' });
+    const connect = await screen.findByRole('button', { name: 'Connect to chat' });
     expect(screen.getByRole('list', { name: 'Batch summary' })).toHaveTextContent('2 pending');
     expect(screen.getByRole('list', { name: 'Batch summary' })).toHaveTextContent('1 selected');
     expect(screen.getAllByRole('checkbox')[0]).toBeChecked();
@@ -86,10 +86,10 @@ it('connects exactly the selected nominations and leaves approval to the ChatGPT
     fireEvent.click(connect);
 
     expect(await screen.findByRole('status')).toHaveTextContent(
-        'Return to ChatGPT to approve the selected nominations.'
+        'Return to your chat to approve the selected nominations.'
     );
-    expect(screen.queryByRole('button', { name: 'Connect to ChatGPT' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Copy ChatGPT prompt' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Connect to chat' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy chat prompt' })).not.toBeInTheDocument();
     expect(review.authorizeCardApproval.mutate).toHaveBeenCalledWith({
         batchId,
         challenge,
@@ -98,7 +98,7 @@ it('connects exactly the selected nominations and leaves approval to the ChatGPT
     expect(review.approveBatch.mutate).not.toHaveBeenCalled();
 });
 
-it('shows the ChatGPT selection first and retains the rest for review', async () => {
+it('shows the chat selection first and retains the rest for review', async () => {
     openReview(otherDraftId, challenge);
     const nominations = await screen.findByRole('list', { name: 'Badge nominations' });
     const checkboxes = within(nominations).getAllByRole('checkbox');
@@ -126,7 +126,7 @@ it('links web evidence and renders other references as text', async () => {
 it('disables card authorization when the linked selection is no longer available', async () => {
     openReview('c8c89f3d-2fb3-411c-9746-c4a9a746b7a4', challenge);
     expect(await screen.findByRole('alert')).toHaveTextContent('The selection changed');
-    expect(screen.getByRole('button', { name: 'Connect to ChatGPT' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Connect to chat' })).toBeDisabled();
     expect(review.authorizeCardApproval.mutate).not.toHaveBeenCalled();
 });
 
@@ -157,16 +157,16 @@ it('requires a successful refresh before enabling approval again', async () => {
     expect(await screen.findByRole('button', { name: 'Approve selected (1)' })).toBeEnabled();
 });
 
-it('copies a plain ChatGPT prompt from the direct review with no approval side effect', async () => {
+it('copies a plain chat prompt from the direct review with no approval side effect', async () => {
     const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     try {
         openReview(draftId);
-        const copy = await screen.findByRole('button', { name: 'Copy ChatGPT prompt' });
+        const copy = await screen.findByRole('button', { name: 'Copy chat prompt' });
         fireEvent.click(copy);
 
-        expect(await screen.findByRole('status')).toHaveTextContent('ChatGPT prompt copied.');
+        expect(await screen.findByRole('status')).toHaveTextContent('Chat prompt copied.');
         expect(writeText).toHaveBeenCalledExactlyOnceWith(
             `Open the Recognition badge nomination review card for batch ${batchId}.`
         );
@@ -179,7 +179,7 @@ it('copies a plain ChatGPT prompt from the direct review with no approval side e
     }
 });
 
-it('rejects a malformed ChatGPT card link before loading nominations', () => {
+it('rejects a malformed chat card link before loading nominations', () => {
     openReview(draftId, 'invalid-challenge');
 
     expect(screen.getByText('This review link is unavailable.')).toBeVisible();
