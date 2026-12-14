@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SetClrEndorsementVisibilityInput, VC } from '@learncard/types';
+import { normalizeClrCredential } from 'learn-card-base/helpers/credentials/clr/normalize';
 import {
     getClrChildEndorsementTarget,
     getClrEndorsementTargetsForShare,
 } from './clrChildEndorsementTarget';
 import {
+    createClrEndorsementBatchLookup,
     readSharedClrChildEndorsements,
     readSharedClrEndorsementCounts,
     registerClrEndorsementShare,
@@ -214,24 +216,96 @@ describe('CLR child endorsement associations', () => {
         }
     );
 
-    it('registers only the first 250 distinct targets in share order', async () => {
-        const children = Array.from({ length: 251 }, (_, index) => ({
-            ...child,
-            id: `urn:uuid:item-${index}`,
-        }));
-        const expected = await getClrEndorsementTargetsForShare([parent(children)], learner);
-        const register = vi.fn(async () => ({ ok: true as const }));
-        await registerClrEndorsementShare(
-            { registerClrEndorsementShare: register },
-            access,
-            [parent(children)],
-            learner
-        );
-        expect(expected).toHaveLength(251);
-        expect(register).toHaveBeenCalledWith(
-            expect.objectContaining({ targetIds: expected.slice(0, 250) })
-        );
-    });
+    it.each([access.share, { kind: 'legacy', id: 'snapshot' } as const])(
+        'reads counts and encrypted details across the 250-item boundary for $kind links',
+        async share => {
+            const children = Array.from({ length: 251 }, (_, i) => ({
+                ...child,
+                id: `urn:uuid:item-${i}`,
+            }));
+            const bundle =
+                share.kind === 'legacy'
+                    ? [parent(children)]
+                    : [
+                          parent(children.slice(0, 249)),
+                          {
+                              ...parent([children[0], ...children.slice(249)]),
+                              id: 'urn:uuid:other-record',
+                          },
+                      ];
+            const grants = new Map<string, string[]>();
+            const entries = new Map<string, string>();
+            const viewer = {
+                ...access,
+                share,
+                getBatches: createClrEndorsementBatchLookup(
+                    bundle.map(vc => normalizeClrCredential(vc))
+                ),
+            };
+            await registerClrEndorsementShare(
+                {
+                    registerClrEndorsementShare: async ({ capability, targetIds }) => {
+                        expect(targetIds.length).toBeLessThanOrEqual(250);
+                        grants.set(capability, targetIds);
+                        return { ok: true };
+                    },
+                },
+                viewer,
+                bundle,
+                learner
+            );
+            const targets = await Promise.all(
+                children.slice(249).map(async vc => (await getClrChildEndorsementTarget(vc))!)
+            );
+            for (const target of targets) {
+                await setSharedClrChildEndorsement(
+                    {
+                        setClrEndorsementVisibility: async ({ targetId, ciphertext }) => {
+                            entries.set(targetId, ciphertext!);
+                            return { ok: true };
+                        },
+                    },
+                    target,
+                    'endorsement',
+                    { endorsement: signedEndorsement(target.id, issuer) }
+                );
+            }
+            const wallet = {
+                invoke: {
+                    getVisibleClrEndorsementCounts: async ({
+                        capability,
+                        targetIds,
+                    }: {
+                        capability: string;
+                        targetIds: string[];
+                    }) => {
+                        expect(targetIds.length).toBeLessThanOrEqual(250);
+                        return targetIds
+                            .filter(id => grants.get(capability)?.includes(id) && entries.has(id))
+                            .map(targetId => ({ targetId, count: 1 }));
+                    },
+                    getVisibleClrEndorsements: async ({
+                        capability,
+                        targetId,
+                    }: {
+                        capability: string;
+                        targetId: string;
+                    }) =>
+                        grants.get(capability)?.includes(targetId) ? [entries.get(targetId)!] : [],
+                    verifyEndorsement: vi.fn().mockResolvedValue({ checks: ['proof'], errors: [] }),
+                },
+            };
+            const ids = await getClrEndorsementTargetsForShare(bundle.slice(-1), learner);
+            expect(await readSharedClrEndorsementCounts(wallet, ids, viewer)).toEqual(
+                targets.map(target => ({ targetId: target.id, count: 1 }))
+            );
+            for (const target of targets) {
+                expect(await readSharedClrChildEndorsements(wallet, target, viewer)).toMatchObject([
+                    { endorsement: { credentialSubject: { id: target.id } } },
+                ]);
+            }
+        }
+    );
 
     it('reopens the same share with only currently visible endorsements of the selected signed item', async () => {
         const first = (await getClrChildEndorsementTarget(child))!;

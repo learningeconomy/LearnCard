@@ -4,14 +4,17 @@ import {
     encodeBase64Url,
     VCValidator,
     type VC,
+    type VisibleClrEndorsementCounts,
 } from '@learncard/types';
 import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
+import type { ClrNormalizedModel } from 'learn-card-base/helpers/credentials/clr/types';
 import { getSingleClrSubject } from 'learn-card-base/helpers/credentials/clr/selectors';
 import { stringify } from 'learn-card-base/helpers/jsonHelpers';
 import { z } from 'zod';
 import {
     digestClrEndorsementValue,
     getClrEndorsementTargetsForShare,
+    getClrTargetsForModels,
     hexClrEndorsementDigest,
     type ClrChildEndorsementTarget,
 } from './clrChildEndorsementTarget';
@@ -26,6 +29,7 @@ export type ClrEndorsementShareAccess = Omit<
     'targetId' | 'capability' | 'accessToken'
 > & {
     linkSecret: string;
+    getBatches?: () => Promise<ReadonlyMap<string, number>>;
     getAccessToken?: (rejectedToken?: string) => Promise<string | undefined>;
 };
 
@@ -35,8 +39,38 @@ const sharedEndorsement = z.object({
 });
 export type ClrChildSharedEndorsement = z.infer<typeof sharedEndorsement>;
 
-const deriveCapability = async (linkSecret: string): Promise<string> =>
-    hexClrEndorsementDigest(await digestClrEndorsementValue('share-access', linkSecret));
+// Reusing a capability replaces its grant. Keep batch zero compatible with existing links.
+const deriveCapability = async (linkSecret: string, batch: number): Promise<string> =>
+    hexClrEndorsementDigest(
+        await digestClrEndorsementValue(
+            batch ? `share-access:${batch}` : 'share-access',
+            linkSecret
+        )
+    );
+
+/** Only large bundles need a lookup. Counts and drawers share it for the lifetime of the snapshot. */
+export const createClrEndorsementBatchLookup = (models: readonly ClrNormalizedModel[]) => {
+    if (
+        models.reduce((sum, model) => sum + model.records.length, 0) <=
+        CLR_ENDORSEMENT_GRANT_TARGET_LIMIT
+    )
+        return undefined;
+
+    const load = async () => {
+        const batches = new Map<string, number>();
+        const learners = new Set(models.map(model => model.collection.subjectId?.value));
+        for (const learner of learners) {
+            if (!learner) continue;
+            const ids = await getClrTargetsForModels(models, learner);
+            for (let i = CLR_ENDORSEMENT_GRANT_TARGET_LIMIT; i < ids.length; i++) {
+                batches.set(ids[i], Math.floor(i / CLR_ENDORSEMENT_GRANT_TARGET_LIMIT));
+            }
+        }
+        return batches;
+    };
+    let pending: ReturnType<typeof load> | undefined;
+    return () => (pending ??= load());
+};
 
 const readWithShareAccess = async <T>(
     getAccessToken: ClrEndorsementShareAccess['getAccessToken'],
@@ -69,17 +103,35 @@ const readWithShareAccess = async <T>(
 export const readSharedClrEndorsementCounts = async (
     wallet: { invoke: { getVisibleClrEndorsementCounts: ReadVisibleCounts } },
     targetIds: string[],
-    { linkSecret, getAccessToken, passcode, ...access }: ClrEndorsementShareAccess
+    { linkSecret, getBatches, getAccessToken, passcode, share }: ClrEndorsementShareAccess
 ) => {
-    const capability = await deriveCapability(linkSecret);
-    return readWithShareAccess(getAccessToken, passcode, credentials =>
-        wallet.invoke.getVisibleClrEndorsementCounts({
-            ...access,
-            ...credentials,
-            capability,
-            targetIds: targetIds.slice(0, CLR_ENDORSEMENT_GRANT_TARGET_LIMIT),
-        })
-    );
+    const readBatch = async (batch: number, ids: string[]) => {
+        const capability = await deriveCapability(linkSecret, batch);
+        return readWithShareAccess(getAccessToken, passcode, credentials =>
+            wallet.invoke.getVisibleClrEndorsementCounts({
+                share,
+                ...credentials,
+                capability,
+                targetIds: ids,
+            })
+        );
+    };
+    const batches = await getBatches?.();
+    if (!batches?.size && targetIds.length <= CLR_ENDORSEMENT_GRANT_TARGET_LIMIT)
+        return readBatch(0, targetIds);
+
+    const groups = new Map<number, string[]>();
+    for (const [index, id] of targetIds.entries()) {
+        const batch = batches
+            ? (batches.get(id) ?? 0)
+            : Math.floor(index / CLR_ENDORSEMENT_GRANT_TARGET_LIMIT);
+        const group = groups.get(batch);
+        if (group) group.push(id);
+        else groups.set(batch, [id]);
+    }
+    const counts: VisibleClrEndorsementCounts = [];
+    for (const [batch, ids] of groups) counts.push(...(await readBatch(batch, ids)));
+    return counts;
 };
 
 /** Keep the read token distinct from the key that decrypts the immutable share. */
@@ -89,16 +141,17 @@ export const registerClrEndorsementShare = async (
     credentials: readonly VC[],
     learnerDid: string
 ): Promise<void> => {
-    const targetIds = (await getClrEndorsementTargetsForShare(credentials, learnerDid)).slice(
-        0,
-        CLR_ENDORSEMENT_GRANT_TARGET_LIMIT
-    );
-    if (!targetIds.length) return;
-    await invoke.registerClrEndorsementShare({
-        share: access.share,
-        capability: await deriveCapability(access.linkSecret),
-        targetIds,
-    });
+    const ids = await getClrEndorsementTargetsForShare(credentials, learnerDid);
+    for (let start = 0; start < ids.length; start += CLR_ENDORSEMENT_GRANT_TARGET_LIMIT) {
+        await invoke.registerClrEndorsementShare({
+            share: access.share,
+            capability: await deriveCapability(
+                access.linkSecret,
+                start / CLR_ENDORSEMENT_GRANT_TARGET_LIMIT
+            ),
+            targetIds: ids.slice(start, start + CLR_ENDORSEMENT_GRANT_TARGET_LIMIT),
+        });
+    }
 };
 
 const getContentKey = async (target: ClrChildEndorsementTarget) =>
@@ -147,12 +200,13 @@ export const readSharedClrChildEndorsements = async (
         invoke: Pick<BespokeLearnCard['invoke'], 'getVisibleClrEndorsements' | 'verifyEndorsement'>;
     },
     target: ClrChildEndorsementTarget,
-    { linkSecret, getAccessToken, passcode, ...access }: ClrEndorsementShareAccess
+    { linkSecret, getBatches, getAccessToken, passcode, share }: ClrEndorsementShareAccess
 ): Promise<ClrChildSharedEndorsement[]> => {
-    const capability = await deriveCapability(linkSecret);
+    const batch = (await getBatches?.())?.get(target.id) ?? 0;
+    const capability = await deriveCapability(linkSecret, batch);
     const ciphertexts = await readWithShareAccess(getAccessToken, passcode, credentials =>
         wallet.invoke.getVisibleClrEndorsements({
-            ...access,
+            share,
             ...credentials,
             capability,
             targetId: target.id,

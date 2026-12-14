@@ -71,16 +71,26 @@ export const getClrEndorsementTargetsForShare = async (
     credentials: readonly VC[],
     learnerDid: string
 ): Promise<string[]> => {
+    const models = credentials.flatMap(credential => {
+        const source = credential.type?.includes('CertifiedBoostCredential')
+            ? (credential.boostCredential as VC | undefined)
+            : credential;
+        return source?.type?.includes('ClrCredential') ? [normalizeClrCredential(source)] : [];
+    });
+    return getClrTargetsForModels(models, learnerDid);
+};
+
+/** Registration and viewing must use the same signed snapshot order across the whole bundle. */
+export const getClrTargetsForModels = async (
+    models: readonly ClrNormalizedModel[],
+    learnerDid: string
+): Promise<string[]> => {
     const targets = await Promise.all(
-        credentials.flatMap(credential => {
-            const source = credential.type?.includes('CertifiedBoostCredential')
-                ? (credential.boostCredential as VC | undefined)
-                : credential;
-            if (!source?.type?.includes('ClrCredential')) return [];
-            const model: ClrNormalizedModel = normalizeClrCredential(source);
-            if (model.collection.subjectId?.value !== learnerDid) return [];
-            return model.records.map(record => getClrRecordEndorsementTarget(record, learnerDid));
-        })
+        models.flatMap(model =>
+            model.collection.subjectId?.value === learnerDid
+                ? model.records.map(record => getClrRecordEndorsementTarget(record, learnerDid))
+                : []
+        )
     );
     return Array.from(new Set(targets.flatMap(target => (target ? [target.id] : []))));
 };

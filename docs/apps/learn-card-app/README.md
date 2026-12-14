@@ -101,7 +101,7 @@ Send the link to someone who can vouch for that item. It contains the selected i
 
 Open the endorsement in **Alerts** to approve or dismiss it. Approved endorsements are listed under **Endorsements** in the item details, separate from any endorsement of the entire record. The learning record shows a count beside each endorsed item. Use the **…** menu beside an endorser to hide, show, or delete their endorsement. On supported shared links, viewers only see and count visible endorsements. Hiding an endorsement doesn’t recall copies viewers already saved.
 
-The learning record can still be shared if item endorsements aren’t available. Very large shares include endorsement updates for up to 250 signed items. Older share links may stop showing endorsement updates if you create many links; the credential itself remains available on those links.
+When you create or update a private link, the preview warns you if some item endorsements couldn’t be included. Select **Try again** to include them, or publish the link without them. Large records can include endorsement updates beyond the first 250 signed items. Older links may stop showing endorsement updates if you create many links; the credential itself remains available on those links.
 
 ### Receiving Credentials from a Website
 

@@ -114,12 +114,16 @@ it('requests one batch for a protected CLR and clears counts when the link chang
     expect(wallet.get).not.toHaveBeenCalled();
 });
 
-it('requests counts for the first 250 eligible targets in a large shared CLR', async () => {
+it('shows counts on both sides of the grant boundary in a large shared CLR', async () => {
     const largeRecords = Array.from(
         { length: 251 },
         (_, index) => ({ id: String(index) }) as ClrNormalizedRecord
     );
-    wallet.shared.mockResolvedValue([{ targetId: 'signed:249', count: 1 }]);
+    wallet.shared.mockImplementation(async (_wallet, ids: string[]) =>
+        ids
+            .filter(id => id === 'signed:249' || id === 'signed:250')
+            .map(targetId => ({ targetId, count: 1 }))
+    );
     const view: ClrEndorsementView = {
         kind: 'shared',
         access: { share: { kind: 'legacy', id: 'link' }, linkSecret: 'secret' },
@@ -132,10 +136,8 @@ it('requests counts for the first 250 eligible targets in a large shared CLR', a
             revision={0}
         >
             <ClrRecordEndorsementCount recordId="249" />
+            <ClrRecordEndorsementCount recordId="250" />
         </ClrRecordEndorsementCounts>
     );
-    expect(await screen.findByTitle('Endorsements: 1')).toBeVisible();
-    expect(wallet.shared.mock.calls[0][1]).toEqual(
-        Array.from({ length: 250 }, (_, index) => `signed:${index}`)
-    );
+    expect(await screen.findAllByTitle('Endorsements: 1')).toHaveLength(2);
 });

@@ -65,6 +65,7 @@ import {
 } from 'learn-card-base/helpers/credentials/clr/renderer';
 import { ClrRenderer } from '../clr-renderer/ClrRenderer';
 import type { ClrEndorsementView } from '../clr-renderer/ClrChildEndorsements';
+import { createClrEndorsementBatchLookup } from '../clr-renderer/clrChildEndorsementSharing';
 import {
     createClrCertificationCheck,
     getClrCredentialVerifier,
@@ -206,9 +207,12 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                 linkSecret: hash.slice(1),
                 passcode: submittedPasscode,
                 getAccessToken,
+                getBatches: createClrEndorsementBatchLookup(
+                    Array.from(clrModels.values(), clr => clr.model.canonical)
+                ),
             },
         };
-    }, [id, hash, ready, submittedPasscode]);
+    }, [id, hash, ready, submittedPasscode, clrModels]);
     const [passcodeError, setPasscodeError] = useState(false);
     const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
     const saveButtonRef = useRef<HTMLButtonElement>(null);

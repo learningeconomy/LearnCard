@@ -51,6 +51,7 @@ import { createEndorsementShareLinkInfo } from '../boost-endorsements/Endorsemen
 import { verifyClrChildInvitation } from '../boost-endorsements/EndorsementRequestForm/clrChildInvitation';
 import { isClrChildEndorsementTargetId } from '../clr-renderer/clrChildEndorsementTarget';
 import type { ClrEndorsementView } from '../clr-renderer/ClrChildEndorsements';
+import { createClrEndorsementBatchLookup } from '../clr-renderer/clrChildEndorsementSharing';
 import { getSingleClrSubject } from 'learn-card-base/helpers/credentials/clr/selectors';
 import * as m from '../../paraglide/messages.js';
 
@@ -138,10 +139,16 @@ const ViewSharedBoost: React.FC<{
             typeof uri === 'string' && typeof seed === 'string' && typeof pin === 'string'
                 ? {
                       kind: 'shared',
-                      access: { share: { kind: 'legacy', id: uri }, linkSecret: `${seed}${pin}` },
+                      access: {
+                          share: { kind: 'legacy', id: uri },
+                          linkSecret: `${seed}${pin}`,
+                          getBatches: clrModel
+                              ? createClrEndorsementBatchLookup([clrModel.canonical])
+                              : undefined,
+                      },
                   }
                 : undefined,
-        [uri, seed, pin]
+        [uri, seed, pin, clrModel]
     );
     const wholeClrEndorsements = isSharedClrCredential
         ? (existingEndorsements ?? []).filter(
