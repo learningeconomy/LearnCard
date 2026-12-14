@@ -30,6 +30,12 @@ export const DEVICE_FARM_REGION = 'us-west-2';
 
 export const DEVICE_FARM_JOB_TIMEOUT_MINUTES = 20;
 
+// AWS may need to finish device setup and teardown after accepting StopRun.
+export const DEVICE_FARM_STOP_CONFIRM_TIMEOUT_MS = 5 * 60_000;
+
+/** A single ScheduleRun request was conclusively rejected before creating a run. */
+export class DefiniteScheduleRejection extends Error {}
+
 export const MAESTRO_FLOW_NAME = 'smoke-signin-wallet.yaml';
 
 export const MAESTRO_ARCHIVE_ENTRY = `.maestro/${MAESTRO_FLOW_NAME}`;
@@ -964,12 +970,13 @@ export const runDeviceFarmPlan = async (
                         log(`${request.platform} ${session.framework} run ${run} error: ${detail}`);
                         // A failed schedule call can be ambiguous: AWS may have accepted it
                         // even if the runner did not receive the ARN. Never start another run.
-                        if (!runArn) activeRunUncertain = true;
-                        else if (!completed) {
+                        if (!runArn) {
+                            activeRunUncertain = !(error instanceof DefiniteScheduleRejection);
+                        } else if (!completed) {
                             try {
                                 await client.stopRun(runArn);
                                 completed = await waitUntil(
-                                    60_000,
+                                    DEVICE_FARM_STOP_CONFIRM_TIMEOUT_MS,
                                     pollIntervalMs,
                                     now,
                                     sleep,

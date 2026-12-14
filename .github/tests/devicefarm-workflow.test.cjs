@@ -807,3 +807,108 @@ test('AWS CLI failures retain the redacted AWS diagnostic in stderr and the resu
         rmSync(temporary, { recursive: true, force: true });
     }
 });
+
+test('ScheduleRun classifies only single-attempt, explicit modeled CLI rejections as definite', () => {
+    const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-schedule-cli-'));
+    try {
+        const script = join(root, 'apps/learn-card-app/scripts/devicefarm-smoke.ts');
+        const appPackage = join(temporary, 'app.ipa');
+        const testPackage = join(temporary, 'tests.zip');
+        const result = join(temporary, 'result.json');
+        const calls = join(temporary, 'calls');
+        writeFileSync(appPackage, 'app');
+        writeFileSync(testPackage, 'tests');
+        writeFileSync(join(temporary, 'curl'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+        writeFileSync(
+            join(temporary, 'aws'),
+            `#!/bin/sh
+printf '%s:%s\\n' "$2" "$AWS_MAX_ATTEMPTS" >> "$CALLS_FILE"
+case "$2" in
+  list-devices) printf '%s\\n' '{"devices":[{"arn":"arn:aws:devicefarm:us-west-2::device:iphone-16","name":"iPhone 16","platform":"IOS","os":"18","formFactor":"PHONE","fleetType":"PUBLIC"}]}' ;;
+  create-upload) printf '%s\\n' '{"upload":{"arn":"upload","url":"https://upload"}}' ;;
+  get-upload) printf '%s\\n' '{"upload":{"status":"SUCCEEDED"}}' ;;
+  create-device-pool) printf '%s\\n' '{"devicePool":{"arn":"pool"}}' ;;
+  schedule-run) if [ "$CLI_MODE" = missing ]; then printf '%s\\n' '{}'; exit 0; fi; printf '%s\\n' "$CLI_MESSAGE" >&2; exit "$CLI_EXIT" ;;
+  delete-device-pool) printf '%s\\n' '{}' ;;
+  get-device-pool) printf '%s\\n' 'An error occurred (NotFoundException) when calling the GetDevicePool operation: absent' >&2; exit 254 ;;
+  *) exit 2 ;;
+esac
+`,
+            { mode: 0o700 }
+        );
+        for (const [message, exit, mode, expected] of [
+            [
+                'An error occurred (ArgumentException) when calling the ScheduleRun operation: invalid',
+                '254',
+                '',
+                'deleted',
+            ],
+            [
+                'An error occurred (LimitExceededException) when calling the ScheduleRun operation: limit',
+                '254',
+                '',
+                'deleted',
+            ],
+            [
+                'An error occurred (ArgumentException) when calling the ScheduleRun operation: invalid',
+                '1',
+                '',
+                'failed',
+            ],
+            [
+                'An error occurred (ArgumentException) when calling the Other operation: invalid',
+                '254',
+                '',
+                'failed',
+            ],
+            [
+                'An error occurred (InternalServiceException) when calling the ScheduleRun operation: failed',
+                '254',
+                '',
+                'failed',
+            ],
+            [
+                'An error occurred (ArgumentException) when calling the ScheduleRun operation',
+                '254',
+                '',
+                'failed',
+            ],
+            ['', '0', 'missing', 'failed'],
+        ]) {
+            writeFileSync(calls, '');
+            try {
+                execFileSync('bun', [script, 'run'], {
+                    encoding: 'utf8',
+                    stdio: 'pipe',
+                    env: {
+                        ...process.env,
+                        PATH: [temporary, process.env.PATH].join(delimiter),
+                        AWS_MAX_ATTEMPTS: '7',
+                        CALLS_FILE: calls,
+                        CLI_MESSAGE: message,
+                        CLI_EXIT: exit,
+                        CLI_MODE: mode,
+                        SMOKE_PLATFORM: 'ios',
+                        SMOKE_RUNS: '1',
+                        SMOKE_APP: appPackage,
+                        SMOKE_TEST_PACKAGE: testPackage,
+                        SMOKE_OUT: result,
+                    },
+                });
+                assert.fail('the smoke must fail when ScheduleRun does not return a run');
+            } catch (error) {
+                assert.equal(error.status, 1);
+            }
+            assert.equal(
+                JSON.parse(readFileSync(result, 'utf8')).cleanup.status,
+                expected,
+                message
+            );
+            const invocations = readFileSync(calls, 'utf8').trim().split('\n');
+            assert.ok(invocations.includes('schedule-run:1'));
+            assert.ok(invocations.includes('list-devices:7'));
+        }
+    } finally {
+        rmSync(temporary, { recursive: true, force: true });
+    }
+});

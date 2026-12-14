@@ -12,6 +12,7 @@ import { patchPbxprojBundleIds } from './patchPbxprojBundleIds';
 
 import {
     createMaestroZip,
+    DefiniteScheduleRejection,
     deviceFarmAwsArgs,
     deviceFarmConsoleUrl,
     devicePoolRuleForArn,
@@ -699,6 +700,8 @@ describe('native smoke runners', () => {
 
     it.each([
         'timeout',
+        'slow stop',
+        'definite rejection',
         'poll error',
         'stop denied',
         'stop never completes',
@@ -718,12 +721,18 @@ describe('native smoke runners', () => {
             scheduleRun: vi.fn(async () => {
                 scheduled++;
                 if (scenario === 'schedule error') throw new Error('schedule failed');
+                if (scenario === 'definite rejection' && scheduled === 1)
+                    throw new DefiniteScheduleRejection('ArgumentException');
                 return `run-${scheduled}`;
             }),
             getRun: vi.fn(async arn => {
                 if (scheduled > 1) return { arn, status: 'COMPLETED', result: 'PASSED' };
                 if (scenario === 'poll error' && !stopped) throw new Error('poll failed');
-                if (stopped && scenario !== 'stop never completes')
+                if (
+                    stopped &&
+                    scenario !== 'stop never completes' &&
+                    (scenario !== 'slow stop' || clock >= 120_000)
+                )
                     return { arn, status: 'COMPLETED', result: 'STOPPED' };
                 return { arn, status: 'RUNNING' };
             }),
@@ -757,8 +766,8 @@ describe('native smoke runners', () => {
                 sleep: async ms => {
                     clock += ms;
                 },
-                runTimeoutMs: 10,
-                pollIntervalMs: 10,
+                runTimeoutMs: 1000,
+                pollIntervalMs: 1000,
             }
         );
         const uncertain = ['stop denied', 'stop never completes', 'schedule error'].includes(
@@ -773,6 +782,8 @@ describe('native smoke runners', () => {
             expect(scheduled).toBe(3); // retry plus the next requested sample
             expect(result.runs[1]?.status).toBe('passed');
             expect(result.cleanup?.status).toBe('deleted');
+            if (scenario === 'slow stop') expect(clock).toBeGreaterThanOrEqual(120_000);
+            if (scenario === 'definite rejection') expect(client.stopRun).not.toHaveBeenCalled();
         }
     });
 

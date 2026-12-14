@@ -11,6 +11,7 @@ import {
     curlUploadArgs,
     deviceFarmAwsArgs,
     DEVICE_FARM_REGION,
+    DefiniteScheduleRejection,
     parseAndroidFrameworks,
     parseArtifacts,
     parseDevices,
@@ -55,6 +56,9 @@ const redactUrl = (text: string, url: string): string =>
 const execAws = async (args: readonly string[]): Promise<unknown> => {
     const { stdout } = await execFileAsync('aws', deviceFarmAwsArgs(args), {
         maxBuffer: 64 * 1024 * 1024,
+        // A retry inside the CLI could hide an earlier accepted request. Only
+        // one attempt makes a modeled service rejection a definite result.
+        env: args[0] === 'schedule-run' ? { ...process.env, AWS_MAX_ATTEMPTS: '1' } : process.env,
     }).catch(error => {
         const stderr =
             error instanceof Error && 'stderr' in error && typeof error.stderr === 'string'
@@ -63,6 +67,19 @@ const execAws = async (args: readonly string[]): Promise<unknown> => {
         // execFile prefixes the failure with the command. Put the AWS diagnostic first.
         const awsError = stderr.split(/\r?\n/).find(line => /\berror occurred \(/i.test(line));
         const message = error instanceof Error ? error.message : String(error);
+        if (
+            args[0] === 'schedule-run' &&
+            error &&
+            typeof error === 'object' &&
+            'code' in error &&
+            error.code === 254 &&
+            awsError &&
+            /^An error occurred \((?:ArgumentException|LimitExceededException)\) when calling the ScheduleRun operation:/.test(
+                awsError
+            )
+        ) {
+            throw new DefiniteScheduleRejection(safeSmokeText(awsError));
+        }
         throw new Error(safeSmokeText(awsError || stderr || message), { cause: error });
     });
     const text = stdout.trim();

@@ -57,6 +57,8 @@ After the reporting change reaches `main`, verify a green combined run and a rev
 
 A runner can be stopped before it reaches its in-process cleanup. Use the job log to locate the scheduled run ARN and the temporary pool ARN. Pools created by the workflow are named `lc-smoke-<platform>-<github-run-id>-<attempt>`. In the pilot project, stop any still-active run for that dispatch and wait for it to finish before deleting its exact temporary pool. Confirm the pool is absent afterward.
 
-If a schedule request fails without returning a run ARN, Device Farm may still have accepted it. The workflow retains the pool and fails rather than starting another run. Find runs associated with that exact pool and dispatch in the pilot project, confirm they are terminal (stop and wait if needed), then delete that pool and confirm deletion. If a known run cannot be confirmed stopped, follow the same recovery steps using its reported ARN.
+If a schedule request fails ambiguously without returning a run ARN, Device Farm may still have accepted it. The workflow retains the pool and fails rather than starting another run. Find runs associated with that exact pool and dispatch in the pilot project, confirm they are terminal (stop and wait if needed), then delete that pool and confirm deletion. If a known run cannot be confirmed stopped, follow the same recovery steps using its reported ARN.
+
+Stop confirmation allows up to five minutes for device teardown. ScheduleRun uses a single AWS CLI request so a definitive `ArgumentException` or `LimitExceededException` response can safely be treated as a rejection; other errors and missing run ARNs remain ambiguous and require the recovery procedure above.
 
 A recovery job that can reconcile abandoned pools after timeout or cancellation is a follow-on. Keep recovery scoped to the exact run and pool, so it cannot remove a pool belonging to another dispatch.
