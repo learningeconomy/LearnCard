@@ -232,7 +232,6 @@ const AppRouter: React.FC = () => {
     const endorsementRequest = params.endorsementRequest;
     const endorsementCredentialId = params.credentialId;
     const openedEndorsementLink = useRef<string>(undefined);
-    const draftEndorsementRequest = endorsementsRequestStore.useTracked.endorsementRequest();
 
     // Insights Consent
     const insightsConsent = params.insightsConsent;
@@ -346,66 +345,71 @@ const AppRouter: React.FC = () => {
     }, []);
 
     useEffect(() => {
-        if (boostUri && endorsementRequest) {
-            // Clear any stale draft data from previous sessions to prevent auto-submit
-            const existingInfo = endorsementsRequestStore.get.credentialInfo();
-            const draftId = endorsementsRequestStore.get.draftChildRequestId();
-            const currentId =
-                typeof boostUri === 'string' &&
-                typeof seed === 'string' &&
-                typeof pin === 'string' &&
-                typeof endorsementCredentialId === 'string'
-                    ? getEndorsementRequestId(
-                          createEndorsementShareLinkInfo({
-                              uri: boostUri,
-                              seed,
-                              pin,
-                              credentialId: endorsementCredentialId,
-                          })
-                      )
-                    : undefined;
-            if (draftId && draftId === currentId && existingInfo) {
-                if (isLoggedIn) {
-                    newModal(
-                        <ViewSharedBoost showDraftSuccess showEndorsementRequest={false} />,
-                        {},
-                        { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
-                    );
-                }
-                return;
-            }
-            const linkKey = JSON.stringify([boostUri, seed, pin, endorsementCredentialId]);
-            if (openedEndorsementLink.current === linkKey) return;
-            openedEndorsementLink.current = linkKey;
-            endorsementsRequestStore.set.endorsementRequest({
-                description: '',
-                qualification: '',
-                mediaAttachments: [],
-                relationship: null,
-            });
-            endorsementsRequestStore.set.credentialInfo(undefined);
-            endorsementsRequestStore.set.draftChildRequestId(undefined);
-
-            // Set credentialInfo so ViewSharedBoost can access the params
-            // (needed for both logged-in and logged-out users, especially on native deep links)
-            endorsementsRequestStore.set.credentialInfo({
-                uri: boostUri as string,
-                seed: seed as string,
-                pin: pin as string,
-                credentialId:
-                    typeof endorsementCredentialId === 'string'
-                        ? endorsementCredentialId
-                        : undefined,
-            });
-            newModal(
-                <ViewSharedBoost
-                    key={`${String(boostUri)}:${String(seed)}:${String(pin)}`}
-                    showEndorsementRequest
-                />,
-                {},
-                { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
-            );
+        if (!boostUri || !endorsementRequest) {
+            openedEndorsementLink.current = undefined;
+            return;
         }
+        const linkKey = JSON.stringify([boostUri, seed, pin, endorsementCredentialId]);
+        // A matching draft may still need to resume after sign-in during this visit.
+        const existingInfo = endorsementsRequestStore.get.credentialInfo();
+        const draftId = endorsementsRequestStore.get.draftChildRequestId();
+        const currentId =
+            typeof boostUri === 'string' &&
+            typeof seed === 'string' &&
+            typeof pin === 'string' &&
+            typeof endorsementCredentialId === 'string'
+                ? getEndorsementRequestId(
+                      createEndorsementShareLinkInfo({
+                          uri: boostUri,
+                          seed,
+                          pin,
+                          credentialId: endorsementCredentialId,
+                      })
+                  )
+                : undefined;
+        if (draftId && draftId === currentId && existingInfo) {
+            if (isLoggedIn && openedEndorsementLink.current !== `draft:${linkKey}`) {
+                openedEndorsementLink.current = `draft:${linkKey}`;
+                newModal(
+                    <ViewSharedBoost showDraftSuccess showEndorsementRequest={false} />,
+                    {},
+                    { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
+                );
+            }
+            return;
+        }
+        if (
+            openedEndorsementLink.current === linkKey ||
+            openedEndorsementLink.current === `draft:${linkKey}`
+        )
+            return;
+        openedEndorsementLink.current = linkKey;
+        endorsementsRequestStore.set.endorsementRequest({
+            description: '',
+            qualification: '',
+            mediaAttachments: [],
+            relationship: null,
+        });
+        endorsementsRequestStore.set.credentialInfo(undefined);
+        endorsementsRequestStore.set.draftChildRequestId(undefined);
+
+        // Set credentialInfo so ViewSharedBoost can access the params
+        // (needed for both logged-in and logged-out users, especially on native deep links)
+        endorsementsRequestStore.set.credentialInfo({
+            uri: boostUri as string,
+            seed: seed as string,
+            pin: pin as string,
+            credentialId:
+                typeof endorsementCredentialId === 'string' ? endorsementCredentialId : undefined,
+        });
+        newModal(
+            <ViewSharedBoost
+                key={`${String(boostUri)}:${String(seed)}:${String(pin)}`}
+                showEndorsementRequest
+            />,
+            {},
+            { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
+        );
     }, [boostUri, seed, pin, endorsementRequest, endorsementCredentialId, newModal, isLoggedIn]);
 
     useEffect(() => {
