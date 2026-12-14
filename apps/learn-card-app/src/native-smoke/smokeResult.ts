@@ -15,6 +15,7 @@ const CHECKPOINTS = [
 const FAILURE_CLASSES = ['app', 'test', 'backend/staging', 'infra'] as const;
 type SmokeCheckpoint = (typeof CHECKPOINTS)[number];
 type SmokeFailureClass = (typeof FAILURE_CLASSES)[number];
+type SmokeScreenshotCapture = 'suppressed_auth' | 'saved' | 'capture_failed';
 
 export type SmokeFailureMedia = Partial<
     Record<SmokePlatform, { videoUrl?: string; screenshotUrl?: string }>
@@ -26,6 +27,12 @@ export type SmokePlatformAlert = {
     os?: string;
     scheduled?: false;
     reason?: string;
+    failureClass?: SmokeFailureClass;
+    failedCheckpoint?: SmokeCheckpoint;
+    errorSummary?: string;
+    cleanupIssue?: string;
+    screenshotCapture?: SmokeScreenshotCapture;
+    evidenceWarning?: string;
     lastCheckpoint?: SmokeCheckpoint;
     sessionUrl?: string | null;
     evidenceUrl?: string;
@@ -56,6 +63,7 @@ export type SmokeDeviceRun = {
     failureClass?: SmokeFailureClass;
     videoStatus?: string;
     screenshotStatus?: string;
+    screenshotCapture?: SmokeScreenshotCapture;
     evidenceWarnings?: string[];
     detail: string | null;
 };
@@ -125,10 +133,22 @@ export type SmokeLogDiagnostics = {
     lastCheckpoint?: SmokeCheckpoint;
     failedCheckpoint?: SmokeCheckpoint;
     failureClass?: SmokeFailureClass;
+    screenshotCapture?: SmokeScreenshotCapture;
 };
 
 export const collectSmokeLogDiagnostics = (log: string, diagnostics: SmokeLogDiagnostics): void => {
     for (const line of log.split(/\r?\n/)) {
+        const screenshot =
+            /\bLC_SMOKE_SCREENSHOT (suppressed_auth|saved|capture_failed)(?=$|[\s'"])/.exec(
+                line
+            )?.[1];
+        if (
+            screenshot === 'suppressed_auth' ||
+            screenshot === 'saved' ||
+            screenshot === 'capture_failed'
+        ) {
+            diagnostics.screenshotCapture = screenshot;
+        }
         const reached = /\bLC_SMOKE_CHECKPOINT ([\w-]+)(?=$|[\s'"])/.exec(line)?.[1];
         const checkpoint = CHECKPOINTS.find(value => value === reached);
         if (
@@ -167,6 +187,21 @@ const failureDetail = (run: SmokeDeviceRun): string => {
         : 'assertion: unavailable';
 };
 
+// Keep the full sanitized provider detail in the GitHub summary. Slack gets a
+// shorter diagnostic, and only describes a text-entry failure when the provider
+// actually reported that specific Espresso error.
+const slackErrorSummary = (run: SmokeDeviceRun): string => {
+    const detail = run.assertion || run.detail || '';
+    if (
+        run.failedCheckpoint === 'demo-sign-in' &&
+        /\bPerformException: Error performing ['"]type text/i.test(detail)
+    ) {
+        return 'Text entry failed during sign-in (Espresso).';
+    }
+    const safe = safeSmokeText(detail);
+    return safe.length > 180 ? `${safe.slice(0, 177)}...` : safe;
+};
+
 const githubArtifactUrl = (url?: string): string | undefined =>
     url && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+\/artifacts\/\d+$/.test(url)
         ? url
@@ -194,6 +229,8 @@ export const smokePlatformAlerts = (
             return file || missingPlatforms.includes(platform)
                 ? {
                       platform,
+                      failureClass: 'infra',
+                      errorSummary: 'No Device Farm result was produced.',
                       reason: 'infra — no Device Farm result — failed checkpoint: unavailable — last checkpoint: unavailable — assertion: unavailable',
                   }
                 : { platform, scheduled: false };
@@ -210,6 +247,9 @@ export const smokePlatformAlerts = (
             evidenceUrl: evidenceUrls[platform],
             evidenceLabel: evidenceLabel(run),
         };
+        if (file?.cleanup?.status !== 'deleted') {
+            alert.cleanupIssue = 'Device pool cleanup unconfirmed.';
+        }
         if (failure) {
             const media = failureMedia[platform];
             const logWarning = failure.assertion
@@ -220,7 +260,18 @@ export const smokePlatformAlerts = (
                       )
                   );
             alert.videoUrl = githubArtifactUrl(media?.videoUrl);
-            alert.screenshotUrl = githubArtifactUrl(media?.screenshotUrl);
+            alert.screenshotUrl =
+                failure.screenshotCapture === 'suppressed_auth'
+                    ? undefined
+                    : githubArtifactUrl(media?.screenshotUrl);
+            alert.failureClass = failureClassFor(failure);
+            alert.failedCheckpoint = failure.failedCheckpoint;
+            alert.errorSummary = slackErrorSummary(failure);
+            alert.screenshotCapture = failure.screenshotCapture;
+            const evidenceWarning = failure.evidenceWarnings?.find(warning =>
+                /lookup failed|download failed/i.test(warning)
+            );
+            if (evidenceWarning) alert.evidenceWarning = safeSmokeText(evidenceWarning);
             alert.reason = [
                 failureClassFor(failure),
                 failure.failedCheckpoint
@@ -245,6 +296,7 @@ export const smokePlatformAlerts = (
             ]
                 .filter(Boolean)
                 .join(' — ');
+            alert.failureClass = 'infra';
         }
         return alert;
     });
@@ -304,8 +356,16 @@ export const renderSmokeSummary = (
     }
 
     for (const run of sorted) {
+        const captureNote = run.screenshotCapture
+            ? {
+                  suppressed_auth: 'Screenshot suppressed during sign-in',
+                  saved: 'Screenshot saved on device',
+                  capture_failed: 'Screenshot capture failed',
+              }[run.screenshotCapture]
+            : undefined;
         const notes = [
             run.videoStatus,
+            captureNote,
             run.screenshotStatus,
             ...(run.evidenceWarnings ?? []),
         ].flatMap(note => (note ? [escapeCell(note)] : []));

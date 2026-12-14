@@ -482,6 +482,7 @@ const saveEvidence = async (): Promise<void> => {
             }
             sample.lastCheckpoint = diagnostics.lastCheckpoint;
             if (sample.status !== 'passed') {
+                sample.screenshotCapture = diagnostics.screenshotCapture;
                 sample.failedCheckpoint = diagnostics.failedCheckpoint;
                 sample.failureClass ??= diagnostics.failureClass;
                 const lines = [...diagnostics.assertions];
@@ -495,7 +496,9 @@ const saveEvidence = async (): Promise<void> => {
                 }
             }
         }
-        if (sample.status !== 'passed' && sample.screenshotUrl) {
+        if (sample.status !== 'passed' && sample.screenshotCapture === 'suppressed_auth') {
+            sample.screenshotStatus = 'Screenshot suppressed during sign-in';
+        } else if (sample.status !== 'passed' && sample.screenshotUrl) {
             try {
                 const screenshot = await saveFailureScreenshot(sample.screenshotUrl, prefix);
                 if (sample === firstFailure) failureScreenshot = screenshot;

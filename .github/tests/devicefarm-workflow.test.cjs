@@ -394,6 +394,7 @@ test('collects green checkpoints, a late failure and its screenshot without expo
         const interruptedLog = [
             'LC_SMOKE_CHECKPOINT wallet-rendered',
             'LC_SMOKE_FAILURE credential-details-open test',
+            'LC_SMOKE_SCREENSHOT saved',
             `${interruptedMessage} token=secret-value`,
             'LC_SMOKE_CHECKPOINT credential-details-open',
         ].join('\n');
@@ -404,7 +405,10 @@ test('collects green checkpoints, a late failure and its screenshot without expo
         writeFileSync(
             mock,
             `let sentPartialLog = false;
-            globalThis.fetch = async url => new Response(url.includes('screenshot.png')
+            globalThis.fetch = async url => new Response(url.includes('suppressed.txt')
+                ? 'LC_SMOKE_FAILURE demo-sign-in test\\nLC_SMOKE_SCREENSHOT suppressed_auth'
+                : url.includes('forbidden-screenshot.png') ? (() => { throw new Error('must not fetch'); })()
+                : url.includes('screenshot.png')
                 ? Buffer.from(${JSON.stringify(failurePng)}, 'base64')
                 : url.includes('passed.txt') ? 'LC_SMOKE_CHECKPOINT credential-details-open'
                 : url.includes('interrupted.txt')
@@ -480,6 +484,15 @@ test('collects green checkpoints, a late failure and its screenshot without expo
                         automationLogUrl:
                             'https://example.test/interrupted.txt?X-Amz-Signature=secret-value',
                     },
+                    {
+                        platform: 'ios',
+                        device: 'iPhone 16',
+                        run: 5,
+                        status: 'failed',
+                        artifactLookupAttempted: true,
+                        automationLogUrl: 'https://example.test/suppressed.txt',
+                        screenshotUrl: 'https://example.test/forbidden-screenshot.png',
+                    },
                 ],
             })
         );
@@ -502,10 +515,13 @@ test('collects green checkpoints, a late failure and its screenshot without expo
         assert.ok(excerpt.includes(message));
         assert.doesNotMatch(excerpt, /secret-value|irrelevant device log|SmokeUITests.swift/);
         assert.doesNotMatch(uploaded, /secret-value|videoUrl|automationLogUrl|screenshotUrl/);
-        const [passed, failed, , interrupted] = JSON.parse(uploaded).runs;
+        const [passed, failed, , interrupted, suppressed] = JSON.parse(uploaded).runs;
+        assert.equal(suppressed.screenshotCapture, 'suppressed_auth');
+        assert.equal(suppressed.screenshotStatus, 'Screenshot suppressed during sign-in');
         assert.equal(interrupted.lastCheckpoint, 'wallet-rendered');
         assert.equal(interrupted.failedCheckpoint, 'credential-details-open');
         assert.equal(interrupted.failureClass, 'test');
+        assert.equal(interrupted.screenshotCapture, 'saved');
         assert.deepEqual(interrupted.evidenceWarnings, [
             'Automation log download failed (timed out)',
         ]);
@@ -565,6 +581,8 @@ test('collects green checkpoints, a late failure and its screenshot without expo
         assert.equal(alert.sessionUrl, 'https://example.test/console');
         assert.deepEqual(alerts[0], {
             platform: 'android',
+            failureClass: 'infra',
+            errorSummary: 'No Device Farm result was produced.',
             reason: 'infra — no Device Farm result — failed checkpoint: unavailable — last checkpoint: unavailable — assertion: unavailable',
         });
     } finally {
@@ -627,6 +645,9 @@ test('Slack links the named evidence and Device Farm run for a classified failur
                 os: '18.6.2',
                 lastCheckpoint: 'wallet-rendered',
                 reason: 'test — failed at credential-details-open — last checkpoint: wallet-rendered — [secret redacted] <@U123>',
+                failureClass: 'test',
+                failedCheckpoint: 'credential-details-open',
+                errorSummary: '[secret redacted] <@U123>',
                 evidenceUrl,
                 evidenceLabel: 'GitHub evidence (screenshot and video)',
                 videoUrl,
@@ -636,6 +657,8 @@ test('Slack links the named evidence and Device Farm run for a classified failur
             {
                 platform: 'android',
                 reason: 'infra — no Device Farm result',
+                failureClass: 'infra',
+                errorSummary: 'No Device Farm result was produced.',
                 evidenceUrl: 'https://example.test/screenshot.png?X-Amz-Signature=hidden',
                 videoUrl: 'https://example.test/video.mp4?X-Amz-Signature=hidden',
                 screenshotUrl: 'https://example.test/fake-screenshot',
@@ -647,17 +670,84 @@ test('Slack links the named evidence and Device Farm run for a classified failur
     assert.ok(slack.includes('\n*iOS* · Failed · iPhone 16 · iOS 18.6.2'));
     assert.ok(slack.includes(`<${evidenceUrl}|GitHub evidence (screenshot and video)>`));
     assert.ok(slack.includes(`<${videoUrl}|Video>`));
-    assert.ok(slack.includes(`<${screenshotUrl}|Failure screenshot>`));
+    assert.ok(slack.includes(`<${screenshotUrl}|Screenshot>`));
     assert.ok(slack.includes(`<${sessionUrl}|Device Farm>`));
-    assert.ok(slack.includes('failed at credential-details-open'));
+    assert.ok(slack.includes('*Failed step:* Credential details'));
+    assert.ok(slack.includes('*Last passed:* Passport loaded'));
     assert.ok(slack.includes('[secret redacted] &lt;@U123&gt;'));
-    assert.equal(slack.match(/wallet-rendered/g)?.length, 1);
+    assert.equal(slack.match(/Passport loaded/g)?.length, 1);
     assert.ok(
         slack.includes(
-            '\n*Android* · Failed\n  infra — no Device Farm result · Video link unavailable · Failure screenshot link unavailable'
+            '\n*Android* · Failed\n  *Failed step:* Unavailable · *Last passed:* Unavailable · *Class:* infra\n  *Error:* No Device Farm result was produced.\n  *Evidence:* Video unavailable · Screenshot unavailable'
         )
     );
     assert.doesNotMatch(slack, /X-Amz-Signature|fake-run|fake-screenshot/);
+});
+
+test('Slack distinguishes screenshot capture outcomes without inferring them', () => {
+    for (const [capture, expected] of [
+        ['suppressed_auth', 'Screenshot suppressed during sign-in'],
+        ['saved', 'Screenshot saved on device; not available in GitHub'],
+        ['capture_failed', 'Screenshot capture failed'],
+        [undefined, 'Screenshot unavailable'],
+    ]) {
+        const slack = renderSlackAlert({
+            android: 'failure',
+            ios: 'success',
+            summary: 'failure',
+            alerts: [
+                {
+                    platform: 'android',
+                    device: 'Samsung Galaxy S25+ (espresso)',
+                    os: '15',
+                    reason: 'test failure',
+                    failureClass: 'test',
+                    failedCheckpoint: 'demo-sign-in',
+                    lastCheckpoint: 'web-bundle-loaded',
+                    errorSummary: 'Text entry failed during sign-in (Espresso).',
+                    screenshotCapture: capture,
+                    screenshotUrl:
+                        capture === 'suppressed_auth'
+                            ? 'https://github.com/example/repo/actions/runs/1/artifacts/4'
+                            : undefined,
+                },
+            ],
+        });
+        assert.ok(
+            slack.includes(
+                '*Failed step:* Demo sign-in · *Last passed:* App loaded · *Class:* test'
+            )
+        );
+        assert.ok(slack.includes('*Error:* Text entry failed during sign-in (Espresso).'));
+        assert.ok(slack.includes(expected));
+        if (capture === 'suppressed_auth') assert.doesNotMatch(slack, /artifacts\/4/);
+        if (capture === undefined) assert.doesNotMatch(slack, /suppressed during sign-in/);
+    }
+});
+
+test('Slack retains screenshot lookup warnings and cleanup failures', () => {
+    const slack = renderSlackAlert({
+        android: 'failure',
+        ios: 'success',
+        summary: 'failure',
+        alerts: [
+            {
+                platform: 'android',
+                reason: 'failure',
+                failureClass: 'test',
+                errorSummary: 'AssertionError: test failed',
+                cleanupIssue: 'Device pool cleanup unconfirmed.',
+                evidenceWarning:
+                    'Device Farm test artifact screenshot lookup failed (AccessDeniedException)',
+            },
+        ],
+    });
+    assert.ok(slack.includes('*Cleanup:* Device pool cleanup unconfirmed.'));
+    assert.ok(
+        slack.includes(
+            '*Evidence warning:* Device Farm test artifact screenshot lookup failed (AccessDeniedException)'
+        )
+    );
 });
 
 test('Slack labels passing devices with their reported models, OS versions and checkpoints', () => {
@@ -734,9 +824,7 @@ test('Slack handles an unavailable OS and a device that was not scheduled', () =
         ],
     });
     assert.ok(
-        slack.includes(
-            '\n*Android* · Passed · Galaxy S25+ · Last checkpoint: unavailable\n'
-        )
+        slack.includes('\n*Android* · Passed · Galaxy S25+ · Last checkpoint: unavailable\n')
     );
     assert.ok(slack.includes('\n*iOS* · Skipped\n'));
     assert.doesNotMatch(slack, /undefined|null/);

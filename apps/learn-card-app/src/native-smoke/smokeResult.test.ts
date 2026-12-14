@@ -155,6 +155,49 @@ describe('renderSmokeSummary', () => {
         expect(summary).not.toContain(signedUrl);
     });
 
+    it('provides a concise, redacted sign-in error while retaining full details in the summary', () => {
+        const detail =
+            "androidx.test.espresso.PerformException: Error performing 'type text(demo@example.test)' on view '(large WebView matcher)'";
+        const files: SmokeResultFile[] = [
+            {
+                platform: 'android',
+                device: passed.device,
+                runs: [
+                    {
+                        ...passed,
+                        status: 'failed',
+                        failureClass: 'test',
+                        failedCheckpoint: 'demo-sign-in',
+                        lastCheckpoint: 'web-bundle-loaded',
+                        screenshotCapture: 'suppressed_auth',
+                        detail,
+                    },
+                ],
+                cleanup: { status: 'deleted', poolArn: 'pool' },
+            },
+        ];
+        const [alert] = smokePlatformAlerts(
+            files,
+            [],
+            {},
+            {
+                android: {
+                    screenshotUrl: 'https://github.com/example/repo/actions/runs/1/artifacts/4',
+                },
+            }
+        );
+        expect(alert).toMatchObject({
+            failureClass: 'test',
+            failedCheckpoint: 'demo-sign-in',
+            lastCheckpoint: 'web-bundle-loaded',
+            screenshotCapture: 'suppressed_auth',
+            errorSummary: 'Text entry failed during sign-in (Espresso).',
+        });
+        expect(renderSmokeSummary(files, [])).toContain('PerformException');
+        expect(JSON.stringify(alert)).not.toContain('demo@example.test');
+        expect(alert?.screenshotUrl).toBeUndefined();
+    });
+
     it('reports a cleanup failure separately from the last reached checkpoint', () => {
         const alerts = smokePlatformAlerts(
             [
@@ -180,6 +223,16 @@ describe('renderSmokeSummary', () => {
 });
 
 describe('native smoke log markers', () => {
+    it('accepts only known screenshot capture markers', () => {
+        for (const status of ['suppressed_auth', 'saved', 'capture_failed'] as const) {
+            const diagnostics: SmokeLogDiagnostics = { assertions: new Set() };
+            collectSmokeLogDiagnostics(`LC_SMOKE_SCREENSHOT ${status}`, diagnostics);
+            expect(diagnostics.screenshotCapture).toBe(status);
+        }
+        const diagnostics: SmokeLogDiagnostics = { assertions: new Set() };
+        collectSmokeLogDiagnostics('LC_SMOKE_SCREENSHOT saved-but-forged', diagnostics);
+        expect(diagnostics.screenshotCapture).toBeUndefined();
+    });
     it('accepts explicit classification and checkpoint values and ignores unknown markers', () => {
         const diagnostics: SmokeLogDiagnostics = { assertions: new Set() };
         collectSmokeLogDiagnostics(
