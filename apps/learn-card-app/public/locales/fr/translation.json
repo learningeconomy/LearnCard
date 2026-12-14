@@ -11165,7 +11165,7 @@
             "suggestionsWaitingOne": "1 suggestion vous attend",
             "review": "Voir mes infos"
         },
-        "suggestionsTitle": "Suggestions",
+        "suggestionsTitle": "Propositions",
         "suggestionsCount": "{{count}} nouvelles",
         "suggestedFor": "{{app}} a suggéré ceci pour {{area}}",
         "seenBy": "Visible par {{apps}}",

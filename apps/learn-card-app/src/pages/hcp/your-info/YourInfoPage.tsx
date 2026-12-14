@@ -147,7 +147,7 @@ const YourInfoPage: React.FC = () => (
                     <span className="ds-aurora__blob ds-aurora__blob--sky" />
                     <span className="ds-aurora__blob ds-aurora__blob--violet" />
                 </div>
-                <div className="relative z-10 mx-auto w-full max-w-[560px] px-5 pt-[max(24px,calc(env(safe-area-inset-top)+12px))] desktop:pt-10 pb-14">
+                <div className="relative z-10 mx-auto w-full max-w-[560px] px-5 pt-[max(24px,calc(var(--ion-safe-area-top,0px)+12px))] desktop:pt-10 pb-14">
                     <HcpHeader
                         title={m['hcp.access.title']()}
                         subtitle={m['hcp.subtitle']()}
