@@ -51,6 +51,7 @@ import { deleteClassLinkDataForAccount } from '@helpers/classlinkDeletion.helper
 import {
     canRenewSchoolEmailWithPlaceholder,
     getFirebaseUserByEmailOrUndefined,
+    findSoleSchoolEmailIdentity,
     persistClassLinkSchoolIdentity,
 } from '@helpers/classlinkPrimaryEmail.helpers';
 import {
@@ -410,8 +411,15 @@ export const classlinkRouter = t.router({
                 // Always sent when usable: the app uses it only when the account has no sign-in
                 // email, which the server cannot tell here (e.g. a phone login linked by School
                 // Connect keeps its own Firebase user).
+                // A school address shared by several ClassLink identities (recycled) never gets
+                // security notices, so it must not become an escrow contact either: those
+                // accounts are asked for a passkey or recovery phrase instead.
                 const recoveryContactEmail =
-                    email && claims.email_verified !== false ? email : undefined;
+                    email &&
+                    claims.email_verified !== false &&
+                    (await findSoleSchoolEmailIdentity(email))?.identityKey === identityKey
+                        ? email
+                        : undefined;
                 // No sign-in email and no escrow contact means no automatic recovery: count
                 // these per district (no PII) so a gap shows up in the logs.
                 if (!email || claims.email_verified === false)

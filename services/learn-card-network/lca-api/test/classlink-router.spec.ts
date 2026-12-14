@@ -896,6 +896,26 @@ describe('ClassLink sign-in broker', () => {
             expect.objectContaining({ recoveryContactEmail: 'student@example.edu' })
         );
     });
+    it('gives no recovery contact when another ClassLink identity has the same school email', async () => {
+        config.tenants = {};
+        await upsertClassLinkIdentity({
+            identityKey: 'classlink:other-tenant:v1:recycled',
+            tenantId: 'other-tenant',
+            sub: 'other',
+            role: 'student',
+            email: 'student@example.edu',
+            sealedStateStudentId: null,
+            state: 'XX',
+            firebaseUid: 'other-uid',
+            subject: 'other-subject',
+            lastAuthTime: new Date(),
+        });
+        await caller().exchangeCode(exchange);
+        expect(firebase.createCustomToken).toHaveBeenLastCalledWith(
+            uid,
+            expect.not.objectContaining({ recoveryContactEmail: expect.anything() })
+        );
+    });
     it.each([
         ['an unverified email', () => (claims.email_verified = false)],
         ['no email', () => delete (claims as { email?: string }).email],

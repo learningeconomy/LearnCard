@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
     // null: still loading, so no "Protect your account" step (the default here).
     recoveryMethodCount: null as number | null,
     openRecoverySetup: vi.fn(),
+    closeModal: vi.fn(),
     keepAccountNextStep: undefined as 'email' | 'pin' | 'method' | 'done' | undefined,
     keepAccountPinRecoverable: true,
     keepAccountHasSchoolEmail: true,
@@ -65,7 +66,7 @@ vi.mock('learn-card-base', () => ({
     authUserStore: { use: { currentUser: () => ({ displayName: mocks.authName }) } },
     authStore: { use: { typeOfLogin: () => mocks.loginType } },
     SocialLoginTypes: { apple: 'apple', classlink: 'classlink' },
-    useModal: () => ({ newModal: vi.fn(), closeModal: vi.fn() }),
+    useModal: () => ({ newModal: vi.fn(), closeModal: mocks.closeModal }),
     useWallet: () => ({
         initWallet: async () => ({
             invoke: {
@@ -124,7 +125,10 @@ vi.mock('learn-card-base/hooks/useGetCurrentUser', () => ({
 vi.mock('learn-card-base/helpers/authHelpers', () => ({ getAuthToken: () => 'test-token' }));
 vi.mock('learn-card-base/helpers/walletHelpers', () => ({ getSigningLearnCard: vi.fn() }));
 vi.mock('learn-card-base/stores/redirectStore', () => ({
-    default: { set: { isOnboardingOpen: mocks.setIsOnboardingOpen } },
+    default: {
+        set: { isOnboardingOpen: mocks.setIsOnboardingOpen, lcnRedirect: vi.fn() },
+        get: { lcnRedirect: () => null },
+    },
 }));
 vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
     useBrandingConfig: () => ({ name: 'LearnCard' }),
@@ -907,17 +911,23 @@ describe('ClassLink transcript onboarding step', () => {
             fireEvent.click(await screen.findByText('Not now keep account'));
             await screen.findByTestId('protect-account-step');
             expect(screen.queryByTestId('onboarding-pin-step')).not.toBeInTheDocument();
-            // No skip until the user has tried setup once.
-            expect(screen.queryByText(m['onboarding.v2.pin.skip']())).not.toBeInTheDocument();
+            expect(localStorage.getItem('lc:recovery-protect-offered:did:key:z6MkOnboarding')).toBe(
+                '1'
+            );
 
             fireEvent.click(screen.getByRole('button', { name: /passkey|recovery phrase/i }));
+            // Setup is a provider overlay below the onboarding modal: onboarding closes first.
+            await vi.waitFor(() => expect(mocks.openRecoverySetup).toHaveBeenCalledTimes(1));
+            expect(mocks.closeModal.mock.invocationCallOrder[0]).toBeLessThan(
+                mocks.openRecoverySetup.mock.invocationCallOrder[0]!
+            );
             const options = mocks.openRecoverySetup.mock.calls[0]![0];
-            expect(options).toMatchObject({ autoStart: true });
-            await act(async () => options.onCompleted('phrase'));
-            await screen.findByText(m['onboarding.transcript.onItsWay']());
+            expect(options).toMatchObject({ initialMethod: 'phrase' });
+            expect(options).not.toHaveProperty('autoStart');
+            expect(mocks.markOnboardingFinished).toHaveBeenCalled();
         });
 
-        it('lets the user skip protecting the account after closing setup', async () => {
+        it('lets the user skip protecting the account', async () => {
             mocks.transcriptArrived = true;
             mocks.recoveryMethodCount = 0;
             mocks.keepAccountNextStep = 'email';
@@ -925,12 +935,9 @@ describe('ClassLink transcript onboarding step', () => {
             await finishTranscript();
 
             fireEvent.click(await screen.findByText('Not now keep account'));
-            fireEvent.click(
-                await screen.findByRole('button', { name: /passkey|recovery phrase/i })
-            );
-            await act(async () => mocks.openRecoverySetup.mock.calls[0]![0].onClosed());
             fireEvent.click(await screen.findByText(m['onboarding.v2.pin.skip']()));
             await screen.findByText(m['onboarding.transcript.onItsWay']());
+            expect(mocks.openRecoverySetup).not.toHaveBeenCalled();
         });
 
         it('does not ask an account that already has a recovery method', async () => {

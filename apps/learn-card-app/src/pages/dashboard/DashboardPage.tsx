@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
+import { wasProtectStepOffered } from '../../components/recovery/protectStepFlag';
 import { useNavigate } from 'react-router';
 
 import * as m from '../../paraglide/messages.js';
@@ -565,6 +566,7 @@ const DashboardPage: React.FC = () => {
             recoveryMethodCount,
             activationPending: recoveryActivationPending,
             totalCredentialCount,
+            protectStepOffered: state.status === 'ready' && wasProtectStepOffered(state.did),
             escrowEnrolled:
                 state.status === 'ready' ? state.escrowEnrollment === 'enrolled' : false,
             pinEnabled: state.status === 'ready' ? (state.escrowPin?.enabled ?? null) : null,

@@ -180,6 +180,45 @@ describe('createFirebaseAuthProvider', () => {
             }
         });
 
+        it('returns a claim that arrives after the timeout on the next call', async () => {
+            vi.useFakeTimers();
+            try {
+                let resolveRead!: (v: { claims: Record<string, unknown> }) => void;
+                const getIdTokenResult = vi
+                    .fn()
+                    .mockImplementationOnce(
+                        () =>
+                            new Promise<{ claims: Record<string, unknown> }>(r => (resolveRead = r))
+                    )
+                    .mockResolvedValue({ claims: { recoveryContactEmail: 'other@example.edu' } });
+                const provider = createFirebaseAuthProvider(
+                    createConfig({
+                        getAuth: () => ({
+                            currentUser: createMockCurrentUser({
+                                uid: 'late-claim-user',
+                                email: null,
+                                getIdTokenResult,
+                            }),
+                        }),
+                    })
+                );
+                const first = provider.getCurrentUser();
+                await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_CLAIM_TIMEOUT_MS);
+                expect(await first).not.toHaveProperty('recoveryContactEmail');
+                // A call while the slow read is in flight joins it rather than starting another.
+                const second = provider.getCurrentUser();
+                resolveRead({ claims: { recoveryContactEmail: 'student@school.example' } });
+                expect((await second)?.recoveryContactEmail).toBe('student@school.example');
+                expect(getIdTokenResult).toHaveBeenCalledTimes(1);
+                // Once settled, the next call reads afresh (nothing is cached).
+                expect((await provider.getCurrentUser())?.recoveryContactEmail).toBe(
+                    'other@example.edu'
+                );
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
         it('ignores the contact claim when the account has a sign-in email', async () => {
             const getIdTokenResult = vi.fn().mockResolvedValue({
                 claims: { recoveryContactEmail: 'other@example.edu' },

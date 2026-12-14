@@ -57,20 +57,38 @@ export const RECOVERY_CONTACT_CLAIM_TIMEOUT_MS = 1000;
  * contact (escrow then reports `no-contact`, as before), never a failed sign-in.
  */
 const readRecoveryContactClaim = async (cu: FirebaseCurrentUser): Promise<string | undefined> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-        const timeout = new Promise<undefined>(resolve => {
-            timer = setTimeout(() => resolve(undefined), RECOVERY_CONTACT_CLAIM_TIMEOUT_MS);
+    // A read that outlasts the timeout keeps going, and a call while it is still in flight
+    // joins it instead of starting another slow refresh. The coordinator asks again once
+    // escrow reports no contact, so a slow read only delays the contact.
+    let read = claimReads.get(cu.uid);
+    if (!read) {
+        read = Promise.resolve(cu.getIdTokenResult?.())
+            .then(result => {
+                const claim = result?.claims.recoveryContactEmail;
+                return typeof claim === 'string'
+                    ? getContactEmail(claim.trim().toLowerCase())
+                    : undefined;
+            })
+            .catch(() => undefined);
+        claimReads.set(cu.uid, read);
+        const settled = read;
+        void settled.then(() => {
+            if (claimReads.get(cu.uid) === settled) claimReads.delete(cu.uid);
         });
-        const result = await Promise.race([cu.getIdTokenResult?.(), timeout]);
-        const claim = result?.claims.recoveryContactEmail;
-        return typeof claim === 'string' ? getContactEmail(claim.trim().toLowerCase()) : undefined;
-    } catch {
-        return undefined;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<undefined>(resolve => {
+        timer = setTimeout(() => resolve(undefined), RECOVERY_CONTACT_CLAIM_TIMEOUT_MS);
+    });
+    try {
+        return await Promise.race([read, timeout]);
     } finally {
         clearTimeout(timer);
     }
 };
+
+/** Recovery-contact claim reads still in flight, by Firebase uid. */
+const claimReads = new Map<string, Promise<string | undefined>>();
 
 /** Map a live Firebase currentUser to a generic AuthUser. */
 const firebaseUserToAuthUser = async (cu: FirebaseCurrentUser): Promise<AuthUser> => {

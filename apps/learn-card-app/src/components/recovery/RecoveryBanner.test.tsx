@@ -95,6 +95,20 @@ describe('RecoveryBanner', () => {
         expect(screen.queryByTestId('dashboard-recovery-prompt')).not.toBeInTheDocument();
     });
 
+    it('reminds an account onboarding asked to protect itself, even with no credentials', () => {
+        renderPrompt({ totalCredentialCount: 0, protectStepOffered: true });
+        expect(screen.getByTestId('dashboard-recovery-prompt')).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Set up a way to sign back in' })
+        ).toBeInTheDocument();
+    });
+
+    it('still respects the snooze for an account asked to protect itself', () => {
+        firstStartupStore.set.recoveryPromptSnoozedUntil(Date.now() + 60_000);
+        renderPrompt({ totalCredentialCount: 0, protectStepOffered: true });
+        expect(screen.queryByTestId('dashboard-recovery-prompt')).not.toBeInTheDocument();
+    });
+
     it('renders separate accessible action and snooze buttons and tracks shown once', () => {
         vi.stubGlobal('navigator', { userAgent: 'Macintosh' });
         const { rerender, props } = renderPrompt();

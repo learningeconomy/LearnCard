@@ -1,17 +1,18 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { ShieldCheck } from 'lucide-react';
 import { isWebAuthnSupported } from '@learncard/sss-key-manager';
 
 import * as m from '../../../paraglide/messages.js';
 import type { RecoverySetupType } from '../../recovery/RecoverySetupModal';
-import type { RecoverySetupOptions } from '../../../providers/AuthCoordinatorProvider';
 
 type ProtectAccountStepProps = {
-    /** Opens the shared recovery setup modal (`useAppAuth().openRecoverySetup`). */
-    openRecoverySetup: (options: RecoverySetupOptions) => void;
-    onComplete: () => void;
-    /** Continue without a method; offered only after the user closed setup once. */
+    /**
+     * Start setting up `method`. Recovery setup is a provider overlay that sits below the
+     * onboarding modal, so the host must close onboarding before opening it.
+     */
+    onStart: (method: RecoverySetupType) => void;
+    /** Continue without a method; the dashboard recovery reminder asks again. */
     onSkip: () => void;
 };
 
@@ -22,31 +23,10 @@ const recommendedMethod = (): RecoverySetupType =>
 /**
  * "Protect your account" at sign-up, shown instead of the PIN step when escrow is not
  * available for the account (see `shouldOfferProtectStep`). One action starts the
- * recommended method. Like the PIN step it fails open: once setup was closed without
- * finishing, "Skip for now" appears, and the dashboard recovery banner asks again later.
+ * recommended method; "Skip for now" continues, and the dashboard reminder asks again.
  */
-export const ProtectAccountStep: React.FC<ProtectAccountStepProps> = ({
-    openRecoverySetup,
-    onComplete,
-    onSkip,
-}) => {
+export const ProtectAccountStep: React.FC<ProtectAccountStepProps> = ({ onStart, onSkip }) => {
     const [method] = useState(recommendedMethod);
-    const [canSkip, setCanSkip] = useState(false);
-    const completed = useRef(false);
-
-    const start = (): void => {
-        openRecoverySetup({
-            initialMethod: method,
-            autoStart: true,
-            onCompleted: () => {
-                completed.current = true;
-                onComplete();
-            },
-            onClosed: () => {
-                if (!completed.current) setCanSkip(true);
-            },
-        });
-    };
 
     return (
         <div className="relative z-10 max-w-[600px] mx-auto pt-[calc(var(--ion-safe-area-top,0px)+2.5rem)] px-4 w-full h-full flex flex-col justify-center-safe items-center animate-pop-in pb-[calc(var(--ion-safe-area-bottom,0px)+1.5rem)] font-poppins">
@@ -70,22 +50,20 @@ export const ProtectAccountStep: React.FC<ProtectAccountStepProps> = ({
                 <div className="w-full flex flex-col items-center gap-4">
                     <button
                         type="button"
-                        onClick={start}
+                        onClick={() => onStart(method)}
                         className="w-full py-3 px-4 rounded-[20px] bg-grayscale-900 text-white font-medium text-sm hover:opacity-90 transition-opacity"
                     >
                         {method === 'passkey'
                             ? m['onboarding.v2.protect.passkey']()
                             : m['onboarding.v2.protect.phrase']()}
                     </button>
-                    {canSkip && (
-                        <button
-                            type="button"
-                            onClick={onSkip}
-                            className="text-sm text-grayscale-600 hover:text-grayscale-900 transition-colors font-medium"
-                        >
-                            {m['onboarding.v2.pin.skip']()}
-                        </button>
-                    )}
+                    <button
+                        type="button"
+                        onClick={onSkip}
+                        className="text-sm text-grayscale-600 hover:text-grayscale-900 transition-colors font-medium"
+                    >
+                        {m['onboarding.v2.pin.skip']()}
+                    </button>
                 </div>
             </div>
         </div>

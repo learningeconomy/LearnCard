@@ -56,6 +56,7 @@ import { RecoveryPinStep } from './RecoveryPinStep';
 import { waitForEscrowEnrollment } from './waitForEscrowEnrollment';
 import { decideOnboardingPinStep, shouldOfferProtectStep } from './requiredPinStep';
 import { ProtectAccountStep } from './ProtectAccountStep';
+import { markProtectStepOffered } from '../../recovery/protectStepFlag';
 import {
     readRecoveryPinPromptFlag,
     writeRecoveryPinPromptFlag,
@@ -326,6 +327,7 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
             ...recoveryInfoRef.current,
             escrowEnrolled: state.status === 'ready' && state.escrowEnrollment === 'enrolled',
         });
+        if (offerProtect && state.status === 'ready') markProtectStepOffered(state.did);
         setStep(offerProtect ? 'protect' : 'celebrate');
     }, [decidePinStep]);
 
@@ -1549,12 +1551,19 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
 
             {step === 'protect' && (
                 <ProtectAccountStep
-                    openRecoverySetup={openRecoverySetup}
-                    onComplete={() => {
-                        trackOnboardingStepCompleted('protect', 3);
-                        setStep('celebrate');
+                    onStart={method => {
+                        // Recovery setup is a provider overlay below this modal: finish
+                        // onboarding first, then open it over the destination page.
+                        markKeepAccountAskedThisSession();
+                        const openSetup = (): void =>
+                            openRecoverySetup({
+                                initialMethod: method,
+                                onCompleted: () => trackOnboardingStepCompleted('protect', 3),
+                            });
+                        // Open setup even if the post-onboarding navigation fails.
+                        void handleExplore().then(openSetup, openSetup);
                     }}
-                    // The dashboard recovery banner asks again later.
+                    // The dashboard recovery reminder asks again (see markProtectStepOffered).
                     onSkip={() => setStep('celebrate')}
                 />
             )}
