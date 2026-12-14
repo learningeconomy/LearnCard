@@ -345,6 +345,48 @@ describe('Recognition card approval', () => {
         cache.redis = originalRedis;
     });
 
+    it.each([
+        { actor: 'named reviewer', caller: () => holder(delegate) },
+        {
+            actor: 'legacy auth-grant client',
+            caller: async () =>
+                recognitionRouter.createCaller(
+                    await requestContext({ holder: issuer.did, nonce: `auth-grant:${grantId}` })
+                ),
+        },
+        {
+            actor: 'onBehalfOf session',
+            caller: async () =>
+                recognitionRouter.createCaller({
+                    ...(await createContext({ req: { headers: new Map() } })),
+                    user: {
+                        did: issuer.did,
+                        isChallengeValid: true,
+                        isHolderVerified: true,
+                        onBehalfOf: delegate.profileId,
+                    },
+                }),
+        },
+    ])('refuses policy updates from a $actor', async ({ caller }) => {
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = grantId;
+        environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({
+            [issuer.did]: delegate.did,
+        });
+        cache.redis = new Redis();
+        const owner = await holder();
+        const target = { batchId, policy: { mode: 'manual' as const } };
+        const saved = await owner.setScheduleApprovalPolicy({ ...target, expectedRevision: null });
+
+        const nonOwner = await caller();
+        await expect(
+            nonOwner.setScheduleApprovalPolicy({ ...target, expectedRevision: saved.revision })
+        ).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+            message: 'The organization owner must manage approval settings.',
+        });
+        await expect(owner.getScheduleApprovalPolicy({ batchId })).resolves.toMatchObject(saved);
+    });
+
     it('requires the latest policy revision for either mode of settings edit', async () => {
         environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = grantId;
         cache.redis = new Redis();
@@ -639,16 +681,23 @@ describe('Recognition card approval', () => {
         const reviewNotices = vi
             .spyOn(notifications, 'queueRecognitionReviewPending')
             .mockResolvedValue(true);
+        const ownerNotices = vi
+            .spyOn(notifications, 'queueRecognitionAutomaticApprovalNotice')
+            .mockResolvedValueOnce(false)
+            .mockResolvedValue(true);
         const caller = await scopedCaller(undefined, true);
 
         await expect(caller.assembleBatch({ draftIds })).rejects.toMatchObject({
             code: 'SERVICE_UNAVAILABLE',
-            message: 'Recognition claim notifications are not queued yet.',
+            message: 'Recognition automatic approval notifications are not queued yet.',
         });
         expect(claimNotices.mock.calls.map(([, approval]) => approval.draftId)).toEqual(
             draftIds.slice(0, 2)
         );
         expect(reviewNotices).toHaveBeenCalledWith(batch, expect.any(String));
+        expect(ownerNotices.mock.calls[0]?.[1].map(approval => approval.draftId)).toEqual(
+            draftIds.slice(0, 2)
+        );
 
         await expect(caller.assembleBatch({ draftIds })).resolves.toMatchObject({
             batchId: scheduledBatchId,

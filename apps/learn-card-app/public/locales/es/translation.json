@@ -3128,6 +3128,8 @@
             "changedRecipientReview": "Confirma el destinatario actual antes de usar esta cuenta para la aprobación automática.",
             "recipientNeedsBatch": "Abre una revisión del viernes para confirmar el destinatario actual."
         },
+        "approvedAutomatically": "Aprobada automáticamente",
+        "automaticApprovals": "Nominaciones de insignias del viernes aprobadas automáticamente",
         "backToNotifications": "Volver a las notificaciones",
         "claimBadge": "Reclamar insignia",
         "claimError": "No se pudo abrir la solicitud de tu insignia. Inténtalo de nuevo.",
@@ -3135,7 +3137,8 @@
         "claimUnavailable": "Esta insignia no está disponible para reclamar.",
         "openingClaim": "Abriendo la solicitud de tu insignia…",
         "reviewNomination": "Revisar nominación",
-        "reviewPending": "Una nominación de insignia está lista para revisión"
+        "reviewPending": "Una nominación de insignia está lista para revisión",
+        "viewApprovals": "Ver aprobaciones"
     },
     "alerts": {
         "announcement": "Anuncio",

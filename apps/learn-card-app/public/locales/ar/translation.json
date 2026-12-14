@@ -3128,6 +3128,8 @@
             "changedRecipientReview": "أكّد المستلم الحالي قبل استخدام هذا الحساب للموافقة التلقائية.",
             "recipientNeedsBatch": "افتح مراجعة ترشيحات الجمعة لتأكيد المستلم الحالي."
         },
+        "approvedAutomatically": "تمت الموافقة تلقائيًا",
+        "automaticApprovals": "تمت الموافقة تلقائيًا على ترشيحات شارات الجمعة",
         "backToNotifications": "العودة إلى الإشعارات",
         "claimBadge": "استلام الشارة",
         "claimError": "تعذّر فتح طلب استلام الشارة. حاول مرة أخرى.",
@@ -3135,7 +3137,8 @@
         "claimUnavailable": "لا يمكن استلام هذه الشارة.",
         "openingClaim": "جارٍ فتح طلب استلام الشارة…",
         "reviewNomination": "مراجعة الترشيح",
-        "reviewPending": "ترشيح شارة جاهز للمراجعة"
+        "reviewPending": "ترشيح شارة جاهز للمراجعة",
+        "viewApprovals": "عرض الموافقات"
     },
     "alerts": {
         "announcement": "إعلان",

@@ -2,12 +2,16 @@ import { randomUUID } from 'node:crypto';
 import Redis from 'ioredis-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@accesslayer/recognition-approval-audit', () => ({
+    recordAutomaticRecognitionApproval: vi.fn(),
+}));
 vi.mock('@cache', () => ({ default: { node: undefined } }));
 vi.mock('node:crypto', async importOriginal => {
     const crypto = await importOriginal<typeof import('node:crypto')>();
     return { ...crypto, randomUUID: vi.fn(crypto.randomUUID) };
 });
 
+import { recordAutomaticRecognitionApproval } from '@accesslayer/recognition-approval-audit';
 import cache from '@cache';
 import {
     getClaimLinkAvailability,
@@ -56,6 +60,7 @@ beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-03T15:00:00.000Z'));
     await redis.flushall();
+    vi.mocked(recordAutomaticRecognitionApproval).mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -69,6 +74,7 @@ describe('Recognition approval storage', () => {
         const approval = await saveRecognitionApproval(input);
         expect(approval).toMatchObject({ ...input, expiresAt: '2026-12-04T15:00:00.000Z' });
         expect(isRecognitionClaimChallenge(approval.challenge)).toBe(true);
+        expect(recordAutomaticRecognitionApproval).not.toHaveBeenCalled();
         expect(approval.requestId).not.toBe(approval.challenge);
         expect(await getRecognitionApproval(input.draftId)).toEqual(approval);
         expect(await getApprovedRecognitionClaim(input.boostUri, approval.challenge)).toEqual(
@@ -251,6 +257,43 @@ describe('automatic Recognition approval quota', () => {
             weeklyLimit: 1,
         });
         expect(await approve(receipt!.draftId)).toEqual(receipt);
+        expect(Number(await redis.hget(policy.key, 'quotaUsed'))).toBe(1);
+        expect(await redis.keys('claimLink:v2:live|*')).toHaveLength(1);
+    });
+
+    it('holds approval and claim reads until the durable audit succeeds on retry', async () => {
+        await saveScheduleApprovalPolicy(scope, enabled, null);
+        const policy = await snapshot();
+        vi.mocked(recordAutomaticRecognitionApproval).mockRejectedValue(new Error('graph down'));
+
+        await expect(approve(candidate.draftId)).rejects.toMatchObject({
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'The Recognition approval audit is not saved yet.',
+        });
+        const draftKey = `recognitionApproval:v1:draft|${candidate.draftId}`;
+        const saved = JSON.parse((await redis.get(draftKey))!);
+        await expect(getRecognitionApproval(candidate.draftId)).rejects.toMatchObject({
+            code: 'SERVICE_UNAVAILABLE',
+        });
+        await expect(
+            getApprovedRecognitionClaim(candidate.boostUri, saved.challenge)
+        ).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+
+        await saveScheduleApprovalPolicy(scope, disabled, policy);
+        vi.mocked(recordAutomaticRecognitionApproval).mockResolvedValue(undefined);
+        await expect(getRecognitionApproval(candidate.draftId)).resolves.toEqual(saved);
+        expect(recordAutomaticRecognitionApproval).toHaveBeenLastCalledWith({
+            draftId: candidate.draftId,
+            issuerProfileId: candidate.issuerProfileId,
+            policySavedByDid: candidate.issuerDid,
+            batchId,
+            policyId: policy.record.id,
+            policyVersion: policy.record.version,
+            approvedAt: saved.automaticApproval.approvedAt,
+        });
+        await expect(
+            getApprovedRecognitionClaim(candidate.boostUri, saved.challenge)
+        ).resolves.toEqual(saved);
         expect(Number(await redis.hget(policy.key, 'quotaUsed'))).toBe(1);
         expect(await redis.keys('claimLink:v2:live|*')).toHaveLength(1);
     });

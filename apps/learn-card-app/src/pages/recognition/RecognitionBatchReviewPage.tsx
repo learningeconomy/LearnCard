@@ -20,6 +20,7 @@ import { networkStore } from 'learn-card-base/stores/NetworkStore';
 import type { LCNClient } from '@learncard/network-brain-client';
 import { RECOGNITION_BATCH_LIMIT, RecognitionDraftReceiptValidator } from '@learncard/types';
 
+import * as m from '../../paraglide/messages.js';
 import { RecognitionScheduleApprovalSettings } from './RecognitionScheduleApprovalSettings';
 
 type Batch = Awaited<ReturnType<LCNClient['recognition']['reviewBatch']['query']>>;
@@ -210,7 +211,7 @@ const ReviewNomination = ({
                                 aria-hidden="true"
                                 className="h-4 w-4"
                             />
-                            Approved
+                            {item.automatic ? m['recognition.approvedAutomatically']() : 'Approved'}
                         </span>
                         {!fromChatGPT && (
                             <button

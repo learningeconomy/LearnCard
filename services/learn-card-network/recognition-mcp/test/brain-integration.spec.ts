@@ -22,6 +22,7 @@ import {
 import Redis from 'ioredis';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
+import { neogma } from '@instance';
 
 import { appRouter, createContext } from '../../brain-service/src/app';
 import cache from '../../brain-service/src/cache';
@@ -29,6 +30,7 @@ import { environment } from '../../brain-service/src/config/environment';
 import { app as brain } from '../../brain-service/src/dids';
 import { getRecognitionApproval } from '../../brain-service/src/recognition/approvals';
 import { getRecognitionDraft } from '../../brain-service/src/recognition/drafts';
+import { getRecognitionApprovalKey } from '../../brain-service/src/recognition/keys';
 import { statusListsFastifyPlugin } from '../../brain-service/src/status-lists';
 import { testUnsignedBoost } from '../../brain-service/test/helpers/send';
 import {
@@ -98,7 +100,8 @@ const readRecognitionNotifications = async () => {
         .filter(
             item =>
                 item.type === 'RECOGNITION_REVIEW_PENDING' ||
-                item.type === 'RECOGNITION_CLAIM_READY'
+                item.type === 'RECOGNITION_CLAIM_READY' ||
+                item.type === 'RECOGNITION_AUTOMATIC_APPROVALS'
         );
 };
 
@@ -1017,7 +1020,8 @@ it.skipIf(!claimDemo)(
             if (approved?.status !== 'approved' || manual?.status !== 'pending') {
                 throw new Error('Expected the allowlisted nominee approved and the other pending.');
             }
-            expect(await getRecognitionApproval(approved.draftId)).toMatchObject({
+            const approvedReceipt = await getRecognitionApproval(approved.draftId);
+            expect(approvedReceipt).toMatchObject({
                 approverProfileId: issuerProfileId,
                 recipientProfileId: approvedProfileId,
                 automaticApproval: {
@@ -1051,7 +1055,39 @@ it.skipIf(!claimDemo)(
             await waitForFutureDraftTime();
             await expectWeeklyCapApplies();
 
+            const increased = await ownerClient.recognition.setScheduleApprovalPolicy.mutate({
+                policy: { ...policy, recipientProfileIds: [cappedProfileId], weeklyLimit: 2 },
+                expectedRevision: revised.revision,
+            });
+            await waitForFutureDraftTime();
+            const fullyAutomaticDraft = await friday.draftRecognition(
+                fridayBinding,
+                extraNomination(cappedProfileId)
+            );
+            const automaticInput = { draftIds: [fullyAutomaticDraft.draftId] };
+            const fullyAutomatic = await friday.assembleBatch(fridayBinding, automaticInput);
+            expect(fullyAutomatic.nominations).toMatchObject([
+                { draftId: fullyAutomaticDraft.draftId, status: 'approved' },
+            ]);
+            await expect(friday.assembleBatch(fridayBinding, automaticInput)).resolves.toEqual(
+                fullyAutomatic
+            );
+            const ownerReview = await ownerClient.recognition.reviewBatch.query({
+                batchId: fullyAutomatic.batchId,
+            });
+            expect(ownerReview.nominations).toMatchObject([
+                { draftId: fullyAutomaticDraft.draftId, status: 'approved', automatic: true },
+            ]);
+
             const notices = await readRecognitionNotifications();
+            expect(
+                notices
+                    .filter(
+                        notice =>
+                            notice.data?.metadata?.recognitionBatchId === fullyAutomatic.batchId
+                    )
+                    .map(notice => ({ type: notice.type, to: notice.to.profileId }))
+            ).toEqual([{ type: 'RECOGNITION_AUTOMATIC_APPROVALS', to: issuerProfileId }]);
             const claimNotices = notices.filter(
                 notice => notice.data?.metadata?.recognitionDraftId === approved.draftId
             );
@@ -1129,7 +1165,7 @@ it.skipIf(!claimDemo)(
 
             const disabled = await ownerClient.recognition.setScheduleApprovalPolicy.mutate({
                 policy: { mode: 'manual' },
-                expectedRevision: revised.revision,
+                expectedRevision: increased.revision,
             });
             await expect(
                 ownerClient.recognition.setScheduleApprovalPolicy.mutate({
@@ -1151,6 +1187,31 @@ it.skipIf(!claimDemo)(
             await expect(
                 friday.assembleBatch(fridayBinding, { draftIds: [manualDraft.draftId] })
             ).resolves.toMatchObject({ nominations: [{ status: 'pending' }] });
+
+            // Expire the authorization cache early to prove the audit has its own lifetime.
+            if (!redis || !approvedReceipt?.automaticApproval) {
+                throw new Error('Expected the original automatic approval receipt.');
+            }
+            await redis.del(
+                getRecognitionApprovalKey(approved.draftId),
+                `recognitionApproval:v1:challenge|${approvedReceipt.challenge}`
+            );
+            expect(await getRecognitionApproval(approved.draftId)).toBeNull();
+            const audit = await neogma.queryRunner.run(
+                'MATCH (a:RecognitionApprovalAudit { draftId: $draftId }) RETURN properties(a) AS entry',
+                { draftId: approved.draftId }
+            );
+            expect(audit.records.map(record => record.get('entry'))).toEqual([
+                {
+                    draftId: approved.draftId,
+                    batchId: nextInput.batchId,
+                    issuerProfileId,
+                    policyId: approvedReceipt.automaticApproval.policyId,
+                    policyVersion: enabled.revision,
+                    policySavedByDid: issuerControllerDid,
+                    approvedAt: approvedReceipt.automaticApproval.approvedAt,
+                },
+            ]);
         } finally {
             environment.RECOGNITION_APPROVAL_DELEGATES = priorDelegates;
             environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = priorFridayGrant;

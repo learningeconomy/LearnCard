@@ -121,6 +121,43 @@ beforeEach(() => {
     });
 });
 
+it('labels automatic approvals in the signed-in batch', async () => {
+    const claim = {
+        boostUri: templateUri,
+        challenge: 'private-claim-challenge',
+        expiresAt: '2027-01-01T00:00:00Z',
+    };
+    review.reviewBatch.query.mockResolvedValue({
+        batchId,
+        issuerName: 'Engineering',
+        nominations: [
+            {
+                status: 'approved',
+                draftId,
+                recipientProfileId: 'auto-approved-learner',
+                badgeName: 'L4 Reliability',
+                automatic: true,
+                claim,
+            },
+            {
+                status: 'approved',
+                draftId: otherDraftId,
+                recipientProfileId: 'manually-approved-learner',
+                badgeName: 'L3 Reliability',
+                claim,
+            },
+        ],
+    });
+    openReview('');
+
+    const nominations = await screen.findByRole('list', { name: 'Badge nominations' });
+    const [automatic, manual] = within(nominations).getAllByRole('listitem');
+    expect(automatic).toHaveTextContent('L4 Reliability');
+    expect(automatic).toHaveTextContent('auto-approved-learner');
+    expect(within(automatic!).getByText('Approved automatically')).toBeInTheDocument();
+    expect(within(manual!).getByText('Approved', { exact: true })).toBeInTheDocument();
+});
+
 it('connects exactly the selected nominations and leaves approval to the chat card', async () => {
     review.authorizeCardApproval.mutate.mockResolvedValue({ expiresAt: '2027-01-01T00:00:00Z' });
     openReview(draftId, challenge);

@@ -26,7 +26,7 @@ Set `RECOGNITION_FRIDAY_BRAIN_URL` to the Brain tRPC endpoint and provide the ex
 
 Set Brain's `RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID` to that same dedicated draft grant ID. Use this grant for the schedule. The runner can retry batch submission if a notification fails to enqueue.
 
-For automatic approval, configure `RECOGNITION_FRIDAY_RUN_SECRET` in both Brain and the Friday runner. Use the same randomly generated 32-byte value encoded as 64 lowercase hexadecimal characters. Keep the key in the two service secret stores. The runner sends a short-lived signed proof over HTTPS for each draft and batch request. Loopback HTTP is available for local development. Brain checks both proofs before using the owner's automatic approval settings. Requests that omit the proof go to human review.
+For automatic approval, configure `RECOGNITION_FRIDAY_RUN_SECRET` in both Brain and the Friday runner. Use the same randomly generated 32-byte value encoded as 64 lowercase hexadecimal characters. Keep the key in the two service secret stores. The runner signs the grant, operation and validated request body. Brain checks each proof within a two-minute window before using the owner's automatic approval settings. Use HTTPS outside local development. Deploy the updated Brain and Friday runner together. Requests that omit the proof go to human review.
 
 ```json
 {
@@ -73,3 +73,5 @@ The runner reports `awaiting_approval` when some nominations still need review a
 For nominations that need review, open the LearnCard notification or ask a connected chat app, such as ChatGPT or Claude, to open the returned batch ID. In the card, select the nominees, connect the exact selection as a signed-in LearnCard reviewer, and return to the card to approve. The connection lasts up to five minutes.
 
 Each approved recipient receives a LearnCard claim notification. Brain uses the organization's registered signing authority when the intended recipient accepts the badge.
+
+When a batch has automatic approvals, the owner receives one LearnCard alert that opens the signed-in batch review, where automatic approvals are marked. Brain records the draft ID, policy ID and version, owner DID and approval time in Neo4j before exposing the approval or claim. That record survives claim expiry and policy edits. If the audit write fails, retrying saves the same approval and keeps the original claim and weekly quota.

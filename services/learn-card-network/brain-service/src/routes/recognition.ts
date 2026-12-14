@@ -65,6 +65,7 @@ import {
     saveRecognitionCardAuthorization,
 } from 'src/recognition/cardApproval';
 import {
+    queueRecognitionAutomaticApprovalNotice,
     queueRecognitionClaimReady,
     queueRecognitionReviewPending,
 } from 'src/recognition/notifications';
@@ -341,6 +342,7 @@ const batchReviewResult = z.discriminatedUnion('status', [
     reviewOutput.extend({ status: z.literal('pending') }),
     z.object({
         status: z.literal('approved'),
+        automatic: z.literal(true).optional(),
         draftId: z.uuid(),
         recipientProfileId: z.string(),
         badgeName: z.string().optional(),
@@ -550,6 +552,7 @@ const applyScheduleApprovals = async (
     const policy = snapshot?.record;
     let authority: Awaited<ReturnType<typeof getBatchSigningAuthority>> | undefined;
     let claimNotificationsQueued = true;
+    const automaticApprovals: BoundRecognitionApproval[] = [];
     for (const draft of batch.drafts) {
         try {
             // An already-approved badge can need notification again even if policy is now off.
@@ -596,17 +599,20 @@ const applyScheduleApprovals = async (
                     { snapshot, batchId: batch.batchId, boostId: draft.boostId }
                 );
             }
-            if (
-                approval?.automaticApproval?.batchId === batch.batchId &&
-                !(await queueRecognitionClaimReady(batch, approval, domain))
-            ) {
-                claimNotificationsQueued = false;
+            if (approval?.automaticApproval?.batchId === batch.batchId) {
+                automaticApprovals.push(approval);
+                if (!(await queueRecognitionClaimReady(batch, approval, domain))) {
+                    claimNotificationsQueued = false;
+                }
             }
         } catch (error) {
             if (!canReportUnavailableDraft(error)) throw error;
         }
     }
-    return claimNotificationsQueued;
+    const ownerNoticeQueued =
+        automaticApprovals.length === 0 ||
+        (await queueRecognitionAutomaticApprovalNotice(batch, automaticApprovals, domain));
+    return claimNotificationsQueued && ownerNoticeQueued;
 };
 
 const getScheduleSettingsContext = async (
@@ -998,7 +1004,7 @@ export const recognitionRouter = t.router({
                 input.draftIds,
                 policy?.policy.mode === 'automatic' ? policy.version : undefined
             );
-            const claimNotificationsQueued =
+            const automaticNotificationsQueued =
                 !schedule || (await applyScheduleApprovals(batch, ctx.domain, schedule));
             const status = await getBatchStatus(batch);
             if (
@@ -1010,10 +1016,10 @@ export const recognitionRouter = t.router({
                     message: 'Recognition review notifications are not queued yet.',
                 });
             }
-            if (!claimNotificationsQueued) {
+            if (!automaticNotificationsQueued) {
                 throw new TRPCError({
                     code: 'SERVICE_UNAVAILABLE',
-                    message: 'Recognition claim notifications are not queued yet.',
+                    message: 'Recognition automatic approval notifications are not queued yet.',
                 });
             }
             return status;
@@ -1048,6 +1054,7 @@ export const recognitionRouter = t.router({
                         if (approved) {
                             return {
                                 status: 'approved' as const,
+                                automatic: approved.automaticApproval ? (true as const) : undefined,
                                 draftId,
                                 boostId: draft.boostId,
                                 recipientProfileId: approved.recipientProfileId,

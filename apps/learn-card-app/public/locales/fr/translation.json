@@ -3128,6 +3128,8 @@
             "changedRecipientReview": "Confirmez le destinataire actuel avant d’utiliser ce compte pour l’approbation automatique.",
             "recipientNeedsBatch": "Ouvrez un examen du vendredi pour confirmer le destinataire actuel."
         },
+        "approvedAutomatically": "Approuvée automatiquement",
+        "automaticApprovals": "Nominations de badges du vendredi approuvées automatiquement",
         "backToNotifications": "Retour aux notifications",
         "claimBadge": "Récupérer le badge",
         "claimError": "Impossible d’ouvrir la demande de badge. Réessayez.",
@@ -3135,7 +3137,8 @@
         "claimUnavailable": "Vous ne pouvez pas récupérer ce badge.",
         "openingClaim": "Ouverture de la demande de badge…",
         "reviewNomination": "Examiner la nomination",
-        "reviewPending": "Une nomination de badge est prête pour validation"
+        "reviewPending": "Une nomination de badge est prête pour validation",
+        "viewApprovals": "Voir les approbations"
     },
     "alerts": {
         "announcement": "Annonce",

@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 
+import { canonicalizeCredentialJson } from '@learncard/helpers';
 import { McpToolError } from '@learncard/mcp';
 import {
     RECOGNITION_AUTHOR_GRANT_HEADER,
@@ -108,15 +109,18 @@ const toToolError = (
 
 const createBrainCaller = (
     { brainUrl, getBrainCredential }: RecognitionBrainOptions,
-    grantHeader: string,
-    getAdditionalHeaders?: (binding: RecognitionBinding) => Record<string, string>
+    grantHeader: string
 ) => {
     const endpoint = parseRecognitionEndpoint(brainUrl, 'Recognition Brain endpoint').href;
     const call = async <T>(
         binding: RecognitionBinding,
         action: (client: LCNClient) => Promise<T>,
-        unavailableMessage?: string
+        options: {
+            unavailableMessage?: string;
+            getAdditionalHeaders?: () => Record<string, string>;
+        } = {}
     ): Promise<T> => {
+        const { unavailableMessage, getAdditionalHeaders } = options;
         let token: string | null;
         try {
             token = await getBrainCredential(binding);
@@ -130,7 +134,7 @@ const createBrainCaller = (
                 endpoint,
                 token,
                 undefined,
-                { ...getAdditionalHeaders?.(binding), [grantHeader]: binding.grantId },
+                { ...getAdditionalHeaders?.(), [grantHeader]: binding.grantId },
                 fetchRecognitionEndpoint
             );
             return await action(client);
@@ -188,18 +192,14 @@ export const createRecognitionBrain = (
             ),
 
         assembleBatch: (binding, input, signal) =>
-            call(
-                binding,
-                client => client.recognition.assembleBatch.mutate(input, { signal }),
-                'One or more badge nominations in this batch are unavailable.'
-            ),
+            call(binding, client => client.recognition.assembleBatch.mutate(input, { signal }), {
+                unavailableMessage: 'One or more badge nominations in this batch are unavailable.',
+            }),
 
         getBatchStatus: (binding, input, signal) =>
-            call(
-                binding,
-                client => client.recognition.getBatchStatus.query(input, { signal }),
-                'This Recognition batch is unavailable.'
-            ),
+            call(binding, client => client.recognition.getBatchStatus.query(input, { signal }), {
+                unavailableMessage: 'This Recognition batch is unavailable.',
+            }),
 
         approveCardBatch: (binding, input, signal) =>
             call(binding, client => client.recognition.approveCardBatch.mutate(input, { signal })),
@@ -241,22 +241,40 @@ export const createFridayRecognitionBrain = ({
                     ? draftToken
                     : null,
         },
-        RECOGNITION_DRAFT_GRANT_HEADER,
-        key &&
-            (({ grantId }) => {
-                const timestamp = Date.now();
-                const digest = createHmac('sha256', key)
-                    .update(JSON.stringify(['recognition-friday-v1', grantId, timestamp]))
-                    .digest('hex');
-                return { [RECOGNITION_FRIDAY_RUN_HEADER]: `${timestamp}.${digest}` };
-            })
+        RECOGNITION_DRAFT_GRANT_HEADER
     );
+
+    const proofHeaders = (
+        path: 'recognition.draftRecognition' | 'recognition.assembleBatch',
+        input: RecognitionDraftInput | RecognitionBatchInput
+    ): (() => Record<string, string>) | undefined => {
+        if (!key) return undefined;
+        return () => {
+            const timestamp = Date.now();
+            const digest = createHmac('sha256', key)
+                .update(
+                    canonicalizeCredentialJson([
+                        'recognition-friday-v2',
+                        scheduledGrantId,
+                        timestamp,
+                        path,
+                        input,
+                    ])
+                )
+                .digest('hex');
+            return { [RECOGNITION_FRIDAY_RUN_HEADER]: `${timestamp}.${digest}` };
+        };
+    };
 
     return {
         draftRecognition: (binding, input, signal) =>
-            call(binding, client => client.recognition.draftRecognition.mutate(input, { signal })),
+            call(binding, client => client.recognition.draftRecognition.mutate(input, { signal }), {
+                getAdditionalHeaders: proofHeaders('recognition.draftRecognition', input),
+            }),
         assembleBatch: (binding, input, signal) =>
-            call(binding, client => client.recognition.assembleBatch.mutate(input, { signal })),
+            call(binding, client => client.recognition.assembleBatch.mutate(input, { signal }), {
+                getAdditionalHeaders: proofHeaders('recognition.assembleBatch', input),
+            }),
     };
 };
 

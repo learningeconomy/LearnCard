@@ -100,6 +100,7 @@ export type Context = {
         templateIds: ReadonlySet<string>;
         subject?: string;
     };
+    recognitionFridayRunHeaders?: readonly unknown[];
     /** A draft grant alone never authorizes automatic Friday approvals. */
     recognitionFridayRunVerified?: boolean;
     recognitionAuthorGrant?: { id: string; profileId: string };
@@ -317,12 +318,9 @@ export const createContext = async (
                     const templateIds = getRecognitionDraftTemplateIds(grant.scope);
                     if (!templateIds) return context;
 
-                    const runHeaders = headerEntries.filter(
-                        ([name]) => name.toLowerCase() === RECOGNITION_FRIDAY_RUN_HEADER
-                    );
-                    const runnerAuthorized =
-                        runHeaders.length === 1 &&
-                        verifyRecognitionFridayRun(runHeaders[0]?.[1], grant.id);
+                    const runHeaders = headerEntries
+                        .filter(([name]) => name.toLowerCase() === RECOGNITION_FRIDAY_RUN_HEADER)
+                        .map(([, value]) => value);
                     return {
                         ...context,
                         recognitionDraftGrant: {
@@ -331,7 +329,7 @@ export const createContext = async (
                             templateIds,
                         },
                         ...(runHeaders.length && {
-                            recognitionFridayRunVerified: runnerAuthorized,
+                            recognitionFridayRunHeaders: runHeaders,
                         }),
                     };
                 }
@@ -756,13 +754,31 @@ export const profileRouteWithoutInputCapture = withProfile(didAndChallengeRouteW
  */
 const privateDidAndChallengeRoute = withChallenge(withDid(openRouteWithPrivateInput));
 
-export const recognitionDraftRoute = openRouteWithPrivateInput.use(async ({ ctx, next }) => {
-    if (!ctx.recognitionDraftGrant || ctx.recognitionFridayRunVerified === false) {
-        throw new TRPCError({ code: 'UNAUTHORIZED' });
-    }
+export const recognitionDraftRoute = openRouteWithPrivateInput.use(
+    async ({ ctx, next, path, getRawInput }) => {
+        const { recognitionDraftGrant, recognitionFridayRunHeaders } = ctx;
+        if (!recognitionDraftGrant || ctx.recognitionFridayRunVerified === false) {
+            throw new TRPCError({ code: 'UNAUTHORIZED' });
+        }
 
-    return next({ ctx: { recognitionDraftGrant: ctx.recognitionDraftGrant } });
-});
+        if (recognitionFridayRunHeaders) {
+            if (
+                recognitionFridayRunHeaders.length !== 1 ||
+                !verifyRecognitionFridayRun(
+                    recognitionFridayRunHeaders[0],
+                    recognitionDraftGrant.id,
+                    path,
+                    await getRawInput()
+                )
+            ) {
+                throw new TRPCError({ code: 'UNAUTHORIZED' });
+            }
+            return next({ ctx: { recognitionDraftGrant, recognitionFridayRunVerified: true } });
+        }
+
+        return next({ ctx: { recognitionDraftGrant } });
+    }
+);
 
 export const recognitionAuthorRoute = openRouteWithPrivateInput.use(async ({ ctx, next }) => {
     if (!ctx.recognitionAuthorGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
