@@ -179,6 +179,7 @@ import {
 import { DeviceLinkModal } from '../components/device-link/DeviceLinkModal';
 import { PENDING_SEED_STORAGE_KEY } from '../pages/developer/pendingSeedStorage';
 import ReAuthOverlay from '../components/auth/ReAuthOverlay';
+import { checkRecoverySession } from '../components/recovery/recoverySessionCheck';
 import { m } from '../paraglide/messages.js';
 
 const log = getLogger('auth-coordinator');
@@ -1012,27 +1013,13 @@ const AuthSessionManager: React.FC<{
 
         let cancelled = false;
 
-        const check = async () => {
-            // Try a force-refresh first via the coordinator
-            const refreshed = await refreshAuthSession();
-
-            if (cancelled) return;
-
-            if (refreshed) {
-                setRecoverySessionValid(true);
-            } else {
-                // Fallback: try plain getIdToken (may still work if Firebase SDK has a valid session)
-                try {
-                    await authProvider.getIdToken();
-
-                    if (!cancelled) setRecoverySessionValid(true);
-                } catch {
-                    if (!cancelled) setRecoverySessionValid(false);
-                }
-            }
-        };
-
-        check();
+        // Bounded: a stalled refresh falls through to the (cancellable) re-auth screen.
+        void checkRecoverySession({
+            refreshAuthSession,
+            getIdToken: () => authProvider.getIdToken(),
+        }).then(valid => {
+            if (!cancelled) setRecoverySessionValid(valid);
+        });
 
         return () => {
             cancelled = true;
@@ -2283,6 +2270,14 @@ const AuthSessionManager: React.FC<{
                                     <p className="text-sm text-grayscale-500">
                                         {m['recovery.verifyingSession']()}
                                     </p>
+                                    {/* Touch users have no Escape key: always a way out. */}
+                                    <button
+                                        type="button"
+                                        onClick={closeRecoverySetup}
+                                        className="mt-5 py-3 px-4 rounded-[20px] border border-grayscale-300 text-grayscale-700 font-medium text-sm hover:bg-grayscale-10 transition-colors"
+                                    >
+                                        {m['common.cancel']()}
+                                    </button>
                                 </div>
                             </Overlay>
                         );

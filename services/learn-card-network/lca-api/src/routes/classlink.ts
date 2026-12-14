@@ -407,12 +407,11 @@ export const classlinkRouter = t.router({
                     await recordClassLinkIdentityDid({ identityKey }, accountKey);
                 }
                 await maybeClearExpiredStateStudentIds();
+                // Always sent when usable: the app uses it only when the account has no sign-in
+                // email, which the server cannot tell here (e.g. a phone login linked by School
+                // Connect keeps its own Firebase user).
                 const recoveryContactEmail =
-                    email &&
-                    claims.email_verified !== false &&
-                    !(emailTrusted && !emailHeldElsewhere)
-                        ? email
-                        : undefined;
+                    email && claims.email_verified !== false ? email : undefined;
                 // No sign-in email and no escrow contact means no automatic recovery: count
                 // these per district (no PII) so a gap shows up in the logs.
                 if (!email || claims.email_verified === false)

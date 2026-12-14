@@ -53,12 +53,22 @@ type FirebaseCurrentUser = NonNullable<ReturnType<FirebaseAuthConfig['getAuth']>
  * only when the account has no sign-in email. Best effort: a failed token read means no
  * contact (escrow then reports `no-contact`, as before), never a failed sign-in.
  */
+/** Longest the optional claim read may hold up `getCurrentUser` (sign-in has a 2.5 s budget). */
+export const RECOVERY_CONTACT_CLAIM_TIMEOUT_MS = 1000;
+
 const readRecoveryContactClaim = async (cu: FirebaseCurrentUser): Promise<string | undefined> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-        const claim = (await cu.getIdTokenResult?.())?.claims.recoveryContactEmail;
+        const timeout = new Promise<undefined>(resolve => {
+            timer = setTimeout(() => resolve(undefined), RECOVERY_CONTACT_CLAIM_TIMEOUT_MS);
+        });
+        const result = await Promise.race([cu.getIdTokenResult?.(), timeout]);
+        const claim = result?.claims.recoveryContactEmail;
         return typeof claim === 'string' ? getContactEmail(claim.trim().toLowerCase()) : undefined;
     } catch {
         return undefined;
+    } finally {
+        clearTimeout(timer);
     }
 };
 

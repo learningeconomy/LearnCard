@@ -7,6 +7,7 @@ import { getClassLinkConfig, getClassLinkTenant } from '@helpers/classlink.confi
 import { getAccountDids } from '@helpers/classlinkContext.helpers';
 import { firebaseErrorCode } from '@helpers/classlinkFirebaseUser.helpers';
 import { isSyntheticEmail, syntheticEmailForUid } from '@helpers/syntheticEmail.helpers';
+import { contactDigest } from '@helpers/escrowContactDigest';
 import {
     getAdminAuth,
     type AdminAuth,
@@ -441,6 +442,30 @@ export const releaseAbandonedEmailReservations = async (
 };
 
 /**
+ * LC-2485: the school email the account's escrow backup is sealed to, when it is one of the
+ * account's own ClassLink identities' emails and no other identity has it. For a district
+ * that does not trust its email domain the sign-in email is a placeholder, so without this
+ * the "Not you?" PIN sign-in notice and reset notices would reach nobody. It is the address
+ * PIN resets already go to, so it adds no new trust.
+ */
+const getSealedSchoolContact = async (
+    userKey: Pick<MongoUserKeyType, 'primaryDid' | 'linkedDids' | 'escrowContactDigest'>
+): Promise<string | undefined> => {
+    if (!userKey.escrowContactDigest) return undefined;
+    const identities = await getClassLinkIdentitiesCollection()
+        .find({ primaryDid: { $in: getAccountDids(userKey) } })
+        .toArray();
+    for (const identity of identities) {
+        const school = normalize(identity.email);
+        if (!school || isSyntheticEmail(school)) continue;
+        if (contactDigest(school) !== userKey.escrowContactDigest) continue;
+        const sole = await findSoleSchoolEmailIdentity(school);
+        if (sole?.identityKey === identity.identityKey) return school;
+    }
+    return undefined;
+};
+
+/**
  * School addresses that also get the account's security notices (LC-2409): for each ClassLink
  * identity of the account with an active promotion, its school email under the same rules as
  * the sign-in alias (`hasLiveSchoolEmailAlias`: trusted domain, not idle, a verified
@@ -449,7 +474,10 @@ export const releaseAbandonedEmailReservations = async (
  * against a compromised lca-api (it sends these itself).
  */
 export const getSchoolNoticeRecipients = async (
-    userKey: Pick<MongoUserKeyType, 'primaryDid' | 'linkedDids'> | null | undefined,
+    userKey:
+        | Pick<MongoUserKeyType, 'primaryDid' | 'linkedDids' | 'escrowContactDigest'>
+        | null
+        | undefined,
     now = new Date()
 ): Promise<string[]> => {
     try {
@@ -463,7 +491,9 @@ export const getSchoolNoticeRecipients = async (
         const schools = identities
             .map(identity => normalize(identity.email))
             .filter((school): school is string => Boolean(school));
-        return await filterNoticeRecipients(schools, userKey, now);
+        const recipients = await filterNoticeRecipients(schools, userKey, now);
+        const sealed = await getSealedSchoolContact(userKey);
+        return sealed && !recipients.includes(sealed) ? [...recipients, sealed] : recipients;
     } catch {
         console.warn('classlink.school_notice.lookup_failed');
         return [];

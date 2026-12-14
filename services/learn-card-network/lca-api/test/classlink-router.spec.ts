@@ -278,6 +278,7 @@ describe('ClassLink sign-in broker', () => {
             classlink: true,
             continuityAuthTime: claims.iat,
             classlinkStudent: true,
+            recoveryContactEmail: claims.email,
         });
         expect(await findClassLinkIdentityByIdentityKey(identityKey)).toMatchObject({
             subject: first?.subject,
@@ -874,11 +875,11 @@ describe('ClassLink sign-in broker', () => {
         );
         expect(await findAuthSubjectByIdentityKey('email:student@example.edu')).toBeNull();
     });
-    it('gives a trusted district no recovery contact claim (its sign-in email is the contact)', async () => {
+    it('also gives a trusted district the claim (the app uses it only without a sign-in email)', async () => {
         await caller().exchangeCode(exchange);
         expect(firebase.createCustomToken).toHaveBeenLastCalledWith(
             uid,
-            expect.not.objectContaining({ recoveryContactEmail: expect.anything() })
+            expect.objectContaining({ recoveryContactEmail: 'student@example.edu' })
         );
     });
     it('gives the recovery contact claim when another user holds the trusted school email', async () => {

@@ -10,7 +10,10 @@
 
 import { describe, it, expect, vi } from 'vitest';
 
-import { createFirebaseAuthProvider } from '../createFirebaseAuthProvider';
+import {
+    createFirebaseAuthProvider,
+    RECOVERY_CONTACT_CLAIM_TIMEOUT_MS,
+} from '../createFirebaseAuthProvider';
 import { AuthSessionError } from '../../auth-coordinator/types';
 
 import type { FirebaseAuthConfig } from '../createFirebaseAuthProvider';
@@ -154,6 +157,27 @@ describe('createFirebaseAuthProvider', () => {
 
             expect(user?.email).toBeUndefined();
             expect(user?.recoveryContactEmail).toBe('student@example.edu');
+        });
+
+        it('returns the user without the claim when the token read is slow', async () => {
+            vi.useFakeTimers();
+            try {
+                const getIdTokenResult = vi.fn(() => new Promise(() => undefined));
+                const provider = createFirebaseAuthProvider(
+                    createConfig({
+                        getAuth: () => ({
+                            currentUser: createMockCurrentUser({ email: null, getIdTokenResult }),
+                        }),
+                    })
+                );
+                const pending = provider.getCurrentUser();
+                await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_CLAIM_TIMEOUT_MS);
+                const user = await pending;
+                expect(user?.id).toBe('user-1');
+                expect(user).not.toHaveProperty('recoveryContactEmail');
+            } finally {
+                vi.useRealTimers();
+            }
         });
 
         it('ignores the contact claim when the account has a sign-in email', async () => {
