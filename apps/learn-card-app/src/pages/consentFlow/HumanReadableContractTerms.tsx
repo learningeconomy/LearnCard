@@ -5,6 +5,8 @@ import * as m from '../../paraglide/messages.js';
 import TransP from '../../i18n/TransP';
 import { getLocale } from '../../paraglide/runtime.js';
 import { localizeContractPersonalField } from '../../i18n/contractPersonalField';
+import { categoryName } from '../hcp/hcpModel';
+import { contractHcpCategories } from './hcpTerms';
 
 type HumanReadableContractTermsProps = {
     contractDetails: ConsentFlowContractDetails;
@@ -26,6 +28,8 @@ const HumanReadableContractTerms: React.FC<HumanReadableContractTermsProps> = ({
             return p.toLowerCase();
         });
 
+    const hcpCategories = contractHcpCategories(terms);
+
     const pieces: React.ReactNode[] = [];
 
     if (readPersonalFields.length > 0) {
@@ -36,6 +40,17 @@ const HumanReadableContractTerms: React.FC<HumanReadableContractTermsProps> = ({
         pieces.push(
             <span className="font-notoSans font-[600]">
                 {m['consentFlow.terms.viewPersonal']({ fields: fieldList })}
+            </span>
+        );
+    }
+    if (hcpCategories.length > 0) {
+        const categoryList = new Intl.ListFormat(locale, {
+            style: 'long',
+            type: 'conjunction',
+        }).format(hcpCategories.map(categoryName));
+        pieces.push(
+            <span className="font-notoSans font-[600]">
+                {m['consentFlow.terms.viewHcp']({ categories: categoryList })}
             </span>
         );
     }

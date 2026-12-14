@@ -2608,6 +2608,7 @@
             "notRequesting": "is not requesting to read or write anything to your {{brand}}",
             "viewPersonal": "view your {{fields}}",
             "viewCredentials": "<0>view and access credentials</0> you select to share",
+            "viewHcp": "view your {{categories}} info",
             "sendCredentials": "send credentials to you",
             "developerPrivacyPolicy": "Developer's Privacy Policy"
         },

@@ -2562,6 +2562,7 @@
             "notRequesting": "لا يطلب قراءة أو كتابة أي شيء في {{brand}} الخاص بك",
             "viewPersonal": "عرض {{fields}}",
             "viewCredentials": "<0>عرض بيانات الاعتماد والوصول إليها</0> التي تختار مشاركتها",
+            "viewHcp": "عرض معلوماتك: {{categories}}",
             "sendCredentials": "إرسال بيانات اعتماد إليك",
             "developerPrivacyPolicy": "سياسة خصوصية المطوّر"
         },

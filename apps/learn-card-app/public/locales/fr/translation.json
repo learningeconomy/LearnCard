@@ -2562,6 +2562,7 @@
             "notRequesting": "ne demande à lire ni à écrire quoi que ce soit dans votre {{brand}}",
             "viewPersonal": "voir votre {{fields}}",
             "viewCredentials": "<0>voir et accéder aux justificatifs</0> que vous choisissez de partager",
+            "viewHcp": "voir vos informations : {{categories}}",
             "sendCredentials": "vous envoyer des justificatifs",
             "developerPrivacyPolicy": "Politique de confidentialité du développeur"
         },
