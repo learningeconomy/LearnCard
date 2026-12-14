@@ -1,36 +1,17 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
+import { trackRequestFailures } from './request-failures.helpers';
+
 test.use({ hasTouch: true });
 
 // Real wage components with synthetic inputs and service hooks stubbed at the
 // module boundary. Never boot the guarded AI Insights route or request provider data.
 for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as const) {
     test(`AI Insights supplied wages: ${scenario} @mocked`, async ({ page }) => {
-        const pageErrors: string[] = [];
-        const failedRequests = new Map<string, string>();
-        const loadedUrls = new Set<string>();
-        page.on('pageerror', error => pageErrors.push(error.message));
-        page.on('requestfailed', request =>
-            failedRequests.set(
-                request.url(),
-                `Request failed: ${new URL(request.url()).pathname} (${
-                    request.failure()?.errorText ?? 'unknown'
-                })`
-            )
-        );
-        page.on('response', response => {
-            if (response.status() < 400) loadedUrls.add(response.url());
-        });
-        // On a cold dev server, Firefox cancels slow first-time module fetches
-        // (NS_BINDING_ABORTED) and immediately re-requests them; the page then loads
-        // normally. Only a request that never later succeeded is a real load failure.
-        const errors = (): string[] => [
-            ...pageErrors,
-            ...[...failedRequests]
-                .filter(([url]) => !loadedUrls.has(url))
-                .map(([, message]) => message),
-        ];
+        // A cold dev server can full-reload mid-load; see trackRequestFailures for the one
+        // cancellation it forgives. Every other page error or failed request fails the test.
+        const errors = trackRequestFailures(page);
         const locale = test.info().project.name.includes('rtl') ? 'ar' : 'en';
         await page.route('**/*', async route => {
             const url = new URL(route.request().url());
