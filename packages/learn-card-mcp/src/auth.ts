@@ -1,5 +1,8 @@
 import { trimTrailingSlashes } from './url';
-import { ProxyOAuthServerProvider } from '@modelcontextprotocol/sdk/server/auth/providers/proxyProvider.js';
+import {
+    ProxyOAuthServerProvider,
+    type ProxyOptions,
+} from '@modelcontextprotocol/sdk/server/auth/providers/proxyProvider.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
 
@@ -34,6 +37,8 @@ export type OAuthProxyOptions = {
     verifyAccessToken: (token: string) => Promise<AuthInfo>;
     /** Look up a registered client. Throw or return undefined when unknown. */
     getClient: (clientId: string) => Promise<OAuthClientInformationFull | undefined>;
+    /** Optional transport policy for credential-bearing upstream requests. */
+    fetch?: ProxyOptions['fetch'];
 };
 
 /** Builds the SDK's proxy provider from a host's endpoints and auth adapters. */
@@ -53,5 +58,6 @@ export const createOAuthProxyProvider = (options: OAuthProxyOptions): ProxyOAuth
         },
         verifyAccessToken: options.verifyAccessToken,
         getClient: options.getClient,
+        fetch: options.fetch,
     });
 };

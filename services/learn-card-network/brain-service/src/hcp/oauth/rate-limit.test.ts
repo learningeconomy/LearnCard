@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import { makeHarness } from '../v1/service/test-harness';
 import { createHcpOAuthApp } from './app';
+import { generateLocalSigner } from './signer';
 
 const listen = async (
     app: ReturnType<typeof createHcpOAuthApp>
@@ -30,7 +31,7 @@ describe('HCP HTTP rate limits', () => {
         hcp: harness.deps,
         issuerUrl: 'http://127.0.0.1',
         resourceUrl: 'http://127.0.0.1',
-        tokenSecret: 'unit-test-hcp-oauth-secret-32bytes!!',
+        signer: generateLocalSigner(),
         now: harness.deps.now,
         consentAppUrl: 'http://app.test',
         devTypedConsent: true,

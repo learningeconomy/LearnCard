@@ -1,9 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { Capacitor } from '@capacitor/core';
 import { VC, VP, VerificationItem } from '@learncard/types';
 import { prettifyVerificationItems } from 'learn-card-base/helpers/verificationPrettifier';
-import { IonContent, IonPage } from '@ionic/react';
 import { Gift, Check, AlertCircle, Home, HelpCircle } from 'lucide-react';
 import { getVCDisplayCardVariant } from '@learncard/react';
 
@@ -56,6 +55,7 @@ import type { DuplicateCredentialResolution } from '../../components/credentials
 
 import { VCAPIRequestStrategy } from './ClaimFromRequest';
 import { getInboxDeliveryId, type InboxDelivery } from './inboxDelivery';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 interface ExchangeAcceptCredentialsProps {
     inboxDeliveries?: InboxDelivery[];
@@ -109,7 +109,7 @@ const ExchangeAcceptCredentials: React.FC<ExchangeAcceptCredentialsProps> = ({
 
     const selectedCredentials = credentials.filter((_, i) => selectedIndices.has(i));
 
-    const history = useHistory();
+    const navigate = useNavigate();
     const { presentToast } = useToast();
     const { storeAndAddVCToWallet, initWallet } = useWallet();
     const { track } = useAnalytics();
@@ -557,8 +557,8 @@ const ExchangeAcceptCredentials: React.FC<ExchangeAcceptCredentialsProps> = ({
 
     if (credentials.length === 0) {
         return (
-            <IonPage>
-                <IonContent fullscreen className="ion-padding">
+            <AppPage>
+                <AppContent fullscreen className="ion-padding">
                     <div className="min-h-full bg-grayscale-100 flex items-center justify-center p-4 font-poppins">
                         <div className="bg-white rounded-[20px] shadow-xl max-w-md w-full overflow-hidden safe-area-top-margin animate-fade-in-up">
                             {/* Header with icon */}
@@ -614,7 +614,7 @@ const ExchangeAcceptCredentials: React.FC<ExchangeAcceptCredentialsProps> = ({
                                 <div className="space-y-v3-3">
                                     <button
                                         type="button"
-                                        onClick={() => history.push('/')}
+                                        onClick={() => navigate('/')}
                                         className="w-full py-3 px-4 bg-grayscale-900 text-white font-medium text-sm rounded-[20px] hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
                                     >
                                         <Home className="w-4 h-4" />
@@ -635,8 +635,8 @@ const ExchangeAcceptCredentials: React.FC<ExchangeAcceptCredentialsProps> = ({
                             </div>
                         </div>
                     </div>
-                </IonContent>
-            </IonPage>
+                </AppContent>
+            </AppPage>
         );
     }
 
@@ -671,7 +671,7 @@ const ExchangeAcceptCredentials: React.FC<ExchangeAcceptCredentialsProps> = ({
         const credential = credentials[0];
 
         return (
-            <IonPage>
+            <AppPage>
                 <h1 className="sr-only">
                     {getCredentialName(credential) || m['claim.modal.credentialFallback']()}
                 </h1>
@@ -681,7 +681,7 @@ const ExchangeAcceptCredentials: React.FC<ExchangeAcceptCredentialsProps> = ({
                     footerProps={{
                         handleClose: () => {
                             completeClaimAttempt(AnalyticsEvents.CREDENTIAL_CLAIM_CANCELLED);
-                            history.push('/');
+                            navigate('/');
                         },
                         handleDetails: isMobile
                             ? () => openSingleCredentialDetails(credential)
@@ -693,7 +693,7 @@ const ExchangeAcceptCredentials: React.FC<ExchangeAcceptCredentialsProps> = ({
                     }}
                 >
                     <div className="flex h-full bg-grayscale-100">
-                        <section className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0 bg-grayscale-500">
+                        <section className="flex h-full overflow-y-scroll flex-1 items-start justify-center relative boost-cms-preview bg-grayscale-500">
                             <section
                                 className={`w-full safe-area-top-margin overflow-y-auto max-h-full disable-scrollbars ${
                                     getVCDisplayCardVariant(
@@ -724,20 +724,20 @@ const ExchangeAcceptCredentials: React.FC<ExchangeAcceptCredentialsProps> = ({
                         )}
                     </div>
                 </BoostFooterLayout>
-            </IonPage>
+            </AppPage>
         );
     }
 
     // Multiple-credential claim — grid selection view (unchanged).
     return (
-        <IonPage>
+        <AppPage>
             {claimLoadingOverlay}
             <BoostFooterLayout
                 contentOwnsScroll
                 footerProps={{
                     handleClose: () => {
                         completeClaimAttempt(AnalyticsEvents.CREDENTIAL_CLAIM_CANCELLED);
-                        history.push('/');
+                        navigate('/');
                     },
                     handleClaim,
                     claimBtnText,
@@ -745,11 +745,11 @@ const ExchangeAcceptCredentials: React.FC<ExchangeAcceptCredentialsProps> = ({
                     useFullCloseButton: false,
                 }}
             >
-                <IonContent fullscreen color="grayscale-100" className="ion-padding h-full">
+                <AppContent fullscreen color="grayscale-100" className="ion-padding h-full">
                     {renderMultipleCredentials()}
-                </IonContent>
+                </AppContent>
             </BoostFooterLayout>
-        </IonPage>
+        </AppPage>
     );
 };
 

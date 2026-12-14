@@ -25,6 +25,7 @@ import {
     liveTerms,
     namesContract,
     narrow,
+    onlyCategories,
     usableContract,
 } from './contracts';
 import { urn, type HcpV1Caller, type HcpV1Deps } from './deps';
@@ -101,7 +102,8 @@ const NO_HCP_OFFER = 'The contract does not offer HCP access.';
  * client's name come from the contract, never from the request. The request says which
  * agent and which version the person reviewed, optionally which of the offered access
  * they selected (intersected with the contract's section, never wider), and optionally
- * the person's live terms for the contract, which the grant then depends on.
+ * the person's live terms for the contract, which the grant then depends on. When those
+ * terms carry an HCP choice (`terms.hcp`), the grant covers only the categories they name.
  */
 const contractTerms = async (
     deps: HcpV1Deps,
@@ -116,6 +118,9 @@ const contractTerms = async (
     if (!contract.hcp.agents.includes(input.client.id))
         throw malformed('The contract does not name this client.');
     const { termsUri } = input.source;
+    // What the contract offers, then what the person's terms chose from it, then what
+    // the request narrows further. Never wider at any step.
+    let granted = access;
     if (termsUri !== undefined) {
         const terms = await deps.contracts.terms(termsUri);
         if (
@@ -124,8 +129,13 @@ const contractTerms = async (
             !namesContract(contract.uri, terms.contractId)
         )
             throw malformed("termsUri does not name this person's live terms for this contract.");
+        if (terms.hcpCategories !== null) {
+            granted = onlyCategories(granted, terms.hcpCategories);
+            if (granted.length === 0)
+                throw malformed('The terms select no HCP access from this contract.');
+        }
     }
-    const granted = input.access ? narrow(normalizeAccess(input.access), access) : access;
+    if (input.access) granted = narrow(normalizeAccess(input.access), granted);
     if (granted.length === 0)
         throw malformed('The selected access is not offered by the contract.');
 

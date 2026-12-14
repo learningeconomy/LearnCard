@@ -12,7 +12,7 @@ import {
 } from '@learncard/types';
 
 import { getCredentialUri } from '@helpers/credential.helpers';
-import { isBoostViewableByClaimLink } from '@helpers/boost.helpers';
+import { isBoostViewableByClaimLink, isDirectRecognitionClaimHolder } from '@helpers/boost.helpers';
 
 import { t, didAndChallengeRoute, openRoute, resolveProfileFromContextDid } from '@routes';
 import { storePresentation } from '@accesslayer/presentation/create';
@@ -24,10 +24,18 @@ import { getPresentationUri } from '@helpers/presentation.helpers';
 import { getBoostById, getBoostByUri } from '@accesslayer/boost/read';
 import { canProfileViewBoost } from '@accesslayer/boost/relationships/read';
 import { getCachedStorageByUri, setStorageForUri } from '@cache/storage';
-import { isClaimLinkAlreadySetForBoost } from '@cache/claim-links';
+import { getClaimLinkAvailability, isClaimLinkAlreadySetForBoost } from '@cache/claim-links';
+import {
+    getApprovedRecognitionClaim,
+    isApprovedRecognitionRecipient,
+    isRecognitionClaimChallenge,
+    matchesApprovedRecognitionTemplate,
+    type BoundRecognitionApproval,
+} from 'src/recognition/approvals';
 import { getContractById } from '@accesslayer/consentflowcontract/read';
 import { getContractTermsById } from '@accesslayer/consentflowcontract/relationships/read';
 import { injectObv3AlignmentsIntoCredentialForBoost } from '@services/skills-provider/inject';
+import type { ProfileType } from 'types/profile';
 
 const isBoostCredential = (item: unknown): item is Record<string, unknown> =>
     !!item &&
@@ -196,6 +204,30 @@ export const storageRouter = t.router({
             const normalizedLocalDomain = localDomain.replace('/trpc', '').replace(/%3A/g, ':');
             const isLocalUri = !uriDomain || normalizedUriDomain === normalizedLocalDomain;
 
+            let recognition: BoundRecognitionApproval | null = null;
+            let recognitionRecipient: ProfileType | null = null;
+            if (challenge && isRecognitionClaimChallenge(challenge)) {
+                const unavailable = new TRPCError({
+                    code: 'NOT_FOUND',
+                    message: 'Claim link is unavailable.',
+                });
+                if (type !== 'boost' || !isLocalUri || !isDirectRecognitionClaimHolder(ctx.user)) {
+                    throw unavailable;
+                }
+                const approval = await getApprovedRecognitionClaim(uri, challenge);
+                recognitionRecipient = await resolveProfileFromContextDid(
+                    ctx.user?.did,
+                    localDomain
+                );
+                if (!approval || !isApprovedRecognitionRecipient(approval, recognitionRecipient)) {
+                    throw unavailable;
+                }
+                const availability = await getClaimLinkAvailability(approval.boostUri, challenge);
+                // A signed-in recipient can reload after redemption and recover their claim.
+                if (availability !== 'available' && availability !== 'exhausted') throw unavailable;
+                recognition = approval;
+            }
+
             if (method === 'network' && !isLocalUri) {
                 // Fetch from external brain-service
                 const isLocal = uriDomain.includes('localhost');
@@ -221,7 +253,8 @@ export const storageRouter = t.router({
                 return await response.json();
             }
 
-            const cachedResponse = await getCachedStorageByUri(uri);
+            // Recognition previews use the same current template revision as redemption.
+            const cachedResponse = recognition ? null : await getCachedStorageByUri(uri);
 
             if (cachedResponse) {
                 let mutated = false;
@@ -333,7 +366,15 @@ export const storageRouter = t.router({
                     throw new TRPCError({ code: 'NOT_FOUND', message: 'Boost not found' });
                 }
 
-                const profile = await resolveProfileFromContextDid(ctx.user?.did, localDomain);
+                if (recognition && !matchesApprovedRecognitionTemplate(recognition, instance)) {
+                    throw new TRPCError({
+                        code: 'NOT_FOUND',
+                        message: 'Claim link is unavailable.',
+                    });
+                }
+                const profile =
+                    recognitionRecipient ??
+                    (await resolveProfileFromContextDid(ctx.user?.did, localDomain));
                 const canView = Boolean(profile && (await canProfileViewBoost(profile, instance)));
                 const isViewableByClaimLink = await isBoostViewableByClaimLink(instance);
 
@@ -347,6 +388,7 @@ export const storageRouter = t.router({
                 if (
                     isViewableByClaimLink &&
                     !canView &&
+                    !recognition &&
                     (!challenge || !(await isClaimLinkAlreadySetForBoost(uri, challenge)))
                 ) {
                     throw new TRPCError({
@@ -363,6 +405,7 @@ export const storageRouter = t.router({
                     });
                 }
 
+                // Store only the shared template. Recognition previews recheck the recipient and current revision.
                 await setStorageForUri(uri, boost);
 
                 return boost;

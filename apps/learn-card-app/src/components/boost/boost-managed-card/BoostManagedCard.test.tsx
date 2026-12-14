@@ -2,9 +2,9 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Boost, VC } from '@learncard/types';
+import { createTestHistory, TestRouter } from 'learn-card-base/test-utils/testRouter';
 
 const mocks = vi.hoisted(() => ({ credential: {} as VC }));
-vi.mock('react-router-dom', () => ({ useHistory: () => ({}) }));
 vi.mock('../hooks/useBoost', () => ({ default: () => ({}) }));
 vi.mock('apps/learn-card-app/src/hooks/useManagedBoost', () => ({
     default: () => ({
@@ -13,9 +13,6 @@ vi.mock('apps/learn-card-app/src/hooks/useManagedBoost', () => ({
         recipients: [],
         showSkeleton: false,
     }),
-}));
-vi.mock('@ionic/react', () => ({
-    IonCol: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock('@learncard/react', () => ({
     BoostSmallCard: ({ title }: { title: string }) => <h3>{title}</h3>,
@@ -59,6 +56,14 @@ const categories = [
     'ID',
 ] as const;
 
+const renderCard = (ui: React.ReactElement) => {
+    const history = createTestHistory();
+    const wrapper: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+        <TestRouter history={history}>{children}</TestRouter>
+    );
+    return render(ui, { wrapper });
+};
+
 beforeEach(() => {
     mocks.credential = {
         type: ['VerifiableCredential'],
@@ -73,7 +78,7 @@ describe('managed list titles', () => {
             defaultImg: '',
             categoryType: category,
         };
-        const { rerender } = render(<BoostManagedCard {...props} />);
+        const { rerender } = renderCard(<BoostManagedCard {...props} />);
         expect(screen.getByRole('heading').textContent).toBe('Animated Short');
         rerender(<BoostManagedCard {...props} boostPageViewMode="list" />);
         expect(screen.getByRole('heading').textContent).toBe('Animated Short');
@@ -81,7 +86,7 @@ describe('managed list titles', () => {
     });
 
     it('preserves the achievement-name fallback without a boost name', () => {
-        render(
+        renderCard(
             <BoostManagedCard
                 boost={{} as Boost}
                 defaultImg=""
@@ -111,7 +116,7 @@ describe('managed list titles', () => {
                 ],
             },
         } as VC;
-        render(
+        renderCard(
             <BoostManagedCard
                 boost={{ name: 'School Academic Record' } as Boost}
                 defaultImg=""

@@ -9,6 +9,7 @@ import { makeHarness } from '../v1/service/test-harness';
 import type { HcpV1Store } from '../v1/store/port';
 import { createHcpOAuthApp } from './app';
 import { createCodeChallenge, createCodeVerifier } from './pkce';
+import { generateLocalSigner } from './signer';
 
 const REDIRECT = 'http://127.0.0.1:33418/callback';
 
@@ -20,7 +21,7 @@ const startAs = async (store: HcpV1Store) => {
             hcp: { ...harness.deps, store },
             issuerUrl: 'http://as.test',
             resourceUrl: 'http://as.test',
-            tokenSecret: 'fixture-hcp-oauth-secret-32bytes!!!!',
+            signer: generateLocalSigner(),
             consentAppUrl: 'http://app.test',
         })
     );

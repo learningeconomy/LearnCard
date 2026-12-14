@@ -21,6 +21,7 @@ import type {
     StoredEvent,
     StoredGrant,
     StoredOAuthClient,
+    StoredRefreshToken,
 } from './port';
 
 export const HCP_V1_LABELS = [
@@ -30,9 +31,14 @@ export const HCP_V1_LABELS = [
     'HcpV1Grant',
     'HcpV1Event',
     'HcpV1OAuthClient',
+    'HcpV1RefreshToken',
 ] as const;
 
-const SCHEMA_QUERIES = [
+/**
+ * The schema the store relies on. refFor's MERGE and the audit log are only safe once
+ * these uniqueness constraints exist, so no read or write runs before all of them do.
+ */
+export const HCP_V1_SCHEMA_QUERIES = [
     'CREATE CONSTRAINT hcp_v1_entry_id IF NOT EXISTS FOR (n:HcpV1ContextEntry) REQUIRE n.id IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_entry_version IF NOT EXISTS FOR (n:HcpV1EntryVersion) REQUIRE (n.entryId, n.version) IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_ref_entry IF NOT EXISTS FOR (n:HcpV1EntryRef) REQUIRE (n.grantId, n.entryId) IS UNIQUE',
@@ -40,31 +46,49 @@ const SCHEMA_QUERIES = [
     'CREATE CONSTRAINT hcp_v1_grant_id IF NOT EXISTS FOR (n:HcpV1Grant) REQUIRE n.grantId IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_event_id IF NOT EXISTS FOR (n:HcpV1Event) REQUIRE n.eventId IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_oauth_client_id IF NOT EXISTS FOR (n:HcpV1OAuthClient) REQUIRE n.clientId IS UNIQUE',
+    'CREATE CONSTRAINT hcp_v1_refresh_token_hash IF NOT EXISTS FOR (n:HcpV1RefreshToken) REQUIRE n.tokenHash IS UNIQUE',
+    'CREATE INDEX hcp_v1_refresh_family IF NOT EXISTS FOR (n:HcpV1RefreshToken) ON (n.familyId)',
+    'CREATE INDEX hcp_v1_refresh_grant IF NOT EXISTS FOR (n:HcpV1RefreshToken) ON (n.grantId)',
     'CREATE INDEX hcp_v1_entry_subject IF NOT EXISTS FOR (n:HcpV1ContextEntry) ON (n.subjectDid, n.updatedAt)',
     'CREATE INDEX hcp_v1_version_subject IF NOT EXISTS FOR (n:HcpV1EntryVersion) ON (n.subjectDid)',
     'CREATE INDEX hcp_v1_grant_subject IF NOT EXISTS FOR (n:HcpV1Grant) ON (n.subjectDid, n.status)',
     'CREATE INDEX hcp_v1_event_subject IF NOT EXISTS FOR (n:HcpV1Event) ON (n.subjectDid, n.timestamp)',
-];
+] as const;
+
+const SCHEMA_ATTEMPTS = 5;
 
 let schemaReady: Promise<void> | undefined;
 
 /**
- * Idempotent; competing cold starts may race on DDL, which is tolerated.
- * TODO(before real users): create these in a migration, not lazily (README).
+ * Creates the v1 schema, once per process. The Docker entry runs it after the brain's other
+ * schema and its migration (so their DDL doesn't race), and every store read and write waits
+ * for it, so a Lambda, which has no boot step, creates it on its first request. It rejects
+ * if any statement fails and doesn't keep the failure: the next call tries again. A deadlock
+ * or other transient error retries the statement, and a peer that created the same rule
+ * first counts as done.
  */
-const ensureSchema = (): Promise<void> => {
+export const ensureHcpV1Schema = (): Promise<void> => {
     schemaReady ??= (async (): Promise<void> => {
         const session = neogma.driver.session();
         try {
-            for (const query of SCHEMA_QUERIES) {
-                try {
-                    await session.executeWrite(tx => tx.run(query));
-                } catch (error) {
-                    if (
-                        (error as { code?: string } | null)?.code !==
-                        'Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists'
-                    )
-                        throw error;
+            for (const query of HCP_V1_SCHEMA_QUERIES) {
+                for (let attempt = 1; ; attempt++) {
+                    try {
+                        await session.executeWrite(tx => tx.run(query));
+                        break;
+                    } catch (error) {
+                        const { code, retriable } = (error ?? {}) as {
+                            code?: string;
+                            retriable?: boolean;
+                        };
+                        if (code === 'Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists')
+                            break;
+                        const transient =
+                            retriable === true ||
+                            code === 'Neo.TransientError.Transaction.DeadlockDetected';
+                        if (!transient || attempt === SCHEMA_ATTEMPTS) throw error;
+                        await new Promise(resolve => setTimeout(resolve, 100 * attempt));
+                    }
                 }
             }
         } finally {
@@ -78,7 +102,7 @@ const ensureSchema = (): Promise<void> => {
 };
 
 const write = async <T>(fn: (tx: ManagedTransaction) => Promise<T>): Promise<T> => {
-    await ensureSchema();
+    await ensureHcpV1Schema();
     const session = neogma.driver.session();
     try {
         return await session.executeWrite(fn);
@@ -88,7 +112,7 @@ const write = async <T>(fn: (tx: ManagedTransaction) => Promise<T>): Promise<T> 
 };
 
 const read = async <T>(fn: (tx: ManagedTransaction) => Promise<T>): Promise<T> => {
-    await ensureSchema();
+    await ensureHcpV1Schema();
     const session = neogma.driver.session();
     try {
         return await session.executeRead(fn);
@@ -467,6 +491,7 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
                 'HcpV1ContextEntry',
                 'HcpV1Grant',
                 'HcpV1Event',
+                'HcpV1RefreshToken',
             ])
                 await tx.run(`MATCH (n:${label} {subjectDid: $subjectDid}) DETACH DELETE n`, {
                     subjectDid,
@@ -496,4 +521,87 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
         const row = result.records[0];
         return row ? parse<StoredOAuthClient>(row.get('metadata')) : null;
     },
+
+    async insertRefreshToken(token): Promise<void> {
+        await write(tx =>
+            tx.run(`CREATE (t:HcpV1RefreshToken) SET t = $props`, { props: refreshProps(token) })
+        );
+    },
+
+    async getRefreshToken(tokenHash): Promise<StoredRefreshToken | null> {
+        const result = await read(tx =>
+            tx.run(`MATCH (t:HcpV1RefreshToken {tokenHash: $tokenHash}) RETURN t`, { tokenHash })
+        );
+        const row = result.records[0];
+        return row ? toRefreshToken(props(row.get('t'))) : null;
+    },
+
+    async rotateRefreshToken(tokenHash, next, at): Promise<boolean> {
+        return write(async tx => {
+            // Lock the node first, then read its status (as transitionGrantStatus does):
+            // a concurrent rotation waits on the lock and then sees `rotated`.
+            const locked = await tx.run(
+                `MATCH (t:HcpV1RefreshToken {tokenHash: $tokenHash})
+                SET t._lock = coalesce(t._lock, 0) + 1
+                RETURN t.status AS status`,
+                { tokenHash }
+            );
+            if (locked.records[0]?.get('status') !== 'active') return false;
+            const result = await tx.run(
+                `MATCH (t:HcpV1RefreshToken {tokenHash: $tokenHash})
+                SET t.status = 'rotated', t.replacedByHash = $nextHash, t.rotatedAt = $at
+                RETURN t.tokenHash AS hash`,
+                { tokenHash, nextHash: next.tokenHash, at }
+            );
+            if (result.records.length === 0) return false;
+            await tx.run(`CREATE (t:HcpV1RefreshToken) SET t = $props`, {
+                props: refreshProps(next),
+            });
+            return true;
+        });
+    },
+
+    async revokeRefreshFamily(familyId, reason, at): Promise<number> {
+        return write(async tx => {
+            const result = await tx.run(
+                `MATCH (t:HcpV1RefreshToken {familyId: $familyId})
+                WHERE t.status <> 'revoked'
+                SET t.status = 'revoked', t.revokedReason = $reason, t.revokedAt = $at
+                RETURN count(t) AS changed`,
+                { familyId, reason, at }
+            );
+            return num(result.records[0]?.get('changed') ?? 0);
+        });
+    },
+
+    async revokeRefreshTokensForGrant(grantId, reason, at): Promise<number> {
+        return write(async tx => {
+            const result = await tx.run(
+                `MATCH (t:HcpV1RefreshToken {grantId: $grantId})
+                WHERE t.status <> 'revoked'
+                SET t.status = 'revoked', t.revokedReason = $reason, t.revokedAt = $at
+                RETURN count(t) AS changed`,
+                { grantId, reason, at }
+            );
+            return num(result.records[0]?.get('changed') ?? 0);
+        });
+    },
+});
+
+const refreshProps = (token: StoredRefreshToken): Props => ({ ...token });
+
+const toRefreshToken = (p: Props): StoredRefreshToken => ({
+    tokenHash: str(p.tokenHash),
+    familyId: str(p.familyId),
+    grantId: str(p.grantId),
+    subjectDid: str(p.subjectDid),
+    clientId: str(p.clientId),
+    resource: str(p.resource),
+    scope: str(p.scope),
+    status: str(p.status) as StoredRefreshToken['status'],
+    issuedAt: str(p.issuedAt),
+    idleExpiresAt: str(p.idleExpiresAt),
+    absoluteExpiresAt: str(p.absoluteExpiresAt),
+    replacedByHash: strOrNull(p.replacedByHash),
+    revokedReason: strOrNull(p.revokedReason),
 });

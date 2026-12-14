@@ -1,9 +1,8 @@
 import React from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useFlags } from 'launchdarkly-react-client-sdk';
 import { BoostSmallCard } from '@learncard/react';
 
-import { IonCol } from '@ionic/react';
 import Plus from 'learn-card-base/svgs/Plus';
 
 import { boostCategoryOptions, BoostUserTypeEnum } from '../boost-options/boostOptions';
@@ -12,6 +11,7 @@ import { getDefaultAchievementTypeImage, getDefaultBoostTitle } from '../boostHe
 import { BoostCategoryOptionsEnum, ModalTypes, useModal } from 'learn-card-base';
 import BoostCMS from '../boostCMS/BoostCMS';
 import { getBoostPresetLocalization } from '../localizedPresetFields';
+import { AppCol } from 'learn-card-base/ui/layout';
 
 export type NewBoostSelectMenuBoostPackItemProps = {
     stylePack: {
@@ -27,6 +27,7 @@ export type NewBoostSelectMenuBoostPackItemProps = {
         description?: string;
         criteria?: string;
         image?: string;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for the Ionic removal
         type: any;
     };
     parentUri?: string;
@@ -43,7 +44,7 @@ const NewBoostSelectMenuBoostPackItem: React.FC<NewBoostSelectMenuBoostPackItemP
     useCMSModal = false,
     returnToParentAfterSave = false,
 }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const flags = useFlags();
     const { newModal, closeModal } = useModal({
         mobile: ModalTypes.FullScreen,
@@ -66,7 +67,7 @@ const NewBoostSelectMenuBoostPackItem: React.FC<NewBoostSelectMenuBoostPackItemP
         handleCloseModal();
         if (!useCMSModal) {
             const redirect = `/boost?boostUserType=${BoostUserTypeEnum.someone}&boostCategoryType=${category}&boostSubCategoryType=${achievementType}`;
-            history.push(redirect);
+            navigate(redirect);
         } else {
             newModal(
                 <BoostCMS
@@ -110,7 +111,7 @@ const NewBoostSelectMenuBoostPackItem: React.FC<NewBoostSelectMenuBoostPackItemP
     }
 
     return (
-        <IonCol
+        <AppCol
             size="6"
             size-sm={4}
             size-md={4}
@@ -147,7 +148,7 @@ const NewBoostSelectMenuBoostPackItem: React.FC<NewBoostSelectMenuBoostPackItemP
                 issueHistory={undefined}
                 type={category}
             />
-        </IonCol>
+        </AppCol>
     );
 };
 

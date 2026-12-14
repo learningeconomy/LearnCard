@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { RouteComponentProps } from 'react-router-dom';
+import type { NavigateFunction } from 'react-router';
 import * as m from '../../paraglide/messages.js';
 import { BarcodeScanner } from '@capacitor-mlkit/barcode-scanning';
 import { QRCodeSVG } from 'qrcode.react';
@@ -17,7 +17,6 @@ import {
     ToastTypeEnum,
 } from 'learn-card-base';
 import { useQueryClient } from '@tanstack/react-query';
-import { IonCol, IonLoading } from '@ionic/react';
 import { Capacitor } from '@capacitor/core';
 
 import LinkChain from 'learn-card-base/svgs/LinkChain';
@@ -40,12 +39,14 @@ import ScannerPermissionsPrompt from '../scanner-permissions-prompt/ScannerPermi
 import { useCheckIfUserInNetwork } from '../network-prompts/hooks/useCheckIfUserInNetwork';
 import { getLogger } from 'learn-card-base';
 import { getAppBaseUrl } from '../../config/bootstrapTenantConfig';
+import { AppCol } from 'learn-card-base/ui/layout';
+import { AppLoading } from 'learn-card-base/ui/overlays';
 const log = getLogger('qr-code-user-card');
 
 const QrCodeUserCard: React.FC<{
     handleQRCodeCardModal: () => void;
     branding: BrandingEnum;
-    history: RouteComponentProps['history'];
+    history: NavigateFunction;
     qrOnly?: boolean;
 }> = ({ handleQRCodeCardModal, branding, history, qrOnly = false }) => {
     const { initWallet } = useWallet();
@@ -203,7 +204,7 @@ const QrCodeUserCard: React.FC<{
                             onClick={() => {
                                 handleQRCodeCardModal();
                                 setTimeout(() => {
-                                    history.push('/contacts');
+                                    history('/contacts');
                                 }, 800);
                             }}
                             className="mr-1 text-indigo-500 font-semibold text-lg text-center"

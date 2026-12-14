@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { IonIcon } from '@ionic/react';
+import { AppIcon } from 'learn-card-base/ui/icon';
 import {
     fingerPrint,
     documentTextOutline,
@@ -11,7 +11,7 @@ import {
     mailOutline,
     closeOutline,
     chevronForwardOutline,
-} from 'ionicons/icons';
+} from 'learn-card-base/icons/ionicons';
 
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
@@ -44,6 +44,11 @@ interface RecoverySetupModalProps extends Partial<AutomaticRecoveryProps> {
     maskedRecoveryEmail?: string | null;
     isActivationPending?: boolean;
     initialMethod?: RecoverySetupType;
+    /**
+     * Start `initialMethod` on open (passkey: the OS prompt; phrase: generate the words)
+     * because the caller's own button already asked for it. Other methods ignore it.
+     */
+    autoStart?: boolean;
     /** False when emailed recovery keys cannot be sent (no relay key configured). */
     emailAvailable?: boolean;
     onCompleted?: (method: RecoverySetupType) => void;
@@ -83,6 +88,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
     maskedRecoveryEmail,
     isActivationPending = false,
     initialMethod,
+    autoStart = false,
     emailAvailable = true,
     onCompleted,
     onClose,
@@ -256,6 +262,19 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
             setLoading(false);
         }
     };
+
+    // Once per open: a caller's own "Add a passkey" / "Save a recovery phrase" button
+    // already asked, so skip this modal's identical button.
+    const autoStartedRef = React.useRef(false);
+    React.useEffect(() => {
+        if (!autoStart || autoStartedRef.current || activeTab !== initialMethod) return;
+        if (isConfigured(activeTab)) return;
+        autoStartedRef.current = true;
+        if (activeTab === 'passkey' && !isNative && webAuthnSupported) void handlePasskeySetup();
+        else if (activeTab === 'phrase') void handleGeneratePhrase();
+        // Mount only: later tab switches are the user's own choice.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const handleGeneratePhrase = async () => {
         setLoading(true);
@@ -591,7 +610,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
 
     const updateWarning = (text: string) => (
         <div className="p-3 bg-amber-50 border border-amber-100 rounded-2xl flex items-start gap-2.5">
-            <IonIcon
+            <AppIcon
                 icon={alertCircleOutline}
                 className="text-amber-500 text-base mt-0.5 shrink-0"
             />
@@ -698,7 +717,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                     aria-label={m['common.close']()}
                     className="absolute top-0 inset-e-0 p-2 rounded-full text-grayscale-500 hover:text-grayscale-700 hover:bg-grayscale-100 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
                 >
-                    <IonIcon icon={closeOutline} className="text-lg" />
+                    <AppIcon icon={closeOutline} className="text-lg" />
                 </button>
 
                 <h2 className="text-xl font-semibold text-grayscale-900 mb-1">
@@ -737,7 +756,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                     .map(tab => (
                         <div key={tab.id} className="py-3 px-4 flex items-center gap-3">
                             <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-grayscale-100 text-grayscale-500">
-                                <IonIcon icon={tab.icon} className="text-lg" />
+                                <AppIcon icon={tab.icon} className="text-lg" />
                             </div>
                             <div className="flex-1 min-w-0">
                                 <div className="text-sm font-medium text-grayscale-900">
@@ -765,7 +784,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
             {/* Tabs */}
             {configuredCount === tabs.length ? (
                 <div className="mb-6 p-3 bg-emerald-50 border border-emerald-100 rounded-2xl flex items-start gap-2.5">
-                    <IonIcon
+                    <AppIcon
                         icon={checkmarkCircleOutline}
                         className="text-emerald-500 text-lg mt-0.5 shrink-0"
                     />
@@ -791,7 +810,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                                         : 'bg-grayscale-100 text-grayscale-700 hover:bg-grayscale-200'
                                 }`}
                             >
-                                <IonIcon icon={tab.icon} className={tab.iconClass} />
+                                <AppIcon icon={tab.icon} className={tab.iconClass} />
                                 {tab.label}
                                 {unfinished === tab.id && (
                                     <>
@@ -813,7 +832,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
             {/* Error */}
             {error && (
                 <div className="mb-5 p-3 bg-red-50 border border-red-100 rounded-2xl flex items-start gap-2.5">
-                    <IonIcon
+                    <AppIcon
                         icon={alertCircleOutline}
                         className="text-red-400 text-lg mt-0.5 shrink-0"
                     />
@@ -825,7 +844,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
             {/* Success */}
             {success && (
                 <div className="mb-5 p-3 bg-emerald-50 border border-emerald-100 rounded-2xl flex items-start gap-2.5">
-                    <IonIcon
+                    <AppIcon
                         icon={checkmarkCircleOutline}
                         className="text-emerald-500 text-lg mt-0.5 shrink-0"
                     />
@@ -1104,7 +1123,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                                         onClick={handleCopyPhrase}
                                         className="w-full py-2.5 px-4 bg-grayscale-100 hover:bg-grayscale-200 rounded-[20px] flex items-center justify-center gap-2 text-sm text-grayscale-700 font-medium transition-colors"
                                     >
-                                        <IonIcon
+                                        <AppIcon
                                             icon={phraseCopied ? checkmarkOutline : copyOutline}
                                             className="text-base"
                                         />
@@ -1205,7 +1224,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                                         onClick={handleDownloadBackup}
                                         className="w-full py-3 px-4 rounded-[20px] bg-grayscale-900 text-white font-medium text-sm hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
                                     >
-                                        <IonIcon
+                                        <AppIcon
                                             icon={cloudDownloadOutline}
                                             className="text-base"
                                         />
@@ -1368,7 +1387,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                                         label2={m['recovery.step.check']()}
                                     />
                                     <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-2xl flex items-start gap-2.5">
-                                        <IonIcon
+                                        <AppIcon
                                             icon={checkmarkCircleOutline}
                                             className="text-emerald-500 text-lg mt-0.5 shrink-0"
                                         />
@@ -1511,7 +1530,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                                 {m['recovery.signOutOtherDevices.caption']()}
                             </span>
                         </span>
-                        <IonIcon
+                        <AppIcon
                             icon={chevronForwardOutline}
                             aria-hidden="true"
                             className="text-grayscale-400 text-base shrink-0 rtl:rotate-180"

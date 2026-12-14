@@ -17,7 +17,7 @@ PODS:
     - Capacitor
   - CapacitorBrowser (8.0.5):
     - Capacitor
-  - CapacitorCamera (8.2.5):
+  - CapacitorCamera (8.2.7):
     - Capacitor
     - IONCameraLib (~> 2.0.0)
   - CapacitorClipboard (8.0.1):
@@ -52,7 +52,7 @@ PODS:
     - Capacitor
   - CapacitorLocalNotifications (8.3.1):
     - Capacitor
-  - CapacitorMlkitBarcodeScanning (8.2.1):
+  - CapacitorMlkitBarcodeScanning (8.2.2):
     - Capacitor
     - GoogleMLKit/BarcodeScanning (~> 8.0.0)
   - CapacitorNativeSettings (8.2.0):
@@ -69,7 +69,7 @@ PODS:
     - Capacitor
   - CapacitorStatusBar (8.0.4):
     - Capacitor
-  - CapawesomeCapacitorBadge (8.0.3):
+  - CapawesomeCapacitorBadge (8.0.4):
     - Capacitor
   - CapgoCapacitorUpdater (8.52.1):
     - Capacitor
@@ -317,12 +317,12 @@ EXTERNAL SOURCES:
     :path: "../../../../node_modules/@capgo/capacitor-updater"
 
 SPEC CHECKSUMS:
-  AppAuth: ef4da5a3fc2e10b90c09a0a94a9baeaedc0341d5
+  AppAuth: 3a08d0739dfbebc98104f5baa69d23201122bfd9
   AppCheckCore: e215d35177a9cf469927863e69c13e220df32a8b
   Capacitor: 89067779e14fb7ea56af07b4817f45d1f0c2a269
   CapacitorApp: 7b7e43debe505bc61beedb83796aa1368c86078b
   CapacitorBrowser: f94f92654e92a97981bf346b3681af76527dace0
-  CapacitorCamera: 2366a2b6d44417406ab33f8545d5c7b7b233028f
+  CapacitorCamera: f4db8031fb8cd163776ac022ccbf67e50bdab7f6
   CapacitorClipboard: c75fdaa6e622111119f35e7914ecfc67b05efecb
   CapacitorCommunitySqlite: 785553c54e52da62d058238d4571db5692c022c4
   CapacitorCordova: 5bec5648cbd09a176ce34ce5e7b6cdabb2c8a327
@@ -331,7 +331,7 @@ SPEC CHECKSUMS:
   CapacitorHaptics: 296f771ecd89c7a1bd92a7b6826a7d268e2e70f5
   CapacitorKeyboard: f9e85e685082e9f63404de15db4a4291448b0912
   CapacitorLocalNotifications: e0747a329ddde3074d52dc74a003688af90e42be
-  CapacitorMlkitBarcodeScanning: 1070a9d56dd84c08a7354d12354293daeee28100
+  CapacitorMlkitBarcodeScanning: 43ac9fce0c369f823f364e3cc0f8012024cf6f6a
   CapacitorNativeSettings: 3f12e9700e0a10cb5d0e22aec00de29d72589a12
   CapacitorNetwork: 8812ce60d11fb63d8f2e4ba51a49b2e59892ebe2
   CapacitorPluginSafeArea: 874619c00586248f1694210e72038123d422c2d9
@@ -339,7 +339,7 @@ SPEC CHECKSUMS:
   CapacitorShare: 5b5e53347556bee89ae6163ed20b5b3c25fe75f1
   CapacitorSplashScreen: 7bf61c2001557ff9e195e601c6b87344480d3c65
   CapacitorStatusBar: ff844df1f126da6c4fbc4028272425fa3a91e7e3
-  CapawesomeCapacitorBadge: b5e0c79efc4c1dc0354ca27064b3e6ef98ab9c0a
+  CapawesomeCapacitorBadge: 3fe2737ac75914766cedc07e3eefa46acabd3b38
   CapgoCapacitorUpdater: 47d426a357a2632bf3ff1482b57339d255dce805
   Firebase: 2d19a10c9a2e48ac532a4303115d3fc9b2798396
   FirebaseAnalytics: e423129866107aeacf6010a280b9c9829f9ea50d
@@ -354,10 +354,10 @@ SPEC CHECKSUMS:
   GoogleAppMeasurement: 8f59e08efecfa1bcd57f0a56fab07d079366268c
   GoogleDataTransport: aae35b7ea0c09004c3797d53c8c41f66f219d6a7
   GoogleMLKit: ddd51d7dff36ff28defa69afedd9cdce684fd857
-  GoogleSignIn: c7f09cfbc85a1abf69187be091997c317cc33b77
+  GoogleSignIn: 6833f07f101074e6d9f58b1ae0daad4b25ed0339
   GoogleToolboxForMac: d1a2cbf009c453f4d6ded37c105e2f67a32206d8
   GoogleUtilities: 00c88b9a86066ef77f0da2fab05f65d7768ed8e1
-  GTMAppAuth: 217a876b249c3c585a54fd6f73e6b58c4f5c4238
+  GTMAppAuth: 9566e1a3451fd6967b58188fa15286fb6ae7914f
   GTMSessionFetcher: 5aea5ba6bd522a239e236100971f10cb71b96ab6
   IONCameraLib: 729cae576e1a952602ce750a9790b6dc7d7e2e95
   MLImage: 2ab9c968e75f57911c16f4c9d9e8a8e9604a86a1
@@ -371,6 +371,6 @@ SPEC CHECKSUMS:
   SQLCipher: eb79c64049cb002b4e9fcb30edb7979bf4706dfc
   ZIPFoundation: dfd3d681c4053ff7e2f7350bc4e53b5dba3f5351
 
-PODFILE CHECKSUM: cf5c8644a378c29ffe738b5ba4d49f119e6f3798
+PODFILE CHECKSUM: 9ca9fdbd8b610ef1853525aa1a84f2eb2399f9a6
 
 COCOAPODS: 1.16.2

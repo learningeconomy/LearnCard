@@ -39,7 +39,7 @@ For a timing comparison, use equivalent staging source, the same Espresso and XC
 
 ## Slack
 
-The **Notify Slack** job uses the repository's `SLACK_BOT_TOKEN` and `DEVICEFARM_SMOKE_SLACK_CHANNEL_ID` repository variable. The bot needs `chat:write` and access to the configured channel. Set the variable after confirming the channel. A configured delivery reports its own outcome in Actions. Scheduled failures and every manual completion send a notification with an overall status icon and an Android or iOS row for each platform. The rows show the result, device model, OS version and last checkpoint when available. The first failed sample on each platform adds its failed checkpoint, failure class, assertion and links to the video, screenshot and Device Farm run when available.
+The **Notify Slack** job uses the repository's `SLACK_BOT_TOKEN` and `DEVICEFARM_SMOKE_SLACK_CHANNEL_ID` repository variable. The bot needs `chat:write` and access to the configured channel. Set the variable after confirming the channel. A configured delivery reports its own outcome in Actions. Scheduled and manual runs on `main` send a notification when they complete without cancellation. The heading uses one overall status icon, and the Android and iOS rows show the result, device model, OS version and last checkpoint when available. The first failed sample on each platform adds its failed checkpoint, failure class, assertion and links to the video, screenshot and Device Farm run when available.
 
 ## Failure evidence
 

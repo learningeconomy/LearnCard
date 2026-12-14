@@ -107,6 +107,97 @@ describe('dispatchIntegrationWebhooks', () => {
 
     afterEach(() => vi.restoreAllMocks());
 
+    it('reports only the requested delivery to an authorized integration profile', async () => {
+        const { integrations } = userA.clients.fullAuth;
+        const input = { id: integrationId, eventId: 'dispatch-status' };
+        await expect(integrations.getIntegrationEventDelivery(input)).resolves.toBeNull();
+
+        await seedEvent(input.eventId);
+        await expect(integrations.getIntegrationEventDelivery(input)).resolves.toMatchObject({
+            deliveryKey: `${input.eventId}:${integrationId}`,
+            state: 'pending',
+            type: 'contract_retired',
+        });
+
+        await dispatchIntegrationWebhooks();
+        await expect(integrations.getIntegrationEventDelivery(input)).resolves.toMatchObject({
+            state: 'delivered',
+        });
+
+        const unassociated = await getUser('b'.repeat(64));
+        await unassociated.clients.fullAuth.profile.createProfile({ profileId: 'dispatch-userb' });
+        await expect(
+            unassociated.clients.fullAuth.integrations.getIntegrationEventDelivery(input)
+        ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    });
+
+    it('does not overwrite a webhook configured after the handoff preview', async () => {
+        const { integrations } = userA.clients.fullAuth;
+        const id = await integrations.addIntegration({
+            name: 'Unconfigured',
+            whitelistedDomains: [],
+        });
+        const expected = { webhookUrl: null, secretVersion: 0 };
+        const firstUrl = 'https://first.example.com/webhook';
+        const secondUrl = 'https://second.example.com/webhook';
+        const attempts = await Promise.allSettled(
+            [firstUrl, secondUrl].map(webhookUrl =>
+                integrations.setIntegrationWebhook({ id, webhookUrl, expected })
+            )
+        );
+        const successful = attempts.filter(result => result.status === 'fulfilled');
+        const rejected = attempts.filter(result => result.status === 'rejected');
+        expect(successful).toHaveLength(1);
+        expect(successful[0]!.value.secret).toBeDefined();
+        expect(rejected).toHaveLength(1);
+        expect(rejected[0]!.reason).toMatchObject({ code: 'CONFLICT' });
+        await expect(integrations.getIntegrationWebhook({ id })).resolves.toMatchObject({
+            webhookUrl: successful[0]!.value.webhookUrl,
+            secretVersion: 1,
+        });
+    });
+
+    it('requires the reviewed URL and secret version before rotation or replacement', async () => {
+        const { integrations } = userA.clients.fullAuth;
+        const id = integrationId;
+        const { secretVersion } = await integrations.getIntegrationWebhook({ id });
+        const newUrl = 'https://changed.example.com/webhook';
+        await integrations.setIntegrationWebhook({ id, webhookUrl: newUrl });
+        await expect(
+            integrations.rotateIntegrationWebhookSecret({
+                id,
+                expected: { webhookUrl: WEBHOOK_URL, secretVersion },
+            })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(integrations.getIntegrationWebhook({ id })).resolves.toMatchObject({
+            webhookUrl: newUrl,
+            secretVersion,
+        });
+
+        const expected = { webhookUrl: newUrl, secretVersion };
+        const rotations = await Promise.allSettled([
+            integrations.rotateIntegrationWebhookSecret({ id, expected }),
+            integrations.rotateIntegrationWebhookSecret({ id, expected }),
+        ]);
+        const successful = rotations.filter(result => result.status === 'fulfilled');
+        const rejected = rotations.filter(result => result.status === 'rejected');
+        expect(successful).toHaveLength(1);
+        expect(successful[0]!.value.secret).toBeDefined();
+        expect(rejected).toHaveLength(1);
+        expect(rejected[0]!.reason).toMatchObject({ code: 'CONFLICT' });
+        await expect(
+            integrations.setIntegrationWebhook({
+                id,
+                webhookUrl: WEBHOOK_URL,
+                expected,
+            })
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(integrations.getIntegrationWebhook({ id })).resolves.toMatchObject({
+            webhookUrl: newUrl,
+            secretVersion: secretVersion + 1,
+        });
+    });
+
     it('delivers a pending record with a signature the receiver can verify', async () => {
         await seedEvent('dispatch-1');
 

@@ -1,7 +1,7 @@
 import type { ModalInstanceToken } from 'learn-card-base/components/modals/types/Modals';
 import React, { useEffect } from 'react';
 
-import { IonSkeletonText, useIonModal } from '@ionic/react';
+import { useAppOverlayModal } from 'learn-card-base/ui/overlays/useAppOverlayModal';
 
 import PeaceSign from '../../../svgs/PeaceSign';
 import QrCodeIcon from '../../../svgs/QrCodeIcon';
@@ -28,7 +28,7 @@ import {
     UserProfilePicture,
 } from 'learn-card-base';
 import { AchievementTypes } from 'learn-card-base/components/IssueVC/constants';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { closeAll } from '../../../../helpers/uiHelpers';
 import { BoostSkeleton } from 'learn-card-base/components/boost/boostSkeletonLoaders/BoostSkeletons';
 import { MemberActionMenuEnum } from './FamilyMemberActionMenu.types';
@@ -39,7 +39,7 @@ export const FamilyMemberActionMenu: React.FC<{
     user: FamilyMember;
     closeModal: () => void;
 }> = ({ credential, user, closeModal }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const { newModal, newModalWithToken, forceCloseModalByToken, closeAllModals } = useModal({
         mobile: ModalTypes.Cancel,
         desktop: ModalTypes.Cancel,
@@ -61,7 +61,7 @@ export const FamilyMemberActionMenu: React.FC<{
 
     const parent = currentUserStore?.get?.parentUser();
 
-    const [presentInviteChild, dismissChildInvite] = useIonModal(ChildInviteModal, {
+    const [presentInviteChild, dismissChildInvite] = useAppOverlayModal(ChildInviteModal, {
         handleCloseModal: () => dismissChildInvite(),
         familyName: credential?.name,
         handleSaveChildAccount: () => {},
@@ -89,7 +89,7 @@ export const FamilyMemberActionMenu: React.FC<{
             link = `${baseLink}&otherUserProfileId=${user.profileId}`;
         }
 
-        history.push(link);
+        navigate(link);
         closeAllModals();
         closeAll();
     };

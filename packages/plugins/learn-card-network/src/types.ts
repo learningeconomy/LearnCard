@@ -3,7 +3,13 @@ import type {
     ReferralAudienceInput,
     ReferralAudienceResult,
 } from '@learncard/types';
-import type { CampaignAudienceResult } from '@learncard/types';
+import type {
+    CampaignAudienceResult,
+    RecognitionDraftInput,
+    RecognitionDraftReceipt,
+    RecognitionTemplateList,
+    RecognitionTemplateListInput,
+} from '@learncard/types';
 import type {
     CreateReadableDeliveryRecipient,
     ReadableDeliveryRecipient,
@@ -12,10 +18,12 @@ import type {
 } from '@learncard/types';
 import type {
     SendContractRequest,
+    IntegrationWebhookExpectedConfig,
     IntegrationWebhookRegistration,
     IntegrationWebhookSecretRotation,
     IntegrationWebhookStatus,
     IntegrationTestEventResult,
+    IntegrationEventDelivery,
     IntegrationEventsResponse,
     PaginatedContractConnections,
     SendContractRequestResult,
@@ -48,6 +56,8 @@ import type {
     ConsentFlowContractVersion,
     ConsentFlowConsentStatus,
     ConsentFlowExternalGrantExpectation,
+    IssueReferralPromotion,
+    VerifyReferralPromotion,
 } from '@learncard/types';
 import {
     LCNProfile,
@@ -1049,6 +1059,13 @@ export type LearnCardNetworkPluginMethods = {
     revokeAuthGrant: (id: string) => Promise<boolean>;
     getAPITokenForAuthGrant: (id: string) => Promise<string>;
 
+    /** Use a Recognition draft API token scoped to the requested template. */
+    draftRecognition: (input: RecognitionDraftInput) => Promise<RecognitionDraftReceipt>;
+    /** Lists eligible templates scoped to the Recognition draft API token. */
+    listRecognitionTemplates: (
+        input?: RecognitionTemplateListInput
+    ) => Promise<RecognitionTemplateList>;
+
     /** Queue 1–100 credentials; workers may start up to a minute later. Use sendCredentialViaInbox for immediate single issuance. */
     sendCredentialsViaInbox: (batch: IssueInboxCredentialBatch) => Promise<InboxBatchReceipt>;
     /** Explicit batch alias for sendCredentialsViaInbox. Returns a durable receipt. */
@@ -1221,11 +1238,13 @@ export type LearnCardNetworkPluginMethods = {
     /**
      * Sets, replaces or removes (`null`) the webhook URL of an integration. The first time a URL
      * is set, the signing secret is created and returned once in `secret`; store it then, it
-     * cannot be read again. Setting a URL also enables contract events.
+     * cannot be read again. Setting a URL also enables contract events. Passing the reviewed
+     * URL and secret version in `expected` rejects a stale change with CONFLICT.
      */
     setIntegrationWebhook: (
         id: string,
-        webhookUrl: string | null
+        webhookUrl: string | null,
+        expected?: IntegrationWebhookExpectedConfig
     ) => Promise<IntegrationWebhookRegistration>;
     /**
      * Reads the webhook configuration and delivery health of an integration: URL, state
@@ -1235,15 +1254,32 @@ export type LearnCardNetworkPluginMethods = {
     getIntegrationWebhook: (id: string) => Promise<IntegrationWebhookStatus>;
     /**
      * Replaces the webhook signing secret and returns the new one once. The secret it replaces
-     * stays valid for 24 hours. The first secret comes from setIntegrationWebhook.
+     * stays valid for 24 hours. The first secret comes from setIntegrationWebhook. Passing the
+     * reviewed `expected` configuration rejects a stale rotation with CONFLICT.
      */
-    rotateIntegrationWebhookSecret: (id: string) => Promise<IntegrationWebhookSecretRotation>;
+    rotateIntegrationWebhookSecret: (
+        id: string,
+        expected?: IntegrationWebhookExpectedConfig
+    ) => Promise<IntegrationWebhookSecretRotation>;
     /**
      * Sends one signed `integration.test` event to the integration's webhook URL right away
      * and returns `{ delivered, httpStatus, latencyMs, error }`. Limited to 10 per integration
      * per minute.
      */
     sendIntegrationTestEvent: (id: string) => Promise<IntegrationTestEventResult>;
+    /**
+     * Reads webhook delivery state for one retained event from an integration associated with the
+     * caller. Requires `integrations:read` for API tokens. Returns `null` if the event is missing or
+     * expired.
+     */
+    getIntegrationEventDelivery: (
+        id: string,
+        eventId: string
+    ) => Promise<IntegrationEventDelivery | null>;
+    /** Obtain a short-lived proof after the staging service verifies a complete referral test. */
+    issueReferralPromotionReceipt: (input: IssueReferralPromotion) => Promise<string>;
+    /** Check a production proposal against a receipt from the official staging service. */
+    verifyReferralPromotionReceipt: (input: VerifyReferralPromotion) => Promise<boolean>;
     /**
      * Reads the ordered change feed of contract events for an integration. Pass the returned
      * cursor as `since` to continue. A cursor older than the 30-day retention window is

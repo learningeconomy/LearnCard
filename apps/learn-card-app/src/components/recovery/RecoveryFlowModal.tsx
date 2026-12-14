@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { IonIcon } from '@ionic/react';
+import { AppIcon } from 'learn-card-base/ui/icon';
 import {
     fingerPrint,
     documentTextOutline,
@@ -11,7 +11,7 @@ import {
     checkmarkCircleOutline,
     shieldOutline,
     chevronDownOutline,
-} from 'ionicons/icons';
+} from 'learn-card-base/icons/ionicons';
 import { QRCodeSVG } from 'qrcode.react';
 
 import { Capacitor } from '@capacitor/core';
@@ -46,6 +46,18 @@ interface RecoveryFlowModalProps {
     onFinishIdentityRecovery?: () => void;
     /** The lost-login recovery was a PIN sign-in, which kept devices and recovery methods. */
     identityKeptAccount?: boolean;
+    /**
+     * The tenant signs people in with a school login (ClassLink): the lost-login screens
+     * ask for the personal email saved to the account and say to ask the school when no
+     * code comes.
+     */
+    schoolLoginRecovery?: boolean;
+    /**
+     * With `schoolLoginRecovery`: leave the lost-login recovery for the email sign-in, for
+     * a user who added a personal email (it is their sign-in email; this recovery only
+     * finds a separate recovery email).
+     */
+    onSignInWithEmail?: () => void;
     onCancel: () => void;
 }
 
@@ -113,6 +125,8 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
     onContinueWithNewLogin,
     onFinishIdentityRecovery,
     identityKeptAccount = false,
+    schoolLoginRecovery = false,
+    onSignInWithEmail,
     onCancel,
 }) => {
     const hasMethod = (type: string) => availableMethods.some(m => m.type === type);
@@ -225,7 +239,7 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
             role="alert"
             className="mb-5 p-3 bg-red-50 border border-red-100 rounded-2xl flex items-start gap-2.5"
         >
-            <IonIcon icon={alertCircleOutline} className="text-red-400 text-lg mt-0.5 shrink-0" />
+            <AppIcon icon={alertCircleOutline} className="text-red-400 text-lg mt-0.5 shrink-0" />
             <span className="text-sm text-red-700 leading-relaxed">{pinBlockedMessage}</span>
         </div>
     );
@@ -331,7 +345,7 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
     const identityErrorMessage = error ?? coordinatorIdentityError ?? null;
     const identityError = identityErrorMessage && (
         <div className="mb-5 p-3 bg-red-50 border border-red-100 rounded-2xl flex items-start gap-2.5">
-            <IonIcon icon={alertCircleOutline} className="text-red-400 text-lg mt-0.5 shrink-0" />
+            <AppIcon icon={alertCircleOutline} className="text-red-400 text-lg mt-0.5 shrink-0" />
             <span className="text-sm text-red-700 leading-relaxed">{identityErrorMessage}</span>
         </div>
     );
@@ -341,13 +355,15 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
             <div className="p-6 max-w-md mx-auto font-poppins">
                 <div className="text-center mb-6">
                     <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center">
-                        <IonIcon icon={mailOutline} className="text-2xl" />
+                        <AppIcon icon={mailOutline} className="text-2xl" />
                     </div>
                     <h2 className="text-xl font-semibold text-grayscale-900 mb-1">
                         {m['recovery.identity.title']()}
                     </h2>
                     <p className="text-sm text-grayscale-600 leading-relaxed">
-                        {m['recovery.identity.emailDescription']()}
+                        {schoolLoginRecovery
+                            ? m['recovery.identity.emailDescriptionSchool']()
+                            : m['recovery.identity.emailDescription']()}
                     </p>
                 </div>
 
@@ -362,6 +378,8 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
                     onChange={event => setRecoveryEmail(event.target.value)}
                     placeholder={m['recovery.identity.recoveryEmailPlaceholder']()}
                     autoComplete="email"
+                    // Addresses read left to right in every language.
+                    dir="ltr"
                     className="w-full py-3 px-4 border border-grayscale-300 rounded-xl text-sm text-grayscale-900 placeholder:text-grayscale-400 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:border-transparent bg-white"
                 />
 
@@ -396,6 +414,22 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
                 >
                     {m['common.cancel']()}
                 </button>
+                {schoolLoginRecovery && onSignInWithEmail && (
+                    <div className="mt-5 pt-4 border-t border-grayscale-200 text-center">
+                        <p className="text-sm text-grayscale-600 leading-relaxed">
+                            {m['recovery.identity.signInInsteadSchool']()}
+                        </p>
+                        <button
+                            type="button"
+                            data-testid="recovery-identity-sign-in-with-email"
+                            onClick={onSignInWithEmail}
+                            disabled={loading}
+                            className="mt-2 inline-flex items-center min-h-[44px] px-1 text-sm font-medium text-grayscale-800 underline underline-offset-2 hover:text-grayscale-900 disabled:opacity-40"
+                        >
+                            {m['login.email.button']()}
+                        </button>
+                    </div>
+                )}
             </div>
         );
         return <Overlay onDismiss={loading ? undefined : onCancel}>{content}</Overlay>;
@@ -407,8 +441,17 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
                 <h2 className="text-xl font-semibold text-grayscale-900 mb-1">
                     {m['recovery.identity.checkEmail']()}
                 </h2>
-                <p className="text-sm text-grayscale-600 leading-relaxed mb-5">
+                <p className="text-sm text-grayscale-600 leading-relaxed mb-2">
                     {m['recovery.identity.codeDescription']()}
+                </p>
+                {/* lca-api deliberately answers the same whether or not it sent a code. */}
+                <p
+                    data-testid="recovery-identity-no-code-hint"
+                    className="text-xs text-grayscale-500 leading-relaxed mb-5"
+                >
+                    {schoolLoginRecovery
+                        ? m['recovery.identity.noCodeHintSchool']()
+                        : m['recovery.identity.noCodeHint']()}
                 </p>
                 {identityError}
                 <label className="block text-xs font-medium text-grayscale-700 mb-1.5">
@@ -423,6 +466,7 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
                     }
                     placeholder="000000"
                     autoComplete="one-time-code"
+                    dir="ltr"
                     className="w-full py-3 px-4 border border-grayscale-300 rounded-xl text-center tracking-[0.3em] text-grayscale-900 placeholder:text-grayscale-400 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:border-transparent bg-white"
                 />
                 <button
@@ -465,7 +509,7 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
         const content = (
             <div className="p-8 max-w-md mx-auto text-center font-poppins">
                 <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center">
-                    <IonIcon icon={checkmarkCircleOutline} className="text-2xl" />
+                    <AppIcon icon={checkmarkCircleOutline} className="text-2xl" />
                 </div>
                 <h2 className="text-xl font-semibold text-grayscale-900 mb-1">
                     {m['recovery.identity.keyVerified']()}
@@ -488,7 +532,7 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
         const content = (
             <div className="p-8 max-w-md mx-auto text-center font-poppins">
                 <div className="w-14 h-14 mx-auto mb-4 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                    <IonIcon icon={checkmarkCircleOutline} className="text-3xl" />
+                    <AppIcon icon={checkmarkCircleOutline} className="text-3xl" />
                 </div>
                 <h2 className="text-xl font-semibold text-grayscale-900 mb-1">
                     {m['recovery.identity.successTitle']()}
@@ -616,7 +660,7 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
                                 : 'bg-grayscale-200 text-grayscale-400'
                         }`}
                     >
-                        <IonIcon icon={method.icon} className="text-lg" />
+                        <AppIcon icon={method.icon} className="text-lg" />
                     </div>
 
                     <div className="flex-1 text-left">
@@ -681,7 +725,7 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
                                         aria-controls="unavailable-methods"
                                         className="flex items-center gap-1.5 px-1 py-2 min-h-[44px] text-xs font-medium text-grayscale-500 hover:text-grayscale-800 transition-colors rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
                                     >
-                                        <IonIcon
+                                        <AppIcon
                                             icon={chevronDownOutline}
                                             aria-hidden="true"
                                             className={`text-sm transition-transform motion-reduce:transition-none ${
@@ -761,14 +805,14 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
                                 onClick={() => setScreen(1)}
                                 className="flex items-center gap-1 text-sm text-grayscale-600 hover:text-grayscale-900 transition-colors mb-5"
                             >
-                                <IonIcon icon={chevronBackOutline} className="text-xs" />
+                                <AppIcon icon={chevronBackOutline} className="text-xs" />
                                 {m['common.back']()}
                             </button>
                         )}
 
                         <div className="text-center mb-6">
                             <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center">
-                                <IonIcon icon={shieldOutline} className="text-2xl" />
+                                <AppIcon icon={shieldOutline} className="text-2xl" />
                             </div>
                             <h2
                                 ref={screen2HeadingRef}
@@ -829,13 +873,13 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
                 disabled={loading}
                 className="flex items-center gap-1 text-sm text-grayscale-600 hover:text-grayscale-900 transition-colors mb-5 disabled:opacity-40 disabled:cursor-not-allowed"
             >
-                <IonIcon icon={chevronBackOutline} className="text-xs" />
+                <AppIcon icon={chevronBackOutline} className="text-xs" />
                 {m['common.back']()}
             </button>
 
             {error && (
                 <div className="mb-5 p-3 bg-red-50 border border-red-100 rounded-2xl flex items-start gap-2.5">
-                    <IonIcon
+                    <AppIcon
                         icon={alertCircleOutline}
                         className="text-red-400 text-lg mt-0.5 shrink-0"
                     />
@@ -857,7 +901,7 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
                     </div>
 
                     <div className="p-6 bg-emerald-50 rounded-2xl text-center">
-                        <IonIcon icon={fingerPrint} className="text-5xl text-emerald-600 mb-3" />
+                        <AppIcon icon={fingerPrint} className="text-5xl text-emerald-600 mb-3" />
 
                         <p className="text-sm text-emerald-800">
                             {m['recovery.passkeyVerifyDesc']()}
@@ -1079,7 +1123,7 @@ export const RecoveryFlowModal: React.FC<RecoveryFlowModalProps> = ({
                         />
 
                         <label htmlFor="backup-file-input" className="cursor-pointer block">
-                            <IonIcon
+                            <AppIcon
                                 icon={cloudUploadOutline}
                                 className={`text-4xl mb-2 ${
                                     backupFile ? 'text-emerald-600' : 'text-grayscale-400'

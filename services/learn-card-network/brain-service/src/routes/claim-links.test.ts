@@ -2,9 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TRPCError } from '@trpc/server';
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import { resolveTenantFromRequest } from '@learncard/email-templates';
+import base64url from 'base64url';
 
 const mocks = vi.hoisted(() => ({
     availability: vi.fn(),
+    findBoost: vi.fn(),
+    recognitionApproval: vi.fn(),
     recover: vi.fn(),
     reserve: vi.fn(),
     release: vi.fn(),
@@ -44,7 +47,7 @@ vi.mock('@accesslayer/claim-link-request', async importOriginal => ({
 }));
 vi.mock('@accesslayer/boost/read', async importOriginal => ({
     ...(await importOriginal<typeof import('@accesslayer/boost/read')>()),
-    getBoostByUri: async () => ({ dataValues: { id: 'one' } }),
+    getBoostByUri: mocks.findBoost,
 }));
 vi.mock('@accesslayer/boost/relationships/read', async importOriginal => ({
     ...(await importOriginal<typeof import('@accesslayer/boost/relationships/read')>()),
@@ -66,7 +69,13 @@ vi.mock('@helpers/activity.helpers', async importOriginal => ({
     logCredentialClaimed: mocks.claimed,
 }));
 
+vi.mock('src/recognition/approvals', async importOriginal => ({
+    ...(await importOriginal<typeof import('src/recognition/approvals')>()),
+    getApprovedRecognitionClaim: mocks.recognitionApproval,
+}));
+
 import { boostsRouter } from './boosts';
+import { workflowsRouter } from './workflows';
 import type { Context } from './index';
 
 const input = {
@@ -94,6 +103,8 @@ const request = (method: 'GET' | 'POST') =>
 beforeEach(() => {
     vi.resetAllMocks();
     mocks.availability.mockResolvedValue('available');
+    mocks.findBoost.mockResolvedValue({ dataValues: { id: 'one' } });
+    mocks.recognitionApproval.mockResolvedValue(null);
     mocks.recover.mockResolvedValue({ status: 'absent' });
     mocks.reserve.mockResolvedValue({ acquired: true });
     mocks.release.mockResolvedValue(undefined);
@@ -267,5 +278,156 @@ describe('claim-link reconciliation transport and compatibility', () => {
             message: rejection.message,
         });
         expect(JSON.stringify(log.mock.calls)).not.toContain('private');
+    });
+});
+
+describe('Recognition claim link recipient and replay binding', () => {
+    const challenge = 'recognition-v1.approval';
+    const approval = {
+        boostUri: input.boostUri,
+        challenge,
+        recipientProfileId: profile.profileId,
+        recipientDid: profile.did,
+        requestId: 'approved-operation',
+    };
+    const recipientContext = (): Context => ({
+        ...context(),
+        user: { ...context().user!, isHolderVerified: true },
+    });
+
+    it('rejects a reserved challenge without an approved recipient binding', async () => {
+        const caller = boostsRouter.createCaller(recipientContext());
+        await expect(caller.claimBoostWithLink({ ...input, challenge })).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+        });
+        await expect(
+            caller.claimBoostWithLinkStatus({ ...input, challenge })
+        ).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+        });
+        expect(mocks.recover).not.toHaveBeenCalled();
+        expect(mocks.issue).not.toHaveBeenCalled();
+    });
+
+    it('rejects another profile and the recipient’s bearer grant before reconciliation', async () => {
+        mocks.recognitionApproval.mockResolvedValueOnce({
+            ...approval,
+            recipientProfileId: 'other-learner',
+        });
+        const recipient = boostsRouter.createCaller(recipientContext());
+        await expect(recipient.claimBoostWithLink({ ...input, challenge })).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+        });
+        mocks.recognitionApproval.mockResolvedValue(approval);
+        const bearerContext = recipientContext();
+        const bearer = boostsRouter.createCaller({
+            ...bearerContext,
+            user: { ...bearerContext.user!, isAuthGrant: true },
+        });
+        await expect(bearer.claimBoostWithLink({ ...input, challenge })).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+        });
+        expect(mocks.recover).not.toHaveBeenCalled();
+        expect(mocks.issue).not.toHaveBeenCalled();
+    });
+
+    it('requires the approved controller for a recipient handle in claim and status', async () => {
+        mocks.recognitionApproval.mockResolvedValue({
+            ...approval,
+            recipientDid: 'did:key:previous-recipient-controller',
+        });
+        const caller = boostsRouter.createCaller(recipientContext());
+        await expect(caller.claimBoostWithLink({ ...input, challenge })).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+        });
+        await expect(
+            caller.claimBoostWithLinkStatus({ ...input, challenge })
+        ).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+        });
+        expect(mocks.recover).not.toHaveBeenCalled();
+        expect(mocks.issue).not.toHaveBeenCalled();
+    });
+
+    it('uses the accepted URI and request ID for claim and recovery even if the caller varies them', async () => {
+        const credentialUri = 'lc:credential:recognized';
+        mocks.recognitionApproval.mockResolvedValue(approval);
+        mocks.recover.mockResolvedValue({ status: 'complete', credentialUri });
+        const caller = boostsRouter.createCaller(recipientContext());
+        const alternateBoostUri = encodeURIComponent(input.boostUri);
+
+        await expect(
+            caller.claimBoostWithLink({ boostUri: alternateBoostUri, challenge })
+        ).resolves.toBe(credentialUri);
+        await expect(
+            caller.claimBoostWithLinkStatus({
+                boostUri: alternateBoostUri,
+                challenge,
+                requestId: 'new-client-operation',
+            })
+        ).resolves.toEqual({ status: 'complete', credentialUri });
+
+        const boundRequest = {
+            profileId: profile.profileId,
+            boostUri: approval.boostUri,
+            challenge,
+            requestId: approval.requestId,
+            domain: 'network.example.test',
+        };
+        expect(mocks.recover.mock.calls.map(([request]) => request)).toEqual([
+            boundRequest,
+            boundRequest,
+        ]);
+        expect(mocks.issue).not.toHaveBeenCalled();
+    });
+
+    it('rejects the reserved challenge on generic link generation', async () => {
+        const caller = boostsRouter.createCaller(recipientContext());
+        await expect(
+            caller.generateClaimLink({
+                boostUri: input.boostUri,
+                challenge,
+                claimLinkSA: { endpoint: 'https://signer.example.test', name: 'school' },
+            })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    });
+});
+
+describe('VC-API claim link boundary', () => {
+    const exchange = { localWorkflowId: 'claim', localExchangeId: 'test-exchange' };
+    const presentation = {
+        '@context': ['https://www.w3.org/2018/credentials/v1'],
+        type: ['VerifiablePresentation'],
+        proof: [],
+    };
+
+    it.each([
+        ['initiation', exchange],
+        ['presentation', { ...exchange, verifiablePresentation: presentation }],
+    ])('rejects a Recognition-only claim before %s', async (_phase, request) => {
+        vi.spyOn(base64url, 'decode').mockReturnValueOnce(
+            JSON.stringify({ boostUri: input.boostUri, challenge: 'recognition-v1.fixture' })
+        );
+
+        await expect(
+            workflowsRouter.createCaller(context()).participateInExchange(request)
+        ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'Claim link is unavailable.' });
+        expect(mocks.findBoost).not.toHaveBeenCalled();
+        expect(mocks.use).not.toHaveBeenCalled();
+    });
+
+    it('continues an ordinary claim to the standard boost lookup', async () => {
+        vi.spyOn(base64url, 'decode').mockReturnValueOnce(
+            JSON.stringify({ boostUri: input.boostUri, challenge: input.challenge })
+        );
+        mocks.findBoost.mockResolvedValueOnce(null);
+
+        await expect(
+            workflowsRouter.createCaller(context()).participateInExchange(exchange)
+        ).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+            message: 'Exchange not found or not available for claiming',
+        });
+        expect(mocks.findBoost).toHaveBeenCalledWith(input.boostUri);
     });
 });

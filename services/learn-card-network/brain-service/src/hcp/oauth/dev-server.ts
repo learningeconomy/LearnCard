@@ -21,6 +21,7 @@ import {
     makeHarness,
     subject,
 } from '../v1/service/test-harness';
+import { localSignerFromSecret } from './signer';
 import { createHcpOAuthApp } from './app';
 import { devIssuerUrl, hcpOAuthEnvironment } from './environment';
 
@@ -45,7 +46,7 @@ const main = async () => {
         hcp: harness.deps,
         issuerUrl: baseUrl,
         resourceUrl: baseUrl,
-        tokenSecret: LOCAL_DEV_TOKEN_SECRET,
+        signer: localSignerFromSecret(LOCAL_DEV_TOKEN_SECRET),
         now: harness.deps.now,
         consentAppUrl: env.HCP_OAUTH_CONSENT_APP_URL,
         devTypedConsent: env.HCP_OAUTH_DEV_TYPED_CONSENT === '1',

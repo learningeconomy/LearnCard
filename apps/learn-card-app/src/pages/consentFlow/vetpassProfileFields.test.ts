@@ -5,16 +5,18 @@ import {
     resolveProfileField,
     validProfileAnswer,
 } from 'learn-card-base/config/profileFields';
+import production from '../../../environments/vetpass/config.json';
 import local from '../../../environments/vetpass/config.local.json';
 import staging from '../../../environments/vetpass/config.staging.json';
 
 describe.each([
+    ['production', production],
     ['local', local],
     ['staging', staging],
 ] as const)('VetPass %s military profile', (_stage, config) => {
     const schemas = profileSchemasValidator.parse(config.verifiableDataSchemas);
     const fields = ['branch', 'disabilityStatus', 'gender', 'birthDate'];
-    it('requests the four pilot fields independently and leaves each optional by default', () => {
+    it('requests the four military profile fields independently and leaves each optional by default', () => {
         const categories = requestProfileFields('vetpass', 'military-profile', schemas);
         expect(Object.keys(categories).sort()).toEqual(
             fields.map(field => `VerifiableData:vetpass:military-profile:${field}`).sort()

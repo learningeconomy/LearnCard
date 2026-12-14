@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeHarness } from '../v1/service/test-harness';
 import { createHcpMcpApp } from '../mcp/app';
 import { devIssuerUrl, hcpOAuthEnvironment } from './environment';
+import { generateLocalSigner } from './signer';
 
 describe('dev-server issuer (HCP_OAUTH_ISSUER_URL)', () => {
     afterEach(() => {
@@ -39,7 +40,7 @@ describe('dev-server issuer (HCP_OAUTH_ISSUER_URL)', () => {
                 hcp: harness.deps,
                 issuerUrl: issuer,
                 resourceUrl: issuer,
-                tokenSecret: 'unit-test-hcp-issuer-secret-32bytes!!',
+                signer: generateLocalSigner(),
                 consentAppUrl: 'http://app.test',
             })
         );

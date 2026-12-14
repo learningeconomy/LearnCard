@@ -5,14 +5,13 @@
  * the v1 router's DID auth around it is covered in test/hcp-v1.spec.ts.
  */
 import { createServer, type Server } from 'node:http';
-import { SignJWT, decodeJwt } from 'jose';
+import { decodeJwt } from 'jose';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { listAudit } from '../v1/service/governance';
 import { revokeGrant } from '../v1/service/grants';
 import {
     CONSENT_ASSERTION_TYP,
-    OAUTH_GRANT_DURATION_MS,
     OAUTH_GRANT_PURPOSE_CODE,
     OAUTH_REQUEST_AUDIENCE,
     approveOAuthRequest,
@@ -20,6 +19,7 @@ import {
     signConsentAssertion,
     verifyConsentAssertion,
     supersedeEarlierOAuthGrants,
+    type OAuthConsentConfig,
 } from '../v1/service/oauth-consent';
 import { SUBJECT_DID, makeHarness, subject } from '../v1/service/test-harness';
 import type { HcpV1Caller } from '../v1/service/deps';
@@ -29,12 +29,16 @@ import { deriveOAuthClientDid } from './client-did';
 import { DEFAULT_SCOPES_SUPPORTED } from './metadata';
 import { createCodeChallenge, createCodeVerifier } from './pkce';
 import { resolveBearerToGrant } from './rs';
+import { generateLocalSigner, type HcpTokenSigner } from './signer';
 import type { TokenSignerConfig } from './tokens';
 
-const SECRET = 'unit-test-hcp-consent-secret-32bytes!';
+const SIGNER = generateLocalSigner();
+/** A key this AS never published: its signatures must not verify. */
+const OTHER_SIGNER = generateLocalSigner();
+/** OAUTH_DEFAULT_GRANT_DURATION (4h). */
+const DEFAULT_MS = 4 * 60 * 60 * 1000;
 const APP_URL = 'http://app.test';
 const formBody = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
-const key = new TextEncoder().encode(SECRET);
 
 const freePort = async (): Promise<number> => {
     const probe = createServer();
@@ -74,21 +78,21 @@ describe('HCP OAuth DID-authenticated consent', () => {
     const harness = makeHarness();
     let server: Server;
     let baseUrl = '';
-    let config: { issuerUrl: string; secret: string };
+    let config: OAuthConsentConfig;
     let tokenConfig: TokenSignerConfig;
 
     beforeAll(async () => {
         const port = await freePort();
         baseUrl = `http://127.0.0.1:${port}`;
-        config = { issuerUrl: baseUrl, secret: SECRET };
-        tokenConfig = { secret: SECRET, issuerUrl: baseUrl, resourceUrl: baseUrl };
+        config = { signer: SIGNER, issuers: [baseUrl] };
+        tokenConfig = { signer: SIGNER, issuerUrl: baseUrl, resourceUrl: baseUrl };
         server = createServer(
             createHcpMcpApp({
                 store: harness.store,
                 hcp: harness.deps,
                 issuerUrl: baseUrl,
                 resourceUrl: baseUrl,
-                tokenSecret: SECRET,
+                signer: SIGNER,
                 now: harness.deps.now,
                 consentAppUrl: APP_URL,
             })
@@ -133,7 +137,7 @@ describe('HCP OAuth DID-authenticated consent', () => {
 
     const ticketFrom = (location: string | null): string => {
         const url = new URL(location!);
-        expect(`${url.origin}${url.pathname}`).toBe(`${APP_URL}/hcp/connect`);
+        expect(`${url.origin}${url.pathname}`).toBe(`${APP_URL}/connect-app`);
         return url.searchParams.get('oauth_request')!;
     };
 
@@ -318,7 +322,8 @@ describe('HCP OAuth DID-authenticated consent', () => {
             subjectDid: SUBJECT_DID,
             client: { id: clientDid, name: 'Claude Code (test)' },
             grantType: 'temporary',
-            expiresAt: new Date(harness.deps.now().getTime() + 60 * 60 * 1000).toISOString(),
+            // OAUTH_DEFAULT_GRANT_DURATION: 4h when the person does not pick one.
+            expiresAt: new Date(harness.deps.now().getTime() + 4 * 60 * 60 * 1000).toISOString(),
             canWrite: false,
             status: 'active',
         });
@@ -338,7 +343,10 @@ describe('HCP OAuth DID-authenticated consent', () => {
             audit.events.some(e => e.eventType === 'grant.issued' && e.grantId === approval.grantId)
         ).toBe(true);
 
-        const verified = await verifyConsentAssertion(config, assertion);
+        const verified = await verifyConsentAssertion(
+            { signer: SIGNER, issuerUrl: baseUrl },
+            assertion
+        );
         expect(verified).toEqual({
             ok: true,
             claims: {
@@ -435,7 +443,7 @@ describe('HCP OAuth DID-authenticated consent', () => {
         ).rejects.toMatchObject({ type: 'scope-denied' });
     });
 
-    it('approve rejects a tampered, wrong-secret, expired, wrong-typ or wrong-issuer ticket', async () => {
+    it('approve rejects a tampered, wrong-key, expired, wrong-typ or wrong-issuer ticket', async () => {
         const clientId = await register('http://127.0.0.1/cb-badticket');
         const { location } = await authorize({
             clientId,
@@ -444,8 +452,8 @@ describe('HCP OAuth DID-authenticated consent', () => {
         });
         const ticket = ticketFrom(location);
         const claims = decodeJwt(ticket);
-        const sign = (payload: Record<string, unknown>, secret = key) =>
-            new SignJWT(payload).setProtectedHeader({ alg: 'HS256' }).sign(secret);
+        const sign = (payload: Record<string, unknown>, signer: HcpTokenSigner = SIGNER) =>
+            signer.signJwt(payload, 'JWT');
         const now = Math.floor(Date.now() / 1000);
 
         const [head, , sig] = ticket.split('.');
@@ -454,7 +462,7 @@ describe('HCP OAuth DID-authenticated consent', () => {
         ).toString('base64url');
         const bad = [
             `${head}.${tamperedBody}.${sig}`,
-            await sign(claims, new TextEncoder().encode('some-other-secret-32-bytes-long!!')),
+            await sign(claims, OTHER_SIGNER),
             await sign({ ...claims, iat: now - 1200, exp: now - 600 }),
             await sign({ ...claims, typ: CONSENT_ASSERTION_TYP }),
             await sign({ ...claims, iss: 'http://127.0.0.1:1' }),
@@ -479,8 +487,8 @@ describe('HCP OAuth DID-authenticated consent', () => {
             scope: 'hcp:general_preferences:read',
         });
         const claims = decodeJwt(assertion);
-        const sign = (payload: Record<string, unknown>, secret = key) =>
-            new SignJWT(payload).setProtectedHeader({ alg: 'HS256' }).sign(secret);
+        const sign = (payload: Record<string, unknown>, signer: HcpTokenSigner = SIGNER) =>
+            signer.signJwt(payload, 'JWT');
         const now = Math.floor(Date.now() / 1000);
 
         const missing = await complete(null);
@@ -488,7 +496,7 @@ describe('HCP OAuth DID-authenticated consent', () => {
         expect(((await missing.json()) as { error: string }).error).toBe('invalid_request');
 
         const bad = [
-            await sign(claims, new TextEncoder().encode('some-other-secret-32-bytes-long!!')),
+            await sign(claims, OTHER_SIGNER),
             await sign({ ...claims, iat: now - 600, exp: now - 300 }),
             await sign({ ...claims, aud: 'http://127.0.0.1:1' }),
             await sign({ ...claims, typ: 'hcp-oauth-request' }),
@@ -518,11 +526,14 @@ describe('HCP OAuth DID-authenticated consent', () => {
             scope: 'hcp:general_preferences:read',
         });
         const claims = decodeJwt(assertion);
-        const forged = await signConsentAssertion(config, {
-            requestId: claims.request_id as string,
-            grantId: claims.grant_id as string,
-            subjectDid: 'did:key:z6MkSomeoneElse',
-        });
+        const forged = await signConsentAssertion(
+            { signer: SIGNER, issuerUrl: baseUrl },
+            {
+                requestId: claims.request_id as string,
+                grantId: claims.grant_id as string,
+                subjectDid: 'did:key:z6MkSomeoneElse',
+            }
+        );
         const res = await complete(forged);
         expectErrorRedirect(res, redirectUri, 'access_denied', 'grant not found for subject');
         // The request is used up: the real assertion cannot complete it afterwards.
@@ -556,11 +567,14 @@ describe('HCP OAuth DID-authenticated consent', () => {
         });
         const requestB = decodeJwt(ticketFrom(location)).request_id as string;
         // B's pending request, A's grant, the right subject, a valid signature.
-        const crossed = await signConsentAssertion(config, {
-            requestId: requestB,
-            grantId: a.approval.grantId,
-            subjectDid: SUBJECT_DID,
-        });
+        const crossed = await signConsentAssertion(
+            { signer: SIGNER, issuerUrl: baseUrl },
+            {
+                requestId: requestB,
+                grantId: a.approval.grantId,
+                subjectDid: SUBJECT_DID,
+            }
+        );
         const res = await complete(crossed);
         // B's own registered redirect_uri (the pending request's), never A's.
         expectErrorRedirect(
@@ -599,17 +613,18 @@ describe('HCP OAuth DID-authenticated consent', () => {
         await expect(denyOAuthRequest(subject, { ticket: 'not-a-jwt' }, config)).rejects.toThrow(
             /invalid or expired/
         );
-        const forged = await new SignJWT({
-            typ: CONSENT_ASSERTION_TYP,
-            request_id: 'whatever',
-            error: 'access_denied',
-        })
-            .setProtectedHeader({ alg: 'HS256' })
-            .setSubject(SUBJECT_DID)
-            .setAudience(baseUrl)
-            .setJti('j')
-            .setExpirationTime('1m')
-            .sign(new TextEncoder().encode('some-other-secret-32-bytes-long!!'));
+        const forged = await OTHER_SIGNER.signJwt(
+            {
+                typ: CONSENT_ASSERTION_TYP,
+                request_id: 'whatever',
+                error: 'access_denied',
+                sub: SUBJECT_DID,
+                aud: baseUrl,
+                jti: 'j',
+                exp: Math.floor(Date.now() / 1000) + 60,
+            },
+            'JWT'
+        );
         const res = await complete(forged);
         expect(res.status).toBe(400);
         expect(res.headers.get('location')).toBeNull();
@@ -651,7 +666,7 @@ describe('HCP OAuth DID-authenticated consent', () => {
             }),
         });
 
-    it('re-consent gets a fresh full hour and supersedes the old grant; other scopes are left alone', async () => {
+    it('re-consent gets a fresh full term and supersedes the old grant; other scopes are left alone', async () => {
         const redirectUri = 'http://127.0.0.1/cb-reconsent';
         const clientId = await register(redirectUri);
         const approve = async (scope: string) => {
@@ -681,14 +696,14 @@ describe('HCP OAuth DID-authenticated consent', () => {
             harness.deps.now().getTime();
 
         const first = await approve('hcp:health_context:read');
-        expect(await expiresInMs(first.grantId)).toBe(OAUTH_GRANT_DURATION_MS);
+        expect(await expiresInMs(first.grantId)).toBe(DEFAULT_MS);
 
-        // 55 minutes later the person signs in again: they get a full hour, not 5 minutes.
-        harness.advance(55 * 60 * 1000);
+        // 3h55m later the person signs in again: they get a full term, not 5 minutes.
+        harness.advance(DEFAULT_MS - 5 * 60 * 1000);
         expect(await expiresInMs(first.grantId)).toBe(5 * 60 * 1000);
         const second = await approve('hcp:health_context:read');
         expect(second.grantId).not.toBe(first.grantId);
-        expect(await expiresInMs(second.grantId)).toBe(OAUTH_GRANT_DURATION_MS);
+        expect(await expiresInMs(second.grantId)).toBe(DEFAULT_MS);
 
         // The old grant is revoked as superseded (audited), so its tokens stop.
         expect((await harness.store.getGrant(first.grantId))!.status).toBe('revoked');
@@ -977,7 +992,7 @@ describe('HCP OAuth dev typed consent form', () => {
             store: harness.store,
             hcp: harness.deps,
             issuerUrl: 'http://127.0.0.1:1',
-            tokenSecret: SECRET,
+            signer: SIGNER,
             consentAppUrl: APP_URL,
         };
     };

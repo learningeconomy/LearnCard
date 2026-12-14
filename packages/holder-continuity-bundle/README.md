@@ -44,7 +44,7 @@ const restored = await restoreLearnCardFromBundle('./learncard-export.zip', {
 });
 ```
 
-Restore decrypts the exported `key-private-seed` and passes it to `initLearnCard(...)`, so the returned wallet has the same key material and DID as the original wallet.
+Restore decrypts the exported `key-private-seed` and passes it to `initLearnCard(...)`, so the returned wallet has the same Ed25519 key and DID as the original wallet. Its secp256k1 key, and the secp256k1 / Ethereum DIDs and address derived from it, are derived from the seed with labelled HKDF and differ from wallets created before that change. Legacy secp256k1 and Ethereum users should record and move those identifiers before upgrading (see the export and import how-to guide).
 
 Restore does not upload or re-index the bundle contents. Use it when you want the original wallet identity back. Use `importLearnCardBundle(...)` when you want to copy credentials and index records into another wallet.
 

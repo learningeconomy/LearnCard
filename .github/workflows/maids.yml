@@ -199,7 +199,7 @@ jobs:
               id: full-download
               if: ${{ needs.maid-service.outputs.snapshot-outcome == 'success' }}
               continue-on-error: true
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: maid-full-${{ github.run_id }}-${{ github.run_attempt }}
                   path: ${{ runner.temp }}/maid-full
@@ -208,7 +208,7 @@ jobs:
               id: shadow-download
               if: ${{ needs.barrel-shadow.outputs.snapshot-outcome == 'success' }}
               continue-on-error: true
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: maid-shadow-${{ github.run_id }}-${{ github.run_attempt }}
                   path: ${{ runner.temp }}/maid-shadow

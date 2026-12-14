@@ -9,6 +9,21 @@
  * at call sites so we have one place to audit if a leak is reported.
  */
 
+/** Remove consent tickets and RPC inputs from URLs and embedded telemetry text. */
+export const scrubRecognitionConsentText = (value: string): string =>
+    value
+        // The login return URL can contain a percent-encoded copy of the consent URL.
+        .replace(
+            /((?:\/|%(?:25)*2f)recognition(?:\/|%(?:25)*2f)connect\/?(?:\?|%(?:25)*3f))[^\s"'<>]*/gi,
+            '$1[redacted]'
+        )
+        .replace(
+            /(\brecognitionOAuth\.(?:getConsent|listBadges|decide)(?:,[\w.]+)*\?)[^\s"'<>]*/g,
+            '$1[redacted]'
+        )
+        .replace(/("request"\s*:\s*")[A-Za-z0-9_-]{43}(?=")/g, '$1[redacted]')
+        .replace(/(\brequest(?:=|%(?:25)*3d))[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/gi, '$1[redacted]');
+
 /**
  * Sanitize a counterparty identifier (verifier `client_id`, issuer
  * URL, relying-party origin, ...) into a host-only or DID-method

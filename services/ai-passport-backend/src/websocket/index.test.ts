@@ -2406,6 +2406,93 @@ describe('WebSocket session startup', () => {
         ]);
     });
 
+    it('opens a continued plan with a short diagnostic question prompt', async () => {
+        const socket = new TestSocket('did:example:tutor-plan');
+        db.getThreadPlans.mockImplementationOnce(async () => [
+            { plan_data: planJson, created_at: new Date().toISOString() },
+        ]);
+
+        await websocketHandler.message(
+            asSocket(socket),
+            JSON.stringify({ action: 'continue_plan', threadId: 'thread-tutor-plan' })
+        );
+
+        const [{ systemPrompt }] = streamingAiCall.mock.calls
+            .map(([input]) => input as unknown as { model: string; systemPrompt?: string })
+            .filter(input => input.model === 'chat');
+
+        expect(systemPrompt).toContain('## Module');
+        expect(systemPrompt).toContain('Ask exactly one question per turn');
+        expect(systemPrompt).toContain('Open with one short, easy question');
+        expect(systemPrompt).not.toContain('always answering every question with a question');
+    });
+
+    it('resumes a legacy empty roadmap as regular tutoring', async () => {
+        const did = 'did:example:empty-roadmap';
+        const threadId = 'thread-empty-roadmap';
+        const socket = new TestSocket(did);
+        const savedPlan = [
+            {
+                plan_data: JSON.stringify({ ...plan, roadmap: [] }),
+                created_at: new Date().toISOString(),
+            },
+        ];
+        db.getThreadPlans.mockResolvedValueOnce(savedPlan).mockResolvedValueOnce(savedPlan);
+        normalCredentialState = { title: 'Adding fractions' };
+
+        await websocketHandler.message(
+            asSocket(socket),
+            JSON.stringify({ action: 'continue_plan', threadId })
+        );
+
+        expect(db.startThreadPlan).toHaveBeenCalledWith(threadId, did);
+        expect(db.addMessage).toHaveBeenCalledWith(
+            did,
+            threadId,
+            expect.objectContaining({ role: 'assistant', content: 'Formatted plan' })
+        );
+        expect(streamingAiCall).toHaveBeenCalledWith(
+            expect.objectContaining({
+                message: 'Teach me about Adding fractions.',
+                systemPrompt: expect.stringContaining('open with a short, easy question'),
+            })
+        );
+        expect(socket.sent).toContainEqual({ done: true, threadId });
+        expect(db.resetThreadPlanStarted).not.toHaveBeenCalled();
+
+        await websocketHandler.message(
+            asSocket(socket),
+            JSON.stringify({
+                threadId,
+                message: { role: 'user', content: 'They have the same denominator.' },
+            })
+        );
+
+        expect(aiCall).not.toHaveBeenCalled();
+        expect(streamingAiCall).toHaveBeenCalledTimes(2);
+    });
+
+    it('tutors a chat turn with short turns and no credit for vague answers', async () => {
+        const socket = new TestSocket('did:example:tutor-chat');
+
+        await websocketHandler.message(
+            asSocket(socket),
+            JSON.stringify({
+                threadId: 'thread-tutor-chat',
+                message: { role: 'user', content: 'Teach me recursion' },
+            })
+        );
+
+        const [{ systemPrompt }] = streamingAiCall.mock.calls
+            .map(([input]) => input as unknown as { model: string; systemPrompt?: string })
+            .filter(input => input.model === 'chat');
+
+        expect(systemPrompt).toContain('ending right after one question');
+        expect(systemPrompt).toContain('A vague or partly right answer is not a correct one');
+        expect(systemPrompt).toContain("When you don't yet know what the learner already knows");
+        expect(systemPrompt).not.toContain('always answering every question with a question');
+    });
+
     it('spends one absolute budget and sends one friendly timeout terminal frame', async () => {
         const delayedSocket = new TestSocket('did:example:delayed');
         await start(delayedSocket, 'Delayed');

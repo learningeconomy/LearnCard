@@ -25,9 +25,19 @@ export const coreErrorResult = (type: string, detail: string): McpToolResponse =
     };
 };
 
+/**
+ * Appended to every `scope-denied` tool result. The same words whatever the cause, so
+ * it never discloses which bound was crossed or whether an entry exists (Draft 3 §5.5).
+ */
+export const SCOPE_DENIED_HINT =
+    'Read the hcp://grant resource for the purpose codes and category ids this grant allows.';
+
 export const fromHcpError = (error: unknown): McpToolResponse => {
     if (error instanceof HcpV1Error) {
-        return coreErrorResult(error.type, error.message);
+        return coreErrorResult(
+            error.type,
+            error.type === 'scope-denied' ? `${error.message} ${SCOPE_DENIED_HINT}` : error.message
+        );
     }
     throw error;
 };

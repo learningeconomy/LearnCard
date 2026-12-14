@@ -161,6 +161,35 @@ describe('brain-service serverless provider environment', () => {
         expect(result.RUNTIME_SECRETS_ID).toBeUndefined();
     });
 
+    it('forwards Recognition fallback settings only for opted-in LearnCard staging', () => {
+        const recognition = {
+            RECOGNITION_OAUTH_ISSUER_URL: 'https://issuer.example/recognition/oauth',
+            RECOGNITION_RESOURCE_URL: 'https://recognition.example/',
+            RECOGNITION_SITE_URL: 'https://learncard.example',
+            RECOGNITION_OAUTH_BROKER_KEY: 'fixture-broker',
+            RECOGNITION_OAUTH_SIGNING_KEY: 'fixture-signer',
+        };
+        const staging = { stage: 'dev' };
+        const env: NodeJS.ProcessEnv = { NODE_ENV: 'test', ...recognition };
+        expect(functions.provider({ options: staging, env })).toMatchObject(recognition);
+        const disabled = [
+            functions.provider({ options: staging, env: { NODE_ENV: 'test' } }),
+            functions.provider({ env }),
+            functions.provider({ options: { stage: 'production' }, env }),
+            functions.provider({
+                options: staging,
+                env: { ...env, CONFIG_TENANT: 'scout' },
+            }),
+            functions.provider({
+                options: staging,
+                env: { ...env, RUNTIME_SECRETS_ID: 'staging-bundle' },
+            }),
+        ];
+        for (const result of disabled) {
+            for (const key of Object.keys(recognition)) expect(result).not.toHaveProperty(key);
+        }
+    });
+
     it('never forwards Sentry build credentials or non-secret allowlists as fallbacks', () => {
         const result = functions.provider();
         expect(result).not.toHaveProperty('SENTRY_AUTH_TOKEN');

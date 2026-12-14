@@ -441,7 +441,8 @@ export const indexRouter = t.router({
                 user: { did },
             } = ctx;
 
-            const success = Boolean(await deleteCredentialRecordsForDid(did));
+            // An already-empty index is a successful idempotent deletion.
+            const success = (await deleteCredentialRecordsForDid(did)) !== false;
             await flushIndexCacheForDid(did);
 
             if (!success) {

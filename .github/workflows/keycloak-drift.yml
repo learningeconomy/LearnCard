@@ -49,7 +49,7 @@ jobs:
               if: steps.gate.outputs.enabled == 'true'
               with:
                   persist-credentials: false
-            - uses: hashicorp/setup-terraform@v3
+            - uses: hashicorp/setup-terraform@v4
               if: steps.gate.outputs.enabled == 'true'
               with:
                   terraform_version: '1.15.8'

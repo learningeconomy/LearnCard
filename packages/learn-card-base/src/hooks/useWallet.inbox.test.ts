@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
     sharedUri: vi.fn(),
     syncContract: vi.fn(),
     getBespoke: vi.fn(),
+    removeAll: vi.fn(),
+    refreshAiPassport: vi.fn(),
     logError: vi.fn(),
     saveFact: vi.fn(),
     queryClient: null as QueryClientType | null,
@@ -33,7 +35,9 @@ vi.mock('localforage', () => ({
         }),
     },
 }));
-vi.mock('../logging/logger', () => ({ getLogger: () => ({ error: mocks.logError }) }));
+vi.mock('../logging/logger', () => ({
+    getLogger: () => ({ error: mocks.logError, debug: vi.fn() }),
+}));
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false } }));
 vi.mock('@learncard/init', () => ({ initLearnCard: vi.fn() }));
 vi.mock('learn-card-base', () => ({
@@ -76,7 +80,7 @@ vi.mock('./useConsentedContracts', () => ({
     getOrFetchConsentedContracts: mocks.getConsentedContracts,
 }));
 vi.mock('learn-card-base/react-query/mutations/ai-passport', () => ({
-    queueAiInsightCredentialRefresh: vi.fn(),
+    queueAiInsightCredentialRefresh: mocks.refreshAiPassport,
 }));
 vi.mock('learn-card-base/constants/aiPassport', () => ({
     isLearnCardAiPassportContractUri: () => false,
@@ -129,7 +133,7 @@ beforeEach(async () => {
     mocks.wallet = {
         id: { did: () => 'did:example:claiming-account' },
         store: { LearnCloud: { uploadEncrypted: mocks.upload } },
-        index: { LearnCloud: { get: mocks.get, add: mocks.add } },
+        index: { LearnCloud: { get: mocks.get, add: mocks.add, removeAll: mocks.removeAll } },
         read: { get: mocks.read },
         invoke: {
             getCredentialRefreshReceipt: mocks.receipt,
@@ -138,6 +142,7 @@ beforeEach(async () => {
         },
     };
     mocks.getBespoke.mockResolvedValue(mocks.wallet);
+    mocks.removeAll.mockReset().mockResolvedValue(true);
     mocks.saveFact.mockReset();
     mocks.saveFact.mockResolvedValue(undefined);
     mocks.getConsentedContracts.mockReset().mockResolvedValue([]);
@@ -157,6 +162,27 @@ beforeEach(async () => {
     mocks.add.mockImplementation(async record => {
         records.push(record);
         return true;
+    });
+});
+
+it('does not reopen a wallet or refresh AI Passport when deleting explicit primary credentials', async () => {
+    const primaryWallet = mocks.wallet as Parameters<
+        ReturnType<typeof useWallet>['removeAllVCsFromWallet']
+    >[0];
+    mocks.wallet = null;
+
+    await expect(useWallet().removeAllVCsFromWallet(primaryWallet)).resolves.toBe(true);
+    expect(mocks.removeAll).toHaveBeenCalledOnce();
+    expect(mocks.getBespoke).not.toHaveBeenCalled();
+    expect(mocks.refreshAiPassport).not.toHaveBeenCalled();
+});
+
+it('still queues AI Passport refresh for normal bulk credential removal', async () => {
+    await expect(useWallet().removeAllVCsFromWallet()).resolves.toBe(true);
+    expect(mocks.removeAll).toHaveBeenCalledOnce();
+    expect(mocks.refreshAiPassport).toHaveBeenCalledWith({
+        wallet: mocks.wallet,
+        queryClient: mocks.queryClient,
     });
 });
 

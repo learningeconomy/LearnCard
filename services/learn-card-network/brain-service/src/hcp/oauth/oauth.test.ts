@@ -12,11 +12,11 @@ import {
     subject,
 } from '../v1/service/test-harness';
 import { createHcpOAuthApp } from './app';
-import { DEFAULT_SCOPES_SUPPORTED } from './metadata';
 import { completeConsent } from './as';
 import { createCodeChallenge, createCodeVerifier } from './pkce';
 import { createMemoryOAuthSessionStore, type HcpOAuthSessionStore } from './session-store';
 import type { PendingAuthorization } from './types';
+import { generateLocalSigner } from './signer';
 
 const formBody = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
 
@@ -52,7 +52,7 @@ const startApp = async (
         hcp: { ...harness.deps, store },
         issuerUrl: baseUrl,
         resourceUrl: baseUrl,
-        tokenSecret: 'unit-test-hcp-oauth-secret-32bytes!!',
+        signer: generateLocalSigner(),
         now: harness.deps.now,
         sessions,
         consentAppUrl: 'http://app.test',
@@ -233,7 +233,8 @@ describe('HCP OAuth Unit 1 (AS + PRM + RS probe)', () => {
         const missing = await fetch(`${baseUrl}/hcp/oauth/v1/probe`);
         expect(missing.status).toBe(401);
         const prm = `resource_metadata="${baseUrl}/.well-known/oauth-protected-resource"`;
-        const scope = `scope="${[...DEFAULT_SCOPES_SUPPORTED].join(' ')}"`;
+        // The minimal read set, not every scope (SDKs request what the challenge names).
+        const scope = 'scope="hcp:general_preferences:read"';
         expect(missing.headers.get('www-authenticate')).toContain(scope);
         expect(missing.headers.get('www-authenticate')).toContain(prm);
 

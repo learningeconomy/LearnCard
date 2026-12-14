@@ -15,7 +15,12 @@ export const updateProfile = async (profile: ProfileType, updates: Partial<Profi
         ...((currentDisplay || newDisplay) && { display: newDisplay }),
     });
 
-    const query = new QueryBuilder(new BindParam({ params: newUpdates }))
+    const renamed =
+        typeof updates.profileId === 'string' && updates.profileId !== profile.profileId;
+
+    const query = new QueryBuilder(
+        new BindParam({ params: newUpdates, previousProfileId: profile.profileId })
+    )
         .match({ model: Profile, where: { profileId: profile.profileId }, identifier: 'profile' })
         .set(
             // Keep the lowercased search copy in sync whenever displayName changes
@@ -23,6 +28,24 @@ export const updateProfile = async (profile: ProfileType, updates: Partial<Profi
                 ? `profile += $params, ${syncProfileDisplayNameLower('profile')}`
                 : 'profile += $params'
         );
+
+    // A delegate grant is linked to this node and also names its profile ID, which the request
+    // boundary compares with the linked profile and the owner's routes return. The grant follows
+    // a change of ID in this same statement. (A delegate's pending inbox credential records the
+    // ID too, for its audit record only: its claim finds the grant by id.)
+    if (renamed) {
+        query.raw(`
+            WITH profile
+            CALL {
+                WITH profile
+                MATCH (profile)-[:AUTHORIZES_DELEGATE_GRANT]->(grant:DelegateAuthGrant)
+                SET grant.ownerProfileId = CASE grant.ownerProfileId WHEN $previousProfileId THEN profile.profileId ELSE grant.ownerProfileId END,
+                    grant.effectiveProfileId = CASE grant.effectiveProfileId WHEN $previousProfileId THEN profile.profileId ELSE grant.effectiveProfileId END
+                RETURN count(grant) AS grants
+            }
+            RETURN grants
+        `);
+    }
 
     const result = await query.run();
 

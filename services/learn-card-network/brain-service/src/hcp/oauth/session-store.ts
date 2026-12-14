@@ -1,14 +1,17 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import type { HcpV1Store } from '../v1/store/port';
+import type { HcpOAuthKv } from './kv';
 import type { AuthorizationCodeRecord, HcpOAuthClient, PendingAuthorization } from './types';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const PENDING_TTL_MS = 15 * 60 * 1000;
 
 /**
- * AS state. Registered clients outlive the process when backed by the HCP store;
- * pending authorizations and codes are short-lived and stay in memory.
+ * AS state. Registered clients outlive the process when backed by the HCP store.
+ * Pending authorizations and codes are short-lived: in production they live in Redis
+ * (createKvOAuthSessionStore) so any instance can finish a flow another started; the
+ * memory store is for unit tests and the local dev servers.
  */
 export type HcpOAuthSessionStore = {
     saveClient(client: HcpOAuthClient): Promise<void>;
@@ -96,4 +99,45 @@ export const newClientId = (): string => `hcp_oauth_${randomBytes(12).toString('
 export const newRequestId = (): string => randomUUID();
 export const newAuthorizationCode = (): string => randomBytes(24).toString('base64url');
 
-export { CODE_TTL_MS };
+/**
+ * Pending authorizations and codes in a shared KV (Redis in production), each with its
+ * TTL, so a Lambda cold start or a second instance does not lose a sign-in midway.
+ * `take*` is an atomic get-and-delete: a code or request completes at most once.
+ */
+export const createKvOAuthSessionStore = (
+    clientStore: OAuthClientStore,
+    kv: HcpOAuthKv
+): HcpOAuthSessionStore => {
+    const pendingKey = (id: string) => `pending:${id}`;
+    const codeKey = (code: string) => `code:${code}`;
+    const parse = <T>(value: string | null): T | null => (value ? (JSON.parse(value) as T) : null);
+    const livePending = (record: PendingAuthorization | null) =>
+        record && record.createdAt + PENDING_TTL_MS > Date.now() ? record : null;
+    return {
+        saveClient: client => clientStore.saveOAuthClient(client),
+        getClient: clientId => clientStore.getOAuthClient(clientId),
+        async savePending(record) {
+            await kv.set(
+                pendingKey(record.requestId),
+                JSON.stringify(record),
+                PENDING_TTL_MS / 1000
+            );
+        },
+        async getPending(requestId) {
+            return livePending(parse(await kv.get(pendingKey(requestId))));
+        },
+        async takePending(requestId) {
+            return livePending(parse(await kv.take(pendingKey(requestId))));
+        },
+        async saveCode(record) {
+            const ttl = Math.max(1, Math.ceil((record.expiresAt - Date.now()) / 1000));
+            await kv.set(codeKey(record.code), JSON.stringify(record), ttl);
+        },
+        async takeCode(code) {
+            const record = parse<AuthorizationCodeRecord>(await kv.take(codeKey(code)));
+            return record && record.expiresAt > Date.now() ? record : null;
+        },
+    };
+};
+
+export { CODE_TTL_MS, PENDING_TTL_MS };

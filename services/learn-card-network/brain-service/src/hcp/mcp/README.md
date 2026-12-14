@@ -35,7 +35,7 @@ bunx vitest run --config vitest.config.ts src/hcp
 
 ### Manual Claude Code with DID-authenticated consent (spare ports)
 
-Consent runs in the LearnCard app: `claude mcp login` opens `/hcp/connect?oauth_request=…`,
+Consent runs in the LearnCard app: `claude mcp login` opens `/connect-app?oauth_request=…`,
 you sign in and tap Allow, and the brain issues a grant to Claude's OAuth client DID
 (`did:web:<AS host>:hcp:oauth-clients:<client_id>`). See `../oauth/README.md`.
 Use ports that are not Roadie's (`4319`, `3319`, `17687`, `18766`).
@@ -65,7 +65,7 @@ PORT=4329 bun --conditions=development src/docker-entry.ts
 # MCP server (step 2 does): if they differ, approve fails with "invalid or expired".
 HCP_MCP_DEV_STORE=neo4j bun --conditions=development src/hcp/mcp/dev-server.ts 18797
 # Prints baseUrl (the issuer), listen, store: "neo4j" and consent:
-# http://localhost:3329/hcp/connect.
+# http://localhost:3329/connect-app.
 # A one-off "An equivalent index already exists" log at start is harmless.
 
 # 5. App on :3329 (from apps/learn-card-app), pointed at the brain, as in ../v1/README.md:
@@ -83,9 +83,9 @@ In another terminal (real TTY - Claude needs it for the OAuth callback listener)
 claude mcp add --transport http hcp-local http://127.0.0.1:18797/mcp
 claude mcp list            # hcp-local … ! Needs authentication
 claude mcp login hcp-local
-# The browser opens http://localhost:3329/hcp/connect?oauth_request=… (log in first if
+# The browser opens http://localhost:3329/connect-app?oauth_request=… (log in first if
 # asked; you come back to the same screen). It shows "Claude Code would like to see some
-# of your info", the categories, "1 hour", the App ID (did:web:127.0.0.1%3A18797:hcp:
+# of your info", the categories, a length picker on "4 hours", the App ID (did:web:127.0.0.1%3A18797:hcp:
 # oauth-clients:hcp_oauth_…) and the exact scopes. Allow -> the browser goes to
 # 127.0.0.1:18797/oauth/consent/complete -> Claude's callback; login succeeds.
 claude mcp list            # hcp-local … ✔ Connected
@@ -145,7 +145,7 @@ reads come back empty or `scope-denied`: tell it which purpose to use.
 | Demo-agent / Roadie                         | Claude + local MCP sidecar                               |
 | ------------------------------------------- | -------------------------------------------------------- |
 | Hits brain `:4319` + Neo4j; My info updates | `HCP_MCP_DEV_STORE=neo4j`: your local brain's Neo4j      |
-| Consent via app Allow link (`suggest-link`) | App `/hcp/connect` Allow with DID auth (dev form opt-in) |
+| Consent via app Allow link (`suggest-link`) | App `/connect-app` Allow with DID auth (dev form opt-in) |
 | Agent wrapper picks grant/demo identity     | Token=grant after Claude OAuth; no `grantId` in args     |
 | `canWrite` grants can active-write          | Seeded grant suggests only (`suggested: true`)           |
 | Purpose strings in CLI                      | MCP schema requires purpose **URL**                      |

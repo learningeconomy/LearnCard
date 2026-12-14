@@ -2,6 +2,8 @@ import { getLearnCardAiPassportContractUri, LaunchPadAppListItem } from 'learn-c
 import { isProductionNetwork } from 'learn-card-base/helpers/networkHelpers';
 import { networkStore } from 'learn-card-base/stores/NetworkStore';
 
+import learnCardLogo from '../../assets/images/learncard-circle-icon.svg';
+
 // this is an internal app ranking
 // ex:
 // category AI Tutor
@@ -32,7 +34,7 @@ export const aiPassportApps: (LaunchPadAppListItem & { url: string })[] = [
         id: 1,
         name: 'LearnCard AI',
         description: 'AI Tutoring by Learning Economy',
-        img: 'https://cdn.filestackcontent.com/Ja9TRvGVRsuncjqpxedb',
+        img: learnCardLogo,
         isConnected: false,
         displayInLaunchPad: true,
         handleConnect: () => {},

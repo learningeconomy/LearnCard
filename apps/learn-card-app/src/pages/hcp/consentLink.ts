@@ -38,6 +38,14 @@ export type OAuthSignIn = {
     scopes: string[];
     categories: [string, ...string[]];
     canWrite: boolean;
+    /**
+     * LC-2464: the host of a CIMD client_id URL (the only part of a CIMD client the AS
+     * has checked; the name is self-asserted), the redirect host, and whether every
+     * redirect is to this device. Absent on tickets from an older AS.
+     */
+    clientIdHost?: string;
+    redirectHost?: string;
+    localhostOnly?: boolean;
 };
 
 export type ParsedLink =
@@ -46,9 +54,28 @@ export type ParsedLink =
     | { kind: 'oauth'; signIn: OAuthSignIn }
     | { kind: 'bad'; problem: LinkProblem };
 
-/** The OAuth grant's purpose and duration: what the brain issues (oauth-consent.ts). */
+/** The OAuth grant's purpose: what the brain issues (oauth-consent.ts). */
 export const OAUTH_PURPOSE_CODE = 'https://learncard.com/hcp/purposes/app-access';
-export const OAUTH_DURATION: Duration = '1h';
+/**
+ * LC-2464 (decided 2 Dec 2026, HCP Draft 3 §6.1.4): the picker starts at 4 hours.
+ * "Ongoing" is never pre-selected; it is its own opt-in (OAUTH_ONGOING).
+ * Keep in step with OAUTH_DEFAULT_GRANT_DURATION in the brain.
+ */
+export const OAUTH_DEFAULT_DURATION = '4h' satisfies Duration;
+export const OAUTH_TEMPORARY_DURATIONS = ['1h', '4h', '24h'] as const satisfies readonly Duration[];
+export type OAuthTemporaryDuration = (typeof OAUTH_TEMPORARY_DURATIONS)[number];
+export const OAUTH_ONGOING = 'ongoing' satisfies Duration;
+
+/** What the brain's hcp.v1.oauth.approve takes for a picked length. */
+export const oauthApproveInput = (
+    ticket: string,
+    choice: { duration: OAuthTemporaryDuration; ongoing: boolean }
+):
+    | { ticket: string; duration: OAuthTemporaryDuration }
+    | { ticket: string; duration: typeof OAUTH_ONGOING; confirmOngoing: true } =>
+    choice.ongoing
+        ? { ticket, duration: OAUTH_ONGOING, confirmOngoing: true }
+        : { ticket, duration: choice.duration };
 
 const decodeJwtPayload = (token: string): Record<string, unknown> | null => {
     const parts = token.split('.');
@@ -69,11 +96,19 @@ const decodeJwtPayload = (token: string): Record<string, unknown> | null => {
 
 const SCOPE = /^hcp:([a-z0-9_]+):(read|write)$/;
 
-/** `/hcp/connect?oauth_request=<ticket>`; null when the ticket is unreadable or expired. */
+/** `/connect-app` or `/hcp/connect` `?oauth_request=<ticket>`; null when the ticket is unreadable or expired. */
 export const parseOAuthRequest = (ticket: string, now: Date): OAuthSignIn | null => {
     const claims = decodeJwtPayload(ticket);
     if (!claims || claims.typ !== 'hcp-oauth-request') return null;
-    const { client_name: name, client_did: did, scope, exp } = claims;
+    const {
+        client_name: name,
+        client_did: did,
+        scope,
+        exp,
+        client_id_host: clientIdHost,
+        redirect_host: redirectHost,
+        localhost_only: localhostOnly,
+    } = claims;
     if (typeof name !== 'string' || !name.trim() || typeof did !== 'string' || !DID.test(did))
         return null;
     if (typeof scope !== 'string' || typeof exp !== 'number') return null;
@@ -93,15 +128,26 @@ export const parseOAuthRequest = (ticket: string, now: Date): OAuthSignIn | null
         scopes,
         categories: [first, ...rest],
         canWrite: matches.some(match => match![2] === 'write'),
+        ...(typeof clientIdHost === 'string' && clientIdHost
+            ? { clientIdHost: clientIdHost.slice(0, 253) }
+            : {}),
+        ...(typeof redirectHost === 'string' && redirectHost
+            ? { redirectHost: redirectHost.slice(0, 253) }
+            : {}),
+        ...(typeof localhostOnly === 'boolean' ? { localhostOnly } : {}),
     };
 };
 
 /** What the consent screen shows for an OAuth sign-in. */
-export const requestFromOAuth = (signIn: OAuthSignIn, description: string): AccessRequest => ({
+export const requestFromOAuth = (
+    signIn: OAuthSignIn,
+    description: string,
+    duration: Duration = OAUTH_DEFAULT_DURATION
+): AccessRequest => ({
     client: { id: signIn.clientDid, name: signIn.clientName },
     categories: signIn.categories,
     purpose: { code: OAUTH_PURPOSE_CODE, description },
-    duration: OAUTH_DURATION,
+    duration,
     ...(signIn.canWrite ? { canSuggest: true } : {}),
 });
 

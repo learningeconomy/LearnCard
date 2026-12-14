@@ -69,15 +69,42 @@ export const brainServiceEnvironmentShape = {
     CLIENT_APP_PORT: optionalEnvironmentPort,
     LOGIN_PROVIDER_DID: optionalEnvironmentString,
     SIGNING_AUTHORITY_ENDPOINT: optionalEnvironmentUrl,
+    /** Pilot delegation as JSON mapping each issuer controller DID to its named delegate controller DID. */
+    RECOGNITION_APPROVAL_DELEGATES: optionalEnvironmentString,
+    /** Both values gate review and claim notifications to one enrolled pilot learner. */
+    RECOGNITION_NOTIFICATION_GRANT_ID: optionalEnvironmentString,
+    RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID: optionalEnvironmentString,
+    /** Exact draft grant dedicated to scheduled Friday Recognition notifications. */
+    RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID: optionalEnvironmentString,
     APP_STORE_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_QUEUE_URL: optionalEnvironmentUrl,
     CAMPAIGN_UNSUBSCRIBE_SECRET: optionalEnvironmentString,
     CAMPAIGN_APP_ORIGINS: optionalEnvironmentString,
-    /** HCP OAuth AS base URL that hcp.v1.oauth.approve completes sign-ins on (local AS only). */
+    /** Local dev only: the one HCP OAuth AS hcp.v1.oauth.approve completes sign-ins on. */
     HCP_OAUTH_ISSUER_URL: optionalEnvironmentUrl,
-    /** HS256 secret shared with that AS (request tickets, consent assertions). */
+    /** Local dev only: derives the ES384 dev signing key. Refused in production (LC-2464). */
     HCP_OAUTH_TOKEN_SECRET: optionalEnvironmentString,
+    /**
+     * LC-2464: JSON array of `auth.<tenant>` AS records (`[]` by default; the official
+     * deploy sets it through HCP_OAUTH_DEPLOYMENT). See src/hcp/v1/service/oauth-tenants.ts.
+     */
+    HCP_OAUTH_TENANTS: optionalEnvironmentString,
+    /**
+     * LC-2464: opt-in switch for the HCP OAuth AS on an official deploy, read before this
+     * schema by src/config/stageConfig.ts. Unset everywhere else. See hcpOAuthDeployment.ts.
+     */
+    HCP_OAUTH_DEPLOYMENT: optionalEnvironmentString,
+    /**
+     * LC-2464: KMS key (ECC_NIST_P384, SIGN_VERIFY) that signs HCP OAuth JWTs. The official
+     * deploy sets it next to HCP_OAUTH_TENANTS through HCP_OAUTH_DEPLOYMENT
+     * (src/config/hcpOAuthDeployment.ts), as the alias serverless.yml declares
+     * (`alias/<service>-<stage>-hcp-oauth-signing`). With public tenants and no key, the AS
+     * refuses to start.
+     */
+    HCP_OAUTH_KMS_KEY_ID: optionalEnvironmentString,
+    /** LC-2464: serve RFC 7591 registration on the AS ("false" turns it off). */
+    HCP_OAUTH_DCR_ENABLED: optionalEnvironmentString,
     POSTMARK_BROADCAST_STREAM: z.string().trim().min(1).default('broadcast'),
     CAMPAIGN_EMAIL_PAGE_SIZE: z.preprocess(
         value => (value === '' ? undefined : value),
@@ -472,6 +499,21 @@ export const getInboxBatchRuntimeEnvironment = (): InboxBatchRuntimeEnvironment 
     });
 
 export type BrainServiceEnvironment = z.output<typeof brainServiceEnvironmentSchema>;
+
+const recognitionOAuthRuntimeEnvironmentSchema = z.object({
+    RECOGNITION_OAUTH_ISSUER_URL: optionalEnvironmentUrl,
+    RECOGNITION_RESOURCE_URL: optionalEnvironmentUrl,
+    RECOGNITION_SITE_URL: optionalEnvironmentUrl,
+    RECOGNITION_OAUTH_BROKER_KEY: optionalEnvironmentString,
+    RECOGNITION_OAUTH_SIGNING_KEY: optionalEnvironmentString,
+});
+
+export const getRecognitionOAuthRuntimeEnvironment = () =>
+    parseEnvironment(recognitionOAuthRuntimeEnvironmentSchema, process.env, {
+        project: 'brain-service Recognition OAuth',
+        source: 'process environment',
+        examplePath: 'services/learn-card-network/recognition-mcp/STAGING.md',
+    });
 
 export const parseBrainServiceEnvironment = (
     raw: Record<string, unknown>,

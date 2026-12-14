@@ -9,7 +9,7 @@ describe('HCP OAuth client registration', () => {
         const store = createMemoryHcpV1Store();
         const outcome = await registerThenRestart(() => store);
         expect(outcome.afterRestart.status).toBe(302);
-        expect(outcome.afterRestart.location).toMatch(/^http:\/\/app\.test\/hcp\/connect\?/);
+        expect(outcome.afterRestart.location).toMatch(/^http:\/\/app\.test\/connect-app\?/);
     });
 
     it('explains every invalid_client', async () => {

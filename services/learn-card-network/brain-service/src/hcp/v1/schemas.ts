@@ -536,7 +536,16 @@ export const GrantIdInputSchema = z.object({ grantId: Id });
  * LearnCard addition: the signed-in subject allows an HCP OAuth client. `ticket` is
  * the AS's signed request (`/hcp/connect?oauth_request=`); see service/oauth-consent.ts.
  */
-export const OAuthApproveInputSchema = z.object({ ticket: z.string().min(1).max(8192) });
+export const OAuthDenyInputSchema = z.object({ ticket: z.string().min(1).max(8192) });
+/**
+ * `duration` defaults to 4h (OAUTH_DEFAULT_GRANT_DURATION). A temporary grant is at most
+ * 24h (§6.1.3). `ongoing` makes a persistent grant and needs `confirmOngoing: true`, the
+ * separate act HCP Draft 3 §6.1.4 asks for.
+ */
+export const OAuthApproveInputSchema = OAuthDenyInputSchema.extend({
+    duration: z.enum(['1h', '4h', '24h', 'ongoing']).optional(),
+    confirmOngoing: z.boolean().optional(),
+});
 export const OAuthApproveResultSchema = z.object({
     /** The AS's `/oauth/consent/complete?assertion=` URL; open it to finish signing in. */
     completeUrl: z.string(),
@@ -587,6 +596,11 @@ export const READ_DENIED_EVENT = 'https://learncard.com/hcp/v1/events/read-denie
  * Context Client suggested, so it became active. Dismissing one is `context.withdrawn`.
  */
 export const SUGGESTION_ACCEPTED_EVENT = 'https://learncard.com/hcp/v1/events/suggestion-accepted';
+/**
+ * LearnCard addition (LC-2464): an OAuth refresh token was presented again outside the
+ * rotation grace window, so its token family was revoked. The grant is untouched.
+ */
+export const REFRESH_REUSE_EVENT = 'https://learncard.com/hcp/v1/events/refresh-token-reuse';
 
 /**
  * Event types v1 records (Draft 3 §8.1). State changes commit with their event;
@@ -604,6 +618,7 @@ export const AuditEventTypeSchema = z.enum([
     'grant.expired',
     READ_DENIED_EVENT,
     SUGGESTION_ACCEPTED_EVENT,
+    REFRESH_REUSE_EVENT,
 ]);
 export type AuditEventType = z.infer<typeof AuditEventTypeSchema>;
 

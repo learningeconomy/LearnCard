@@ -45,10 +45,73 @@ it('serializes program creation and freezes replacement across consent and withd
         audienceVersion: (await get()).audienceVersion,
     });
     const remove = { contractUri, recipients: [], dryRun: false };
+    const removeDirectly = () =>
+        owner.contracts.removeContractRecipient({ contractUri, recipient: recipient.profileId });
     await expect(owner.contracts.reconcileReferralAudience(remove)).rejects.toThrow(/new contract/);
+    await expect(removeDirectly()).rejects.toThrow(/Recipients are frozen/);
     await learner.contracts.withdrawConsent({ uri: termsUri });
     await expect(owner.contracts.reconcileReferralAudience(remove)).rejects.toThrow(/new contract/);
+    await expect(removeDirectly()).rejects.toThrow(/Recipients are frozen/);
     expect((await get()).recipients?.map(p => p.profileId)).toEqual([recipient.profileId]);
+}, 60000);
+
+it('locks a named referral outcome issuer after first consent on the ordinary update API', async () => {
+    const [owner, learner, original, replacement] = await Promise.all([
+        actor(),
+        actor(),
+        actor(),
+        actor(),
+    ]);
+    const create = (referralProgram?: string) =>
+        owner.contracts.createConsentFlowContract({
+            name: referralProgram ?? 'Ordinary writer contract',
+            ...(referralProgram && { referralProgram }),
+            contract: normalContract,
+            writers: [original.profileId],
+        });
+    const updateWriter = (uri: string, writer: string, dryRun: boolean) =>
+        owner.contracts.updateConsentFlowContract({
+            uri,
+            changes: { writers: [writer] },
+            reason: 'Change the outcome issuer',
+            dryRun,
+        });
+    const contractUri = await create('Lock the outcome issuer');
+    await expect(updateWriter(contractUri, replacement.profileId, false)).resolves.toMatchObject({
+        version: 2,
+    });
+
+    const { termsUri } = await learner.contracts.consentToContract({
+        contractUri,
+        terms: normalFullTerms,
+    });
+    for (const dryRun of [true, false])
+        await expect(updateWriter(contractUri, original.profileId, dryRun)).rejects.toThrow(
+            /outcome issuer is frozen/
+        );
+    await learner.contracts.withdrawConsent({ uri: termsUri });
+    await expect(updateWriter(contractUri, original.profileId, false)).rejects.toThrow(
+        /outcome issuer is frozen/
+    );
+    await expect(
+        owner.contracts.reconcileReferralAudience({ contractUri, recipients: [], dryRun: true })
+    ).resolves.toMatchObject({ writers: [replacement.profileId], frozen: true });
+
+    // Freezing parties does not prevent a consented program from changing its data terms.
+    await expect(
+        owner.contracts.updateConsentFlowContract({
+            uri: contractUri,
+            changes: { contract: { read: { personal: { name: { required: true } } } } },
+            reason: 'Require the learner name for the referral',
+        })
+    ).resolves.toMatchObject({ version: 3, kind: 'requires_consent' });
+
+    const ordinaryUri = await create();
+    await learner.contracts.consentToContract({ contractUri: ordinaryUri, terms: normalFullTerms });
+    await expect(updateWriter(ordinaryUri, replacement.profileId, false)).resolves.toMatchObject({
+        version: 2,
+        kind: 'requires_consent',
+    });
 }, 60000);
 
 it('rejects a listing-owned contract even when the preview would make no changes', async () => {

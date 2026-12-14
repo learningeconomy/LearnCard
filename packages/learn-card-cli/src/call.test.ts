@@ -34,6 +34,7 @@ import {
 } from './call';
 import {
     CHAIN_METHODS,
+    ETHEREUM_METHODS,
     READ_ALLOWLIST,
     SECRET_METHODS,
     STATIC_INVOKE_METHODS,
@@ -45,7 +46,11 @@ import { CIRCULAR, REDACTED, TRUNCATED, toJsonSafe } from './serialize';
 import type { JsonInputIo } from './json-input';
 import type { RunCommand } from './doctor';
 import { METHOD_SIGNATURES } from './generated/method-signatures';
-import { PLUGIN_METHOD_BLOCKS, parseMethodBlock } from '../scripts/method-signatures';
+import {
+    OPTIONAL_PLUGIN_METHOD_BLOCKS,
+    PLUGIN_METHOD_BLOCKS,
+    parseMethodBlock,
+} from '../scripts/method-signatures';
 
 const SEED = 'a'.repeat(64);
 let cwd: string;
@@ -169,9 +174,10 @@ describe('classifyMethod', () => {
 
 describe('method catalog matches the plugin type definitions', () => {
     const repoRoot = path.resolve(__dirname, '../../..');
-    const blocks = PLUGIN_METHOD_BLOCKS;
 
-    const declaredMethods = async (): Promise<Set<string>> => {
+    const declaredMethods = async (
+        blocks: readonly (readonly [string, string])[] = PLUGIN_METHOD_BLOCKS
+    ): Promise<Set<string>> => {
         const names = new Set<string>();
         for (const [file, start] of blocks) {
             const source = await fs.readFile(path.join(repoRoot, file), 'utf8');
@@ -192,10 +198,20 @@ describe('method catalog matches the plugin type definitions', () => {
         expect(new Set(STATIC_INVOKE_METHODS).size).toBe(STATIC_INVOKE_METHODS.length);
     });
 
-    it('covers every method of the plugins a seeded network wallet installs', async () => {
+    it('covers every method of the default plugins a seeded network wallet installs', async () => {
         const declared = await declaredMethods();
         const missing = [...declared].filter(name => !STATIC_INVOKE_METHODS.includes(name));
         expect(missing).toEqual([]);
+    });
+
+    it('tracks optional Ethereum plugin methods separately from default methods', async () => {
+        const ethereumDeclared = await declaredMethods(OPTIONAL_PLUGIN_METHOD_BLOCKS);
+
+        expect([...ETHEREUM_METHODS].sort()).toEqual([...ethereumDeclared].sort());
+
+        for (const name of ETHEREUM_METHODS) {
+            expect(STATIC_INVOKE_METHODS).not.toContain(name);
+        }
     });
 
     it('override lists only name real methods', () => {
@@ -708,9 +724,32 @@ describe('on-chain methods (--chain)', () => {
     const chainWallet = (network: unknown, transferTokens = vi.fn(async () => '0xhash')) =>
         fakeWallet({ transferTokens, getCurrentNetwork: () => network });
 
-    it('lists transferTokens as an on-chain method that exists in the catalog', () => {
+    it('lists transferTokens as an on-chain method in the optional Ethereum catalog', () => {
         expect([...CHAIN_METHODS]).toEqual(['transferTokens']);
-        for (const name of CHAIN_METHODS) expect(STATIC_INVOKE_METHODS).toContain(name);
+        for (const name of CHAIN_METHODS) expect(ETHEREUM_METHODS.has(name)).toBe(true);
+    });
+
+    it('refuses Ethereum read methods without --chain before any I/O', async () => {
+        expect(await failCode(runCall('getEthereumAddress', {}, noIo))).toBe('CHAIN_REQUIRED');
+        expect(await failCode(runCall('getBalance', {}, noIo))).toBe('CHAIN_REQUIRED');
+        expect(mocks.initLearnCard).not.toHaveBeenCalled();
+    });
+
+    it('enables Ethereum plugin when --chain is passed for Ethereum read methods', async () => {
+        const getEthereumAddress = vi.fn(() => '0xabc');
+        mocks.initLearnCard.mockResolvedValue(
+            fakeWallet({ getEthereumAddress, getCurrentNetwork: () => 'sepolia' })
+        );
+        await runCall('getEthereumAddress', { chain: 'sepolia' }, noIo);
+        expect(mocks.initLearnCard).toHaveBeenCalledWith(
+            expect.objectContaining({ ethereumConfig: { network: 'sepolia' } })
+        );
+        expect(getEthereumAddress).toHaveBeenCalledTimes(1);
+        expect(out.result).toMatchObject({
+            method: 'getEthereumAddress',
+            chain: 'sepolia',
+            result: '0xabc',
+        });
     });
 
     it('refuses transferTokens with --write but without --chain, before any I/O', async () => {
@@ -728,14 +767,15 @@ describe('on-chain methods (--chain)', () => {
         expect(mocks.initLearnCard).not.toHaveBeenCalled();
     });
 
-    it('dry-run shows the plugin default chain and that --chain is required', async () => {
+    it('dry-run shows that Ethereum is off by default and --chain is required', async () => {
         await runCall('transferTokens', { dryRun: true, write: true, network: 'staging' }, noIo);
         expect(mocks.initLearnCard).not.toHaveBeenCalled();
         expect(out.result).toMatchObject({
             network: STAGING_NETWORK,
             allowed: false,
+            known: true,
             chain: {
-                effective: 'mainnet',
+                effective: null,
                 requested: null,
                 pluginDefault: 'mainnet',
                 required: true,
@@ -829,14 +869,20 @@ describe('on-chain methods (--chain)', () => {
         expect(mocks.initLearnCard).not.toHaveBeenCalled();
     });
 
-    it('--list marks on-chain methods', async () => {
+    it('--list omits Ethereum methods by default and includes them with --chain', async () => {
         await fs.rm(path.join(cwd, '.env'));
         await runCall(undefined, { list: true }, noIo);
-        const methods = (out.result as { methods: { name: string; chain?: true }[] }).methods;
-        expect(methods.find(entry => entry.name === 'transferTokens')).toMatchObject({
+        const defaultMethods = (out.result as { methods: { name: string; chain?: true }[] })
+            .methods;
+        expect(defaultMethods.find(entry => entry.name === 'transferTokens')).toBeUndefined();
+        expect(defaultMethods.find(entry => entry.name === 'getBalance')).toBeUndefined();
+
+        await runCall(undefined, { list: true, chain: 'sepolia' }, noIo);
+        const chainMethods = (out.result as { methods: { name: string; chain?: true }[] }).methods;
+        expect(chainMethods.find(entry => entry.name === 'transferTokens')).toMatchObject({
             chain: true,
         });
-        expect(methods.find(entry => entry.name === 'getBalance')?.chain).toBeUndefined();
+        expect(chainMethods.find(entry => entry.name === 'getBalance')?.chain).toBeUndefined();
     });
 });
 
@@ -926,8 +972,10 @@ describe('call --describe', () => {
         }
     );
 
-    it('every catalogued method has a generated signature', () => {
-        const missing = STATIC_INVOKE_METHODS.filter(name => !METHOD_SIGNATURES[name]);
+    it('every catalogued and optional Ethereum method has a generated signature', () => {
+        const missing = [...STATIC_INVOKE_METHODS, ...ETHEREUM_METHODS].filter(
+            name => !METHOD_SIGNATURES[name]
+        );
         expect(missing).toEqual([]);
     });
 
@@ -987,6 +1035,11 @@ describe('call --describe', () => {
         expect(out.result.needs).toEqual(['--show-secret']);
         await runCall('transferTokens', { describe: true }, noIo);
         expect(out.result.needs).toEqual(['--write', '--chain <name>']);
+        await runCall('getEthereumAddress', { describe: true }, noIo);
+        expect(out.result.needs).toEqual(['--chain <name>']);
+        await runCall('generateSecp256k1KeyFromBytes', { describe: true }, noIo);
+        expect(String(out.result.doc)).toMatch(/hazmat/i);
+        expect(String(out.result.doc)).toMatch(/do not pass a LearnCard seed/i);
     });
 
     it('keeps stderr quiet in --json mode', async () => {

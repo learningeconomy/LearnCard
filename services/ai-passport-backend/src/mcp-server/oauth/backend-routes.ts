@@ -15,6 +15,7 @@ import { AUTH_CHALLENGE_TTL_SECONDS } from '../../constants/env';
 import { BACKEND_URL, OAUTH_ENDPOINTS } from '../constants';
 import { handleAuthorize, handleCallback, handleTokenExchange } from './backend-controllers';
 import { registerClient } from './clients';
+import { buildAuthorizationServerMetadata } from './metadata';
 
 type JsonResponseFn = (data: any, status?: number) => Response;
 
@@ -184,17 +185,7 @@ export async function handleMcpOAuthRoute(
             }
 
             // Static metadata - no controller needed
-            return jsonResponse({
-                issuer: BACKEND_URL,
-                authorization_endpoint: `${BACKEND_URL}${OAUTH_ENDPOINTS.AUTHORIZE}`,
-                token_endpoint: `${BACKEND_URL}${OAUTH_ENDPOINTS.TOKEN}`,
-                registration_endpoint: `${BACKEND_URL}${OAUTH_ENDPOINTS.REGISTER}`,
-                response_types_supported: ['code'],
-                grant_types_supported: ['authorization_code', 'refresh_token'],
-                code_challenge_methods_supported: ['S256', 'plain'],
-                token_endpoint_auth_methods_supported: ['none', 'client_secret_basic'],
-                scopes_supported: ['mcp:read', 'mcp:write'],
-            });
+            return jsonResponse(buildAuthorizationServerMetadata(BACKEND_URL));
         }
 
         case OAUTH_ENDPOINTS.REGISTER: {

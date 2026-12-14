@@ -22,7 +22,7 @@ export const DEFAULT_SIDE_MENU_ROOT_LINKS: SideMenuLink[] = [
 
 /**
  * Secondary (category) links are removed from the default LearnCard nav
- * (LC-1921). These pages remain routed in Routes.tsx and are reached via
+ * (LC-1921). These pages remain routed in AppRoutes.tsx and are reached via
  * Passport / deep links. Kept as an empty array so tenant themes can still
  * override `sideMenuSecondaryLinks` to inject categories.
  */

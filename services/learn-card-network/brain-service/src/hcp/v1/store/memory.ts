@@ -10,6 +10,7 @@ import type {
     StoredEvent,
     StoredGrant,
     StoredOAuthClient,
+    StoredRefreshToken,
 } from './port';
 import type { EntryStatus, GrantStatus } from '../schemas';
 
@@ -30,6 +31,7 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
     const refs = new Map<string, string>();
     const grants = new Map<string, StoredGrant>();
     const oauthClients = new Map<string, StoredOAuthClient>();
+    const refreshTokens = new Map<string, StoredRefreshToken>();
     const events: StoredEvent[] = [];
 
     /**
@@ -216,6 +218,8 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
                 versions.delete(id);
             }
             for (const id of grantIds) grants.delete(id);
+            for (const [hash, token] of refreshTokens)
+                if (token.subjectDid === subjectDid) refreshTokens.delete(hash);
             for (let i = events.length - 1; i >= 0; i -= 1)
                 if (events[i]!.subjectDid === subjectDid) events.splice(i, 1);
         },
@@ -227,6 +231,49 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
         async getOAuthClient(clientId): Promise<StoredOAuthClient | null> {
             const client = oauthClients.get(clientId);
             return client ? clone(client) : null;
+        },
+
+        async insertRefreshToken(token): Promise<void> {
+            if (refreshTokens.has(token.tokenHash)) throw new Error('duplicate refresh token');
+            refreshTokens.set(token.tokenHash, clone(token));
+        },
+
+        async getRefreshToken(tokenHash): Promise<StoredRefreshToken | null> {
+            const token = refreshTokens.get(tokenHash);
+            return token ? clone(token) : null;
+        },
+
+        async rotateRefreshToken(tokenHash, next, _at): Promise<boolean> {
+            const current = refreshTokens.get(tokenHash);
+            if (!current || current.status !== 'active') return false;
+            if (refreshTokens.has(next.tokenHash)) throw new Error('duplicate refresh token');
+            refreshTokens.set(tokenHash, {
+                ...current,
+                status: 'rotated',
+                replacedByHash: next.tokenHash,
+            });
+            refreshTokens.set(next.tokenHash, clone(next));
+            return true;
+        },
+
+        async revokeRefreshFamily(familyId, reason, _at): Promise<number> {
+            let changed = 0;
+            for (const [hash, token] of refreshTokens)
+                if (token.familyId === familyId && token.status !== 'revoked') {
+                    refreshTokens.set(hash, { ...token, status: 'revoked', revokedReason: reason });
+                    changed += 1;
+                }
+            return changed;
+        },
+
+        async revokeRefreshTokensForGrant(grantId, reason, _at): Promise<number> {
+            let changed = 0;
+            for (const [hash, token] of refreshTokens)
+                if (token.grantId === grantId && token.status !== 'revoked') {
+                    refreshTokens.set(hash, { ...token, status: 'revoked', revokedReason: reason });
+                    changed += 1;
+                }
+            return changed;
         },
     };
 };

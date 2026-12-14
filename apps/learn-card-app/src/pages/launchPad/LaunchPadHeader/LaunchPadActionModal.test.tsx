@@ -11,8 +11,9 @@ const state = vi.hoisted(() => ({
     isAiLoading: false,
 }));
 
-vi.mock('react-router-dom', () => ({
-    useHistory: () => ({ push: vi.fn(), location: { pathname: '/launchpad' } }),
+vi.mock('react-router', () => ({
+    useNavigate: () => vi.fn(),
+    useLocation: () => ({ pathname: '/launchpad' }),
 }));
 vi.mock('learn-card-base', async importOriginal => ({
     ...(await importOriginal<typeof import('learn-card-base')>()),

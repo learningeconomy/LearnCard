@@ -2,7 +2,6 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VC } from '@learncard/types';
-import type * as IonicReact from '@ionic/react';
 import { clrMixedCareerRecord } from '@learncard/credential-library';
 import { createClrVerificationSnapshot } from 'learn-card-base/helpers/credentials/clr/verification';
 import type { ClrTranscriptDisplayModel } from 'learn-card-base/helpers/credentials/clr/renderer';
@@ -15,14 +14,16 @@ const mocks = vi.hoisted(() => ({
     track: vi.fn(),
 }));
 
-vi.mock('react-router-dom', () => ({ useHistory: () => ({ replace: vi.fn() }) }));
-vi.mock('@ionic/react', async importOriginal => ({
-    ...(await importOriginal<typeof IonicReact>()),
-    IonPage: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    IonSpinner: () => null,
-    useIonAlert: () => [vi.fn(), vi.fn()],
-    IonIcon: () => null,
+vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('learn-card-base/ui/chrome', async importOriginal => ({
+    ...(await importOriginal<typeof import('learn-card-base/ui/chrome')>()),
+    AppPage: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
 }));
+vi.mock('learn-card-base/ui/feedback/AppSpinner', () => ({ AppSpinner: () => null }));
+vi.mock('learn-card-base/ui/overlays/useAppAlert', () => ({
+    useAppAlert: () => [vi.fn(), vi.fn()],
+}));
+vi.mock('learn-card-base/ui/icon', () => ({ AppIcon: () => null }));
 vi.mock('@learncard/react', () => ({ getVCDisplayCardVariant: () => 'certificate' }));
 vi.mock('learn-card-base', () => ({
     getLogger: () => ({ info: vi.fn(), error: vi.fn() }),

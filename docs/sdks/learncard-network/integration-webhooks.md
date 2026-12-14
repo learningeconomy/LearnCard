@@ -540,6 +540,7 @@ global without sharing class LearnCardWebhook {
 - A failed or rejected delivery never removes the record from the feed. Failed deliveries are not replayed after you fix your endpoint; read the feed to catch up.
 - **Disabling contract events stops deliveries.** Records that were still waiting, for a first attempt or for a retry, are closed without being sent (delivery failure reason `disabled`). They stay in the feed. Records from before a disable are not sent after events are enabled again; read the feed to catch up.
 - Use [`getIntegrationWebhook`](#read-configuration-and-health) to see whether deliveries are arriving, why the last one failed, and how many are waiting.
+- To check a specific delivery, call `getIntegrationEventDelivery(integrationId, eventId)` with the event record's `eventId`. The result includes the delivery state and delivery key. It returns `null` when the event is missing or has expired.
 - Records written while the Integration had no `webhookUrl` are feed-only. They are not sent later when a URL is added.
 
 ## Read the feed
@@ -712,12 +713,13 @@ An event tells you that something changed. It is not permission to use data. Bef
 
 ## Reference
 
-| SDK method                               | REST route                                     | Scope                 |
-| ---------------------------------------- | ---------------------------------------------- | --------------------- |
-| `setIntegrationWebhook(id, url \| null)` | `POST /integration/{id}/webhook`               | `integrations:write`  |
-| `getIntegrationWebhook(id)`              | `GET /integration/{id}/webhook`                | `integrations:read`   |
-| `sendIntegrationTestEvent(id)`           | `POST /integration/{id}/webhook/test`          | `integrations:write`  |
-| `rotateIntegrationWebhookSecret(id)`     | `POST /integration/{id}/webhook-secret/rotate` | `integrations:write`  |
-| `updateIntegration(id, updates)`         | `POST /integration/update/{id}`                | `integrations:write`  |
-| `getIntegrationEvents(id, options?)`     | `GET /integration/{id}/events`                 | `integrations:read`   |
-| `getContractConnections(uri, options?)`  | `GET /consent-flow-contracts/connections`      | `contracts-data:read` |
+| SDK method                                 | REST route                                        | Scope                 |
+| ------------------------------------------ | ------------------------------------------------- | --------------------- |
+| `setIntegrationWebhook(id, url \| null)`   | `POST /integration/{id}/webhook`                  | `integrations:write`  |
+| `getIntegrationWebhook(id)`                | `GET /integration/{id}/webhook`                   | `integrations:read`   |
+| `sendIntegrationTestEvent(id)`             | `POST /integration/{id}/webhook/test`             | `integrations:write`  |
+| `rotateIntegrationWebhookSecret(id)`       | `POST /integration/{id}/webhook-secret/rotate`    | `integrations:write`  |
+| `updateIntegration(id, updates)`           | `POST /integration/update/{id}`                   | `integrations:write`  |
+| `getIntegrationEvents(id, options?)`       | `GET /integration/{id}/events`                    | `integrations:read`   |
+| `getIntegrationEventDelivery(id, eventId)` | `GET /integration/{id}/events/{eventId}/delivery` | `integrations:read`   |
+| `getContractConnections(uri, options?)`    | `GET /consent-flow-contracts/connections`         | `contracts-data:read` |

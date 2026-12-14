@@ -32,6 +32,7 @@ const ping = defineMcpTool({
 const app = createMcpApp({
     serverInfo: { name: 'my-mcp', version: '1.0.0' },
     tools: [ping],
+    allowedOrigins: [new URL(mcpServerUrl).origin],
     auth: {
         provider: createOAuthProxyProvider({
             authorizationServerUrl,
@@ -47,6 +48,21 @@ listenMcpApp(app, { port: 3000 });
 ```
 
 The AI Passport backend (`services/ai-passport-backend/src/mcp-server/app.ts`) is the reference host.
+
+Supply `allowedOrigins` when the app owns browser origin validation. Requests without an `Origin` header can still reach bearer verification. Hosts that validate origins at an outer boundary can omit this option.
+
+## MCP App cards
+
+Register static HTML as an app resource and link it from the tool that supplies the card's data.
+
+```ts
+const uiResourceUri = 'ui://cards/preview.html';
+const uiResources = [{ uri: uiResourceUri, name: 'Badge preview', html: '<h1>Badge preview</h1>' }];
+```
+
+Pass `uiResources` to `createMcpApp` and add the matching `uiResourceUri` to the tool options passed to `defineMcpTool`. Each resource needs a unique `ui://` URI with a host. The tool returns its data as structured content, and an MCP Apps-capable client can fetch the card HTML after bearer authentication.
+
+The app validates the configuration at startup. If `tools` is a function, its returned tools must reference registered UI resources on every request. A missing reference during a request produces a sanitized 500 and a content-free `request_failed` event.
 
 ## Bearer verification errors
 

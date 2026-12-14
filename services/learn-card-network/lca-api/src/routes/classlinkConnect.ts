@@ -9,6 +9,8 @@ import { getClassLinkConfig, getClassLinkTenant } from '@helpers/classlink.confi
 import { ClassLinkProviderUnavailable, ClassLinkTokenInvalid } from '@helpers/classlink.errors';
 import {
     classLinkExchangeInput,
+    getSchoolEmailClaim,
+    hasRecognizedClassLinkRole,
     isClassLinkStudent,
     verifyClassLinkExchange,
 } from '@helpers/classlinkExchange.helpers';
@@ -16,12 +18,20 @@ import { resolveStateStudentId } from '@helpers/classlink.stateId';
 import { classLinkFirebaseUid, sealStateStudentId } from '@helpers/classlinkPii.helpers';
 import { releaseClassLinkFirebaseEmail } from '@helpers/classlinkFirebaseUser.helpers';
 import {
+    canRenewSchoolEmailWithPlaceholder,
+    demotePersonalEmail,
+    getFirebaseUserByEmailOrUndefined,
+    persistClassLinkSchoolIdentity,
+    markDemotePending,
+    withEmailChangeLock,
+} from '@helpers/classlinkPrimaryEmail.helpers';
+import { getAdminAuth } from '@helpers/firebaseAdminAuth.helpers';
+import {
     findClassLinkIdentitiesForAccount,
     getAccountDids,
     isOrphanedClassLinkIdentity,
 } from '@helpers/classlinkContext.helpers';
 import { clearNotStudentCache } from '@accesslayer/preferences/privacyLock';
-import { isSyntheticEmail } from '@helpers/syntheticEmail.helpers';
 import { isRateLimited, recordFailure } from '@helpers/rate-limit.helpers';
 import {
     findAuthSubjectByIdentityKey,
@@ -30,7 +40,7 @@ import {
 } from '../models/AuthSubject';
 import {
     findClassLinkIdentityByIdentityKey,
-    upsertClassLinkIdentity,
+    type MongoClassLinkIdentityType,
 } from '../models/ClassLinkIdentity';
 import { enforceMinorPreferences } from '../models/Preferences';
 import { findUserKeyByDid, type MongoUserKeyType } from '../models/UserKey';
@@ -54,6 +64,33 @@ const findAccountSubject = async (userKey: MongoUserKeyType): Promise<string | u
         `email:${contactMethod.value.trim().toLowerCase()}`
     );
     return record?.subject;
+};
+
+/**
+ * Demote an identity's promoted personal email before School Connect moves it to another uid.
+ * Never fails the connect: a busy lock or an error records `demotePending`, which the
+ * continuity reconcile and the login orphan guard cover.
+ */
+const demoteMovedPrimaryEmail = async (
+    identity: MongoClassLinkIdentityType,
+    userKey: MongoUserKeyType
+): Promise<void> => {
+    try {
+        await withEmailChangeLock(userKey.primaryDid, async lock => {
+            const fresh = await findClassLinkIdentityByIdentityKey(identity.identityKey);
+            if (fresh?.primaryEmail)
+                await demotePersonalEmail({
+                    auth: getAdminAuth(),
+                    identity: fresh,
+                    userKey,
+                    reason: 'identity_moved',
+                    lock,
+                });
+        });
+    } catch {
+        console.warn('classlink.primary_email.demote_deferred', { reason: 'identity_moved' });
+        await markDemotePending(identity.identityKey, 'identity_moved').catch(() => undefined);
+    }
 };
 
 const connectionOutput = z.object({
@@ -167,16 +204,7 @@ export const connectProcedures = {
                         "School Connect isn't available for your account yet."
                     );
                 }
-                const claimed = (claims.email?.trim() || claims.or_email?.trim())?.toLowerCase();
-                const email = claimed && !isSyntheticEmail(claimed) ? claimed : undefined;
-                // Same trust rule as sign-in: a district-asserted email is only treated as
-                // verified for an allowlisted domain without email_verified: false.
-                const emailTrusted =
-                    email !== undefined &&
-                    tenant.allowedEmailDomains.some(
-                        domain => domain.toLowerCase() === email.split('@')[1]
-                    ) &&
-                    claims.email_verified !== false;
+                const { email, emailTrusted, exactVerified } = getSchoolEmailClaim(claims, tenant);
                 const attrs = {
                     ...(emailTrusted ? { email } : {}),
                     emailVerified: emailTrusted,
@@ -200,27 +228,71 @@ export const connectProcedures = {
                     subject = linked.subject;
                 }
 
+                // Moving the identity to another uid: the old uid (T) stops being its sign-in, so
+                // its promoted personal email is demoted first (under the email-change lock);
+                // continuity then asks for the email again on this account.
+                if (existing && existing.firebaseUid !== uid && existing.primaryEmail)
+                    await demoteMovedPrimaryEmail(existing, userKey);
+
                 const isStudent = existing?.isMinorHint === true || isClassLinkStudent(claims);
                 const lastAuthTime = new Date(claims.iat * 1000);
-                await upsertClassLinkIdentity({
-                    identityKey,
-                    tenantId,
-                    sub: claims.sub,
-                    role: claims.classLink_role ?? '',
-                    ...(email ? { email } : {}),
-                    sealedStateStudentId: sealStateStudentId(
-                        await resolveStateStudentId(claims, tenant),
+                let linkSchoolEmail = false;
+                const adminAuth = getAdminAuth();
+                if (email && exactVerified && adminAuth && firebaseUid === uid) {
+                    const holder = await getFirebaseUserByEmailOrUndefined(adminAuth, email);
+                    linkSchoolEmail =
+                        !holder ||
+                        holder.uid === uid ||
+                        holder.uid === classLinkFirebaseUid(identityKey) ||
+                        (existing?.firebaseUid === uid &&
+                            (await canRenewSchoolEmailWithPlaceholder(
+                                existing,
+                                email,
+                                exactVerified,
+                                holder
+                            )));
+                }
+                await persistClassLinkSchoolIdentity(
+                    {
                         identityKey,
+                        tenantId,
+                        sub: claims.sub,
+                        role: claims.classLink_role ?? '',
+                        ...(email ? { email } : {}),
+                        sealedStateStudentId: sealStateStudentId(
+                            await resolveStateStudentId(claims, tenant),
+                            identityKey,
+                            lastAuthTime,
+                            config.maxAuthAgeSeconds
+                        ),
+                        state: tenant.state,
+                        firebaseUid: uid,
+                        subject,
+                        ...(userKey.primaryDid ? { primaryDid: userKey.primaryDid } : {}),
                         lastAuthTime,
-                        config.maxAuthAgeSeconds
-                    ),
-                    state: tenant.state,
-                    firebaseUid: uid,
-                    subject,
-                    ...(userKey.primaryDid ? { primaryDid: userKey.primaryDid } : {}),
-                    lastAuthTime,
-                    isMinorHint: isStudent,
-                });
+                        isMinorHint: isStudent,
+                        // Whether that hint rests on a recognized role (continuity fails closed otherwise).
+                        studentStatusKnown: isStudent || hasRecognizedClassLinkRole(claims),
+                    },
+                    {
+                        linkSchoolEmail,
+                        exactVerified,
+                        afterIdentitySaved: async () => {
+                            // Lock every DID before continuing with email association. The
+                            // durable lock wins over any cached non-student answer.
+                            const accountDids = [
+                                ...new Set([
+                                    ctx.user.did,
+                                    ctx.user.accountDid,
+                                    ...getAccountDids(userKey),
+                                ]),
+                            ];
+                            if (isStudent)
+                                await Promise.all(accountDids.map(d => enforceMinorPreferences(d)));
+                            await Promise.all(accountDids.map(clearNotStudentCache));
+                        },
+                    }
+                );
                 // Moving off the identity's deterministic Firebase user: that user may still hold
                 // the trusted school email, which would otherwise keep resolving to it.
                 if (
@@ -229,16 +301,8 @@ export const connectProcedures = {
                     existing.firebaseUid === classLinkFirebaseUid(identityKey)
                 ) {
                     const auth = environment.IS_E2E_TEST ? undefined : app?.auth();
-                    if (auth) await releaseClassLinkFirebaseEmail(auth, identityKey);
+                    if (auth) await releaseClassLinkFirebaseEmail(auth, existing);
                 }
-                // Lock every DID of the account, not just the caller's: a stored lock wins before
-                // the "not a student" cache is consulted, so a preferences read racing this
-                // connection cannot re-cache a stale answer that leaves another DID unlocked.
-                const accountDids = [
-                    ...new Set([ctx.user.did, ctx.user.accountDid, ...getAccountDids(userKey)]),
-                ];
-                if (isStudent) await Promise.all(accountDids.map(d => enforceMinorPreferences(d)));
-                await Promise.all(accountDids.map(clearNotStudentCache));
                 return {
                     isStudent,
                     ...(tenant.displayName ? { schoolName: tenant.displayName } : {}),

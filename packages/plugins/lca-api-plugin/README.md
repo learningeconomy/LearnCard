@@ -41,6 +41,12 @@ import { initLCALearnCard } from '@learncard/lca-api-plugin';
 const lcaLearnCard = await initLCALearnCard({ seed: 'a'.repeat(64) });
 ```
 
+## ClassLink account continuity
+
+The personal-email change methods (`classlinkStartPersonalEmail`, `classlinkVerifyPersonalEmail`, and `classlinkRemovePersonalEmail`) require a `session` object containing the current device's provider (`firebase` or `keycloak`) and its current ID token. Obtain this proof from the active authentication session immediately before the mutation; never store it in a configuration file. A missing or expired proof requires the user to sign in again. The API's existing district policy and recent-sign-in checks still apply.
+
+The continuity response separates a stored, verified address (`maskedEmail`) from a working account sign-in (`maskedSignInEmail`). Use the latter for sign-in instructions. A completed account deletion returns its recorded outcome on a retry; `firebaseUserDeleted` describes provider cleanup, not the client's remote wallet/profile cleanup.
+
 ## Contributing
 
 Pull requests are welcome. For major changes, please open an issue first to discuss what you would like to change.

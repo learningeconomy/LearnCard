@@ -26,6 +26,7 @@ import AiSessionPlan from './AiSessionPlan';
 import AiSessionLoader from '../AiSessionLoader';
 import AiSessionErrorHandler from '../AiSessionErrorHandler';
 import { MessageWithQuestions, StreamingMessage } from './MessageWithQuestions';
+import { TutorRecognitionCheck } from './TutorRecognitionCheck';
 import ChatBotTypingIndicator from '../NewAiSessionChatBot/helpers/TypingIndicator';
 
 import {
@@ -51,6 +52,7 @@ import type { ChatMessage } from 'learn-card-base/types/ai-chat';
 import { getSessionWrapUpText, AiSessionMode } from '../newAiSession.helpers';
 import {
     AiPassportAppContractUri,
+    AiPassportAppsEnum,
     getAiPassportAppByContractUri,
 } from '../../ai-passport-apps/aiPassport-apps.helpers';
 import { AiFeatureGate } from '../../ai-feature-gate/AiFeatureGate';
@@ -120,6 +122,8 @@ export const LearnCardAiChatBot: React.FC<LearnCardAiChatBotProps> = ({
     const loading = useStore(isLoading);
     const typing = useStore(isTyping);
     const authState = useStore(auth);
+    const threadId = useStore(currentThreadId);
+    const aiServiceUrl = networkStore.useTracked.aiServiceUrl();
     const streaming = useStore(streamingMessage);
     const aiError = useStore(lastAiError);
     const preloadUnavailable = useStore(credentialPreloadUnavailable);
@@ -301,6 +305,16 @@ export const LearnCardAiChatBot: React.FC<LearnCardAiChatBotProps> = ({
     }, [initialMessages]);
 
     const messagesToShow = (showInitialMessages ? initialMessages : allMessages) ?? [];
+    const firstLearnerReply = allMessages.findIndex(
+        message => message.role === 'user' && message.content?.trim()
+    );
+    const hasTutorExchange =
+        !showInitialMessages &&
+        firstLearnerReply >= 0 &&
+        allMessages.some(
+            (message, index) =>
+                index > firstLearnerReply && message.role === 'assistant' && message.content?.trim()
+        );
 
     const lastUserIdx = useMemo(() => {
         for (let i = messagesToShow.length - 1; i >= 0; i--) {
@@ -553,6 +567,17 @@ export const LearnCardAiChatBot: React.FC<LearnCardAiChatBotProps> = ({
                                         {m['aiSession.chat.personalizedSuggestionsUnavailable']()}
                                     </p>
                                 )}
+                                {mode === AiSessionMode.tutor &&
+                                    aiApp?.type === AiPassportAppsEnum.learncardapp &&
+                                    authState.did &&
+                                    threadId &&
+                                    hasTutorExchange && (
+                                        <TutorRecognitionCheck
+                                            did={authState.did}
+                                            threadId={threadId}
+                                            aiServiceUrl={aiServiceUrl}
+                                        />
+                                    )}
                                 {!loading && <ChatInput />}
                             </div>
                         </div>

@@ -1,10 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { LCALearnCard } from '@learncard/lca-api-plugin';
-import { IntegrationWebhookUrlValidator, type ConsentFlowContract } from '@learncard/types';
+import {
+    getReferralReadableDeliveryRequestId,
+    IntegrationWebhookUrlValidator,
+    type ConsentFlowContract,
+} from '@learncard/types';
 import type { GrantCard, OrgChange, OrgApplyResult } from './apply';
 import type { OrgServiceAccountSpec, OrgSpec, ReferralProgram } from './schema';
 import {
     describeReferralScopes,
+    describeReferralWriters,
     planReferralContract,
     type ReferralCard,
 } from './referral-contract';
@@ -35,6 +40,9 @@ export interface ReferralContext {
     provisionReadable: (profileId: string, displayName: string, requestId: string) => Promise<void>;
 }
 
+const usesReadableDelivery = (program: ReferralProgram): boolean =>
+    program.outcomes.mode === 'learner-uploaded' || program.delivery?.readable === true;
+
 export const planNewReferral = (
     p: ReferralProgram,
     changes: OrgChange[],
@@ -44,15 +52,15 @@ export const planNewReferral = (
         resource: 'referralContract',
         name: p.name,
         action: 'would-create',
-        detail: `owner ${p.partner}, writer ${p.outcomes.issuer}, recipients ${p.referrers.join(', ')} (fixed after first consent)${contract ? '; ' + describeReferralScopes(contract) : ''}`,
+        detail: `owner ${p.partner}, ${describeReferralWriters(p)}, recipients ${p.referrers.join(', ')} (fixed after first consent)${contract ? '; ' + describeReferralScopes(contract) : ''}`,
     });
     for (const name of p.referrers) {
-        if (p.delivery?.readable)
+        if (usesReadableDelivery(p))
             changes.push({
                 resource: 'readableDelivery',
                 name,
                 action: 'would-create',
-                detail: 'delegate management for full credential delivery before first consent',
+                detail: 'delegate management for v2 full credential delivery before first consent',
             });
         if (p.delivery?.webhook || p.delivery?.webhookEnv)
             changes.push({
@@ -70,13 +78,8 @@ export const planNewReferral = (
     }
 };
 
-// Stable across retries and independent of the program when enabling the same recipient.
 const digest = (...parts: string[]) =>
     createHash('sha256').update(JSON.stringify(parts)).digest('hex');
-const requestId = (network: string, recipient: string) => {
-    const hex = digest('readable-delivery-v2', network, recipient);
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-};
 
 const inspectWebhook = async (
     card: ReferralCard,
@@ -241,16 +244,6 @@ export const applyReferrals = async (
                 : undefined;
             if (plan) plans.set(p.name, { plan, partnerDid });
             const uri = plan?.uri;
-            const details = plan?.current;
-            const disclosure = details as
-                | {
-                      readableDeliveryRecipients?: Array<{
-                          profileId: string;
-                          enabled: boolean;
-                          disclosureVersion: string;
-                      }>;
-                  }
-                | undefined;
             for (const id of p.referrers) {
                 const key =
                     'REFERRAL_' +
@@ -264,14 +257,19 @@ export const applyReferrals = async (
                     ...(url && { webhookSecretKey: key + '_WEBHOOK_SECRET' }),
                 };
                 handoff.push(entry);
-                const enabled = disclosure?.readableDeliveryRecipients?.find(
-                    r => r.profileId === id && r.enabled
+                const delegation = plan?.current?.readableDeliveryRecipients?.find(
+                    r => r.profileId === id
                 );
-                if (enabled && (!p.delivery?.readable || enabled.disclosureVersion !== '2'))
+                if (p.outcomes.mode === 'learner-uploaded' && delegation && !delegation.enabled)
+                    throw new ReferralConfigurationError(
+                        'Readable delivery is disabled for this recipient. Use a fresh v2 recipient and obtain learner consent.'
+                    );
+                const enabled = delegation?.enabled;
+                if (enabled && (!usesReadableDelivery(p) || delegation.disclosureVersion !== '2'))
                     throw new ReferralConfigurationError(
                         'Existing readable-delivery delegation differs. Review the recipient before changing its delegation.'
                     );
-                if (enabled) readable.add(id);
+                if (enabled && recipients.get(id)!.did) readable.add(id);
                 const actor = recipients.get(id)!.actor;
                 if (actor) {
                     const { existing } = await inspectWebhook(
@@ -318,23 +316,25 @@ export const applyReferrals = async (
                 }
             }
         }
-        // Provisioning has no read-only API. Run it before contracts, with a stable request ID.
+        // Before a contract exists, retry provisioning with the same request ID.
+        // An existing contract can already confirm v2 for a directly managed recipient.
         phase = 'readable delivery';
         const provisioned = new Set<string>();
         for (const p of spec.referralPrograms ?? []) {
             for (const id of p.referrers) {
-                if (!p.delivery?.readable || provisioned.has(id)) continue;
+                if (!usesReadableDelivery(p) || provisioned.has(id)) continue;
                 const profile = recipients.get(id)!;
-                if (!dryRun)
+                if (!dryRun && !(p.outcomes.mode === 'learner-uploaded' && readable.has(id)))
                     await ctx.provisionReadable(
                         id,
                         profile.displayName,
-                        requestId(ctx.network, id)
+                        await getReferralReadableDeliveryRequestId(ctx.network, id)
                     );
                 provisioned.add(id);
                 changes.push({
                     resource: 'readableDelivery',
                     name: id,
+                    detail: 'v2 full credential delivery',
                     action: readable.has(id) ? 'unchanged' : dryRun ? 'would-create' : 'created',
                 });
             }
@@ -383,7 +383,7 @@ export const applyReferrals = async (
                                 'contracts:read',
                                 'contracts:write',
                                 'contracts-data:read',
-                                ...(p.delivery?.readable ? ['contracts-data:decrypt'] : []),
+                                ...(usesReadableDelivery(p) ? ['contracts-data:decrypt'] : []),
                                 ...(url ? ['integrations:read'] : []),
                             ],
                         },

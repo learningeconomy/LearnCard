@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-const configurations = ['fly.toml', 'fly.mcp.toml'];
+const configurations = ['fly.toml', 'fly.mcp.toml', 'fly.mcp.staging.toml'];
 
 for (const file of configurations) {
     const configuration = Bun.TOML.parse(
@@ -28,3 +28,20 @@ for (const file of configurations) {
         }
     });
 }
+
+test('fly.mcp.staging.toml targets staging only', async () => {
+    const text = await Bun.file(new URL('../fly.mcp.staging.toml', import.meta.url)).text();
+    const configuration = Bun.TOML.parse(text) as { app?: string; env?: Record<string, string> };
+
+    expect(configuration.app).toBe('mcp-learncard-staging');
+    expect(configuration.env?.MCP_SERVER_URL).not.toContain('mcp.learncard.ai');
+    expect(configuration.env?.DOMAIN).not.toContain('learncloud.ai');
+    expect(configuration.env?.LCA_URL).toBe('https://staging.learncard.ai');
+    expect(configuration.env?.LEARNCARD_NETWORK_URL).toContain('staging.network.learncard.com');
+    expect(configuration.env?.LEARNCARD_CLOUD_URL).toContain('staging.cloud.learncard.com');
+    expect(configuration.env?.LEARNCARD_DID_WEB).toContain('staging.network.learncard.com');
+    expect(configuration.env?.LEARNCARD_CONTRACT_URI).toContain('staging.network.learncard.com');
+    // The production role ARN lives in fly.mcp.toml. Staging passes its own with --env.
+    expect(configuration.env).not.toHaveProperty('AWS_ROLE_ARN');
+    expect(text).not.toContain('206533012615');
+});

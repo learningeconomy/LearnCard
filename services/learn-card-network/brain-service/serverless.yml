@@ -132,6 +132,28 @@ custom:
         endpointType: regional
         apiType: http
 
+    # LC-2464: HCP OAuth AS hosts (auth.<tenant>), mapped to the same HTTP API as
+    # customDomain above, which stays unchanged (domain-manager serves customDomain and
+    # customDomains together). Opt-in: keyed by HCP_OAUTH_DEPLOYMENT, which only the official
+    # deploy sets (deploy.yml service matrix). Every other deploy of any stage, including one
+    # with its own SERVERLESS_DOMAIN_NAME, maps no auth host. The same key selects the tenant
+    # and KMS config at runtime (src/config/hcpOAuthDeployment.ts). Each host needs its own
+    # ISSUED ACM certificate in this region before the first deploy that lists it:
+    # domain-manager looks it up by exact certificateName and fails the deploy without it.
+    hcpAuthDomains:
+        learncard-staging:
+            - domainName: auth.staging.network.learncard.com
+              certificateName: auth.staging.network.learncard.com
+              createRoute53Record: true
+              autoDomain: true
+              basePath: ''
+              endpointType: regional
+              apiType: http
+        # TODO(LC-2464): learncard-production, once the production tenant host is chosen.
+    noDomains: []
+
+    customDomains: ${self:custom.hcpAuthDomains.${env:HCP_OAUTH_DEPLOYMENT, 'off'}, self:custom.noDomains}
+
 package:
     individually: true
     # DIDKit assets no longer ship via node_modules copy-patterns: those globs were
@@ -344,6 +366,36 @@ functions:
             - httpApi: GET /campaigns/unsubscribe/browser
             - httpApi: POST /campaigns/unsubscribe/browser
 
+    # LC-2464: HCP OAuth AS + MCP resource server for auth.<tenant> hosts (HCP_OAUTH_TENANTS).
+    # Answers 404 to any other Host, so these routes are inert on network.learncard.com.
+    # The auth.<tenant> custom domains are mapped to this HTTP API by custom.customDomains.
+    hcpAuth:
+        handler: lambda.hcpAuthHandler
+        vpc:
+            securityGroupIds:
+                - 'Fn::GetAtt': [ServerlessSecurityGroup, GroupId]
+            subnetIds:
+                - Ref: PrivateSubnetA
+        events:
+            - httpApi: GET /.well-known/oauth-authorization-server
+            - httpApi: GET /.well-known/oauth-protected-resource
+            - httpApi: GET /.well-known/oauth-protected-resource/{path+}
+            - httpApi: GET /.well-known/jwks.json
+            - httpApi: GET /.well-known/hcp-configuration
+            - httpApi: ANY /oauth/{path+}
+            - httpApi: ANY /mcp
+
+    recognitionOAuth:
+        handler: lambda.recognitionOAuthHandler
+        vpc:
+            securityGroupIds:
+                - 'Fn::GetAtt': [ServerlessSecurityGroup, GroupId]
+            subnetIds:
+                - Ref: PrivateSubnetA
+        events:
+            - httpApi: GET /.well-known/oauth-authorization-server/recognition/oauth
+            - httpApi: ANY /recognition/oauth/{path+}
+
     skillsViewer:
         handler: lambda.skillsViewerHandler
         vpc:
@@ -457,6 +509,88 @@ resources:
                           Condition:
                               StringEquals:
                                   kms:EncryptionContext:purpose: learncard-readable-delivery-v1
+        # LC-2464: signs HCP OAuth access tokens, request tickets and consent assertions
+        # (ES384). Only the Lambda role may Sign or read the public key; nobody can export
+        # the private key. Asymmetric keys do not rotate automatically; see the HCP OAuth README.
+        # P-384 replaced the original P-256 key (logical ID HcpOAuthSigningKey). KeySpec is
+        # immutable and CloudFormation refuses to change it in place, so this is a new
+        # logical ID; the old key leaves the stack under its DeletionPolicy: Retain.
+        HcpOAuthSigningKeyP384:
+            Type: AWS::KMS::Key
+            DeletionPolicy: Retain
+            UpdateReplacePolicy: Retain
+            Properties:
+                Description: HCP OAuth ES384 JWT signing (auth.<tenant>)
+                KeySpec: ECC_NIST_P384
+                KeyUsage: SIGN_VERIFY
+                PendingWindowInDays: 30
+                KeyPolicy:
+                    Version: '2012-10-17'
+                    Statement:
+                        - Sid: AccountKeyAdministration
+                          Effect: Allow
+                          Principal:
+                              AWS:
+                                  Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+                          Action:
+                              - kms:DescribeKey
+                              - kms:GetKeyPolicy
+                              - kms:PutKeyPolicy
+                              - kms:ListResourceTags
+                              - kms:TagResource
+                              - kms:UntagResource
+                              - kms:UpdateKeyDescription
+                              - kms:EnableKey
+                              - kms:DisableKey
+                              - kms:ScheduleKeyDeletion
+                              - kms:CancelKeyDeletion
+                              - kms:CreateAlias
+                              - kms:UpdateAlias
+                              - kms:DeleteAlias
+                          Resource: '*'
+                        - Sid: HcpOAuthSigning
+                          Effect: Allow
+                          Principal:
+                              AWS:
+                                  Fn::GetAtt: [IamRoleLambdaExecution, Arn]
+                          Action: kms:Sign
+                          Resource: '*'
+                          Condition:
+                              StringEquals:
+                                  kms:SigningAlgorithm: ECDSA_SHA_384
+                        - Sid: HcpOAuthPublicKey
+                          Effect: Allow
+                          Principal:
+                              AWS:
+                                  Fn::GetAtt: [IamRoleLambdaExecution, Arn]
+                          Action: kms:GetPublicKey
+                          Resource: '*'
+        HcpOAuthSigningKeyAlias:
+            Type: AWS::KMS::Alias
+            Properties:
+                AliasName: alias/${self:service}-${self:provider.stage}-hcp-oauth-signing
+                TargetKeyId:
+                    Ref: HcpOAuthSigningKeyP384
+        HcpOAuthSigningKeyPolicy:
+            Type: AWS::IAM::Policy
+            Properties:
+                PolicyName: ${self:service}-${self:provider.stage}-hcp-oauth-signing
+                Roles:
+                    - Ref: IamRoleLambdaExecution
+                PolicyDocument:
+                    Version: '2012-10-17'
+                    Statement:
+                        - Effect: Allow
+                          Action: kms:Sign
+                          Resource:
+                              Fn::GetAtt: [HcpOAuthSigningKeyP384, Arn]
+                          Condition:
+                              StringEquals:
+                                  kms:SigningAlgorithm: ECDSA_SHA_384
+                        - Effect: Allow
+                          Action: kms:GetPublicKey
+                          Resource:
+                              Fn::GetAtt: [HcpOAuthSigningKeyP384, Arn]
         InboxQueueAgeAlarm:
             Type: AWS::CloudWatch::Alarm
             Properties:

@@ -10,7 +10,7 @@ vi.mock('learn-card-base', () => ({
 vi.mock('../../helpers/dashboardPathMarks', () => ({ markDashboardPath: vi.fn() }));
 
 const routesModule = vi.hoisted(() => ({ renders: 0 }));
-vi.mock('../../Routes', () => ({
+vi.mock('../../AppRoutes', () => ({
     Routes: () => {
         routesModule.renders += 1;
         return <span>routes</span>;

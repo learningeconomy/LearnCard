@@ -5,7 +5,7 @@ const require = createRequire(import.meta.url);
 
 export default createVitestConfig(serviceIntegrationPreset, {
     test: {
-        globalSetup: './test/claim-links.setup.ts',
+        globalSetup: './test/helpers/owned-neo4j.setup.ts',
         include: ['src/accesslayer/claim-link-request.test.ts'],
         alias: { '@instance': require.resolve('./test/helpers/mock-instance.ts') },
         env: {

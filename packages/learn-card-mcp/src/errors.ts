@@ -24,11 +24,14 @@ const HTTP_STATUS: Record<McpErrorCode, number> = {
  */
 export class McpToolError extends Error {
     readonly code: McpErrorCode;
+    /** Optional server-generated OAuth challenge. Never copy credentials or upstream errors into it. */
+    readonly wwwAuthenticate: string | undefined;
 
-    constructor(code: McpErrorCode, message: string) {
+    constructor(code: McpErrorCode, message: string, wwwAuthenticate?: string) {
         super(message);
         this.name = 'McpToolError';
         this.code = code;
+        this.wwwAuthenticate = wwwAuthenticate;
     }
 }
 
@@ -38,6 +41,7 @@ export type McpToolResponse = {
     content: McpTextContent[];
     structuredContent?: Record<string, unknown>;
     isError?: boolean;
+    _meta?: { 'mcp/www_authenticate': string[] };
 };
 
 /** A successful tool result carrying the same JSON as text and structured content. */
@@ -49,12 +53,17 @@ export const jsonToolResponse = <T extends Record<string, unknown>>(
 });
 
 /** A typed tool error result: `{ error: { code, message } }` with `isError: true`. */
-export const toolErrorResponse = (code: McpErrorCode, message: string): McpToolResponse => {
+export const toolErrorResponse = (
+    code: McpErrorCode,
+    message: string,
+    wwwAuthenticate?: string
+): McpToolResponse => {
     const error = { code, message };
     return {
         content: [{ type: 'text', text: JSON.stringify({ error }) }],
         structuredContent: { error },
         isError: true,
+        ...(wwwAuthenticate ? { _meta: { 'mcp/www_authenticate': [wwwAuthenticate] } } : {}),
     };
 };
 

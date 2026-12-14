@@ -26,6 +26,9 @@ import LockBroken from 'learn-card-base/svgs/LockBroken';
 import BrokenLink from '../../components/svgs/BrokenLink';
 import SlimCaretRight from '../../components/svgs/SlimCaretRight';
 import ConsentFlowPrivacyAndData from './ConsentFlowPrivacyAndData';
+import ConsentFlowHcpAccess from './ConsentFlowHcpAccess';
+import HcpNamedAppConnect from './HcpNamedAppConnect';
+import { hasHcpSection, needsHcpChoice } from './hcpTerms';
 import AiInsightsConsentFlowHeader from './AiInsights/AiInsightsConsentFlowHeader';
 import ContractPermissionsAndDetailsText from './ContractPermissionsAndDetailsText';
 import AiInsightsInlineConsentFlowRequest from './AiInsights/AiInsightsInlineConsentFlowRequest';
@@ -50,6 +53,11 @@ type ConsentFlowConfirmationProps = {
     app?: LaunchPadAppListItem;
     isPreview?: boolean;
     isPostConsent?: boolean;
+    /**
+     * LC-2421 review: the named app of an `/hcp/connect?contract=` link. In the
+     * existing-terms view, Connect is offered for it when it has no active grant.
+     */
+    hcpConnectClient?: string | null;
     hideProfileButton?: boolean;
     insightsProfile?: LCNProfile;
     childInsightsProfile?: LCNProfile;
@@ -70,6 +78,7 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
     app,
     isPreview,
     isPostConsent,
+    hcpConnectClient,
     hideProfileButton,
     insightsProfile,
     isInlineInsightsRequest,
@@ -340,6 +349,20 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
                             app={app}
                             isPostConsent={isPostConsent}
                         />
+                        {!isPostConsent && hasHcpSection(contractDetails.contract) && (
+                            <ConsentFlowHcpAccess
+                                contractDetails={contractDetails}
+                                terms={terms}
+                                setTerms={setTerms}
+                            />
+                        )}
+                        {isPostConsent && hcpConnectClient && (
+                            <HcpNamedAppConnect
+                                contractDetails={contractDetails}
+                                terms={consentedContract?.terms}
+                                client={hcpConnectClient}
+                            />
+                        )}
                     </div>
                 )}
 
@@ -395,7 +418,8 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
                 actionButtonDisabled={
                     isPreview ||
                     loadingShareAllCredentials ||
-                    (isSwitchedProfile && account.isLoading)
+                    (isSwitchedProfile && account.isLoading) ||
+                    (!isPostConsent && needsHcpChoice(terms, contractDetails.contract))
                 }
                 secondaryButtonText={secondaryButtonText}
                 onSecondaryButtonClick={closeModal}

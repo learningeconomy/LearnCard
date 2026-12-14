@@ -1,9 +1,9 @@
-import { setupIonicReact } from '@ionic/react';
-import '@ionic/react/css/core.css';
-import '@ionic/react/css/structure.css';
+import { initAppPlatform } from 'learn-card-base/ui/app-shell/appPlatform';
+import 'learn-card-base/ui/global/core.css';
+import 'learn-card-base/ui/global/structure.css';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Route } from 'react-router-dom';
+import { BrowserRouter, Route, Routes } from 'react-router';
 import ShareLinkCreate from '../../src/components/share-links/ShareLinkCreate';
 import ShareLinkViewer from '../../src/components/share-links/ShareLinkViewer';
 import { setLocale } from '../../src/paraglide/runtime.js';
@@ -14,11 +14,13 @@ if (locale === 'ar' || locale === 'en' || locale === 'es' || locale === 'fr') {
     document.documentElement.lang = locale;
     document.documentElement.dir = locale === 'ar' ? 'rtl' : 'ltr';
 }
-setupIonicReact();
+initAppPlatform();
 createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
         {location.pathname.startsWith('/s/') ? (
-            <Route path="/s/:id" component={ShareLinkViewer} />
+            <Routes>
+                <Route path="/s/:id" element={<ShareLinkViewer />} />
+            </Routes>
         ) : (
             <ShareLinkCreate onDismiss={() => {}} />
         )}

@@ -33,10 +33,10 @@
 
 import React, { useState } from 'react';
 
-import { IonIcon } from '@ionic/react';
-import { arrowForwardOutline, closeOutline, sparklesOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { arrowForwardOutline, closeOutline, sparklesOutline } from 'learn-card-base/icons/ionicons';
 import { motion } from 'motion/react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import { pathwayStore } from '../../../stores/pathways';
 import { useLockBodyScroll } from '../hooks/useLockBodyScroll';
@@ -78,7 +78,7 @@ const findDestinationProjection = (
 };
 
 const PathwayCeremony: React.FC<PathwayCeremonyProps> = ({ pathway, subPathways, completedAt }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
 
     useLockBodyScroll();
 
@@ -110,13 +110,13 @@ const PathwayCeremony: React.FC<PathwayCeremonyProps> = ({ pathway, subPathways,
 
     const handleStartNewChapter = () => {
         pathwayStore.set.dismissCelebration();
-        history.push('/pathways/onboard');
+        navigate('/pathways/onboard');
     };
 
     const handleStayHere = () => {
         pathwayStore.set.dismissCelebration();
         pathwayStore.set.setActivePathway(pathway.id);
-        history.push('/pathways/map');
+        navigate('/pathways/map');
     };
 
     return (
@@ -188,7 +188,7 @@ const PathwayCeremony: React.FC<PathwayCeremonyProps> = ({ pathway, subPathways,
                            transition-colors"
                     style={{ top: 'max(1rem, calc(env(safe-area-inset-top) + 0.5rem))' }}
                 >
-                    <IonIcon icon={closeOutline} className="text-2xl" />
+                    <AppIcon icon={closeOutline} className="text-2xl" />
                 </button>
 
                 <div
@@ -226,7 +226,7 @@ const PathwayCeremony: React.FC<PathwayCeremonyProps> = ({ pathway, subPathways,
                                    bg-linear-to-br/srgb from-emerald-400 to-emerald-600
                                    shadow-xl shadow-emerald-500/30"
                         >
-                            <IonIcon
+                            <AppIcon
                                 icon={sparklesOutline}
                                 className="text-white text-4xl"
                                 aria-hidden
@@ -348,7 +348,7 @@ const PathwayCeremony: React.FC<PathwayCeremonyProps> = ({ pathway, subPathways,
                                                 border border-emerald-200
                                                 flex items-center justify-center"
                                     >
-                                        <IonIcon
+                                        <AppIcon
                                             icon={sparklesOutline}
                                             className="text-emerald-700 text-xl"
                                             aria-hidden
@@ -376,7 +376,7 @@ const PathwayCeremony: React.FC<PathwayCeremonyProps> = ({ pathway, subPathways,
                                     type="button"
                                     onClick={() => {
                                         pathwayStore.set.dismissCelebration();
-                                        history.push(
+                                        navigate(
                                             `/pathways/node/${pathway.id}/${projection.node.id}`
                                         );
                                     }}
@@ -485,7 +485,7 @@ const PathwayCeremony: React.FC<PathwayCeremonyProps> = ({ pathway, subPathways,
                                    inline-flex items-center justify-center gap-2"
                         >
                             Start a new chapter
-                            <IonIcon icon={arrowForwardOutline} className="text-base" aria-hidden />
+                            <AppIcon icon={arrowForwardOutline} className="text-base" aria-hidden />
                         </button>
 
                         <button

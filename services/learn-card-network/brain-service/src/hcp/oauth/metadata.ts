@@ -20,24 +20,43 @@ export const buildProtectedResourceMetadata = (
     };
 };
 
+/**
+ * Where the PRM for `resourceUrl` lives (RFC 9728 §3.1): the well-known segment goes
+ * between the host and the resource's path, so `https://auth.x/mcp` has its metadata at
+ * `https://auth.x/.well-known/oauth-protected-resource/mcp`.
+ */
+export const protectedResourceMetadataUrl = (resourceUrl: string): string => {
+    const url = new URL(trim(resourceUrl));
+    const path = url.pathname === '/' ? '' : url.pathname;
+    return `${url.origin}/.well-known/oauth-protected-resource${path}`;
+};
+
+export const JWKS_PATH = '/.well-known/jwks.json';
+
 /** Authorization Server Metadata (RFC 8414) for the HCP AS. */
 export const buildAuthorizationServerMetadata = (
     urls: HcpOAuthUrls,
-    scopesSupported: string[]
+    scopesSupported: string[],
+    features: { cimd?: boolean; dcr?: boolean } = { dcr: true }
 ): Record<string, unknown> => {
     const issuer = trim(urls.issuerUrl);
     return {
         issuer,
         authorization_endpoint: `${issuer}/oauth/authorize`,
         token_endpoint: `${issuer}/oauth/token`,
-        registration_endpoint: `${issuer}/oauth/register`,
+        ...(features.dcr ? { registration_endpoint: `${issuer}/oauth/register` } : {}),
+        jwks_uri: `${issuer}${JWKS_PATH}`,
+        // offline_access is accepted as a no-op but not listed: refresh follows the
+        // client's grant_types, and listing it makes clients ask for it.
         scopes_supported: scopesSupported,
         response_types_supported: ['code'],
-        grant_types_supported: ['authorization_code'],
+        grant_types_supported: ['authorization_code', 'refresh_token'],
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],
-        // RFC 9207: authorization responses and error redirects carry `iss`.
+        // RFC 9207 / CIMD -03 §7: authorization responses and error redirects carry `iss`.
         authorization_response_iss_parameter_supported: true,
+        // CIMD -03 §8.
+        ...(features.cimd ? { client_id_metadata_document_supported: true } : {}),
     };
 };
 

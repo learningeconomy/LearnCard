@@ -1,6 +1,11 @@
 import { ActionPerformed, PushNotificationSchema } from '@capacitor/push-notifications';
-import { LCNNotification, LCNNotificationTypeEnumValidator } from '@learncard/types';
-import { RouteComponentProps } from 'react-router-dom';
+import {
+    LCNNotification,
+    LCNNotificationTypeEnumValidator,
+    RecognitionBatchIdValidator,
+    RecognitionDraftReceiptValidator,
+} from '@learncard/types';
+import type { NavigateFunction } from 'react-router';
 
 import { getLogger } from '../logging/logger';
 
@@ -40,6 +45,18 @@ export const resolveNotificationRoute = (notification: LCNNotification): string 
             return resolveConsentFlowContractUpdateRoute(notification);
         case LCNNotificationTypeEnumValidator.enum.CREDENTIAL_REFRESHED:
             return resolveCredentialRefreshRoute(notification);
+        case LCNNotificationTypeEnumValidator.enum.RECOGNITION_REVIEW_PENDING: {
+            const id = RecognitionBatchIdValidator.shape.batchId.safeParse(
+                notification.data?.metadata?.recognitionBatchId
+            );
+            return id.success ? `/recognition/review/${id.data}` : '/notifications';
+        }
+        case LCNNotificationTypeEnumValidator.enum.RECOGNITION_CLAIM_READY: {
+            const id = RecognitionDraftReceiptValidator.shape.draftId.safeParse(
+                notification.data?.metadata?.recognitionDraftId
+            );
+            return id.success ? `/recognition/claim/${id.data}` : '/notifications';
+        }
         case LCNNotificationTypeEnumValidator.enum.BOOST_RECEIVED:
         case LCNNotificationTypeEnumValidator.enum.CREDENTIAL_RECEIVED:
         case LCNNotificationTypeEnumValidator.enum.CREDENTIAL_SUGGESTED:
@@ -149,16 +166,16 @@ export const getNotificationToastCopy = (
 
 export const handlePushNotificationActionPerformed = (
     notificationPayload: ActionPerformed,
-    history: RouteComponentProps['history']
+    navigate: NavigateFunction
 ) => {
     if (!notificationPayload) return;
-    if (!history) return;
+    if (!navigate) return;
 
     const notification = parseNotificationFromPushRaw(notificationPayload.notification?.data?.raw);
 
     if (!notification) return;
 
-    history.push(resolveNotificationRoute(notification));
+    void navigate(resolveNotificationRoute(notification));
 };
 
 export const parseForegroundPushNotification = (
