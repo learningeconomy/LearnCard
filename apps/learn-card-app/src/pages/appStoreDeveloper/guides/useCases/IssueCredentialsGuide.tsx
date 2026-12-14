@@ -1,3 +1,4 @@
+import { API_TOKEN_SCOPES } from '../../../../helpers/apiTokenScopes';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
     Key,
@@ -58,12 +59,12 @@ const getSteps = () => [
 const getScopeOptions = () => [
     {
         label: m['developerPortal.guides.issueCredentials.scopeOptions.fullAccess'](),
-        value: '*:*',
+        value: API_TOKEN_SCOPES.full,
         description: m['developerPortal.guides.issueCredentials.scopeOptions.fullAccessDesc'](),
     },
     {
         label: m['developerPortal.guides.issueCredentials.scopeOptions.credentialsOnly'](),
-        value: 'credential:* presentation:*',
+        value: API_TOKEN_SCOPES.credentialsOnly,
         description:
             m['developerPortal.guides.issueCredentials.scopeOptions.credentialsOnlyDesc'](),
     },

@@ -9,17 +9,37 @@ import { useWallet } from 'learn-card-base';
 import { useToast, ToastTypeEnum } from 'learn-card-base/hooks/useToast';
 
 import type { AuthGrant } from '../types';
+import {
+    API_TOKEN_SCOPES,
+    isValidApiTokenScopes,
+    normalizeApiTokenScopes,
+} from '../../../../helpers/apiTokenScopes';
 
 const getScopeOptions = () => [
     {
         label: m['developerPortal.dashboards.tabs.apiTokens.fullAccess'](),
-        value: '*:*',
+        value: API_TOKEN_SCOPES.full,
         description: m['developerPortal.dashboards.tabs.apiTokens.fullAccessDesc'](),
     },
     {
         label: m['developerPortal.dashboards.tabs.apiTokens.credentialsOnly'](),
-        value: 'credential:* presentation:*',
+        value: API_TOKEN_SCOPES.credentialsOnly,
         description: m['developerPortal.dashboards.tabs.apiTokens.credentialsOnlyDesc'](),
+    },
+    {
+        label: m['apiTokenScopes.referrer'](),
+        value: API_TOKEN_SCOPES.referrer,
+        description: m['apiTokenScopes.referrerDescription'](),
+    },
+    {
+        label: m['apiTokenScopes.contractDataRead'](),
+        value: API_TOKEN_SCOPES.contractDataRead,
+        description: m['apiTokenScopes.contractDataReadDescription'](),
+    },
+    {
+        label: m['apiTokenScopes.custom'](),
+        value: 'custom',
+        description: m['apiTokenScopes.customDescription'](),
     },
 ];
 
@@ -41,6 +61,7 @@ export const ApiTokensTab: React.FC<ApiTokensTabProps> = ({ authGrants, onRefres
     const [showCreateForm, setShowCreateForm] = useState(false);
     const [newTokenName, setNewTokenName] = useState('');
     const [selectedScope, setSelectedScope] = useState('*:*');
+    const [customScope, setCustomScope] = useState('');
     const [creating, setCreating] = useState(false);
 
     const createToken = async () => {
@@ -48,17 +69,28 @@ export const ApiTokensTab: React.FC<ApiTokensTabProps> = ({ authGrants, onRefres
 
         try {
             setCreating(true);
+            const scope = normalizeApiTokenScopes(
+                selectedScope === 'custom' ? customScope : selectedScope
+            );
+            if (!isValidApiTokenScopes(scope)) {
+                presentToast(m['apiTokenScopes.invalid'](), {
+                    type: ToastTypeEnum.Error,
+                    hasDismissButton: true,
+                });
+                return;
+            }
             const wallet = await initWallet();
 
             await wallet.invoke.addAuthGrant({
                 name: newTokenName.trim(),
                 description: m['developerPortal.dashboards.tabs.apiTokens.tokenCreatedFrom'](),
-                scope: selectedScope,
+                scope,
             });
 
             presentToast('API Token created!', { hasDismissButton: true });
             setNewTokenName('');
             setSelectedScope('*:*');
+            setCustomScope('');
             setShowCreateForm(false);
             onRefresh();
         } catch (err) {
@@ -158,10 +190,14 @@ export const ApiTokensTab: React.FC<ApiTokensTabProps> = ({ authGrants, onRefres
                     </div>
 
                     <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                        <label
+                            htmlFor="api-token-permissions"
+                            className="block text-sm font-medium text-gray-700 mb-1"
+                        >
                             {m['developerPortal.dashboards.tabs.apiTokens.permissions']()}
                         </label>
                         <select
+                            id="api-token-permissions"
                             value={selectedScope}
                             onChange={e => setSelectedScope(e.target.value)}
                             className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-cyan-500"
@@ -175,6 +211,23 @@ export const ApiTokensTab: React.FC<ApiTokensTabProps> = ({ authGrants, onRefres
                         <p className="text-xs text-gray-500 mt-1">
                             {getScopeOptions().find(o => o.value === selectedScope)?.description}
                         </p>
+                        {selectedScope === 'custom' && (
+                            <>
+                                <label
+                                    htmlFor="api-token-custom-scopes"
+                                    className="block text-xs font-medium text-grayscale-700 mb-1.5"
+                                >
+                                    {m['apiTokenScopes.custom']()}
+                                </label>
+                                <input
+                                    id="api-token-custom-scopes"
+                                    value={customScope}
+                                    onChange={e => setCustomScope(e.target.value)}
+                                    placeholder="contracts:read contracts:write contracts-data:read"
+                                    className="w-full py-3 px-4 border border-grayscale-300 rounded-xl text-sm text-grayscale-900 placeholder:text-grayscale-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent bg-white"
+                                />
+                            </>
+                        )}
                     </div>
 
                     <div className="flex gap-2">

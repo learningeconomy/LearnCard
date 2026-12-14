@@ -24,6 +24,11 @@ import { AuthGrant } from './AdminToolsApiTokensOption';
 import { SigningAuthority } from '../signingAuthority/AdminToolsSigningAuthorityOption';
 
 import { useTheme } from '../../../theme/hooks/useTheme';
+import {
+    API_TOKEN_SCOPES,
+    isValidApiTokenScopes,
+    normalizeApiTokenScopes,
+} from '../../../helpers/apiTokenScopes';
 
 const CreateAPITokenModal: React.FC<{
     onUpdate: () => void;
@@ -50,15 +55,17 @@ const CreateAPITokenModal: React.FC<{
     const primaryColor = colors?.defaults?.primaryColor;
 
     const scopeOptions = [
-        { displayName: 'Full Access', technicalName: '*:*' },
-        { displayName: 'Read Only', technicalName: '*:read' },
+        { displayName: 'Full Access', technicalName: API_TOKEN_SCOPES.full },
+        { displayName: 'Read Only', technicalName: API_TOKEN_SCOPES.read },
         { displayName: 'No Access', technicalName: '' },
-        { displayName: 'Profile Management', technicalName: 'profile:* profileManager:*' },
+        { displayName: 'Profile Management', technicalName: API_TOKEN_SCOPES.profiles },
         {
             displayName: 'Credential Management',
-            technicalName: 'credential:* presentation:* boosts:*',
+            technicalName: API_TOKEN_SCOPES.credentials,
         },
-        { displayName: 'Contracts', technicalName: 'contracts:*' },
+        { displayName: 'Contracts', technicalName: API_TOKEN_SCOPES.contracts },
+        { displayName: 'Referral Integration', technicalName: API_TOKEN_SCOPES.referrer },
+        { displayName: 'Contract Data (Read)', technicalName: API_TOKEN_SCOPES.contractDataRead },
         { displayName: 'DID Metadata', technicalName: 'didMetadata:*' },
         { displayName: 'AuthGrants', technicalName: 'authGrants:*' },
         { displayName: 'Custom', technicalName: '' },
@@ -115,34 +122,13 @@ const CreateAPITokenModal: React.FC<{
         );
     };
 
-    const isCustomScopeValid = (scope: string) => {
-        const allowedResources = [
-            'boosts',
-            'claimHook',
-            'profile',
-            'profileManager',
-            'credential',
-            'presentation',
-            'storage',
-            'utilities',
-            'contracts',
-            'didMetadata',
-            'authGrants',
-            'inbox',
-            '*',
-        ];
-        const allowedActions = ['read', 'write', 'delete', '*'];
-        const [resource, action] = scope.split(':');
-        return allowedResources.includes(resource) && allowedActions.includes(action);
-    };
-
     const createAuthGrant = async () => {
         const wallet = await initWallet();
 
         try {
-            if (scopeDisplayValue === 'Custom' && !isCustomScopeValid(customScopeValue)) {
+            if (scopeDisplayValue === 'Custom' && !isValidApiTokenScopes(customScopeValue)) {
                 setErrorMessage(
-                    'Invalid custom scope format. Use format: resource:action (e.g., profile:read)'
+                    'Use valid resource:action scopes separated by spaces (e.g., contracts:read contracts-data:read).'
                 );
                 return;
             }
@@ -156,7 +142,9 @@ const CreateAPITokenModal: React.FC<{
             } = {
                 name,
                 description,
-                scope: scopeDisplayValue === 'Custom' ? customScopeValue : scopeTechnicalValue,
+                scope: normalizeApiTokenScopes(
+                    scopeDisplayValue === 'Custom' ? customScopeValue : scopeTechnicalValue
+                ),
             };
             if (expirationDate && !isNaN(Date.parse(expirationDate))) {
                 payload.expiresAt = expirationDate;
@@ -271,6 +259,7 @@ const CreateAPITokenModal: React.FC<{
                     <div className="flex flex-col justify-center items-center relative border-none! max-w-[500px]">
                         <button
                             disabled={
+                                isLoading ||
                                 name === '' ||
                                 scopeDisplayValue === '' ||
                                 (scopeDisplayValue === 'Custom' && customScopeValue === '')
