@@ -9,7 +9,7 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import { openRoute, privateScopedRoute, t } from '@routes';
+import { openRoute, privateScopedRoute, resolveGuardianContext, t } from '@routes';
 
 import { ensureOAuthClientContract, oauthConsentConfig } from './ports';
 import {
@@ -138,6 +138,30 @@ const callerOf = (user: { did: string; profile: { did: string } | null }): HcpV1
     did: user.did,
     subjectDid: user.profile?.did ?? null,
 });
+
+const PARENTAL_APPROVAL_DETAIL =
+    'A parent or guardian must approve this account before it can allow an app to see its info.';
+
+/**
+ * LC-2461: a child can't allow an app without a parent. Refuses a profile whose parental
+ * approval is still pending (`approved === false`), and a guardian-managed child whose
+ * request carries no valid guardian approval (`x-guardian-approval`, as ConsentFlow's
+ * consent requires). For the routes that issue a grant or complete a sign-in with one.
+ */
+const requireParentalApproval = async (ctx: {
+    domain: string;
+    _guardianApprovalToken?: string;
+    user: {
+        profile: (Parameters<typeof resolveGuardianContext>[1] & { approved?: boolean }) | null;
+    };
+}): Promise<void> => {
+    const { profile } = ctx.user;
+    if (!profile) return; // no subject: the service refuses it
+    if (profile.approved === false) throw new HcpV1Error('scope-denied', PARENTAL_APPROVAL_DETAIL);
+    const { isChildAccount, guardianIdentity } = await resolveGuardianContext(ctx, profile);
+    if (isChildAccount && !guardianIdentity)
+        throw new HcpV1Error('scope-denied', PARENTAL_APPROVAL_DETAIL);
+};
 
 const TAGS = ['HCP v1'];
 const READ = 'hcp:read';
@@ -280,7 +304,10 @@ const grantsRouter = t.router({
         })
         .input(CreateGrantInputSchema)
         .output(GrantSchema)
-        .mutation(({ ctx, input }) => createGrant(depsFor(), callerOf(ctx.user), input)),
+        .mutation(async ({ ctx, input }) => {
+            await requireParentalApproval(ctx);
+            return createGrant(depsFor(), callerOf(ctx.user), input);
+        }),
 
     list: hcpRoute
         .meta({
@@ -399,9 +426,15 @@ const oauthRouter = t.router({
         })
         .input(OAuthApproveInputSchema)
         .output(OAuthApproveResultSchema)
-        .mutation(({ ctx, input }) =>
-            approveOAuthRequest(depsFor(), callerOf(ctx.user), input, requireOAuthConsentConfig())
-        ),
+        .mutation(async ({ ctx, input }) => {
+            await requireParentalApproval(ctx);
+            return approveOAuthRequest(
+                depsFor(),
+                callerOf(ctx.user),
+                input,
+                requireOAuthConsentConfig()
+            );
+        }),
     contract: hcpRoute
         .meta({
             openapi: {
@@ -437,9 +470,15 @@ const oauthRouter = t.router({
         })
         .input(OAuthDenyInputSchema)
         .output(OAuthApproveResultSchema)
-        .mutation(({ ctx, input }) =>
-            approveOAuthFromTerms(depsFor(), callerOf(ctx.user), input, requireOAuthConsentConfig())
-        ),
+        .mutation(async ({ ctx, input }) => {
+            await requireParentalApproval(ctx);
+            return approveOAuthFromTerms(
+                depsFor(),
+                callerOf(ctx.user),
+                input,
+                requireOAuthConsentConfig()
+            );
+        }),
     deny: hcpRoute
         .meta({
             openapi: {

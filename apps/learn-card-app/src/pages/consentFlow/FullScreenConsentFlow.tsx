@@ -391,18 +391,39 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
             return result;
         });
 
+    /**
+     * LC-2461: reconnecting issues a grant, so it runs the same parental-consent and
+     * guardian gates as `handleSubmit`. The server refuses it without them too.
+     */
     const handleContinue = async () => {
-        setStep(ConsentFlowStep.connecting);
+        const { prompted } = await gate();
+        if (prompted) return;
+
+        let granted = false;
         try {
-            await allowHcp();
+            await guardedAction(async () => {
+                setStep(ConsentFlowStep.connecting);
+                try {
+                    await allowHcp();
+                } catch {
+                    presentToast(m['hcp.error.allow'](), {
+                        type: ToastTypeEnum.Error,
+                        hasDismissButton: true,
+                    });
+                    setStep(ConsentFlowStep.confirmation);
+                    return;
+                }
+                granted = true;
+            });
         } catch {
-            presentToast(m['hcp.error.allow'](), {
+            presentToast(m['error.generic'](), {
                 type: ToastTypeEnum.Error,
                 hasDismissButton: true,
             });
             setStep(ConsentFlowStep.confirmation);
             return;
         }
+        if (!granted) return;
         successCallback?.();
         if (shouldCloseAllModals) closeAllModals();
     };

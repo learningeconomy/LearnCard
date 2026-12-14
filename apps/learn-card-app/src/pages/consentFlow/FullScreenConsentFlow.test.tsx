@@ -39,6 +39,7 @@ const state = vi.hoisted(() => ({
     newModal: vi.fn(),
     presentToast: vi.fn(),
     allowHcp: vi.fn(),
+    gate: vi.fn(),
 }));
 
 vi.mock('../../paraglide/messages.js', async () => {
@@ -117,7 +118,7 @@ vi.mock('react-router', async () => {
     };
 });
 vi.mock('../../components/network-prompts/hooks/useLCNGatedAction', () => ({
-    default: () => ({ gate: async () => ({ prompted: false }) }),
+    default: () => ({ gate: () => state.gate() }),
 }));
 vi.mock('../../components/familyCMS/FamilyBoostPreview/FamilyPin/FamilyPinWrapper', () => ({
     FamilyPinViewModeEnum: { edit: 'edit' },
@@ -133,9 +134,11 @@ vi.mock('./ConsentFlowGetAnAdult', () => ({
 vi.mock('./ConsentFlowConfirmation', () => ({
     default: ({
         handleAccept,
+        onContinue,
         isPostConsent,
         hcpConnectClient,
     }: {
+        onContinue?: () => void;
         handleAccept: (terms: ConsentFlowTerms, duration: object) => Promise<void>;
         isPostConsent?: boolean;
         hcpConnectClient?: string | null;
@@ -162,6 +165,7 @@ vi.mock('./ConsentFlowConfirmation', () => ({
             >
                 Connect
             </button>
+            {onContinue && <button onClick={onContinue}>Continue</button>}
         </>
     ),
 }));
@@ -197,6 +201,7 @@ const approvePin = async (modalNumber: number) => {
 describe('guardian approval at the consent submission boundary', () => {
     beforeEach(() => {
         vi.resetAllMocks();
+        state.gate.mockResolvedValue({ prompted: false });
         state.search = '';
         networkStore.set.aiServiceUrl('https://api.example.test');
         state.child = true;
@@ -626,6 +631,52 @@ describe('guardian approval at the consent submission boundary', () => {
             state.child = false;
             showFlow({ contractDetails: twoAgents, isPostConsent: true, hcpClient: AGENT_B });
             expect(props()).toEqual({ isPostConsent: true, hcpConnectClient: undefined });
+        });
+
+        describe('Continue (reconnect) is gated like consent (LC-2461)', () => {
+            it('does not grant when the parental-consent gate prompts', async () => {
+                state.child = false;
+                state.gate.mockResolvedValue({ prompted: true });
+                showFlow({ contractDetails: hcpContract, continueAfterConsent: true });
+                fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+                await waitFor(() => expect(state.gate).toHaveBeenCalledOnce());
+                await act(async () => {});
+                expect(state.allowHcp).not.toHaveBeenCalled();
+            });
+
+            it('does not grant a switched child until the guardian PIN is approved', async () => {
+                state.allowHcp.mockResolvedValue({ granted: 1 });
+                const success = vi.fn();
+                showFlow({
+                    contractDetails: hcpContract,
+                    continueAfterConsent: true,
+                    successCallback: success,
+                });
+                fireEvent.click(screen.getByRole('button', { name: 'Get an adult' }));
+                await approvePin(1);
+                state.now += 300_000; // the first approval has expired
+                fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+                await waitFor(() => expect(state.newModal).toHaveBeenCalledTimes(2));
+                expect(state.allowHcp).not.toHaveBeenCalled();
+
+                await approvePin(2);
+                await waitFor(() => expect(success).toHaveBeenCalledOnce());
+                expect(state.allowHcp).toHaveBeenCalledOnce();
+            });
+
+            it('grants straight away for an adult with nothing to approve', async () => {
+                state.child = false;
+                state.allowHcp.mockResolvedValue({ granted: 1 });
+                const success = vi.fn();
+                showFlow({
+                    contractDetails: hcpContract,
+                    continueAfterConsent: true,
+                    successCallback: success,
+                });
+                fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+                await waitFor(() => expect(success).toHaveBeenCalledOnce());
+                expect(state.allowHcp).toHaveBeenCalledOnce();
+            });
         });
 
         it('leaves contracts without an HCP section alone', async () => {
