@@ -1,17 +1,17 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
+import { trackRequestFailures } from './request-failures.helpers';
+
 test.use({ hasTouch: true });
 
 // Real wage components with synthetic inputs and service hooks stubbed at the
 // module boundary. Never boot the guarded AI Insights route or request provider data.
 for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as const) {
     test(`AI Insights supplied wages: ${scenario} @mocked`, async ({ page }) => {
-        const errors: string[] = [];
-        page.on('pageerror', error => errors.push(error.message));
-        page.on('requestfailed', request =>
-            errors.push(`Request failed: ${new URL(request.url()).pathname}`)
-        );
+        // A cold dev server can full-reload mid-load; see trackRequestFailures for the one
+        // cancellation it forgives. Every other page error or failed request fails the test.
+        const errors = trackRequestFailures(page);
         const locale = test.info().project.name.includes('rtl') ? 'ar' : 'en';
         await page.route('**/*', async route => {
             const url = new URL(route.request().url());
@@ -144,7 +144,7 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
         await expect(widget)
             .toBeVisible()
             .catch(error => {
-                throw new Error(errors.join('\n') || String(error));
+                throw new Error(errors().join('\n') || String(error));
             });
         const capture = async (surface: string): Promise<void> => {
             if (scenario !== 'annual' || !process.env.LC_WAGE_REVIEW_DIR) return;
@@ -464,6 +464,6 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
         expect(await drawer.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(
             true
         );
-        expect(errors).toEqual([]);
+        expect(errors()).toEqual([]);
     });
 }
