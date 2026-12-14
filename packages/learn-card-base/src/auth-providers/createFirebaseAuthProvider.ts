@@ -48,14 +48,14 @@ export interface FirebaseAuthConfig {
 
 type FirebaseCurrentUser = NonNullable<ReturnType<FirebaseAuthConfig['getAuth']>['currentUser']>;
 
+/** Longest the optional claim read may hold up `getCurrentUser` (sign-in has a 2.5 s budget). */
+export const RECOVERY_CONTACT_CLAIM_TIMEOUT_MS = 1000;
+
 /**
  * The `recoveryContactEmail` claim lca-api puts in a ClassLink sign-in's custom token, read
  * only when the account has no sign-in email. Best effort: a failed token read means no
  * contact (escrow then reports `no-contact`, as before), never a failed sign-in.
  */
-/** Longest the optional claim read may hold up `getCurrentUser` (sign-in has a 2.5 s budget). */
-export const RECOVERY_CONTACT_CLAIM_TIMEOUT_MS = 1000;
-
 const readRecoveryContactClaim = async (cu: FirebaseCurrentUser): Promise<string | undefined> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {

@@ -210,10 +210,13 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
     const onboardingCompletedRef = useRef(false);
     const currentStepRef = useRef<Step>('age-country');
     const stepStartedAtRef = useRef(Date.now());
-    const completedStepIdsRef = useRef<Record<'age-country' | 'profile' | 'pin', boolean>>({
+    const completedStepIdsRef = useRef<
+        Record<'age-country' | 'profile' | 'pin' | 'protect', boolean>
+    >({
         'age-country': false,
         profile: false,
         pin: false,
+        protect: false,
     });
     const getStepMetadata = useCallback((currentStep: Step) => {
         switch (currentStep) {
@@ -222,8 +225,9 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
             case 'profile':
                 return { step_id: 'profile', step_index: 2 } as const;
             case 'pin':
-            case 'protect':
                 return { step_id: 'pin', step_index: 3 } as const;
+            case 'protect':
+                return { step_id: 'protect', step_index: 3 } as const;
             case 'transcript':
                 return { step_id: 'transcript', step_index: 3 } as const;
             case 'checkingPin':
@@ -237,7 +241,7 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
     const getStepDuration = useCallback(() => Date.now() - stepStartedAtRef.current, []);
 
     const trackOnboardingStepCompleted = useCallback(
-        (stepId: 'age-country' | 'profile' | 'pin', stepIndex: number) => {
+        (stepId: 'age-country' | 'profile' | 'pin' | 'protect', stepIndex: number) => {
             if (completedStepIdsRef.current[stepId]) {
                 return;
             }
@@ -1547,7 +1551,7 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
                 <ProtectAccountStep
                     openRecoverySetup={openRecoverySetup}
                     onComplete={() => {
-                        trackOnboardingStepCompleted('pin', 3);
+                        trackOnboardingStepCompleted('protect', 3);
                         setStep('celebrate');
                     }}
                     // The dashboard recovery banner asks again later.
