@@ -308,6 +308,32 @@ const chooseAndCreate = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create private link' }));
 };
 describe('create screen', () => {
+    it('warns before publication and retries endorsements without rebuilding the link', async () => {
+        const retry = vi
+            .fn()
+            .mockRejectedValueOnce(new Error('unavailable'))
+            .mockResolvedValue(undefined);
+        const prepare = mocks.prepare.getMockImplementation()!;
+        mocks.prepare.mockImplementationOnce(async (...args) => ({
+            ...(await prepare(...args)),
+            retryEndorsements: retry,
+        }));
+        await chooseAndPreview();
+        const warning = /Some item endorsements/;
+        expect(screen.getByRole('alert')).toHaveTextContent(warning);
+        const retryButton = () => screen.getByRole('button', { name: 'Try again' });
+        fireEvent.click(retryButton());
+        await screen.findByRole('button', { name: 'Try again' });
+        expect(screen.getByRole('alert')).toHaveTextContent(warning);
+        fireEvent.click(retryButton());
+        await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
+        expect(retry).toHaveBeenCalledTimes(2);
+        expect(mocks.prepare).toHaveBeenCalledOnce();
+        expect(mocks.wallet.invoke.createShareLink).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: 'Create private link' }));
+        await screen.findByLabelText('Private link');
+        expect(mocks.wallet.invoke.createShareLink).toHaveBeenCalledOnce();
+    });
     it('preselects the credential from the detail share action', async () => {
         render(<ShareLinkCreate initialSelectedUri="private:one" onDismiss={() => {}} />);
         expect(await screen.findByRole('checkbox')).toBeChecked();
@@ -600,6 +626,11 @@ describe('create screen', () => {
         expect(mocks.wallet.invoke.createShareLink).not.toHaveBeenCalled();
     });
     it('replaces an existing link at the same URL instead of creating another one', async () => {
+        const prepare = mocks.prepareUpdate.getMockImplementation()!;
+        mocks.prepareUpdate.mockImplementationOnce(async (...args) => ({
+            ...(await prepare(...args)),
+            retryEndorsements: vi.fn(),
+        }));
         render(
             <ShareLinkCreate
                 onDismiss={() => {}}
@@ -656,6 +687,7 @@ describe('create screen', () => {
         fireEvent.click(notificationSwitch);
         fireEvent.click(screen.getByRole('button', { name: /Preview/ }));
         await screen.findByTestId('share-link-preview');
+        expect(screen.getByRole('alert')).toHaveTextContent(/Some item endorsements/);
         fireEvent.click(screen.getByRole('button', { name: 'Update private link' }));
         await screen.findByText('Your link is updated');
         expect(mocks.wallet.invoke.updateShareLink).toHaveBeenCalledWith(

@@ -10820,6 +10820,8 @@
         "preview": "Preview",
         "preparing": "Preparing preview…",
         "previewTitle": "Review before publishing",
+        "endorsementsUnavailable": "Some item endorsements couldn’t be included. You can still publish the link without them.",
+        "retryingEndorsements": "Adding endorsements…",
         "previewHint": "This is exactly what the recipient will see. Nothing is published yet.",
         "previewHeading": "Recipient preview",
         "edit": "Edit",

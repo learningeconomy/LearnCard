@@ -10768,6 +10768,8 @@
         "preview": "Vista previa",
         "preparing": "Preparando la vista previa…",
         "previewTitle": "Revisa antes de publicar",
+        "endorsementsUnavailable": "No se pudieron incluir algunos respaldos de los elementos. Puedes publicar el enlace sin ellos.",
+        "retryingEndorsements": "Añadiendo respaldos…",
         "previewHint": "Esto es exactamente lo que verá el destinatario. Aún no se ha publicado nada.",
         "previewHeading": "Vista previa del destinatario",
         "edit": "Editar",

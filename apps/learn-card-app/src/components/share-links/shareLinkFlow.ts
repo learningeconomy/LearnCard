@@ -120,20 +120,16 @@ export interface ShareWallet {
 }
 export const shareWallet = (wallet: unknown): ShareWallet => wallet as ShareWallet;
 export type CredentialChoice = { uri: string; credential?: VC; category?: string; title?: string };
-export type PreparedShare = {
-    input: CreateShareLinkInput;
+type PreparedRevision = {
+    /** Local-only retry for the exact preview, never part of the published input. */
+    retryEndorsements?: (wallet: ShareWallet) => Promise<void>;
     key: string;
     ownerDid: string;
     /** Exact manifest that was encrypted: the preview must render this, not a rebuild. */
     payload: SharePayload;
 };
-export type PreparedShareUpdate = {
-    input: UpdateShareLinkInput;
-    key: string;
-    ownerDid: string;
-    /** Exact manifest that was encrypted: the preview must render this, not a rebuild. */
-    payload: SharePayload;
-};
+export type PreparedShare = PreparedRevision & { input: CreateShareLinkInput };
+export type PreparedShareUpdate = PreparedRevision & { input: UpdateShareLinkInput };
 export type ProofState = 'checking' | 'verified' | 'failed' | 'unavailable';
 
 export const SAVED_SHARE_METADATA_TYPE = 'learncard.share-link.v1' as const;
@@ -431,9 +427,9 @@ const prepareEncryptedRevision = async (
         decrypt: value => wallet.invoke.decryptDagJwe(value),
     });
 
-    try {
-        await registerClrEndorsementShare(
-            wallet.invoke,
+    const register = (current: ShareWallet) =>
+        registerClrEndorsementShare(
+            current.invoke,
             {
                 share: { kind: 'managed', id: options.id, contentVersion: options.contentVersion },
                 linkSecret: options.key,
@@ -441,11 +437,13 @@ const prepareEncryptedRevision = async (
             credentials,
             profile.did ?? ownerDid
         );
+    const revision = { envelope, ownerEncryptedRecovery, ownerDid, payload };
+    try {
+        await register(wallet);
+        return { ...revision, retryEndorsements: undefined };
     } catch {
-        console.warn('CLR endorsement sharing could not be enabled for this link');
+        return { ...revision, retryEndorsements: register };
     }
-
-    return { envelope, ownerEncryptedRecovery, ownerDid, payload };
 };
 
 export const readShareRecovery = async (
@@ -506,7 +504,13 @@ export const prepareShare = async (
     });
     if (new TextEncoder().encode(JSON.stringify(input)).byteLength > 1024 * 1024)
         throw new Error('size');
-    return { input, key, ownerDid: revision.ownerDid, payload: revision.payload };
+    return {
+        input,
+        key,
+        ownerDid: revision.ownerDid,
+        payload: revision.payload,
+        retryEndorsements: revision.retryEndorsements,
+    };
 };
 
 /** Re-sign and replace a share's contents while preserving its permanent URL key. */
@@ -556,6 +560,7 @@ export const prepareShareUpdate = async (
         key: recovery.latest.key,
         ownerDid: revision.ownerDid,
         payload: revision.payload,
+        retryEndorsements: revision.retryEndorsements,
     };
 };
 

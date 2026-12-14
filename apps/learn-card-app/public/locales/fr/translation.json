@@ -10768,6 +10768,8 @@
         "preview": "Aperçu",
         "preparing": "Préparation de l’aperçu…",
         "previewTitle": "Vérifiez avant de publier",
+        "endorsementsUnavailable": "Certaines recommandations n’ont pas pu être ajoutées aux éléments. Vous pouvez quand même publier le lien sans elles.",
+        "retryingEndorsements": "Ajout des recommandations…",
         "previewHint": "Voici exactement ce que verra le destinataire. Rien n’est encore publié.",
         "previewHeading": "Aperçu du destinataire",
         "edit": "Modifier",
