@@ -63,6 +63,7 @@ export const ClrRecordEndorsementCounts = ({
     const shareKind = share?.kind;
     const shareId = share?.id;
     const contentVersion = share?.kind === 'managed' ? share.contentVersion : undefined;
+    const envelopeIv = share?.kind === 'managed' ? share.envelopeIv : undefined;
     const scope = useMemo(() => {
         const access: ClrEndorsementShareAccess | undefined =
             linkSecret && shareId && shareKind
@@ -73,7 +74,12 @@ export const ClrRecordEndorsementCounts = ({
                       getBatches,
                       share:
                           shareKind === 'managed' && contentVersion !== undefined
-                              ? { kind: 'managed', id: shareId, contentVersion }
+                              ? {
+                                    kind: 'managed',
+                                    id: shareId,
+                                    contentVersion,
+                                    ...(envelopeIv && { envelopeIv }),
+                                }
                               : { kind: 'legacy', id: shareId },
                   }
                 : undefined;
@@ -89,6 +95,7 @@ export const ClrRecordEndorsementCounts = ({
         shareKind,
         shareId,
         contentVersion,
+        envelopeIv,
     ]);
     const [state, setState] = useState<{
         scope: typeof scope;

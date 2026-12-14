@@ -433,8 +433,13 @@ const prepareEncryptedRevision = async (
         registerClrEndorsementShare(
             current,
             {
-                share: { kind: 'managed', id: options.id, contentVersion: options.contentVersion },
-                linkSecret: options.key,
+                share: {
+                    kind: 'managed',
+                    id: options.id,
+                    contentVersion: options.contentVersion,
+                    envelopeIv: envelope.iv,
+                },
+                linkSecret: `${options.key}:${envelope.iv}`,
             },
             credentials,
             profile.did ?? ownerDid

@@ -15,6 +15,7 @@ const grantKey = (share: ClrEndorsementShare, capability: string): string =>
             share.id,
             share.kind === 'managed' ? share.contentVersion : null,
             hash(capability),
+            ...(share.kind === 'managed' && share.envelopeIv ? [share.envelopeIv] : []),
         ])
     );
 
@@ -25,19 +26,29 @@ export const registerClrEndorsementShare = async (
     const key = grantKey(input.share, input.capability);
     // Serialize cleanup, quota checks and eviction with other registrations for this owner.
     // Uncommitted preparations get a day to commit; a matching expired share is already dead.
+    // The current envelope may retry unchanged grants; another envelope may only prepare the next version.
     const result = await neogma.queryRunner.run(
         `
         MATCH (p:Profile {profileId:$owner})
         SET p.clrEndorsementLock = coalesce(p.clrEndorsementLock, 0) + 1
         WITH p
+        OPTIONAL MATCH (s:ShareLink {id:$shareId}) WHERE $kind = 'managed'
+        WITH p, s
+        WHERE $kind = 'legacy' OR ($envelopeIv IS NOT NULL AND
+            (s IS NULL OR (s.ownerProfileId = $owner AND s.status <> 'stopped' AND
+                ($contentVersion = s.contentVersion + 1 OR
+                 ($contentVersion = s.contentVersion AND
+                   (s.status = 'pending' OR s.activeEnvelopeIv = $envelopeIv))))))
         CALL {
             WITH p
             MATCH (g:ClrEndorsementGrant {owner:$owner, kind:'managed'})
             OPTIONAL MATCH (s:ShareLink {id:g.shareId})
             WITH g, s
             WHERE (g.createdAt < timestamp() - 86400000 AND
-                (s IS NULL OR s.ownerProfileId <> $owner OR s.contentVersion <> g.contentVersion OR s.status = 'stopped'))
+                (s IS NULL OR s.ownerProfileId <> $owner OR s.contentVersion <> g.contentVersion OR
+                 coalesce(s.activeEnvelopeIv, '') <> coalesce(g.envelopeIv, '') OR s.status = 'stopped'))
                 OR (s.ownerProfileId = $owner AND s.contentVersion = g.contentVersion
+                    AND coalesce(s.activeEnvelopeIv, '') = coalesce(g.envelopeIv, '')
                     AND s.expiresAt IS NOT NULL AND s.expiresAt <= $now)
             WITH g LIMIT 50
             DELETE g
@@ -45,10 +56,11 @@ export const registerClrEndorsementShare = async (
         }
         WITH p
         OPTIONAL MATCH (existing:ClrEndorsementGrant {owner:$owner})
-        WITH count(existing) AS grantCount
+        WITH p, count(existing) AS grantCount
         OPTIONAL MATCH (current:ClrEndorsementGrant {key:$key})
         WITH grantCount, current
-        WHERE current IS NULL OR current.owner = $owner
+        WHERE current IS NULL OR (current.owner = $owner AND
+            ($kind = 'legacy' OR current.targetIds = $targetIds))
         OPTIONAL MATCH (legacy:ClrEndorsementGrant {owner:$owner, kind:'legacy'})
         WHERE current IS NULL AND grantCount = 1000
         WITH grantCount, current, legacy
@@ -57,10 +69,11 @@ export const registerClrEndorsementShare = async (
         WHERE current IS NOT NULL OR grantCount < 1000 OR oldestLegacy IS NOT NULL
         MERGE (g:ClrEndorsementGrant {key:$key})
         ON CREATE SET g.owner = $owner, g.createdAt = timestamp(), g.kind = $kind,
-            g.shareId = $shareId, g.contentVersion = $contentVersion
+            g.shareId = $shareId, g.contentVersion = $contentVersion, g.envelopeIv = $envelopeIv,
+            g.targetIds = $targetIds
         WITH g, oldestLegacy WHERE g.owner = $owner
         FOREACH (_ IN CASE WHEN oldestLegacy IS NULL THEN [] ELSE [1] END | DELETE oldestLegacy)
-        SET g.targetIds = $targetIds
+        FOREACH (_ IN CASE WHEN $kind = 'legacy' THEN [1] ELSE [] END | SET g.targetIds = $targetIds)
         RETURN g.key AS key`,
         {
             owner,
@@ -70,6 +83,7 @@ export const registerClrEndorsementShare = async (
             kind: input.share.kind,
             shareId: input.share.id,
             contentVersion: input.share.kind === 'managed' ? input.share.contentVersion : null,
+            envelopeIv: input.share.kind === 'managed' ? (input.share.envelopeIv ?? null) : null,
         }
     );
     return result.records.length > 0;

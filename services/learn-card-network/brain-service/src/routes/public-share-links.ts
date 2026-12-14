@@ -279,7 +279,8 @@ export const createPublicShareLinksRouter = (
             );
             if (
                 classification.state !== 'active' ||
-                classification.record.contentVersion !== share.contentVersion
+                classification.record.contentVersion !== share.contentVersion ||
+                classification.record.activeEnvelopeIv !== share.envelopeIv
             )
                 notFound();
             return classification.record;
@@ -814,7 +815,12 @@ export const createPublicShareLinksRouter = (
                 }
 
                 const envelope = ShareEnvelopeValidator.safeParse(fetched.value.envelope);
-                if (!envelope.success) notFound();
+                if (
+                    !envelope.success ||
+                    (finalRecord.activeEnvelopeIv !== undefined &&
+                        finalRecord.activeEnvelopeIv !== envelope.data.iv)
+                )
+                    notFound();
 
                 let clrEndorsementAccess: ReturnType<typeof mintClrEndorsementAccess> | undefined;
                 if (finalRecord.passcodeHash) {
@@ -836,6 +842,9 @@ export const createPublicShareLinksRouter = (
                     envelope: envelope.data,
                     contentUrl: dependencies.contentUrlFor(finalRecord.id),
                     receipt,
+                    ...(finalRecord.activeEnvelopeIv !== undefined && {
+                        clrEndorsementsBound: true as const,
+                    }),
                     ...(clrEndorsementAccess && { clrEndorsementAccess }),
                 };
             }),

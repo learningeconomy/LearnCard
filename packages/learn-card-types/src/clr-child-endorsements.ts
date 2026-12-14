@@ -1,5 +1,7 @@
 import { z } from 'zod/v4';
 
+import { ShareIvValidator } from './share-links';
+
 export const ClrChildEndorsementTargetIdValidator = z
     .string()
     .regex(/^urn:learncard:clr-child:sha256:[0-9a-f]{64}$/);
@@ -11,6 +13,7 @@ export const ClrEndorsementShareValidator = z.discriminatedUnion('kind', [
             kind: z.literal('managed'),
             id: z.string().min(1).max(256),
             contentVersion: z.number().int().positive().safe(),
+            envelopeIv: ShareIvValidator.optional(),
         })
         .strict(),
 ]);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ClrNormalizedRecord } from 'learn-card-base/helpers/credentials/clr/types';
 import { setLocale } from '../../paraglide/runtime.js';
@@ -81,20 +81,23 @@ it('counts only matching indexed endorsements per child and updates after deleti
     expect(wallet.get).toHaveBeenCalledTimes(2);
 });
 
-it('requests one batch for a protected CLR and clears counts when the link changes', async () => {
+it('requests one batch for a protected CLR and clears counts when its snapshot changes', async () => {
+    const firstIv = 'A'.repeat(16);
+    const secondIv = 'B'.repeat(16);
+    const getAccessToken = async () => 'receipt';
     wallet.shared.mockImplementation(async (_wallet, _targets, access) =>
-        access.linkSecret === 'first' ? [{ targetId: 'signed:project', count: 1 }] : []
+        access.share.envelopeIv === firstIv ? [{ targetId: 'signed:project', count: 1 }] : []
     );
-    const view = (linkSecret: string): ClrEndorsementView => ({
+    const view = (envelopeIv: string): ClrEndorsementView => ({
         kind: 'shared',
         access: {
-            share: { kind: 'managed', id: 'link', contentVersion: 1 },
-            linkSecret,
+            share: { kind: 'managed', id: 'link', contentVersion: 1, envelopeIv },
+            linkSecret: 'secret',
             passcode: 'password',
-            getAccessToken: async () => 'receipt',
+            getAccessToken,
         },
     });
-    const ui = render(overview(view('first')));
+    const ui = render(overview(view(firstIv)));
     expect(await item('project').findByTitle('Endorsements: 1')).toBeVisible();
     expect(item('course').queryByTitle(/Endorsements/)).not.toBeInTheDocument();
     expect(wallet.shared).toHaveBeenCalledExactlyOnceWith(
@@ -110,8 +113,9 @@ it('requests one batch for a protected CLR and clears counts when the link chang
         expect.objectContaining({ passcode: 'password', getAccessToken: expect.any(Function) }),
         learnerDid
     );
-    ui.rerender(overview(view('second')));
+    ui.rerender(overview(view(secondIv)));
     expect(item('project').queryByTitle(/Endorsements/)).not.toBeInTheDocument();
+    await waitFor(() => expect(wallet.shared).toHaveBeenCalledTimes(2));
     expect(wallet.get).not.toHaveBeenCalled();
 });
 

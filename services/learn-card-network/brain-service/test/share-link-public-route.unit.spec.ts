@@ -258,6 +258,27 @@ describe('live CLR endorsements', () => {
         expect(endorsements.read).toHaveBeenCalledTimes(1);
     });
 
+    it('rejects a same-version grant not bound to the committed envelope', async () => {
+        const record = shareRecord({ activeEnvelopeIv: envelope.iv });
+        const caller = makeCaller(makeDependencies({ getShareLink: async () => record }));
+        const { targetId, ...batch } = request;
+        const winning = { ...request.share, envelopeIv: envelope.iv };
+        const stale = { ...request.share, envelopeIv: Buffer.alloc(12, 2).toString('base64url') };
+
+        expect(await caller.content({ id: SHARE_ID })).toHaveProperty('clrEndorsementsBound', true);
+        await expect(caller.clrEndorsements({ ...request, share: winning })).resolves.toEqual([
+            'encrypted',
+        ]);
+        for (const share of [stale, request.share]) {
+            await expect(caller.clrEndorsements({ ...request, share })).rejects.toMatchObject({
+                code: 'NOT_FOUND',
+            });
+            await expect(
+                caller.clrEndorsementCounts({ ...batch, share, targetIds: [targetId] })
+            ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        }
+    });
+
     it('requires the passcode and rechecks the share after reading', async () => {
         const protectedRecord = shareRecord({ passcodeHash: 'hash' });
         const deps = makeDependencies({

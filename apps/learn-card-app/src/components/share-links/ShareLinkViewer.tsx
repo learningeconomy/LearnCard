@@ -77,6 +77,7 @@ type Ready = {
     metadata: Extract<ShareLinkPublicState, { state: 'active' }>;
     receipt: string;
     clrEndorsementAccess: ShareLinkPublicContentView['clrEndorsementAccess'];
+    endorsementEnvelopeIv?: string;
 };
 type ViewState =
     | 'loading'
@@ -167,6 +168,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
     const endorsementView = useMemo<ClrEndorsementView | undefined>(() => {
         if (!ready) return;
         const { contentVersion } = ready.payload;
+        const { endorsementEnvelopeIv } = ready;
         let access = ready.clrEndorsementAccess;
         let renewal: Promise<string | undefined> | undefined;
         const getAccessToken =
@@ -187,6 +189,8 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                         if (
                             content.id !== id ||
                             content.contentVersion !== contentVersion ||
+                            (content.clrEndorsementsBound ? content.envelope.iv : undefined) !==
+                                endorsementEnvelopeIv ||
                             !content.clrEndorsementAccess
                         )
                             throw new Error(
@@ -203,8 +207,15 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
         return {
             kind: 'shared',
             access: {
-                share: { kind: 'managed', id, contentVersion },
-                linkSecret: hash.slice(1),
+                share: {
+                    kind: 'managed',
+                    id,
+                    contentVersion,
+                    ...(endorsementEnvelopeIv && { envelopeIv: endorsementEnvelopeIv }),
+                },
+                linkSecret: endorsementEnvelopeIv
+                    ? `${hash.slice(1)}:${endorsementEnvelopeIv}`
+                    : hash.slice(1),
                 passcode: submittedPasscode,
                 getAccessToken,
                 getBatches: createClrEndorsementBatchLookup(
@@ -461,6 +472,9 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                         metadata,
                         receipt: content.receipt,
                         clrEndorsementAccess: content.clrEndorsementAccess,
+                        endorsementEnvelopeIv: content.clrEndorsementsBound
+                            ? content.envelope.iv
+                            : undefined,
                     });
                     setProofs(members.map(() => 'checking'));
                     setState('ready');

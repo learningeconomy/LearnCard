@@ -143,7 +143,16 @@ describe('share publication boundary', () => {
         })) as { presentation: { verifiableCredential: VC[] } };
         expect(payload.presentation.verifiableCredential).toEqual([clr]);
         const register = vi.mocked(wallet.invoke.registerClrEndorsementShare);
-        expect(register).toHaveBeenCalledOnce();
+        expect(register).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                share: {
+                    kind: 'managed',
+                    id: prepared.input.id,
+                    contentVersion: 1,
+                    envelopeIv: prepared.input.envelope.iv,
+                },
+            })
+        );
         expect(prepared.retryEndorsements).toBeDefined();
         register.mockResolvedValue({ ok: true });
         await prepared.retryEndorsements!(wallet);
@@ -258,7 +267,12 @@ describe('share publication boundary', () => {
                 expect(register.mock.calls[1]).toEqual(register.mock.calls[0]);
                 expect(register).toHaveBeenLastCalledWith(
                     expect.objectContaining({
-                        share: { kind: 'managed', id: updated.input.id, contentVersion: 3 },
+                        share: {
+                            kind: 'managed',
+                            id: updated.input.id,
+                            contentVersion: 3,
+                            envelopeIv: updated.input.envelope?.iv,
+                        },
                     })
                 );
             }

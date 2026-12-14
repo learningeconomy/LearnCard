@@ -18,6 +18,7 @@ const targetId = `urn:learncard:clr-child:sha256:${'a'.repeat(64)}`;
 const otherTarget = `urn:learncard:clr-child:sha256:${'b'.repeat(64)}`;
 const share = { kind: 'legacy' as const, id: `presentation:${randomUUID()}` };
 const capability = 'c'.repeat(64);
+const envelopeIv = 'A'.repeat(16);
 
 beforeAll(async () => {
     await ensureClrChildEndorsementConstraints();
@@ -68,7 +69,12 @@ describe('CLR endorsement grants', () => {
         });
         expect(await getVisibleClrEndorsements(share, capability, targetId)).toEqual([]);
         expect(await getOwnedClrEndorsementVisibility(owner, targetId)).toEqual([]);
-        const managed = { kind: 'managed' as const, id: randomUUID(), contentVersion: 1 };
+        const managed = {
+            kind: 'managed' as const,
+            id: randomUUID(),
+            contentVersion: 1,
+            envelopeIv,
+        };
         await registerClrEndorsementShare(owner, {
             share: managed,
             capability,
@@ -90,7 +96,12 @@ describe('CLR endorsement grants', () => {
     });
 
     it('counts only requested, granted and published endorsements for the exact owner and revision', async () => {
-        const managed = { kind: 'managed' as const, id: randomUUID(), contentVersion: 1 };
+        const managed = {
+            kind: 'managed' as const,
+            id: randomUUID(),
+            contentVersion: 1,
+            envelopeIv,
+        };
         const allowed = `urn:learncard:clr-child:sha256:${'e'.repeat(64)}`;
         const excluded = `urn:learncard:clr-child:sha256:${'f'.repeat(64)}`;
         const requested = [allowed, excluded];
@@ -152,7 +163,12 @@ describe('CLR endorsement grants', () => {
     it('reclaims only the oldest legacy projection at quota, without touching other shares', async () => {
         const oldest = { kind: 'legacy' as const, id: `presentation:${randomUUID()}` };
         const foreign = { kind: 'legacy' as const, id: `presentation:${randomUUID()}` };
-        const managed = { kind: 'managed' as const, id: randomUUID(), contentVersion: 1 };
+        const managed = {
+            kind: 'managed' as const,
+            id: randomUUID(),
+            contentVersion: 1,
+            envelopeIv,
+        };
         const newest = { kind: 'legacy' as const, id: `presentation:${randomUUID()}` };
         const input = { capability, targetIds: [targetId] };
         await setClrEndorsementVisibility(quotaOwner, {
@@ -173,7 +189,8 @@ describe('CLR endorsement grants', () => {
             true
         );
         await neogma.queryRunner.run(
-            `CREATE (:ShareLink {id:$managedId, ownerProfileId:$owner, contentVersion:1, status:'active'})
+            `CREATE (:ShareLink {id:$managedId, ownerProfileId:$owner, contentVersion:1,
+                        status:'active', activeEnvelopeIv:$envelopeIv})
              WITH 1 AS ignored
              MATCH (g:ClrEndorsementGrant {owner:$owner, shareId:$oldestId})
              SET g.createdAt = 1
@@ -181,7 +198,13 @@ describe('CLR endorsement grants', () => {
              UNWIND range(1, 998) AS n
              CREATE (:ClrEndorsementGrant {key:$prefix + toString(n), owner:$owner, kind:'legacy',
                  shareId:$prefix + toString(n), createdAt:2})`,
-            { owner: quotaOwner, managedId: managed.id, oldestId: oldest.id, prefix: randomUUID() }
+            {
+                owner: quotaOwner,
+                envelopeIv,
+                managedId: managed.id,
+                oldestId: oldest.id,
+                prefix: randomUUID(),
+            }
         );
 
         expect(await registerClrEndorsementShare(quotaOwner, { ...input, share: foreign })).toBe(
@@ -216,9 +239,24 @@ describe('CLR endorsement grants', () => {
     });
 
     it('cleans expired committed grants while retaining active shares and recent preparations', async () => {
-        const expired = { kind: 'managed' as const, id: randomUUID(), contentVersion: 1 };
-        const active = { kind: 'managed' as const, id: randomUUID(), contentVersion: 1 };
-        const preparation = { kind: 'managed' as const, id: randomUUID(), contentVersion: 1 };
+        const expired = {
+            kind: 'managed' as const,
+            id: randomUUID(),
+            contentVersion: 1,
+            envelopeIv,
+        };
+        const active = {
+            kind: 'managed' as const,
+            id: randomUUID(),
+            contentVersion: 1,
+            envelopeIv,
+        };
+        const preparation = {
+            kind: 'managed' as const,
+            id: randomUUID(),
+            contentVersion: 1,
+            envelopeIv,
+        };
         const input = { capability, targetIds: [targetId] };
         await setClrEndorsementVisibility(expiryOwner, {
             targetId,
@@ -230,14 +268,15 @@ describe('CLR endorsement grants', () => {
         }
         await neogma.queryRunner.run(
             `CREATE (:ShareLink {id:$expired, ownerProfileId:$owner, contentVersion:1,
-                        status:'active', expiresAt:$past}),
+                        status:'active', activeEnvelopeIv:$envelopeIv, expiresAt:$past}),
                     (:ShareLink {id:$active, ownerProfileId:$owner, contentVersion:1,
-                        status:'active', expiresAt:$future})
+                        status:'active', activeEnvelopeIv:$envelopeIv, expiresAt:$future})
              WITH 1 AS ignored
              MATCH (g:ClrEndorsementGrant {owner:$owner, shareId:$active})
              SET g.createdAt = 1`,
             {
                 owner: expiryOwner,
+                envelopeIv,
                 expired: expired.id,
                 active: active.id,
                 past: '2000-01-01T00:00:00.000Z',

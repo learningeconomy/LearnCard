@@ -806,7 +806,16 @@ describe('recipient screen', () => {
     beforeEach(() => {
         mocks.wallet.read.get.mockResolvedValue({ verifiableCredential: [credential] });
     });
-    it('renders a wrapped CLR selection with its endorsement verdict and original wrapper', async () => {
+    it.each([false, true])('scopes a signed CLR grant to its envelope (bound: %s)', async bound => {
+        const iv = 'BBBBBBBBBBBBBBBB';
+        const linkKey = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+        mocks.wallet.invoke.getShareLinkContent.mockResolvedValue({
+            id: mocks.route.id,
+            contentVersion: 1,
+            receipt: 'same-receipt',
+            envelope: { iv },
+            clrEndorsementsBound: bound || undefined,
+        });
         const inner = clrMilitaryComprehensiveRecord.credential;
         const wrapped = {
             type: ['VerifiableCredential', 'CertifiedBoostCredential'],
@@ -822,6 +831,7 @@ describe('recipient screen', () => {
         mocks.validate.mockReturnValueOnce({
             ok: true,
             manifest: {
+                contentVersion: 1,
                 presentation: { verifiableCredential: [endorsement, wrapped] },
                 selection: [{ credentialIndex: 1 }],
                 endorsements: [{ credentialIndex: 0, targetCredentialIndex: 1 }],
@@ -831,7 +841,22 @@ describe('recipient screen', () => {
 
         expect(await screen.findByText('CLR transcript surface')).toBeInTheDocument();
         expect(mocks.clrRenderer).toHaveBeenCalledWith(
-            expect.objectContaining({ boost: inner, model: expect.any(Object) })
+            expect.objectContaining({
+                boost: inner,
+                model: expect.any(Object),
+                endorsementView: {
+                    kind: 'shared',
+                    access: expect.objectContaining({
+                        share: {
+                            kind: 'managed',
+                            id: mocks.route.id,
+                            contentVersion: 1,
+                            ...(bound && { envelopeIv: iv }),
+                        },
+                        linkSecret: bound ? `${linkKey}:${iv}` : linkKey,
+                    }),
+                },
+            })
         );
         await waitFor(() =>
             expect(mocks.verifyTree).toHaveBeenCalledWith(
