@@ -42,6 +42,12 @@ import {
     type AuthProviderMapping,
 } from '@models';
 import { appRouter } from '../src/app';
+import { SHARED_SCHOOL_CONTACT_MESSAGE } from '../src/routes/escrow';
+import { contactDigest } from '../src/helpers/escrowContactDigest';
+import {
+    getClassLinkIdentitiesCollection,
+    upsertClassLinkIdentity,
+} from '../src/models/ClassLinkIdentity';
 import {
     __setEscrowEnclaveForTests,
     __resetEscrowAttestationCacheForTests,
@@ -572,6 +578,55 @@ describe('A6 escrow recovery', () => {
         });
         expect(await getClient().escrow.getAttestation({})).toMatchObject({
             attestation: { ...attestation, previousKeyIds: ['retired-key-1', 'retired-key-2'] },
+        });
+    });
+
+    describe('LC-2485 school address shared after enrollment', () => {
+        const school = 'student@school.example';
+        const identity = (key: string, primaryDid: string, uid: string) =>
+            upsertClassLinkIdentity({
+                identityKey: key,
+                tenantId: 'tenant-shared',
+                sub: key,
+                role: 'student',
+                email: school,
+                sealedStateStudentId: null,
+                state: 'XX',
+                firebaseUid: uid,
+                subject: `${key}-subject`,
+                primaryDid,
+                lastAuthTime: new Date(),
+            });
+        const sealToSchool = () =>
+            models
+                .getUserKeysCollection()
+                .updateOne(
+                    { primaryDid: did },
+                    { $set: { escrowContactDigest: contactDigest(school) } }
+                );
+
+        afterEach(() =>
+            getClassLinkIdentitiesCollection().deleteMany({ tenantId: 'tenant-shared' })
+        );
+
+        it("still starts a reset while the sealed school address is this account's alone", async () => {
+            await enroll();
+            await sealToSchool();
+            await identity('classlink:tenant-shared:a', did, 'uid-a');
+            await expect(start()).resolves.toMatchObject({ status: 'pending' });
+        });
+
+        it('refuses a reset once another student has the same school address', async () => {
+            await enroll();
+            await sealToSchool();
+            await identity('classlink:tenant-shared:a', did, 'uid-a');
+            await identity('classlink:tenant-shared:b', 'did:key:other-student', 'uid-b');
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            await expect(start()).rejects.toMatchObject({
+                code: 'PRECONDITION_FAILED',
+                message: SHARED_SCHOOL_CONTACT_MESSAGE,
+            });
+            expect(warn).toHaveBeenCalledWith('escrow.hold.shared_school_contact');
         });
     });
 

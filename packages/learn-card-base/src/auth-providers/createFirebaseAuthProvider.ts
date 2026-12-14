@@ -56,21 +56,26 @@ export const RECOVERY_CONTACT_CLAIM_TIMEOUT_MS = 1000;
  * only when the account has no sign-in email. Best effort: a failed token read means no
  * contact (escrow then reports `no-contact`, as before), never a failed sign-in.
  */
-const readRecoveryContactClaim = async (cu: FirebaseCurrentUser): Promise<string | undefined> => {
+const readRecoveryContactClaim = async (
+    cu: FirebaseCurrentUser
+): Promise<{ contact?: string; shared?: boolean }> => {
     // Each call is a fresh read with its own bound (nothing is shared across calls or
     // sessions, so a hung read never blocks a later one); the coordinator retries a miss.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<undefined>(resolve => {
-        timer = setTimeout(() => resolve(undefined), RECOVERY_CONTACT_CLAIM_TIMEOUT_MS);
+    const timeout = new Promise<{ contact?: string; shared?: boolean }>(resolve => {
+        timer = setTimeout(() => resolve({}), RECOVERY_CONTACT_CLAIM_TIMEOUT_MS);
     });
     const read = Promise.resolve(cu.getIdTokenResult?.())
         .then(result => {
             const claim = result?.claims.recoveryContactEmail;
-            return typeof claim === 'string'
-                ? getContactEmail(claim.trim().toLowerCase())
-                : undefined;
+            const contact =
+                typeof claim === 'string' ? getContactEmail(claim.trim().toLowerCase()) : undefined;
+            return {
+                ...(contact ? { contact } : {}),
+                ...(result?.claims.recoveryContactShared === true ? { shared: true } : {}),
+            };
         })
-        .catch(() => undefined);
+        .catch(() => ({}));
     try {
         return await Promise.race([read, timeout]);
     } finally {
@@ -82,11 +87,14 @@ const readRecoveryContactClaim = async (cu: FirebaseCurrentUser): Promise<string
 const firebaseUserToAuthUser = async (cu: FirebaseCurrentUser): Promise<AuthUser> => {
     // Synthetic ClassLink placeholders are not contact emails; expose them as no email.
     const email = getContactEmail(cu.email);
-    const recoveryContactEmail = email ? undefined : await readRecoveryContactClaim(cu);
+    const { contact: recoveryContactEmail, shared } = email
+        ? {}
+        : await readRecoveryContactClaim(cu);
     return {
         id: cu.uid,
         email,
         ...(recoveryContactEmail ? { recoveryContactEmail } : {}),
+        ...(shared ? { recoveryContactShared: true } : {}),
         phone: cu.phoneNumber || undefined,
         displayName: cu.displayName || undefined,
         photoUrl: cu.photoURL || undefined,

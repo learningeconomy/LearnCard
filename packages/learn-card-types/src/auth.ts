@@ -84,6 +84,12 @@ export interface AuthUser {
      */
     recoveryContactEmail?: string;
 
+    /**
+     * The school address the escrow backup is sealed to now belongs to another ClassLink
+     * account too (a reused address). The app asks for another recovery method.
+     */
+    recoveryContactShared?: boolean;
+
     /** Account creation timestamp (when available from the auth provider) */
     createdAt?: Date;
 }

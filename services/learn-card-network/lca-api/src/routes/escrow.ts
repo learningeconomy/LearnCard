@@ -37,7 +37,10 @@ import {
     ESCROW_CONFIRM_TTL_SECONDS,
     escrowConfirmKeys,
 } from '@helpers/escrowConfirmLimits';
-import { getSchoolNoticeRecipients } from '@helpers/classlinkPrimaryEmail.helpers';
+import {
+    getSchoolNoticeRecipients,
+    isSealedSchoolContactShared,
+} from '@helpers/classlinkPrimaryEmail.helpers';
 import { getDeliveryService, getFrom } from '../services/delivery';
 import {
     generateEscrowCancelToken,
@@ -117,6 +120,10 @@ import {
 } from '../services/escrow-enclave';
 
 import { cancelHoldInEnclave } from '../services/escrow-enclave/cancellation';
+/** Shown when a waiting-period reset is refused for a shared school address (LC-2485). */
+export const SHARED_SCHOOL_CONTACT_MESSAGE =
+    "We can't send a reset code to your school email. Sign in with your PIN, passkey or recovery phrase instead.";
+
 const unavailableMessage = 'Automatic recovery is not available for this account.';
 const killSwitchMessage = 'Automatic recovery is temporarily unavailable. Please try again later.';
 const invalidMessage = 'This recovery request is no longer valid.';
@@ -1298,6 +1305,16 @@ export const escrowRouter = t.router({
                 });
             }
             await assertFreshEscrowBlob(userKey.escrowBlob);
+            // LC-2485: the waiting-period reset emails codes to the sealed contact. A school
+            // address another student now also has must not receive them; the PIN, a
+            // passkey or a recovery phrase still work.
+            if (input.releasePolicy === 'hold' && (await isSealedSchoolContactShared(userKey))) {
+                console.warn('escrow.hold.shared_school_contact');
+                throw new TRPCError({
+                    code: 'PRECONDITION_FAILED',
+                    message: SHARED_SCHOOL_CONTACT_MESSAGE,
+                });
+            }
             const now = new Date();
             if (
                 input.releasePolicy === 'pin' &&

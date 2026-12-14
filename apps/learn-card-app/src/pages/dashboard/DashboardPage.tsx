@@ -111,6 +111,7 @@ const DashboardPage: React.FC = () => {
         recoverySupported: capabilities.recovery,
         recoveryMethodCount,
         escrowEnrollment: state.status === 'ready' ? state.escrowEnrollment : undefined,
+        contactShared: state.status === 'ready' && state.authUser?.recoveryContactShared === true,
         openRecoverySetup,
     });
     const { getIconSet, getColorSet } = useTheme();
@@ -574,7 +575,10 @@ const DashboardPage: React.FC = () => {
             recoveryMethodCount,
             activationPending: recoveryActivationPending,
             totalCredentialCount,
-            protectStepOffered: state.status === 'ready' && wasProtectStepOffered(state.did),
+            protectStepOffered:
+                state.status === 'ready' &&
+                (wasProtectStepOffered(state.did) ||
+                    state.authUser?.recoveryContactShared === true),
             escrowEnrolled:
                 state.status === 'ready' ? state.escrowEnrollment === 'enrolled' : false,
             pinEnabled: state.status === 'ready' ? (state.escrowPin?.enabled ?? null) : null,

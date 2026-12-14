@@ -180,6 +180,22 @@ describe('createFirebaseAuthProvider', () => {
             }
         });
 
+        it('reports a school contact that is now shared with another account', async () => {
+            const getIdTokenResult = vi
+                .fn()
+                .mockResolvedValue({ claims: { recoveryContactShared: true } });
+            const provider = createFirebaseAuthProvider(
+                createConfig({
+                    getAuth: () => ({
+                        currentUser: createMockCurrentUser({ email: null, getIdTokenResult }),
+                    }),
+                })
+            );
+            const user = await provider.getCurrentUser();
+            expect(user?.recoveryContactShared).toBe(true);
+            expect(user).not.toHaveProperty('recoveryContactEmail');
+        });
+
         it('does not let a hung read block a fresh read for the same user', async () => {
             vi.useFakeTimers();
             try {

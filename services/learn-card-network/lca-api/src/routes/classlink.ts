@@ -52,6 +52,7 @@ import {
     canRenewSchoolEmailWithPlaceholder,
     getFirebaseUserByEmailOrUndefined,
     findSoleSchoolEmailIdentity,
+    isSealedSchoolContactShared,
     persistClassLinkSchoolIdentity,
 } from '@helpers/classlinkPrimaryEmail.helpers';
 import {
@@ -427,6 +428,15 @@ export const classlinkRouter = t.router({
                         : undefined;
                 const recoveryContactEmail =
                     email && soleIdentity?.identityKey === identityKey ? email : undefined;
+                // A backup sealed while this address was the student's alone, now that another
+                // identity has it (null: the lookup failed, so no claim either way): the app
+                // asks the account to add a passkey or recovery phrase.
+                const recoveryContactShared =
+                    email && soleIdentity === undefined && claims.email_verified !== false
+                        ? await findUserKeyByAuthProvider('firebase', uid)
+                              .then(key => (key ? isSealedSchoolContactShared(key) : false))
+                              .catch(() => false)
+                        : false;
                 // No sign-in email and no escrow contact means no automatic recovery: count
                 // these per district (no PII) so a gap shows up in the logs.
                 if (!email || claims.email_verified === false)
@@ -443,6 +453,7 @@ export const classlinkRouter = t.router({
                               // not carry the school email as its sign-in email: any district,
                               // no setup. Never a sign-in email or an account-join key.
                               ...(recoveryContactEmail ? { recoveryContactEmail } : {}),
+                              ...(recoveryContactShared ? { recoveryContactShared: true } : {}),
                           })
                         : `classlink-e2e-${uid}`,
                 };

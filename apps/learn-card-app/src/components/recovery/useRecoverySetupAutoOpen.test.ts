@@ -46,6 +46,19 @@ describe('useRecoverySetupAutoOpen', () => {
         expect(open).toHaveBeenCalledTimes(1);
     });
 
+    it('opens once for an enrolled account whose school contact is now shared', () => {
+        const open = vi.fn();
+        renderHook(() =>
+            useRecoverySetupAutoOpen({
+                ...base,
+                escrowEnrollment: 'enrolled',
+                contactShared: true,
+                openRecoverySetup: open,
+            })
+        );
+        expect(open).toHaveBeenCalledTimes(1);
+    });
+
     it.each([
         ['onboarding did not flag the account', { flagged: false }],
         ['escrow is still being checked', { escrowEnrollment: undefined }],

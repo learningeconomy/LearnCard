@@ -6,6 +6,7 @@ import {
 } from '../src/routes/classlink';
 import { getClassLinkConfig } from '../src/helpers/classlink.config';
 import { findSoleSchoolEmailIdentity } from '../src/helpers/classlinkPrimaryEmail.helpers';
+import { contactDigest } from '../src/helpers/escrowContactDigest';
 import { getContinuityStudentStatus } from '../src/helpers/classlinkContext.helpers';
 import { exchangeClassLinkCode, verifyClassLinkIdToken } from '../src/helpers/classlink.helpers';
 import {
@@ -921,6 +922,44 @@ describe('ClassLink sign-in broker', () => {
             uid,
             expect.not.objectContaining({ recoveryContactEmail: expect.anything() })
         );
+    });
+    it('flags an enrolled account whose school address another student later got (A, B, A)', async () => {
+        config.tenants = {};
+        // A signs in while the address is theirs alone: it becomes the escrow contact.
+        await caller().exchangeCode(exchange);
+        expect(firebase.createCustomToken).toHaveBeenLastCalledWith(
+            uid,
+            expect.objectContaining({ recoveryContactEmail: 'student@example.edu' })
+        );
+        await getClassLinkIdentitiesCollection().updateOne(
+            { firebaseUid: uid },
+            { $set: { primaryDid: 'did:key:student-a' } }
+        );
+        await getUserKeysCollection().insertOne({
+            primaryDid: 'did:key:student-a',
+            linkedDids: [],
+            authProviders: [{ type: 'firebase', id: uid }],
+            contactMethod: { type: 'email', value: syntheticEmailForUid(uid) },
+            escrowContactDigest: contactDigest('student@example.edu'),
+        } as unknown as MongoUserKeyType);
+        // B, another student, now has the same school address.
+        await upsertClassLinkIdentity({
+            identityKey: 'classlink:other-tenant:v1:student-b',
+            tenantId: 'other-tenant',
+            sub: 'student-b',
+            role: 'student',
+            email: 'student@example.edu',
+            sealedStateStudentId: null,
+            state: 'XX',
+            firebaseUid: 'student-b-uid',
+            subject: 'student-b-subject',
+            lastAuthTime: new Date(),
+        });
+        // A signs in again: no contact, and the app is told to ask for another method.
+        await caller().exchangeCode(exchange);
+        const lastClaims = firebase.createCustomToken.mock.calls.at(-1)![1];
+        expect(lastClaims).toMatchObject({ recoveryContactShared: true });
+        expect(lastClaims).not.toHaveProperty('recoveryContactEmail');
     });
     it('still signs in, without a recovery contact, when the contact lookup fails', async () => {
         config.tenants = {};

@@ -442,6 +442,29 @@ export const releaseAbandonedEmailReservations = async (
 };
 
 /**
+ * LC-2485: whether the account's escrow backup is sealed to one of its ClassLink school
+ * emails that another ClassLink identity now also has (a district reused the address after
+ * enrollment). Reset codes and notices for that copy could reach the other student, so the
+ * waiting-period reset is refused and sign-in asks the account to add another method.
+ */
+export const isSealedSchoolContactShared = async (
+    userKey: Pick<MongoUserKeyType, 'primaryDid' | 'linkedDids' | 'escrowContactDigest'>
+): Promise<boolean> => {
+    if (!userKey.escrowContactDigest || !userKey.primaryDid) return false;
+    const identities = await getClassLinkIdentitiesCollection()
+        .find({ primaryDid: { $in: getAccountDids(userKey) } })
+        .toArray();
+    for (const identity of identities) {
+        const school = normalize(identity.email);
+        if (!school || isSyntheticEmail(school)) continue;
+        if (contactDigest(school) !== userKey.escrowContactDigest) continue;
+        const sole = await findSoleSchoolEmailIdentity(school);
+        if (sole?.identityKey !== identity.identityKey) return true;
+    }
+    return false;
+};
+
+/**
  * LC-2485: the school email the account's escrow backup is sealed to, when it is one of the
  * account's own ClassLink identities' emails and no other identity has it. For a district
  * that does not trust its email domain the sign-in email is a placeholder, so without this
