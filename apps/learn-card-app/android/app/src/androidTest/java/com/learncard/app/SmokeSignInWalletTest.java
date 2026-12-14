@@ -163,6 +163,8 @@ public class SmokeSignInWalletTest {
             // The auth flow can expose a code. Capture only before entry starts or after sign-in.
             if (!authInProgress) {
                 saveFailureScreenshot(activity);
+            } else {
+                report("LC_SMOKE_SCREENSHOT suppressed_auth");
             }
             throw failure;
         }
@@ -296,10 +298,13 @@ public class SmokeSignInWalletTest {
                     throw new IOException("Could not encode the smoke screenshot");
                 }
             }
+            report("LC_SMOKE_SCREENSHOT saved");
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
+            report("LC_SMOKE_SCREENSHOT capture_failed");
         } catch (Exception | AssertionError error) {
             Log.w(LOG_TAG, "Could not save the smoke failure screenshot");
+            report("LC_SMOKE_SCREENSHOT capture_failed");
         } finally {
             if (!capture.cancel(false) && !capture.isCompletedExceptionally()) {
                 capture.join().recycle();

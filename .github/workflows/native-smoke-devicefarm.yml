@@ -581,6 +581,15 @@ jobs:
                   ]);
                   const unknownStatus = { label: 'Unknown', emoji: ':warning:' };
                   const alerts = JSON.parse(PLATFORM_ALERTS || '[]');
+                  const checkpointNames = {
+                      'app-launched': 'App launched',
+                      'web-bundle-loaded': 'App loaded',
+                      'native-bridge-ready': 'Native bridge ready',
+                      'demo-sign-in': 'Demo sign-in',
+                      'wallet-rendered': 'Passport loaded',
+                      'credential-details-open': 'Credential details',
+                  };
+                  const checkpointLabel = value => checkpointNames[value] || 'Unavailable';
                   const artifactLink = (url, label) =>
                       /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+\/artifacts\/\d+$/.test(url)
                           ? `<${url}|${escapeSlackText(label)}>`
@@ -602,13 +611,31 @@ jobs:
                       const device = [escapeSlackText(alert.device), os].filter(Boolean).join(' · ');
                       const title = [`*${label}*`, status.label, device].filter(Boolean).join(' · ');
                       if (result === 'failure' || alert.reason) {
-                          const details = [
-                              escapeSlackText(alert.reason),
-                              artifactLink(alert.videoUrl, 'Video') || 'Video link unavailable',
-                              artifactLink(alert.screenshotUrl, 'Failure screenshot') || 'Failure screenshot link unavailable',
+                          const steps = [
+                              `*Failed step:* ${escapeSlackText(checkpointLabel(alert.failedCheckpoint))}`,
+                              `*Last passed:* ${escapeSlackText(checkpointLabel(alert.lastCheckpoint))}`,
+                              `*Class:* ${escapeSlackText(alert.failureClass || 'unavailable')}`,
+                          ];
+                          // A job may fail before it could write a structured result.
+                          const error = alert.errorSummary || (!alert.failureClass ? alert.reason : '') || (alert.cleanupIssue ? '' : 'Unavailable; see smoke summary.');
+                          const screenshotStatus = {
+                              suppressed_auth: 'Screenshot suppressed during sign-in',
+                              saved: 'Screenshot saved on device; not available in GitHub',
+                              capture_failed: 'Screenshot capture failed',
+                          }[alert.screenshotCapture] || 'Screenshot unavailable';
+                          const media = [
+                              artifactLink(alert.videoUrl, 'Video') || 'Video unavailable',
+                              (alert.screenshotCapture !== 'suppressed_auth' && artifactLink(alert.screenshotUrl, 'Screenshot')) || screenshotStatus,
                               ...links,
                           ];
-                          return `${title}\n  ${details.filter(Boolean).join(' · ')}`;
+                          return [
+                              title,
+                              `  ${steps.join(' · ')}`,
+                              error ? `  *Error:* ${escapeSlackText(error)}` : '',
+                              alert.cleanupIssue ? `  *Cleanup:* ${escapeSlackText(alert.cleanupIssue)}` : '',
+                              alert.evidenceWarning ? `  *Evidence warning:* ${escapeSlackText(alert.evidenceWarning)}` : '',
+                              `  *Evidence:* ${media.filter(Boolean).join(' · ')}`,
+                          ].filter(Boolean).join('\n');
                       }
                       const checkpoint = result === 'success' && alert.scheduled !== false
                           ? `Last checkpoint: ${escapeSlackText(alert.lastCheckpoint || 'unavailable')}`
