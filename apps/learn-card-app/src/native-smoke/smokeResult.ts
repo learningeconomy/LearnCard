@@ -236,6 +236,8 @@ export const smokePlatformAlerts = (
             evidenceLabel: evidenceLabel(run),
             flakyCount: file ? flakyCount(file.runs) : 0,
         };
+        const cleanupUnconfirmed = file?.cleanup?.status !== 'deleted';
+        const cleanupDetail = file?.cleanup?.detail ? safeSmokeText(file.cleanup.detail) : '';
         if (failure) {
             const media = failureMedia[platform];
             const logWarning = failure.assertion
@@ -248,6 +250,9 @@ export const smokePlatformAlerts = (
             alert.videoUrl = githubArtifactUrl(media?.videoUrl);
             alert.screenshotUrl = githubArtifactUrl(media?.screenshotUrl);
             alert.reason = [
+                ...(cleanupUnconfirmed
+                    ? ['infra — device pool cleanup unconfirmed', cleanupDetail]
+                    : []),
                 failureClassFor(failure),
                 failure.failedCheckpoint
                     ? `failed at ${failure.failedCheckpoint}`
@@ -259,15 +264,14 @@ export const smokePlatformAlerts = (
             ]
                 .filter(Boolean)
                 .join(' — ');
-        } else if (file?.cleanup?.status !== 'deleted') {
-            const detail = file?.cleanup?.detail ? safeSmokeText(file.cleanup.detail) : '';
+        } else if (cleanupUnconfirmed) {
             alert.reason = [
                 'infra',
                 'device pool cleanup unconfirmed',
                 'failed checkpoint: unavailable',
                 `last checkpoint: ${run.lastCheckpoint ?? 'unavailable'}`,
                 'assertion: unavailable',
-                detail,
+                cleanupDetail,
             ]
                 .filter(Boolean)
                 .join(' — ');

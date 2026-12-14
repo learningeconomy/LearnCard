@@ -101,7 +101,7 @@ describe('renderSmokeSummary', () => {
             screenshotUrl,
         });
         expect(alerts[0]?.reason).toBe(
-            'test — failed at credential-details-open — last checkpoint: wallet-rendered — Expected Capstone Project'
+            'infra — device pool cleanup unconfirmed — test — failed at credential-details-open — last checkpoint: wallet-rendered — Expected Capstone Project'
         );
         expect(summary).toContain(`[GitHub evidence (screenshot and video)](${bundleUrl})`);
         expect(summary).toContain('[run](https://example.test/device-farm/job/session-ok)');
@@ -145,7 +145,7 @@ describe('renderSmokeSummary', () => {
 
         expect(alerts[0]?.lastCheckpoint).toBe('credential-details-open');
         expect(alerts[1]?.reason).toBe(
-            'infra — failed checkpoint: unavailable — last checkpoint: unavailable — assertion: unavailable — Device Farm detail: Host unavailable at [url redacted] — Device Farm suite lookup failed (AccessDeniedException)'
+            'infra — device pool cleanup unconfirmed — infra — failed checkpoint: unavailable — last checkpoint: unavailable — assertion: unavailable — Device Farm detail: Host unavailable at [url redacted] — Device Farm suite lookup failed (AccessDeniedException)'
         );
         expect(alerts[1]?.videoUrl).toBeUndefined();
         expect(summary).toContain('assertion: unavailable — Device Farm detail: Host unavailable');
@@ -176,6 +176,37 @@ describe('renderSmokeSummary', () => {
         expect(alerts[0]?.reason).toBe(
             'infra — device pool cleanup unconfirmed — failed checkpoint: unavailable — last checkpoint: credential-details-open — assertion: unavailable — DeleteDevicePool denied. Contact [email redacted]'
         );
+    });
+
+    it('reports failed cleanup even when a failure recovered on retry', () => {
+        const original: SmokeDeviceRun = {
+            ...passed,
+            status: 'failed',
+            attempt: 1,
+            sampleId: 'espresso:1',
+            assertion: 'Expected credential',
+        };
+        const retry: SmokeDeviceRun = { ...passed, attempt: 2, sampleId: 'espresso:1' };
+        const files: SmokeResultFile[] = [
+            {
+                platform: 'android',
+                device: passed.device,
+                runs: [original, retry],
+                cleanup: {
+                    status: 'failed',
+                    poolArn: 'pool',
+                    detail: 'Delete denied for admin@example.test',
+                },
+            },
+        ];
+        const alerts = smokePlatformAlerts(files, [], {});
+        expect(smokeReportFailed(files, [])).toBe(true);
+        expect(alerts[0]?.flakyCount).toBe(1);
+        expect(alerts[0]?.reason).toContain(
+            'infra — device pool cleanup unconfirmed — Delete denied for [email redacted]'
+        );
+        expect(alerts[0]?.reason).toContain('Expected credential');
+        expect(alerts[0]?.reason).not.toContain('admin@example.test');
     });
 });
 
