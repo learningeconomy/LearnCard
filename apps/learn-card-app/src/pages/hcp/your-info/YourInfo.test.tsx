@@ -1,0 +1,277 @@
+import React from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HcpEntry, HcpGrant } from 'learn-card-base/hcp/useHcp';
+
+import YourInfoCard from './YourInfoCard';
+import YourInfoPage from './YourInfoPage';
+import { testEntry, testGrant } from './testFixtures';
+
+const state = vi.hoisted(() => ({
+    entries: [] as HcpEntry[],
+    grants: [] as HcpGrant[],
+    truncated: false,
+    loadFailed: false,
+    pending: false,
+    mutate: vi.fn(),
+    refetch: vi.fn(),
+    toast: vi.fn(),
+    auth: { tag: 'ready', profile: { tag: 'present' } } as unknown,
+}));
+
+vi.mock('learn-card-base', async () => {
+    const real = await vi.importActual<typeof import('learn-card-base/auth-status/authStatus')>(
+        'learn-card-base/auth-status/authStatus'
+    );
+    return {
+        shouldPromptProfileOnboarding: real.shouldPromptProfileOnboarding,
+        useAuthStatus: () => state.auth,
+        useGetProfile: () => ({ refetch: vi.fn() }),
+        useToast: () => ({ presentToast: state.toast }),
+        ToastTypeEnum: { Success: 'success', Error: 'error' },
+    };
+});
+
+vi.mock('../../../components/network-prompts/hooks/useJoinLCNetworkModal', () => ({
+    default: () => ({ handlePresentJoinNetworkModal: vi.fn() }),
+}));
+
+vi.mock('learn-card-base/hcp/useHcp', () => ({
+    useHcpChange: () => ({ mutate: state.mutate, isPending: false, isError: false }),
+    useHcpEntries: () =>
+        state.pending
+            ? { isPending: true, isError: false }
+            : state.loadFailed
+              ? { isPending: false, isError: true, refetch: state.refetch }
+              : {
+                    isPending: false,
+                    isError: false,
+                    data: { entries: state.entries, truncated: state.truncated },
+                    refetch: state.refetch,
+                },
+    useHcpGrants: () => ({ isPending: false, isError: false, data: state.grants }),
+}));
+
+const renderPage = (path = '/privacy-and-data/my-info') =>
+    render(
+        <MemoryRouter initialEntries={[path]}>
+            <YourInfoPage />
+        </MemoryRouter>
+    );
+
+const renderCard = () =>
+    render(
+        <MemoryRouter>
+            <YourInfoCard />
+        </MemoryRouter>
+    );
+
+const areaButton = (name: RegExp) => screen.getByRole('button', { name });
+
+beforeEach(() => {
+    state.entries = [];
+    state.grants = [];
+    state.truncated = false;
+    state.loadFailed = false;
+    state.pending = false;
+    state.mutate.mockReset();
+    state.refetch.mockReset();
+    state.toast.mockReset();
+    state.auth = { tag: 'ready', profile: { tag: 'present' } };
+});
+
+afterEach(cleanup);
+
+describe('Your info page', () => {
+    it('shows the meter, the eight areas and opens How I like to talk first', () => {
+        state.entries = [
+            testEntry('1', 'general_preferences', 'I like egg nog'),
+            testEntry('2', 'general_preferences', 'I like spicy food'),
+            testEntry('3', 'goals_and_constraints', 'Finish my CS certificate by June'),
+        ];
+        state.grants = [testGrant('Claude Code', ['general_preferences'])];
+        renderPage();
+
+        expect(screen.getByText('1/8 areas filled')).toBeTruthy();
+        expect(screen.getByRole('meter').getAttribute('aria-valuenow')).toBe('1');
+        expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(8);
+        expect(areaButton(/How I like to talk/).getAttribute('aria-expanded')).toBe('true');
+        expect(screen.getByText('Seen by Claude Code')).toBeTruthy();
+        expect(screen.getByText('I like egg nog')).toBeTruthy();
+        expect(screen.queryByText('Finish my CS certificate by June')).toBeNull();
+        expect(screen.getByText('Off for every app until you turn it on')).toBeTruthy();
+        expect(screen.getAllByText('Private').length).toBeGreaterThan(0);
+    });
+
+    it('keeps one area open at a time', () => {
+        renderPage();
+        fireEvent.click(areaButton(/Goals & limits/));
+        expect(areaButton(/Goals & limits/).getAttribute('aria-expanded')).toBe('true');
+        expect(areaButton(/How I like to talk/).getAttribute('aria-expanded')).toBe('false');
+        fireEvent.click(areaButton(/Goals & limits/));
+        expect(areaButton(/Goals & limits/).getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('prefills the add box from a chip and saves only on Add', () => {
+        renderPage();
+        fireEvent.click(screen.getByRole('button', { name: 'Keep answers short and skimmable' }));
+        const input = screen.getByRole('textbox', { name: 'Add to How I like to talk' });
+        expect((input as HTMLInputElement).value).toBe('Keep answers short and skimmable');
+        expect(state.mutate).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+        expect(state.mutate).toHaveBeenCalledTimes(1);
+        const [change] = state.mutate.mock.calls[0] ?? [];
+        expect(change).toMatchObject({
+            kind: 'add',
+            input: {
+                content: { value: 'Keep answers short and skimmable' },
+                classification: { categories: ['general_preferences'] },
+            },
+        });
+    });
+
+    it('marks a saved chip Added and blocks a duplicate Add', () => {
+        state.entries = [testEntry('1', 'goals_and_constraints', 'I have about 20 minutes a day')];
+        renderPage();
+        fireEvent.click(areaButton(/Goals & limits/));
+
+        const added = screen.getByRole('button', {
+            name: 'I have about 20 minutes a day, already added',
+        });
+        expect(added.getAttribute('aria-disabled')).toBe('true');
+        fireEvent.click(added);
+        const input = screen.getByRole('textbox', { name: 'Add to Goals & limits' });
+        expect((input as HTMLInputElement).value).toBe('');
+
+        fireEvent.change(input, { target: { value: '  i have ABOUT 20 minutes a day ' } });
+        expect(screen.getByRole('alert').textContent).toBe('This is already in Goals & limits.');
+        expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(
+            true
+        );
+    });
+
+    it('disables Add while the box is empty', () => {
+        renderPage();
+        expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(
+            true
+        );
+    });
+
+    it('lists suggestions with the app and area, and accepts or dismisses them', () => {
+        state.entries = [
+            testEntry('1', 'education_learner_profile', 'I study best in the morning'),
+            testEntry('s1', 'education_learner_profile', 'I am learning about Computer Vision', {
+                status: 'suggested',
+                app: 'Claude Code',
+            }),
+            testEntry('s2', 'education_learner_profile', 'I study best in the morning', {
+                status: 'suggested',
+                app: 'AI Learning Passport',
+            }),
+        ];
+        renderPage();
+        const inbox = screen.getByRole('region', { name: 'Suggestions' });
+        expect(within(inbox).getByText('2 new')).toBeTruthy();
+        expect(within(inbox).getByText('Claude Code suggested this for How I learn')).toBeTruthy();
+
+        const [accept, acceptDuplicate] = within(inbox).getAllByRole('button', { name: 'Accept' });
+        fireEvent.click(accept!);
+        expect(state.mutate).toHaveBeenLastCalledWith({
+            kind: 'accept',
+            entryId: 's1',
+            version: 1,
+        });
+        // Accepting what is already saved drops the suggestion instead of saving it twice.
+        fireEvent.click(acceptDuplicate!);
+        expect(state.mutate).toHaveBeenLastCalledWith({ kind: 'dismiss', entryId: 's2' });
+        // Suggestions never count toward the meter.
+        expect(screen.getByText('0/8 areas filled')).toBeTruthy();
+    });
+
+    it('shows the empty state with no suggestions block', () => {
+        renderPage();
+        expect(screen.getByText('0/8 areas filled')).toBeTruthy();
+        expect(screen.getByText('Nothing here yet')).toBeTruthy();
+        expect(screen.queryByRole('region', { name: 'Suggestions' })).toBeNull();
+    });
+
+    it('opens the add form from the hub link', () => {
+        renderPage('/privacy-and-data/my-info?add=1');
+        expect(screen.getByLabelText('What should apps know?')).toBeTruthy();
+        const topic = screen.getByLabelText('Topic') as HTMLSelectElement;
+        expect([...topic.options].map(option => option.textContent)).toEqual([
+            'How I like to talk',
+            'Goals & limits',
+            'How I learn',
+            'My work',
+            'What I care about',
+            'My schedule',
+            'Where I am',
+            'Access & wellbeing',
+        ]);
+    });
+
+    it('leaves Shopping out and shows custom categories in their own group', () => {
+        state.entries = [
+            testEntry('1', 'purchase_history_preferences', 'I buy used books'),
+            testEntry('2', 'https://example.org/categories/hobbies', 'I knit'),
+        ];
+        renderPage();
+        expect(screen.queryByRole('heading', { name: 'Shopping' })).toBeNull();
+        expect(screen.queryByText('I buy used books')).toBeNull();
+        expect(screen.getByRole('heading', { name: 'Hobbies' })).toBeTruthy();
+        expect(screen.getByText('I knit')).toBeTruthy();
+    });
+
+    it('shows the error card and retries', () => {
+        state.loadFailed = true;
+        renderPage();
+        expect(screen.getByText('Something went wrong')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+        expect(state.refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the truncation footer only when the list is cut', () => {
+        state.truncated = true;
+        renderPage();
+        expect(screen.getByText('Showing your first 500 items.')).toBeTruthy();
+    });
+});
+
+describe('Your info hub card', () => {
+    it('summarizes saved info, topics and waiting suggestions', () => {
+        state.entries = [
+            testEntry('1', 'general_preferences', 'A'),
+            testEntry('2', 'general_preferences', 'B'),
+            testEntry('3', 'education_learner_profile', 'C'),
+            testEntry('s', 'education_learner_profile', 'D', { status: 'suggested', app: 'X' }),
+        ];
+        renderCard();
+        expect(screen.getByText('1/8 areas filled')).toBeTruthy();
+        expect(screen.getByText('3 things saved across 2 areas')).toBeTruthy();
+        expect(screen.getByText('How I like to talk · How I learn')).toBeTruthy();
+        expect(screen.getByText('1 suggestion waiting for you')).toBeTruthy();
+        expect(screen.getByRole('link', { name: 'Review my info' }).getAttribute('href')).toBe(
+            '/privacy-and-data/my-info'
+        );
+    });
+
+    it('offers Add info when nothing is saved', () => {
+        renderCard();
+        expect(screen.getByText('0/8 areas filled')).toBeTruthy();
+        expect(screen.getByRole('link', { name: 'Add info' }).getAttribute('href')).toBe(
+            '/privacy-and-data/my-info?add=1'
+        );
+        expect(screen.queryByText(/things saved/)).toBeNull();
+    });
+
+    it('shows the empty card without loading HCP data when there is no profile', () => {
+        state.auth = { tag: 'ready', profile: { tag: 'absent' } };
+        state.loadFailed = true;
+        renderCard();
+        expect(screen.getByRole('link', { name: 'Add info' })).toBeTruthy();
+        expect(screen.queryByText('Something went wrong')).toBeNull();
+    });
+});

@@ -11153,6 +11153,113 @@
         "loadingDescription": "Comprobando los datos que puedes compartir.",
         "returnToApp": "Volver a la aplicación"
     },
+    "myInfo": {
+        "progress": "{{filled}}/8 áreas completas",
+        "progressHint": "Agrega 2 cosas a un área para completarla.",
+        "progressLabel": "{{filled}} de 8 áreas completas",
+        "hub": {
+            "summary": "{{count}} cosas guardadas en {{areas}} áreas",
+            "summaryOneArea": "{{count}} cosas guardadas en 1 área",
+            "summaryOne": "1 cosa guardada en 1 área",
+            "suggestionsWaiting": "{{count}} sugerencias te esperan",
+            "suggestionsWaitingOne": "1 sugerencia te espera",
+            "review": "Revisar mi información"
+        },
+        "suggestionsTitle": "Sugerencias",
+        "suggestionsCount": "{{count}} nuevas",
+        "suggestedFor": "{{app}} sugirió esto para {{area}}",
+        "seenBy": "Lo ve {{apps}}",
+        "seenByNone": "No se comparte",
+        "addPlaceholder": "Cuéntale algo cierto sobre ti",
+        "add": "Agregar",
+        "addLabel": "Agregar a {{area}}",
+        "private": "Privado",
+        "privateStatus": "Desactivado para todas las apps hasta que lo actives",
+        "chipAdded": "Agregado",
+        "chipAddedLabel": "{{text}}, ya agregado",
+        "chipPrefilled": "Se agregó al cuadro. Pulsa Agregar para guardarlo.",
+        "duplicate": "Esto ya está en {{area}}.",
+        "saved": "Guardado en tu información",
+        "count": "{{count}} elementos",
+        "countOne": "1 elemento",
+        "countFilled": "{{count}} elementos, completa",
+        "area": {
+            "howITalk": {
+                "title": "Cómo me gusta hablar",
+                "subtitle": "Estilo, formato e idioma"
+            },
+            "goalsLimits": {
+                "title": "Metas y límites",
+                "subtitle": "Lo que busco y mi tiempo"
+            },
+            "howILearn": {
+                "title": "Cómo aprendo",
+                "subtitle": "Lo que domino, mi ritmo y preferencias"
+            },
+            "myWork": {
+                "title": "Mi trabajo",
+                "subtitle": "Puesto, herramientas y cómo trabajo"
+            },
+            "whatICareAbout": {
+                "title": "Lo que me importa",
+                "subtitle": "Valores y límites de contenido"
+            },
+            "mySchedule": {
+                "title": "Mi horario",
+                "subtitle": "Disponibilidad y reglas de agenda"
+            },
+            "whereIAm": {
+                "title": "Dónde estoy",
+                "subtitle": "Lugares y límites de viaje"
+            },
+            "accessWellbeing": {
+                "title": "Accesibilidad y bienestar",
+                "subtitle": "Necesidades de accesibilidad — privadas por defecto"
+            }
+        },
+        "chip": {
+            "howITalk": {
+                "1": "Respuestas cortas y fáciles de leer",
+                "2": "Explica con ejemplos antes de la teoría",
+                "3": "Mi primer idioma es…"
+            },
+            "goalsLimits": {
+                "1": "Este año quiero…",
+                "2": "Tengo unos 20 minutos al día",
+                "3": "Mi prioridad ahora mismo es…"
+            },
+            "howILearn": {
+                "1": "Aprendo mejor haciendo",
+                "2": "Soy nuevo en…",
+                "3": "Ya sé…"
+            },
+            "myWork": {
+                "1": "Trabajo como…",
+                "2": "Uso Slack y Google Docs a diario",
+                "3": "Mi equipo es…"
+            },
+            "whatICareAbout": {
+                "1": "Por favor, evita…",
+                "2": "Me importa mucho…",
+                "3": "Nunca sugieras…"
+            },
+            "mySchedule": {
+                "1": "Normalmente estoy libre…",
+                "2": "No planees nada antes de…",
+                "3": "Mi zona horaria es…"
+            },
+            "whereIAm": {
+                "1": "Vivo en…",
+                "2": "Viajo a … a menudo",
+                "3": "Mantén las sugerencias cerca de…"
+            },
+            "accessWellbeing": {
+                "1": "Me ayuda el texto más grande",
+                "2": "Uso un lector de pantalla",
+                "3": "Dame más tiempo en…"
+            }
+        }
+    },
     "hcp": {
         "title": "Apps que pueden ver tu información",
         "subtitle": "Elige qué saben las apps sobre ti. No se comparte nada hasta que lo permitas.",

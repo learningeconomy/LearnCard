@@ -46,7 +46,7 @@ const checked = () =>
         .filter(radio => radio.getAttribute('aria-checked') === 'true')
         .map(radio => radio.textContent);
 
-describe('write categories offer Off / Suggest only / Add directly (LC-2423)', () => {
+describe('write categories offer Off / Suggest only (LC-2423, LC-2462)', () => {
     it('reads the effective mode from the terms and the contract', () => {
         const control = { setCanWrite: vi.fn() };
         expect(currentWriteMode(false, { ...control, canWrite: true, directAllowed: true })).toBe(
@@ -63,22 +63,34 @@ describe('write categories offer Off / Suggest only / Add directly (LC-2423)', (
         );
     });
 
-    it('shows all three choices when the contract allows direct writes', () => {
+    it('hides Add directly even when the contract allows direct writes (LC-2462)', () => {
         const { setTerm, setCanWrite } = show({ term: true, canWrite: false, directAllowed: true });
         expect(screen.getByRole('radiogroup', { name: 'How this app can add Achievement' }));
         expect(screen.getAllByRole('radio').map(radio => radio.textContent)).toEqual([
             'Off',
             'Suggest only',
-            'Add directly',
         ]);
         expect(checked()).toEqual(['Suggest only']);
 
-        fireEvent.click(screen.getByRole('radio', { name: 'Add directly' }));
-        expect(setTerm).toHaveBeenLastCalledWith(true);
-        expect(setCanWrite).toHaveBeenLastCalledWith(true);
-
         fireEvent.click(screen.getByRole('radio', { name: 'Off' }));
         expect(setTerm).toHaveBeenLastCalledWith(false);
+        expect(setCanWrite).toHaveBeenLastCalledWith(false);
+    });
+
+    it('still shows Add directly for terms that already add directly', () => {
+        const { setTerm, setCanWrite } = show({
+            term: true,
+            canWrite: undefined,
+            directAllowed: true,
+        });
+        expect(screen.getAllByRole('radio').map(radio => radio.textContent)).toEqual([
+            'Off',
+            'Suggest only',
+            'Add directly',
+        ]);
+        expect(checked()).toEqual(['Add directly']);
+        fireEvent.click(screen.getByRole('radio', { name: 'Suggest only' }));
+        expect(setTerm).toHaveBeenLastCalledWith(true);
         expect(setCanWrite).toHaveBeenLastCalledWith(false);
     });
 
