@@ -492,7 +492,11 @@ export const getSchoolNoticeRecipients = async (
             .map(identity => normalize(identity.email))
             .filter((school): school is string => Boolean(school));
         const recipients = await filterNoticeRecipients(schools, userKey, now);
-        const sealed = await getSealedSchoolContact(userKey);
+        // Its own failure only omits the sealed contact, never the recipients above.
+        const sealed = await getSealedSchoolContact(userKey).catch(() => {
+            console.warn('classlink.sealed_contact.lookup_failed');
+            return undefined;
+        });
         return sealed && !recipients.includes(sealed) ? [...recipients, sealed] : recipients;
     } catch {
         console.warn('classlink.school_notice.lookup_failed');
