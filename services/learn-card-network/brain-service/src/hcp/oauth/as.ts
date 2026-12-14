@@ -555,15 +555,26 @@ const exchangeCode = async (deps: AsDeps, body: TokenRequest): Promise<AsResult<
         return fail(400, 'invalid_target', 'resource does not match this HCP provider');
     }
 
-    // Re-check live grant at mint time.
+    // Re-check live grant at mint time. A grant from ConsentFlow terms is read as it
+    // stands now, as when the code was issued: terms withdrawn or narrowed between the
+    // code and this exchange apply here, before a token is minted and before an
+    // earlier grant is superseded.
     const stored = await deps.store.getGrant(record.grantId);
     if (!stored) return fail(400, 'invalid_grant');
-    const grant = await settleGrantExpiry(deps.hcp as HcpV1Deps, stored);
-    if (grant.status !== 'active') return fail(400, 'invalid_grant', 'grant no longer active');
+    const fromTerms = stored.source.type === 'consentflow';
+    const grant = await settleGrantExpiry(
+        deps.hcp as HcpV1Deps,
+        fromTerms ? await effectiveGrant(deps.hcp as HcpV1Deps, stored) : stored
+    );
+    if (grant.status !== 'active' || (fromTerms && grant.access.length === 0))
+        return fail(400, 'invalid_grant', 'grant no longer active');
 
     // Token iat/exp use wall clock (jose verifies against Date.now). Grant liveness
     // still uses the injectable HCP clock via settleGrantExpiry above.
-    const scope = record.scope || scopesForAccess(grant.access).join(' ');
+    // The scope narrows to what the live terms still allow; none left fails as above.
+    const issued = record.scope || scopesForAccess(grant.access).join(' ');
+    const scope = fromTerms ? scopeWithin(issued, grant) : issued;
+    if (fromTerms && !scope) return fail(400, 'invalid_grant', 'grant no longer active');
     const minted = await mintAccessToken(
         { ...deps.tokens, resourceUrl: resource },
         {

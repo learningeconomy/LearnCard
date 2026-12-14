@@ -466,4 +466,89 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
             approveOAuthFromTerms(harness.deps, subject, { ticket: forged }, config)
         ).rejects.toMatchObject({ type: 'malformed-request' });
     });
+
+    it('rechecks the live terms at exchange: withdrawn between the code and the exchange fails and leaves the earlier grant alone', async () => {
+        const first = await signIn();
+        const prepared = await prepareOAuthConsent(
+            subject,
+            { ticket: first.ticket },
+            config,
+            ensure
+        );
+        const { grant: earlier } = await accept(prepared.contractUri, first.clientDid, [
+            'general_preferences',
+            'health_context',
+        ]);
+        const firstApproval = await approveOAuthFromTerms(
+            harness.deps,
+            subject,
+            { ticket: first.ticket },
+            config
+        );
+        const firstFinish = await finish(firstApproval.completeUrl, first.clientId);
+        const firstToken = (await (await firstFinish.exchange(first.verifier)).json()) as {
+            access_token: string;
+        };
+        const bearer = (accessToken: string) =>
+            resolveBearerToGrant(harness.deps, tokens, accessToken);
+        expect(await bearer(firstToken.access_token)).toMatchObject({ ok: true });
+
+        // The host signs in again and gets a code.
+        harness.advance(1000);
+        const second = await signIn(SCOPE, first.clientId);
+        const again = await prepareOAuthConsent(subject, { ticket: second.ticket }, config, ensure);
+        const { terms } = await accept(again.contractUri, second.clientDid, [
+            'general_preferences',
+            'health_context',
+        ]);
+        const secondApproval = await approveOAuthFromTerms(
+            harness.deps,
+            subject,
+            { ticket: second.ticket },
+            config
+        );
+        const secondFinish = await finish(secondApproval.completeUrl, second.clientId);
+
+        // Consent is withdrawn after the code was issued, before it is exchanged.
+        harness.terms.set(terms.uri, { ...terms, status: 'withdrawn' });
+        const res = await secondFinish.exchange(second.verifier);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ error: 'invalid_grant' });
+
+        // The failed exchange supersedes nothing: the earlier grant is still active. (Its
+        // token stops anyway, because it reads the same withdrawn terms.)
+        expect((await harness.store.getGrant(earlier.grantId))?.status).toBe('active');
+    });
+
+    it('rechecks the live terms at exchange: narrowed between the code and the exchange narrows the token', async () => {
+        const { clientId, verifier, ticket, clientDid } = await signIn();
+        const prepared = await prepareOAuthConsent(subject, { ticket }, config, ensure);
+        const { terms } = await accept(prepared.contractUri, clientDid, [
+            'general_preferences',
+            'health_context',
+        ]);
+        const approval = await approveOAuthFromTerms(harness.deps, subject, { ticket }, config);
+        const { exchange } = await finish(approval.completeUrl, clientId);
+
+        // health_context is turned off after the code was issued, before it is exchanged.
+        harness.terms.set(terms.uri, { ...terms, hcpCategories: ['general_preferences'] });
+        const res = await exchange(verifier);
+        expect(res.status).toBe(200);
+        expect(((await res.json()) as { scope: string }).scope).toBe(
+            'hcp:general_preferences:read'
+        );
+    });
+
+    it('rechecks the live terms at exchange: narrowed to none of the issued scopes fails', async () => {
+        const { clientId, verifier, ticket, clientDid } = await signIn();
+        const prepared = await prepareOAuthConsent(subject, { ticket }, config, ensure);
+        const { terms } = await accept(prepared.contractUri, clientDid, ['general_preferences']);
+        const approval = await approveOAuthFromTerms(harness.deps, subject, { ticket }, config);
+        const { exchange } = await finish(approval.completeUrl, clientId);
+
+        harness.terms.set(terms.uri, { ...terms, hcpCategories: ['health_context'] });
+        const res = await exchange(verifier);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ error: 'invalid_grant' });
+    });
 });
