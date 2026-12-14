@@ -6,17 +6,31 @@ import type { NotificationType } from '@learncard/lca-api-plugin';
 
 import { NotificationRecognitionCard } from './NotificationRecognitionCard';
 
-const { markRead, closeAllModals } = vi.hoisted(() => ({
+const { markRead, closeAllModals, updateNotification } = vi.hoisted(() => ({
     markRead: vi.fn(),
     closeAllModals: vi.fn(),
+    updateNotification: vi.fn(),
 }));
 
-vi.mock('./types', () => ({ notificationCardStyles: {} }));
+vi.mock('./types', () => ({
+    notificationCardStyles: { primaryButton: 'notification-claim-btn' },
+    NotificationTypeEnum: { SocialBadges: 'socialBadge' },
+    NotificationTypeStyles: {
+        socialBadge: {
+            iconCircleStyles: 'bg-blue-700',
+            textStyles: 'text-blue-700',
+            unclaimedButtonStyles: 'bg-blue-700 text-white',
+        },
+    },
+}));
 vi.mock('learn-card-base', async () => ({
     resolveNotificationRoute: (await import('learn-card-base/helpers/pushNotificationHelpers'))
         .resolveNotificationRoute,
+    ToastTypeEnum: { Error: 'error' },
     useMarkNotificationRead: () => ({ mutate: markRead }),
     useModal: () => ({ closeAllModals }),
+    useToast: () => ({ presentToast: vi.fn() }),
+    useUpdateNotification: () => ({ mutate: updateNotification, isPending: false }),
 }));
 
 const CurrentRoute = () => {
@@ -77,7 +91,12 @@ describe('Recognition notifications', () => {
         ],
     ] as const)('opens the configured entry for %s', (type, metadata, label, path) => {
         show(type, metadata);
-        fireEvent.click(screen.getByRole('button', { name: label }));
+        const button = screen.getByRole('button', { name: label });
+        if (type === 'RECOGNITION_CLAIM_READY') {
+            expect(button).toHaveClass('notification-claim-btn');
+            expect(screen.getByText('Badge')).toBeInTheDocument();
+        }
+        fireEvent.click(button);
 
         expect(markRead).toHaveBeenCalledWith({ notificationId: 'notice' });
         expect(closeAllModals).toHaveBeenCalledTimes(1);
@@ -86,7 +105,22 @@ describe('Recognition notifications', () => {
 
     it('does not expose an action for malformed metadata', () => {
         show('RECOGNITION_CLAIM_READY', { recognitionDraftId: `${draftId}/bad` });
-        expect(screen.queryByRole('button')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Claim badge' })).not.toBeInTheDocument();
+    });
+
+    it.each([
+        [false, 'Archive'],
+        [true, 'Restore'],
+    ])('updates archive state without opening the claim (archived=%s)', (archived, action) => {
+        show('RECOGNITION_CLAIM_READY', { recognitionDraftId: draftId }, { archived });
+        fireEvent.click(screen.getByRole('button', { name: action }));
+
+        expect(updateNotification).toHaveBeenCalledWith(
+            { notificationId: 'notice', payload: { archived: !archived, read: true } },
+            expect.any(Object)
+        );
+        expect(closeAllModals).not.toHaveBeenCalled();
+        expect(screen.getByTestId('notification-route')).toHaveTextContent('/notifications');
     });
 
     it('shows the timestamp and unread state on the recognition alert', () => {
