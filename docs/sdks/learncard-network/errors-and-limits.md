@@ -12,6 +12,10 @@ The LearnCard Network enforces fixed-window rate limits to prevent abuse. When a
 | **80 requests**  | Per minute | Semantic skill searches (`skill-semantic-search-rate`)                                    |
 | **10 requests**  | Per hour   | App notifications, per user per app, sent via the SDK (`app-notif-rate`)                  |
 | **60 requests**  | Per hour   | App notifications, per app, sent via the server-to-server route (`app-notif-server-rate`) |
+| **500 requests** | Per hour   | Contract requests, per contract and sender (`contract-request-rate`)                      |
+| **10,000 items** | Per hour   | Inbox batch items, per issuer; configurable default (`INBOX_BATCH_ITEMS_PER_HOUR`)        |
+
+The inbox-batch limit counts items, not batch HTTP requests. Set `INBOX_BATCH_ITEMS_PER_HOUR` to a positive integer to override the default of 10,000. Replaying an identical batch request ID within its retry window returns the existing batch without charging the quota again.
 
 App counters are also capped at **50 keys** per user per app (`MAX_COUNTER_KEYS_PER_USER_PER_APP`).
 

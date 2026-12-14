@@ -1919,8 +1919,9 @@ export const contractsRouter = t.router({
                 method: 'DELETE',
                 path: '/consent-flow-contract/consent/withdraw',
                 tags: ['Contracts'],
-                summary: 'Deletes Contract Terms',
-                description: 'Withdraws consent by deleting Contract Terms',
+                summary: 'Withdraws Consent',
+                description:
+                    'Withdraws consent by marking the terms as withdrawn, clearing attached outcome references, and removing the cached data for the terms URI. Retains the consent record and transaction history for audit. Previously delivered credential copies are not deleted.',
             },
             requiredScope: 'contracts:write',
         })
