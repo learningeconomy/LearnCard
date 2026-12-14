@@ -146,7 +146,9 @@ test.describe('HCP connect and consent', () => {
             const { hit, token } = await allowAndRedeem(page, oauth);
             expect(hit.searchParams.get('state')).toBe(oauth.state);
             expect(hit.searchParams.get('iss')).toBe(ISSUER_URL);
-            expect(token.scope).toBe('hcp:general_preferences:read');
+            // The token's scope is the ceiling the host asked for. The grant below is what the
+            // person left on, and that is what every call is checked against.
+            expect(token.scope?.split(' ').sort()).toEqual([...scopes].sort());
 
             const grants = await grantsOf(person);
             expect(grants).toHaveLength(1);
