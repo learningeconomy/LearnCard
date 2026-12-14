@@ -7,6 +7,7 @@
  *   services/learn-card-network/brain-service/test/verification/campaigns.ts --dir <owned-dir>
  */
 import type { VerificationScript } from '../../../../../apps/learn-card-app/scripts/verification/script';
+import { UI_TIMEOUT } from '../../../../../apps/learn-card-app/scripts/verification/journeys/shared';
 
 const script: VerificationScript = async v => {
     const learner = await v.sdk(v.actors.learner);
@@ -50,16 +51,19 @@ const script: VerificationScript = async v => {
 
     const page = await v.newPage('announcement-preferences', { signInAs: v.actors.learner });
     await v.step(page, 'announcement-preferences-ui-persistence', async () => {
+        // The first assertion after each goto/reload waits for the unbundled dev app and the
+        // wallet to boot (~25s on hosted runners), so it gets the catalog journeys' UI_TIMEOUT
+        // rather than the shared 30s assertion budget.
         await page.goto('/privacy-and-data');
         const email = page.getByRole('switch', { name: 'Email', exact: true });
         const push = page.getByRole('switch', { name: 'Push notifications', exact: true });
-        await v.expect(email).toHaveAttribute('aria-checked', 'true');
+        await v.expect(email).toHaveAttribute('aria-checked', 'true', { timeout: UI_TIMEOUT });
         await email.click();
         await v.expect(email).toHaveAttribute('aria-checked', 'false');
         await push.click();
         await v.expect(push).toHaveAttribute('aria-checked', 'false');
         await page.reload();
-        await v.expect(email).toHaveAttribute('aria-checked', 'false');
+        await v.expect(email).toHaveAttribute('aria-checked', 'false', { timeout: UI_TIMEOUT });
         await v.expect(push).toHaveAttribute('aria-checked', 'false');
         v.expect(await learner.invoke.getAnnouncementPreferences()).toEqual({
             announcementEmailOptOut: true,
@@ -72,8 +76,9 @@ const script: VerificationScript = async v => {
     });
     const anonymous = await v.newPage('unsubscribe-public');
     await v.step(anonymous, 'unsubscribe-public-error-retry', async () => {
+        // A fresh anonymous context has no module cache: the slowest first render in this script.
         await anonymous.goto('/unsubscribe?token=invalid');
-        await v.expect(anonymous.getByRole('alert')).toBeVisible();
+        await v.expect(anonymous.getByRole('alert')).toBeVisible({ timeout: UI_TIMEOUT });
         await anonymous.getByRole('button', { name: 'Try Again' }).click();
         await v.expect(anonymous.getByRole('alert')).toBeVisible();
         await v.expect(anonymous).toHaveURL(/\/unsubscribe\?token=invalid/);

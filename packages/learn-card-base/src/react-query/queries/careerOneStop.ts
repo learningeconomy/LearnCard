@@ -1,7 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import _ from 'lodash';
 
-import type { CareerOneStopOccupation, OccupationDetailsResponse } from '../../types/careerOneStop';
+import type {
+    CareerOneStopOccupation,
+    CareerOneStopSalariesResponse,
+    OccupationDetailsResponse,
+} from '../../types/careerOneStop';
 import { useWallet } from 'learn-card-base';
 
 import { networkStore } from '../../stores/NetworkStore';
@@ -62,7 +66,7 @@ const fetchSalariesForKeyword = async ({
 }: {
     keyword: string;
     locations: string[];
-}) => {
+}): Promise<CareerOneStopSalariesResponse> => {
     const res = await fetch(`${networkStore.get.aiServiceUrl()}/insights/salaries`, {
         method: 'POST',
         headers: {

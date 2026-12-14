@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
+import { TUTOR_HINT_GUIDANCE } from './tutorHintPrompt';
 import {
     TUTOR_TEACHING_RULES,
     buildTutorChatSystemPrompt,
@@ -43,6 +44,10 @@ describe('tutor system prompts', () => {
             it('opens by gauging what the learner already knows', () => {
                 expect(prompt).toContain("When you don't yet know what the learner already knows");
                 expect(prompt).toContain('not a welcome speech, overview, or lesson');
+            });
+
+            it('tells the tutor how to mark inline hint terms', () => {
+                expect(prompt).toContain(TUTOR_HINT_GUIDANCE);
             });
 
             it('keeps the existing output rules', () => {

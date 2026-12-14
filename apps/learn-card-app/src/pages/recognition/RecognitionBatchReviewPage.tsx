@@ -25,7 +25,7 @@ type Nomination = Batch['nominations'][number];
 type Claim = Extract<Nomination, { status: 'approved' }>['claim'];
 
 const CHATGPT_PROMPT_COPY_ID = 'chatgpt-prompt';
-const CHATGPT_PROMPT_COPIED = 'ChatGPT prompt copied.';
+const CHATGPT_PROMPT_COPIED = 'Chat prompt copied.';
 
 const actionClass =
     'inline-flex items-center justify-center gap-2 rounded-[20px] bg-grayscale-900 px-5 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2';
@@ -316,7 +316,7 @@ const ReviewBatch = ({
         { count: pendingCount, label: 'pending', visible: pendingCount > 0 },
         {
             count: chosen.length,
-            label: cardChallenge ? 'selected in ChatGPT' : 'selected',
+            label: cardChallenge ? 'selected in chat' : 'selected',
             visible: pendingCount > 0,
         },
         {
@@ -332,9 +332,7 @@ const ReviewBatch = ({
             color: 'text-amber-900',
         },
     ].filter(entry => entry.visible);
-    const actionLabel = cardChallenge
-        ? 'Connect to ChatGPT'
-        : `Approve selected (${chosen.length})`;
+    const actionLabel = cardChallenge ? 'Connect to chat' : `Approve selected (${chosen.length})`;
     const busyLabel = cardChallenge ? 'Connecting…' : 'Approving…';
 
     const selectNomination = (draftId: string, checked: boolean) => {
@@ -403,7 +401,7 @@ const ReviewBatch = ({
             });
             setConnected(true);
         } catch {
-            setError('Could not connect this card. Try again or reopen the review from ChatGPT.');
+            setError('Could not connect this card. Try again or reopen the review from your chat.');
         } finally {
             setApproving(false);
         }
@@ -436,7 +434,7 @@ const ReviewBatch = ({
             `Open the Recognition badge nomination review card for batch ${batchId}.`,
             {
                 success: CHATGPT_PROMPT_COPIED,
-                error: 'Could not copy the ChatGPT prompt. Try again.',
+                error: 'Could not copy the chat prompt. Try again.',
             }
         );
 
@@ -468,7 +466,7 @@ const ReviewBatch = ({
                             {error && <p>{error}</p>}
                             {showSelectionError && (
                                 <p>
-                                    The selection changed. Refresh the card in ChatGPT and open it
+                                    The selection changed. Refresh the card in your chat and open it
                                     again.
                                 </p>
                             )}
@@ -537,10 +535,10 @@ const ReviewBatch = ({
                                             id="recognition-approval"
                                             className="text-lg font-semibold leading-tight"
                                         >
-                                            Connected to ChatGPT
+                                            Connected to chat
                                         </h2>
                                         <p className="text-sm leading-relaxed text-grayscale-700">
-                                            Return to ChatGPT to approve the selected nominations.
+                                            Return to your chat to approve the selected nominations.
                                         </p>
                                     </div>
                                 ) : (
@@ -569,7 +567,7 @@ const ReviewBatch = ({
                                                 {selectionAvailable && (
                                                     <p className="mb-3 text-sm leading-relaxed text-grayscale-700">
                                                         {cardChallenge
-                                                            ? 'Confirm your account here, then finish approving in ChatGPT.'
+                                                            ? 'Confirm your account here, then finish approving in your chat.'
                                                             : 'Recipients can claim their badges after you approve.'}
                                                     </p>
                                                 )}
@@ -632,7 +630,7 @@ const ReviewBatch = ({
                                                     )}
                                                     {copyingId === CHATGPT_PROMPT_COPY_ID
                                                         ? 'Copying…'
-                                                        : 'Copy ChatGPT prompt'}
+                                                        : 'Copy chat prompt'}
                                                 </button>
                                             )}
                                             {notice === CHATGPT_PROMPT_COPIED && (
