@@ -62,6 +62,7 @@ import {
     PaginatedConsentFlowDataForDidValidator,
     PaginatedContractConnectionsValidator,
     PaginatedContractCredentialsValidator,
+    PaginatedContractSentRequestsValidator,
     VCValidator,
     JWEValidator,
     UnsignedVC,
@@ -109,6 +110,7 @@ import {
     getStoredContractRequest,
     getContractRequestById,
     getRequestedForList,
+    getRequestedForListPage,
     getRequestedForForUser,
     getContractById,
     getAllRequestsForTargetProfile,
@@ -240,6 +242,26 @@ const contractRequestReadRoute = profileRoute.use(({ ctx, next }) => {
         });
     return next();
 });
+
+// Bound only consented-data reads; other pagination contracts retain their existing limits.
+const consentDataReadLimit = z.number().int().min(1).max(200).default(25);
+
+const sentRequestRows = (
+    requests: Awaited<ReturnType<typeof getRequestedForList>>,
+    domain: string
+) =>
+    requests.map(request => {
+        const { addressedByEmail, email, profile: targetProfile, ...row } = request;
+        const target = contractRequestTarget(domain, {
+            addressedByEmail,
+            status: row.status,
+            email,
+            profile: targetProfile,
+        });
+        return 'profile' in target
+            ? { ...row, target, profile: target.profile }
+            : { ...row, readStatus: null, target };
+    });
 
 export const contractsRouter = t.router({
     // No category, value, URI or device clock is needed to reserve a revision.
@@ -800,7 +822,7 @@ export const contractsRouter = t.router({
             PaginationOptionsValidator.extend({
                 uri: z.string(),
                 query: ConsentFlowDataQueryValidator.default({}),
-                limit: PaginationOptionsValidator.shape.limit.default(25),
+                limit: consentDataReadLimit,
             })
         )
         .output(PaginatedConsentFlowDataValidator)
@@ -854,7 +876,7 @@ export const contractsRouter = t.router({
             PaginationOptionsValidator.extend({
                 did: z.string(),
                 query: ConsentFlowDataForDidQueryValidator.default({}),
-                limit: PaginationOptionsValidator.shape.limit.default(25),
+                limit: consentDataReadLimit,
             })
         )
         .output(PaginatedConsentFlowDataForDidValidator)
@@ -954,7 +976,7 @@ export const contractsRouter = t.router({
         })
         .input(
             PaginationOptionsValidator.extend({
-                limit: PaginationOptionsValidator.shape.limit.default(25),
+                limit: consentDataReadLimit,
                 query: ConsentFlowDataQueryValidator.default({}),
             }).default({ limit: 25, query: {} })
         )
@@ -2861,7 +2883,7 @@ export const contractsRouter = t.router({
                 tags: ['Contracts'],
                 summary: 'Get requests sent for a given contract',
                 description:
-                    'Gets a list of requests and their statuses for a given contract. A request addressed to an email has no profile and shows target.email until it is accepted.',
+                    'Legacy array endpoint returning all visible requests. Large lists can exceed the API timeout. Use GET /consent-flow-contracts/sent-requests/page for bounded pagination. Email-addressed requests show target.email and no profile until accepted.',
             },
         })
         .input(
@@ -2892,19 +2914,7 @@ export const contractsRouter = t.router({
 
             const requests = await getRequestedForList(contractByUri.id, profile.profileId);
 
-            const rows = requests.map(request => {
-                const { addressedByEmail, email, profile: targetProfile, ...row } = request;
-                const target = contractRequestTarget(ctx.domain, {
-                    addressedByEmail,
-                    status: row.status,
-                    email,
-                    profile: targetProfile,
-                });
-                return 'profile' in target
-                    ? { ...row, target, profile: target.profile }
-                    : // The read state would reveal that the email belongs to an account.
-                      { ...row, readStatus: null, target };
-            });
+            const rows = sentRequestRows(requests, ctx.domain);
             // Sort by send order independently of attachment.
             return rows.sort((a, b) => {
                 const [left, right] = [a.requestedAt ?? '', b.requestedAt ?? ''];
@@ -2912,6 +2922,43 @@ export const contractsRouter = t.router({
                 const [leftId, rightId] = [a.requestId ?? '', b.requestId ?? ''];
                 return leftId < rightId ? -1 : leftId > rightId ? 1 : 0;
             });
+        }),
+
+    getPaginatedContractSentRequests: contractRequestReadRoute
+        .meta({
+            openapi: {
+                protect: true,
+                method: 'GET',
+                path: '/consent-flow-contracts/sent-requests/page',
+                tags: ['Contracts'],
+                summary: 'Get a page of requests sent for a contract',
+                description:
+                    'Returns visible requests in ascending send-time and request-ID order, with a stable legacy-row tie-breaker. Default limit 25, maximum 200. Pass the returned cursor only when hasMore is true. Email privacy and caller-specific visibility match the legacy array endpoint.',
+            },
+        })
+        .input(
+            z.object({
+                contractUri: z.string(),
+                limit: z.number().int().min(1).max(200).default(25),
+                cursor: z.string().min(1).max(2048).optional(),
+            })
+        )
+        .output(PaginatedContractSentRequestsValidator)
+        .query(async ({ ctx, input }) => {
+            const { profile } = ctx.user;
+            const contract = await getContractByUri(input.contractUri);
+            if (!contract)
+                throw new TRPCError({ code: 'NOT_FOUND', message: 'Contract not found' });
+            if (
+                !(await canManageContractRequests(contract, profile.profileId)) &&
+                !(await canReadContractData(contract.id, profile.profileId))
+            )
+                throw new TRPCError({
+                    code: 'UNAUTHORIZED',
+                    message: 'You do not have permissions to view requests made for this contract.',
+                });
+            const page = await getRequestedForListPage(contract.id, profile.profileId, input);
+            return { ...page, records: sentRequestRows(page.records, ctx.domain) };
         }),
 
     getRequestStatusForProfile: contractRequestReadRoute

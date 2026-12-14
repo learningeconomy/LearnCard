@@ -94,14 +94,14 @@ describe('contract request HTTP bearer scopes', () => {
             ...(method === 'POST' ? { payload: input } : {}),
         });
     };
-    const readRoutes = ['sent-requests', 'request-status'] as const;
+    const readRoutes = ['sent-requests', 'sent-requests/page', 'request-status'] as const;
     const read = (route: (typeof readRoutes)[number], token: string) =>
         call(
             `/consent-flow-contracts/${route}`,
             token,
-            route === 'sent-requests'
-                ? { contractUri }
-                : { contractUri, targetProfileId: target.profileId }
+            route === 'request-status'
+                ? { contractUri, targetProfileId: target.profileId }
+                : { contractUri }
         );
 
     describe.each(readRoutes)('%s', route => {
@@ -133,7 +133,13 @@ describe('contract request HTTP bearer scopes', () => {
         it('preserves recipient-specific request visibility', async () => {
             const response = await read(route, await apiToken(otherRecipient, 'contracts:read'));
             expect(response.statusCode, response.body).toBe(200);
-            expect(response.json()).toEqual(route === 'sent-requests' ? [] : null);
+            expect(response.json()).toEqual(
+                route === 'sent-requests'
+                    ? []
+                    : route === 'request-status'
+                      ? null
+                      : { records: [], hasMore: false }
+            );
         });
     });
 
