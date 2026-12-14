@@ -34,6 +34,8 @@ import {
     type GetEncryptionRecipientsInput,
     type EncryptionRecipientsResult,
     type PublishCredentialRefreshResult,
+    type ContractSentRequest,
+    type PaginatedContractSentRequests,
 } from '@learncard/types';
 import { LearnCard } from '@learncard/core';
 import { VerifyExtension } from '@learncard/vc-plugin';
@@ -691,6 +693,20 @@ const isActAsDenial = (error: unknown): boolean => {
         );
     }
     return false;
+};
+
+const isSentRequestPageUnavailable = (error: unknown): boolean => {
+    const failure = error as {
+        message?: unknown;
+        data?: { code?: unknown; path?: unknown; httpStatus?: unknown };
+    } | null;
+    const path = 'contracts.getPaginatedContractSentRequests';
+    return (
+        failure?.data?.code === 'NOT_FOUND' &&
+        failure.data.httpStatus === 404 &&
+        failure.data.path === path &&
+        failure.message === `No procedure found on path "${path}"`
+    );
 };
 const getInboxFailureReason = (reason: unknown): string =>
     reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason);
@@ -3187,9 +3203,43 @@ export async function getLearnCardNetworkPlugin(
 
             getContractSentRequests: async (_learnCard, contractUri) => {
                 await ensureUser();
+                const records: ContractSentRequest[] = [];
+                const cursors = new Set<string>();
+                let cursor: string | undefined;
+                do {
+                    let page: PaginatedContractSentRequests;
+                    try {
+                        page = await client.contracts.getPaginatedContractSentRequests.query({
+                            contractUri,
+                            limit: 200,
+                            cursor,
+                        });
+                    } catch (error) {
+                        // Older servers have only the array procedure. Never restart a partial
+                        // traversal or mistake a missing contract/failed request for a missing API.
+                        if (
+                            cursor === undefined &&
+                            records.length === 0 &&
+                            isSentRequestPageUnavailable(error)
+                        )
+                            return client.contracts.getContractSentRequests.query({ contractUri });
+                        throw error;
+                    }
+                    records.push(...page.records);
+                    if (!page.hasMore) return records;
+                    if (!page.cursor || cursors.has(page.cursor))
+                        throw new Error('Invalid sent-request pagination cursor');
+                    cursors.add(page.cursor);
+                    cursor = page.cursor;
+                } while (cursor);
+                return records;
+            },
 
-                return client.contracts.getContractSentRequests.query({
+            getPaginatedContractSentRequests: async (_learnCard, contractUri, options = {}) => {
+                await ensureUser();
+                return client.contracts.getPaginatedContractSentRequests.query({
                     contractUri,
+                    ...options,
                 });
             },
 
