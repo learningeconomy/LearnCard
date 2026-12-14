@@ -36,6 +36,7 @@ const APP_URL = 'http://app.test';
 const REDIRECT = 'http://127.0.0.1/cb';
 const SCOPE =
     'hcp:general_preferences:read hcp:health_context:read hcp:education_learner_profile:read';
+const SCOPES_SORTED = SCOPE.split(' ').sort().join(' ');
 const form = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
 
 const freePort = async (): Promise<number> => {
@@ -279,8 +280,9 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
             refresh_token: string;
             scope: string;
         };
-        // The category turned off is not granted.
-        expect(token.scope).toBe('hcp:general_preferences:read hcp:health_context:read');
+        // The token's scope is the ceiling (all the client asked for); the live grant decides
+        // each call, so the category turned off is not granted.
+        expect(token.scope).toBe(SCOPES_SORTED);
         expect(token.refresh_token).toMatch(/^hcp_rt_/);
 
         const bearer = () => resolveBearerToGrant(harness.deps, tokens, token.access_token);
@@ -298,7 +300,11 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
         const rotated = await refresh(clientId, token.refresh_token);
         expect(rotated.status).toBe(200);
         const next = (await rotated.json()) as { scope: string; refresh_token: string };
-        expect(next.scope).toBe('hcp:general_preferences:read');
+        expect(next.scope).toBe(SCOPES_SORTED);
+        expect(await bearer()).toMatchObject({
+            ok: true,
+            auth: { scopes: ['hcp:general_preferences:read'] },
+        });
 
         // Withdraw consent: the token and its refresh stop.
         harness.terms.set(terms.uri, { ...terms, status: 'withdrawn' });
@@ -306,6 +312,107 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
         const dead = await refresh(clientId, next.refresh_token);
         expect(dead.status).toBe(400);
         expect(await dead.json()).toMatchObject({ error: 'invalid_grant' });
+    });
+
+    describe('categories turned on after sign-in (LC-2461)', () => {
+        const READ = (category: string) => `hcp:${category}:read`;
+        const connect = async (scope: string, on: string[]) => {
+            const { clientId, verifier, ticket, clientDid } = await signIn(scope);
+            const prepared = await prepareOAuthConsent(subject, { ticket }, config, ensure);
+            const { terms, grant } = await accept(prepared.contractUri, clientDid, on);
+            const approval = await approveOAuthFromTerms(harness.deps, subject, { ticket }, config);
+            const { exchange } = await finish(approval.completeUrl, clientId);
+            const token = (await (await exchange(verifier)).json()) as {
+                access_token: string;
+                refresh_token: string;
+            };
+            const bearer = () => resolveBearerToGrant(harness.deps, tokens, token.access_token);
+            const choose = (categories: string[]) =>
+                harness.terms.set(terms.uri, { ...terms, hcpCategories: categories });
+            return { clientId, clientDid, grant, token, bearer, choose };
+        };
+
+        it('widens the live grant in place: a category left off at sign-in works on the same token', async () => {
+            const host = await connect(SCOPE, ['general_preferences', 'health_context']);
+            expect(await host.bearer()).toMatchObject({
+                ok: true,
+                auth: { scopes: [READ('general_preferences'), READ('health_context')] },
+            });
+
+            // Privacy & data: education_learner_profile, left off at sign-in, is turned on.
+            host.choose(['general_preferences', 'health_context', 'education_learner_profile']);
+            expect(await host.bearer()).toMatchObject({
+                ok: true,
+                auth: {
+                    scopes: [
+                        READ('education_learner_profile'),
+                        READ('general_preferences'),
+                        READ('health_context'),
+                    ],
+                },
+            });
+            // The refresh token carries the same ceiling.
+            expect((await refresh(host.clientId, host.token.refresh_token)).status).toBe(200);
+        });
+
+        it('narrows a category that was widened in place on the next call, with the same token', async () => {
+            const host = await connect(SCOPE, ['general_preferences', 'health_context']);
+            host.choose(['general_preferences', 'health_context', 'education_learner_profile']);
+            expect(await host.bearer()).toMatchObject({
+                ok: true,
+                auth: { scopes: expect.arrayContaining([READ('education_learner_profile')]) },
+            });
+            host.choose(['general_preferences', 'health_context']);
+            expect(await host.bearer()).toMatchObject({
+                ok: true,
+                auth: { scopes: [READ('general_preferences'), READ('health_context')] },
+            });
+            host.choose(['general_preferences']);
+            expect(await host.bearer()).toMatchObject({
+                ok: true,
+                auth: { scopes: [READ('general_preferences')] },
+            });
+        });
+
+        it('does not widen to a category the client never asked for', async () => {
+            const host = await connect('hcp:general_preferences:read hcp:health_context:read', [
+                'general_preferences',
+            ]);
+            host.choose(['general_preferences', 'education_learner_profile']);
+            expect(await host.bearer()).toMatchObject({
+                ok: true,
+                auth: { scopes: [READ('general_preferences')] },
+            });
+            // Nor to a category of a contract that never offered it.
+            host.choose(['general_preferences', 'health_context', 'education_learner_profile']);
+            const widened = await host.bearer();
+            expect(widened).toMatchObject({ ok: true });
+            expect(widened.ok && widened.auth.scopes).not.toContain(
+                READ('education_learner_profile')
+            );
+        });
+
+        it('widens a write category as suggest-write, and the host can then suggest to it', async () => {
+            const host = await connect('hcp:general_preferences:write hcp:health_context:read', [
+                'health_context',
+            ]);
+            expect(await host.bearer()).toMatchObject({
+                ok: true,
+                auth: { scopes: [READ('health_context')] },
+            });
+            host.choose(['health_context', 'general_preferences']);
+            const resolved = await host.bearer();
+            expect(resolved).toMatchObject({
+                ok: true,
+                auth: { scopes: ['hcp:general_preferences:write', READ('health_context')] },
+            });
+            const suggested = await createEntry(
+                harness.deps,
+                { did: host.clientDid, subjectDid: null },
+                entryInput({ grantId: host.grant.grantId, value: 'Likes short answers' })
+            );
+            expect(suggested).toMatchObject({ suggested: true });
+        });
     });
 
     it('replaces the working grant only once a second sign-in is exchanged, not when it is abandoned', async () => {
@@ -585,19 +692,21 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
         harness.terms.set(terms.uri, { ...terms, hcpCategories: ['general_preferences'] });
         const res = await exchange(verifier);
         expect(res.status).toBe(200);
-        expect(((await res.json()) as { scope: string }).scope).toBe(
-            'hcp:general_preferences:read'
-        );
+        const token = (await res.json()) as { access_token: string };
+        expect(await resolveBearerToGrant(harness.deps, tokens, token.access_token)).toMatchObject({
+            ok: true,
+            auth: { scopes: ['hcp:general_preferences:read'] },
+        });
     });
 
-    it('rechecks the live terms at exchange: narrowed to none of the issued scopes fails', async () => {
+    it('rechecks the live terms at exchange: narrowed to nothing fails', async () => {
         const { clientId, verifier, ticket, clientDid } = await signIn();
         const prepared = await prepareOAuthConsent(subject, { ticket }, config, ensure);
         const { terms } = await accept(prepared.contractUri, clientDid, ['general_preferences']);
         const approval = await approveOAuthFromTerms(harness.deps, subject, { ticket }, config);
         const { exchange } = await finish(approval.completeUrl, clientId);
 
-        harness.terms.set(terms.uri, { ...terms, hcpCategories: ['health_context'] });
+        harness.terms.set(terms.uri, { ...terms, hcpCategories: [] });
         const res = await exchange(verifier);
         expect(res.status).toBe(400);
         expect(await res.json()).toMatchObject({ error: 'invalid_grant' });

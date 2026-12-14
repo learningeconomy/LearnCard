@@ -131,9 +131,14 @@ const contractTerms = async (
         )
             throw malformed("termsUri does not name this person's live terms for this contract.");
         if (terms.hcpCategories !== null) {
-            granted = onlyCategories(granted, terms.hcpCategories);
-            if (granted.length === 0)
+            const chosen = onlyCategories(granted, terms.hcpCategories);
+            if (chosen.length === 0)
                 throw malformed('The terms select no HCP access from this contract.');
+            // LC-2461: an OAuth client's grant pins everything it asked for. The person's
+            // choice is applied on every use (effectiveGrant), so turning on a category
+            // they left off at sign-in widens the grant in place and the host's token
+            // keeps working. Never past what the client asked for: that is this offer.
+            if (!isOAuthClientContract(contract)) granted = chosen;
         }
     }
     if (input.access) granted = narrow(normalizeAccess(input.access), granted);

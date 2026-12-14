@@ -8,13 +8,15 @@ const state = vi.hoisted(() => ({
     updateTerms: vi.fn(),
     directUpdateTerms: vi.fn(),
     allowHcp: vi.fn(),
+    cannotUse: vi.fn(),
+    presentToast: vi.fn(),
     invalidateQueries: vi.fn(),
 }));
 
 vi.mock('learn-card-base', () => ({
     ModalTypes: { Right: 'right', FullScreen: 'fullscreen' },
     useModal: () => ({ closeModal: vi.fn() }),
-    useToast: () => ({ presentToast: vi.fn() }),
+    useToast: () => ({ presentToast: state.presentToast }),
     ToastTypeEnum: { Success: 'success', Error: 'error' },
     useWallet: () => ({ initWallet: vi.fn() }),
     useCurrentUser: () => ({}),
@@ -25,6 +27,7 @@ vi.mock('@tanstack/react-query', () => ({
 }));
 vi.mock('learn-card-base/hcp/allowFromTerms', () => ({
     allowHcpFromTerms: state.allowHcp,
+    categoriesTheAppCannotUse: (...args: unknown[]) => state.cannotUse(...args),
 }));
 vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
     useBrandingConfig: () => ({ name: 'LearnCard' }),
@@ -182,6 +185,7 @@ describe('ConsentFlowPrivacyAndData HCP access (LC-2421)', () => {
         vi.clearAllMocks();
         state.updateTerms.mockResolvedValue(undefined);
         state.allowHcp.mockResolvedValue({ granted: 1 });
+        state.cannotUse.mockResolvedValue([]);
     });
     afterEach(cleanup);
 
@@ -217,20 +221,58 @@ describe('ConsentFlowPrivacyAndData HCP access (LC-2421)', () => {
         expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['hcp'] });
     });
 
-    it("leaves the host's grant alone when a category is switched back on for an OAuth client", async () => {
-        showHcp(['goals_and_constraints'], {
+    describe('an OAuth app stays connected (LC-2461)', () => {
+        const oauthDetails = {
             ...hcpDetails,
+            name: 'Claude Code',
             uri: 'lc:network:brain.example/trpc:contract:hcp-oauth-0123456789abcdef0123456789abcdef',
-        } as unknown as ConsentFlowContractDetails);
-        fireEvent.click(screen.getByRole('switch', { name: 'Health' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        } as unknown as ConsentFlowContractDetails;
 
-        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledOnce());
-        expect(state.updateTerms.mock.calls[0][0].hcp).toEqual({
-            categories: ['goals_and_constraints', 'health_context'],
+        it('keeps the same grant when the app asked for the category: no new grant, no prompt', async () => {
+            state.cannotUse.mockResolvedValue([]);
+            showHcp(['goals_and_constraints'], oauthDetails);
+            fireEvent.click(screen.getByRole('switch', { name: 'Health' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+            await waitFor(() => expect(state.updateTerms).toHaveBeenCalledOnce());
+            expect(state.updateTerms.mock.calls[0][0].hcp).toEqual({
+                categories: ['goals_and_constraints', 'health_context'],
+            });
+            expect(state.cannotUse.mock.calls[0][1]).toEqual({
+                contractUri: oauthDetails.uri,
+                categories: ['health_context'],
+            });
+            // A new grant would supersede the one the host's token is bound to.
+            expect(state.allowHcp).not.toHaveBeenCalled();
+            await waitFor(() =>
+                expect(state.presentToast).toHaveBeenCalledWith('Successfully updated!', {
+                    type: 'success',
+                })
+            );
         });
-        // A new grant would supersede the one the host's token is bound to.
-        expect(state.allowHcp).not.toHaveBeenCalled();
+
+        it('does not enable a category the app cannot use, and prompts to reconnect it', async () => {
+            state.cannotUse.mockResolvedValue(['health_context']);
+            showHcp(['goals_and_constraints'], oauthDetails);
+            fireEvent.click(screen.getByRole('switch', { name: 'Health' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+            await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(2));
+            // The category is saved back off, never marked enabled for this app.
+            expect(state.updateTerms.mock.calls[1][0].hcp).toEqual({
+                categories: ['goals_and_constraints'],
+            });
+            expect(state.allowHcp).not.toHaveBeenCalled();
+            expect(state.presentToast).toHaveBeenCalledWith(
+                "Claude Code can't use Health yet. Sign in to Claude Code again to add it.",
+                expect.objectContaining({ type: 'error' })
+            );
+            expect(state.presentToast).not.toHaveBeenCalledWith(
+                'Successfully updated!',
+                expect.anything()
+            );
+            expect(screen.getByRole('switch', { name: 'Health' })).not.toBeChecked();
+        });
     });
 
     it('does not offer Save while an HCP-only contract has nothing switched on', () => {

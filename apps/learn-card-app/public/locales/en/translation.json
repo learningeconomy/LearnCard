@@ -2594,6 +2594,7 @@
         "aiLearningData": "AI Learning Data",
         "privacyData": {
             "shareData": "Share Your {{brand}} Data",
+            "hcpReconnect": "{{app}} can't use {{categories}} yet. Sign in to {{app}} again to add it.",
             "cannotRead": "This app is not able to read any credentials from your {{brand}}.",
             "liveSyncDescription": "Turning on <0>Live Syncing</0> will automatically share all credentials as you get them. If it's turned off, you can selectively share specific wallet categories and credentials at any time",
             "sharePersonalData": "Share Your Personal Data",

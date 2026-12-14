@@ -2548,6 +2548,7 @@
         "aiLearningData": "Données d'apprentissage IA",
         "privacyData": {
             "shareData": "Partagez vos données {{brand}}",
+            "hcpReconnect": "{{app}} ne peut pas encore utiliser {{categories}}. Reconnectez-vous à {{app}} pour l'ajouter.",
             "cannotRead": "Cette application ne peut lire aucun justificatif de votre {{brand}}.",
             "liveSyncDescription": "L'activation de la <0>synchronisation en direct</0> partagera automatiquement tous les justificatifs au fur et à mesure que vous les recevez. Si elle est désactivée, vous pouvez partager de façon sélective des catégories et des justificatifs spécifiques du portefeuille à tout moment",
             "sharePersonalData": "Partagez vos données personnelles",

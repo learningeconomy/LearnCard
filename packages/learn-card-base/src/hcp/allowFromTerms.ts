@@ -81,3 +81,22 @@ export const allowHcpFromTerms = async (
     }
     return { granted: agents.length };
 };
+
+/**
+ * LC-2461: the `categories` that the app connected under this contract cannot use because
+ * its live grant does not cover them. An OAuth app keeps the grant from its sign-in, so
+ * a category turned on later works only if the app asked for it then. Empty when no app is
+ * connected: the next sign-in is issued from the terms as they stand.
+ */
+export const categoriesTheAppCannotUse = async (
+    wallet: BespokeLearnCard,
+    { contractUri, categories }: { contractUri: string; categories: readonly string[] }
+): Promise<string[]> => {
+    const hcp: HcpClient = await wallet.invoke.getHcpClient();
+    const grants = (await hcp.grants.list.query({ status: 'active' })).filter(
+        grant => grant.source.type === 'consentflow' && grant.source.contractUri === contractUri
+    );
+    if (grants.length === 0) return [];
+    const covered = new Set(grants.flatMap(grant => grant.access.flatMap(d => d.categories)));
+    return categories.filter(category => !covered.has(category));
+};

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { allowHcpFromTerms, findLiveTerms } from './allowFromTerms';
+import { allowHcpFromTerms, categoriesTheAppCannotUse, findLiveTerms } from './allowFromTerms';
 
 const CONTRACT = 'lc:contract:tutor';
 const AGENT_A = 'did:key:z6MkAgentA';
@@ -169,5 +169,34 @@ describe('allowHcpFromTerms existingOnly', () => {
         const created = hcp.grants.create.mutate.mock.calls.map(([i]) => i.client.id);
         expect(created).toEqual([AGENT_A, AGENT_A]);
         expect(created).not.toContain(AGENT_B);
+    });
+});
+
+describe('categoriesTheAppCannotUse (LC-2461)', () => {
+    const grant = (categories: string[], contractUri = CONTRACT) => ({
+        source: { type: 'consentflow', contractUri },
+        access: [{ categories }],
+    });
+
+    it('names the categories the connected app' + "'" + 's live grant does not cover', async () => {
+        const hcp = makeHcp();
+        hcp.grants.list.query.mockResolvedValue([
+            grant(['health_context']),
+            grant(['education_learner_profile'], 'lc:contract:other'),
+        ]);
+        const { wallet: w } = wallet([], hcp);
+        expect(
+            await categoriesTheAppCannotUse(w, {
+                contractUri: CONTRACT,
+                categories: ['health_context', 'general_preferences'],
+            })
+        ).toEqual(['general_preferences']);
+    });
+
+    it('is empty when no app is connected under the contract', async () => {
+        const { wallet: w } = wallet([], makeHcp());
+        expect(
+            await categoriesTheAppCannotUse(w, { contractUri: CONTRACT, categories: ['a'] })
+        ).toEqual([]);
     });
 });

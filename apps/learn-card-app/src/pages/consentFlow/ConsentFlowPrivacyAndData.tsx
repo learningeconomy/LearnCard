@@ -26,7 +26,8 @@ import { ContractAudience } from '../../components/contract-requests/ContractAud
 import { AddReferralOutcomeButton } from '../../components/contract-requests/AddReferralOutcomeButton';
 import ConsentFlowVerifiableDataSharingItem from './ConsentFlowVerifiableDataSharingItem';
 import ConsentFlowHcpAccess from './ConsentFlowHcpAccess';
-import { allowHcpFromTerms } from 'learn-card-base/hcp/allowFromTerms';
+import { categoryName } from '../hcp/hcpModel';
+import { allowHcpFromTerms, categoriesTheAppCannotUse } from 'learn-card-base/hcp/allowFromTerms';
 import {
     chosenHcpCategories,
     hasHcpSection,
@@ -601,23 +602,52 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                 onActionButtonClick={async () => {
                     if (isPostConsent && isUpdated) {
                         try {
+                            let needsReconnect = false;
                             await guardedAction(async () => {
                                 await updateTerms(terms, shareDuration, () =>
                                     guardedAction(() => {})
                                 );
                                 // LC-2421: a category switched on needs a grant; switching
-                                // one off already narrows the app's access. Not for an OAuth
-                                // client's contract (LC-2461): its host stays connected on the
-                                // grant from its sign-in.
+                                // one off already narrows the app's access.
                                 const before = chosenHcpCategories(
                                     initialTerms,
                                     contractDetails.contract
                                 );
-                                const added = chosenHcpCategories(
-                                    terms,
-                                    contractDetails.contract
-                                ).some(category => !before.includes(category));
-                                if (added && !isOAuthClientContract(contractDetails)) {
+                                const chosen = chosenHcpCategories(terms, contractDetails.contract);
+                                const added = chosen.filter(category => !before.includes(category));
+                                if (added.length > 0 && isOAuthClientContract(contractDetails)) {
+                                    // LC-2461: an OAuth app stays connected on the grant from its
+                                    // sign-in, which already follows the terms for what it asked
+                                    // for. A category it did not ask for stays off for it, and the
+                                    // person is told to reconnect it.
+                                    const wallet = await initWallet();
+                                    const unusable = await categoriesTheAppCannotUse(wallet, {
+                                        contractUri: contractDetails.uri,
+                                        categories: added,
+                                    });
+                                    if (unusable.length > 0) {
+                                        const kept = chosen.filter(
+                                            category => !unusable.includes(category)
+                                        );
+                                        await updateTerms(
+                                            { ...terms, hcp: { categories: kept } },
+                                            shareDuration,
+                                            () => guardedAction(() => {})
+                                        );
+                                        setTerms(draft => {
+                                            draft.hcp = { categories: kept };
+                                        });
+                                        needsReconnect = true;
+                                        presentToast(
+                                            m['consentFlow.privacyData.hcpReconnect']({
+                                                app: contractDetails.name,
+                                                categories: unusable.map(categoryName).join(', '),
+                                            }),
+                                            { type: ToastTypeEnum.Error, hasDismissButton: true }
+                                        );
+                                        return;
+                                    }
+                                } else if (added.length > 0) {
                                     // Only agents the person already connected: editing terms
                                     // here must not reach the contract's other agents.
                                     await allowHcpFromTerms(await initWallet(), {
@@ -627,6 +657,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                     void queryClient.invalidateQueries({ queryKey: ['hcp'] });
                                 }
                             });
+                            if (needsReconnect) return;
                             presentToast('Successfully updated!', {
                                 type: ToastTypeEnum.Success,
                             });
