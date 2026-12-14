@@ -25,6 +25,22 @@ export const isOAuthClientContract = (details: Pick<ConsentFlowContractDetails, 
 export const contractHcpCategories = (contract: ConsentFlowContract | undefined): string[] =>
     contract?.hcp?.categories ?? [];
 
+/**
+ * The HCP categories the contract lets the app read, and the ones it may suggest additions
+ * to (LC-2423). A category with no listed actions gets the section's `actions`.
+ */
+export const contractHcpAccess = (
+    contract: ConsentFlowContract | undefined
+): { read: string[]; suggest: string[] } => {
+    const hcp = contract?.hcp;
+    const actionsOf = (category: string) => hcp?.categoryActions?.[category] ?? hcp?.actions ?? [];
+    const categories = contractHcpCategories(contract);
+    return {
+        read: categories.filter(category => actionsOf(category).includes('read')),
+        suggest: categories.filter(category => actionsOf(category).includes('write')),
+    };
+};
+
 export const hasHcpSection = (contract: ConsentFlowContract | undefined): boolean =>
     contractHcpCategories(contract).length > 0;
 

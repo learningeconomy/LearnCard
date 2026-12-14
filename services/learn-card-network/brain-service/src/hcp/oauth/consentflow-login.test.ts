@@ -8,9 +8,11 @@
 import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { CreateGrantInputSchema } from '../v1/schemas';
+import { CreateGrantInputSchema, QueryInputSchema } from '../v1/schemas';
 import type { HcpTerms } from '../v1/service/deps';
 import { createGrant } from '../v1/service/grants';
+import { contractAccess } from '../v1/service/contracts';
+import { createEntry, queryEntries } from '../v1/service/entries';
 import {
     OAUTH_CONTRACT_DURATION,
     OAUTH_GRANT_PURPOSE_CODE,
@@ -21,7 +23,7 @@ import {
     type OAuthClientContract,
     type OAuthConsentConfig,
 } from '../v1/service/oauth-consent';
-import { SUBJECT_DID, makeHarness, subject } from '../v1/service/test-harness';
+import { SUBJECT_DID, entryInput, makeHarness, subject } from '../v1/service/test-harness';
 import { createHcpOAuthApp } from './app';
 import { deriveOAuthClientDid } from './client-did';
 import { createCodeChallenge, createCodeVerifier } from './pkce';
@@ -33,7 +35,7 @@ const SIGNER = generateLocalSigner();
 const APP_URL = 'http://app.test';
 const REDIRECT = 'http://127.0.0.1/cb';
 const SCOPE =
-    'hcp:general_preferences:read hcp:general_preferences:write hcp:health_context:read hcp:education_learner_profile:read';
+    'hcp:general_preferences:read hcp:health_context:read hcp:education_learner_profile:read';
 const form = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
 
 const freePort = async (): Promise<number> => {
@@ -96,13 +98,17 @@ describe('oauthClientContract (LC-2461)', () => {
         expect(oauthClientContract({ ...ticket, clientName: 'renamed' })!.contractId).toBe(
             a.contractId
         );
-        // Scope order and read vs write of a category do not matter.
+        // Scope order does not matter.
         expect(
             oauthClientContract({
                 ...ticket,
                 scope: 'hcp:education_learner_profile:read hcp:health_context:read hcp:general_preferences:read',
             })!.contractId
         ).toBe(a.contractId);
+        // Asking to write a category is a different request from asking to read it.
+        expect(
+            oauthClientContract({ ...ticket, scope: SCOPE.replace(/:read/g, ':write') })!.contractId
+        ).not.toBe(a.contractId);
         const fewer = oauthClientContract({ ...ticket, scope: 'hcp:general_preferences:read' })!;
         expect(fewer.contractId).not.toBe(a.contractId);
         expect(fewer.owner.profileId).toBe(a.owner.profileId);
@@ -273,7 +279,7 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
             refresh_token: string;
             scope: string;
         };
-        // Write is not offered by a contract, and the category turned off is not granted.
+        // The category turned off is not granted.
         expect(token.scope).toBe('hcp:general_preferences:read hcp:health_context:read');
         expect(token.refresh_token).toMatch(/^hcp_rt_/);
 
@@ -361,20 +367,64 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
         expect((await harness.store.getGrant(working.grantId))?.status).toBe('revoked');
     });
 
-    it('reads a category for a host that asked only to write it', async () => {
+    it('gives a host that asked only to write a category suggest-write and no read', async () => {
         const { clientId, verifier, ticket, clientDid } = await signIn(
             'hcp:general_preferences:write'
         );
         const prepared = await prepareOAuthConsent(subject, { ticket }, config, ensure);
-        expect(ensured.at(-1)!.hcp.actions).toEqual(['read']);
-        await accept(prepared.contractUri, clientDid, ['general_preferences']);
+        expect(ensured.at(-1)!.hcp.actions).toEqual(['write']);
+        const { grant } = await accept(prepared.contractUri, clientDid, ['general_preferences']);
         const approval = await approveOAuthFromTerms(harness.deps, subject, { ticket }, config);
         const { exchange } = await finish(approval.completeUrl, clientId);
         const res = await exchange(verifier);
         expect(res.status).toBe(200);
-        expect(((await res.json()) as { scope: string }).scope).toBe(
-            'hcp:general_preferences:read'
+        const token = (await res.json()) as { scope: string; access_token: string };
+        expect(token.scope).toBe('hcp:general_preferences:write');
+
+        const resolved = await resolveBearerToGrant(harness.deps, tokens, token.access_token);
+        expect(resolved).toMatchObject({
+            ok: true,
+            auth: { scopes: ['hcp:general_preferences:write'] },
+        });
+
+        // It can suggest, and the suggestion waits for the person. It cannot read.
+        const host = { did: clientDid, subjectDid: null };
+        const suggested = await createEntry(
+            harness.deps,
+            host,
+            entryInput({ grantId: grant.grantId, value: 'Likes short answers' })
         );
+        expect(suggested).toMatchObject({ suggested: true });
+        await expect(
+            queryEntries(
+                harness.deps,
+                host,
+                QueryInputSchema.parse({
+                    query: 'answers',
+                    purpose: OAUTH_GRANT_PURPOSE_CODE,
+                    grantId: grant.grantId,
+                })
+            )
+        ).rejects.toMatchObject({ type: 'scope-denied' });
+    });
+
+    it('offers each category only the actions the host asked for', () => {
+        const mixed = oauthClientContract({
+            clientDid: 'did:web:auth.example:hcp:oauth-clients:abc',
+            clientName: 'Claude Code',
+            clientIdHost: 'claude.ai',
+            scope: 'hcp:general_preferences:write hcp:health_context:read',
+        })!;
+        expect(mixed.hcp.categoryActions).toEqual({
+            general_preferences: ['write'],
+            health_context: ['read'],
+        });
+        expect(
+            contractAccess(mixed.hcp)!.map(({ actions, categories }) => ({ actions, categories }))
+        ).toEqual([
+            { actions: ['write'], categories: ['general_preferences'] },
+            { actions: ['read'], categories: ['health_context'] },
+        ]);
     });
 
     it('keeps PKCE: a wrong code_verifier gets no token', async () => {

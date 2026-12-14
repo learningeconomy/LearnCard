@@ -82,6 +82,32 @@ describe('ContractPermissionsAndDetailsText HCP access (LC-2461)', () => {
         expect(container.textContent).toContain('view your Preferences and Health info');
     });
 
+    it('says a write-only contract suggests additions, and does not say it views the category', () => {
+        const { container } = render(
+            <ContractPermissionsAndDetailsText
+                contractDetails={detailsFor({ categories: ['health_context'], actions: ['write'] })}
+            />
+        );
+        const text = container.textContent ?? '';
+        expect(text).toContain('suggest additions to your Health info');
+        expect(text).not.toContain('view your');
+    });
+
+    it('names each category with the actions it is offered', () => {
+        const { container } = render(
+            <ContractPermissionsAndDetailsText
+                contractDetails={detailsFor({
+                    categories: ['general_preferences', 'health_context'],
+                    actions: ['read', 'write'],
+                    categoryActions: { general_preferences: ['write'], health_context: ['read'] },
+                })}
+            />
+        );
+        const text = container.textContent ?? '';
+        expect(text).toContain('view your Health info');
+        expect(text).toContain('suggest additions to your Preferences info');
+    });
+
     it('still says it asks for nothing when the contract has no credential, personal or HCP access', () => {
         const { container } = render(
             <ContractPermissionsAndDetailsText contractDetails={detailsFor()} />

@@ -157,7 +157,7 @@ const contractTerms = async (
             contractVersion: contract.version,
             ...(termsUri !== undefined ? { termsUri } : {}),
         },
-        // Contract HCP sections are read-only (LC-2421), so contract grants never write.
+        // A contract grant never writes directly: a client with write only suggests (LC-2423).
         canWrite: false,
     };
 };

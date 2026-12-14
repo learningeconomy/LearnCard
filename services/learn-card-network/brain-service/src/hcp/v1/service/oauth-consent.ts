@@ -20,7 +20,7 @@ import type { ConsentFlowContractHcp } from '@learncard/types';
 import { verifyWithSigner, type HcpTokenSigner } from './signer';
 
 import { requireSubject } from '../auth';
-import { isRegisteredCategory } from '../schemas';
+import { isRegisteredCategory, type GrantAction } from '../schemas';
 import {
     accessForScopes,
     categoriesFromScopes,
@@ -422,8 +422,8 @@ export const supersedeEarlierOAuthGrants = async (
  * the same client for the same categories finds the same contract, and the person's
  * terms for it carry over to the next sign-in.
  *
- * Contract HCP sections are read-only (LC-2421), so a write scope is offered as read of
- * its category and the token carries only what the grant covers.
+ * A write scope is offered as a write (a suggestion the person accepts, LC-2423), never
+ * as a read of that category.
  */
 export type OAuthClientContract = {
     contractId: string;
@@ -447,10 +447,16 @@ const hex = (value: string, length: number) =>
 export const oauthClientContract = (
     ticket: Pick<VerifiedOAuthRequestTicket, 'clientDid' | 'clientName' | 'clientIdHost' | 'scope'>
 ): OAuthClientContract | null => {
-    const categories = categoriesFromScopes(parseScopeString(ticket.scope)).filter(
-        isRegisteredCategory
-    );
+    const scopes = parseScopeString(ticket.scope);
+    const categories = categoriesFromScopes(scopes).filter(isRegisteredCategory);
     if (categories.length === 0) return null;
+    const actionsOf = (category: string): GrantAction[] =>
+        (['read', 'write'] as const).filter(action => scopes.includes(`hcp:${category}:${action}`));
+    const allActions = [...new Set(categories.flatMap(actionsOf))];
+    const uniform = categories.every(
+        category => actionsOf(category).join() === actionsOf(categories[0]!).join()
+    );
+    const writes = allActions.includes('write');
     // For a CIMD client the verified client_id host, as on the old consent screen. A
     // registered (DCR) client's name is whatever it said at registration, so the contract
     // carries it marked as unverified: the name is the title and the owner's display name
@@ -460,7 +466,15 @@ export const oauthClientContract = (
         : `${ticket.clientName.slice(0, 200 - OAUTH_UNVERIFIED_MARKER.length - 1)} ${OAUTH_UNVERIFIED_MARKER}`;
     const description = `Use your info in ${name}`.slice(0, 1000);
     return {
-        contractId: `${OAUTH_CLIENT_ID_PREFIX}${hex(`${ticket.clientDid}\n${categories.join(' ')}`, 32)}`,
+        // A read-only request keeps the id it always had; one with a write is its own contract.
+        contractId: `${OAUTH_CLIENT_ID_PREFIX}${hex(
+            `${ticket.clientDid}\n${categories.join(' ')}${
+                writes
+                    ? `\n${categories.map(category => actionsOf(category).join('+')).join(' ')}`
+                    : ''
+            }`,
+            32
+        )}`,
         owner: {
             profileId: `${OAUTH_CLIENT_ID_PREFIX}${hex(ticket.clientDid, 24)}`,
             displayName: name,
@@ -470,7 +484,14 @@ export const oauthClientContract = (
         hcp: {
             agents: [ticket.clientDid],
             categories,
-            actions: ['read'],
+            actions: allActions,
+            ...(uniform
+                ? {}
+                : {
+                      categoryActions: Object.fromEntries(
+                          categories.map(category => [category, actionsOf(category)])
+                      ),
+                  }),
             purposes: [{ code: OAUTH_GRANT_PURPOSE_CODE, description }],
             duration: OAUTH_CONTRACT_DURATION,
         },

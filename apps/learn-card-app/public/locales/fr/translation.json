@@ -2563,6 +2563,7 @@
             "viewPersonal": "voir votre {{fields}}",
             "viewCredentials": "<0>voir et accéder aux justificatifs</0> que vous choisissez de partager",
             "viewHcp": "voir vos informations : {{categories}}",
+            "suggestHcp": "suggérer des ajouts à vos informations : {{categories}}",
             "sendCredentials": "vous envoyer des justificatifs",
             "developerPrivacyPolicy": "Politique de confidentialité du développeur"
         },

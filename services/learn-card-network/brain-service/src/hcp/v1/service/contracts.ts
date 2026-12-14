@@ -54,14 +54,30 @@ export const OAUTH_CLIENT_ID_PREFIX = 'hcp-oauth-';
 export const isOAuthClientContract = (contract: Pick<HcpContract, 'owner'>): boolean =>
     contract.owner.profileId.startsWith(OAUTH_CLIENT_ID_PREFIX);
 
-/** The access a contract's HCP section grants, or null when it is not valid HCP access. */
+/**
+ * The access a contract's HCP section grants, or null when it is not valid HCP access.
+ * Categories offered different actions (`categoryActions`) are one detail per action set.
+ */
 export const contractAccess = (hcp: ConsentFlowContractHcp): AccessDetail[] | null => {
-    const parsed = AccessDetailSchema.safeParse({
-        actions: hcp.actions,
-        categories: hcp.categories,
-        purposes: hcp.purposes,
-    });
-    return parsed.success ? [parsed.data] : null;
+    const byActions = new Map<string, { actions: string[]; categories: string[] }>();
+    for (const category of hcp.categories) {
+        const actions = [...new Set(hcp.categoryActions?.[category] ?? hcp.actions)].sort();
+        const key = actions.join(' ');
+        const group = byActions.get(key) ?? { actions, categories: [] };
+        group.categories.push(category);
+        byActions.set(key, group);
+    }
+    const details: AccessDetail[] = [];
+    for (const { actions, categories } of byActions.values()) {
+        const parsed = AccessDetailSchema.safeParse({
+            actions,
+            categories,
+            purposes: hcp.purposes,
+        });
+        if (!parsed.success) return null;
+        details.push(parsed.data);
+    }
+    return details;
 };
 
 /** The earlier of two instants; null means no bound. */
