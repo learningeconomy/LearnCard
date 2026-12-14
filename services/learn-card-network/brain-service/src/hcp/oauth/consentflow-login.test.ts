@@ -15,6 +15,7 @@ import {
     OAUTH_CONTRACT_DURATION,
     OAUTH_GRANT_PURPOSE_CODE,
     approveOAuthFromTerms,
+    approveOAuthRequest,
     oauthClientContract,
     prepareOAuthConsent,
     type OAuthClientContract,
@@ -550,5 +551,58 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
         const res = await exchange(verifier);
         expect(res.status).toBe(400);
         expect(await res.json()).toMatchObject({ error: 'invalid_grant' });
+    });
+
+    it('retires every earlier grant of the client on a ConsentFlow exchange, with its access and refresh tokens', async () => {
+        // A broader direct grant from before ConsentFlow: its token and refresh token work.
+        const first = await signIn(SCOPE);
+        const direct = await approveOAuthRequest(
+            harness.deps,
+            subject,
+            { ticket: first.ticket },
+            config
+        );
+        const directFinish = await finish(direct.completeUrl, first.clientId);
+        const old = (await (await directFinish.exchange(first.verifier)).json()) as {
+            access_token: string;
+            refresh_token: string;
+        };
+        const bearer = (accessToken: string) =>
+            resolveBearerToGrant(harness.deps, tokens, accessToken);
+        expect(await bearer(old.access_token)).toMatchObject({ ok: true });
+        expect((await harness.store.getGrant(direct.grantId))?.source.type).toBe('direct');
+
+        // The same client reconnects through ConsentFlow with fewer categories.
+        harness.advance(1000);
+        const second = await signIn('hcp:general_preferences:read', first.clientId);
+        const prepared = await prepareOAuthConsent(
+            subject,
+            { ticket: second.ticket },
+            config,
+            ensure
+        );
+        const { terms } = await accept(prepared.contractUri, second.clientDid, [
+            'general_preferences',
+        ]);
+        const approval = await approveOAuthFromTerms(
+            harness.deps,
+            subject,
+            { ticket: second.ticket },
+            config
+        );
+        const secondFinish = await finish(approval.completeUrl, second.clientId);
+        expect((await secondFinish.exchange(second.verifier)).status).toBe(200);
+
+        // The person withdraws the terms. Nothing the client held before may still read.
+        harness.terms.set(terms.uri, { ...terms, status: 'withdrawn' });
+        expect((await harness.store.getGrant(direct.grantId))?.status).toBe('revoked');
+        expect(await bearer(old.access_token)).toEqual({
+            ok: false,
+            status: 401,
+            error: 'revoked_grant',
+        });
+        const dead = await refresh(first.clientId, old.refresh_token);
+        expect(dead.status).toBe(400);
+        expect(await dead.json()).toMatchObject({ error: 'invalid_grant' });
     });
 });

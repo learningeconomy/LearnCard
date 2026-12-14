@@ -356,16 +356,20 @@ export const denyOAuthRequest = async (
 
 /**
  * Called by the AS only after a successful code-to-token exchange for `accepted`.
- * Revokes the subject's earlier active direct grants to the same client with exactly
- * the same scopes as superseded, and, when `accepted` came from ConsentFlow, their
- * earlier grants to the client under the same contract (LC-2461: `createGrant` leaves
- * those alone for a sign-in contract, so an abandoned sign-in cuts nothing off). Each is
- * its own audited transition, so a re-login
- * neither keeps the minutes the old grant had left nor piles up duplicates. Other
- * grants are left alone, and so is any grant issued at or after `accepted` (an
+ * When `accepted` came from ConsentFlow, it revokes every earlier active grant the
+ * subject gave the same client, whatever its source, scopes or contract (LC-2461): the
+ * person's terms now decide what the client can read, so an older broader grant, which
+ * the terms cannot narrow or withdraw, must not outlive them. (`createGrant` leaves
+ * those alone for a sign-in contract, so an abandoned sign-in cuts nothing off.) When
+ * `accepted` is a direct grant, only earlier direct grants with exactly the same scopes
+ * are superseded. Each is its own audited transition, so a re-login
+ * neither keeps the minutes the old grant had left nor piles up duplicates. Grants to
+ * other clients are left alone, and so is any grant issued at or after `accepted` (an
  * overlapping sign-in), so concurrent exchanges converge on the newest grant. Each
  * revocation is the store's conditional active->revoked transition, so this is
  * idempotent and needs no lock: a retry, or a second instance, revokes nothing twice.
+ * The caller revokes each returned grant's refresh tokens; its access tokens stop with
+ * the grant.
  */
 export const supersedeEarlierOAuthGrants = async (
     deps: Pick<HcpV1Deps, 'store' | 'now' | 'newId' | 'providerId' | 'contracts'>,
@@ -386,10 +390,9 @@ export const supersedeEarlierOAuthGrants = async (
             stored.status === 'active' &&
             stored.client.id === accepted.client.id &&
             stored.issuedAt < accepted.issuedAt &&
-            (stored.source.type === 'direct'
-                ? sameScopes(scopesForAccess(stored.access), wanted)
-                : accepted.source.type === 'consentflow' &&
-                  stored.source.contractUri === accepted.source.contractUri)
+            (accepted.source.type === 'consentflow' ||
+                (stored.source.type === 'direct' &&
+                    sameScopes(scopesForAccess(stored.access), wanted)))
     );
     const revoked: string[] = [];
     for (const stored of earlier) {
