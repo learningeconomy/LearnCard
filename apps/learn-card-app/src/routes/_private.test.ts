@@ -40,6 +40,12 @@ describe('loginRedirectFor', () => {
         );
     });
 
+    it('keeps the recognition approval settings page as the sign-in return target', () => {
+        expect(redirectTarget(loginRedirectFor('/recognition/approval-settings'))).toBe(
+            '/recognition/approval-settings'
+        );
+    });
+
     it('sends other private paths to plain /login', () => {
         expect(loginRedirectFor('/Wallet', '?x=1')).toBe('/login');
         expect(loginRedirectFor('/m/a/b')).toBe('/login');

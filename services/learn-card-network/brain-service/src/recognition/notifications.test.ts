@@ -15,6 +15,9 @@ const { enqueue, environment, findProfileById, findProfileByDid, hasGrant } = vi
 }));
 
 vi.mock('@accesslayer/auth-grant/read', () => ({ isAuthGrantAssociatedWithProfile: hasGrant }));
+vi.mock('@accesslayer/recognition-approval-audit', () => ({
+    recordAutomaticRecognitionApproval: vi.fn(),
+}));
 vi.mock('@accesslayer/profile/create', () => ({ createProfile: vi.fn() }));
 vi.mock('@accesslayer/profile/read', () => ({
     getProfileByDid: findProfileByDid,
@@ -32,7 +35,11 @@ vi.mock('@helpers/notifications.helpers', () => ({ addNotificationToQueue: enque
 import cache from '@cache';
 import type { RecognitionApproval } from './approvals';
 import type { RecognitionBatch } from './batches';
-import { queueRecognitionClaimReady, queueRecognitionReviewPending } from './notifications';
+import {
+    queueRecognitionAutomaticApprovalNotice,
+    queueRecognitionClaimReady,
+    queueRecognitionReviewPending,
+} from './notifications';
 
 const domain = 'network.example.test';
 const grantId = '6761d90d-b0fb-4b7c-a0dc-a4087defa740';
@@ -295,6 +302,96 @@ const fridayBatch: RecognitionBatch = {
 };
 
 describe('Friday Recognition notifications', () => {
+    const automaticApproval = {
+        ...approval,
+        grantId: fridayGrantId,
+        automaticApproval: {
+            policyId: 'friday-policy',
+            policyVersion: '5d6beb1f-d8c8-4026-9cb5-6e0b74c16b25',
+            batchId: fridayBatch.batchId,
+            effectiveAt: new Date(Date.now() - 2_000).toISOString(),
+            weeklyLimit: 10,
+            approvedAt: new Date().toISOString(),
+        },
+    };
+
+    it('notifies only the owner once for a fully automatic batch', async () => {
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = fridayGrantId;
+        const approvals = [
+            automaticApproval,
+            {
+                ...automaticApproval,
+                draftId: secondDraftId,
+                recipientProfileId: colleague.profileId,
+                recipientDid: colleague.did,
+            },
+        ];
+
+        await expect(
+            queueRecognitionAutomaticApprovalNotice(fridayBatch, approvals, domain)
+        ).resolves.toBe(true);
+        await expect(
+            queueRecognitionAutomaticApprovalNotice(fridayBatch, approvals, domain)
+        ).resolves.toBe(true);
+
+        expect(enqueue).toHaveBeenCalledOnce();
+        expect(enqueue).toHaveBeenCalledWith({
+            type: 'RECOGNITION_AUTOMATIC_APPROVALS',
+            from: {
+                profileId: issuerProfileId,
+                did: 'did:web:network.example.test:users:provider',
+            },
+            to: {
+                profileId: issuerProfileId,
+                did: 'did:web:network.example.test:users:provider',
+            },
+            message: {
+                title: 'Friday badge nominations approved automatically',
+                body: 'Open LearnCard to view the approved nominations.',
+            },
+            data: { metadata: { recognitionBatchId: fridayBatch.batchId } },
+        });
+        expect(findProfileByDid).not.toHaveBeenCalled();
+    });
+
+    it('reports a failed owner enqueue so the saved automatic approvals can be retried', async () => {
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = fridayGrantId;
+        const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        enqueue.mockResolvedValueOnce(false);
+
+        try {
+            await expect(
+                queueRecognitionAutomaticApprovalNotice(fridayBatch, [automaticApproval], domain)
+            ).resolves.toBe(false);
+            await expect(
+                queueRecognitionAutomaticApprovalNotice(fridayBatch, [automaticApproval], domain)
+            ).resolves.toBe(true);
+            await expect(
+                queueRecognitionAutomaticApprovalNotice(fridayBatch, [automaticApproval], domain)
+            ).resolves.toBe(true);
+
+            expect(enqueue).toHaveBeenCalledTimes(2);
+        } finally {
+            log.mockRestore();
+        }
+    });
+
+    it('does not queue notices for manual approvals or a replaced owner account', async () => {
+        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = fridayGrantId;
+        await expect(
+            queueRecognitionAutomaticApprovalNotice(
+                fridayBatch,
+                [{ ...automaticApproval, automaticApproval: undefined }],
+                domain
+            )
+        ).resolves.toBe(false);
+        findProfileById.mockResolvedValueOnce({ ...issuer, did: 'did:key:replacement-controller' });
+        await expect(
+            queueRecognitionAutomaticApprovalNotice(fridayBatch, [automaticApproval], domain)
+        ).resolves.toBe(false);
+        expect(enqueue).not.toHaveBeenCalled();
+    });
+
     it('requires the exact configured Friday grant', async () => {
         const fridayApproval = { ...approval, grantId: fridayGrantId };
         await queueRecognitionReviewPending(fridayBatch, domain);

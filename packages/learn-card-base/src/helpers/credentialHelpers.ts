@@ -9,6 +9,7 @@ import {
     Image,
     Boost,
     Profile,
+    VC2EvidenceValidator,
 } from '@learncard/types';
 import {
     LER_RS_TYPE_URI_V45,
@@ -1745,4 +1746,42 @@ export const getExistingAttachmentsOrEvidence = (
 
     const rawArtifactAttachment = convertRawArtifactToAttachment(rawArtifact);
     return rawArtifactAttachment ? [rawArtifactAttachment] : [];
+};
+
+/**
+ * Derives display-only media from untrusted issuer evidence without changing the signed input.
+ * Accepts validator-valid singleton evidence objects as well as evidence arrays.
+ * Only absolute HTTP(S) URLs are allowed: inline data, blob and relative URLs must never reach
+ * the attachment opener through this fallback. Existing attachments use their existing policy.
+ */
+export const getRenderableEvidenceAttachments = (evidence: unknown): BoostCMSMediaAttachment[] => {
+    const evidenceItems = Array.isArray(evidence)
+        ? evidence
+        : [evidence].filter(
+              (item): item is BoostEvidenceSpec => VC2EvidenceValidator.safeParse(item).success
+          );
+
+    return convertEvidenceToAttachments(evidenceItems)
+        .map(attachment => ({
+            ...attachment,
+            type:
+                normalizeEvidenceGenreType(
+                    typeof attachment.type === 'string' ? attachment.type : undefined
+                ) ?? '',
+            title: typeof attachment.title === 'string' ? attachment.title : '',
+        }))
+        .filter(attachment => {
+            const { type, url } = attachment;
+            if (typeof type !== 'string' || !['photo', 'video', 'document', 'link'].includes(type))
+                return false;
+            if (typeof url !== 'string' || !/^https?:\/\/[^/\\]/i.test(url) || /[\s\\]/.test(url))
+                return false;
+
+            try {
+                const parsed = new URL(url);
+                return ['http:', 'https:'].includes(parsed.protocol) && Boolean(parsed.hostname);
+            } catch {
+                return false;
+            }
+        });
 };

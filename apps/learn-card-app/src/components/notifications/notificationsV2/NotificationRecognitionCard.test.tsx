@@ -64,6 +64,12 @@ describe('Recognition notifications', () => {
             `/recognition/review/${batchId}`,
         ],
         [
+            'RECOGNITION_AUTOMATIC_APPROVALS',
+            { recognitionBatchId: batchId },
+            'View approvals',
+            `/recognition/review/${batchId}`,
+        ],
+        [
             'RECOGNITION_CLAIM_READY',
             { recognitionDraftId: draftId },
             'Claim badge',

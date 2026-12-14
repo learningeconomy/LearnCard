@@ -28,6 +28,7 @@ import {
 import { migrateLegacyConsentFlowContracts } from '@helpers/consentflow-legacy-migration.helpers';
 import { neogma } from '@instance';
 import { modelSchemaInitialization, waitForModelIndexes } from '@models';
+import { ensureHcpV1Schema } from './hcp';
 import { initializeDockerGraph } from '@helpers/docker-graph-startup.helpers';
 import { appRouter, type AppRouter, createContext } from './app';
 import { publicShareLinkCacheControlHeaders } from './routes';
@@ -278,6 +279,9 @@ server.register(campaignUnsubscribeFastifyPlugin);
             waitForIndexes: waitForModelIndexes,
             migrateLegacyContracts: migrateLegacyConsentFlowContracts,
         });
+        // HCP's own schema step, after the steps above so its DDL doesn't race the migration.
+        // Required before serving: a failure stops startup instead of serving without it.
+        await ensureHcpV1Schema();
         await server.listen({ host: '0.0.0.0', port: Number(environment.PORT || 3000) });
 
         try {

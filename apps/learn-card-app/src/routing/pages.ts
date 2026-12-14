@@ -80,6 +80,10 @@ export const PAGES = {
     recognitionConnect: lazyPage(() => import('../pages/recognition/RecognitionConnectPage')),
     recognitionReview: lazyPage(() => import('../pages/recognition/RecognitionBatchReviewPage')),
     recognitionClaim: lazyPage(() => import('../pages/recognition/RecognitionClaimPage')),
+    recognitionApprovalSettings: lazyNamedPage(
+        () => import('../pages/recognition/RecognitionScheduleApprovalSettings'),
+        'RecognitionScheduleApprovalSettingsPage'
+    ),
     approveAccount: lazyPage(() => import('../pages/approveAccount/ApproveAccount')),
     socialBadges: lazyPage(() => import('../pages/socialBadgesPage/SocialBadgesPage')),
     accomplishments: lazyPage(() => import('../pages/accomplishments/AccomplishmentsPage')),

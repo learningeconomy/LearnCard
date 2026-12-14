@@ -34,7 +34,11 @@ export const HCP_V1_LABELS = [
     'HcpV1RefreshToken',
 ] as const;
 
-const SCHEMA_QUERIES = [
+/**
+ * The schema the store relies on. refFor's MERGE and the audit log are only safe once
+ * these uniqueness constraints exist, so no read or write runs before all of them do.
+ */
+export const HCP_V1_SCHEMA_QUERIES = [
     'CREATE CONSTRAINT hcp_v1_entry_id IF NOT EXISTS FOR (n:HcpV1ContextEntry) REQUIRE n.id IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_entry_version IF NOT EXISTS FOR (n:HcpV1EntryVersion) REQUIRE (n.entryId, n.version) IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_ref_entry IF NOT EXISTS FOR (n:HcpV1EntryRef) REQUIRE (n.grantId, n.entryId) IS UNIQUE',
@@ -49,27 +53,42 @@ const SCHEMA_QUERIES = [
     'CREATE INDEX hcp_v1_version_subject IF NOT EXISTS FOR (n:HcpV1EntryVersion) ON (n.subjectDid)',
     'CREATE INDEX hcp_v1_grant_subject IF NOT EXISTS FOR (n:HcpV1Grant) ON (n.subjectDid, n.status)',
     'CREATE INDEX hcp_v1_event_subject IF NOT EXISTS FOR (n:HcpV1Event) ON (n.subjectDid, n.timestamp)',
-];
+] as const;
+
+const SCHEMA_ATTEMPTS = 5;
 
 let schemaReady: Promise<void> | undefined;
 
 /**
- * Idempotent; competing cold starts may race on DDL, which is tolerated.
- * TODO(before real users): create these in a migration, not lazily (README).
+ * Creates the v1 schema, once per process. The Docker entry runs it after the brain's other
+ * schema and its migration (so their DDL doesn't race), and every store read and write waits
+ * for it, so a Lambda, which has no boot step, creates it on its first request. It rejects
+ * if any statement fails and doesn't keep the failure: the next call tries again. A deadlock
+ * or other transient error retries the statement, and a peer that created the same rule
+ * first counts as done.
  */
-const ensureSchema = (): Promise<void> => {
+export const ensureHcpV1Schema = (): Promise<void> => {
     schemaReady ??= (async (): Promise<void> => {
         const session = neogma.driver.session();
         try {
-            for (const query of SCHEMA_QUERIES) {
-                try {
-                    await session.executeWrite(tx => tx.run(query));
-                } catch (error) {
-                    if (
-                        (error as { code?: string } | null)?.code !==
-                        'Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists'
-                    )
-                        throw error;
+            for (const query of HCP_V1_SCHEMA_QUERIES) {
+                for (let attempt = 1; ; attempt++) {
+                    try {
+                        await session.executeWrite(tx => tx.run(query));
+                        break;
+                    } catch (error) {
+                        const { code, retriable } = (error ?? {}) as {
+                            code?: string;
+                            retriable?: boolean;
+                        };
+                        if (code === 'Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists')
+                            break;
+                        const transient =
+                            retriable === true ||
+                            code === 'Neo.TransientError.Transaction.DeadlockDetected';
+                        if (!transient || attempt === SCHEMA_ATTEMPTS) throw error;
+                        await new Promise(resolve => setTimeout(resolve, 100 * attempt));
+                    }
                 }
             }
         } finally {
@@ -83,7 +102,7 @@ const ensureSchema = (): Promise<void> => {
 };
 
 const write = async <T>(fn: (tx: ManagedTransaction) => Promise<T>): Promise<T> => {
-    await ensureSchema();
+    await ensureHcpV1Schema();
     const session = neogma.driver.session();
     try {
         return await session.executeWrite(fn);
@@ -93,7 +112,7 @@ const write = async <T>(fn: (tx: ManagedTransaction) => Promise<T>): Promise<T> 
 };
 
 const read = async <T>(fn: (tx: ManagedTransaction) => Promise<T>): Promise<T> => {
-    await ensureSchema();
+    await ensureHcpV1Schema();
     const session = neogma.driver.session();
     try {
         return await session.executeRead(fn);

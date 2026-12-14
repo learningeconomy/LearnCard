@@ -77,6 +77,10 @@ The first self-serve slice uses 15-minute access tokens. After a token expires, 
 2. Attach the Recognition hostname and enable `RECOGNITION_SELF_SERVE=true` on the existing staging MCP app. Set the same resource and issuer URLs, `RECOGNITION_OAUTH_JWKS_URL` to the issuer URL plus `/jwks.json`, and the same broker key as a Fly secret. Use the existing **Deploy AI Passport MCP server** staging job.
 3. In ChatGPT, add and connect the MCP URL. In LearnCard, choose an organization and a published badge and allow draft access. Back in chat, list the badge and draft a sample nomination. Revoke the grant in LearnCard, then confirm the same ChatGPT connection can no longer list the badge.
 
+### Connect Claude
+
+Claude uses the same staging issuer. Its connector metadata at `https://claude.ai/oauth/mcp-oauth-client-metadata` is on the trusted CIMD origin list. Add the Recognition URL as a custom connector with its trailing slash and choose Claude's OAuth client (CIMD) if asked. Then follow the same consent, drafting, and revocation check. Self-serve sign-in grants draft access only, so use the [Claude pilot](./CLAUDE-PILOT.md) to show badge authoring.
+
 The integration test uses a fresh Neo4j and Redis stack, a real Brain consent request, an ES256 access token, and the MCP transport.
 
 ```sh

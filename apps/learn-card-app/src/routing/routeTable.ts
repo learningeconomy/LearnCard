@@ -86,6 +86,7 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     priv('/recognition/connect', 'recognitionConnect'),
     priv('/recognition/review/:batchId', 'recognitionReview'),
     priv('/recognition/claim/:draftId', 'recognitionClaim'),
+    priv('/recognition/approval-settings', 'recognitionApprovalSettings'),
     priv('/account/secure', 'secureAccount'),
     priv('/contacts', 'addressBook'),
     priv('/contacts/pending', 'addressBook', 'contacts-pending'),

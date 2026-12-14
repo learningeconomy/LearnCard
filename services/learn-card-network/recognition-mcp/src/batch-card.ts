@@ -303,8 +303,8 @@ const render = (result) => {
     reconnect.addEventListener('click', () => { void approveSelection(true); });
 
     const review = element('button', 'Review in LearnCard');
+    // Stays available while a chat is slow to answer, so the reviewer is never stuck.
     review.type = 'button';
-    review.disabled = approving;
     review.addEventListener('click', async () => {
         try {
             await openReview(batch.reviewUrl, getSelectedDraftIds());
@@ -346,7 +346,7 @@ const render = (result) => {
         let guidanceText = 'Check the supporting work in LearnCard before you approve.';
         if (!hasPending) guidanceText = 'Recipients can claim approved badges from their LearnCard alerts.';
         else if (!count) guidanceText = 'Select the people whose nominations you want to review.';
-        else if (cardAuthorization) guidanceText = 'Choose Connect to ChatGPT in LearnCard, then return here to approve.';
+        else if (cardAuthorization) guidanceText = 'Choose Connect to chat in LearnCard, then return here to approve.';
         guidance.textContent = guidanceText;
         approve.textContent = cardAuthorization ? 'Approve selected' : 'Review selected in LearnCard';
         approve.disabled = approving || refreshing || !count;

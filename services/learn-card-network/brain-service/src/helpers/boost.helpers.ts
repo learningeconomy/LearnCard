@@ -419,7 +419,7 @@ export const issueClaimLinkBoost = async (
     credentialId?: string,
     onStorageStart?: () => void,
     claimLinkOwnerToken?: string,
-    recognition = false
+    recognition?: 'human' | 'automatic'
 ): Promise<string> => {
     const boostCredential = JSON.parse(boost.dataValues?.boost) as UnsignedVC | VC;
     const boostId = boost?.dataValues?.id;
@@ -442,8 +442,11 @@ export const issueClaimLinkBoost = async (
         appendTemplateEvidenceToCredential(boostCredential, {
             evidence: {
                 type: ['Evidence'],
-                name: 'AI assessment',
-                narrative: 'An AI assessed this recognition. An authorized human approved it.',
+                name: 'Recognition approval',
+                narrative:
+                    recognition === 'automatic'
+                        ? 'The organization’s scheduled approval policy authorized this nomination.'
+                        : 'An authorized human approved this nomination.',
             },
         });
     }

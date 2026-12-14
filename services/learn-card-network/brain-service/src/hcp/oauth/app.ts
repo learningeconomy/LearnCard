@@ -34,12 +34,12 @@ import {
 } from './metadata';
 import { hcpOAuthEnvironment } from './environment';
 import { createMemoryKv, type HcpOAuthKv } from './kv';
-import type { HcpTokenSigner } from './signer';
+import { JWKS_CACHE_MAX_AGE_SECONDS, type HcpTokenSigner } from './signer';
 import { DEFAULT_CONSENT_PATH } from './tenants';
 import { createHcpHttpRateLimiter, type HcpHttpRateLimitOptions } from './rate-limit';
 import { extractBearer, resolveBearerToGrant } from './rs';
 import { createMemoryOAuthSessionStore, type HcpOAuthSessionStore } from './session-store';
-import type { TokenSignerConfig } from './tokens';
+import { DEFAULT_ACCESS_TOKEN_TTL_SECONDS, type TokenSignerConfig } from './tokens';
 
 export type CreateHcpOAuthAppOptions = {
     store: HcpV1Store;
@@ -144,6 +144,11 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
             ? `${options.consentAppUrl.replace(/\/$/, '')}${DEFAULT_CONSENT_PATH}`
             : null);
     if (!consentUrl && !typedConsent) throw new Error('createHcpOAuthApp needs consentUrl');
+    const accessTokenTtlSeconds = options.accessTokenTtlSeconds ?? DEFAULT_ACCESS_TOKEN_TTL_SECONDS;
+    if (accessTokenTtlSeconds > options.signer.maxTokenLifetimeSeconds)
+        throw new Error(
+            `createHcpOAuthApp: accessTokenTtlSeconds (${accessTokenTtlSeconds}) exceeds the signer's maxTokenLifetimeSeconds (${options.signer.maxTokenLifetimeSeconds}); build the signer with hcpMaxTokenLifetimeSeconds(accessTokenTtlSeconds)`
+        );
     const tokenConfig: TokenSignerConfig = {
         signer: options.signer,
         issuerUrl,
@@ -194,7 +199,7 @@ export const createHcpOAuthApp = (options: CreateHcpOAuthAppOptions): Express =>
 
     app.get(JWKS_PATH, async (_req, res, next) => {
         try {
-            res.set('Cache-Control', 'public, max-age=300');
+            res.set('Cache-Control', `public, max-age=${JWKS_CACHE_MAX_AGE_SECONDS}`);
             res.json(await options.signer.jwks());
         } catch (error) {
             next(error);
