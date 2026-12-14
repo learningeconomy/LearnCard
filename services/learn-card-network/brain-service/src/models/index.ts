@@ -24,6 +24,7 @@ import { StatusList } from './StatusList';
 import { ContactMethod } from './ContactMethod';
 import { Campaign } from './Campaign';
 import { ensureCredentialRefreshConstraints } from './credential-refresh-constraints';
+import { ensureRecognitionApprovalAuditConstraint } from './recognition-approval-audit-schema';
 
 // Ensure CredentialActivity model is registered by referencing it
 void CredentialActivity;
@@ -299,6 +300,7 @@ const createIndices = async (): Promise<void> => {
         for (const query of indexQueries) {
             await runIndexQuery(query);
         }
+        await ensureRecognitionApprovalAuditConstraint();
 
         if (environment.NODE_ENV !== 'test') console.log('Ensured indices!');
     } catch (err) {
@@ -317,6 +319,8 @@ export const waitForModelIndexes = async (): Promise<void> => {
         await neogma.queryRunner.run('CALL db.awaitIndexes(120)');
     }
 };
+
+export { ensureRecognitionApprovalAuditConstraint };
 
 export * from './AuthGrant';
 export * from './DelegateAuthGrant';

@@ -20,6 +20,9 @@ import { networkStore } from 'learn-card-base/stores/NetworkStore';
 import type { LCNClient } from '@learncard/network-brain-client';
 import { RECOGNITION_BATCH_LIMIT, RecognitionDraftReceiptValidator } from '@learncard/types';
 
+import * as m from '../../paraglide/messages.js';
+import { RecognitionScheduleApprovalSettings } from './RecognitionScheduleApprovalSettings';
+
 type Batch = Awaited<ReturnType<LCNClient['recognition']['reviewBatch']['query']>>;
 type Nomination = Batch['nominations'][number];
 type Claim = Extract<Nomination, { status: 'approved' }>['claim'];
@@ -208,7 +211,7 @@ const ReviewNomination = ({
                                 aria-hidden="true"
                                 className="h-4 w-4"
                             />
-                            Approved
+                            {item.automatic ? m['recognition.approvedAutomatically']() : 'Approved'}
                         </span>
                         {!fromChatGPT && (
                             <button
@@ -487,10 +490,13 @@ const ReviewBatch = ({
                     </p>
                 )}
                 {!loading && !batch && (
-                    <button type="button" className={secondaryClass} onClick={reload}>
-                        <AppIcon icon={refreshOutline} aria-hidden="true" className="h-4 w-4" />
-                        Try again
-                    </button>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <button type="button" className={secondaryClass} onClick={reload}>
+                            <AppIcon icon={refreshOutline} aria-hidden="true" className="h-4 w-4" />
+                            Try again
+                        </button>
+                        {!cardChallenge && <RecognitionScheduleApprovalSettings linkOnly />}
+                    </div>
                 )}
                 {!loading && batch && (
                     <div className="grid gap-6 @min-[42rem]:grid-cols-[minmax(0,1fr)_minmax(15rem,0.54fr)]">
@@ -660,6 +666,9 @@ const ReviewBatch = ({
                             </div>
                         </aside>
                     </div>
+                )}
+                {!cardChallenge && batch && (
+                    <RecognitionScheduleApprovalSettings batchId={batchId} />
                 )}
             </div>
         </main>

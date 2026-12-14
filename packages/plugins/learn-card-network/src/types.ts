@@ -7,6 +7,10 @@ import type {
     CampaignAudienceResult,
     RecognitionDraftInput,
     RecognitionDraftReceipt,
+    RecognitionScheduleApprovalPolicyResult,
+    RecognitionScheduleApprovalSettings,
+    RecognitionScheduleApprovalSettingsInput,
+    RecognitionSetScheduleApprovalPolicyInput,
     RecognitionTemplateList,
     RecognitionTemplateListInput,
 } from '@learncard/types';
@@ -1065,6 +1069,15 @@ export type LearnCardNetworkPluginMethods = {
     listRecognitionTemplates: (
         input?: RecognitionTemplateListInput
     ) => Promise<RecognitionTemplateList>;
+    /** Read Friday approval settings and available nominations as the organization owner. */
+    getRecognitionScheduleApprovalSettings: (
+        input?: RecognitionScheduleApprovalSettingsInput,
+        signal?: AbortSignal
+    ) => Promise<RecognitionScheduleApprovalSettings>;
+    /** Save a Friday approval policy against the revision the organization owner reviewed. */
+    setRecognitionScheduleApprovalPolicy: (
+        input: RecognitionSetScheduleApprovalPolicyInput
+    ) => Promise<RecognitionScheduleApprovalPolicyResult>;
 
     /** Queue 1–100 credentials; workers may start up to a minute later. Use sendCredentialViaInbox for immediate single issuance. */
     sendCredentialsViaInbox: (batch: IssueInboxCredentialBatch) => Promise<InboxBatchReceipt>;

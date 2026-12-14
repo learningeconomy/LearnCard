@@ -308,7 +308,9 @@ export const notificationsRouter = t.router({
                     !input.from.profileId ||
                     input.from.did !== getDidWeb(serviceDomain, input.from.profileId) ||
                     !input.to.profileId ||
-                    input.to.did !== getDidWeb(serviceDomain, input.to.profileId)
+                    input.to.did !== getDidWeb(serviceDomain, input.to.profileId) ||
+                    (input.type === 'RECOGNITION_AUTOMATIC_APPROVALS' &&
+                        input.to.profileId !== input.from.profileId)
                 ) {
                     console.warn('recognition.notification.rejected', {
                         type: input.type,

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-import { createRecognitionBrain } from '../src/brain';
+import { createFridayRecognitionBrain } from '../src/brain';
 import {
     runFridayRecognition,
     type FridayPullRequest,
@@ -31,13 +31,11 @@ const run = async (): Promise<void> => {
     }
 
     const schedule = await readJson<FridaySchedule>(scheduleFile);
-    const brain = createRecognitionBrain({
+    const brain = createFridayRecognitionBrain({
         brainUrl,
-        getBrainCredential: async binding =>
-            binding.grantId === schedule.binding.grantId &&
-            binding.clientId === schedule.binding.clientId
-                ? token
-                : null,
+        binding: schedule.binding,
+        draftToken: token,
+        runSecret: process.env.RECOGNITION_FRIDAY_RUN_SECRET,
     });
 
     const result = await runFridayRecognition(

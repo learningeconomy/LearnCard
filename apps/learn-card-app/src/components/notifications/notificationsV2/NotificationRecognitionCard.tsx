@@ -18,6 +18,17 @@ export const NotificationRecognitionCard = ({ notification, className }: Props) 
     const { mutate: markRead } = useMarkNotificationRead();
     const destination = resolveNotificationRoute(notification);
     const claimReady = notification.type === 'RECOGNITION_CLAIM_READY';
+    const approvedAutomatically = notification.type === 'RECOGNITION_AUTOMATIC_APPROVALS';
+    const title = approvedAutomatically
+        ? m['recognition.automaticApprovals']()
+        : claimReady
+          ? m['recognition.claimReady']()
+          : m['recognition.reviewPending']();
+    const action = approvedAutomatically
+        ? m['recognition.viewApprovals']()
+        : claimReady
+          ? m['recognition.claimBadge']()
+          : m['recognition.reviewNomination']();
     const sentAt = notification.sent ? new Date(notification.sent) : undefined;
     const validDate = sentAt && Number.isFinite(sentAt.getTime()) ? sentAt : undefined;
 
@@ -60,9 +71,7 @@ export const NotificationRecognitionCard = ({ notification, className }: Props) 
                         id={titleId}
                         className="text-sm font-semibold leading-snug text-grayscale-900 [overflow-wrap:anywhere]"
                     >
-                        {claimReady
-                            ? m['recognition.claimReady']()
-                            : m['recognition.reviewPending']()}
+                        {title}
                     </h3>
                     {validDate && (
                         <time
@@ -82,9 +91,7 @@ export const NotificationRecognitionCard = ({ notification, className }: Props) 
                         onClick={open}
                         className="inline-flex min-h-10 min-w-0 max-w-full items-center gap-2 rounded-[20px] border border-grayscale-200 bg-grayscale-10 px-3 py-2 text-left text-xs font-medium text-grayscale-900 transition-colors hover:bg-grayscale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                     >
-                        {claimReady
-                            ? m['recognition.claimBadge']()
-                            : m['recognition.reviewNomination']()}
+                        {action}
                         <AppIcon
                             icon={arrowForwardOutline}
                             aria-hidden="true"
