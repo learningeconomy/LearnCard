@@ -35,6 +35,7 @@ import {
 import { uploadSmartResume } from '@helpers/smartResume.helpers';
 import { isConsentExpiryActive } from '@helpers/consent-expiry.helpers';
 import { TRPCError } from '@trpc/server';
+import { userHasRequiredScopes } from '@helpers/auth-grant.helpers';
 import { getDeliveryDisclosures } from '@accesslayer/readable-delivery';
 import { isReferralOutcomeUri } from '@helpers/referral-outcome-uri.helpers';
 import { z } from 'zod';
@@ -222,6 +223,23 @@ const assertLatestContractApproval = (
         });
     }
 };
+
+const contractRequestReadRoute = profileRoute.use(({ ctx, next }) => {
+    const scope = ctx.user.scope ?? '';
+    // Keep pre-existing referrer grants working until they are rotated to contracts:read.
+    // The global helper treats a flat scope list as OR; the legacy pair requires BOTH.
+    const canRead =
+        userHasRequiredScopes(scope, 'contracts:read') ||
+        (userHasRequiredScopes(scope, 'contracts:write') &&
+            userHasRequiredScopes(scope, 'contracts-data:read'));
+    if (!canRead)
+        throw new TRPCError({
+            code: 'UNAUTHORIZED',
+            message:
+                'This operation requires contracts:read scope or both contracts:write and contracts-data:read scopes',
+        });
+    return next();
+});
 
 export const contractsRouter = t.router({
     // No category, value, URI or device clock is needed to reserve a revision.
@@ -2834,7 +2852,7 @@ export const contractsRouter = t.router({
             return true;
         }),
 
-    getContractSentRequests: profileRoute
+    getContractSentRequests: contractRequestReadRoute
         .meta({
             openapi: {
                 protect: true,
@@ -2896,7 +2914,7 @@ export const contractsRouter = t.router({
             });
         }),
 
-    getRequestStatusForProfile: profileRoute
+    getRequestStatusForProfile: contractRequestReadRoute
         .meta({
             openapi: {
                 protect: true,
@@ -2992,6 +3010,7 @@ export const contractsRouter = t.router({
 
     markContractRequestAsSeen: profileRoute
         .meta({
+            requiredScope: 'contracts:write',
             openapi: {
                 protect: true,
                 method: 'POST',
@@ -3091,6 +3110,7 @@ export const contractsRouter = t.router({
 
     cancelContractRequest: profileRoute
         .meta({
+            requiredScope: 'contracts:write',
             openapi: {
                 protect: true,
                 method: 'POST',
