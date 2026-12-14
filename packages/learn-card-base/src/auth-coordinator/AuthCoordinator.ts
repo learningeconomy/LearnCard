@@ -39,8 +39,12 @@ import { PinChangeRequiredError } from '@learncard/types';
 import type { MigrationIdentityVerdict, MigrationKeySource } from './types';
 
 const DEFAULT_AUTH_SESSION_TIMEOUT_MS = 2500;
-/** Delay before asking again for a recovery-contact claim that was not read in time. */
-export const RECOVERY_CONTACT_RETRY_MS = 5000;
+/**
+ * Delays before asking again for a recovery-contact claim that was not read in time (a
+ * slow token refresh at sign-in). Bounded: after the last one the account keeps today's
+ * no-contact behavior for the session.
+ */
+export const RECOVERY_CONTACT_RETRY_DELAYS_MS = [5_000, 15_000, 45_000] as const;
 
 export const MIGRATION_IDENTITY_MISMATCH_MESSAGE =
     "We couldn't safely upgrade your account because the sign-in key didn't match it. " +
@@ -223,7 +227,7 @@ export class AuthCoordinator {
      * a placeholder-email account is not retried (and re-verified) on every refresh.
      */
     private escrowNoContactAccount?: { did: string; userId?: string };
-    /** Accounts (`did|userId`) already given their one recovery-contact retry. */
+    /** Accounts (`did|userId`) whose recovery-contact retry schedule has started. */
     private readonly recoveryContactRetried = new Set<string>();
     /**
      * LC-2409: a sign-in email change whose custom token this device has not applied yet
@@ -334,7 +338,11 @@ export class AuthCoordinator {
         // Reaching `ready` (by any method) ends a PIN sign-in flow: its counts must never
         // carry into a later flow, where own typos could excuse someone else's guesses.
         if (newState.status === 'ready') this.pinAttemptBaseline = undefined;
-        if (newState.status !== 'ready') this.escrowStatusGeneration++;
+        if (newState.status !== 'ready') {
+            this.escrowStatusGeneration++;
+            // A new sign-in gets a fresh recovery-contact retry schedule.
+            this.recoveryContactRetried.clear();
+        }
         const enteringReady =
             newState.status === 'ready' &&
             (this.state.status !== 'ready' ||
@@ -498,31 +506,39 @@ export class AuthCoordinator {
 
     /**
      * A recovery-contact claim read can time out at sign-in (it is bounded so sign-in stays
-     * fast). Once per account and session, ask the provider again a little later; if the
-     * contact has arrived, adopt it and re-run escrow enrollment. Never loops: a second
-     * no-contact for the same account does not schedule another try.
+     * fast). Ask the provider again on `RECOVERY_CONTACT_RETRY_DELAYS_MS`; once the contact
+     * arrives, adopt it and re-run escrow enrollment. One schedule per account and session;
+     * it stops when the account or session changes.
      */
-    private retryRecoveryContactOnce(ready: Extract<UnifiedAuthState, { status: 'ready' }>): void {
+    private retryRecoveryContact(ready: Extract<UnifiedAuthState, { status: 'ready' }>): void {
         const userId = ready.authUser?.id;
         if (!userId || ready.authUser?.email || ready.authUser?.recoveryContactEmail) return;
         const key = `${ready.did}|${userId}`;
         if (this.recoveryContactRetried.has(key)) return;
         this.recoveryContactRetried.add(key);
-        setTimeout(() => {
-            void (async () => {
-                const current = this.state;
-                if (
-                    this.destroyed ||
-                    current.status !== 'ready' ||
-                    current.did !== ready.did ||
-                    current.authUser?.id !== userId
-                )
-                    return;
-                const user = await this.config.authProvider.getCurrentUser().catch(() => null);
-                if (!user?.recoveryContactEmail || user.email || user.id !== userId) return;
-                await this.applyAccountContact(current, {});
-            })();
-        }, RECOVERY_CONTACT_RETRY_MS);
+        const attempt = (index: number): void => {
+            const delay = RECOVERY_CONTACT_RETRY_DELAYS_MS[index];
+            if (delay === undefined) return;
+            setTimeout(() => {
+                void (async () => {
+                    const current = this.state;
+                    if (
+                        this.destroyed ||
+                        current.status !== 'ready' ||
+                        current.did !== ready.did ||
+                        current.authUser?.id !== userId
+                    )
+                        return;
+                    const user = await this.config.authProvider.getCurrentUser().catch(() => null);
+                    if (user?.id === userId && !user.email && user.recoveryContactEmail) {
+                        await this.applyAccountContact(current, {});
+                        return;
+                    }
+                    attempt(index + 1);
+                })();
+            }, delay);
+        };
+        attempt(0);
     }
 
     /** Best-effort repair and hold discovery must never block account access. */
@@ -603,7 +619,7 @@ export class AuthCoordinator {
                         this.escrowNoContactAccount = noContactNow
                             ? { did: ready.did, userId: ready.authUser?.id }
                             : undefined;
-                        if (noContactNow) this.retryRecoveryContactOnce(ready);
+                        if (noContactNow) this.retryRecoveryContact(ready);
                     }
                     // Keep the scoped intent through transient failures for the next refresh;
                     // drop it once repaired or once there is no prior enrollment to repair.

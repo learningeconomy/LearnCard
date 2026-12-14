@@ -900,7 +900,7 @@ describe('ClassLink transcript onboarding step', () => {
             expect(screen.queryByTestId('onboarding-pin-step')).not.toBeInTheDocument();
         });
 
-        it('asks an account with no escrow and no recovery method to protect it instead', async () => {
+        it('flags an account with no escrow and no recovery method for the dashboard, then celebrates', async () => {
             mocks.transcriptArrived = true;
             mocks.showPin = false;
             mocks.recoveryMethodCount = 0;
@@ -909,38 +909,15 @@ describe('ClassLink transcript onboarding step', () => {
             await finishTranscript();
 
             fireEvent.click(await screen.findByText('Not now keep account'));
-            await screen.findByTestId('protect-account-step');
-            expect(screen.queryByTestId('onboarding-pin-step')).not.toBeInTheDocument();
+            await screen.findByText(m['onboarding.transcript.onItsWay']());
             expect(localStorage.getItem('lc:recovery-protect-offered:did:key:z6MkOnboarding')).toBe(
                 '1'
             );
-
-            fireEvent.click(screen.getByRole('button', { name: /passkey|recovery phrase/i }));
-            // Setup is a provider overlay below the onboarding modal: onboarding closes first.
-            await vi.waitFor(() => expect(mocks.openRecoverySetup).toHaveBeenCalledTimes(1));
-            expect(mocks.closeModal.mock.invocationCallOrder[0]).toBeLessThan(
-                mocks.openRecoverySetup.mock.invocationCallOrder[0]!
-            );
-            const options = mocks.openRecoverySetup.mock.calls[0]![0];
-            expect(options).toMatchObject({ initialMethod: 'phrase' });
-            expect(options).not.toHaveProperty('autoStart');
-            expect(mocks.markOnboardingFinished).toHaveBeenCalled();
-        });
-
-        it('lets the user skip protecting the account', async () => {
-            mocks.transcriptArrived = true;
-            mocks.recoveryMethodCount = 0;
-            mocks.keepAccountNextStep = 'email';
-            mocks.keepAccountHasSchoolEmail = false;
-            await finishTranscript();
-
-            fireEvent.click(await screen.findByText('Not now keep account'));
-            fireEvent.click(await screen.findByText(m['onboarding.v2.pin.skip']()));
-            await screen.findByText(m['onboarding.transcript.onItsWay']());
+            // Setup is never opened from onboarding (it would sit below the modal stack).
             expect(mocks.openRecoverySetup).not.toHaveBeenCalled();
         });
 
-        it('does not ask an account that already has a recovery method', async () => {
+        it('does not flag an account that already has a recovery method', async () => {
             mocks.transcriptArrived = true;
             mocks.recoveryMethodCount = 1;
             mocks.keepAccountNextStep = 'email';
@@ -949,7 +926,9 @@ describe('ClassLink transcript onboarding step', () => {
 
             fireEvent.click(await screen.findByText('Not now keep account'));
             await screen.findByText(m['onboarding.transcript.onItsWay']());
-            expect(screen.queryByTestId('protect-account-step')).not.toBeInTheDocument();
+            expect(
+                localStorage.getItem('lc:recovery-protect-offered:did:key:z6MkOnboarding')
+            ).toBeNull();
         });
 
         it('leaving the step with the answer unknown still asks an enrolled account for its PIN', async () => {

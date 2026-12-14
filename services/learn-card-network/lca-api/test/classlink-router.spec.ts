@@ -5,6 +5,7 @@ import {
     classlinkRouter,
 } from '../src/routes/classlink';
 import { getClassLinkConfig } from '../src/helpers/classlink.config';
+import { findSoleSchoolEmailIdentity } from '../src/helpers/classlinkPrimaryEmail.helpers';
 import { getContinuityStudentStatus } from '../src/helpers/classlinkContext.helpers';
 import { exchangeClassLinkCode, verifyClassLinkIdToken } from '../src/helpers/classlink.helpers';
 import {
@@ -70,6 +71,11 @@ vi.mock('../src/helpers/classlink.config', async importOriginal => ({
     ...(await importOriginal<typeof import('../src/helpers/classlink.config')>()),
     getClassLinkConfig: vi.fn(),
 }));
+vi.mock('../src/helpers/classlinkPrimaryEmail.helpers', async importOriginal => {
+    const actual =
+        await importOriginal<typeof import('../src/helpers/classlinkPrimaryEmail.helpers')>();
+    return { ...actual, findSoleSchoolEmailIdentity: vi.fn(actual.findSoleSchoolEmailIdentity) };
+});
 vi.mock('../src/helpers/classlink.helpers', async importOriginal => ({
     ...(await importOriginal<typeof import('../src/helpers/classlink.helpers')>()),
     getClassLinkDiscovery: vi.fn(async () => ({
@@ -915,6 +921,19 @@ describe('ClassLink sign-in broker', () => {
             uid,
             expect.not.objectContaining({ recoveryContactEmail: expect.anything() })
         );
+    });
+    it('still signs in, without a recovery contact, when the contact lookup fails', async () => {
+        config.tenants = {};
+        vi.mocked(findSoleSchoolEmailIdentity).mockRejectedValueOnce(new Error('mongo down'));
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        await expect(caller().exchangeCode(exchange)).resolves.toBeDefined();
+        expect(firebase.createCustomToken).toHaveBeenLastCalledWith(
+            uid,
+            expect.not.objectContaining({ recoveryContactEmail: expect.anything() })
+        );
+        expect(warn).toHaveBeenCalledWith('classlink.recovery_contact.lookup_failed', {
+            tenantId: 'tenant-test',
+        });
     });
     it.each([
         ['an unverified email', () => (claims.email_verified = false)],

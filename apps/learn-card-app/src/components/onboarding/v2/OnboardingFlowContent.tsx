@@ -55,7 +55,6 @@ import { resolvePostOnboardingRedirect } from './postOnboardingRedirect';
 import { RecoveryPinStep } from './RecoveryPinStep';
 import { waitForEscrowEnrollment } from './waitForEscrowEnrollment';
 import { decideOnboardingPinStep, shouldOfferProtectStep } from './requiredPinStep';
-import { ProtectAccountStep } from './ProtectAccountStep';
 import { markProtectStepOffered } from '../../recovery/protectStepFlag';
 import {
     readRecoveryPinPromptFlag,
@@ -107,14 +106,7 @@ const log = getLogger('onboarding-flow-v2');
 export const KEEP_ACCOUNT_DECISION_WAIT_MS = 2000;
 
 type Step =
-    | 'age-country'
-    | 'profile'
-    | 'pin'
-    | 'protect'
-    | 'transcript'
-    | 'keepAccount'
-    | 'checkingPin'
-    | 'celebrate';
+    'age-country' | 'profile' | 'pin' | 'transcript' | 'keepAccount' | 'checkingPin' | 'celebrate';
 
 type OnboardingFlowProps = {
     onSuccess?: () => void;
@@ -211,13 +203,10 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
     const onboardingCompletedRef = useRef(false);
     const currentStepRef = useRef<Step>('age-country');
     const stepStartedAtRef = useRef(Date.now());
-    const completedStepIdsRef = useRef<
-        Record<'age-country' | 'profile' | 'pin' | 'protect', boolean>
-    >({
+    const completedStepIdsRef = useRef<Record<'age-country' | 'profile' | 'pin', boolean>>({
         'age-country': false,
         profile: false,
         pin: false,
-        protect: false,
     });
     const getStepMetadata = useCallback((currentStep: Step) => {
         switch (currentStep) {
@@ -227,8 +216,6 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
                 return { step_id: 'profile', step_index: 2 } as const;
             case 'pin':
                 return { step_id: 'pin', step_index: 3 } as const;
-            case 'protect':
-                return { step_id: 'protect', step_index: 3 } as const;
             case 'transcript':
                 return { step_id: 'transcript', step_index: 3 } as const;
             case 'checkingPin':
@@ -242,7 +229,7 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
     const getStepDuration = useCallback(() => Date.now() - stepStartedAtRef.current, []);
 
     const trackOnboardingStepCompleted = useCallback(
-        (stepId: 'age-country' | 'profile' | 'pin' | 'protect', stepIndex: number) => {
+        (stepId: 'age-country' | 'profile' | 'pin', stepIndex: number) => {
             if (completedStepIdsRef.current[stepId]) {
                 return;
             }
@@ -316,19 +303,19 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
     const [keptAccountEmail, setKeptAccountEmail] = useState(false);
 
     /**
-     * The PIN step when escrow allows it (see `decidePinStep`); otherwise "Protect your
-     * account" for an account with no way back in (see `shouldOfferProtectStep`); then
-     * celebrate.
+     * The PIN step when escrow allows it (see `decidePinStep`), then celebrate. An account
+     * with no way back in is flagged so the dashboard opens recovery setup once (see
+     * `useRecoverySetupAutoOpen`): setup opens there, never over this modal stack.
      */
     const goToPinStep = useCallback(async (): Promise<void> => {
         if (await decidePinStep()) return setStep('pin');
         const state = coordinatorStateRef.current;
-        const offerProtect = shouldOfferProtectStep({
+        const needsRecovery = shouldOfferProtectStep({
             ...recoveryInfoRef.current,
             escrowEnrolled: state.status === 'ready' && state.escrowEnrollment === 'enrolled',
         });
-        if (offerProtect && state.status === 'ready') markProtectStepOffered(state.did);
-        setStep(offerProtect ? 'protect' : 'celebrate');
+        if (needsRecovery && state.status === 'ready') markProtectStepOffered(state.did);
+        setStep('celebrate');
     }, [decidePinStep]);
 
     /**
@@ -1546,25 +1533,6 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
                     // PIN prompt asks again on a later start (see requiredPinStep.ts).
                     onSkip={() => setStep('celebrate')}
                     setPin={setEscrowPin}
-                />
-            )}
-
-            {step === 'protect' && (
-                <ProtectAccountStep
-                    onStart={method => {
-                        // Recovery setup is a provider overlay below this modal: finish
-                        // onboarding first, then open it over the destination page.
-                        markKeepAccountAskedThisSession();
-                        const openSetup = (): void =>
-                            openRecoverySetup({
-                                initialMethod: method,
-                                onCompleted: () => trackOnboardingStepCompleted('protect', 3),
-                            });
-                        // Open setup even if the post-onboarding navigation fails.
-                        void handleExplore().then(openSetup, openSetup);
-                    }}
-                    // The dashboard recovery reminder asks again (see markProtectStepOffered).
-                    onSkip={() => setStep('celebrate')}
                 />
             )}
 

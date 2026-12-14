@@ -414,12 +414,19 @@ export const classlinkRouter = t.router({
                 // A school address shared by several ClassLink identities (recycled) never gets
                 // security notices, so it must not become an escrow contact either: those
                 // accounts are asked for a passkey or recovery phrase instead.
-                const recoveryContactEmail =
-                    email &&
-                    claims.email_verified !== false &&
-                    (await findSoleSchoolEmailIdentity(email))?.identityKey === identityKey
-                        ? email
+                // Optional: a failed lookup only omits the contact, never fails the sign-in
+                // (the ClassLink code is already spent).
+                const soleIdentity =
+                    email && claims.email_verified !== false
+                        ? await findSoleSchoolEmailIdentity(email).catch(() => {
+                              console.warn('classlink.recovery_contact.lookup_failed', {
+                                  tenantId,
+                              });
+                              return null;
+                          })
                         : undefined;
+                const recoveryContactEmail =
+                    email && soleIdentity?.identityKey === identityKey ? email : undefined;
                 // No sign-in email and no escrow contact means no automatic recovery: count
                 // these per district (no PII) so a gap shows up in the logs.
                 if (!email || claims.email_verified === false)

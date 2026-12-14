@@ -180,40 +180,29 @@ describe('createFirebaseAuthProvider', () => {
             }
         });
 
-        it('returns a claim that arrives after the timeout on the next call', async () => {
+        it('does not let a hung read block a fresh read for the same user', async () => {
             vi.useFakeTimers();
             try {
-                let resolveRead!: (v: { claims: Record<string, unknown> }) => void;
                 const getIdTokenResult = vi
                     .fn()
-                    .mockImplementationOnce(
-                        () =>
-                            new Promise<{ claims: Record<string, unknown> }>(r => (resolveRead = r))
-                    )
-                    .mockResolvedValue({ claims: { recoveryContactEmail: 'other@example.edu' } });
+                    .mockImplementationOnce(() => new Promise(() => undefined))
+                    .mockResolvedValue({
+                        claims: { recoveryContactEmail: 'student@school.example' },
+                    });
                 const provider = createFirebaseAuthProvider(
                     createConfig({
                         getAuth: () => ({
-                            currentUser: createMockCurrentUser({
-                                uid: 'late-claim-user',
-                                email: null,
-                                getIdTokenResult,
-                            }),
+                            currentUser: createMockCurrentUser({ email: null, getIdTokenResult }),
                         }),
                     })
                 );
                 const first = provider.getCurrentUser();
                 await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_CLAIM_TIMEOUT_MS);
                 expect(await first).not.toHaveProperty('recoveryContactEmail');
-                // A call while the slow read is in flight joins it rather than starting another.
-                const second = provider.getCurrentUser();
-                resolveRead({ claims: { recoveryContactEmail: 'student@school.example' } });
-                expect((await second)?.recoveryContactEmail).toBe('student@school.example');
-                expect(getIdTokenResult).toHaveBeenCalledTimes(1);
-                // Once settled, the next call reads afresh (nothing is cached).
                 expect((await provider.getCurrentUser())?.recoveryContactEmail).toBe(
-                    'other@example.edu'
+                    'student@school.example'
                 );
+                expect(getIdTokenResult).toHaveBeenCalledTimes(2);
             } finally {
                 vi.useRealTimers();
             }

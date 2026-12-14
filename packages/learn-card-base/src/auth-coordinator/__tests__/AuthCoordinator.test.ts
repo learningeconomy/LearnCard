@@ -18,7 +18,7 @@ import {
     AuthCoordinator,
     createAuthCoordinator,
     customTokenUid,
-    RECOVERY_CONTACT_RETRY_MS,
+    RECOVERY_CONTACT_RETRY_DELAYS_MS,
 } from '../AuthCoordinator';
 import {
     createSSSStrategy,
@@ -887,12 +887,11 @@ describe('AuthCoordinator', () => {
                 expect(coordinator.getState()).not.toHaveProperty('escrowPinResetRequired', true);
             });
 
-            it('re-reads a contact that arrives after the claim read timed out, once', async () => {
+            it('keeps asking on a bounded schedule until a late contact arrives', async () => {
                 vi.useFakeTimers({ shouldAdvanceTime: true });
                 try {
                     const ensureEscrowEnrollment = vi
                         .fn()
-                        .mockResolvedValueOnce({ enrolled: false, reason: 'no-contact' })
                         .mockResolvedValue({ enrolled: false, reason: 'no-contact' });
                     const getEscrowEnrollmentState = vi.fn().mockResolvedValue({
                         state: 'not-enrolled',
@@ -907,12 +906,15 @@ describe('AuthCoordinator', () => {
                     });
                     await coordinator.initialize();
                     await vi.waitFor(() => expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(1));
-                    // The claim arrives after sign-in.
+                    // First retry: still no claim.
+                    await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_RETRY_DELAYS_MS[0]);
+                    expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(1);
+                    // The claim arrives before the second retry.
                     getCurrentUser.mockResolvedValue({
                         ...late,
                         recoveryContactEmail: 'student@school.example',
                     });
-                    await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_RETRY_MS);
+                    await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_RETRY_DELAYS_MS[1]);
                     await vi.waitFor(() => expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(2));
                     expect(ensureEscrowEnrollment).toHaveBeenLastCalledWith(
                         expect.objectContaining({
@@ -921,9 +923,24 @@ describe('AuthCoordinator', () => {
                             }),
                         })
                     );
-                    // Still no contact accepted by escrow: no further retries.
-                    await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_RETRY_MS * 3);
+                    // The schedule ends once the contact was adopted.
+                    await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_RETRY_DELAYS_MS[2] * 2);
                     expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(2);
+                } finally {
+                    vi.useRealTimers();
+                }
+            });
+
+            it('stops after the last retry when no contact ever arrives', async () => {
+                vi.useFakeTimers({ shouldAdvanceTime: true });
+                try {
+                    const { ensureEscrowEnrollment, coordinator } = await run(undefined);
+                    const total = RECOVERY_CONTACT_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0);
+                    await vi.advanceTimersByTimeAsync(total * 2);
+                    expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(1);
+                    expect(coordinator.getState()).toMatchObject({
+                        escrowEnrollment: 'not-enrolled',
+                    });
                 } finally {
                     vi.useRealTimers();
                 }
