@@ -235,7 +235,6 @@ const NewJoinNetworkPrompt: React.FC<NewJoinNetworkPromptProps> = ({ handleClose
             const updatedProfile = await wallet?.invoke?.updateProfile({
                 displayName: name,
                 image: photo,
-                notificationsWebhook: getNotificationsEndpoint(),
             });
             log.info('updatedProfile::res', updatedProfile);
         } else {
