@@ -7,11 +7,30 @@ test.use({ hasTouch: true });
 // module boundary. Never boot the guarded AI Insights route or request provider data.
 for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as const) {
     test(`AI Insights supplied wages: ${scenario} @mocked`, async ({ page }) => {
-        const errors: string[] = [];
-        page.on('pageerror', error => errors.push(error.message));
+        const pageErrors: string[] = [];
+        const failedRequests = new Map<string, string>();
+        const loadedUrls = new Set<string>();
+        page.on('pageerror', error => pageErrors.push(error.message));
         page.on('requestfailed', request =>
-            errors.push(`Request failed: ${new URL(request.url()).pathname}`)
+            failedRequests.set(
+                request.url(),
+                `Request failed: ${new URL(request.url()).pathname} (${
+                    request.failure()?.errorText ?? 'unknown'
+                })`
+            )
         );
+        page.on('response', response => {
+            if (response.status() < 400) loadedUrls.add(response.url());
+        });
+        // On a cold dev server, Firefox cancels slow first-time module fetches
+        // (NS_BINDING_ABORTED) and immediately re-requests them; the page then loads
+        // normally. Only a request that never later succeeded is a real load failure.
+        const errors = (): string[] => [
+            ...pageErrors,
+            ...[...failedRequests]
+                .filter(([url]) => !loadedUrls.has(url))
+                .map(([, message]) => message),
+        ];
         const locale = test.info().project.name.includes('rtl') ? 'ar' : 'en';
         await page.route('**/*', async route => {
             const url = new URL(route.request().url());
@@ -144,7 +163,7 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
         await expect(widget)
             .toBeVisible()
             .catch(error => {
-                throw new Error(errors.join('\n') || String(error));
+                throw new Error(errors().join('\n') || String(error));
             });
         const capture = async (surface: string): Promise<void> => {
             if (scenario !== 'annual' || !process.env.LC_WAGE_REVIEW_DIR) return;
@@ -464,6 +483,6 @@ for (const scenario of ['annual', 'hourly', 'partial', 'missing-hourly'] as cons
         expect(await drawer.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(
             true
         );
-        expect(errors).toEqual([]);
+        expect(errors()).toEqual([]);
     });
 }
