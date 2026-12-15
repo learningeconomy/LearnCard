@@ -326,6 +326,13 @@ describe('AppDetailPage', () => {
         expect(await screen.findByText('Privacy hub')).toBeInTheDocument();
     });
 
+    it('shows how many referral outcomes the app has', () => {
+        const base = record() as { terms: ConsentFlowTerms };
+        state.records = [{ ...base, terms: { ...base.terms, outcomes: ['lc:outcome:1'] } }];
+        show();
+        expect(screen.getByText('Selected outcomes: 1')).toBeInTheDocument();
+    });
+
     it('says when the app is not connected anymore', () => {
         state.records = [];
         show();

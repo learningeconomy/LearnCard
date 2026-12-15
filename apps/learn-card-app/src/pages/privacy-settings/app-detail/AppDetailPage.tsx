@@ -421,6 +421,7 @@ const AppDetailContent: React.FC<{ record: ConsentedContract }> = ({ record }) =
     const purposes = [
         ...new Set((details.contract.hcp?.purposes ?? []).map(purpose => purpose.description)),
     ];
+    const outcomeCount = record.terms.outcomes?.length ?? 0;
     const why = purposes.length > 0 ? purposes.join(' · ') : details.reasonForAccessing;
 
     const stop = async () => {
@@ -514,6 +515,11 @@ const AppDetailContent: React.FC<{ record: ConsentedContract }> = ({ record }) =
                             <AddReferralOutcomeButton contractUri={details.uri} />
                         )}
                     </div>
+                )}
+                {outcomeCount > 0 && (
+                    <p className="text-xs leading-normal text-grayscale-600">
+                        {m['referralOutcomes.count']({ count: outcomeCount })}
+                    </p>
                 )}
             </div>
 
