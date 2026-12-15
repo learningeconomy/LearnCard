@@ -143,6 +143,8 @@ export type DuplicateTarget = {
     categories: readonly string[];
     /** Effective permitted purposes, or null when nothing restricts them. */
     purposes: ReadonlySet<string> | null;
+    /** `assertion.validUntil` of the entry that would result; null when permanent. */
+    validUntil: string | null;
 };
 
 /**
@@ -174,13 +176,15 @@ export const targetForEntry = (entry: HcpEntry, text = entryText(entry)): Duplic
     text,
     categories: entry.classification.categories,
     purposes: effectivePurposes(entry),
+    validUntil: entry.assertion.validUntil ?? null,
 });
 
-/** A new entry added from the app: one category, no purpose limits. */
+/** A new entry added from the app: one category, no purpose limits, no deadline. */
 export const targetForNewEntry = (category: string, text: string): DuplicateTarget => ({
     text,
     categories: [category],
     purposes: null,
+    validUntil: null,
 });
 
 /**
@@ -194,9 +198,28 @@ const isUsable = (entry: HcpEntry, now: number): boolean => {
     return Number.isNaN(until) || until > now;
 };
 
+const parseUntil = (validUntil: string | null): number | null => {
+    if (!validUntil) return null;
+    const parsed = Date.parse(validUntil);
+    return Number.isNaN(parsed) ? null : parsed;
+};
+
+/**
+ * The saved entry lasts at least as long as the target: it is permanent, or the
+ * target has a deadline and the saved one ends no earlier. Otherwise accepting or
+ * adding the target and letting the shorter saved entry expire would leave nothing.
+ */
+const coversLifetime = (entry: HcpEntry, target: DuplicateTarget): boolean => {
+    const saved = parseUntil(entry.assertion.validUntil ?? null);
+    if (saved === null) return true;
+    const wanted = parseUntil(target.validUntil);
+    return wanted !== null && saved >= wanted;
+};
+
 /**
  * True when the list holds a usable saved entry that is equivalent to the target:
- * same normalized text, same set of categories and the same effective purposes.
+ * same normalized text, same set of categories, the same effective purposes, and a
+ * lifetime that covers the target's.
  * Skips exceptId (the entry being edited).
  */
 export const isDuplicateText = (
@@ -214,7 +237,8 @@ export const isDuplicateText = (
                 isUsable(entry, now) &&
                 normalizeEntryText(entryText(entry)) === wanted &&
                 sameSet(entry.classification.categories, target.categories) &&
-                samePurposes(effectivePurposes(entry), target.purposes)
+                samePurposes(effectivePurposes(entry), target.purposes) &&
+                coversLifetime(entry, target)
         )
     );
 };

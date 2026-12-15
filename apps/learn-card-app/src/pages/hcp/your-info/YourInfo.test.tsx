@@ -381,3 +381,80 @@ describe('review 6359258389', () => {
         expect(acceptFromInbox()).toEqual({ kind: 'dismiss', entryId: 's1' });
     });
 });
+
+// Review 6361180039: a saved entry is a duplicate only if it lasts at least as long
+// as the suggestion.
+describe('review 6361180039', () => {
+    const withUntil = (entry: HcpEntry, validUntil: string | null): HcpEntry => ({
+        ...entry,
+        assertion: { ...entry.assertion, validUntil },
+    });
+    const suggestion = (validUntil: string | null) =>
+        withUntil(
+            testEntry('s1', 'general_preferences', 'I like egg nog', {
+                status: 'suggested',
+                app: 'Claude Code',
+            }),
+            validUntil
+        );
+    const acceptFromInbox = () => {
+        renderPage();
+        const inbox = screen.getByRole('region', { name: 'Suggestions' });
+        fireEvent.click(within(inbox).getByRole('button', { name: 'Accept' }));
+        return state.mutate.mock.lastCall?.[0];
+    };
+    const accept = { kind: 'accept', entryId: 's1', version: 1 };
+    const dismiss = { kind: 'dismiss', entryId: 's1' };
+
+    it('(a) accepts a permanent suggestion that matches an active entry with a future deadline', () => {
+        state.entries = [
+            withUntil(
+                testEntry('old', 'general_preferences', 'I like egg nog'),
+                '2099-01-01T00:00:00.000Z'
+            ),
+            suggestion(null),
+        ];
+        expect(acceptFromInbox()).toEqual(accept);
+    });
+
+    it('(b) accepts a longer-lived dated suggestion that matches a shorter-lived active entry', () => {
+        state.entries = [
+            withUntil(
+                testEntry('old', 'general_preferences', 'I like egg nog'),
+                '2099-01-01T00:00:00.000Z'
+            ),
+            suggestion('2099-06-01T00:00:00.000Z'),
+        ];
+        expect(acceptFromInbox()).toEqual(accept);
+    });
+
+    it('(c) still treats a permanent saved entry as a duplicate of a dated suggestion', () => {
+        state.entries = [
+            withUntil(testEntry('old', 'general_preferences', 'I like egg nog'), null),
+            suggestion('2099-01-01T00:00:00.000Z'),
+        ];
+        expect(acceptFromInbox()).toEqual(dismiss);
+    });
+
+    it('(c) still treats a saved entry that outlives the suggestion as a duplicate', () => {
+        state.entries = [
+            withUntil(
+                testEntry('old', 'general_preferences', 'I like egg nog'),
+                '2099-06-01T00:00:00.000Z'
+            ),
+            suggestion('2099-01-01T00:00:00.000Z'),
+        ];
+        expect(acceptFromInbox()).toEqual(dismiss);
+    });
+
+    it('(c) still treats a saved entry with the same deadline as a duplicate', () => {
+        state.entries = [
+            withUntil(
+                testEntry('old', 'general_preferences', 'I like egg nog'),
+                '2099-01-01T00:00:00.000Z'
+            ),
+            suggestion('2099-01-01T00:00:00.000Z'),
+        ];
+        expect(acceptFromInbox()).toEqual(dismiss);
+    });
+});
