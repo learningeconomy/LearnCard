@@ -128,7 +128,7 @@ const readSessionDesignConsent = async (actor: ProfileType, clientId: string) =>
     return {
         grantId: grant.id,
         enrollmentId,
-        organizationName: grant.provider.displayName,
+        organizationName: grant.provider.displayName?.trim() || `@${grant.provider.profileId}`,
         weeklyLimit: grant.weeklyLimit,
         ...(grant.mode === 'staging-opt-in' && { sessionDesignOptIn: true as const }),
     };
