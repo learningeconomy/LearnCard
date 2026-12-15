@@ -1,4 +1,3 @@
-import { API_TOKEN_SCOPES } from '../../../helpers/apiTokenScopes';
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import {
     X,
@@ -27,17 +26,18 @@ import {
     Sparkles,
     Award,
 } from 'lucide-react';
-import { getLogger } from 'learn-card-base';
-const log = getLogger('integration-guide-panel');
+import { Clipboard } from '@capacitor/clipboard';
+import { getLogger, useWallet, useToast, ToastTypeEnum, useConfirmation } from 'learn-card-base';
 
+import { API_TOKEN_SCOPES } from '../../../helpers/apiTokenScopes';
 import * as m from '../../../paraglide/messages.js';
 import { OBv3CredentialBuilder } from '../../../components/credentials/OBv3CredentialBuilder';
-import { Clipboard } from '@capacitor/clipboard';
 import { CodeBlock } from './CodeBlock';
 
-import { useWallet, useToast, ToastTypeEnum, useConfirmation } from 'learn-card-base';
 import type { AppPermission } from '../types';
 import { getAppBaseUrl, getResolvedTenantConfig } from '../../../config/bootstrapTenantConfig';
+
+const log = getLogger('integration-guide-panel');
 
 type AuthGrant = {
     id: string;

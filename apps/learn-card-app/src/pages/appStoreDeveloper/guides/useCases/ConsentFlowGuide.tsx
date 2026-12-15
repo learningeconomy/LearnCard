@@ -1,4 +1,3 @@
-import { API_TOKEN_SCOPES } from '../../../../helpers/apiTokenScopes';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
     Link2,
@@ -20,6 +19,7 @@ import {
 
 import { useWallet, useToast, ToastTypeEnum, useConfirmation } from 'learn-card-base';
 
+import { API_TOKEN_SCOPES } from '../../../../helpers/apiTokenScopes';
 import * as m from '../../../../paraglide/messages.js';
 
 import { TransP } from '../../../../i18n/TransP';

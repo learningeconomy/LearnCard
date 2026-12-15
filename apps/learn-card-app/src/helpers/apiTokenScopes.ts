@@ -4,6 +4,8 @@ const SCOPE_RESOURCES = new Set([
     'autoboosts',
     'inbox',
     'credentials',
+    'shareLinks',
+    'hcp',
     'presentations',
     'profiles',
     'profileManagers',

@@ -82,18 +82,24 @@ describe('Admin Tools API token creation', () => {
             scope,
         });
     });
-    it('accepts multiple custom scopes without adding permissions', async () => {
+    it.each([
+        ['  contracts:read   contracts-data:read  ', 'contracts:read contracts-data:read'],
+        ['shareLinks:read', 'shareLinks:read'],
+        ['shareLinks:write', 'shareLinks:write'],
+        ['hcp:read', 'hcp:read'],
+        ['hcp:write', 'hcp:write'],
+    ])('accepts custom scopes %s without adding permissions', async (input, expected) => {
         open();
         fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
         fireEvent.change(screen.getByPlaceholderText('Custom Scope'), {
-            target: { value: '  contracts:read   contracts-data:read  ' },
+            target: { value: input },
         });
         fireEvent.click(screen.getByRole('button', { name: 'Create' }));
         await waitFor(() => expect(state.refresh).toHaveBeenCalledOnce());
         expect(state.addAuthGrant).toHaveBeenCalledExactlyOnceWith({
             name: 'Synthetic admin token',
             description: '',
-            scope: 'contracts:read contracts-data:read',
+            scope: expected,
         });
     });
     it.each(['profile:read', 'contracts:read contracts-data:invalid', 'contracts:read:extra'])(
@@ -108,6 +114,8 @@ describe('Admin Tools API token creation', () => {
             await screen.findByText(/Use valid resource:action/);
             expect(state.addAuthGrant).not.toHaveBeenCalled();
             expect(state.refresh).not.toHaveBeenCalled();
+            expect(screen.getByRole('button', { name: 'Create' })).toBeEnabled();
+            expect(screen.queryByRole('button', { name: 'Creating...' })).not.toBeInTheDocument();
         }
     );
     it('retains the form and shows the existing friendly creation error', async () => {
@@ -146,18 +154,24 @@ describe('Developer Portal API token creation', () => {
             scope,
         });
     });
-    it('supports multiple custom scopes with no automatic write scope', async () => {
+    it.each([
+        [' contracts:read  contracts-data:read ', 'contracts:read contracts-data:read'],
+        ['shareLinks:read', 'shareLinks:read'],
+        ['shareLinks:write', 'shareLinks:write'],
+        ['hcp:read', 'hcp:read'],
+        ['hcp:write', 'hcp:write'],
+    ])('supports custom scopes %s with no automatic write scope', async (input, expected) => {
         open();
         fireEvent.change(screen.getByRole('combobox'), { target: { value: 'custom' } });
         fireEvent.change(screen.getByLabelText('Custom scopes'), {
-            target: { value: ' contracts:read  contracts-data:read ' },
+            target: { value: input },
         });
         submit();
         await waitFor(() => expect(state.refresh).toHaveBeenCalledOnce());
         expect(state.addAuthGrant).toHaveBeenCalledExactlyOnceWith({
             name: 'Synthetic portal token',
             description: m['developerPortal.dashboards.tabs.apiTokens.tokenCreatedFrom'](),
-            scope: 'contracts:read contracts-data:read',
+            scope: expected,
         });
     });
     it('rejects an invalid custom scope without creating a grant', async () => {
