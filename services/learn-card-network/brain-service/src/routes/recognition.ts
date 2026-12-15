@@ -47,6 +47,7 @@ import {
     isApprovedRecognitionRecipient,
     isIdentityBoundRecognitionApproval,
     isPublishedRecognitionTemplate,
+    matchesApprovedRecognitionTemplate,
     saveRecognitionApproval,
     saveAutomaticRecognitionApproval,
     type BoundRecognitionApproval,
@@ -71,6 +72,7 @@ import {
 } from 'src/recognition/notifications';
 import {
     getConfiguredFridayRecognitionGrantId,
+    getConfiguredSessionRecognitionGrantId,
     readScheduleApprovalPolicy,
     saveScheduleApprovalPolicy,
 } from 'src/recognition/scheduleApprovalPolicy';
@@ -439,23 +441,42 @@ const getScopedApproval = async (batch: RecognitionBatch, draftId: string, issue
 const canReportUnavailableDraft = (error: unknown): boolean =>
     error instanceof TRPCError && ['NOT_FOUND', 'FORBIDDEN', 'CONFLICT'].includes(error.code);
 
-const getBatchBadgeNames = async (
+const getBatchBadges = async (
     boostIds: string[],
     issuer: Pick<ProfileType, 'profileId' | 'did'>
-): Promise<Map<string, string | undefined>> => {
-    if (!boostIds.length) return new Map();
+) => {
+    if (!boostIds.length) return new Map<string, { boost: BoostInstance; name?: string }>();
     const boosts = await getBoostsByIds([...new Set(boostIds)]);
-    return new Map(
-        await Promise.all(
-            boosts.map(
-                async boost =>
-                    [
-                        boost.id,
-                        (await getRecognitionTemplate(boost, issuer.profileId, issuer.did))?.name,
-                    ] as const
-            )
-        )
+    const badges = await Promise.all(
+        boosts.map(async boost => {
+            const template = await getRecognitionTemplate(boost, issuer.profileId, issuer.did);
+            return template ? ([boost.id, { boost, name: template.name }] as const) : undefined;
+        })
     );
+    return new Map(badges.filter(badge => badge !== undefined));
+};
+
+const isSessionClaimAvailable = async (
+    approval: BoundRecognitionApproval | null,
+    batchId: string,
+    boost: BoostInstance | undefined,
+    issuer: ProfileType
+): Promise<boolean> => {
+    if (
+        !approval ||
+        approval.automaticApproval?.source !== 'session' ||
+        approval.automaticApproval.batchId !== batchId ||
+        Date.parse(approval.expiresAt) <= Date.now() ||
+        !boost ||
+        !matchesApprovedRecognitionTemplate(approval, boost) ||
+        !(await isBoostViewableByClaimLink(boost))
+    ) {
+        return false;
+    }
+
+    const { endpoint, name, did } = approval.signingAuthority;
+    const signer = await getSigningAuthorityForUserByName(issuer, endpoint, name);
+    return signer?.relationship.did === did;
 };
 
 const getBatchStatus = async (batch: RecognitionBatch) => {
@@ -466,7 +487,7 @@ const getBatchStatus = async (batch: RecognitionBatch) => {
             message: 'Recognition batch is unavailable.',
         });
     }
-    const badgeNames = await getBatchBadgeNames(
+    const badges = await getBatchBadges(
         batch.drafts.map(draft => draft.boostId),
         issuer
     );
@@ -478,11 +499,19 @@ const getBatchStatus = async (batch: RecognitionBatch) => {
                     return null;
                 }
             );
+            const badge = badges.get(draft.boostId);
+            const claimAvailable = await isSessionClaimAvailable(
+                approval,
+                batch.batchId,
+                badge?.boost,
+                issuer
+            );
             return {
                 draftId: draft.draftId,
                 recipientProfileId: draft.recipientProfileId,
-                badgeName: badgeNames.get(draft.boostId),
+                badgeName: badge?.name,
                 status: approval ? ('approved' as const) : ('pending' as const),
+                ...(claimAvailable && { approvalSource: 'session' as const }),
             };
         })
     );
@@ -528,27 +557,41 @@ const approveReviewedBatch = async (
     return { results };
 };
 
-const getFridaySchedule = async (grant: NonNullable<Context['recognitionDraftGrant']>) => {
-    if (grant.id !== getConfiguredFridayRecognitionGrantId()) return;
+const getAutomaticApprovalContext = async (
+    grant: NonNullable<Context['recognitionDraftGrant']>,
+    fridayRunVerified: Context['recognitionFridayRunVerified'],
+    sessionEligible: boolean
+) => {
+    // Brokered self-serve connections identify their OAuth subject. They remain draft-only.
+    const session =
+        sessionEligible &&
+        grant.subject === undefined &&
+        grant.templateIds.size === 1 &&
+        grant.id === getConfiguredSessionRecognitionGrantId();
+    const friday =
+        fridayRunVerified === true && grant.id === getConfiguredFridayRecognitionGrantId();
+    if (!session && !friday) return;
     const issuer = await getProfileByProfileId(grant.profileId);
     if (!issuer || !isRecognitionControllerDid(issuer.did)) return;
     const snapshot = await readScheduleApprovalPolicy({
         issuerDid: issuer.did,
         grantId: grant.id,
+        ...(session && { source: 'session' }),
     }).catch((error: unknown) => {
         if (error instanceof TRPCError && error.code === 'SERVICE_UNAVAILABLE') return null;
         throw error;
     });
-    return { issuer, snapshot };
+    return { issuer, snapshot, session };
 };
 
-const applyScheduleApprovals = async (
+const applyAutomaticApprovals = async (
     batch: RecognitionBatch,
     domain: string,
-    schedule: NonNullable<Awaited<ReturnType<typeof getFridaySchedule>>>
+    context: NonNullable<Awaited<ReturnType<typeof getAutomaticApprovalContext>>>
 ): Promise<boolean> => {
     if (!batch.automaticPolicyVersion) return true;
-    const { issuer, snapshot } = schedule;
+    const { issuer, snapshot, session } = context;
+    if (session && batch.drafts.length !== 1) return true;
     const policy = snapshot?.record;
     let authority: Awaited<ReturnType<typeof getBatchSigningAuthority>> | undefined;
     let claimNotificationsQueued = true;
@@ -564,7 +607,9 @@ const applyScheduleApprovals = async (
                 policy.version === batch.automaticPolicyVersion &&
                 draft.automaticPolicyVersion === policy.version &&
                 draft.createdAt &&
-                draft.createdAt > policy.effectiveAt
+                draft.createdAt > policy.effectiveAt &&
+                // Old session snapshots stay reviewable, but only a fresh attempt auto-approves.
+                (!session || Date.parse(draft.expiresAt) > Date.now())
             ) {
                 const recipientDid =
                     policy.recipients[transformProfileId(draft.recipientProfileId)];
@@ -610,6 +655,7 @@ const applyScheduleApprovals = async (
         }
     }
     const ownerNoticeQueued =
+        session ||
         automaticApprovals.length === 0 ||
         (await queueRecognitionAutomaticApprovalNotice(batch, automaticApprovals, domain));
     return claimNotificationsQueued && ownerNoticeQueued;
@@ -617,11 +663,16 @@ const applyScheduleApprovals = async (
 
 const getScheduleSettingsContext = async (
     user: NonNullable<Context['user']> & { profile: ProfileType },
-    batchId?: string
+    batchId?: string,
+    requestedSource?: 'session'
 ) => {
-    const grantId = getConfiguredFridayRecognitionGrantId();
-    if (!grantId || !isDirectRecognitionClaimHolder(user) || user.delegate) return;
+    if (!isDirectRecognitionClaimHolder(user) || user.delegate) return;
     const batch = batchId ? await readRecognitionBatch(batchId) : null;
+    const sessionGrantId = getConfiguredSessionRecognitionGrantId();
+    const session =
+        requestedSource === 'session' || (batch !== null && batch.grantId === sessionGrantId);
+    const grantId = session ? sessionGrantId : getConfiguredFridayRecognitionGrantId();
+    if (!grantId) return;
     if (
         batchId &&
         (!batch || batch.grantId !== grantId || batch.issuerProfileId !== user.profile.profileId)
@@ -634,13 +685,16 @@ const getScheduleSettingsContext = async (
         isAuthGrantAssociatedWithProfile(grantId, issuer.profileId),
         getAuthGrantById(grantId),
     ]);
-    const stored = await readScheduleApprovalPolicy({ issuerDid: issuer.did, grantId }).catch(
-        (error: unknown) => {
-            if (!associated && error instanceof TRPCError && error.code === 'SERVICE_UNAVAILABLE')
-                return null;
-            throw error;
-        }
-    );
+    const scope = {
+        issuerDid: issuer.did,
+        grantId,
+        ...(session && { source: 'session' as const }),
+    };
+    const stored = await readScheduleApprovalPolicy(scope).catch((error: unknown) => {
+        if (!associated && error instanceof TRPCError && error.code === 'SERVICE_UNAVAILABLE')
+            return null;
+        throw error;
+    });
     if (!associated && !stored) return;
     const templateIds =
         associated &&
@@ -650,7 +704,14 @@ const getScheduleSettingsContext = async (
         (!grant.expiresAt || Date.parse(grant.expiresAt) > Date.now())
             ? getRecognitionDraftTemplateIds(grant.scope)
             : undefined;
-    return { issuer, grantId, batch, stored, templateIds };
+    return {
+        issuer,
+        grantId,
+        batch,
+        stored,
+        scope,
+        templateIds: session && templateIds?.size !== 1 ? undefined : templateIds,
+    };
 };
 
 type ScheduleSettingsContext = NonNullable<Awaited<ReturnType<typeof getScheduleSettingsContext>>>;
@@ -845,7 +906,11 @@ export const recognitionRouter = t.router({
         .input(RecognitionScheduleApprovalSettingsInputValidator.optional())
         .output(RecognitionScheduleApprovalSettingsValidator)
         .query(async ({ ctx, input }) => {
-            const settings = await getScheduleSettingsContext(ctx.user, input?.batchId);
+            const settings = await getScheduleSettingsContext(
+                ctx.user,
+                input?.batchId,
+                input?.source
+            );
             if (!settings) {
                 return {
                     canManage: false,
@@ -862,6 +927,7 @@ export const recognitionRouter = t.router({
             ]);
             return {
                 canManage: true,
+                ...(settings.scope.source && { source: settings.scope.source }),
                 policy: settings.stored?.record.policy ?? null,
                 revision: settings.stored?.record.version ?? null,
                 ...catalog,
@@ -873,7 +939,11 @@ export const recognitionRouter = t.router({
         .input(RecognitionSetScheduleApprovalPolicyInputValidator)
         .output(RecognitionScheduleApprovalPolicyResultValidator)
         .mutation(async ({ ctx, input }) => {
-            const settings = await getScheduleSettingsContext(ctx.user, input.batchId);
+            const settings = await getScheduleSettingsContext(
+                ctx.user,
+                input.batchId,
+                input.source
+            );
             if (!settings) {
                 throw new TRPCError({
                     code: 'FORBIDDEN',
@@ -886,7 +956,7 @@ export const recognitionRouter = t.router({
                     message: 'Approval settings changed. Refresh and try again.',
                 });
             }
-            const scope = { issuerDid: settings.issuer.did, grantId: settings.grantId };
+            const { scope } = settings;
             if (input.policy.mode === 'manual') {
                 const saved = await saveScheduleApprovalPolicy(
                     scope,
@@ -895,12 +965,29 @@ export const recognitionRouter = t.router({
                 );
                 return { policy: saved.policy, revision: saved.version };
             }
+            if (
+                scope.source === 'session' &&
+                (input.policy.templateUris.length !== 1 ||
+                    input.policy.recipientProfileIds.length !== 1)
+            ) {
+                throw new TRPCError({
+                    code: 'BAD_REQUEST',
+                    message: 'Select one badge and one recipient for session awards.',
+                });
+            }
             if (!settings.templateIds) {
                 throw new TRPCError({
                     code: 'FORBIDDEN',
-                    message: 'An active Friday draft grant is required.',
+                    message:
+                        scope.source === 'session'
+                            ? 'An active session draft grant is required.'
+                            : 'An active Friday draft grant is required.',
                 });
             }
+            const unavailableTemplate =
+                scope.source === 'session'
+                    ? 'Select a published badge available to the session grant.'
+                    : 'Select published templates available to the Friday grant.';
             const allowedTemplateIds = new Map(
                 [...settings.templateIds].map(id => [getBoostUri(id, ctx.domain), id])
             );
@@ -909,7 +996,7 @@ export const recognitionRouter = t.router({
                 if (!id)
                     throw new TRPCError({
                         code: 'BAD_REQUEST',
-                        message: 'Select published templates available to the Friday grant.',
+                        message: unavailableTemplate,
                     });
                 return id;
             });
@@ -917,7 +1004,7 @@ export const recognitionRouter = t.router({
             if (templates.length !== ids.length)
                 throw new TRPCError({
                     code: 'BAD_REQUEST',
-                    message: 'Select published templates available to the Friday grant.',
+                    message: unavailableTemplate,
                 });
             const templateReviews = new Map(
                 (input.templateReviews ?? []).map(item => [item.uri, item.reviewDigest])
@@ -994,10 +1081,12 @@ export const recognitionRouter = t.router({
                     description: 'daily recognition batch requests for this grant',
                 },
             ]);
-            const schedule = ctx.recognitionFridayRunVerified
-                ? await getFridaySchedule(grant)
-                : undefined;
-            const policy = schedule?.snapshot?.record;
+            const automatic = await getAutomaticApprovalContext(
+                grant,
+                ctx.recognitionFridayRunVerified,
+                input.draftIds.length === 1
+            );
+            const policy = automatic?.snapshot?.record;
             const batch = await assembleRecognitionBatch(
                 { issuerProfileId: grant.profileId, grantId: grant.id },
                 grant.templateIds,
@@ -1005,7 +1094,7 @@ export const recognitionRouter = t.router({
                 policy?.policy.mode === 'automatic' ? policy.version : undefined
             );
             const automaticNotificationsQueued =
-                !schedule || (await applyScheduleApprovals(batch, ctx.domain, schedule));
+                !automatic || (await applyAutomaticApprovals(batch, ctx.domain, automatic));
             const status = await getBatchStatus(batch);
             if (
                 status.nominations.some(nomination => nomination.status === 'pending') &&
@@ -1076,7 +1165,7 @@ export const recognitionRouter = t.router({
                     }
                 })
             );
-            const badgeNames = await getBatchBadgeNames(
+            const badges = await getBatchBadges(
                 nominations.flatMap(item => (item.status === 'approved' ? [item.boostId] : [])),
                 issuer
             );
@@ -1087,7 +1176,7 @@ export const recognitionRouter = t.router({
                 nominations: nominations.map(item => {
                     if (item.status !== 'approved') return item;
                     const { boostId, ...nomination } = item;
-                    return { ...nomination, badgeName: badgeNames.get(boostId) };
+                    return { ...nomination, badgeName: badges.get(boostId)?.name };
                 }),
             };
         }),
@@ -1255,10 +1344,12 @@ export const recognitionRouter = t.router({
 
             // Store the proposed recipient. The claim flow verifies the signed-in
             // recipient profile before issuing a badge.
-            const schedule = ctx.recognitionFridayRunVerified
-                ? await getFridaySchedule(grant)
-                : undefined;
-            const policy = schedule?.snapshot?.record;
+            const automatic = await getAutomaticApprovalContext(
+                grant,
+                ctx.recognitionFridayRunVerified,
+                Boolean(input.idempotencyKey)
+            );
+            const policy = automatic?.snapshot?.record;
             return createRecognitionDraft(
                 { issuerProfileId: grant.profileId, grantId: grant.id },
                 input,

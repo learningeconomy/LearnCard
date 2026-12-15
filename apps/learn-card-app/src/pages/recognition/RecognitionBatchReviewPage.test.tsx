@@ -424,6 +424,85 @@ it('checks whether a manual opt-out was saved after losing the response', async 
     expect(review.getScheduleApprovalPolicy).toHaveBeenLastCalledWith({}, expect.any(AbortSignal));
 });
 
+it('opens the separate session approval settings and can turn off the session policy', async () => {
+    const policy = {
+        mode: 'automatic' as const,
+        templateUris: [templateUri],
+        recipientProfileIds: [recipient.profileId],
+        weeklyLimit: 1,
+    };
+    review.getScheduleApprovalPolicy.mockResolvedValue(
+        ownerSettings({
+            source: 'session',
+            policy,
+            revision: policyRevision,
+        })
+    );
+    review.setScheduleApprovalPolicy.mockResolvedValue({
+        policy: { mode: 'manual' },
+        revision: nextPolicyRevision,
+    });
+    render(
+        <MemoryRouter initialEntries={[`${recognitionApprovalSettingsPath}?source=session`]}>
+            <RecognitionScheduleApprovalSettingsPage />
+        </MemoryRouter>
+    );
+
+    const settings = await screen.findByRole('region', { name: 'Session award settings' });
+    expect(review.getScheduleApprovalPolicy).toHaveBeenCalledWith(
+        { source: 'session' },
+        expect.any(AbortSignal)
+    );
+    const manual = within(settings).getByRole('checkbox', { name: 'Require human approval' });
+    expect(manual).not.toBeChecked();
+    fireEvent.click(manual);
+    fireEvent.click(within(settings).getByRole('button', { name: 'Save settings' }));
+    expect(await within(settings).findByRole('status')).toHaveTextContent('settings saved');
+    expect(review.setScheduleApprovalPolicy).toHaveBeenCalledWith({
+        source: 'session',
+        policy: { mode: 'manual' },
+        expectedRevision: policyRevision,
+    });
+});
+
+it('explains how to change a session selection when alternatives are disabled', async () => {
+    review.getScheduleApprovalPolicy.mockResolvedValue(
+        ownerSettings({
+            source: 'session',
+            policy: {
+                mode: 'automatic',
+                templateUris: [templateUri],
+                recipientProfileIds: [recipient.profileId],
+                weeklyLimit: 1,
+            },
+            revision: policyRevision,
+            eligibleRecipients: [
+                recipient,
+                { ...recipient, profileId: 'other-learner', displayName: 'Other Learner' },
+            ],
+        })
+    );
+    render(
+        <MemoryRouter initialEntries={[`${recognitionApprovalSettingsPath}?source=session`]}>
+            <RecognitionScheduleApprovalSettingsPage />
+        </MemoryRouter>
+    );
+
+    const recipients = within(await screen.findByRole('group', { name: 'Eligible recipients' }));
+    const current = recipients.getByRole('checkbox', { name: /Second Learner/ });
+    const alternative = recipients.getByRole('checkbox', { name: /Other Learner/ });
+    const hint = 'Clear your current choice to select another.';
+
+    expect(current).toBeChecked();
+    expect(alternative).toBeDisabled();
+    expect(recipients.getByText(hint)).toBeVisible();
+
+    fireEvent.click(current);
+
+    expect(alternative).toBeEnabled();
+    expect(recipients.queryByText(hint)).not.toBeInTheDocument();
+});
+
 it('preserves the previously confirmed badge when only the cap changes', async () => {
     const policy = {
         mode: 'automatic' as const,
@@ -472,16 +551,71 @@ it('preserves the previously confirmed badge when only the cap changes', async (
     );
 });
 
-it('keeps settings accessible to the owner after a review notice expires', async () => {
-    review.reviewBatch.query.mockRejectedValue(new Error('expired'));
-    review.getScheduleApprovalPolicy.mockResolvedValue(ownerSettings());
+it.each([
+    { source: undefined, title: 'Friday approval settings', other: 'Session award settings' },
+    {
+        source: 'session' as const,
+        title: 'Session award settings',
+        other: 'Friday approval settings',
+    },
+])(
+    'opens $title after an expired review only for an authorized owner',
+    async ({ source, title, other }) => {
+        review.reviewBatch.query.mockRejectedValue(new Error('expired'));
+        review.getScheduleApprovalPolicy.mockImplementation(async (input: { source?: 'session' }) =>
+            ownerSettings({
+                source: input.source,
+                canManage: input.source === source,
+            })
+        );
+        openReview(draftId);
+
+        expect(await screen.findByRole('link', { name: title })).toHaveAttribute(
+            'href',
+            source
+                ? `${recognitionApprovalSettingsPath}?source=session`
+                : recognitionApprovalSettingsPath
+        );
+        expect(review.getScheduleApprovalPolicy).toHaveBeenCalledWith({}, expect.any(AbortSignal));
+        expect(review.getScheduleApprovalPolicy).toHaveBeenCalledWith(
+            { source: 'session' },
+            expect.any(AbortSignal)
+        );
+        expect(screen.queryByRole('link', { name: other })).toBeNull();
+        expect(screen.queryByRole('checkbox', { name: 'Require human approval' })).toBeNull();
+    }
+);
+
+it('keeps the session settings link when inline access to the original review expires', async () => {
+    review.getScheduleApprovalPolicy
+        .mockResolvedValueOnce(
+            ownerSettings({
+                source: 'session',
+                policy: {
+                    mode: 'automatic',
+                    templateUris: [templateUri],
+                    recipientProfileIds: [recipient.profileId],
+                    weeklyLimit: 1,
+                },
+                revision: policyRevision,
+            })
+        )
+        .mockResolvedValueOnce(ownerSettings({ canManage: false }));
+    review.setScheduleApprovalPolicy.mockRejectedValueOnce(new Error('Review expired'));
     openReview(draftId);
 
-    expect(await screen.findByRole('link', { name: 'Friday approval settings' })).toHaveAttribute(
+    const settings = await screen.findByRole('region', { name: 'Session award settings' });
+    fireEvent.click(within(settings).getByRole('checkbox', { name: 'Require human approval' }));
+    fireEvent.click(within(settings).getByRole('button', { name: 'Save settings' }));
+    fireEvent.click(await within(settings).findByRole('button', { name: 'Reload settings' }));
+
+    expect(
+        await screen.findByText('Approval settings are unavailable from this review.')
+    ).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open settings page' })).toHaveAttribute(
         'href',
-        recognitionApprovalSettingsPath
+        `${recognitionApprovalSettingsPath}?source=session`
     );
-    expect(screen.queryByRole('checkbox', { name: 'Require human approval' })).toBeNull();
 });
 
 it('reloads a newer manual policy after a conflict without resubmitting the stale choices', async () => {
@@ -528,22 +662,28 @@ it('reloads a newer manual policy after a conflict without resubmitting the stal
 });
 
 it('recovers a failed inline settings load while keeping the nominations review available', async () => {
-    review.getScheduleApprovalPolicy
-        .mockRejectedValueOnce(new Error('Connection lost'))
-        .mockResolvedValueOnce(ownerSettings());
+    let batchLoads = 0;
+    review.getScheduleApprovalPolicy.mockImplementation(
+        async (input: { batchId?: string; source?: 'session' }) => {
+            if (input.batchId && batchLoads++ === 0) throw new Error('Connection lost');
+            return ownerSettings({
+                source: input.source,
+                canManage: input.source === 'session' || Boolean(input.batchId),
+            });
+        }
+    );
     openReview(draftId);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Could not load Friday approval settings.'
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load approval settings.');
     expect(screen.getByRole('button', { name: 'Approve selected (1)' })).toBeEnabled();
-    expect(screen.getByRole('link', { name: 'Open settings page' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Session award settings' })).toHaveAttribute(
         'href',
-        recognitionApprovalSettingsPath
+        `${recognitionApprovalSettingsPath}?source=session`
     );
+    expect(screen.queryByRole('link', { name: 'Friday approval settings' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry settings' }));
 
     expect(await screen.findByRole('checkbox', { name: 'Require human approval' })).toBeChecked();
     expect(review.reviewBatch.query).toHaveBeenCalledTimes(1);
-    expect(review.getScheduleApprovalPolicy).toHaveBeenCalledTimes(2);
+    expect(batchLoads).toBe(2);
 });

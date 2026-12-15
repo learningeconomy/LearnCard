@@ -13,10 +13,10 @@ A new tunnel address needs a new connector. Remove the old one first.
 
 ## Run the demo
 
-1. Start a new chat with the connector enabled. Paste a synthetic rubric with L3, L4, and L5 criteria, and ask Claude to show the L4 badge with `preview_recognition_template`.
-2. Ask Claude to save one badge per level, then publish those exact drafts.
+1. Start a new chat with the connector enabled. Paste a synthetic rubric with L3, L4, and L5 criteria and ask “Make a badge for each level in this rubric and show me the L4 design.”
+2. After reviewing the designs, say “Looks good. Make those three badges available to award.” Claude can save and publish the approved designs using their IDs in the background.
 3. Enroll the published L4 badge through `published-l4.json`, as in the [ChatGPT pilot](./CHATGPT-PILOT.md#run-the-demo). Then remove the connector from Claude and add it again with the same address. The first connection can only author badges, and disconnecting and reconnecting it keeps that access. Adding it again gives Claude access to nominations.
-4. Ask Claude to open the review card for the `batchId` in `friday-batch.json`. Select the nomination and choose **Review selected in LearnCard**. Claude may ask you to confirm the link.
+4. Ask Claude “Show me the Friday badge nominations” and supply the batch ID from `friday-batch.json` so the pilot can open the right review card. Select the nomination and choose **Review selected in LearnCard**. Claude may ask you to confirm the link.
 5. Sign in as the test reviewer, check the evidence, and choose **Connect to chat**. Return to the card and choose **Approve selected**.
 6. Open `/pilot/notifications/recipient` on the tunnel origin and claim the badge as the recipient.
 

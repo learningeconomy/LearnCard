@@ -3,7 +3,7 @@ import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import { AppIcon } from 'learn-card-base/ui/icon';
 import { checkmarkCircleOutline } from 'learn-card-base/icons/ionicons';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { currentUserStore, switchedProfileStore, useWallet } from 'learn-card-base';
 import { networkStore } from 'learn-card-base/stores/NetworkStore';
 import {
@@ -17,6 +17,16 @@ import { useLocale } from '../../i18n';
 import * as m from '../../paraglide/messages.js';
 
 export const recognitionApprovalSettingsPath = '/recognition/approval-settings';
+
+const approvalSettingsPath = (source?: ApprovalSettings['source']) =>
+    source === 'session'
+        ? `${recognitionApprovalSettingsPath}?source=session`
+        : recognitionApprovalSettingsPath;
+
+const approvalSettingsTitle = (source?: ApprovalSettings['source']) =>
+    source === 'session'
+        ? m['recognition.approvalSettings.sessionTitle']()
+        : m['recognition.approvalSettings.title']();
 
 const manualApproval: RecognitionScheduleApprovalPolicy = { mode: 'manual' };
 const panelClass = 'rounded-[24px] border border-grayscale-200 bg-white p-5 sm:p-6';
@@ -65,6 +75,7 @@ const ApprovalChoices = ({
     onChange,
     reviewed,
     onReview,
+    selectionLimit,
     children,
 }: {
     title: string;
@@ -73,6 +84,7 @@ const ApprovalChoices = ({
     onChange: (selected: string[]) => void;
     reviewed: ReadonlyMap<string, string>;
     onReview: (value: string, digest: string | null) => void;
+    selectionLimit: number;
     children?: ReactNode;
 }) => (
     <fieldset className="min-w-0 rounded-2xl border border-grayscale-200 p-3">
@@ -89,10 +101,7 @@ const ApprovalChoices = ({
                                 className={checkboxClass}
                                 type="checkbox"
                                 checked={checked}
-                                disabled={
-                                    !checked &&
-                                    selected.length >= RECOGNITION_AUTOMATIC_WEEKLY_LIMIT
-                                }
+                                disabled={!checked && selected.length >= selectionLimit}
                                 onChange={event =>
                                     onChange(updateSelection(selected, value, event.target.checked))
                                 }
@@ -137,11 +146,14 @@ const ApprovalChoices = ({
                 );
             })}
         </div>
-        {selected.length >= RECOGNITION_AUTOMATIC_WEEKLY_LIMIT && (
-            <p className="mt-2 text-xs text-grayscale-700">
-                {m['recognition.approvalSettings.selectionLimit']()}
-            </p>
-        )}
+        {selected.length >= selectionLimit &&
+            (selectionLimit > 1 || options.length > selected.length) && (
+                <p className="mt-2 text-xs text-grayscale-700">
+                    {selectionLimit === 1
+                        ? m['recognition.approvalSettings.sessionSelectionLimit']()
+                        : m['recognition.approvalSettings.selectionLimit']()}
+                </p>
+            )}
         {children}
     </fieldset>
 );
@@ -155,6 +167,9 @@ const ApprovalSettingsForm = ({
     settings: ApprovalSettings;
     onReload: () => void;
 }) => {
+    const { source } = settings;
+    const session = source === 'session';
+    const selectionLimit = session ? 1 : RECOGNITION_AUTOMATIC_WEEKLY_LIMIT;
     const { initWallet } = useWallet();
     useLocale();
     const id = useId();
@@ -302,6 +317,7 @@ const ApprovalSettingsForm = ({
             const wallet = await initWallet();
             const result = await wallet.invoke.getRecognitionScheduleApprovalSettings({
                 ...(batchId ? { batchId } : {}),
+                ...(source && { source }),
                 templateCursor: nextTemplateCursor,
             });
             if (!result.canManage || result.revision !== revision) {
@@ -332,6 +348,7 @@ const ApprovalSettingsForm = ({
             const wallet = await initWallet();
             const result = await wallet.invoke.setRecognitionScheduleApprovalPolicy({
                 ...(batchId ? { batchId } : {}),
+                ...(source && { source }),
                 policy: candidate.data,
                 expectedRevision: revision,
                 ...(candidate.data.mode === 'automatic' &&
@@ -383,14 +400,16 @@ const ApprovalSettingsForm = ({
             <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                     <h2 id={`${id}-heading`} className="text-lg font-semibold text-grayscale-900">
-                        {m['recognition.approvalSettings.title']()}
+                        {approvalSettingsTitle(source)}
                     </h2>
                     <p className="mt-1 text-sm text-grayscale-700">
-                        {m['recognition.approvalSettings.appliesToNew']()}
+                        {session
+                            ? m['recognition.approvalSettings.appliesToSession']()
+                            : m['recognition.approvalSettings.appliesToNew']()}
                     </p>
                 </div>
                 {batchId && (
-                    <Link to={recognitionApprovalSettingsPath} className={settingsLinkClass}>
+                    <Link to={approvalSettingsPath(source)} className={settingsLinkClass}>
                         {m['recognition.approvalSettings.open']()}
                     </Link>
                 )}
@@ -424,6 +443,7 @@ const ApprovalSettingsForm = ({
                                     <ApprovalChoices
                                         title={m['recognition.approvalSettings.templates']()}
                                         options={templateOptions}
+                                        selectionLimit={selectionLimit}
                                         selected={templates}
                                         onChange={setTemplates}
                                         reviewed={reviewedTemplates}
@@ -470,6 +490,7 @@ const ApprovalSettingsForm = ({
                                     <ApprovalChoices
                                         title={m['recognition.approvalSettings.recipients']()}
                                         options={recipientOptions}
+                                        selectionLimit={selectionLimit}
                                         selected={recipients}
                                         onChange={setRecipients}
                                         reviewed={reviewedRecipients}
@@ -481,13 +502,17 @@ const ApprovalSettingsForm = ({
                                     />
                                 ) : (
                                     <p className="rounded-2xl border border-grayscale-200 p-3 text-sm text-grayscale-700">
-                                        {m['recognition.approvalSettings.openFridayReview']()}
+                                        {session
+                                            ? m['recognition.approvalSettings.openSessionReview']()
+                                            : m['recognition.approvalSettings.openFridayReview']()}
                                     </p>
                                 )}
                             </div>
                             {recipientOptions.length > 0 && (
                                 <p className="text-xs text-grayscale-700">
-                                    {m['recognition.approvalSettings.chooseNewRecipients']()}
+                                    {session
+                                        ? m['recognition.approvalSettings.chooseSessionRecipient']()
+                                        : m['recognition.approvalSettings.chooseNewRecipients']()}
                                 </p>
                             )}
                             <div className="max-w-xs">
@@ -563,14 +588,16 @@ const ApprovalSettingsForm = ({
 export const RecognitionScheduleApprovalSettings = ({
     batchId,
     linkOnly = false,
+    source,
 }: {
     batchId?: string;
     linkOnly?: boolean;
+    source?: ApprovalSettings['source'];
 }) => {
     const { initWallet } = useWallet();
     useLocale();
     const [settings, setSettings] = useState<ApprovalSettings>();
-    const [hasManaged, setHasManaged] = useState(false);
+    const [managedSettingsPath, setManagedSettingsPath] = useState<string>();
     const [loadFailed, setLoadFailed] = useState(false);
     const [attempt, setAttempt] = useState(0);
 
@@ -579,12 +606,12 @@ export const RecognitionScheduleApprovalSettings = ({
             const wallet = await initWallet();
             if (signal.aborted) return;
             const result = await wallet.invoke.getRecognitionScheduleApprovalSettings(
-                batchId ? { batchId } : {},
+                { ...(batchId ? { batchId } : {}), ...(source && { source }) },
                 signal
             );
             if (!signal.aborted) {
                 setSettings(result);
-                if (result.canManage) setHasManaged(true);
+                if (result.canManage) setManagedSettingsPath(approvalSettingsPath(result.source));
             }
         } catch {
             if (!signal.aborted) setLoadFailed(true);
@@ -595,13 +622,21 @@ export const RecognitionScheduleApprovalSettings = ({
         const controller = new AbortController();
         void load(controller.signal);
         return () => controller.abort();
-    }, [batchId, attempt]);
+    }, [batchId, source, attempt]);
 
     const reload = () => {
         setSettings(undefined);
         setLoadFailed(false);
         setAttempt(current => current + 1);
     };
+
+    if (linkOnly) {
+        return settings?.canManage ? (
+            <Link to={approvalSettingsPath(settings.source)} className={settingsLinkClass}>
+                {approvalSettingsTitle(settings.source)}
+            </Link>
+        ) : null;
+    }
 
     if (loadFailed) {
         return (
@@ -613,21 +648,16 @@ export const RecognitionScheduleApprovalSettings = ({
                     <button type="button" className={buttonClass} onClick={reload}>
                         {m['recognition.approvalSettings.retry']()}
                     </button>
-                    {batchId && (
-                        <Link to={recognitionApprovalSettingsPath} className={settingsLinkClass}>
-                            {m['recognition.approvalSettings.open']()}
-                        </Link>
-                    )}
+                    {batchId &&
+                        (managedSettingsPath ? (
+                            <Link to={managedSettingsPath} className={settingsLinkClass}>
+                                {m['recognition.approvalSettings.open']()}
+                            </Link>
+                        ) : (
+                            <RecognitionApprovalSettingsLinks />
+                        ))}
                 </div>
             </div>
-        );
-    }
-
-    if (linkOnly && settings?.canManage) {
-        return (
-            <Link to={recognitionApprovalSettingsPath} className={settingsLinkClass}>
-                {m['recognition.approvalSettings.title']()}
-            </Link>
         );
     }
 
@@ -635,19 +665,19 @@ export const RecognitionScheduleApprovalSettings = ({
         return <ApprovalSettingsForm batchId={batchId} settings={settings} onReload={reload} />;
     }
     if (settings) {
-        if (batchId && hasManaged) {
+        if (batchId && managedSettingsPath) {
             return (
                 <div
                     className={`${panelClass} flex flex-wrap items-center gap-2 text-sm text-grayscale-700`}
                 >
                     <p>{m['recognition.approvalSettings.unavailableFromReview']()}</p>
-                    <Link to={recognitionApprovalSettingsPath} className={settingsLinkClass}>
+                    <Link to={managedSettingsPath} className={settingsLinkClass}>
                         {m['recognition.approvalSettings.open']()}
                     </Link>
                 </div>
             );
         }
-        if (batchId || linkOnly) return null;
+        if (batchId) return null;
         return (
             <p className={`${panelClass} text-sm text-grayscale-700`}>
                 {m['recognition.approvalSettings.unavailableAccount']()}
@@ -655,7 +685,7 @@ export const RecognitionScheduleApprovalSettings = ({
         );
     }
 
-    if ((batchId || linkOnly) && attempt === 0) return null;
+    if (batchId && attempt === 0) return null;
 
     return (
         <p
@@ -668,8 +698,17 @@ export const RecognitionScheduleApprovalSettings = ({
     );
 };
 
+export const RecognitionApprovalSettingsLinks = () => (
+    <>
+        <RecognitionScheduleApprovalSettings linkOnly />
+        <RecognitionScheduleApprovalSettings linkOnly source="session" />
+    </>
+);
+
 export const RecognitionScheduleApprovalSettingsPage = () => {
     useLocale();
+    const [params] = useSearchParams();
+    const source = params.get('source') === 'session' ? 'session' : undefined;
     const accountId = currentUserStore.useTracked.currentUser()?.uid;
     const switchedDid = switchedProfileStore.use.switchedDid();
     const networkUrl = networkStore.use.networkUrl();
@@ -683,7 +722,8 @@ export const RecognitionScheduleApprovalSettingsPage = () => {
                             {m['recognition.approvalSettings.pageTitle']()}
                         </h1>
                         <RecognitionScheduleApprovalSettings
-                            key={JSON.stringify([accountId, switchedDid, networkUrl])}
+                            key={JSON.stringify([accountId, switchedDid, networkUrl, source])}
+                            source={source}
                         />
                     </div>
                 </main>
