@@ -1,4 +1,5 @@
 import { resolveTenantFromRequest } from '@learncard/email-templates';
+import Redis from 'ioredis-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { environment } from '@environment';
@@ -6,7 +7,9 @@ import { t } from '@routes';
 import { getRecognitionTemplateDigest } from '../recognition/approvals';
 import {
     getRecognitionSessionDesignScope,
+    getStagingOptInSessionDesignScope,
     RECOGNITION_SESSION_DESIGN_GRANT_PREFIX,
+    RECOGNITION_STAGING_OPT_IN_SESSION_DESIGN_GRANT_PREFIX,
 } from '../recognition/grants';
 import type { Context } from './index';
 import { recognitionSessionDesignProcedures } from './recognition-session-design';
@@ -15,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     getAuthGrantById: vi.fn(),
     isAuthGrantAssociatedWithProfile: vi.fn(),
     getProfileByProfileId: vi.fn(),
+    getProfileByDid: vi.fn(),
     getPrimarySigningAuthorityForUser: vi.fn(),
     getSigningAuthorityForUserByName: vi.fn(),
     getBoostById: vi.fn(),
@@ -33,6 +37,7 @@ vi.mock('@accesslayer/auth-grant/read', async importOriginal => ({
 vi.mock('@accesslayer/profile/read', async importOriginal => ({
     ...(await importOriginal<typeof import('@accesslayer/profile/read')>()),
     getProfileByProfileId: mocks.getProfileByProfileId,
+    getProfileByDid: mocks.getProfileByDid,
 }));
 vi.mock('@accesslayer/signing-authority/relationships/read', async importOriginal => ({
     ...(await importOriginal<typeof import('@accesslayer/signing-authority/relationships/read')>()),
@@ -74,6 +79,11 @@ const activeGrant = {
     challenge: RECOGNITION_SESSION_DESIGN_GRANT_PREFIX + 'nonce',
     scope: 'recognition:session:design:learner:2',
     status: 'active',
+};
+const optInGrant = {
+    ...activeGrant,
+    challenge: RECOGNITION_STAGING_OPT_IN_SESSION_DESIGN_GRANT_PREFIX + 'nonce',
+    scope: 'recognition:session:design:staging-opt-in:1:2',
 };
 const input = {
     assessmentId: '94ccd619-75ae-412f-a68e-eaa937c2a83e',
@@ -160,6 +170,130 @@ describe('session badge design', () => {
         'recognition:session:design:learner:2\n',
     ])('rejects a malformed or broadened scope %j', scope => {
         expect(getRecognitionSessionDesignScope(scope)).toBeUndefined();
+    });
+
+    it.each([
+        'recognition:session:design:staging-opt-in:0:1',
+        'recognition:session:design:staging-opt-in:6:50',
+        'recognition:session:design:staging-opt-in:1:51',
+        'recognition:session:design:staging-opt-in:1:02',
+        'recognition:session:design:staging-opt-in:1:2 recognition:author',
+        'recognition:session:design:staging-opt-in:1:2\n',
+    ])('rejects invalid staging opt-in limits or mixed scopes %j', scope => {
+        expect(getStagingOptInSessionDesignScope(scope)).toBeUndefined();
+    });
+
+    it('binds staging opt-in offers and retries to each signed-in learner and enforces both caps', async () => {
+        vi.stubEnv('RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID', '');
+        environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID = undefined;
+        mocks.getAuthGrantById.mockResolvedValue(optInGrant);
+        const secondLearner = { profileId: 'second', did: 'did:key:second' };
+        const thirdLearner = { profileId: 'third', did: 'did:key:third' };
+        mocks.getProfileByDid.mockImplementation(async did =>
+            [learner, secondLearner, thirdLearner].find(profile => profile.did === did)
+        );
+
+        const redis = new Redis({ host: 'recognition-session-design-test' });
+        try {
+            mocks.evalReservation.mockImplementation((script, numKeys, ...args) =>
+                redis.eval(script, numKeys, ...args)
+            );
+            mocks.getRecognitionApproval.mockImplementation(async draftId => {
+                const approvals = await Promise.all(
+                    mocks.saveRecognitionApproval.mock.results.map(result => result.value)
+                );
+                return approvals.find(approval => approval.draftId === draftId);
+            });
+            const onBehalfOfLearner = (learnerDid: string) =>
+                caller({
+                    recognitionSessionDesignGrant: {
+                        id: grantId,
+                        profileId: provider.profileId,
+                        learnerDid,
+                    },
+                });
+
+            await expect(caller().getSessionDesignGrantBinding()).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            await expect(
+                onBehalfOfLearner(learner.did).getSessionDesignGrantBinding()
+            ).resolves.toEqual({ grantId, subject: learner.did });
+            const [first, second] = await Promise.all([
+                onBehalfOfLearner(learner.did).createAndOfferSessionBadge(input),
+                onBehalfOfLearner(secondLearner.did).createAndOfferSessionBadge(input),
+            ]);
+            expect(first.draftId).not.toBe(second.draftId);
+
+            await expect(
+                onBehalfOfLearner(learner.did).createAndOfferSessionBadge({
+                    ...input,
+                    assessmentId: '93b87ec3-4fdc-4108-b2f8-adde86349498',
+                })
+            ).rejects.toMatchObject({
+                code: 'TOO_MANY_REQUESTS',
+                message: 'This account has reached its weekly session badge limit.',
+            });
+            await expect(
+                onBehalfOfLearner(thirdLearner.did).createAndOfferSessionBadge(input)
+            ).rejects.toMatchObject({
+                code: 'TOO_MANY_REQUESTS',
+                message: 'This provider has reached its weekly session badge limit.',
+            });
+            await expect(
+                onBehalfOfLearner(learner.did).createAndOfferSessionBadge(input)
+            ).resolves.toEqual(first);
+            expect(mocks.saveRecognitionApproval).toHaveBeenCalledTimes(2);
+            expect(mocks.saveRecognitionApproval).toHaveBeenCalledWith(
+                expect.objectContaining({ draftId: first.draftId, recipientDid: learner.did })
+            );
+            expect(mocks.saveRecognitionApproval).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    draftId: second.draftId,
+                    recipientDid: secondLearner.did,
+                })
+            );
+        } finally {
+            await redis.flushdb();
+            redis.disconnect();
+        }
+    });
+
+    it('keeps opt-in grants scoped to a live provider authorization and a verified staging learner', async () => {
+        const connection = caller({
+            recognitionSessionDesignGrant: {
+                id: grantId,
+                profileId: provider.profileId,
+                learnerDid: learner.did,
+            },
+        });
+        mocks.getProfileByDid.mockResolvedValue(learner);
+        await expect(connection.getSessionDesignGrantBinding()).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        mocks.getAuthGrantById.mockResolvedValue(optInGrant);
+        await expect(caller().getSessionDesignGrantBinding()).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        mocks.getProfileByDid.mockResolvedValue(null);
+        await expect(connection.getSessionDesignGrantBinding()).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        mocks.getProfileByDid.mockResolvedValue({ ...learner, isServiceProfile: true });
+        await expect(connection.getSessionDesignGrantBinding()).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        mocks.getProfileByDid.mockResolvedValue(learner);
+        mocks.getAuthGrantById.mockResolvedValue({ ...optInGrant, status: 'revoked' });
+        await expect(connection.getSessionDesignGrantBinding()).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        mocks.getAuthGrantById.mockResolvedValue(optInGrant);
+        environment.LAMBDA_STAGE = 'production';
+        await expect(connection.getSessionDesignGrantBinding()).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        });
+        expect(mocks.evalReservation).not.toHaveBeenCalled();
     });
 
     it('creates one claim for the exact verified recipient without exposing the claim secret', async () => {

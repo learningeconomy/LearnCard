@@ -54,7 +54,7 @@ export type RecognitionMcpAuthOptions = Omit<
     /** Verify the access token cryptographically or by introspection. Return null if invalid. */
     verifyOAuthAccessToken: (token: string) => Promise<RecognitionOAuthClaims | null>;
     /** Return the exact grant ID if the verified subject, client and grant are still bound. */
-    resolveGrant: (binding: OAuthGrantBinding) => Promise<string | null>;
+    resolveGrant: (binding: OAuthGrantBinding, accessToken: string) => Promise<string | null>;
     /** Enable the author scope only when the host can resolve its separate live binding. */
     resolveAuthorGrant?: (binding: OAuthGrantBinding) => Promise<string | null>;
 };
@@ -205,7 +205,9 @@ export const createRecognitionMcpAuth = ({
             const scopes: string[] = [];
             const extra: Record<string, string> = { clientId };
             if (hasDraftScope) {
-                extra.grantId = await authorizeGrant(grantId, resolveGrant);
+                extra.grantId = await authorizeGrant(grantId, binding =>
+                    resolveGrant(binding, token)
+                );
                 scopes.push(RECOGNITION_DRAFT_SCOPE);
             }
             if (hasAuthorScope && resolveAuthorGrant) {

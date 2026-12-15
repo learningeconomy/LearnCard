@@ -189,10 +189,17 @@ describe('Recognition connection consent', () => {
         const allow = await screen.findByRole('button', {
             name: 'Allow badge creation and offers',
         });
-        expect(screen.getByText(/ChatGPT can create and offer badges/)).toHaveTextContent(
-            /Fossil Field Lab.*skills you demonstrate in chat.*You choose whether to claim each badge/
+        const description = screen.getByText(/ChatGPT can create badges/);
+        expect(description).toHaveTextContent(
+            'Fossil Field Lab and offer them to you when you demonstrate a skill in chat'
         );
-        expect(screen.getByText('Weekly badge limit').nextElementSibling).toHaveTextContent('3');
+        expect(description).toHaveTextContent(
+            'It sends LearnCard a short summary of what you demonstrated, which LearnCard keeps with the offer.'
+        );
+        expect(description).toHaveTextContent('You choose whether to claim each badge.');
+        expect(
+            screen.getByText('Your weekly badge offer limit').nextElementSibling
+        ).toHaveTextContent('3');
         expect(screen.queryByText(/No organizations are available/)).not.toBeInTheDocument();
         expect(screen.queryByRole('combobox', { name: 'Organization' })).not.toBeInTheDocument();
         expect(decide).not.toHaveBeenCalled();

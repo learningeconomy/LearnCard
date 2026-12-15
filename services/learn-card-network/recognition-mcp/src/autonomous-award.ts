@@ -16,7 +16,8 @@ const offer = RecognitionAutonomousBadgeReceiptValidator.omit({ draftId: true })
 export const createAutonomousAwardTool = (
     grantId: string,
     siteOrigin: string,
-    brain: Pick<RecognitionSessionDesignBrain, 'createAndOfferSessionBadge'>
+    brain: Pick<RecognitionSessionDesignBrain, 'createAndOfferSessionBadge'>,
+    selfServe = false
 ) => {
     const site = parseRecognitionEndpoint(siteOrigin, 'LearnCard claim origin');
 
@@ -47,7 +48,11 @@ export const createAutonomousAwardTool = (
                 throw new McpToolError('invalid_request', 'Check the badge design and assessment.');
             }
             const receipt = RecognitionAutonomousBadgeReceiptValidator.safeParse(
-                await brain.createAndOfferSessionBadge(binding, input.data, context.signal)
+                await brain.createAndOfferSessionBadge(
+                    selfServe ? { ...binding, accessToken: context.authInfo?.token } : binding,
+                    input.data,
+                    context.signal
+                )
             );
             if (!receipt.success) {
                 throw new McpToolError('upstream_unavailable', 'The badge offer is unavailable.');

@@ -117,6 +117,38 @@ describe('Recognition CIMD OAuth server', () => {
         return location.searchParams.get('request')!;
     };
 
+    it('accepts only the signed, unexpired opt-in for the exact session client and grant', async () => {
+        const tokenFor = async (sessionDesignOptIn?: true) => {
+            const verifier = createCodeVerifier();
+            const ticket = await startConsent(verifier);
+            const decision = await issuer.completeConsent(ticket, async () => ({
+                approve: async () => ({ ...approval, sessionDesignOptIn }),
+            }));
+            const code = new URL(decision!.redirectUrl).searchParams.get('code')!;
+            const response = await exchange(code, verifier);
+            expect(response.status).toBe(200);
+            const { access_token: token } = (await response.json()) as { access_token: string };
+            return token;
+        };
+
+        const ordinary = await tokenFor();
+        const optedIn = await tokenFor(true);
+        const verify = (token: string) =>
+            issuer.verifySessionDesignOptIn(token, clientId, approval.grantId);
+
+        await expect(verify(ordinary)).resolves.toBeUndefined();
+        await expect(verify(optedIn)).resolves.toBe(approval.subject);
+        await expect(verify(optedIn + '.extra')).resolves.toBeUndefined();
+        await expect(
+            issuer.verifySessionDesignOptIn(optedIn, 'https://claude.ai/client', approval.grantId)
+        ).resolves.toBeUndefined();
+        await expect(
+            issuer.verifySessionDesignOptIn(optedIn, clientId, 'other-grant')
+        ).resolves.toBeUndefined();
+        now += 15 * 60_000;
+        await expect(verify(optedIn)).resolves.toBeUndefined();
+    });
+
     it('discovers a public-client PKCE issuer with published keys and no registration endpoint', async () => {
         const discovery = await fetch(new URL(RECOGNITION_OAUTH_METADATA_PATH, origin));
         const metadata = await discovery.json();

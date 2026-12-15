@@ -27,6 +27,10 @@ type SelfServePilotConnection = Pick<
 type SelfServeSessionPilot = SelfServePilotConnection &
     Pick<RecognitionSessionAwardEnrollment, 'boostId'> & { subject: string };
 
+type SelfServeSessionDesignPilot =
+    | (SelfServePilotConnection & { selfServe?: false })
+    | (Pick<SelfServePilotConnection, 'grantId' | 'clientId'> & { selfServe: true });
+
 export type RecognitionSelfServeConfig = {
     resourceUrl: string;
     issuerUrl: string;
@@ -35,7 +39,7 @@ export type RecognitionSelfServeConfig = {
     siteOrigin: string;
     brokerKey: Buffer;
     sessionPilot?: SelfServeSessionPilot;
-    sessionDesignPilot?: SelfServePilotConnection;
+    sessionDesignPilot?: SelfServeSessionDesignPilot;
 };
 
 const readPilotConnection = (
@@ -83,6 +87,21 @@ const readSessionPilot = (env: NodeJS.ProcessEnv): SelfServeSessionPilot | undef
     };
 };
 
+const readSessionDesignPilot = (
+    env: NodeJS.ProcessEnv
+): SelfServeSessionDesignPilot | undefined => {
+    const grantId = env.RECOGNITION_SESSION_DESIGN_GRANT_ID;
+    if (env.RECOGNITION_SESSION_DESIGN_SELF_SERVE !== 'true') {
+        return readPilotConnection(env, grantId, env.RECOGNITION_SESSION_DESIGN_BRAIN_TOKEN);
+    }
+
+    const clientId = env.RECOGNITION_PILOT_CLIENT_ID;
+    if (!grantId || !OAUTH_GRANT_ID.test(grantId) || !clientId || /\s/u.test(clientId)) {
+        return;
+    }
+    return { grantId, clientId, selfServe: true };
+};
+
 export const readRecognitionSelfServeConfig = (
     env: NodeJS.ProcessEnv
 ): RecognitionSelfServeConfig => {
@@ -121,11 +140,7 @@ export const readRecognitionSelfServeConfig = (
         siteOrigin: STAGING_SITE_ORIGIN,
         brokerKey,
         sessionPilot: readSessionPilot(env),
-        sessionDesignPilot: readPilotConnection(
-            env,
-            env.RECOGNITION_SESSION_DESIGN_GRANT_ID,
-            env.RECOGNITION_SESSION_DESIGN_BRAIN_TOKEN
-        ),
+        sessionDesignPilot: readSessionDesignPilot(env),
     };
 };
 
@@ -143,10 +158,13 @@ export const createRecognitionSelfServeApp = ({
         designPilot &&
         createRecognitionSessionDesignBrain({
             brainUrl,
-            getBrainCredential: async ({ grantId, clientId }) =>
-                grantId === designPilot.grantId && clientId === designPilot.clientId
-                    ? designPilot.brainToken
-                    : null,
+            getBrainCredential: async ({ grantId, clientId, accessToken }) => {
+                if (grantId !== designPilot.grantId || clientId !== designPilot.clientId) {
+                    return null;
+                }
+                if (!designPilot.selfServe) return designPilot.brainToken;
+                return accessToken ? `lc-recognition-session-oauth.${accessToken}` : null;
+            },
         });
     const brain = createRecognitionBrain({
         brainUrl,
@@ -177,10 +195,13 @@ export const createRecognitionSelfServeApp = ({
                     ? claims
                     : null;
             },
-            resolveGrant: async ({ subject, ...binding }) => {
+            resolveGrant: async ({ subject, ...binding }, accessToken) => {
                 if (designPilot?.grantId === binding.grantId) {
                     return designBrain && binding.clientId === designPilot.clientId
-                        ? designBrain.resolveGrant(binding, subject)
+                        ? designBrain.resolveGrant(
+                              designPilot.selfServe ? { ...binding, accessToken } : binding,
+                              subject
+                          )
                         : null;
                 }
                 if (sessionPilot?.grantId !== binding.grantId) {
@@ -218,6 +239,7 @@ export const createRecognitionSelfServeApp = ({
                 grantId: designPilot.grantId,
                 brain: designBrain,
                 siteOrigin,
+                selfServe: designPilot.selfServe,
             },
     });
 };

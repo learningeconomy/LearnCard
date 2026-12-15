@@ -77,10 +77,10 @@ export type RecognitionBatchBrain = {
     ) => Promise<RecognitionBatchStatus>;
 };
 
-export type RecognitionBrainOptions = {
+export type RecognitionBrainOptions<Binding extends RecognitionBinding = RecognitionBinding> = {
     brainUrl: string;
-    /** Returns the dedicated Brain API token registered for this verified grant and client. */
-    getBrainCredential: (binding: RecognitionBinding) => Promise<string | null>;
+    /** Returns the Brain authorization for this verified grant and client. */
+    getBrainCredential: (binding: Binding) => Promise<string | null>;
 };
 
 const revokedGrant = () =>
@@ -112,14 +112,14 @@ const toToolError = (
     return new McpToolError('upstream_unavailable', 'The Recognition service is unavailable.');
 };
 
-const createBrainCaller = (
-    { brainUrl, getBrainCredential }: RecognitionBrainOptions,
+const createBrainCaller = <Binding extends RecognitionBinding>(
+    { brainUrl, getBrainCredential }: RecognitionBrainOptions<Binding>,
     grantHeader: string,
     rateLimitMessage?: string
 ) => {
     const endpoint = parseRecognitionEndpoint(brainUrl, 'Recognition Brain endpoint').href;
     const call = async <T>(
-        binding: RecognitionBinding,
+        binding: Binding,
         action: (client: LCNClient) => Promise<T>,
         options: {
             unavailableMessage?: string;
@@ -151,7 +151,7 @@ const createBrainCaller = (
     };
 
     const resolveGrant = async (
-        binding: RecognitionBinding,
+        binding: Binding,
         query: (client: LCNClient) => Promise<{ grantId: string; subject?: string }>,
         expectedSubject?: string
     ): Promise<string | null> => {
@@ -175,22 +175,27 @@ type GrantResolver = {
     resolveGrant: (binding: RecognitionBinding) => Promise<string | null>;
 };
 
+type RecognitionSessionDesignBinding = RecognitionBinding & { accessToken?: string };
+
 export type RecognitionSessionDesignBrain = {
-    resolveGrant: (binding: RecognitionBinding, expectedSubject: string) => Promise<string | null>;
+    resolveGrant: (
+        binding: RecognitionSessionDesignBinding,
+        expectedSubject: string
+    ) => Promise<string | null>;
     createAndOfferSessionBadge: (
-        binding: RecognitionBinding,
+        binding: RecognitionSessionDesignBinding,
         input: RecognitionAutonomousBadgeInput,
         signal?: AbortSignal
     ) => Promise<RecognitionAutonomousBadgeReceipt>;
 };
 
 export const createRecognitionSessionDesignBrain = (
-    options: RecognitionBrainOptions
+    options: RecognitionBrainOptions<RecognitionSessionDesignBinding>
 ): RecognitionSessionDesignBrain => {
     const { call, resolveGrant } = createBrainCaller(
         options,
         RECOGNITION_SESSION_DESIGN_GRANT_HEADER,
-        'The provider’s weekly session badge limit was reached.'
+        'The weekly session badge limit was reached.'
     );
     return {
         resolveGrant: (binding, expectedSubject) =>

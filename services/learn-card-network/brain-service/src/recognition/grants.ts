@@ -8,6 +8,8 @@ export const RECOGNITION_AUTHOR_SCOPE = 'recognition:author';
 export const RECOGNITION_AUTHOR_GRANT_PREFIX = `${AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX}${RECOGNITION_AUTHOR_SCOPE}:`;
 const RECOGNITION_SESSION_DESIGN_SCOPE_PREFIX = 'recognition:session:design:';
 export const RECOGNITION_SESSION_DESIGN_GRANT_PREFIX = `${AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX}${RECOGNITION_SESSION_DESIGN_SCOPE_PREFIX}`;
+const STAGING_OPT_IN_SESSION_DESIGN_SCOPE_PREFIX = `${RECOGNITION_SESSION_DESIGN_SCOPE_PREFIX}staging-opt-in:`;
+export const RECOGNITION_STAGING_OPT_IN_SESSION_DESIGN_GRANT_PREFIX = `${AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX}recognition:session:design-staging-opt-in:`;
 
 export const isRecognitionAuthorScope = (scope: string): boolean =>
     scope.trim() === RECOGNITION_AUTHOR_SCOPE;
@@ -21,6 +23,17 @@ export const getRecognitionSessionDesignScope = (
     );
     if (!parsed?.[1] || !parsed[2]) return;
     return { recipientProfileId: parsed[1], weeklyLimit: Number(parsed[2]) };
+};
+
+export const getStagingOptInSessionDesignScope = (
+    scope: string
+): { weeklyLimit: number; providerWeeklyLimit: number } | undefined => {
+    if (!scope.startsWith(STAGING_OPT_IN_SESSION_DESIGN_SCOPE_PREFIX)) return;
+    const parsed = /^([1-5]):([1-9]|[1-4][0-9]|50)$/u.exec(
+        scope.slice(STAGING_OPT_IN_SESSION_DESIGN_SCOPE_PREFIX.length)
+    );
+    if (!parsed) return;
+    return { weeklyLimit: Number(parsed[1]), providerWeeklyLimit: Number(parsed[2]) };
 };
 
 const RECOGNITION_SCOPE_PREFIX = 'recognition:';

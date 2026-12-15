@@ -1,4 +1,4 @@
-import { environment } from '@environment';
+import { environment, getRecognitionOAuthRuntimeEnvironment } from '@environment';
 import http from 'node:http';
 
 import { initTRPC, TRPCError } from '@trpc/server';
@@ -62,6 +62,7 @@ import {
     RECOGNITION_AUTHOR_GRANT_PREFIX,
     RECOGNITION_DRAFT_GRANT_PREFIX,
     RECOGNITION_SESSION_DESIGN_GRANT_PREFIX,
+    RECOGNITION_STAGING_OPT_IN_SESSION_DESIGN_GRANT_PREFIX,
 } from 'src/recognition/grants';
 import { verifyRecognitionFridayRun } from 'src/recognition/fridayRun';
 import {
@@ -69,6 +70,13 @@ import {
     RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX,
     resolveRecognitionBrokerGrant,
 } from 'src/recognition/oauth/bindings';
+import { getRecognitionOAuthServer } from 'src/recognition/oauth/runtime';
+import {
+    getConfiguredSessionDesignGrantId,
+    readSessionDesignGrant,
+} from 'src/recognition/sessionDesignPolicy';
+
+const SESSION_DESIGN_OPT_IN_BEARER_PREFIX = 'lc-recognition-session-oauth.';
 
 export type DidAuthVP = {
     iss: string;
@@ -107,7 +115,7 @@ export type Context = {
     /** A draft grant alone never authorizes automatic Friday approvals. */
     recognitionFridayRunVerified?: boolean;
     recognitionAuthorGrant?: { id: string; profileId: string };
-    recognitionSessionDesignGrant?: { id: string; profileId: string };
+    recognitionSessionDesignGrant?: { id: string; profileId: string; learnerDid?: string };
     actAs?: string;
     contactMethod?: ContactMethodType;
     /**
@@ -219,6 +227,35 @@ export const createContext = async (
         const [scheme, jwt] = authHeader.split(' ');
 
         if (scheme === 'Bearer' && jwt) {
+            if (jwt.startsWith(SESSION_DESIGN_OPT_IN_BEARER_PREFIX)) {
+                const context = { domain, tenant, sourceIp };
+                const grantId = getConfiguredSessionDesignGrantId();
+                const expectedGrant = headerEntries.find(
+                    ([name]) =>
+                        name.toLowerCase() === RECOGNITION_SESSION_DESIGN_GRANT_HEADER.toLowerCase()
+                )?.[1];
+                if (actAs || !grantId || expectedGrant !== grantId) return context;
+                const { RECOGNITION_PILOT_CLIENT_ID: clientId } =
+                    getRecognitionOAuthRuntimeEnvironment();
+                if (!clientId) return context;
+                const learnerDid = await getRecognitionOAuthServer()?.verifySessionDesignOptIn(
+                    jwt.slice(SESSION_DESIGN_OPT_IN_BEARER_PREFIX.length),
+                    clientId,
+                    grantId
+                );
+                if (!learnerDid) return context;
+                const grant = await readSessionDesignGrant(grantId, learnerDid);
+                if (grant?.mode !== 'staging-opt-in') return context;
+                return {
+                    ...context,
+                    recognitionSessionDesignGrant: {
+                        id: grant.id,
+                        profileId: grant.provider.profileId,
+                        learnerDid,
+                    },
+                };
+            }
+
             if (jwt.startsWith(RECOGNITION_BROKER_PREFIX)) {
                 const expectedGrant = headerEntries.find(
                     ([name]) => name.toLowerCase() === RECOGNITION_DRAFT_GRANT_HEADER.toLowerCase()
@@ -277,8 +314,11 @@ export const createContext = async (
 
                 if (typeof challenge !== 'string') return { domain, tenant, sourceIp };
 
-                // The OAuth connection is bound to its broker and cannot become a DIDAuth API grant.
-                if (challenge.startsWith(RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX)) {
+                // These grants are usable exclusively through their Recognition OAuth boundaries.
+                if (
+                    challenge.startsWith(RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX) ||
+                    challenge.startsWith(RECOGNITION_STAGING_OPT_IN_SESSION_DESIGN_GRANT_PREFIX)
+                ) {
                     return { domain, tenant, sourceIp };
                 }
 

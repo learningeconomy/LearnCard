@@ -115,7 +115,22 @@ Use the [Dino Track Detective scenario](./SESSION-AWARDS.md#award-during-a-learn
 
 ## Enable creation and offers during a conversation
 
-The [Sky Sleuth demo](./SKY-SLEUTH.md) uses the same staging server and CIMD client. Use a disposable learner and a provider organization with a registered signing authority.
+The [Sky Sleuth demo](./SKY-SLEUTH.md) uses the same staging server and CIMD client. Use a test provider organization with a primary registered signing authority.
+
+### Let staging learners opt in
+
+Any signed-in learner with a primary LearnCard staging profile can opt in from the configured chat client. The provider authorizes the pilot once. Each learner connects and gives consent for their own account, then chooses whether to claim each badge.
+
+1. Sign in directly as the provider organization and use the LearnCard SDK to create a dedicated grant with scope `recognition:session:design:staging-opt-in:<learner-weekly-limit>:<provider-weekly-limit>`. Use a whole number from one to five for each learner's weekly offer limit and one to fifty for the provider's weekly total across the pilot. For example, `recognition:session:design:staging-opt-in:2:20` allows up to two offers per learner and twenty across the provider each week.
+2. On the **staging MCP host**, keep `RECOGNITION_SELF_SERVE=true` and stage `RECOGNITION_SESSION_DESIGN_SELF_SERVE=true` with the new `RECOGNITION_SESSION_DESIGN_GRANT_ID` and the exact CIMD ID as `RECOGNITION_PILOT_CLIENT_ID`. Deploy using the existing self-serve process. The learner's signed OAuth session binds the offer to their wallet and replaces the recipient settings and provider Brain token used in the named-learner setup below.
+3. Set `RECOGNITION_SESSION_DESIGN_GRANT_ID` and `RECOGNITION_PILOT_CLIENT_ID` to the same values in the **Brain staging runtime bundle**. Set `RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID` to the provider's profile ID. Reload Brain after the bundle syncs. If the chat client completes consent and reports that Recognition access is unavailable, check the grant ID, client ID, and the open-pilot flag on the MCP host.
+4. From the configured chat client, reconnect to the staging Recognition server and sign in to LearnCard with your primary profile. Choose **Allow badge creation and offers**. Check the provider and your weekly badge offer limit shown on the consent screen. Load the [host-neutral skill](./skills/recognize-demonstrated-skill/SKILL.md) or add its instructions to the chat client.
+5. Before inviting others, verify that your test account receives a real badge offer from a regular conversation where you demonstrate a skill. Use the [walkthrough](./SKY-SLEUTH.md) for a sample. Open the returned claim in LearnCard and verify the badge appears in your wallet after you accept it. Repeat from a second staging account to verify that both learners can connect and claim their own offers with the same provider setup.
+6. To end the open pilot, revoke the dedicated grant in Brain. Confirm that a previously connected session can no longer request an offer. Remove `RECOGNITION_SESSION_DESIGN_SELF_SERVE` from the staging MCP host and redeploy.
+
+### Enroll one learner for new badge designs
+
+Use a disposable learner account when the provider wants to limit the pilot to one person. Remove `RECOGNITION_SESSION_DESIGN_SELF_SERVE` from the staging MCP host before applying these settings.
 
 1. Sign in directly as the provider organization. Use the LearnCard SDK to create a dedicated grant with scope `recognition:session:design:<learner-profile-id>:<weekly-limit>`. The limit is a whole number from one to five. Obtain the Brain API token for that grant and store it securely on the staging MCP host.
 2. Set `RECOGNITION_SESSION_DESIGN_GRANT_ID` in the **Brain staging runtime bundle** to the resulting grant ID. Set `RECOGNITION_SESSION_DESIGN_RECIPIENT_DID` to the learner's current profile controller DID as stored in Brain. Set `RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID`, `RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID`, and `RECOGNITION_PILOT_CLIENT_ID` to the enrolled provider, learner, and exact CIMD client. Reload Brain after the staging bundle syncs.

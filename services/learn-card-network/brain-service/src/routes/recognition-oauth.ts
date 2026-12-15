@@ -93,19 +93,13 @@ type SessionAwardConsent = z.infer<typeof sessionAwardOutput> & { grantId: strin
 const readSessionDesignConsent = async (actor: ProfileType, clientId: string) => {
     const {
         RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID: organizationId,
-        RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID: recipientProfileId,
         RECOGNITION_PILOT_CLIENT_ID: enrolledClientId,
     } = getRecognitionOAuthRuntimeEnvironment();
     const grantId = getConfiguredSessionDesignGrantId();
-    if (
-        !grantId ||
-        !organizationId ||
-        actor.profileId !== recipientProfileId ||
-        clientId !== enrolledClientId
-    ) {
-        return;
-    }
-    const grant = await readSessionDesignGrant(grantId);
+    if (!grantId || !organizationId || clientId !== enrolledClientId) return;
+    const grant =
+        (await readSessionDesignGrant(grantId, actor.did)) ??
+        (await readSessionDesignGrant(grantId));
     if (
         !grant ||
         grant.provider.profileId !== organizationId ||
@@ -127,6 +121,7 @@ const readSessionDesignConsent = async (actor: ProfileType, clientId: string) =>
                 grant.recipient.profileId,
                 grant.recipient.did,
                 grant.weeklyLimit,
+                ...(grant.mode === 'staging-opt-in' ? [grant.mode, grant.providerWeeklyLimit] : []),
             ])
         )
         .digest('hex');
@@ -135,6 +130,7 @@ const readSessionDesignConsent = async (actor: ProfileType, clientId: string) =>
         enrollmentId,
         organizationName: grant.provider.displayName,
         weeklyLimit: grant.weeklyLimit,
+        ...(grant.mode === 'staging-opt-in' && { sessionDesignOptIn: true as const }),
     };
 };
 
@@ -380,6 +376,10 @@ export const recognitionOAuthRouter = t.router({
                                     ? actor.did
                                     : getDidWeb(ctx.domain, actor.profileId),
                                 grantId: enrollment.grantId,
+                                ...(input.sessionDesign &&
+                                    'sessionDesignOptIn' in enrollment && {
+                                        sessionDesignOptIn: enrollment.sessionDesignOptIn,
+                                    }),
                             }),
                         };
                     }

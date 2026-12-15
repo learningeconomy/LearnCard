@@ -68,7 +68,8 @@ const verifyFixture = async (token: string): Promise<RecognitionOAuthClaims | nu
 };
 
 const verifyOAuthAccessToken = vi.fn(verifyFixture);
-const resolveGrant = vi.fn<(binding: typeof grantBinding) => Promise<string | null>>();
+const resolveGrant =
+    vi.fn<(binding: typeof grantBinding, accessToken: string) => Promise<string | null>>();
 const listRecognitionTemplates = vi.fn<RecognitionBrain['listRecognitionTemplates']>();
 const draftRecognition = vi.fn<RecognitionBrain['draftRecognition']>();
 const onEvent = vi.fn();
@@ -417,7 +418,7 @@ describe('Recognition MCP HTTP authentication', () => {
         const response = await rpc(mintFixture());
 
         expect(response.status).toBe(401);
-        expect(resolveGrant).toHaveBeenCalledExactlyOnceWith(grantBinding);
+        expect(resolveGrant).toHaveBeenCalledExactlyOnceWith(grantBinding, expect.any(String));
         expect(listRecognitionTemplates).not.toHaveBeenCalled();
         expect(draftRecognition).not.toHaveBeenCalled();
     });
@@ -433,8 +434,11 @@ describe('Recognition MCP HTTP authentication', () => {
         ]);
 
         expect(results.map(result => result.status)).toEqual([200, 200]);
-        expect(resolveGrant).toHaveBeenCalledWith(grantBinding);
-        expect(resolveGrant).toHaveBeenCalledWith({ ...identity, grantId: replacementGrantId });
+        expect(resolveGrant).toHaveBeenCalledWith(grantBinding, expect.any(String));
+        expect(resolveGrant).toHaveBeenCalledWith(
+            { ...identity, grantId: replacementGrantId },
+            expect.any(String)
+        );
         expect(draftRecognition).toHaveBeenCalledTimes(2);
         expect(draftRecognition).toHaveBeenCalledWith(
             { grantId, clientId: identity.clientId },
@@ -477,7 +481,7 @@ describe('Recognition MCP HTTP authentication', () => {
 
         expect(response.status).toBe(401);
         expect(await response.json()).toMatchObject({ error: 'invalid_token' });
-        expect(resolveGrant).toHaveBeenCalledExactlyOnceWith(grantBinding);
+        expect(resolveGrant).toHaveBeenCalledExactlyOnceWith(grantBinding, expect.any(String));
         expect(draftRecognition).not.toHaveBeenCalled();
     });
 
@@ -524,7 +528,11 @@ describe('Recognition MCP HTTP authentication', () => {
             draftInput,
             expect.any(AbortSignal)
         );
-        expect(resolveGrant.mock.calls).toEqual([[grantBinding], [grantBinding], [grantBinding]]);
+        expect(resolveGrant.mock.calls).toEqual([
+            [grantBinding, token],
+            [grantBinding, token],
+            [grantBinding, token],
+        ]);
     });
 
     it('proxies an authorization request with the Recognition resource and PKCE challenge', async () => {
