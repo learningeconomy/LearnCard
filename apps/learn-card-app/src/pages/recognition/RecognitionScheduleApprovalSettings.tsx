@@ -594,7 +594,7 @@ export const RecognitionScheduleApprovalSettings = ({
     const { initWallet } = useWallet();
     useLocale();
     const [settings, setSettings] = useState<ApprovalSettings>();
-    const [hasManaged, setHasManaged] = useState(false);
+    const [managedSettingsPath, setManagedSettingsPath] = useState<string>();
     const [loadFailed, setLoadFailed] = useState(false);
     const [attempt, setAttempt] = useState(0);
 
@@ -608,7 +608,7 @@ export const RecognitionScheduleApprovalSettings = ({
             );
             if (!signal.aborted) {
                 setSettings(result);
-                if (result.canManage) setHasManaged(true);
+                if (result.canManage) setManagedSettingsPath(approvalSettingsPath(result.source));
             }
         } catch {
             if (!signal.aborted) setLoadFailed(true);
@@ -627,6 +627,14 @@ export const RecognitionScheduleApprovalSettings = ({
         setAttempt(current => current + 1);
     };
 
+    if (linkOnly) {
+        return settings?.canManage ? (
+            <Link to={approvalSettingsPath(settings.source)} className={settingsLinkClass}>
+                {approvalSettingsTitle(settings.source)}
+            </Link>
+        ) : null;
+    }
+
     if (loadFailed) {
         return (
             <div className={`${panelClass} space-y-3`}>
@@ -637,21 +645,16 @@ export const RecognitionScheduleApprovalSettings = ({
                     <button type="button" className={buttonClass} onClick={reload}>
                         {m['recognition.approvalSettings.retry']()}
                     </button>
-                    {batchId && (
-                        <Link to={recognitionApprovalSettingsPath} className={settingsLinkClass}>
-                            {m['recognition.approvalSettings.open']()}
-                        </Link>
-                    )}
+                    {batchId &&
+                        (managedSettingsPath ? (
+                            <Link to={managedSettingsPath} className={settingsLinkClass}>
+                                {m['recognition.approvalSettings.open']()}
+                            </Link>
+                        ) : (
+                            <RecognitionApprovalSettingsLinks />
+                        ))}
                 </div>
             </div>
-        );
-    }
-
-    if (linkOnly && settings?.canManage) {
-        return (
-            <Link to={approvalSettingsPath(settings.source)} className={settingsLinkClass}>
-                {approvalSettingsTitle(settings.source)}
-            </Link>
         );
     }
 
@@ -659,19 +662,19 @@ export const RecognitionScheduleApprovalSettings = ({
         return <ApprovalSettingsForm batchId={batchId} settings={settings} onReload={reload} />;
     }
     if (settings) {
-        if (batchId && hasManaged) {
+        if (batchId && managedSettingsPath) {
             return (
                 <div
                     className={`${panelClass} flex flex-wrap items-center gap-2 text-sm text-grayscale-700`}
                 >
                     <p>{m['recognition.approvalSettings.unavailableFromReview']()}</p>
-                    <Link to={recognitionApprovalSettingsPath} className={settingsLinkClass}>
+                    <Link to={managedSettingsPath} className={settingsLinkClass}>
                         {m['recognition.approvalSettings.open']()}
                     </Link>
                 </div>
             );
         }
-        if (batchId || linkOnly) return null;
+        if (batchId) return null;
         return (
             <p className={`${panelClass} text-sm text-grayscale-700`}>
                 {m['recognition.approvalSettings.unavailableAccount']()}
@@ -679,7 +682,7 @@ export const RecognitionScheduleApprovalSettings = ({
         );
     }
 
-    if ((batchId || linkOnly) && attempt === 0) return null;
+    if (batchId && attempt === 0) return null;
 
     return (
         <p
@@ -691,6 +694,13 @@ export const RecognitionScheduleApprovalSettings = ({
         </p>
     );
 };
+
+export const RecognitionApprovalSettingsLinks = () => (
+    <>
+        <RecognitionScheduleApprovalSettings linkOnly />
+        <RecognitionScheduleApprovalSettings linkOnly source="session" />
+    </>
+);
 
 export const RecognitionScheduleApprovalSettingsPage = () => {
     useLocale();

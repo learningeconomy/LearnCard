@@ -729,6 +729,17 @@ describe('Recognition card approval', () => {
         );
         expect(fridayNotices).not.toHaveBeenCalled();
 
+        const currentBadge = await mocks.findBoost(boostId);
+        mocks.findBoosts.mockResolvedValue([{ ...currentBadge, boost: '{"name":"Revised"}' }]);
+        const revised = await agent.getBatchStatus({ batchId: batch.batchId });
+        expect(revised.nominations[0]).toMatchObject({ status: 'approved' });
+        expect(revised.nominations[0]).not.toHaveProperty('approvalSource');
+        mocks.findBoosts.mockResolvedValue([currentBadge]);
+        mocks.findSigningAuthority.mockResolvedValueOnce(null);
+        const removedSigner = await agent.getBatchStatus({ batchId: batch.batchId });
+        expect(removedSigner.nominations[0]).toMatchObject({ status: 'approved' });
+        expect(removedSigner.nominations[0]).not.toHaveProperty('approvalSource');
+
         const overLimit = await agent.draftRecognition({
             ...input,
             idempotencyKey: 'd'.repeat(64),
@@ -739,6 +750,23 @@ describe('Recognition card approval', () => {
             }
         );
         expect(reviewNotices).toHaveBeenCalled();
+    });
+
+    it('leaves an expired session draft in review even if a signer is available later', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        const { owner, selection } = await startApprovalEnrollment('session');
+        await owner.setScheduleApprovalPolicy(selection);
+        vi.setSystemTime(Date.now() + 1_000);
+        const agent = await scopedCaller();
+        const fresh = await agent.draftRecognition({ ...input, idempotencyKey: 'c'.repeat(64) });
+
+        mocks.getPrimarySigningAuthority.mockResolvedValueOnce(null);
+        const pending = await agent.assembleBatch({ draftIds: [fresh.draftId] });
+        expect(pending.nominations[0]).toMatchObject({ status: 'pending' });
+        vi.setSystemTime(Date.parse(fresh.expiresAt) + 1);
+        const retried = await agent.assembleBatch({ draftIds: [fresh.draftId] });
+        expect(retried.nominations[0]).toMatchObject({ status: 'pending' });
+        expect(await getRecognitionApproval(fresh.draftId)).toBeNull();
     });
 
     it('keeps Friday consent separate from session consent even when a grant is reassigned', async () => {

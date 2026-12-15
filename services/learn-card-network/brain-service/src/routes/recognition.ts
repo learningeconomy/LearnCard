@@ -47,6 +47,7 @@ import {
     isApprovedRecognitionRecipient,
     isIdentityBoundRecognitionApproval,
     isPublishedRecognitionTemplate,
+    matchesApprovedRecognitionTemplate,
     saveRecognitionApproval,
     saveAutomaticRecognitionApproval,
     type BoundRecognitionApproval,
@@ -440,23 +441,42 @@ const getScopedApproval = async (batch: RecognitionBatch, draftId: string, issue
 const canReportUnavailableDraft = (error: unknown): boolean =>
     error instanceof TRPCError && ['NOT_FOUND', 'FORBIDDEN', 'CONFLICT'].includes(error.code);
 
-const getBatchBadgeNames = async (
+const getBatchBadges = async (
     boostIds: string[],
     issuer: Pick<ProfileType, 'profileId' | 'did'>
-): Promise<Map<string, string | undefined>> => {
-    if (!boostIds.length) return new Map();
+) => {
+    if (!boostIds.length) return new Map<string, { boost: BoostInstance; name?: string }>();
     const boosts = await getBoostsByIds([...new Set(boostIds)]);
-    return new Map(
-        await Promise.all(
-            boosts.map(
-                async boost =>
-                    [
-                        boost.id,
-                        (await getRecognitionTemplate(boost, issuer.profileId, issuer.did))?.name,
-                    ] as const
-            )
-        )
+    const badges = await Promise.all(
+        boosts.map(async boost => {
+            const template = await getRecognitionTemplate(boost, issuer.profileId, issuer.did);
+            return template ? ([boost.id, { boost, name: template.name }] as const) : undefined;
+        })
     );
+    return new Map(badges.filter(badge => badge !== undefined));
+};
+
+const isSessionClaimAvailable = async (
+    approval: BoundRecognitionApproval | null,
+    batchId: string,
+    boost: BoostInstance | undefined,
+    issuer: ProfileType
+): Promise<boolean> => {
+    if (
+        !approval ||
+        approval.automaticApproval?.source !== 'session' ||
+        approval.automaticApproval.batchId !== batchId ||
+        Date.parse(approval.expiresAt) <= Date.now() ||
+        !boost ||
+        !matchesApprovedRecognitionTemplate(approval, boost) ||
+        !(await isBoostViewableByClaimLink(boost))
+    ) {
+        return false;
+    }
+
+    const { endpoint, name, did } = approval.signingAuthority;
+    const signer = await getSigningAuthorityForUserByName(issuer, endpoint, name);
+    return signer?.relationship.did === did;
 };
 
 const getBatchStatus = async (batch: RecognitionBatch) => {
@@ -467,7 +487,7 @@ const getBatchStatus = async (batch: RecognitionBatch) => {
             message: 'Recognition batch is unavailable.',
         });
     }
-    const badgeNames = await getBatchBadgeNames(
+    const badges = await getBatchBadges(
         batch.drafts.map(draft => draft.boostId),
         issuer
     );
@@ -479,15 +499,19 @@ const getBatchStatus = async (batch: RecognitionBatch) => {
                     return null;
                 }
             );
+            const badge = badges.get(draft.boostId);
+            const claimAvailable = await isSessionClaimAvailable(
+                approval,
+                batch.batchId,
+                badge?.boost,
+                issuer
+            );
             return {
                 draftId: draft.draftId,
                 recipientProfileId: draft.recipientProfileId,
-                badgeName: badgeNames.get(draft.boostId),
+                badgeName: badge?.name,
                 status: approval ? ('approved' as const) : ('pending' as const),
-                ...(approval?.automaticApproval?.source === 'session' &&
-                    approval.automaticApproval.batchId === batch.batchId && {
-                        approvalSource: 'session' as const,
-                    }),
+                ...(claimAvailable && { approvalSource: 'session' as const }),
             };
         })
     );
@@ -583,7 +607,9 @@ const applyAutomaticApprovals = async (
                 policy.version === batch.automaticPolicyVersion &&
                 draft.automaticPolicyVersion === policy.version &&
                 draft.createdAt &&
-                draft.createdAt > policy.effectiveAt
+                draft.createdAt > policy.effectiveAt &&
+                // Old session snapshots stay reviewable, but only a fresh attempt auto-approves.
+                (!session || Date.parse(draft.expiresAt) > Date.now())
             ) {
                 const recipientDid =
                     policy.recipients[transformProfileId(draft.recipientProfileId)];
@@ -1139,7 +1165,7 @@ export const recognitionRouter = t.router({
                     }
                 })
             );
-            const badgeNames = await getBatchBadgeNames(
+            const badges = await getBatchBadges(
                 nominations.flatMap(item => (item.status === 'approved' ? [item.boostId] : [])),
                 issuer
             );
@@ -1150,7 +1176,7 @@ export const recognitionRouter = t.router({
                 nominations: nominations.map(item => {
                     if (item.status !== 'approved') return item;
                     const { boostId, ...nomination } = item;
-                    return { ...nomination, badgeName: badgeNames.get(boostId) };
+                    return { ...nomination, badgeName: badges.get(boostId)?.name };
                 }),
             };
         }),
