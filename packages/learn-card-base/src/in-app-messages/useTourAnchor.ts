@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { parsePath, useLocation, useNavigate } from 'react-router';
+import { createPath, parsePath, useLocation, useNavigate } from 'react-router';
 import type { InAppMessageTourStep } from '@learncard/types';
 import { isRouteSuppressed } from './routeSuppression';
 import type { TourRect } from './tourPlacement';
@@ -48,9 +48,8 @@ export const useTourAnchor = (
 
     useLayoutEffect(() => {
         const { location: currentLocation, navigate: navigateTo } = routeContext.current;
-        const shouldNavigate =
-            route &&
-            route !== currentLocation.pathname + currentLocation.search + currentLocation.hash;
+        const destination = route ? createPath(parsePath(route)) : undefined;
+        const shouldNavigate = destination && destination !== createPath(currentLocation);
         if (route) {
             const { pathname = '/' } = parsePath(route);
             if (isRouteSuppressed(pathname, suppressedRoutePrefixes)) {
@@ -75,7 +74,10 @@ export const useTourAnchor = (
         };
         const measure = () => {
             clearTimeout(timer);
-            const found = findTourAnchor(anchor);
+            // The origin can have the same anchor while the router is still navigating.
+            const atDestination =
+                !destination || destination === createPath(routeContext.current.location);
+            const found = atDestination ? findTourAnchor(anchor) : undefined;
             const anchorChanged = element !== found;
             const shouldScroll =
                 found &&

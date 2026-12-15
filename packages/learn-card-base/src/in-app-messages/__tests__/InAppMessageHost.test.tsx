@@ -307,6 +307,24 @@ describe('message host impressions', () => {
             expect(onEvent).toHaveBeenLastCalledWith(expect.objectContaining({ stepIndex: 0 }));
             expect(screen.queryByRole('dialog')).toBeNull();
         });
+        it('does not select a dismissed retained tour again when eligibility refreshes', async () => {
+            const { onEvent, router } = await start([{ anchor: 'one', title: 'Last' }]);
+            expect(shouldSuppressMessage('tour', 'once', Date.now(), 'alice')).toBe(true);
+            fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+            expect(screen.queryByRole('dialog')).toBeNull();
+
+            // A refreshed definition no longer has a frequency cap, but the tour is still closed.
+            state.messages = [
+                inAppMessageValidator.parse({ ...state.messages[0], frequency: 'always' }),
+            ];
+            await act(async () => {
+                await router.push('/launchpad');
+                await vi.advanceTimersByTimeAsync(250);
+            });
+            expect(screen.queryByRole('heading', { name: 'Last' })).toBeNull();
+            expect(document.querySelector('[data-iam-tour]')).toBeNull();
+            expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['shown', 'dismissed']);
+        });
         it('expires silently after the last target is missing in a previously visible tour', async () => {
             const { onEvent } = await start([
                 { anchor: 'one', title: 'First' },
@@ -375,11 +393,13 @@ describe('message host impressions', () => {
             const layer = document.querySelector('[data-iam-tour]');
             fireEvent.click(screen.getByRole('button', { name: 'Next' }));
             expect(document.querySelector('[data-iam-tour]')).toBe(layer);
-            await act(async () => {
-                finishNavigation();
-                await vi.advanceTimersByTimeAsync(32);
-            });
+            await act(async () => vi.advanceTimersByTimeAsync(150));
+            expect(router.location.pathname).toBe('/launchpad');
+            expect(screen.queryByRole('heading', { name: 'Last' })).toBeNull();
+            expect(screen.getByRole('status').textContent).toBe('Cargando…');
+            await act(async () => finishNavigation());
             expect(router.location.pathname).toBe('/passport');
+            await act(async () => vi.advanceTimersByTimeAsync(120));
             expect(screen.getByRole('heading', { name: 'Last' })).toBeTruthy();
             expect(onEvent).toHaveBeenCalledOnce();
         });

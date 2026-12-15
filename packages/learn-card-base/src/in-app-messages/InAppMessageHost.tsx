@@ -207,7 +207,11 @@ export const InAppMessageHost: React.FC<InAppMessageHostProps> = ({
                       campaignAvailable(current.id)
               )
             : undefined;
-    const realActive = retained ?? message;
+    const candidate = retained ?? message;
+    const realActive =
+        candidate && !closedIds.has(`${accountDid ?? 'anonymous'}:${candidate.id}`)
+            ? candidate
+            : null;
     const openingReady = opening.accountDid === credentialFacts.accountDid && opening.ready;
     const pendingTest =
         testDelivery &&
