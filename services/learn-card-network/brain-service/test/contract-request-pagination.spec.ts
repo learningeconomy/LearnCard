@@ -5,6 +5,7 @@ import { neogma } from '@instance';
 import { getUser } from './helpers/getClient';
 import { normalContract } from './helpers/contract';
 import { openApiDocument } from '../src/openapi';
+import { attachContractRequestInvitesForProfile } from '@helpers/contract-request-invites.helpers';
 
 vi.setConfig({ hookTimeout: 60_000, testTimeout: 30_000 });
 
@@ -192,6 +193,47 @@ describe('sent-request database pagination', () => {
         expect(oneAtATime.filter(row => !row.requestedAt && !row.requestId)).toHaveLength(5);
         const attributedIds = oneAtATime.flatMap(row => (row.requestId ? [row.requestId] : []));
         expect(attributedIds).toEqual([...attributedIds].sort());
+    });
+    it('can repeat an invite after its storage identity changes during traversal', async () => {
+        const seeded = await seed(4);
+        const invitation = seeded[2]!;
+        const target = await actor('attachment');
+        await neogma.queryRunner.run(
+            `MATCH (:ConsentFlowContract {id:$id})-[r:REQUESTED_FOR]->()
+             WHERE r.requestId = $laterId SET r.requestedAt = '2100-01-01T00:00:00.000Z'`,
+            { id: contractUri.split(':').at(-1), laterId: seeded[3]!.requestId }
+        );
+        const first = await page(3);
+        expect(first.hasMore).toBe(true);
+        expect(first.records.at(-1)).toMatchObject({
+            requestId: invitation.requestId,
+            target: { email: invitation.email },
+        });
+        await neogma.queryRunner.run(
+            `MATCH (p:Profile {profileId:$profileId})
+             CREATE (p)-[:HAS_CONTACT_METHOD]->(:ContactMethod {
+                 id:$id, type:'email', value:$email, isVerified:true})`,
+            {
+                profileId: target.profileId,
+                id: randomBytes(16).toString('hex'),
+                email: invitation.email,
+            }
+        );
+        expect(await attachContractRequestInvitesForProfile(target, 'localhost%3A3000')).toBe(1);
+        const second = await page(3, first.cursor);
+        expect(second.hasMore).toBe(false);
+        expect(second.records[0]).toMatchObject({
+            requestId: invitation.requestId,
+            target: { email: invitation.email },
+        });
+        expect(second.records[0]!.profile).toBeUndefined();
+        const all = [...first.records, ...second.records];
+        expect(all.filter(row => row.requestId === invitation.requestId)).toHaveLength(2);
+        const current = await owner.clients.fullAuth.contracts.getContractSentRequests({
+            contractUri,
+        });
+        expect(current).toHaveLength(4);
+        expect(current.filter(row => row.requestId === invitation.requestId)).toHaveLength(1);
     });
     it('includes visible alternate storage edges and excludes history-only rows', async () => {
         const rows = await seed(20);

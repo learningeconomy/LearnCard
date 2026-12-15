@@ -229,6 +229,48 @@ describe('sent-request SDK pagination', () => {
         expect(query).toHaveBeenCalledTimes(2);
         expect(legacyQuery).not.toHaveBeenCalled();
     });
+    it('returns an email invitation only once when it attaches between page requests', async () => {
+        const invitation = rows[199]!;
+        query
+            .mockResolvedValueOnce({ records: rows.slice(0, 200), hasMore: true, cursor: 'invite' })
+            // Attachment moves the same request from the invite node to a relationship,
+            // whose sorting key follows the cursor even though its request ID is unchanged.
+            .mockResolvedValueOnce({
+                records: [{ ...invitation }, ...rows.slice(200)],
+                hasMore: false,
+            });
+        const network = await plugin();
+        const result = await network.methods.getContractSentRequests(wallet, uri);
+        expect(result).toEqual(rows);
+        expect(result.filter(row => row.requestId === invitation.requestId)).toHaveLength(1);
+        expect(query).toHaveBeenNthCalledWith(2, {
+            contractUri: uri,
+            limit: 200,
+            cursor: 'invite',
+        });
+        expect(legacyQuery).not.toHaveBeenCalled();
+    });
+    it('preserves first-seen order, distinct historical IDs and every legacy row without an ID', async () => {
+        const legacy = { status: 'pending' as const, target: { email: 'legacy@example.test' } };
+        const first = { ...rows[0]!, status: 'accepted' as const };
+        const historical = { ...first, requestId: 'historical-request' };
+        const later = { ...first, status: 'cancelled' as const };
+        query
+            .mockResolvedValueOnce({
+                records: [legacy, first, historical],
+                hasMore: true,
+                cursor: 'next',
+            })
+            .mockResolvedValueOnce({ records: [later, { ...legacy }, rows[1]!], hasMore: false });
+        const network = await plugin();
+        expect(await network.methods.getContractSentRequests(wallet, uri)).toEqual([
+            legacy,
+            first,
+            historical,
+            legacy,
+            rows[1],
+        ]);
+    });
     it('rejects an incomplete page instead of silently discarding remaining records', async () => {
         query.mockResolvedValueOnce({ records: rows.slice(0, 2), hasMore: true });
         const network = await plugin();

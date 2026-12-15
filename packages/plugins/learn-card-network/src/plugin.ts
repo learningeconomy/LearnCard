@@ -3204,6 +3204,7 @@ export async function getLearnCardNetworkPlugin(
             getContractSentRequests: async (_learnCard, contractUri) => {
                 await ensureUser();
                 const records: ContractSentRequest[] = [];
+                const requestIds = new Set<string>();
                 const cursors = new Set<string>();
                 let cursor: string | undefined;
                 do {
@@ -3225,7 +3226,15 @@ export async function getLearnCardNetworkPlugin(
                             return client.contracts.getContractSentRequests.query({ contractUri });
                         throw error;
                     }
-                    records.push(...page.records);
+                    for (const record of page.records) {
+                        // An email invitation can attach between pages and move past the
+                        // cursor under a new storage key. Keep its first-seen position.
+                        if (record.requestId) {
+                            if (requestIds.has(record.requestId)) continue;
+                            requestIds.add(record.requestId);
+                        }
+                        records.push(record);
+                    }
                     if (!page.hasMore) return records;
                     if (!page.cursor || cursors.has(page.cursor))
                         throw new Error('Invalid sent-request pagination cursor');
