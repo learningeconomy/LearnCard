@@ -15,7 +15,7 @@ type CreateRecognitionMcpAppOptions = {
     brain: RecognitionBrain;
     authorBrain?: RecognitionAuthorBrain;
     batchReview?: { brain: RecognitionBatchBrain; siteOrigin: string };
-    sessionAward?: RecognitionSessionAwardEnrollment;
+    sessionAward?: RecognitionSessionAwardEnrollment & { learnerOnly?: boolean };
     onEvent?: (level: McpLogLevel, event: McpEvent) => void;
 };
 
@@ -59,7 +59,19 @@ export const createRecognitionMcpApp = ({
         serverInfo: { name: 'learncard-recognition', version: '0.1.0' },
         auth: mcpAuth,
         allowedOrigins: [new URL(mcpAuth.baseUrl).origin],
-        tools,
+        tools: sessionAward?.learnerOnly
+            ? authInfo => {
+                  if (!authInfo) return tools;
+                  if (authInfo.extra?.grantId === sessionAward.grantId) {
+                      return tools.filter(
+                          tool =>
+                              tool.name === 'list_recognition_templates' ||
+                              tool.name === 'award_session_badge'
+                      );
+                  }
+                  return tools.filter(tool => tool.name !== 'award_session_badge');
+              }
+            : tools,
         uiResources,
         onEvent,
     });

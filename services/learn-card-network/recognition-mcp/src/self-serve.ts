@@ -1,7 +1,11 @@
 import { createHmac } from 'node:crypto';
 
+import { getDidWeb } from '@learncard/helpers';
+import { RecognitionDraftInputValidator } from '@learncard/types';
+
 import { createRecognitionMcpApp } from './app';
 import { RECOGNITION_DRAFT_SCOPE } from './auth';
+import type { RecognitionSessionAwardEnrollment } from './batch-card';
 import { createRecognitionBrain } from './brain';
 import { parseRecognitionEndpoint } from './endpoint';
 import { createStagingTokenVerifier } from './staging-token';
@@ -12,6 +16,12 @@ const STAGING_ISSUER = new URL('/recognition/oauth', STAGING_BRAIN_URL).href;
 const OAUTH_GRANT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
 const BROKER_KEY = /^[a-zA-Z0-9_-]{43}$/u;
 
+type SelfServeSessionPilot = RecognitionSessionAwardEnrollment & {
+    subject: string;
+    clientId: string;
+    brainToken: string;
+};
+
 export type RecognitionSelfServeConfig = {
     resourceUrl: string;
     issuerUrl: string;
@@ -19,6 +29,39 @@ export type RecognitionSelfServeConfig = {
     brainUrl: string;
     siteOrigin: string;
     brokerKey: Buffer;
+    sessionPilot?: SelfServeSessionPilot;
+};
+
+const readSessionPilot = (env: NodeJS.ProcessEnv): SelfServeSessionPilot | undefined => {
+    const clientId = env.RECOGNITION_PILOT_CLIENT_ID;
+    const grantId = env.RECOGNITION_PILOT_GRANT_ID;
+    const brainToken = env.RECOGNITION_PILOT_BRAIN_TOKEN;
+    const boostId = RecognitionDraftInputValidator.shape.boostId.safeParse(
+        env.RECOGNITION_PILOT_BOOST_ID
+    );
+    const recipient = RecognitionDraftInputValidator.shape.recipientProfileId.safeParse(
+        env.RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID
+    );
+    if (
+        !clientId ||
+        !grantId ||
+        !OAUTH_GRANT_ID.test(grantId) ||
+        !brainToken ||
+        /\s/u.test(clientId + brainToken) ||
+        !boostId.success ||
+        !recipient.success ||
+        /\s/u.test(recipient.data)
+    ) {
+        return;
+    }
+    return {
+        subject: getDidWeb(new URL(STAGING_BRAIN_URL).host, recipient.data),
+        clientId,
+        grantId,
+        brainToken,
+        boostId: boostId.data,
+        recipientProfileId: recipient.data,
+    };
 };
 
 export const readRecognitionSelfServeConfig = (
@@ -58,6 +101,7 @@ export const readRecognitionSelfServeConfig = (
         brainUrl: STAGING_BRAIN_URL,
         siteOrigin: STAGING_SITE_ORIGIN,
         brokerKey,
+        sessionPilot: readSessionPilot(env),
     };
 };
 
@@ -65,11 +109,15 @@ export const createRecognitionSelfServeApp = ({
     brokerKey,
     brainUrl,
     siteOrigin,
+    sessionPilot,
     ...tokenConfig
 }: RecognitionSelfServeConfig) => {
     const brain = createRecognitionBrain({
         brainUrl,
         getBrainCredential: async ({ grantId, clientId }) => {
+            if (sessionPilot?.grantId === grantId) {
+                return clientId === sessionPilot.clientId ? sessionPilot.brainToken : null;
+            }
             if (!OAUTH_GRANT_ID.test(grantId)) return null;
             const mac = createHmac('sha256', brokerKey)
                 .update(JSON.stringify([grantId, clientId]))
@@ -93,9 +141,35 @@ export const createRecognitionSelfServeApp = ({
                     ? claims
                     : null;
             },
-            resolveGrant: ({ subject, ...binding }) => brain.resolveGrant(binding, subject),
+            resolveGrant: async ({ subject, ...binding }) => {
+                if (sessionPilot?.grantId !== binding.grantId) {
+                    return brain.resolveGrant(binding, subject);
+                }
+                if (
+                    subject !== sessionPilot.subject ||
+                    binding.clientId !== sessionPilot.clientId
+                ) {
+                    return null;
+                }
+                if ((await brain.resolveGrant(binding)) !== sessionPilot.grantId) return null;
+                const page = await brain.listRecognitionTemplates(binding, { limit: 1 });
+                if (
+                    page.nextCursor !== undefined ||
+                    page.records.length !== 1 ||
+                    page.records[0]?.boostId !== sessionPilot.boostId
+                ) {
+                    return null;
+                }
+                return sessionPilot.grantId;
+            },
         },
         brain,
         batchReview: { brain, siteOrigin },
+        sessionAward: sessionPilot && {
+            grantId: sessionPilot.grantId,
+            boostId: sessionPilot.boostId,
+            recipientProfileId: sessionPilot.recipientProfileId,
+            learnerOnly: true,
+        },
     });
 };

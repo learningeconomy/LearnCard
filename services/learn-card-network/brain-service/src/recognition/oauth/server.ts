@@ -58,7 +58,8 @@ export type RecognitionOAuthApproval = z.infer<typeof approvalSchema>;
 
 type RecognitionConsentDecision = {
     approve: () => Promise<RecognitionOAuthApproval>;
-    revoke: (grantId: string) => Promise<void>;
+    /** Roll back a grant created by this consent. An existing pilot grant has no rollback. */
+    revoke?: (grantId: string) => Promise<void>;
 };
 
 export class RecognitionConsentRestartError extends Error {
@@ -149,7 +150,7 @@ const safeRoute =
         });
     };
 
-/** A draft-only issuer for CIMD clients with LearnCard-authenticated consent. */
+/** A scoped Recognition issuer for CIMD clients with LearnCard-authenticated consent. */
 export const createRecognitionOAuthServer = (
     options: RecognitionOAuthServerOptions
 ): RecognitionOAuthServer => {
@@ -242,7 +243,7 @@ export const createRecognitionOAuthServer = (
             // Revoke the grant regardless of whether Redis can confirm or remove that code.
         }
         const cleanup = await Promise.allSettled([
-            decision.revoke(approval.grantId),
+            decision.revoke?.(approval.grantId),
             (async () => {
                 if (codeRecord && (await kv.get(codeKey)) === codeRecord) {
                     await kv.delete(codeKey);

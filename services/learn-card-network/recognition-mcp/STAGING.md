@@ -90,3 +90,24 @@ The integration test uses a fresh Neo4j and Redis stack, a real Brain consent re
 bun run --cwd services/learn-card-network/recognition-mcp test:integration \
     test/self-serve-integration.spec.ts
 ```
+
+## Enable a session award for one learner
+
+Use the same staging Recognition URL and CIMD sign-in. The provider needs a published badge and a dedicated single-badge draft grant from the provider's LearnCard organization. Use a disposable learner account and enroll only the client that will run the demo.
+
+1. In the **Brain staging runtime bundle**, set the following values and reload the staging runtime after the bundle syncs.
+
+    | Setting                                             | Purpose                                                  |
+    | --------------------------------------------------- | -------------------------------------------------------- |
+    | `RECOGNITION_SESSION_AWARD_GRANT_ID`                | Dedicated provider draft grant ID                        |
+    | `RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID` | Profile ID of the provider that owns the badge and grant |
+    | `RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID`    | Profile ID of the learner who signs in and can claim     |
+    | `RECOGNITION_PILOT_BOOST_ID`                        | Published badge template UUID                            |
+    | `RECOGNITION_PILOT_CLIENT_ID`                       | Exact CIMD client ID for this enrollment                 |
+
+2. With `RECOGNITION_SELF_SERVE=true`, set the matching `RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID`, `RECOGNITION_PILOT_BOOST_ID`, and `RECOGNITION_PILOT_CLIENT_ID` on the **staging MCP host**. Also set `RECOGNITION_PILOT_GRANT_ID` to the same dedicated grant ID and store the scoped Brain token as `RECOGNITION_PILOT_BRAIN_TOKEN` in the MCP secret store. The host derives the learner's staging LearnCard DID from the configured profile ID. Apply these settings together. Restart or deploy the staging MCP host.
+3. As the provider owner, open `/recognition/approval-settings?source=session` in LearnCard. Enable automatic approval and confirm the badge revision, learner, and weekly limit.
+4. Reconnect the staging app from the enrolled ChatGPT client and sign in as the learner. Choose **Allow badge offers**. The connection should list the one badge and offer `award_session_badge`. Verify that the learner can claim an eligible award and open it in their wallet. Check that an ordinary sign-in still exposes the nomination tools.
+5. After the pilot, revoke the dedicated Brain grant. Confirm an existing pilot session can no longer call the tool.
+
+Use the [Dino Track Detective scenario](./SESSION-AWARDS.md#award-during-a-learning-session) to verify the award during a lesson.
