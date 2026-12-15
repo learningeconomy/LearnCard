@@ -197,12 +197,13 @@ const MOCK_STYLES = `
   --lc-inset-left: max(var(--lc-margin), calc(env(safe-area-inset-left, 0px) + var(--lc-safe-gap)));
   position: fixed; z-index: 2147483647;
   inset: var(--lc-inset-top) var(--lc-inset-right) var(--lc-inset-bottom) var(--lc-inset-left);
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr);
-  gap: 12px; pointer-events: none;
+  /* Physical edges stay put on RTL pages without overriding the partner's text direction. */
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+  --lc-lane-width: calc((100% - 12px) / 2);
+  pointer-events: none;
 }
 .lc-mock-overlay[data-hud-corner$="-right"] {
-  --lc-hud-column: 2; --lc-hud-align: end; --lc-hud-x: right;
-  --lc-stack-column: 1; --lc-stack-align: start;
+  --lc-hud-x: right; --lc-stack-x: left;
 }
 .lc-mock-overlay[data-hud-corner^="top-"] {
   --lc-hud-edge: start; --lc-hud-y: top;
@@ -225,7 +226,8 @@ const MOCK_STYLES = `
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 13px; line-height: 1.4; letter-spacing: -0.006em; text-align: left;
   color: var(--lc-ink); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
-  box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 0; max-height: 100%;
+  grid-area: 1 / 1;
+  box-sizing: border-box; min-width: 0; max-width: var(--lc-lane-width); min-height: 0; max-height: 100%;
 }
 @media (prefers-color-scheme: dark) {
   .lc-mock-stack, .lc-mock-hud {
@@ -272,8 +274,7 @@ const MOCK_STYLES = `
 .lc-mock-stack {
   /* Use a tighter shadow than the panel so it fits inside the scroll gutter. */
   --lc-shadow: 0 0 0 0.5px rgba(24,34,78,0.1), 0 2px 4px rgba(24,34,78,0.16);
-  grid-column: var(--lc-stack-column, 2); grid-row: 1;
-  align-self: end; justify-self: var(--lc-stack-align, end);
+  align-self: end; justify-self: var(--lc-stack-x, right);
   width: 360px; overflow: auto; pointer-events: auto; padding: 8px;
   display: flex; flex-direction: column; gap: 10px;
 }
@@ -334,8 +335,7 @@ const MOCK_STYLES = `
 
 /* Practice panel */
 .lc-mock-hud {
-  grid-column: var(--lc-hud-column, 1); grid-row: 1;
-  align-self: var(--lc-hud-edge, end); justify-self: var(--lc-hud-align, start);
+  align-self: var(--lc-hud-edge, end); justify-self: var(--lc-hud-x, left);
   display: flex; pointer-events: auto;
 }
 .lc-mock-hud.lc-mock-animate > * {
@@ -448,13 +448,12 @@ const MOCK_STYLES = `
   .lc-mock-overlay {
     --lc-margin: 12px;
     --lc-safe-gap: 8px;
-    grid-template-columns: minmax(0, 1fr);
+    --lc-lane-width: 100%;
     grid-template-rows: minmax(0, max-content) minmax(12px, 1fr) minmax(0, max-content);
-    gap: 0;
   }
-  .lc-mock-hud { grid-column: 1; grid-row: 3; }
+  .lc-mock-hud { grid-row: 3; }
   .lc-mock-hud-card { width: calc(100vw - var(--lc-inset-left) - var(--lc-inset-right)); }
-  .lc-mock-stack { grid-column: 1; grid-row: 1; align-self: start; width: 100%; flex-direction: column-reverse; }
+  .lc-mock-stack { align-self: start; width: 100%; flex-direction: column-reverse; }
   .lc-mock-stack .lc-mock-toast { animation-name: lc-mock-in-top; }
   .lc-mock-overlay[data-hud-corner^="top-"] .lc-mock-hud { grid-row: 1; }
   .lc-mock-overlay[data-hud-corner^="top-"] .lc-mock-stack {

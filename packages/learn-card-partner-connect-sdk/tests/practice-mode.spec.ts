@@ -77,6 +77,10 @@ test('keeps the Practice mode panel and notices in separate lanes across a resiz
     await page.setViewportSize({ width: 641, height: 250 });
     const narrowDesktop = await bounds(panel);
     const desktopNotices = await bounds(notices);
+    const header = panel.locator('.lc-mock-hud-header');
+    expect(await header.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(move).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Minimize' })).toBeInViewport({ ratio: 1 });
     expect(narrowDesktop.x).toBeGreaterThan(desktopNotices.x + desktopNotices.width);
     expect(narrowDesktop.y + narrowDesktop.height).toBeLessThanOrEqual(230);
     expect(desktopNotices.y).toBeGreaterThanOrEqual(20);
@@ -102,6 +106,35 @@ test('keeps the Practice mode panel and notices in separate lanes across a resiz
     await page.getByRole('button', { name: 'Minimize' }).click();
     await page.reload();
     expect((await bounds(pill)).y).toBe(12);
+});
+
+test('matches the announced physical corners without changing RTL text direction', async ({
+    page,
+}) => {
+    await page.evaluate(() => (document.documentElement.dir = 'rtl'));
+    const pill = page.getByRole('button', { name: /Show details/ });
+    const notices = page.getByRole('status');
+    expect((await bounds(pill)).x).toBe(20);
+    const initial = await bounds(notices);
+    expect(initial.x + initial.width).toBe(1004);
+    await pill.click();
+    const panel = page.locator('.lc-mock-hud-card');
+    await expect(panel).toHaveCSS('direction', 'rtl');
+    await expect(notices).toHaveCSS('direction', 'rtl');
+
+    for (const corner of ['top left', 'top right', 'bottom right', 'bottom left']) {
+        await page.getByRole('button', { name: `Move Practice mode to ${corner}` }).press('Enter');
+        const card = await bounds(panel);
+        const stack = await bounds(notices);
+        const left = corner.endsWith('left');
+        expect(card.x).toBe(left ? 20 : 1004 - card.width);
+        expect(card.y).toBe(corner.startsWith('top') ? 20 : 580 - card.height);
+        expect(stack.x).toBe(left ? 1004 - stack.width : 20);
+    }
+
+    await page.setViewportSize({ width: 390, height: 480 });
+    await page.getByRole('button', { name: 'Minimize' }).click();
+    expect((await bounds(pill)).x).toBe(12);
 });
 
 test('keeps all four corners inside device safe areas', async ({ page, browserName }) => {
