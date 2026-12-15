@@ -1817,7 +1817,13 @@ describe('mock UI', () => {
         );
         expect(toastCount()).toBe(5);
         expect(visible).toHaveLength(3);
-        expect(visible[visible.length - 1]?.textContent).toContain('coins');
+        expect(visible.some(node => node.textContent?.includes('coins'))).toBe(true);
+
+        await lc.requestIdentity();
+        await flush();
+        const newest = document.querySelector('.lc-mock-toast:not(.lc-mock-toast--older)');
+        expect(newest?.textContent).toContain('×2');
+        expect(newest?.classList.contains('lc-mock-toast--hidden')).toBe(false);
     });
 
     it('lists what the app uses in plain language and offers a publish link', async () => {

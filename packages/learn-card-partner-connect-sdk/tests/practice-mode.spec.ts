@@ -137,6 +137,47 @@ test('matches the announced physical corners without changing RTL text direction
     expect((await bounds(pill)).x).toBe(12);
 });
 
+test('keeps the latest notice in view past the publish prompt on either edge', async ({ page }) => {
+    const notices = page.getByRole('status');
+    const add = page.getByRole('button', { name: 'Add a practice notice' });
+    await page.getByRole('button', { name: 'Open wallet' }).click();
+    await expect(notices.getByText('Ready to publish')).toBeVisible();
+    await page.getByRole('button', { name: /Show details/ }).click();
+    await page.setViewportSize({ width: 390, height: 340 });
+
+    for (const [key, delta] of [
+        ['points-1', 300],
+        ['points-2', -300],
+    ] as const) {
+        const latest = notices.locator('.lc-mock-toast').filter({ hasText: key });
+        await add.press('Enter');
+        await expect(latest).toBeInViewport({ ratio: 1 });
+        await latest.hover();
+        await page.mouse.wheel(0, delta);
+        await expect(notices.getByText('Ready to publish')).toBeInViewport();
+        await expect(latest).not.toBeInViewport({ ratio: 1 });
+        await page.getByRole('button', { name: 'Request identity' }).press('Enter');
+        await expect(notices.getByText(/using a practice profile/i)).toBeInViewport({ ratio: 1 });
+        await page.getByRole('button', { name: /Move Practice mode to/ }).press('Enter');
+    }
+
+    await page.setViewportSize({ width: 1024, height: 200 });
+    await add.press('Enter');
+    await expect(notices.getByText('points-3')).toBeInViewport({ ratio: 1 });
+});
+
+test('lets the partner page receive clicks between notices and in the gutter', async ({ page }) => {
+    await page.getByRole('button', { name: 'Add a practice notice' }).click();
+    const notices = page.getByRole('status');
+    const toast = await bounds(notices.locator('.lc-mock-toast').filter({ hasText: 'points-1' }));
+    const x = toast.x + toast.width / 2;
+    for (const y of [toast.y - 5, toast.y + toast.height + 4]) {
+        expect(
+            await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x, y })
+        ).toBe('MAIN');
+    }
+});
+
 test('keeps all four corners inside device safe areas', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Safe area override uses Chromium CDP');
     await page.getByRole('button', { name: 'Open wallet' }).click();

@@ -275,12 +275,13 @@ const MOCK_STYLES = `
   /* Use a tighter shadow than the panel so it fits inside the scroll gutter. */
   --lc-shadow: 0 0 0 0.5px rgba(24,34,78,0.1), 0 2px 4px rgba(24,34,78,0.16);
   align-self: end; justify-self: var(--lc-stack-x, right);
-  width: 360px; overflow: auto; pointer-events: auto; padding: 8px;
-  display: flex; flex-direction: column; gap: 10px;
+  width: 360px; overflow: auto; overflow-anchor: none; padding: 8px;
+  /* Newest first at the scroll origin, whether the stack grows up or down. */
+  display: flex; flex-direction: column-reverse; gap: 10px;
 }
 .lc-mock-stack:empty { display: none; }
 .lc-mock-toast {
-  position: relative; flex: none; display: flex; align-items: flex-start; gap: 12px;
+  position: relative; pointer-events: auto; flex: none; display: flex; align-items: flex-start; gap: 12px;
   width: 100%; padding: 12px 14px 13px 12px; border-radius: 22px;
   animation: lc-mock-in 460ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -288,7 +289,7 @@ const MOCK_STYLES = `
 .lc-mock-toast:hover { transform: translateY(-2px); }
 .lc-mock-toast.lc-mock-out { animation: lc-mock-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards; pointer-events: none; }
 .lc-mock-toast--hidden { display: none; }
-.lc-mock-toast--publish { order: -1; padding: 14px 14px 14px 12px; }
+.lc-mock-toast--publish { order: 1; padding: 14px 14px 14px 12px; }
 .lc-mock-toast--dismissible .lc-mock-content { padding-right: 22px; }
 
 .lc-mock-tile {
@@ -453,11 +454,11 @@ const MOCK_STYLES = `
   }
   .lc-mock-hud { grid-row: 3; }
   .lc-mock-hud-card { width: calc(100vw - var(--lc-inset-left) - var(--lc-inset-right)); }
-  .lc-mock-stack { align-self: start; width: 100%; flex-direction: column-reverse; }
+  .lc-mock-stack { align-self: start; width: 100%; flex-direction: column; }
   .lc-mock-stack .lc-mock-toast { animation-name: lc-mock-in-top; }
   .lc-mock-overlay[data-hud-corner^="top-"] .lc-mock-hud { grid-row: 1; }
   .lc-mock-overlay[data-hud-corner^="top-"] .lc-mock-stack {
-    grid-row: 3; align-self: end; flex-direction: column;
+    grid-row: 3; align-self: end; flex-direction: column-reverse;
   }
   .lc-mock-overlay[data-hud-corner^="top-"] .lc-mock-toast { animation-name: lc-mock-in; }
   .lc-mock-toast--older { display: none; }
@@ -2752,6 +2753,9 @@ export class MockHost {
         const actionKey = spec.action ? `|${spec.action.href}|${spec.action.label}` : '';
         const key = `${tone}|${spec.icon}|${spec.title ?? ''}|${text}${actionKey}`;
 
+        const stack = this.ensureStack();
+        if (!stack) return;
+
         const existing = this.activeToasts.get(key);
         if (existing) {
             existing.count += 1;
@@ -2760,12 +2764,15 @@ export class MockHost {
             existing.countEl.classList.remove('lc-mock-bump');
             void existing.countEl.offsetWidth;
             existing.countEl.classList.add('lc-mock-bump');
+            if (!existing.persistent) {
+                // A repeated notice can be outside the visible set on small screens.
+                this.activeToasts.delete(key);
+                this.activeToasts.set(key, existing);
+                this.showNewestToast(stack, existing.node);
+            }
             this.scheduleToastDismiss(key);
             return;
         }
-
-        const stack = this.ensureStack();
-        if (!stack) return;
 
         const toast = createEl('div', `lc-mock-toast lc-mock-glass lc-mock-toast--${tone}`);
         if (spec.dismissible) toast.classList.add('lc-mock-toast--dismissible');
@@ -2831,7 +2838,6 @@ export class MockHost {
         });
         toast.addEventListener('mouseleave', () => this.scheduleToastDismiss(key));
 
-        stack.appendChild(toast);
         this.domNodes.add(toast);
 
         this.activeToasts.set(key, {
@@ -2842,8 +2848,15 @@ export class MockHost {
             ttl,
             persistent,
         });
+        if (persistent) stack.appendChild(toast);
+        else this.showNewestToast(stack, toast);
         this.scheduleToastDismiss(key);
+    }
+
+    private showNewestToast(stack: HTMLElement, toast: HTMLElement): void {
+        if (stack.firstElementChild !== toast) stack.prepend(toast);
         this.refreshToastVisibility();
+        stack.scrollTop = 0;
     }
 
     private scheduleToastDismiss(key: string): void {
