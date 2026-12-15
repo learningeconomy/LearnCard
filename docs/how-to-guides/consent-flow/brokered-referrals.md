@@ -161,6 +161,8 @@ Use `createReferralToken(partner)` for a backend that sends and polls referrals,
 
 Existing referrer grants containing **both** `contracts:write` and `contracts-data:read` continue to authorize sent-request listing (including pages) and request-status reads until those grants are rotated. Neither legacy scope alone permits polling. This exception applies only to these request reads: cancel and mark-seen require `contracts:write`, and reading consented outcomes still requires `contracts-data:read` plus current data access. New tokens should include `contracts:read`; existing grants are not modified automatically.
 
+The snippet's default token includes `contracts-data:write` because the partner backend issues outcomes. The **Referral Integration** UI preset omits that scope: it is for referrers that send requests, poll status, and read permitted outcomes. An outcome issuer must explicitly add `contracts-data:write` and still hold the contract's writer role.
+
 In **Admin Tools → API Tokens → Create** or **Developer Portal → API Tokens → Create**, choose **Referral Integration** for sending, polling, and reading permitted outcomes. Use **Custom scopes** (or **Custom** in Admin Tools) to enter a smaller space-separated set. **Contract Data (Read)** permits outcome reads only; it does not authorize request polling.
 
 For runtime SDK calls, initialize a separate client with `initLearnCard({ apiKey: token, network: networkUrl })`. For HTTP calls, send `Authorization: Bearer <token>`. `brainApiUrl` below is the REST API base (for example `https://network.learncard.com/api` or `http://localhost:4000/api`); `networkUrl` is the SDK endpoint (for example `http://localhost:4000/trpc`).
