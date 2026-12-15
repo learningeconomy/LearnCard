@@ -407,9 +407,9 @@ export const createRecognitionBatchTools = (
         defineMcpTool({
             name: 'prepare_recognition_batch',
             oauthScopes: [RECOGNITION_DRAFT_SCOPE],
-            title: 'Prepare Badge Nominations for Review',
+            title: 'Prepare Badge Review',
             description:
-                'Group saved badge draft IDs from this grant. An authorized person reviews them in LearnCard, then can approve in the card or finish in LearnCard.',
+                'Group saved nominations by their returned draft IDs and show the review card. Tell the user which people and badges are ready for review. Share the LearnCard review link when the card is unavailable. The reviewer signs in to approve before recipients can claim.',
             annotations: {
                 readOnlyHint: false,
                 destructiveHint: false,
@@ -422,7 +422,10 @@ export const createRecognitionBatchTools = (
             handler: async (args, context) => {
                 const input = RecognitionBatchInputValidator.safeParse(args);
                 if (!input.success)
-                    throw new McpToolError('invalid_request', 'Choose 1 to 20 badge drafts.');
+                    throw new McpToolError(
+                        'invalid_request',
+                        'Choose 1 to 20 saved nominations to review.'
+                    );
                 const batch = await brain.assembleBatch(
                     getRecognitionBinding(context),
                     input.data,
@@ -464,9 +467,9 @@ export const createRecognitionBatchTools = (
         defineMcpTool({
             name: 'get_recognition_batch_status',
             oauthScopes: [RECOGNITION_DRAFT_SCOPE],
-            title: 'Open Badge Nomination Review',
+            title: 'Open Badge Review',
             description:
-                'Open the review card for an existing nomination batch and read its current status.',
+                'Open the review card and check which nominations still need a decision. Say which badges are ready to claim only after confirming approval. The authorized Friday runner can approve nominations that fit the organization’s settings.',
             annotations: {
                 readOnlyHint: true,
                 destructiveHint: false,
