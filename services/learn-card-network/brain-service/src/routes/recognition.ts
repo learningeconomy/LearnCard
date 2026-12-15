@@ -24,6 +24,7 @@ import { getBoostById, getBoostsByIds } from '@accesslayer/boost/read';
 import { canProfileIssueBoost, getBoostOwner } from '@accesslayer/boost/relationships/read';
 import { getAuthGrantById, isAuthGrantAssociatedWithProfile } from '@accesslayer/auth-grant/read';
 import { getProfileByProfileId } from '@accesslayer/profile/read';
+import { getRecognitionOAuthRuntimeEnvironment } from '@environment';
 import {
     getPrimarySigningAuthorityForUser,
     getSigningAuthorityForUserByName,
@@ -34,6 +35,7 @@ import {
     isDirectRecognitionClaimHolder,
 } from '@helpers/boost.helpers';
 import { enforceRateLimits } from '@helpers/rateLimit.helpers';
+import { getDidWeb } from '@helpers/did.helpers';
 import { transformProfileId } from '@helpers/profile.helpers';
 import type { BoostInstance } from '@models';
 import { profileRouteWithoutInputCapture, recognitionDraftRoute, t, type Context } from '@routes';
@@ -1289,10 +1291,21 @@ export const recognitionRouter = t.router({
 
     getDraftGrantBinding: recognitionDraftRoute
         .output(z.object({ grantId: z.string().min(1), subject: z.string().optional() }))
-        .query(({ ctx }) => ({
-            grantId: ctx.recognitionDraftGrant.id,
-            subject: ctx.recognitionDraftGrant.subject,
-        })),
+        .query(async ({ ctx }) => {
+            const { id: grantId, subject } = ctx.recognitionDraftGrant;
+            if (subject !== undefined || grantId !== getConfiguredSessionRecognitionGrantId()) {
+                return { grantId, subject };
+            }
+            const {
+                RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID: profileId,
+                RECOGNITION_PILOT_SESSION_RECIPIENT_DID: did,
+            } = getRecognitionOAuthRuntimeEnvironment();
+            if (!profileId || !did) return { grantId };
+            const recipient = await getProfileByProfileId(profileId);
+            // A public OAuth subject follows the handle. Recheck its enrolled controller.
+            if (recipient?.profileId !== profileId || recipient.did !== did) return { grantId };
+            return { grantId, subject: getDidWeb(ctx.domain, profileId) };
+        }),
 
     listRecognitionTemplates: recognitionDraftRoute
         .input(RecognitionTemplateListInputValidator)

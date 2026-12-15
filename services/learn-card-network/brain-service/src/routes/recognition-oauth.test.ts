@@ -97,6 +97,7 @@ describe('pilot session badge consent', () => {
         vi.resetAllMocks();
         vi.stubEnv('RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID', organization.profileId);
         vi.stubEnv('RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID', learner.profileId);
+        vi.stubEnv('RECOGNITION_PILOT_SESSION_RECIPIENT_DID', learner.did);
         vi.stubEnv('RECOGNITION_PILOT_CLIENT_ID', clientId);
         vi.stubEnv('RECOGNITION_PILOT_BOOST_ID', boostId);
         environment.RECOGNITION_SESSION_AWARD_GRANT_ID = grantId;
@@ -185,6 +186,20 @@ describe('pilot session badge consent', () => {
                 selection: { organizationId: organization.profileId, boostId },
             })
         ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+        expect(mocks.recordApproval).not.toHaveBeenCalled();
+    });
+
+    it('denies session consent when the configured handle now has a different controller', async () => {
+        const sessionAward = await getEnrollmentId();
+        mocks.getProfileByDid.mockResolvedValue({
+            ...unrelatedLearner,
+            profileId: learner.profileId,
+        });
+        const reassigned = caller(unrelatedLearner);
+        expect(await reassigned.getConsent({ request })).not.toHaveProperty('sessionAward');
+        await expect(reassigned.decide({ request, sessionAward })).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        });
         expect(mocks.recordApproval).not.toHaveBeenCalled();
     });
 
