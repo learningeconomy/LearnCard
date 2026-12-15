@@ -25,7 +25,7 @@ export const NotificationRecognitionCard = ({ notification, className }: Props) 
     const navigate = useNavigate();
     const { closeAllModals } = useModal();
     const { mutate: markRead } = useMarkNotificationRead();
-    const { mutate: updateNotification, isPending: isUpdating } = useUpdateNotification();
+    const { mutateAsync: updateNotification, isPending: isUpdating } = useUpdateNotification();
     const { presentToast } = useToast();
     const destination = resolveNotificationRoute(notification);
     const claimReady = notification.type === 'RECOGNITION_CLAIM_READY';
@@ -65,21 +65,21 @@ export const NotificationRecognitionCard = ({ notification, className }: Props) 
     if (claimReady) {
         const { iconCircleStyles, textStyles, unclaimedButtonStyles } =
             NotificationTypeStyles[NotificationTypeEnum.SocialBadges];
-        const toggleArchive = (): void => {
+        const toggleArchive = async (): Promise<void> => {
             if (!notification._id || isUpdating) return;
-            updateNotification(
-                {
+            try {
+                const updated = await updateNotification({
                     notificationId: notification._id,
                     payload: { archived: !notification.archived, read: true },
-                },
-                {
-                    onError: () =>
-                        presentToast(m['alerts.updateFailed'](), {
-                            type: ToastTypeEnum.Error,
-                            hasDismissButton: true,
-                        }),
-                }
-            );
+                });
+                if (!updated) throw new Error('Notification update was not acknowledged');
+            } catch {
+                // The optimistic update can remove the card before the request finishes.
+                presentToast(m['alerts.updateFailed'](), {
+                    type: ToastTypeEnum.Error,
+                    hasDismissButton: true,
+                });
+            }
         };
 
         return (

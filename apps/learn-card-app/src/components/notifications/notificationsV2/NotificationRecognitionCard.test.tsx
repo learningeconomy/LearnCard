@@ -1,15 +1,16 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NotificationType } from '@learncard/lca-api-plugin';
 
 import { NotificationRecognitionCard } from './NotificationRecognitionCard';
 
-const { markRead, closeAllModals, updateNotification } = vi.hoisted(() => ({
+const { markRead, closeAllModals, updateNotification, presentToast } = vi.hoisted(() => ({
     markRead: vi.fn(),
     closeAllModals: vi.fn(),
     updateNotification: vi.fn(),
+    presentToast: vi.fn(),
 }));
 
 vi.mock('./types', () => ({
@@ -29,8 +30,8 @@ vi.mock('learn-card-base', async () => ({
     ToastTypeEnum: { Error: 'error' },
     useMarkNotificationRead: () => ({ mutate: markRead }),
     useModal: () => ({ closeAllModals }),
-    useToast: () => ({ presentToast: vi.fn() }),
-    useUpdateNotification: () => ({ mutate: updateNotification, isPending: false }),
+    useToast: () => ({ presentToast }),
+    useUpdateNotification: () => ({ mutateAsync: updateNotification, isPending: false }),
 }));
 
 const CurrentRoute = () => {
@@ -68,6 +69,7 @@ const batchId = 'a'.repeat(64);
 describe('Recognition notifications', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        updateNotification.mockResolvedValue(true);
     });
 
     it.each([
@@ -115,12 +117,47 @@ describe('Recognition notifications', () => {
         show('RECOGNITION_CLAIM_READY', { recognitionDraftId: draftId }, { archived });
         fireEvent.click(screen.getByRole('button', { name: action }));
 
-        expect(updateNotification).toHaveBeenCalledWith(
-            { notificationId: 'notice', payload: { archived: !archived, read: true } },
-            expect.any(Object)
-        );
+        expect(updateNotification).toHaveBeenCalledWith({
+            notificationId: 'notice',
+            payload: { archived: !archived, read: true },
+        });
         expect(closeAllModals).not.toHaveBeenCalled();
         expect(screen.getByTestId('notification-route')).toHaveTextContent('/notifications');
+    });
+
+    it.each(['false result', 'rejection'] as const)(
+        'shows an error after the card unmounts when the update has a %s',
+        async failure => {
+            let finish!: (value: boolean) => void;
+            let fail!: (error: Error) => void;
+            updateNotification.mockReturnValueOnce(
+                new Promise<boolean>((resolve, reject) => {
+                    finish = resolve;
+                    fail = reject;
+                })
+            );
+            const { unmount } = show('RECOGNITION_CLAIM_READY', {
+                recognitionDraftId: draftId,
+            });
+
+            fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+            unmount(); // The optimistic archive removes the card from the active list.
+            await act(async () => {
+                if (failure === 'false result') finish(false);
+                else fail(new Error('Update failed'));
+            });
+
+            expect(presentToast).toHaveBeenCalledWith(expect.any(String), {
+                type: 'error',
+                hasDismissButton: true,
+            });
+        }
+    );
+
+    it('does not show an error when the archive succeeds', async () => {
+        show('RECOGNITION_CLAIM_READY', { recognitionDraftId: draftId });
+        await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Archive' })));
+        expect(presentToast).not.toHaveBeenCalled();
     });
 
     it('shows the timestamp and unread state on the recognition alert', () => {
