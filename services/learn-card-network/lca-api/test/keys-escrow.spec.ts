@@ -643,12 +643,50 @@ describe('A6 escrow recovery', () => {
             });
         });
 
-        it('still starts a reset when the replaced sealed address is held by nobody else', async () => {
+        it('refuses a reset sealed to an address the district moved the account off, even if no one else signed in with it', async () => {
             await enroll();
             await sealToSchool();
             await identity('classlink:tenant-shared:a', did, 'uid-a');
             await identity('classlink:tenant-shared:a', did, 'uid-a', 'student.new@school.example');
-            await expect(start()).resolves.toMatchObject({ status: 'pending' });
+            vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            await expect(start()).rejects.toMatchObject({
+                code: 'PRECONDITION_FAILED',
+                message: SHARED_SCHOOL_CONTACT_MESSAGE,
+            });
+        });
+
+        it('refuses to confirm a code once the address becomes shared after the reset started', async () => {
+            await enroll();
+            await sealToSchool();
+            await identity('classlink:tenant-shared:a', did, 'uid-a');
+            const started = await start();
+            await identity('classlink:tenant-shared:b', 'did:key:other-student', 'uid-b');
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            await expect(
+                getClient().escrow.confirmRecovery({ ...resume(started), code: '12345678' })
+            ).rejects.toMatchObject({
+                code: 'PRECONDITION_FAILED',
+                message: SHARED_SCHOOL_CONTACT_MESSAGE,
+            });
+            expect(warn).toHaveBeenCalledWith('escrow.confirm.shared_school_contact');
+        });
+
+        it('refuses to complete a reset once the address becomes shared during the waiting period', async () => {
+            setDuration(1);
+            await enroll();
+            await sealToSchool();
+            await identity('classlink:tenant-shared:a', did, 'uid-a');
+            const started = await start();
+            await identity('classlink:tenant-shared:b', 'did:key:other-student', 'uid-b');
+            advanceToRelease(started);
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            await expect(
+                getClient().escrow.completeRecovery(resume(started))
+            ).rejects.toMatchObject({
+                code: 'PRECONDITION_FAILED',
+                message: SHARED_SCHOOL_CONTACT_MESSAGE,
+            });
+            expect(warn).toHaveBeenCalledWith('escrow.complete.shared_school_contact');
         });
 
         it('refuses to resend a code once the address becomes shared after the reset started', async () => {

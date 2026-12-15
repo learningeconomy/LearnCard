@@ -444,7 +444,7 @@ export const releaseAbandonedEmailReservations = async (
 /**
  * LC-2485: whether the account's escrow backup is sealed to one of its ClassLink school
  * emails that another ClassLink identity now also has (a district reused the address after
- * enrollment). Reset codes and notices for that copy could reach the other student, so the
+ * enrollment), or to a school email the district has since moved the account off. Reset codes and notices for that copy could reach the other student, so the
  * waiting-period reset is refused and sign-in asks the account to add another method.
  */
 export const isSealedSchoolContactShared = async (
@@ -454,31 +454,30 @@ export const isSealedSchoolContactShared = async (
     const identities = await getClassLinkIdentitiesCollection()
         .find({ primaryDid: { $in: getAccountDids(userKey) } })
         .toArray();
-    const ownKeys = new Set(identities.map(identity => identity.identityKey));
+    // Addresses the account's identities hold now; any other match is an address the
+    // district has taken off the account.
+    const currentOwn = new Set(
+        identities
+            .map(identity => normalize(identity.email))
+            .filter((school): school is string => Boolean(school))
+    );
     for (const identity of identities) {
         const current = normalize(identity.email);
-        // The backup may be sealed to an address the district has since replaced
-        // (`pastSchoolEmails`), so check those too, not only the current one.
-        const candidates = new Set(
-            [current, ...(identity.pastSchoolEmails ?? []).map(normalize)].filter(
-                (school): school is string => Boolean(school) && !isSyntheticEmail(school!)
-            )
-        );
-        for (const school of candidates) {
-            if (contactDigest(school) !== userKey.escrowContactDigest) continue;
-            if (school === current) {
-                const sole = await findSoleSchoolEmailIdentity(school);
-                if (sole?.identityKey !== identity.identityKey) return true;
-                continue;
-            }
-            // An address this identity no longer has: shared if any identity outside the
-            // account has it now, or several do.
-            const holders = await getClassLinkIdentitiesCollection()
-                .find({ email: school })
-                .limit(2)
-                .toArray();
-            if (holders.length > 1 || holders.some(holder => !ownKeys.has(holder.identityKey)))
-                return true;
+        if (
+            current &&
+            !isSyntheticEmail(current) &&
+            contactDigest(current) === userKey.escrowContactDigest
+        ) {
+            const sole = await findSoleSchoolEmailIdentity(current);
+            if (sole?.identityKey !== identity.identityKey) return true;
+        }
+        // The backup is sealed to an address the district moved this identity off
+        // (`pastSchoolEmails`) and no identity of the account has now: it is no longer the
+        // account's, whether or not its new holder ever signed in to LearnCard. Fail closed.
+        for (const past of identity.pastSchoolEmails ?? []) {
+            const school = normalize(past);
+            if (!school || isSyntheticEmail(school) || currentOwn.has(school)) continue;
+            if (contactDigest(school) === userKey.escrowContactDigest) return true;
         }
     }
     return false;

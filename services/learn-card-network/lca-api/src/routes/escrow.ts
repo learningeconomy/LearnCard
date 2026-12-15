@@ -819,6 +819,29 @@ const resolveExpectedPinCharges = (
     return { failedAttempts, verifiedFailedAttempts: expected.wrongAttempts };
 };
 
+/**
+ * LC-2485: a waiting-period hold mails codes to the sealed contact, and the address can turn
+ * shared (or be moved off the account) after the hold started. Checked again on resend,
+ * confirm and complete, so such a hold can neither send another code nor finish with the
+ * first one. Fails closed when the account record is gone (that hold could never complete).
+ * PIN holds send no code and are not affected.
+ */
+const assertHoldContactStillSafe = async (
+    hold: Pick<EscrowHold, 'releasePolicy'>,
+    userKey: Parameters<typeof isSealedSchoolContactShared>[0] | null | undefined,
+    step: 'resend' | 'confirm' | 'complete'
+): Promise<void> => {
+    if (hold.releasePolicy === 'pin') return;
+    if (!userKey) throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
+    if (await isSealedSchoolContactShared(userKey)) {
+        console.warn(`escrow.${step}.shared_school_contact`);
+        throw new TRPCError({
+            code: 'PRECONDITION_FAILED',
+            message: SHARED_SCHOOL_CONTACT_MESSAGE,
+        });
+    }
+};
+
 export const escrowRouter = t.router({
     getAttestation: openRoute
         .meta({ openapi: { method: 'GET', path: '/keys/escrow/attestation', tags: ['Keys'] } })
@@ -1507,6 +1530,7 @@ export const escrowRouter = t.router({
             if (!hold.holdRecord || !envelope) {
                 throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             }
+            await assertHoldContactStillSafe(hold, userKey, 'confirm');
             const confirmHold = getEscrowEnclave().confirmHold;
             if (!confirmHold) throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             const { receipt, confirmedAtMs } = await enclaveOperation(() =>
@@ -1562,15 +1586,7 @@ export const escrowRouter = t.router({
             if (!hold.holdRecord || !envelope) {
                 throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             }
-            // LC-2485: the address may have become shared after this hold started; a resent
-            // code must not reach another student's inbox (checked again on every resend).
-            if (userKey && (await isSealedSchoolContactShared(userKey))) {
-                console.warn('escrow.resend.shared_school_contact');
-                throw new TRPCError({
-                    code: 'PRECONDITION_FAILED',
-                    message: SHARED_SCHOOL_CONTACT_MESSAGE,
-                });
-            }
+            await assertHoldContactStillSafe(hold, userKey, 'resend');
             const resendCode = getEscrowEnclave().resendCode;
             if (!resendCode) throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             await enclaveOperation(() =>
@@ -1742,6 +1758,7 @@ export const escrowRouter = t.router({
             )
                 throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             await assertFreshEscrowBlob(userKey.escrowBlob);
+            await assertHoldContactStillSafe(hold, userKey, 'complete');
             const encryptedAuthShare = findAuthShareByVersion(userKey, hold.shareVersion);
             if (!encryptedAuthShare || !environment.SEED) {
                 throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
