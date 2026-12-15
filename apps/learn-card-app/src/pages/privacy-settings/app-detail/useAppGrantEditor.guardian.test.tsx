@@ -119,7 +119,7 @@ describe('app page save under the guardian gate', () => {
     it('asks a supervised account for the PIN once per save', async () => {
         const { result } = renderHook(() => useAppGrantEditor(record()));
         await act(() =>
-            result.current.save(terms(['general_preferences', 'coordination_context']))
+            result.current.save(() => terms(['general_preferences', 'coordination_context']))
         );
         expect(state.updateTerms).toHaveBeenCalledOnce();
         expect(state.allowHcp).toHaveBeenCalledOnce();
@@ -131,7 +131,7 @@ describe('app page save under the guardian gate', () => {
         state.cannotUse.mockResolvedValue(['coordination_context']);
         const { result } = renderHook(() => useAppGrantEditor(record(true)));
         await act(() =>
-            result.current.save(terms(['general_preferences', 'coordination_context']))
+            result.current.save(() => terms(['general_preferences', 'coordination_context']))
         );
         expect(state.updateTerms).toHaveBeenCalledTimes(2);
         expect(state.pinPrompts).toBe(1);
@@ -141,7 +141,7 @@ describe('app page save under the guardian gate', () => {
         state.allowHcp.mockRejectedValue(new Error('grant failed'));
         const { result } = renderHook(() => useAppGrantEditor(record()));
         await act(() =>
-            result.current.save(terms(['general_preferences', 'coordination_context']))
+            result.current.save(() => terms(['general_preferences', 'coordination_context']))
         );
         expect(state.updateTerms).toHaveBeenCalledTimes(2);
         expect(state.pinPrompts).toBe(1);

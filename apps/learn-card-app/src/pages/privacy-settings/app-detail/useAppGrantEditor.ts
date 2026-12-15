@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ConsentFlowTerms } from '@learncard/types';
 import { ToastTypeEnum, useToast, useUpdateTerms, useWallet } from 'learn-card-base';
@@ -14,12 +14,20 @@ import {
     useAudienceReviewOncePerVisit,
 } from './useAudienceReviewOncePerVisit';
 
+/** One edit, applied to whatever the terms are when its turn to save comes. */
+export type TermsChange = (terms: ConsentFlowTerms) => ConsentFlowTerms;
+
 export type GrantEditor = {
-    /** The terms on screen: the saved ones, or a change that is saving. */
+    /** The terms on screen: the saved ones with every change still saving applied. */
     terms: ConsentFlowTerms;
     saving: boolean;
-    /** Saves right away (there is no Save button). Reverts and shows an error on failure. */
-    save: (next: ConsentFlowTerms) => Promise<void>;
+    /**
+     * Saves right away (there is no Save button). Changes save one at a time, each on top
+     * of the last one saved, so a setter held from an earlier render (the AI sessions
+     * modal keeps the ones from when it opened) never undoes another change. A change
+     * that fails is reverted with an error; the ones after it still save.
+     */
+    save: (change: TermsChange) => Promise<void>;
 };
 
 /**
@@ -41,16 +49,24 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
         details.uri,
         { reviewAudience }
     );
-    const [pending, setPending] = useState<ConsentFlowTerms | null>(null);
-    const [saving, setSaving] = useState(false);
-    const terms = pending ?? record.terms;
+    // Changes not settled yet, oldest first. Each leaves the queue when its save settles.
+    const [queued, setQueued] = useState<TermsChange[]>([]);
+    // The terms as the last save left them; each queued change builds on them. The record
+    // can lag behind a save (its refetch reaches the page later), so it only replaces them
+    // when it changes while nothing is saving.
+    const saved = useRef(record.terms);
+    const tail = useRef<Promise<void>>(Promise.resolve());
+    const inFlight = useRef(0);
+    useEffect(() => {
+        if (inFlight.current === 0) saved.current = record.terms;
+    }, [record.terms]);
+    const terms = queued.reduce((current, change) => change(current), record.terms);
 
-    const save = async (next: ConsentFlowTerms) => {
-        const before = terms;
-        setPending(next);
-        setSaving(true);
+    const saveOne = async (change: TermsChange) => {
+        const before = saved.current;
+        const next = change(before);
         let ran = false;
-        let saved = false;
+        let wrote = false;
         let reconnect: string[] = [];
         const submit = (submitted: ConsentFlowTerms) =>
             updateTerms({
@@ -63,7 +79,8 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
             await guardedAction(async () => {
                 ran = true;
                 await submit(next);
-                saved = true;
+                wrote = true;
+                saved.current = next;
                 const was = chosenHcpCategories(before, details.contract);
                 const chosen = chosenHcpCategories(next, details.contract);
                 const added = chosen.filter(category => !was.includes(category));
@@ -80,6 +97,7 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
                         const kept = chosen.filter(category => !reconnect.includes(category));
                         const reverted = { ...next, hcp: { categories: kept } };
                         await submit(reverted);
+                        saved.current = reverted;
                     }
                 } else {
                     // Only agents the person already connected: editing terms here must
@@ -106,20 +124,33 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
         } catch (error) {
             // The terms saved but the grant step after them failed: put the terms back so
             // they and the HCP grant agree, and the person can try the change again.
-            if (saved) await submit(before).catch(() => undefined);
+            if (wrote) {
+                saved.current = before;
+                await submit(before).catch(() => undefined);
+            }
             // Cancelling the recipient review is a choice, not a failure: just revert.
             if (error instanceof AudienceReviewCancelled) return;
             presentToast(m['error.generic'](), {
                 type: ToastTypeEnum.Error,
                 hasDismissButton: true,
             });
-        } finally {
-            // The saved terms are refetched before updateTerms resolves, so the record
-            // now shows what was saved; on failure it still shows what was there.
-            setPending(null);
-            setSaving(false);
         }
     };
 
-    return { terms, saving, save };
+    const save = (change: TermsChange): Promise<void> => {
+        inFlight.current += 1;
+        setQueued(current => [...current, change]);
+        const run = tail.current
+            .then(() => saveOne(change))
+            .finally(() => {
+                inFlight.current -= 1;
+                // The saved terms are refetched before updateTerms resolves, so the record
+                // now shows this change; on failure it still shows what was there.
+                setQueued(current => current.slice(1));
+            });
+        tail.current = run.catch(() => undefined);
+        return run;
+    };
+
+    return { terms, saving: queued.length > 0, save };
 };

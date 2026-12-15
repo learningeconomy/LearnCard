@@ -1,10 +1,10 @@
 import type { ConsentFlowContract, ConsentFlowTerms } from '@learncard/types';
+import type { HcpGrant } from 'learn-card-base/hcp/useHcp';
 
 import * as m from '../../../paraglide/messages.js';
 import {
     chosenHcpCategories,
     contractHcpAccess,
-    contractHcpCategories,
     toggleHcpCategory,
 } from '../../consentFlow/hcpTerms';
 import type { WriteMode } from '../../consentFlow/ConsentFlowWriteSharingItem';
@@ -32,24 +32,45 @@ export type AreaRow = {
     id: AppAreaId;
     category: string;
     private: boolean;
-    /** The contract asks for this area, so the person can turn it on. */
+    /** The contract lets the app read this area, so the person can turn it on. */
     requested: boolean;
+    /**
+     * The contract only lets the app suggest additions here, never read it. Such an area is
+     * never on under What it can see; its choice stays as it is in the terms.
+     */
+    suggestOnly: boolean;
+    /** The app may also suggest additions here: turning it off stops those too. */
+    alsoSuggests: boolean;
     on: boolean;
 };
 
+/**
+ * One row per area for What it can see. Only reading counts: the terms hold one choice per
+ * category (`terms.hcp.categories`) and the grant gives the contract's actions for it, so
+ * read and suggest can't be chosen apart. A write-only area shows off and can't be turned on
+ * here, and a read-and-suggest area says that turning it off stops both.
+ */
 export const areaRows = (
     terms: ConsentFlowTerms | undefined,
     contract: ConsentFlowContract | undefined
 ): AreaRow[] => {
-    const requested = new Set(contractHcpCategories(contract));
+    const access = contractHcpAccess(contract);
+    const readable = new Set(access.read);
+    const suggestable = new Set(access.suggest);
     const chosen = new Set(chosenHcpCategories(terms, contract));
-    return APP_AREAS.map(area => ({
-        id: area.id,
-        category: area.category,
-        private: area.private,
-        requested: requested.has(area.category),
-        on: chosen.has(area.category),
-    }));
+    return APP_AREAS.map(area => {
+        const reads = readable.has(area.category);
+        const suggests = suggestable.has(area.category);
+        return {
+            id: area.id,
+            category: area.category,
+            private: area.private,
+            requested: reads,
+            suggestOnly: !reads && suggests,
+            alsoSuggests: reads && suggests,
+            on: reads && chosen.has(area.category),
+        };
+    });
 };
 
 /** The terms with one area switched on or off. Areas the contract never asked for can't be. */
@@ -154,7 +175,29 @@ export const writeModeLabel = (mode: WriteMode): string => {
     }
 };
 
-export const untilText = (expiresAt: string | undefined): string =>
+/**
+ * When the app's HCP access under this contract ends, from the person's active grants:
+ * null when it lasts until they stop sharing, undefined when no grant comes from this
+ * contract. With a grant per agent, access lasts until the last one ends.
+ */
+export const hcpAccessEndsAt = (
+    grants: readonly Pick<HcpGrant, 'source' | 'expiresAt'>[] | undefined,
+    contractUri: string
+): string | null | undefined => {
+    const ends = (grants ?? [])
+        .filter(
+            grant => grant.source.type === 'consentflow' && grant.source.contractUri === contractUri
+        )
+        .map(grant => grant.expiresAt);
+    let last: string | undefined;
+    for (const end of ends) {
+        if (end === null) return null;
+        if (last === undefined || Date.parse(end) > Date.parse(last)) last = end;
+    }
+    return last;
+};
+
+export const untilText = (expiresAt: string | null | undefined): string =>
     expiresAt ? m['hcp.apps.until']({ date: formatWhen(expiresAt) }) : m['hcp.apps.untilStopped']();
 
 export const areaTitle = (area: AppAreaId): string => {

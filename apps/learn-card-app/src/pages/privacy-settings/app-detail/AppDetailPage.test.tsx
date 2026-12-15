@@ -1,11 +1,14 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import type { ConsentFlowTerms } from '@learncard/types';
+import { curriedStateSlice } from '@learncard/helpers';
+import type { Updater } from 'use-immer';
 
 import AppDetailPage from './AppDetailPage';
 import { appDetailPath } from './appDetailRoute';
+import { untilText } from './appDetailModel';
 
 const state = vi.hoisted(() => ({
     records: [] as unknown[],
@@ -17,6 +20,9 @@ const state = vi.hoisted(() => ({
     modal: null as React.ReactNode,
     closeModal: vi.fn(),
     reviewAudience: vi.fn(),
+    grants: [] as unknown[],
+    // The read setter from the first render, as the AI sessions modal keeps it.
+    setRead: null as Updater<ConsentFlowTerms['read']> | null,
     audience: {
         uri: 'lc:network:localhost%3A4000/trpc:contract:claude',
         owner: { did: 'did:web:owner' },
@@ -91,7 +97,15 @@ vi.mock('../../../helpers/contract.helpers', () => ({
     isVerifiableDataContractCategory: (category: string) => category.startsWith('VerifiableData:'),
 }));
 vi.mock('../../hcp/useHcpEnabled', () => ({ useHcpEnabled: () => true }));
-vi.mock('../../consentFlow/ConsentFlowReadSharing', () => ({ default: () => null }));
+vi.mock('learn-card-base/hcp/useHcp', () => ({
+    useHcpGrants: () => ({ data: state.grants, isPending: false }),
+}));
+vi.mock('../../consentFlow/ConsentFlowReadSharing', () => ({
+    default: ({ setState }: { setState: Updater<ConsentFlowTerms['read']> }) => {
+        state.setRead ??= setState;
+        return null;
+    },
+}));
 vi.mock('../../consentFlow/ConsentFlowPrivacyAndData', () => ({ default: () => null }));
 vi.mock('../../../components/data-sharing/XApiDataFeedModal', () => ({ default: () => null }));
 vi.mock('../../../components/contract-requests/AddReferralOutcomeButton', () => ({
@@ -105,14 +119,22 @@ const record = ({
     write = { Achievement: false } as Record<string, boolean>,
     canWrite,
     oauth = false,
+    reads = [],
+    categoryActions,
+    expiresAt,
 }: {
     hcp?: string[];
     write?: Record<string, boolean>;
     canWrite?: Record<string, boolean>;
     oauth?: boolean;
+    /** Credential categories the contract reads; the terms share each one. */
+    reads?: string[];
+    categoryActions?: Record<string, ('read' | 'write')[]>;
+    expiresAt?: string;
 } = {}) => ({
     uri: TERMS_URI,
     status: 'live',
+    expiresAt,
     contract: {
         uri: oauth
             ? 'lc:network:localhost%3A4000/trpc:contract:hcp-oauth-abc'
@@ -120,7 +142,12 @@ const record = ({
         name: 'Claude Code',
         owner: { did: 'did:web:owner' },
         contract: {
-            read: { credentials: { categories: {} }, personal: {} },
+            read: {
+                credentials: {
+                    categories: Object.fromEntries(reads.map(c => [c, { required: false }])),
+                },
+                personal: {},
+            },
             write: {
                 credentials: { categories: { Achievement: { required: false } } },
                 personal: {},
@@ -135,13 +162,21 @@ const record = ({
                     'health_context',
                 ],
                 actions: ['read', 'write'],
+                categoryActions,
                 purposes: [{ id: 'p', description: 'Use your info in Claude Code' }],
                 duration: 'PT4H',
             },
         },
     },
     terms: {
-        read: { credentials: { categories: {} }, personal: {} },
+        read: {
+            credentials: {
+                categories: Object.fromEntries(
+                    reads.map(c => [c, { sharing: true, shareAll: true, shared: [] }])
+                ),
+            },
+            personal: {},
+        },
         write: { credentials: { categories: write, canWrite }, personal: {} },
         hcp: { categories: hcp },
     } as ConsentFlowTerms,
@@ -164,6 +199,8 @@ describe('AppDetailPage', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         state.modal = null;
+        state.setRead = null;
+        state.grants = [];
         state.records = [record()];
         state.updateTerms.mockResolvedValue(true);
         state.reviewAudience.mockResolvedValue(undefined);
@@ -437,5 +474,181 @@ describe('AppDetailPage', () => {
         state.records = [];
         show();
         expect(screen.getByText("This app isn't connected anymore")).toBeInTheDocument();
+    });
+
+    describe('AI sessions: changes from one modal', () => {
+        const AI = ['AI Summary', 'AI Topic'];
+        const OFF = { shareAll: false, sharing: false, shared: [] };
+        // The setter the modal holds for one category, built as ConsentFlowReadSharing builds
+        // it, from the read setter of the render when the modal opened.
+        const modalSetter = (category: string) => {
+            const updateSlice = curriedStateSlice(state.setRead!);
+            const updateCredentials = updateSlice('credentials');
+            const updateCategories = curriedStateSlice(updateCredentials)('categories');
+            return curriedStateSlice(updateCategories)(category);
+        };
+        const sharing = (terms: ConsentFlowTerms) =>
+            Object.fromEntries(AI.map(c => [c, terms.read.credentials.categories[c]?.sharing]));
+        const current = () => (state.records[0] as { terms: ConsentFlowTerms }).terms;
+        // Like the real save: the record is refetched before updateTerms resolves.
+        const persist = (input: { terms: ConsentFlowTerms }) => {
+            state.records = [{ ...(state.records[0] as object), terms: input.terms }];
+            return true;
+        };
+
+        beforeEach(() => {
+            state.records = [record({ reads: AI })];
+            state.updateTerms.mockImplementation(async input => persist(input));
+        });
+
+        it('keeps both when two are turned off one after the other', async () => {
+            show();
+            const [summary, topic] = AI.map(modalSetter);
+            act(() => summary(OFF));
+            await waitFor(() => expect(state.presentToast).toHaveBeenCalledTimes(1));
+            act(() => topic(OFF));
+            await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(2));
+            expect(sharing(submitted(1))).toEqual({ 'AI Summary': false, 'AI Topic': false });
+            expect(sharing(current())).toEqual({ 'AI Summary': false, 'AI Topic': false });
+        });
+
+        it('keeps both when the second is turned off while the first is saving', async () => {
+            let release = () => {};
+            state.updateTerms.mockImplementationOnce(async input => {
+                await new Promise<void>(resolve => {
+                    release = resolve;
+                });
+                return persist(input);
+            });
+            show();
+            const [summary, topic] = AI.map(modalSetter);
+            act(() => summary(OFF));
+            await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(1));
+            act(() => topic(OFF));
+            // One save at a time: the second waits for the first.
+            await new Promise(resolve => setTimeout(resolve, 20));
+            expect(state.updateTerms).toHaveBeenCalledTimes(1);
+            release();
+            await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(2));
+            expect(sharing(submitted(0))).toEqual({ 'AI Summary': false, 'AI Topic': true });
+            expect(sharing(submitted(1))).toEqual({ 'AI Summary': false, 'AI Topic': false });
+            expect(sharing(current())).toEqual({ 'AI Summary': false, 'AI Topic': false });
+        });
+
+        it('saves the second on its own when the first fails', async () => {
+            state.updateTerms.mockRejectedValueOnce(new Error('offline'));
+            show();
+            const [summary, topic] = AI.map(modalSetter);
+            act(() => summary(OFF));
+            act(() => topic(OFF));
+            await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(2));
+            expect(sharing(submitted(1))).toEqual({ 'AI Summary': true, 'AI Topic': false });
+            expect(sharing(current())).toEqual({ 'AI Summary': true, 'AI Topic': false });
+            await waitFor(() =>
+                expect(state.presentToast).toHaveBeenCalledWith(
+                    'Something went wrong. Please try again.',
+                    {
+                        type: 'error',
+                        hasDismissButton: true,
+                    }
+                )
+            );
+        });
+    });
+
+    describe('For how long', () => {
+        const CONTRACT = 'lc:network:localhost%3A4000/trpc:contract:claude';
+        const duration = () => screen.getByTestId('app-detail-duration');
+
+        it('shows when the HCP grant ends for an ongoing consent with a 4-hour grant', () => {
+            const grantEnds = '2026-12-15T21:00:00.000Z';
+            state.grants = [
+                { source: { type: 'consentflow', contractUri: CONTRACT }, expiresAt: grantEnds },
+            ];
+            show();
+            expect(within(duration()).getByText(untilText(grantEnds))).toBeInTheDocument();
+            expect(within(duration()).queryByText('Until you stop sharing')).toBeNull();
+        });
+
+        it('shows until you stop sharing for an ongoing grant under a time-limited consent', () => {
+            state.records = [record({ expiresAt: '2027-01-01T00:00:00.000Z' })];
+            state.grants = [
+                { source: { type: 'consentflow', contractUri: CONTRACT }, expiresAt: null },
+            ];
+            show();
+            expect(within(duration()).getByText('Until you stop sharing')).toBeInTheDocument();
+        });
+
+        it("uses the consent's end when no grant comes from this contract", () => {
+            const consentEnds = '2027-01-01T00:00:00.000Z';
+            state.records = [record({ expiresAt: consentEnds })];
+            state.grants = [
+                {
+                    source: { type: 'consentflow', contractUri: 'lc:other:contract:x' },
+                    expiresAt: '2026-12-15T21:00:00.000Z',
+                },
+                { source: { type: 'direct' }, expiresAt: null },
+            ];
+            show();
+            expect(within(duration()).getByText(untilText(consentEnds))).toBeInTheDocument();
+        });
+    });
+
+    describe('reading and suggesting', () => {
+        it('never shows a suggest-only area as on under What it can see', () => {
+            state.records = [
+                record({
+                    hcp: ['general_preferences', 'coordination_context'],
+                    categoryActions: { coordination_context: ['write'] },
+                }),
+            ];
+            show();
+            expect(areaSwitch('My schedule')).toHaveAttribute('aria-checked', 'false');
+            expect(areaSwitch('My schedule')).toHaveAttribute('aria-disabled', 'true');
+            expect(
+                screen.getByText('Claude Code can only suggest additions here')
+            ).toBeInTheDocument();
+            // Its choice still stands, so the app can still suggest there.
+            expect(
+                screen.getByText('Suggestions wait in Your info until you accept them.')
+            ).toBeInTheDocument();
+        });
+
+        it('leaves a suggest-only area chosen when another area is turned off', async () => {
+            state.records = [
+                record({
+                    hcp: ['general_preferences', 'coordination_context'],
+                    categoryActions: { coordination_context: ['write'] },
+                }),
+            ];
+            show();
+            fireEvent.click(areaSwitch('How I like to talk'));
+            await waitFor(() => expect(state.updateTerms).toHaveBeenCalledOnce());
+            expect(submitted().hcp?.categories).toEqual(['coordination_context']);
+        });
+
+        it('says that turning off an area the app also suggests to stops both', () => {
+            show();
+            expect(
+                screen.getByText(
+                    'Turning an area off also stops Claude Code suggesting additions to it.'
+                )
+            ).toBeInTheDocument();
+        });
+
+        it('says nothing about suggestions when the app only reads', () => {
+            const readOnly = Object.fromEntries(
+                [
+                    'general_preferences',
+                    'education_learner_profile',
+                    'coordination_context',
+                    'purchase_history_preferences',
+                    'health_context',
+                ].map(c => [c, ['read' as const]])
+            );
+            state.records = [record({ categoryActions: readOnly })];
+            show();
+            expect(screen.queryByText(/also stops Claude Code suggesting/)).toBeNull();
+        });
     });
 });

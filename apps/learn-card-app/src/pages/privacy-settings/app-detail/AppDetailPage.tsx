@@ -14,6 +14,7 @@ import {
 } from 'learn-card-base';
 import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
 import { useConsentedContracts } from 'learn-card-base/hooks/useConsentedContracts';
+import { useHcpGrants } from 'learn-card-base/hcp/useHcp';
 import { AppToggle } from 'learn-card-base/ui/controls/AppToggle';
 import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 import { curriedStateSlice } from '@learncard/helpers';
@@ -42,6 +43,7 @@ import {
     areaRows,
     areaTitle,
     credentialWriteRows,
+    hcpAccessEndsAt,
     untilText,
     withArea,
     withWriteMode,
@@ -106,13 +108,20 @@ const YourInfoAreas: React.FC<{ record: ConsentedContract; editor: GrantEditor }
 }) => {
     const contract = record.contract.contract;
     const app = record.contract.name;
+    const rows = areaRows(editor.terms, contract);
     return (
         <GlassCard className="p-4" data-testid="app-detail-your-info">
             <h3 className="text-[15px] font-semibold leading-normal text-grayscale-900">
                 {m['hcp.access.title']()}
             </h3>
+            {/* One choice per area covers reading and suggesting, so say that off stops both. */}
+            {rows.some(row => row.alsoSuggests) && (
+                <p className="text-xs leading-normal text-grayscale-600">
+                    {m['appDetail.offStopsSuggestions']({ app })}
+                </p>
+            )}
             <ul className="mt-1 flex flex-col">
-                {areaRows(editor.terms, contract).map(row => {
+                {rows.map(row => {
                     const title = areaTitle(row.id);
                     return (
                         <li
@@ -126,7 +135,9 @@ const YourInfoAreas: React.FC<{ record: ConsentedContract; editor: GrantEditor }
                                 </span>
                                 {!row.requested && (
                                     <span className="text-xs text-grayscale-600">
-                                        {m['appDetail.notRequested']({ app })}
+                                        {row.suggestOnly
+                                            ? m['appDetail.suggestOnlyArea']({ app })
+                                            : m['appDetail.notRequested']({ app })}
                                     </span>
                                 )}
                             </div>
@@ -142,7 +153,9 @@ const YourInfoAreas: React.FC<{ record: ConsentedContract; editor: GrantEditor }
                                             : m['appDetail.areaLabel']({ area: title, app })
                                     }
                                     onCheckedChange={on =>
-                                        void editor.save(withArea(editor.terms, contract, row, on))
+                                        void editor.save(terms =>
+                                            withArea(terms, contract, row, on)
+                                        )
                                     }
                                 />
                             </span>
@@ -203,10 +216,13 @@ const LearnCardData: React.FC<{ record: ConsentedContract; editor: GrantEditor }
     if (!hasCategories && !hasProfileData) return null;
 
     const read = editor.terms.read;
+    // The AI sessions modal keeps these setters from when it opened, so each change is
+    // applied to the terms when it saves, not to the terms on screen now.
     const setRead = curriedStateSlice<ConsentFlowTerms>(updater => {
-        const draft = structuredClone(editor.terms);
-        const next = typeof updater === 'function' ? (updater(draft) ?? draft) : updater;
-        void editor.save(next);
+        void editor.save(terms => {
+            const draft = structuredClone(terms);
+            return typeof updater === 'function' ? (updater(draft) ?? draft) : updater;
+        });
     })('read');
 
     return (
@@ -261,7 +277,9 @@ const CredentialWriteMode: React.FC<{
                 value={row.mode}
                 disabled={editor.saving}
                 options={row.options.map(mode => ({ value: mode, label: writeModeLabel(mode) }))}
-                onChange={mode => void editor.save(withWriteMode(editor.terms, row.category, mode))}
+                onChange={mode =>
+                    void editor.save(terms => withWriteMode(terms, row.category, mode))
+                }
             />
         </div>
     );
@@ -316,7 +334,8 @@ const WhatItCanAdd: React.FC<{
  * sharing) is built separately; pass it as children to render it above the line.
  */
 export const AppDetailDuration: React.FC<{
-    expiresAt: string | undefined;
+    /** When access ends; null or undefined: until the person stops sharing. */
+    expiresAt: string | null | undefined;
     children?: React.ReactNode;
 }> = ({ expiresAt, children }) => (
     <section aria-labelledby="app-detail-duration" className="flex flex-col gap-3">
@@ -327,6 +346,20 @@ export const AppDetailDuration: React.FC<{
         </GlassCard>
     </section>
 );
+
+/**
+ * For how long, for an app with HCP access: that ends with the app's grant, which can be
+ * shorter than the consent (an OAuth sign-in's grant lasts hours). With no grant from
+ * this contract, the consent's own end applies.
+ */
+const HcpGrantDuration: React.FC<{ contractUri: string; consentExpiresAt?: string }> = ({
+    contractUri,
+    consentExpiresAt,
+}) => {
+    const grants = useHcpGrants('active');
+    const grantEnds = hcpAccessEndsAt(grants.data, contractUri);
+    return <AppDetailDuration expiresAt={grantEnds === undefined ? consentExpiresAt : grantEnds} />;
+};
 
 const StopSharingConfirm: React.FC<{
     app: string;
@@ -557,7 +590,11 @@ const AppDetailContent: React.FC<{ record: ConsentedContract }> = ({ record }) =
 
             <WhatItCanAdd record={record} editor={editor} showYourInfo={showYourInfo} />
 
-            <AppDetailDuration expiresAt={record.expiresAt} />
+            {showYourInfo ? (
+                <HcpGrantDuration contractUri={details.uri} consentExpiresAt={record.expiresAt} />
+            ) : (
+                <AppDetailDuration expiresAt={record.expiresAt} />
+            )}
 
             <section aria-labelledby="app-detail-activity" className="flex flex-col gap-3">
                 <SectionHeader id="app-detail-activity" title={m['hcp.tabs.activity']()} />

@@ -5212,6 +5212,8 @@
         "canAdd": "What it can add",
         "suggestHint": "Suggestions wait in Your info until you accept them.",
         "notRequested": "{{app}} didn't ask for this",
+        "suggestOnlyArea": "{{app}} can only suggest additions here",
+        "offStopsSuggestions": "Turning an area off also stops {{app}} suggesting additions to it.",
         "areaLabel": "{{area}} for {{app}}",
         "privateAreaLabel": "{{area}}, private, for {{app}}",
         "private": "Private",

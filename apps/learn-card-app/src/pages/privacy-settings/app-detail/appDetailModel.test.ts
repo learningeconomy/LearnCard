@@ -7,6 +7,7 @@ import {
     areaTitle,
     areaTitlesFor,
     credentialWriteRows,
+    hcpAccessEndsAt,
     withArea,
     withWriteMode,
     yourInfoWriteMode,
@@ -141,5 +142,70 @@ describe('appDetailPath', () => {
         expect(appDetailPath('lc:network:localhost%3A4000/trpc:terms:abc')).toBe(
             '/privacy-and-data/apps/lc%3Anetwork%3Alocalhost%253A4000%2Ftrpc%3Aterms%3Aabc'
         );
+    });
+});
+
+describe('app detail areas: reading and suggesting', () => {
+    const writeOnly = {
+        ...contract,
+        hcp: { ...contract.hcp, categoryActions: { coordination_context: ['write'] } },
+    } as unknown as ConsentFlowContract;
+    const row = (rows: ReturnType<typeof areaRows>, id: string) =>
+        rows.find(item => item.id === id)!;
+
+    it('never shows a suggest-only area as on or lets it be switched here', () => {
+        const before = terms(['general_preferences', 'coordination_context']);
+        const schedule = row(areaRows(before, writeOnly), 'mySchedule');
+        expect(schedule).toMatchObject({ requested: false, suggestOnly: true, on: false });
+        expect(withArea(before, writeOnly, schedule, false)).toBe(before);
+        // Its choice stands, so the app can still suggest there.
+        expect(yourInfoWriteMode(before, writeOnly)).toBe('suggest');
+    });
+
+    it('turning off a read area leaves a suggest-only area chosen', () => {
+        const before = terms(['general_preferences', 'coordination_context']);
+        const talk = row(areaRows(before, writeOnly), 'howITalk');
+        expect(withArea(before, writeOnly, talk, false).hcp?.categories).toEqual([
+            'coordination_context',
+        ]);
+    });
+
+    it('marks the areas where the app reads and suggests', () => {
+        const rows = areaRows(terms(['coordination_context']), contract);
+        expect(rows.filter(item => item.alsoSuggests).map(item => item.id)).toEqual(['mySchedule']);
+        expect(rows.some(item => item.suggestOnly)).toBe(false);
+    });
+});
+
+describe('hcpAccessEndsAt', () => {
+    const CONTRACT = 'lc:network:x:contract:a';
+    const grant = (contractUri: string, expiresAt: string | null) => ({
+        source: { type: 'consentflow' as const, contractUri, contractVersion: 1 },
+        expiresAt,
+    });
+
+    it('is undefined when no grant comes from the contract', () => {
+        expect(hcpAccessEndsAt(undefined, CONTRACT)).toBeUndefined();
+        expect(
+            hcpAccessEndsAt(
+                [
+                    grant('lc:network:x:contract:b', null),
+                    { source: { type: 'direct' }, expiresAt: null },
+                ],
+                CONTRACT
+            )
+        ).toBeUndefined();
+    });
+
+    it("is the grant's end, the last one with several agents, and null when one is ongoing", () => {
+        const early = '2026-12-15T18:00:00.000Z';
+        const late = '2026-12-15T21:00:00.000Z';
+        expect(hcpAccessEndsAt([grant(CONTRACT, early)], CONTRACT)).toBe(early);
+        expect(hcpAccessEndsAt([grant(CONTRACT, late), grant(CONTRACT, early)], CONTRACT)).toBe(
+            late
+        );
+        expect(
+            hcpAccessEndsAt([grant(CONTRACT, early), grant(CONTRACT, null)], CONTRACT)
+        ).toBeNull();
     });
 });
