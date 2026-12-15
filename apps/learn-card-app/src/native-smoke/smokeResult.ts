@@ -25,6 +25,7 @@ export type SmokePlatformAlert = {
     device?: string;
     os?: string;
     scheduled?: false;
+    flakyCount?: number;
     reason?: string;
     lastCheckpoint?: SmokeCheckpoint;
     sessionUrl?: string | null;
@@ -39,6 +40,8 @@ export type SmokeDeviceRun = {
     platform: SmokePlatform;
     device: string;
     run: number;
+    attempt?: number;
+    sampleId?: string;
     status: SmokeRunStatus;
     durationSeconds: number | null;
     buildId: string | null;
@@ -180,6 +183,26 @@ const evidenceLabel = (run: SmokeDeviceRun): string => {
     return media.length ? `GitHub evidence (${media.join(' and ')})` : 'GitHub evidence';
 };
 
+// A retry belongs to the same framework/device and requested repeat as its first attempt.
+const recovered = (runs: SmokeDeviceRun[], run: SmokeDeviceRun): boolean =>
+    (run.attempt ?? 1) === 1 &&
+    run.status !== 'passed' &&
+    runs.some(
+        candidate =>
+            (run.sampleId
+                ? candidate.sampleId === run.sampleId
+                : candidate.device === run.device) &&
+            candidate.run === run.run &&
+            candidate.attempt === 2 &&
+            candidate.status === 'passed'
+    );
+
+const flakyCount = (runs: SmokeDeviceRun[]): number =>
+    runs.filter(run => recovered(runs, run)).length;
+
+export const unresolvedFailure = (runs: SmokeDeviceRun[]): SmokeDeviceRun | undefined =>
+    runs.find(run => run.status !== 'passed' && !recovered(runs, run));
+
 export const smokePlatformAlerts = (
     files: SmokeResultFile[],
     missingPlatforms: SmokePlatform[],
@@ -188,7 +211,9 @@ export const smokePlatformAlerts = (
 ): SmokePlatformAlert[] =>
     EXPECTED_PLATFORMS.map(platform => {
         const file = files.find(candidate => candidate.platform === platform);
-        const failure = file?.runs.find(sample => sample.status !== 'passed');
+        const failure =
+            file &&
+            (unresolvedFailure(file.runs) ?? file.runs.find(sample => sample.status !== 'passed'));
         const run = failure ?? file?.runs[0];
         if (!run) {
             return file || missingPlatforms.includes(platform)
@@ -209,7 +234,10 @@ export const smokePlatformAlerts = (
             sessionUrl: run.sessionUrl,
             evidenceUrl: evidenceUrls[platform],
             evidenceLabel: evidenceLabel(run),
+            flakyCount: file ? flakyCount(file.runs) : 0,
         };
+        const cleanupUnconfirmed = file?.cleanup?.status !== 'deleted';
+        const cleanupDetail = file?.cleanup?.detail ? safeSmokeText(file.cleanup.detail) : '';
         if (failure) {
             const media = failureMedia[platform];
             const logWarning = failure.assertion
@@ -222,7 +250,12 @@ export const smokePlatformAlerts = (
             alert.videoUrl = githubArtifactUrl(media?.videoUrl);
             alert.screenshotUrl = githubArtifactUrl(media?.screenshotUrl);
             alert.reason = [
-                failureClassFor(failure),
+                ...(cleanupUnconfirmed
+                    ? ['infra — device pool cleanup unconfirmed', cleanupDetail]
+                    : []),
+                cleanupUnconfirmed && failureClassFor(failure) === 'infra'
+                    ? ''
+                    : failureClassFor(failure),
                 failure.failedCheckpoint
                     ? `failed at ${failure.failedCheckpoint}`
                     : 'failed checkpoint: unavailable',
@@ -233,15 +266,14 @@ export const smokePlatformAlerts = (
             ]
                 .filter(Boolean)
                 .join(' — ');
-        } else if (file?.cleanup?.status !== 'deleted') {
-            const detail = file?.cleanup?.detail ? safeSmokeText(file.cleanup.detail) : '';
+        } else if (cleanupUnconfirmed) {
             alert.reason = [
                 'infra',
                 'device pool cleanup unconfirmed',
                 'failed checkpoint: unavailable',
                 `last checkpoint: ${run.lastCheckpoint ?? 'unavailable'}`,
                 'assertion: unavailable',
-                detail,
+                cleanupDetail,
             ]
                 .filter(Boolean)
                 .join(' — ');
@@ -299,7 +331,7 @@ export const renderSmokeSummary = (
         const failureClass = failed ? failureClassFor(run) : '—';
         const failedCheckpoint = failed ? (run.failedCheckpoint ?? 'unavailable') : '—';
         lines.push(
-            `| ${escapeCell(run.platform)} | ${escapeCell(device)} | ${run.run} | ${escapeCell(result)} | ${run.lastCheckpoint ?? 'unavailable'} | ${failedCheckpoint} | ${failureClass} | ${duration} | ${link} |`
+            `| ${escapeCell(run.platform)} | ${escapeCell(device)} | ${run.run}${run.attempt === 2 ? ' (retry)' : ''} | ${escapeCell(result)} | ${run.lastCheckpoint ?? 'unavailable'} | ${failedCheckpoint} | ${failureClass} | ${duration} | ${link} |`
         );
     }
 
@@ -310,7 +342,11 @@ export const renderSmokeSummary = (
             ...(run.evidenceWarnings ?? []),
         ].flatMap(note => (note ? [escapeCell(note)] : []));
         if (run.failedTest) notes.unshift(escapeMarkdown(safeSmokeTestName(run.failedTest)));
-        if (notes.length) lines.push('', `- ${run.platform} run ${run.run}: ${notes.join(' · ')}`);
+        if (notes.length)
+            lines.push(
+                '',
+                `- ${run.platform} run ${run.run}${run.attempt === 2 ? ' (retry)' : ''}: ${notes.join(' · ')}`
+            );
     }
 
     const failureAlerts = platformAlerts.filter(alert => alert.reason);
@@ -339,8 +375,13 @@ export const renderSmokeSummary = (
             );
             continue;
         }
-        const passed = platformRuns.filter(run => run.status === 'passed').length;
-        lines.push(`${platform}: ${passed}/${platformRuns.length} passed.`);
+        const samples = platformRuns.filter(run => run.attempt !== 2);
+        const passed = samples.filter(
+            run => run.status === 'passed' || recovered(platformRuns, run)
+        ).length;
+        lines.push(`${platform}: ${passed}/${samples.length} passed.`);
+        const flakes = flakyCount(platformRuns);
+        if (flakes) lines.push(`${platform}: ${flakes} flaky occurrence(s) passed on retry.`);
     }
 
     lines.push('', '### Temporary device-pool cleanup', '');
@@ -376,5 +417,5 @@ export const smokeReportFailed = (
         file =>
             file.cleanup?.status !== 'deleted' ||
             file.runs.length === 0 ||
-            file.runs.some(run => run.status !== 'passed')
+            Boolean(unresolvedFailure(file.runs))
     );
