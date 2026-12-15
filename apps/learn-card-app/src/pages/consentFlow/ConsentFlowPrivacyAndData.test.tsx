@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ConsentFlowContractDetails, ConsentFlowTerms } from '@learncard/types';
 import ConsentFlowPrivacyAndData from './ConsentFlowPrivacyAndData';
+import { grantDurationLabel, grantUntilText } from '../hcp/GrantDurationPicker';
 
 const state = vi.hoisted(() => ({
     updateTerms: vi.fn(),
@@ -11,6 +12,7 @@ const state = vi.hoisted(() => ({
     cannotUse: vi.fn(),
     presentToast: vi.fn(),
     invalidateQueries: vi.fn(),
+    grants: [] as unknown[],
 }));
 
 vi.mock('learn-card-base', () => ({
@@ -28,6 +30,9 @@ vi.mock('@tanstack/react-query', () => ({
 vi.mock('learn-card-base/hcp/allowFromTerms', () => ({
     allowHcpFromTerms: state.allowHcp,
     categoriesTheAppCannotUse: (...args: unknown[]) => state.cannotUse(...args),
+}));
+vi.mock('learn-card-base/hcp/useHcp', () => ({
+    useHcpGrants: () => ({ data: state.grants }),
 }));
 vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
     useBrandingConfig: () => ({ name: 'LearnCard' }),
@@ -186,8 +191,38 @@ describe('ConsentFlowPrivacyAndData HCP access (LC-2421)', () => {
         state.updateTerms.mockResolvedValue(undefined);
         state.allowHcp.mockResolvedValue({ granted: 1 });
         state.cannotUse.mockResolvedValue([]);
+        state.grants = [];
     });
     afterEach(cleanup);
+
+    describe('for how long (LC-2462)', () => {
+        const grant = (contractUri: string, expiresAt: string | null) => ({
+            source: { type: 'consentflow', contractUri },
+            expiresAt,
+        });
+        const howLong = () =>
+            within(screen.getByTestId('consent-hcp-access')).getByText('For how long')
+                .nextElementSibling;
+
+        it("shows when the person's live grant ends, not the contract's most", () => {
+            const end = '2026-12-15T05:00:00.000Z';
+            state.grants = [grant('lc:contract:other', null), grant(hcpDetails.uri, end)];
+            showHcp(['goals_and_constraints']);
+            expect(howLong()).toHaveTextContent(grantUntilText(end));
+            expect(howLong()).not.toHaveTextContent(grantDurationLabel('ongoing'));
+        });
+
+        it('shows until they stop sharing for an ongoing grant', () => {
+            state.grants = [grant(hcpDetails.uri, null)];
+            showHcp(['goals_and_constraints']);
+            expect(howLong()).toHaveTextContent(grantUntilText(null));
+        });
+
+        it("falls back to the contract's length when no app is connected", () => {
+            showHcp(['goals_and_constraints']);
+            expect(howLong()).toHaveTextContent(grantDurationLabel('ongoing'));
+        });
+    });
 
     it('saves a category switched off without issuing another grant', async () => {
         showHcp(['goals_and_constraints', 'health_context']);

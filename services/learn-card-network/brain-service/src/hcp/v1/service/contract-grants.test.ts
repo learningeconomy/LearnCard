@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CreateGrantInputSchema, type CreateGrantInput } from '../schemas';
-import type { HcpContract } from './deps';
+import type { HcpContract, HcpTerms } from './deps';
 import { queryEntries } from './entries';
 import { createGrant, getContractOffer, getGrant, listGrants } from './grants';
 import { listAudit } from './governance';
@@ -11,6 +11,7 @@ import {
     CLIENT_DID,
     grantInput,
     OTHER_CLIENT_DID,
+    SUBJECT_DID,
     PURPOSE,
     client,
     makeHarness,
@@ -298,5 +299,65 @@ describe('the duration the person picks (LC-2462)', () => {
         );
         for (const duration of ['48h', '7d', ''])
             expect(CreateGrantInputSchema.safeParse({ ...allow(), duration }).success).toBe(false);
+    });
+});
+
+describe('a terms edit re-issues the grant without lengthening it (LC-2462)', () => {
+    const TERMS = 'lc:network:brain.test/trpc:terms:edit';
+    const terms = (hcpCategories: string[]): HcpTerms => ({
+        uri: TERMS,
+        consenterDid: SUBJECT_DID,
+        contractId: 'tutor',
+        status: 'live',
+        expiresAt: null,
+        hcpCategories,
+    });
+    const withTerms = (duration?: string) =>
+        CreateGrantInputSchema.parse({
+            client: { id: CLIENT_DID },
+            source: { type: 'consentflow', contractUri: URI, contractVersion: 1, termsUri: TERMS },
+            ...(duration ? { duration } : {}),
+        });
+
+    it('keeps a 1 hour pick when Privacy & data adds a category', async () => {
+        const h = makeHarness();
+        publish(h, contract({}, { duration: 'ongoing' }));
+        h.terms.set(TERMS, terms(['goals_and_constraints']));
+        const first = await createGrant(h.deps, subject, withTerms('1h'));
+
+        h.advance(20 * 60 * 1000);
+        h.terms.set(TERMS, terms(['goals_and_constraints', 'education_learner_profile']));
+        const reissued = await createGrant(h.deps, subject, withTerms());
+
+        expect(reissued.grantType).toBe('temporary');
+        expect(Date.parse(reissued.expiresAt!)).toBeLessThanOrEqual(Date.parse(first.expiresAt!));
+        expect(reissued.expiresAt).toBe(first.expiresAt);
+        expect((await getGrant(h.deps, subject, first.grantId)).status).toBe('revoked');
+        expect(await searched(h, reissued.grantId)).toEqual([
+            'goals_and_constraints',
+            'education_learner_profile',
+        ]);
+
+        h.advance(40 * 60 * 1000);
+        await expect(searched(h, reissued.grantId)).rejects.toMatchObject(DENIED);
+    });
+
+    it('keeps an ongoing pick ongoing', async () => {
+        const h = makeHarness();
+        publish(h, contract({}, { duration: 'ongoing' }));
+        h.terms.set(TERMS, terms(['goals_and_constraints']));
+        await createGrant(h.deps, subject, withTerms('ongoing'));
+        h.terms.set(TERMS, terms(['goals_and_constraints', 'education_learner_profile']));
+        const reissued = await createGrant(h.deps, subject, withTerms());
+        expect(reissued).toMatchObject({ grantType: 'persistent', expiresAt: null });
+    });
+
+    it('still lets the person pick again when they consent again', async () => {
+        const h = makeHarness();
+        publish(h, contract({}, { duration: '24h' }));
+        h.terms.set(TERMS, terms(['goals_and_constraints']));
+        await createGrant(h.deps, subject, withTerms('1h'));
+        const again = await createGrant(h.deps, subject, withTerms('4h'));
+        expect(again.expiresAt).toBe(new Date(h.deps.now().getTime() + 4 * HOUR).toISOString());
     });
 });

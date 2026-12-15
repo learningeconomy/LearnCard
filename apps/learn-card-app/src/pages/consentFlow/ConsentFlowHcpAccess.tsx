@@ -6,7 +6,10 @@ import * as m from '../../paraglide/messages.js';
 import type { GrantDuration } from 'learn-card-base/hcp/grantDuration';
 
 import { categoryName } from '../hcp/hcpModel';
-import GrantDurationPicker, { grantDurationLabel } from '../hcp/GrantDurationPicker';
+import GrantDurationPicker, {
+    grantDurationLabel,
+    grantUntilText,
+} from '../hcp/GrantDurationPicker';
 import {
     chosenHcpCategories,
     contractHcpCategories,
@@ -27,6 +30,11 @@ type ConsentFlowHcpAccessProps = {
      */
     duration?: GrantDuration;
     onDurationChange?: (duration: GrantDuration) => void;
+    /**
+     * LC-2462: when the person's live grant ends (null: until they stop sharing). Shown in
+     * place of the contract's length, which is only the most it offers.
+     */
+    grantedUntil?: string | null;
 };
 
 /**
@@ -42,6 +50,7 @@ const ConsentFlowHcpAccess: React.FC<ConsentFlowHcpAccessProps> = ({
     readOnly = false,
     duration,
     onDurationChange,
+    grantedUntil,
 }) => {
     const { contract } = contractDetails;
     if (!hasHcpSection(contract) || !contract.hcp) return null;
@@ -120,7 +129,9 @@ const ConsentFlowHcpAccess: React.FC<ConsentFlowHcpAccessProps> = ({
                             {m['hcp.connect.howLongLabel']()}
                         </dt>
                         <dd className="text-sm text-grayscale-900">
-                            {grantDurationLabel(contract.hcp.duration)}
+                            {grantedUntil !== undefined
+                                ? grantUntilText(grantedUntil)
+                                : grantDurationLabel(contract.hcp.duration)}
                         </dd>
                     </div>
                 )}

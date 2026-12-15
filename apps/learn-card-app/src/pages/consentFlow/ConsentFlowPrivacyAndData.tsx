@@ -26,6 +26,7 @@ import { ContractAudience } from '../../components/contract-requests/ContractAud
 import { AddReferralOutcomeButton } from '../../components/contract-requests/AddReferralOutcomeButton';
 import ConsentFlowVerifiableDataSharingItem from './ConsentFlowVerifiableDataSharingItem';
 import ConsentFlowHcpAccess from './ConsentFlowHcpAccess';
+import { useHcpGrants } from 'learn-card-base/hcp/useHcp';
 import { categoryName } from '../hcp/hcpModel';
 import { allowHcpFromTerms, categoriesTheAppCannotUse } from 'learn-card-base/hcp/allowFromTerms';
 import {
@@ -66,6 +67,17 @@ type ConsentFlowPrivacyAndDataProps = {
 };
 
 // Based on ConsentFlowEditAccess
+/** LC-2462: the HCP box, with how long the person's live grant lasts rather than the contract's most. */
+const HcpAccessAsGranted: React.FC<React.ComponentProps<typeof ConsentFlowHcpAccess>> = props => {
+    const grants = useHcpGrants('active');
+    const live = grants.data?.find(
+        grant =>
+            grant.source.type === 'consentflow' &&
+            grant.source.contractUri === props.contractDetails.uri
+    );
+    return <ConsentFlowHcpAccess {...props} grantedUntil={live ? live.expiresAt : undefined} />;
+};
+
 const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
     contractDetails,
     app,
@@ -514,7 +526,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                 )}
 
                 {hasHcpSection(contractDetails.contract) && (
-                    <ConsentFlowHcpAccess
+                    <HcpAccessAsGranted
                         contractDetails={contractDetails}
                         terms={terms}
                         setTerms={setTerms}

@@ -39,7 +39,9 @@ export type AllowFromTermsResult = { granted: number };
  * contract, so editing terms later never reaches an agent the person did not connect.
  *
  * `duration` (LC-2462) is how long the person picked; the brain refuses one longer than the
- * contract offers. Without it the brain uses its default for the contract.
+ * contract offers. Without it, a re-issue (as with existingOnly) keeps the expiry of the grant
+ * it replaces, so editing terms never lengthens access; a first grant gets the contract's
+ * default.
  */
 export const allowHcpFromTerms = async (
     wallet: BespokeLearnCard,
