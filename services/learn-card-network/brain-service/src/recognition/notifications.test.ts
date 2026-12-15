@@ -10,6 +10,7 @@ const { enqueue, environment, findProfileById, findProfileByDid, hasGrant } = vi
         RECOGNITION_NOTIFICATION_GRANT_ID: undefined as string | undefined,
         RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID: undefined as string | undefined,
         RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID: undefined as string | undefined,
+        RECOGNITION_SESSION_AWARD_GRANT_ID: undefined as string | undefined,
         RECOGNITION_APPROVAL_DELEGATES: undefined as string | undefined,
     },
 }));
@@ -106,7 +107,36 @@ beforeEach(async () => {
     environment.RECOGNITION_NOTIFICATION_GRANT_ID = grantId;
     environment.RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID = recipientProfileId;
     environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = undefined;
+    environment.RECOGNITION_SESSION_AWARD_GRANT_ID = undefined;
     environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({ [issuer.did]: delegate.did });
+});
+
+describe('Session Recognition pilot notifications', () => {
+    it('queues the claim-ready alert only for a single nomination from the dedicated session grant', async () => {
+        const sessionGrantId = 'session-grant';
+        const sessionDraft = { ...draft, grantId: sessionGrantId };
+        const sessionBatch = { ...batch, grantId: sessionGrantId, drafts: [sessionDraft] };
+        const sessionApproval = { ...approval, grantId: sessionGrantId };
+        environment.RECOGNITION_SESSION_AWARD_GRANT_ID = sessionGrantId;
+
+        await queueRecognitionClaimReady(
+            { ...sessionBatch, drafts: [sessionDraft, { ...sessionDraft, draftId: 'another' }] },
+            sessionApproval,
+            domain
+        );
+        await queueRecognitionClaimReady(sessionBatch, { ...sessionApproval, grantId }, domain);
+        expect(enqueue).not.toHaveBeenCalled();
+
+        await expect(
+            queueRecognitionClaimReady(sessionBatch, sessionApproval, domain)
+        ).resolves.toBe(true);
+        expect(enqueue).toHaveBeenCalledOnce();
+        expect(enqueue.mock.calls[0]?.[0]).toMatchObject({
+            type: 'RECOGNITION_CLAIM_READY',
+            to: { profileId: recipientProfileId },
+            data: { metadata: { recognitionDraftId: draftId } },
+        });
+    });
 });
 
 describe('Tutor Recognition pilot notifications', () => {

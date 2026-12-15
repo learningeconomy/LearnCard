@@ -81,6 +81,8 @@ export const brainServiceEnvironmentShape = {
     RECOGNITION_FRIDAY_RUN_SECRET: optionalEnvironmentString.pipe(
         RecognitionFridayRunSecretValidator.optional()
     ),
+    /** Exact provider draft grant eligible for owner-configured session awards. */
+    RECOGNITION_SESSION_AWARD_GRANT_ID: optionalEnvironmentString,
     APP_STORE_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_QUEUE_URL: optionalEnvironmentUrl,

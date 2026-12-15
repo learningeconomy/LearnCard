@@ -24,6 +24,10 @@ See [Friday nominations](./FRIDAY.md) for the scheduled workload and the [ChatGP
 
 For the dedicated staging host and single organization enrollment, see the [staging pilot runbook](./STAGING.md).
 
+## Session badge pilot
+
+An enrolled connection can offer a claim link during a learning session after the provider has approved a badge-and-learner policy. See the [session awards pilot](./SESSION-AWARDS.md) for setup and an example conversation.
+
 ## Verification
 
 Run `bunx nx run recognition-mcp:test` and `bunx nx run recognition-mcp:typecheck` after installing the workspace dependencies. The tests exercise the app and the Brain client over loopback HTTP with fixture credentials.

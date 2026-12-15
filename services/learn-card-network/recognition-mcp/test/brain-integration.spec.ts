@@ -1225,6 +1225,221 @@ it.skipIf(!claimDemo)(
     120_000
 );
 
+it.skipIf(!claimDemo)(
+    'lets an owner enable one session award and delivers a recipient-bound claim without Friday proof',
+    async () => {
+        const didkit = await readFile(
+            new URL(
+                '../../../../packages/plugins/didkit/src/didkit/pkg/didkit_wasm_bg.wasm',
+                import.meta.url
+            )
+        );
+        const wallet = () =>
+            initLearnCard({ seed: randomBytes(32).toString('hex'), didkit, network: brainUrl });
+        const [issuer, learner] = await Promise.all([wallet(), wallet()]);
+        const suffix = randomUUID().slice(0, 8);
+        const issuerProfileId = `session-issuer-${suffix}`;
+        const recipientProfileId = `session-learner-${suffix}`;
+        const issuerDid = await issuer.invoke.createServiceProfile({
+            profileId: issuerProfileId,
+            displayName: 'Session Recognition Policy Test',
+        });
+        await learner.invoke.createProfile({ profileId: recipientProfileId });
+        const signer = await startRecognitionClaimSigner(issuerDid, didkit);
+        const priorSessionGrant = environment.RECOGNITION_SESSION_AWARD_GRANT_ID;
+        const hostServer = createServer();
+        const host = new Client({ name: 'session-recognition-integration', version: '1.0.0' });
+        try {
+            vi.stubEnv('NODE_ENV', 'test');
+            vi.stubEnv('DOMAIN_NAME', environment.DOMAIN_NAME);
+            await issuer.invoke.registerSigningAuthority(signer.endpoint, signer.name, signer.did);
+
+            const authorGrantId = await issuer.invoke.addAuthGrant({
+                name: 'Author the session badge',
+                scope: 'recognition:author',
+            });
+            const authorToken = await issuer.invoke.getAPITokenForAuthGrant(authorGrantId);
+            const author = createRecognitionAuthorBrain({
+                brainUrl,
+                getBrainCredential: async () => authorToken,
+            });
+            const authorBinding = { grantId: authorGrantId, clientId: 'session-author-fixture' };
+            const badgeName = 'Explains a fraction';
+            const { boostId, boostUri } = await author.draftRecognitionTemplate(authorBinding, {
+                template: {
+                    name: badgeName,
+                    description: 'Explains how equal parts make a whole.',
+                    criteria: { narrative: 'Use a new example to explain a fraction.' },
+                },
+            });
+            await author.publishRecognitionTemplate(authorBinding, { boostId, lock: true });
+
+            const grantId = await issuer.invoke.addAuthGrant({
+                name: 'One session badge',
+                scope: `recognition:draft:${boostId}`,
+            });
+            environment.RECOGNITION_SESSION_AWARD_GRANT_ID = grantId;
+            const token = await issuer.invoke.getAPITokenForAuthGrant(grantId);
+            const [ownerClient, learnerClient, sessionClient] = await Promise.all([
+                getClient(brainUrl, challenge =>
+                    issuer.invoke.getDidAuthVp({ proofFormat: 'jwt', challenge })
+                ),
+                getClient(brainUrl, challenge =>
+                    learner.invoke.getDidAuthVp({ proofFormat: 'jwt', challenge })
+                ),
+                getApiTokenClient(brainUrl, token),
+            ]);
+            const nominate = (attempt: string) =>
+                sessionClient.recognition.draftRecognition.mutate({
+                    boostId,
+                    recipientProfileId,
+                    idempotencyKey: createHash('sha256').update(attempt).digest('hex'),
+                    evidenceRefs: [`https://example.com/session/${attempt}`],
+                });
+            const assemble = (draftId: string) =>
+                sessionClient.recognition.assembleBatch.mutate({ draftIds: [draftId] });
+            const initial = await nominate('enrollment');
+            const enrollment = await assemble(initial.draftId);
+            expect(enrollment.nominations).toMatchObject([{ status: 'pending' }]);
+            expect(enrollment.nominations[0]).not.toHaveProperty('approvalSource');
+            const settings = await ownerClient.recognition.getScheduleApprovalPolicy.query({
+                batchId: enrollment.batchId,
+            });
+            expect(settings).toMatchObject({ source: 'session', canManage: true, revision: null });
+            const templateReview = settings.eligibleTemplates.find(
+                template => template.uri === boostUri
+            );
+            const recipientReview = settings.eligibleRecipients.find(
+                recipient => recipient.profileId === recipientProfileId
+            );
+            if (!templateReview?.reviewDigest || !recipientReview?.reviewDigest) {
+                throw new Error(
+                    'Expected the owner to be able to confirm the exact badge and learner.'
+                );
+            }
+            await ownerClient.recognition.setScheduleApprovalPolicy.mutate({
+                batchId: enrollment.batchId,
+                expectedRevision: settings.revision,
+                policy: {
+                    mode: 'automatic',
+                    templateUris: [boostUri],
+                    recipientProfileIds: [recipientProfileId],
+                    weeklyLimit: 1,
+                },
+                templateReviews: [{ uri: boostUri, reviewDigest: templateReview.reviewDigest }],
+                recipientReviews: [
+                    { profileId: recipientProfileId, reviewDigest: recipientReview.reviewDigest },
+                ],
+            });
+            const settingsSavedAt = Date.now();
+            await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(settingsSavedAt), {
+                interval: 1,
+                timeout: 200,
+            });
+            await expect(assemble(initial.draftId)).resolves.toEqual(enrollment);
+            const next = await nominate('completed-lesson');
+            await expect(nominate('completed-lesson')).resolves.toEqual(next);
+            const brainAdapter = createRecognitionBrain({
+                brainUrl,
+                getBrainCredential: async binding => (binding.grantId === grantId ? token : null),
+            });
+            await new Promise<void>(resolve => hostServer.listen(0, '127.0.0.1', resolve));
+            const resourceUrl = `http://127.0.0.1:${(hostServer.address() as AddressInfo).port}/`;
+            const issuerUrl = 'https://issuer.example.test';
+            const siteOrigin = 'https://learncard.example.test';
+            const oauthToken = randomUUID();
+            hostServer.on(
+                'request',
+                createRecognitionMcpApp({
+                    auth: {
+                        issuerUrl,
+                        resourceUrl,
+                        getClient: async () => undefined,
+                        verifyOAuthAccessToken: async bearer =>
+                            bearer === oauthToken
+                                ? {
+                                      issuer: issuerUrl,
+                                      audience: resourceUrl,
+                                      subject: 'session-pilot-learner',
+                                      clientId: 'session-pilot',
+                                      grantId,
+                                      scopes: [RECOGNITION_DRAFT_SCOPE],
+                                      expiresAt: Math.floor(Date.now() / 1000) + 300,
+                                  }
+                                : null,
+                        resolveGrant: binding => brainAdapter.resolveGrant(binding),
+                    },
+                    brain: brainAdapter,
+                    batchReview: { brain: brainAdapter, siteOrigin },
+                })
+            );
+            await host.connect(
+                new StreamableHTTPClientTransport(new URL(resourceUrl), {
+                    requestInit: { headers: { Authorization: `Bearer ${oauthToken}` } },
+                })
+            );
+            const prepare = () =>
+                host.callTool({
+                    name: 'prepare_recognition_batch',
+                    arguments: { draftIds: [next.draftId] },
+                });
+            const award = await prepare();
+            expect(award).toMatchObject({
+                structuredContent: {
+                    nominations: [
+                        { draftId: next.draftId, status: 'approved', approvalSource: 'session' },
+                    ],
+                    claimUrl: siteOrigin + '/recognition/claim/' + next.draftId,
+                },
+            });
+            await expect(prepare()).resolves.toMatchObject({
+                structuredContent: award.structuredContent,
+            });
+            expect(signer.successfulIssues).toBe(0);
+            expect(await learner.invoke.getReceivedCredentials()).toEqual([]);
+            const claimNotices = (await readRecognitionNotifications()).filter(
+                notice => notice.data?.metadata?.recognitionDraftId === next.draftId
+            );
+            expect(claimNotices).toMatchObject([
+                { type: 'RECOGNITION_CLAIM_READY', to: { profileId: recipientProfileId } },
+            ]);
+
+            const claimId = { draftId: next.draftId };
+            await expect(
+                ownerClient.recognition.getMyRecognitionClaim.query(claimId)
+            ).resolves.toBeNull();
+            const claim = await learnerClient.recognition.getMyRecognitionClaim.query(claimId);
+            if (!claim) throw new Error('The approved learner should have a claim link.');
+            expect(JSON.stringify(award)).not.toContain(claim.challenge);
+            expect(JSON.stringify(claimNotices)).not.toContain(claim.challenge);
+            const credentialUri = await learnerClient.boost.claimBoostWithLink.mutate({
+                boostUri: claim.boostUri,
+                challenge: claim.challenge,
+            });
+            expect(signer.successfulIssues).toBe(1);
+            expect(
+                (await learner.invoke.getReceivedCredentials()).map(record => record.uri)
+            ).toEqual([credentialUri]);
+            const resolved = await learner.invoke.resolveFromLCN(credentialUri);
+            const envelope = JWEValidator.safeParse(resolved);
+            const credential = VCValidator.parse(
+                unwrapBoostCredential(
+                    envelope.success ? await learner.invoke.decryptDagJwe(envelope.data) : resolved
+                )
+            );
+            expect(credential).toMatchObject({ name: badgeName, issuer: signer.did });
+            expect(await learner.invoke.verifyCredential(credential)).toMatchObject({ errors: [] });
+        } finally {
+            environment.RECOGNITION_SESSION_AWARD_GRANT_ID = priorSessionGrant;
+            await Promise.all([host.close(), signer.close()]);
+            if (hostServer.listening) {
+                await new Promise<void>(resolve => hostServer.close(() => resolve()));
+            }
+        }
+    },
+    120_000
+);
+
 it('serves staging discovery and checks the exact live Brain grant over MCP HTTP', async () => {
     const didkit = await readFile(
         new URL(

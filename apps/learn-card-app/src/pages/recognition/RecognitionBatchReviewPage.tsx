@@ -21,7 +21,10 @@ import type { LCNClient } from '@learncard/network-brain-client';
 import { RECOGNITION_BATCH_LIMIT, RecognitionDraftReceiptValidator } from '@learncard/types';
 
 import * as m from '../../paraglide/messages.js';
-import { RecognitionScheduleApprovalSettings } from './RecognitionScheduleApprovalSettings';
+import {
+    RecognitionApprovalSettingsLinks,
+    RecognitionScheduleApprovalSettings,
+} from './RecognitionScheduleApprovalSettings';
 
 type Batch = Awaited<ReturnType<LCNClient['recognition']['reviewBatch']['query']>>;
 type Nomination = Batch['nominations'][number];
@@ -495,7 +498,7 @@ const ReviewBatch = ({
                             <AppIcon icon={refreshOutline} aria-hidden="true" className="h-4 w-4" />
                             Try again
                         </button>
-                        {!cardChallenge && <RecognitionScheduleApprovalSettings linkOnly />}
+                        {!cardChallenge && <RecognitionApprovalSettingsLinks />}
                     </div>
                 )}
                 {!loading && batch && (
