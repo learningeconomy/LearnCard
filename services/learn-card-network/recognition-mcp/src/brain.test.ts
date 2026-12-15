@@ -5,6 +5,8 @@ import { canonicalizeCredentialJson, RegExpTransformer } from '@learncard/helper
 import {
     RECOGNITION_DRAFT_GRANT_HEADER,
     RECOGNITION_FRIDAY_RUN_HEADER,
+    RECOGNITION_SESSION_DESIGN_GRANT_HEADER,
+    RecognitionAutonomousBadgeInputValidator,
     RecognitionBatchIdValidator,
     RecognitionBatchInputValidator,
     RecognitionDraftInputValidator,
@@ -14,7 +16,11 @@ import { initTRPC, TRPCError } from '@trpc/server';
 import { createHTTPServer } from '@trpc/server/adapters/standalone';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createFridayRecognitionBrain, createRecognitionBrain } from './brain';
+import {
+    createFridayRecognitionBrain,
+    createRecognitionBrain,
+    createRecognitionSessionDesignBrain,
+} from './brain';
 
 const templateId = '5e916240-95e0-418b-a429-a87924caf28a';
 const binding = { grantId: 'draft-grant', clientId: 'recognition-client' };
@@ -44,6 +50,7 @@ const onRequest = vi.fn();
 const onBatch = vi.fn();
 const onList = vi.fn();
 const onDraft = vi.fn();
+const onDesign = vi.fn();
 const onBinding = vi.fn();
 const onBatchStatus = vi.fn();
 const getBrainCredential = vi.fn();
@@ -89,7 +96,9 @@ const server = createHTTPServer({
     allowMethodOverride: true,
     createContext: ({ req }) => ({
         authorization: req.headers.authorization,
-        grantId: req.headers[RECOGNITION_DRAFT_GRANT_HEADER],
+        grantId:
+            req.headers[RECOGNITION_DRAFT_GRANT_HEADER] ??
+            req.headers[RECOGNITION_SESSION_DESIGN_GRANT_HEADER],
         proof: req.headers[RECOGNITION_FRIDAY_RUN_HEADER],
     }),
     router: t.router({
@@ -105,6 +114,9 @@ const server = createHTTPServer({
             draftRecognition: api
                 .input(RecognitionDraftInputValidator)
                 .mutation(({ input: nomination }) => onDraft(nomination)),
+            createAndOfferSessionBadge: api
+                .input(RecognitionAutonomousBadgeInputValidator)
+                .mutation(({ input: assessment }) => onDesign(assessment)),
         }),
     }),
 });
@@ -266,6 +278,34 @@ describe('Recognition Brain client', () => {
         await expect(brain.draftRecognition(binding, input)).rejects.toMatchObject({
             code: expected,
             message,
+        });
+    });
+});
+
+describe('Session design Recognition Brain client', () => {
+    it.each([
+        'This assessment already has a different badge or evidence.',
+        'This session badge attempt expired.',
+        'The provider authorization changed.',
+    ])('reports a session conflict without claiming a single cause: %s', reason => {
+        onDesign.mockImplementation(() => {
+            throw new TRPCError({ code: 'CONFLICT', message: reason });
+        });
+        const brain = createRecognitionSessionDesignBrain({ brainUrl, getBrainCredential });
+
+        return expect(
+            brain.createAndOfferSessionBadge(binding, {
+                assessmentId: templateId,
+                assessmentEvidence: 'The learner explained a comparison.',
+                template: {
+                    name: 'Reasoning',
+                    description: 'Recognizes a reasoned comparison.',
+                    criteria: { narrative: 'Explain the relevant comparison.' },
+                },
+            })
+        ).rejects.toMatchObject({
+            code: 'invalid_request',
+            message: 'LearnCard could not complete the badge offer for this assessment.',
         });
     });
 });

@@ -41,7 +41,7 @@ const selfServePilot = {
     recipientProfileId: sessionRecipientProfileId,
 };
 const sessionDesignPilot = {
-    subject: selfServePilot.subject,
+    subject: 'did:key:autonomous-learner',
     clientId: selfServePilot.clientId,
     recipientProfileId: selfServePilot.recipientProfileId,
     grantId: 'a7e1beb7-d25c-4dc5-ad88-80ea6f7a6113',
@@ -204,7 +204,9 @@ describe('Recognition staging enrollment over HTTP', () => {
         vi.clearAllMocks();
         brain.resolveGrant.mockResolvedValue(config.grantId);
         brain.listRecognitionTemplates.mockResolvedValue({ records: [enrolled] });
-        designBrain.resolveGrant.mockResolvedValue(sessionDesignPilot.grantId);
+        designBrain.resolveGrant.mockImplementation(async (_binding, subject) =>
+            subject === sessionDesignPilot.subject ? sessionDesignPilot.grantId : null
+        );
     });
 
     const issueToken = (
@@ -356,7 +358,10 @@ describe('Recognition staging enrollment over HTTP', () => {
         );
         const response = await request(selfServeLoopback, 'tools/list', {}, token);
         expect(response.status).toBe(401);
-        expect(designBrain.resolveGrant).not.toHaveBeenCalled();
+        expect(designBrain.resolveGrant).toHaveBeenCalledWith(
+            { grantId: sessionDesignPilot.grantId, clientId: sessionDesignPilot.clientId },
+            'did:key:other'
+        );
     });
 
     it.each([

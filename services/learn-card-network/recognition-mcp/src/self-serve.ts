@@ -20,13 +20,12 @@ type SelfServePilotConnection = Pick<
     RecognitionSessionAwardEnrollment,
     'grantId' | 'recipientProfileId'
 > & {
-    subject: string;
     clientId: string;
     brainToken: string;
 };
 
 type SelfServeSessionPilot = SelfServePilotConnection &
-    Pick<RecognitionSessionAwardEnrollment, 'boostId'>;
+    Pick<RecognitionSessionAwardEnrollment, 'boostId'> & { subject: string };
 
 export type RecognitionSelfServeConfig = {
     resourceUrl: string;
@@ -60,7 +59,6 @@ const readPilotConnection = (
         return;
     }
     return {
-        subject: getDidWeb(new URL(STAGING_BRAIN_URL).host, recipient.data),
         clientId,
         grantId,
         brainToken,
@@ -77,7 +75,12 @@ const readSessionPilot = (env: NodeJS.ProcessEnv): SelfServeSessionPilot | undef
     const boostId = RecognitionDraftInputValidator.shape.boostId.safeParse(
         env.RECOGNITION_PILOT_BOOST_ID
     );
-    return connection && boostId.success ? { ...connection, boostId: boostId.data } : undefined;
+    if (!connection || !boostId.success) return;
+    return {
+        ...connection,
+        boostId: boostId.data,
+        subject: getDidWeb(new URL(STAGING_BRAIN_URL).host, connection.recipientProfileId),
+    };
 };
 
 export const readRecognitionSelfServeConfig = (
@@ -176,10 +179,8 @@ export const createRecognitionSelfServeApp = ({
             },
             resolveGrant: async ({ subject, ...binding }) => {
                 if (designPilot?.grantId === binding.grantId) {
-                    return designBrain &&
-                        subject === designPilot.subject &&
-                        binding.clientId === designPilot.clientId
-                        ? designBrain.resolveGrant(binding)
+                    return designBrain && binding.clientId === designPilot.clientId
+                        ? designBrain.resolveGrant(binding, subject)
                         : null;
                 }
                 if (sessionPilot?.grantId !== binding.grantId) {

@@ -374,7 +374,9 @@ export const recognitionOAuthRouter = t.router({
                         }
                         return {
                             approve: async () => ({
-                                subject: getDidWeb(ctx.domain, actor.profileId),
+                                subject: input.sessionDesign
+                                    ? actor.did
+                                    : getDidWeb(ctx.domain, actor.profileId),
                                 grantId: enrollment.grantId,
                             }),
                         };

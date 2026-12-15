@@ -175,7 +175,8 @@ type GrantResolver = {
     resolveGrant: (binding: RecognitionBinding) => Promise<string | null>;
 };
 
-export type RecognitionSessionDesignBrain = GrantResolver & {
+export type RecognitionSessionDesignBrain = {
+    resolveGrant: (binding: RecognitionBinding, expectedSubject: string) => Promise<string | null>;
     createAndOfferSessionBadge: (
         binding: RecognitionBinding,
         input: RecognitionAutonomousBadgeInput,
@@ -192,9 +193,11 @@ export const createRecognitionSessionDesignBrain = (
         'The provider’s weekly session badge limit was reached.'
     );
     return {
-        resolveGrant: binding =>
-            resolveGrant(binding, client =>
-                client.recognition.getSessionDesignGrantBinding.query()
+        resolveGrant: (binding, expectedSubject) =>
+            resolveGrant(
+                binding,
+                client => client.recognition.getSessionDesignGrantBinding.query(),
+                expectedSubject
             ),
         createAndOfferSessionBadge: (binding, input, signal) =>
             call(
@@ -203,7 +206,7 @@ export const createRecognitionSessionDesignBrain = (
                 {
                     unavailableMessage: 'This session badge authorization is unavailable.',
                     conflictMessage:
-                        'This assessment was already submitted with different details.',
+                        'LearnCard could not complete the badge offer for this assessment.',
                 }
             ),
     };

@@ -794,6 +794,11 @@ it(
                         proof: expect.anything(),
                     });
 
+                    const designRecipientDid = environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID;
+                    environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID =
+                        'did:key:different-controller';
+                    await expect(designer.listTools()).rejects.toMatchObject({ code: 401 });
+                    environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID = designRecipientDid;
                     await pilot.provider.invoke.revokeAuthGrant(pilot.designEnrollment.grantId);
                     await expect(designer.listTools()).rejects.toThrow();
                 } finally {

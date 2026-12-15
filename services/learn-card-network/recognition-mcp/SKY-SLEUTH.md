@@ -5,7 +5,7 @@ The learner comes to chat for help understanding a night-sky observation. The ag
 ## Prepare the session
 
 1. Use an enrolled staging client, one test learner, and a provider organization with a registered signing authority. Have the provider authorize badge creation and offers for that learner with a weekly limit of one to five.
-2. Sign in with the enrolled learner and connect [Recognition MCP on staging](./STAGING.md). Confirm the connection advertises `create_and_offer_session_badge`. Load the [Recognize a demonstrated skill](./skills/recognize-demonstrated-skill/SKILL.md) skill or use its instructions in the client’s workflow configuration.
+2. Follow [the staging enrollment steps](./STAGING.md#enable-creation-and-offers-during-a-conversation), then sign in as the enrolled learner and connect Recognition MCP. Confirm the connection advertises `create_and_offer_session_badge`. Load the [Recognize a demonstrated skill](./skills/recognize-demonstrated-skill/SKILL.md) skill or use its instructions in the client’s workflow configuration.
 3. Use the synthetic description below. Keep the sample free of personal details and treat it as a fictional observation.
 
 ## Run the conversation
