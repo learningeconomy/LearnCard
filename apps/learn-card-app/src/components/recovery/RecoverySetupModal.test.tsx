@@ -68,6 +68,18 @@ const renderModal = (
 };
 
 describe('RecoverySetupModal prompt integration', () => {
+    it('says why it opened on its own', () => {
+        renderModal('passkey', vi.fn(), { initialMethod: undefined, reason: 'shared-contact' });
+        expect(screen.getByTestId('recovery-setup-reason')).toHaveTextContent(
+            "Your school email is now also used by another account, so we can't send reset codes there."
+        );
+    });
+
+    it('shows no reason line when opened by the user', () => {
+        renderModal('passkey', vi.fn(), { initialMethod: undefined });
+        expect(screen.queryByTestId('recovery-setup-reason')).not.toBeInTheDocument();
+    });
+
     it.each([false, true])(
         'PIN settings (existing PIN: %s) retry activation without re-saving',
         async hasPin => {
