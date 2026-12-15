@@ -135,6 +135,9 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
     }>({ oneTimeShare: false, customDuration: '' });
 
     const [loadingShareAllCredentials, setLoadingShareAllCredentials] = useState(false);
+    // A save handed to onSubmitTerms waits in the page's queue; until it settles the form
+    // shows it is saving, can't be sent again, and can't be edited (it closes on success).
+    const [submitting, setSubmitting] = useState(false);
     const updateSlice = curriedStateSlice(setTerms);
 
     const updateRead = curriedStateSlice(updateSlice('read'));
@@ -367,7 +370,8 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
 
     const { name, image } = getPrivacyAndDataInfo(contractDetails, app);
 
-    const saveWord = updatingTerms ? m['consentFlow.saving']() : m['common.save']();
+    const saving = updatingTerms || submitting;
+    const saveWord = saving ? m['consentFlow.saving']() : m['common.save']();
 
     return (
         <div
@@ -378,7 +382,11 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                 <PrivacyAndDataHeader name={name} image={image} className={headerClass} />
             )}
 
-            <div className="min-h-0 flex-1 w-full flex flex-col gap-4 overflow-y-auto bg-grayscale-10 px-6 py-5">
+            <div
+                inert={submitting}
+                aria-busy={submitting}
+                className="min-h-0 flex-1 w-full flex flex-col gap-4 overflow-y-auto bg-grayscale-10 px-6 py-5"
+            >
                 <ContractAudience contract={contractDetails} testId="consent-shared-with" />
                 {isPostConsent && (
                     <AddReferralOutcomeButton
@@ -597,10 +605,10 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
             </div>
             <ConsentFlowFooter
                 compact
-                actionButtonLoading={updatingTerms}
+                actionButtonLoading={saving}
                 actionButtonText={isPostConsent ? saveWord : undefined}
                 actionButtonDisabled={
-                    updatingTerms ||
+                    saving ||
                     loadingShareAllCredentials ||
                     !isUpdated ||
                     needsHcpChoice(terms, contractDetails.contract)
@@ -608,7 +616,15 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                 actionButtonColorClass={embedded ? 'bg-emerald-600' : undefined}
                 onActionButtonClick={async () => {
                     if (isPostConsent && isUpdated && onSubmitTerms) {
-                        if (!(await onSubmitTerms(terms, initialTerms))) return;
+                        if (submitting) return;
+                        setSubmitting(true);
+                        let saved: boolean;
+                        try {
+                            saved = await onSubmitTerms(terms, initialTerms);
+                        } finally {
+                            setSubmitting(false);
+                        }
+                        if (!saved) return;
                         if (embedded) onSaved?.();
                         else closeModal();
                         return;

@@ -650,6 +650,17 @@ describe('AppDetailPage', () => {
             expect(within(duration()).getByText(untilText(consentEnds))).toBeInTheDocument();
         });
 
+        it('shows when the contract ends for an ongoing consent and grant', () => {
+            const contractEnds = '2026-12-20T00:00:00.000Z';
+            const base = record();
+            state.records = [{ ...base, contract: { ...base.contract, expiresAt: contractEnds } }];
+            state.grants = [
+                { source: { type: 'consentflow', contractUri: CONTRACT }, expiresAt: null },
+            ];
+            show();
+            expect(within(duration()).getByText(untilText(contractEnds))).toBeInTheDocument();
+        });
+
         it('shows whichever ends first, the consent or a temporary grant', () => {
             const consentEnds = '2026-12-15T19:00:00.000Z';
             state.records = [record({ expiresAt: consentEnds })];

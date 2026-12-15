@@ -373,16 +373,22 @@ export const AppDetailDuration: React.FC<{
  * grant (an OAuth sign-in's grant lasts hours). With no grant from this contract, the
  * consent's own end applies. Nothing is claimed until the grants load.
  */
-const HcpGrantDuration: React.FC<{ contractUri: string; consentExpiresAt?: string }> = ({
-    contractUri,
-    consentExpiresAt,
-}) => {
+const HcpGrantDuration: React.FC<{
+    contractUri: string;
+    consentExpiresAt?: string;
+    /** The brain stops HCP access when the contract expires, whatever the grant says. */
+    contractExpiresAt?: string;
+}> = ({ contractUri, consentExpiresAt, contractExpiresAt }) => {
     const grants = useHcpGrants('active');
     if (grants.isPending || grants.isError) {
         return <AppDetailDuration expiresAt={undefined} known={false} />;
     }
     const grantEnds = hcpAccessEndsAt(grants.data, contractUri);
-    return <AppDetailDuration expiresAt={earlierEnd(consentExpiresAt, grantEnds)} />;
+    return (
+        <AppDetailDuration
+            expiresAt={earlierEnd(earlierEnd(consentExpiresAt, grantEnds), contractExpiresAt)}
+        />
+    );
 };
 
 const StopSharingConfirm: React.FC<{
@@ -615,7 +621,11 @@ const AppDetailContent: React.FC<{ record: ConsentedContract }> = ({ record }) =
             <WhatItCanAdd record={record} editor={editor} showYourInfo={showYourInfo} />
 
             {showYourInfo ? (
-                <HcpGrantDuration contractUri={details.uri} consentExpiresAt={record.expiresAt} />
+                <HcpGrantDuration
+                    contractUri={details.uri}
+                    consentExpiresAt={record.expiresAt}
+                    contractExpiresAt={details.expiresAt}
+                />
             ) : (
                 <AppDetailDuration expiresAt={record.expiresAt} />
             )}
