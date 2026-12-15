@@ -1,4 +1,13 @@
 {
+    "apiTokenScopes": {
+        "referrer": "Integración de derivaciones",
+        "referrerDescription": "Envía derivaciones, consulta solicitudes y lee resultados permitidos por el consentimiento.",
+        "contractDataRead": "Datos del contrato (lectura)",
+        "contractDataReadDescription": "Lee resultados consentidos; no permite consultar solicitudes.",
+        "custom": "Permisos personalizados",
+        "customDescription": "Introduce solo los permisos necesarios para este token, separados por espacios.",
+        "invalid": "Usa permisos válidos con formato recurso:acción, separados por espacios."
+    },
     "wagePresentation": {
         "unitWithCurrency": "{{unit}} · {{currency}}",
         "sourceLabel": "Fuente: {{source}}",
@@ -4571,6 +4580,8 @@
     },
     "base": {
         "inAppMessages": {
+            "skip": "Omitir",
+            "tourProgress": "{{current}} de {{total}}",
             "next": "Siguiente",
             "previous": "Anterior",
             "done": "Listo",

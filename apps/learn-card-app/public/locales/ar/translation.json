@@ -1,4 +1,13 @@
 {
+    "apiTokenScopes": {
+        "referrer": "تكامل الإحالات",
+        "referrerDescription": "أرسل الإحالات وتابع الطلبات واقرأ النتائج المسموح بها بموجب الموافقة.",
+        "contractDataRead": "بيانات العقد (قراءة)",
+        "contractDataReadDescription": "قراءة النتائج الموافق عليها؛ لا يسمح بمتابعة الطلبات.",
+        "custom": "صلاحيات مخصصة",
+        "customDescription": "أدخل الصلاحيات التي يحتاجها هذا الرمز فقط، مفصولة بمسافات.",
+        "invalid": "استخدم صلاحيات صالحة بتنسيق المورد:الإجراء، مفصولة بمسافات."
+    },
     "wagePresentation": {
         "unitWithCurrency": "{{unit}} · {{currency}}",
         "sourceLabel": "المصدر: {{source}}",
@@ -4568,6 +4577,8 @@
     },
     "base": {
         "inAppMessages": {
+            "skip": "تخطّ",
+            "tourProgress": "{{current}} من {{total}}",
             "next": "التالي",
             "previous": "السابق",
             "done": "تم",

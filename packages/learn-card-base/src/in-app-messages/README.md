@@ -172,20 +172,20 @@ and reloads. Shown as a non-blocking banner, at most once every 3 days.
 
 ### Message
 
-| Field          | Type                                                    | Default   | Notes                                                                         |
-| -------------- | ------------------------------------------------------- | --------- | ----------------------------------------------------------------------------- |
-| `id`           | `string`                                                | —         | Stable key; used to persist dismissal / frequency state                       |
-| `priority`     | `number`                                                | `0`       | Highest matching message wins                                                 |
-| `dismissible`  | `boolean`                                               | `true`    | `false` = required/blocking; iframes offer Close on error or after 30 seconds |
-| `frequency`    | `"once" \| "session" \| "always" \| {…}`                | `"once"`  | See [Frequency](#frequency)                                                   |
-| `presentation` | `"modal" \| "banner" \| "toast" \| "story" \| "iframe"` | `"modal"` | Stories require `steps`; iframes require `iframe.url`                         |
-| `media`        | `{ type, url, aspect?, alt? }`                          | —         | `type`: `youtube \| image \| gif`; `aspect` e.g. `"16:9"`                     |
-| `emoji`        | `string`                                                | —         | Hero glyph shown when `media` is not set (modal/banner/toast)                 |
-| `title`        | `string`                                                | —         | Required                                                                      |
-| `body`         | `string`                                                | —         | Optional                                                                      |
-| `actions`      | `Action[]`                                              | `[]`      | See [Actions](#actions)                                                       |
-| `targeting`    | `Predicate`                                             | —         | Omitted → matches everyone                                                    |
-| `enabled`      | `boolean`                                               | `true`    | Set `false` to disable without removing from the flag                         |
+| Field          | Type                                                              | Default   | Notes                                                                                 |
+| -------------- | ----------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------- |
+| `id`           | `string`                                                          | —         | Stable key; used to persist dismissal / frequency state                               |
+| `priority`     | `number`                                                          | `0`       | Highest matching message wins                                                         |
+| `dismissible`  | `boolean`                                                         | `true`    | `false` = required/blocking; iframes offer Close on error or after 30 seconds         |
+| `frequency`    | `"once" \| "session" \| "always" \| {…}`                          | `"once"`  | See [Frequency](#frequency)                                                           |
+| `presentation` | `"modal" \| "banner" \| "toast" \| "story" \| "iframe" \| "tour"` | `"modal"` | Tours require `tour.steps`, stories require `steps`, and iframes require `iframe.url` |
+| `media`        | `{ type, url, aspect?, alt? }`                                    | —         | `type`: `youtube \| image \| gif`; `aspect` e.g. `"16:9"`                             |
+| `emoji`        | `string`                                                          | —         | Hero glyph shown when `media` is not set (modal/banner/toast)                         |
+| `title`        | `string`                                                          | —         | Required                                                                              |
+| `body`         | `string`                                                          | —         | Optional                                                                              |
+| `actions`      | `Action[]`                                                        | `[]`      | See [Actions](#actions)                                                               |
+| `targeting`    | `Predicate`                                                       | —         | Omitted → matches everyone                                                            |
+| `enabled`      | `boolean`                                                         | `true`    | Set `false` to disable without removing from the flag                                 |
 
 ### Actions
 
@@ -492,6 +492,47 @@ wallet's DID. The builder supports credential predicates, negation/nested JSON t
 and fatigue bypass. Simulations do not add real credentials.
 Scouts has the same console APIs without requiring the LearnCard debug panel. The panel is lazy
 loaded only for dev/debug-enabled builds; normal production builds omit it.
+
+## Spotlight tours
+
+Deliver a tour through `inAppMessagesV2`. Each step highlights a named control and can navigate to an app-relative route. A three-step example follows.
+
+```json
+{
+    "id": "passport-introduction",
+    "presentation": "tour",
+    "title": "Explore your Passport",
+    "tour": {
+        "steps": [
+            {
+                "anchor": "wallet.category.achievement",
+                "route": "/passport",
+                "title": "Your achievements",
+                "body": "Find the awards you have earned."
+            },
+            { "anchor": "nav.apps", "route": "/launchpad", "title": "Explore your apps" },
+            {
+                "anchor": "wallet.category.learning-history",
+                "route": "/passport",
+                "title": "View your learning history",
+                "actionLabel": "Finish tour"
+            }
+        ]
+    }
+}
+```
+
+Each step requires an anchor ID and title. The optional `actionLabel` replaces **Next** or **Done**. To translate a step, set its title, body, or first action label in `locales[locale].steps[index]`. **Skip** and Escape exit throughout the tour. The learner can also activate the highlighted control on the last step.
+
+| LearnCard App anchor ID                                                                                                                                                                                                                                      | Where it appears                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `wallet.category.social-badge`, `wallet.category.achievement`, `wallet.category.learning-history`, `wallet.category.accomplishment`, `wallet.category.accommodation`, `wallet.category.work-history`, `wallet.category.id`, `wallet.category.qualifications` | Corresponding category on `/passport`, in grid and list views. Availability follows the tenant theme.    |
+| `nav.apps`                                                                                                                                                                                                                                                   | Apps tab on mobile or Apps link in the side menu.                                                        |
+| `nav.pathways`                                                                                                                                                                                                                                               | Journeys tile on `/launchpad` when Pathways is enabled, or a configured Pathways side-menu link.         |
+| `nav.notifications`                                                                                                                                                                                                                                          | Alerts button in the page header or mobile side menu.                                                    |
+| `learning-history.detail`                                                                                                                                                                                                                                    | A loaded CLR transcript card on `/learninghistory`. When several match, the tour prefers a visible card. |
+
+The host waits up to three seconds per missing control. Only the first visible step records an impression and counts toward blocking-message fatigue. If every step is missing, the host closes the tour silently and leaves persisted seen state untouched. Previewing the JSON through `window.__inAppMessages.preview(...)` bypasses frequency and engagement. The `examples/verify-navigation.mjs` verification script exercises a three-step preview on the signed-in Linux stack. The mocked Playwright tour test checks the V2 flag path, cutout coordinates, rotation, and reduced motion.
 
 ## Stories, embedded pages, and translations (LC-2263)
 

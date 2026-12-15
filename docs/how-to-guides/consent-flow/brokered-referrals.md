@@ -11,7 +11,7 @@ This workflow uses an existing LearnCard network profile for each partner, refer
 1. In staging, open **Developer Portal → Build → Set up a referral** as the partner organization. Add each referring organization that your account manages directly. For a first-time referrer, open **Create referring organization**, enter its name and profile ID, and select **Create and add referrer**. This creates the organization in staging and adds it to the draft.
 2. Choose the data to request and the outcome issuer. Switch between **Invite**, **Consent**, and **Outcome** in the learner preview as you edit. The first consent locks the recipients and outcome issuer, even if the learner later withdraws. Review who must consent again before applying changes to a published contract.
 3. In **Go live**, select **Check setup**, review the plan, and apply it. Review the readiness checklist for the contract, signing, readable delivery, webhooks, and test access. Authorize readable delivery before the first consent if you need it. Set up each receiver in **Integration handoff**. Use **Re-enable webhook** for a paused receiver to resume contract events with its current address and secret. Use **Send test event** to check each endpoint.
-4. Choose a published outcome template and select **Send me a test referral**. Switch to your personal profile, open **Privacy & Data**, and accept the referral. Switch back to the partner and select **Check test progress** to issue the outcome. On your personal profile, open **Alerts** and select **Claim** on the outcome. In **Privacy & Data → Connected apps & services**, open the referral and use **Edit Permissions** to share the outcome. Return to the partner profile and check progress again. The test waits for every referrer's webhook to acknowledge the credential sync event for that specific referral.
+4. Choose a published outcome template and select **Send me a test referral**. Switch to your personal profile, open **Privacy & Data**, and accept the referral. Switch back to the partner and select **Check test progress** to issue the outcome. This self-test deliberately sends a suggestion, which requires manual acceptance. On your personal profile, open **Alerts** and select **Claim** on the outcome. In **Privacy & Data → Connected apps & services**, open the referral and use **Edit Permissions** to share the outcome. Return to the partner profile and check progress again. The test waits for every referrer's webhook to acknowledge the credential sync event for that specific referral.
 5. After every receiver acknowledges the event, select **Review production changes**. Sign in as the production partner, compare the current contract with the staging proposal, and select **Promote to production**. The verified staging review expires after 30 minutes. If it expires or the tested contract changes, reopen the review from staging. The production partner and managed referrers must already exist. Configure production signing and webhook delivery separately, using the receiver URLs, tokens, and signing secrets for that environment.
 
 Use **Integration handoff** to copy or download a contract URI, environment, recipient-scoped token, webhook signing secret when issued, and the integration docs link. Save newly issued credentials in your secret manager before closing the handoff.
@@ -42,7 +42,7 @@ Use **Fresh scenario** for each alternative: decline the referral, dismiss and r
 
 The default launcher starts disposable databases and API containers. Ports 4000/4100/5200/8812/8813 must be free; Ctrl+C stops that stack and removes its database volumes. Add `--services-running` when the three synthetic local APIs are already running. The example README covers reusing an existing test database network.
 
-This is a custom API test interface inspired by the VetPass mockup. Use the actual app for guardian approval, production invitation screens, automatic claim synchronization, locales, and rollout flags. The existing `examples/consent-flow-test` still tests direct consent links and callbacks into LearnCard. Salesforce remains external to both examples.
+This is a custom API test interface inspired by the VetPass mockup. Its **Claim & share outcome** action explicitly accepts and synchronizes the credential; it does not run the app's automatic acceptance of authorized direct writes. Use the actual app for automatic acceptance, guardian approval, production invitation screens, locales, and rollout flags. The existing `examples/consent-flow-test` still tests direct consent links and callbacks into LearnCard. Salesforce remains external to both examples.
 
 ## Configure the audience and request
 
@@ -140,7 +140,7 @@ Call `configureReferralPartner(partner, { recipientProfileId: referrerProfileId,
 // Never log the returned token or include it in a browser bundle.
 export const createReferralToken = async (
     account,
-    scope = 'contracts:write contracts-data:read contracts-data:write'
+    scope = 'contracts:read contracts:write contracts-data:read contracts-data:write'
 ) => {
     const grantId = await account.invoke.addAuthGrant({ name: 'Referral integration', scope });
     const token = await account.invoke.getAPITokenForAuthGrant(grantId);
@@ -152,11 +152,18 @@ export const createReferralToken = async (
 
 | Scope                  | Purpose                                                             | Additional authorization                                            |
 | ---------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `contracts:read`       | List sent requests and read request status.                         | Existing contract access and request visibility rules still apply.  |
 | `contracts:write`      | Send, mark seen, deny or cancel a request; create/update contracts. | The action's owner, writer, recipient or target role still applies. |
 | `contracts-data:read`  | Read the user's currently permitted data.                           | Owner or current data recipient, with valid consent.                |
 | `contracts-data:write` | Issue an outcome through the contract.                              | Owner or explicit writer, with permitted category.                  |
 
-Use `createReferralToken(partner)` for a backend that needs all three operations. A recipient-only referrer generally needs just `createReferralToken(referrer, 'contracts:write contracts-data:read')`. Scopes authorize API operations across that account; they are not a per-contract grant and do not add a recipient or writer role. Store the returned token in your secret manager, retain `grantId` for revocation, and use `revokeAuthGrant(grantId)` when retiring access. Create the grant using a seed-backed admin client; do not give that seed to the external mediator.
+Use `createReferralToken(partner)` for a backend that sends and polls referrals, reads permitted outcomes, and issues outcomes. A recipient-only referrer generally needs just `createReferralToken(referrer, 'contracts:read contracts:write contracts-data:read')`. Scopes authorize API operations across that account; they are not a per-contract grant and do not add a recipient or writer role. Store the returned token in your secret manager, retain `grantId` for revocation, and use `revokeAuthGrant(grantId)` when retiring access. Create the grant using a seed-backed admin client; do not give that seed to the external mediator.
+
+Existing referrer grants containing **both** `contracts:write` and `contracts-data:read` continue to authorize sent-request listing (including pages) and request-status reads until those grants are rotated. Neither legacy scope alone permits polling. This exception applies only to these request reads: cancel and mark-seen require `contracts:write`, and reading consented outcomes still requires `contracts-data:read` plus current data access. New tokens should include `contracts:read`; existing grants are not modified automatically.
+
+The snippet's default token includes `contracts-data:write` because the partner backend issues outcomes. The **Referral Integration** UI preset omits that scope: it is for referrers that send requests, poll status, and read permitted outcomes. An outcome issuer must explicitly add `contracts-data:write` and still hold the contract's writer role.
+
+In **Admin Tools → API Tokens → Create** or **Developer Portal → API Tokens → Create**, choose **Referral Integration** for sending, polling, and reading permitted outcomes. Use **Custom scopes** (or **Custom** in Admin Tools) to enter a smaller space-separated set. **Contract Data (Read)** permits outcome reads only; it does not authorize request polling.
 
 For runtime SDK calls, initialize a separate client with `initLearnCard({ apiKey: token, network: networkUrl })`. For HTTP calls, send `Authorization: Bearer <token>`. `brainApiUrl` below is the REST API base (for example `https://network.learncard.com/api` or `http://localhost:4000/api`); `networkUrl` is the SDK endpoint (for example `http://localhost:4000/trpc`).
 
@@ -194,7 +201,16 @@ export const cancelReferral = async (referrer, { contractUri, requestId }) =>
 // Reconcile current state when a webhook is delayed or unavailable.
 // The caller sees only requests and data its role and current consent allow.
 export const pollReferral = async (client, { contractUri, learnerDid }) => {
-    const requests = await client.invoke.getContractSentRequests(contractUri);
+    const requests = [];
+    let requestCursor;
+    do {
+        const page = await client.invoke.getPaginatedContractSentRequests(contractUri, {
+            limit: 25,
+            ...(requestCursor ? { cursor: requestCursor } : {}),
+        });
+        requests.push(...page.records);
+        requestCursor = page.hasMore ? page.cursor : undefined;
+    } while (requestCursor);
     const records = [];
     let cursor;
     let hasMore;
@@ -270,9 +286,11 @@ export const writeReferralOutcome = async ({
 
 Call `writeReferralOutcome({ brainApiUrl, writerApiToken, contractUri, learnerDid, boostUri, signingAuthority })` with the runtime writer token. The returned URI identifies a pending credential.
 
-Issuance sends a pending credential. It does not put an encrypted outcome into the consent audience's data view. The learner claims the credential; the compatible app stores the personal copy, encrypts a sharing copy for the current audience, and syncs the permitted URI. Reporting therefore depends on learner claim and client activity, rather than being instantaneous after issuance.
+Issuance sends a pending credential. When the active LearnCard app next synchronizes, it automatically stores and accepts an authorized direct write under the learner's existing write permissions; no separate Claim action is required. Suggestions, including deliveries explicitly sent with `mode: 'suggest'`, wait for the learner to accept them manually.
 
-The following SDK equivalent explicitly synchronizes one selected outcome. A custom client must also persist its personal index/cache consistently and respect its selected live-sync settings.
+Acceptance does not itself share an outcome. For live, unexpired consent with category sharing and “share all” enabled, the app encrypts a sharing copy for the current audience and synchronizes its URI. When sharing only selected credentials, the learner must explicitly select the new outcome under valid consent. Expired or withdrawn consent does not permit sharing. One-time consent does not enable ongoing synchronization. Reporting therefore depends on client activity and permitted sharing, rather than being instantaneous after issuance; an unopened client or a read, store, acceptance, or synchronization failure can delay it.
+
+The following custom-client example explicitly accepts and synchronizes one selected outcome. It is also useful for the local demo and lab, which do not run the app's automatic synchronization. A custom client must persist its personal index/cache consistently and respect its selected live-sync settings.
 
 <!-- snippet: contract-requests/claim-and-sync.mjs -->
 
@@ -305,7 +323,7 @@ export const claimAndShareOutcome = async (learner, { contractUri, termsUri, cre
 
 <!-- /snippet -->
 
-Call `claimAndShareOutcome(learner, { contractUri, termsUri, credentialUri })` only after the learner approves that outcome and the latest audience. This is an explicit one-credential action; a full client must also manage its personal index/cache and chosen live-sync settings, rather than running it automatically for every issued credential.
+Call `claimAndShareOutcome(learner, { contractUri, termsUri, credentialUri })` only after the learner approves sharing that outcome with the latest audience. For a suggestion, wait for manual acceptance before sharing. This explicit one-credential example does not replace the app's automatic direct-write acceptance or its checks of consent, audience, and chosen live-sync settings.
 
 The app retains shared URIs using the entire audience as the cache key. When membership changes, it creates a new audience-specific copy rather than reusing a removed recipient's ciphertext.
 
@@ -319,7 +337,7 @@ The scheduled/Docker recovery worker retries pending intents; delivery authoriza
 
 Withdrawal, expiry, or recipient removal stops future authorized discovery/sharing. Copies already delivered cannot be recalled. One-time consent keeps its permitted snapshot until withdrawal/expiry and does not authorize ongoing sync.
 
-See [the referral lifecycle concept page](../../core-concepts/consent-and-permissions/brokered-referral-lifecycle.md) for the complete referral → consent → auto-boost → partner write → claim → sync → webhook sequence.
+See [the referral lifecycle concept page](../../core-concepts/consent-and-permissions/brokered-referral-lifecycle.md) for the complete referral → consent → auto-boost → partner write → acceptance → sync → webhook sequence.
 
 ## Refer someone again
 
@@ -329,9 +347,53 @@ If you own the contract or are the current referrer, send a different `externalR
 
 ## Poll when webhooks are unavailable
 
-Call `pollReferral(referrer, { contractUri, learnerDid })` from the module above on a bounded schedule suited to your integration. `getContractSentRequests` returns the caller's visible invitation statuses, including email invitations; a row for an email-addressed request has `target.email` and no `profile` until it is accepted. The brain route `getConsentedDataForDid` is named `getConsentFlowDataForDid` in the SDK; it returns paginated current data across permitted contracts, so the example reads every page and filters by `contractUri`.
+Call `pollReferral(referrer, { contractUri, learnerDid })` from the module above on a bounded schedule suited to your integration. The example follows `getPaginatedContractSentRequests` pages of 25 visible invitations. Each page returns `{ records, hasMore, cursor? }`; pass the cursor back only when `hasMore` is true. The maximum page size is 200, and limits must be positive integers. Email-addressed rows have `target.email` and no `profile` until accepted.
 
-For HTTP-only clients, use `GET /consent-flow-contracts/sent-requests?contractUri=<encoded-uri>` and `POST /consent-flow-contract/data-for-did` with `{ "did": "<learner-did>", "limit": 25 }`, passing the read token as a bearer token. Follow `hasMore`/`cursor` for the data response. The paths are relative to `brainApiUrl`. Request status alone is not proof of current consent: an accepted referral remains accepted after withdrawal, while current data reads return no permitted record. Polling cannot recover a missed event history, or force an unclaimed/unsynchronized outcome into the data view.
+For large integrations, process each page before fetching the next. `getContractSentRequests` keeps its array return type and the updated SDK follows pages without truncation, but that convenience method and this example accumulate the full list in client memory. The legacy REST array endpoint remains available and unbounded, so large calls can still exceed the approximately 29-second timeout. Use `GET /consent-flow-contracts/sent-requests/page` for bounded HTTP requests. See [pagination and compatibility](../../sdks/learncard-network/contract-requests-and-events.md#polling-fallback) for ordering, cursor rules and server compatibility.
+
+The brain route `getConsentedDataForDid` is named `getConsentFlowDataForDid` in the SDK; it returns paginated current data across permitted contracts, so the example reads every page and filters by `contractUri`. These reads retain their default of 25 and now reject limits above 200 rather than silently truncating outcomes.
+
+For HTTP-only clients, use `GET /consent-flow-contracts/sent-requests/page` with a bearer token containing `contracts:read` or both legacy scopes `contracts:write contracts-data:read`. The caller must still have contract access, and each page includes only requests visible to that caller. Start without a cursor, process `records`, and follow the returned opaque cursor while `hasMore` is true:
+
+<!-- snippet: contract-requests/http-request-pages.mjs -->
+
+```javascript
+// brainApiUrl is the REST base, such as http://localhost:4000/api.
+export async function* getReferralRequestPages({ brainApiUrl, token, contractUri }) {
+    let cursor;
+    do {
+        const url = new URL(`${brainApiUrl}/consent-flow-contracts/sent-requests/page`);
+        url.searchParams.set('contractUri', contractUri);
+        url.searchParams.set('limit', '25');
+        if (cursor) url.searchParams.set('cursor', cursor);
+
+        const response = await fetch(url, {
+            headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!response.ok) throw new Error(`Request listing failed: HTTP ${response.status}`);
+        const page = await response.json(); // { records, hasMore, cursor? }
+        yield page.records;
+        if (!page.hasMore) return;
+        if (!page.cursor) throw new Error('Missing request-list continuation cursor');
+        cursor = page.cursor;
+    } while (cursor);
+}
+
+// Process each batch before requesting the next page.
+export const pollReferralRequests = async (options, processRecords) => {
+    for await (const records of getReferralRequestPages(options)) {
+        await processRecords(records);
+    }
+};
+```
+
+<!-- /snippet -->
+
+Call `pollReferralRequests({ brainApiUrl, token, contractUri }, processRecords)` with your batch processor. `URL.searchParams` encodes the contract URI and cursor once. The paths are relative to `brainApiUrl`, the REST API base described above. Existing integrations can continue using `GET /consent-flow-contracts/sent-requests?contractUri=<encoded-uri>` for the legacy full array, with the same listing authorization.
+
+Pages reflect current state on each request; they do not provide a snapshot across concurrent changes. An invitation attaching to a profile can appear again after the cursor. HTTP/page consumers can reconcile nonempty `requestId` values; legacy rows without an ID must be retained separately. The SDK's automatic array traversal keeps the first occurrence of each nonempty request ID and retains all rows without an ID. This prevents repeats for identified requests, but does not recover rows that move behind the cursor or guarantee their latest status. Reconcile again on a later polling cycle.
+
+Read current consented outcomes with `POST /consent-flow-contract/data-for-did`, passing `{ "did": "<learner-did>", "limit": 25 }` and a bearer token with `contracts-data:read` plus current data access. Follow `hasMore`/`cursor` for that response too. Request status alone is not proof of current consent: an accepted referral remains accepted after withdrawal, while current data reads return no permitted record. Polling cannot recover a missed event history or trigger credential acceptance and client synchronization.
 
 ## Enable and verify the app experience
 

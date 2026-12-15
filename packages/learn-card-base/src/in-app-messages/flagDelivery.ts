@@ -82,6 +82,7 @@ export const readInAppMessagesFlags = (
         message =>
             message.presentation === 'story' ||
             message.presentation === 'iframe' ||
+            message.presentation === 'tour' ||
             message.actions.some(
                 ({ action }) => action.type === 'openApp' || action.type === 'openMessage'
             ) ||

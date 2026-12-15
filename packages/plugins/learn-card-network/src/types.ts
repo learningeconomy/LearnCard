@@ -33,6 +33,7 @@ import type {
     SendContractRequestResult,
     ContractRequest,
     ContractSentRequest,
+    PaginatedContractSentRequests,
     ConsentFlowContractRequestForProfile,
     GuardianApprovalRequestStatus,
 } from '@learncard/types';
@@ -986,8 +987,14 @@ export type LearnCardNetworkPluginMethods = {
         childProfileId?: string
     ) => Promise<boolean>;
 
-    /** A request addressed to an email has no `profile` until it is accepted. */
+    /** Compatibility array: follows pages, falling back to the legacy array only if paging is unavailable. */
     getContractSentRequests: (contractUri: string) => Promise<ContractSentRequest[]>;
+
+    /** Send order; default 25, maximum 200. Email requests omit `profile` until accepted. */
+    getPaginatedContractSentRequests: (
+        contractUri: string,
+        options?: { limit?: number; cursor?: string }
+    ) => Promise<PaginatedContractSentRequests>;
 
     getRequestStatusForProfile: (
         targetProfileId: string,

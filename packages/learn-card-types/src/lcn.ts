@@ -1238,6 +1238,11 @@ export const ContractSentRequestValidator = ContractRequestFieldsValidator.exten
 });
 export type ContractSentRequest = z.infer<typeof ContractSentRequestValidator>;
 
+export const PaginatedContractSentRequestsValidator = PaginationResponseValidator.extend({
+    records: ContractSentRequestValidator.array(),
+});
+export type PaginatedContractSentRequests = z.infer<typeof PaginatedContractSentRequestsValidator>;
+
 export const PaginatedConsentFlowContractsValidator = PaginationResponseValidator.extend({
     records: ConsentFlowContractDetailsValidator.omit({ owner: true }).array(),
 });

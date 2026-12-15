@@ -27,25 +27,33 @@ sequenceDiagram
     opt Auto-boost configured
         N->>S: Sign configured auto-boost for learner
         S-->>N: Signed credential
-        N-->>U: Auto-boost available to claim
+        N-->>U: Authorized auto-boost available for app synchronization
     end
     N-->>P: Consent webhook
     N-->>R: Consent webhook (approved audience)
     P->>N: Write permitted outcome via signing authority
     N->>S: Sign partner outcome
     S-->>N: Signed credential
-    N-->>U: Outcome available to claim
-    U->>N: User claims credential
-    U->>U: Save personal copy + encrypt sharing copy for current audience
-    U->>N: Sync permitted URI + current audienceVersion
-    N->>N: Save sync + durable event intent
-    N-->>P: Signed credentials_synced webhook
-    N-->>R: Signed credentials_synced webhook
+    N-->>U: Outcome pending acceptance
+    alt Authorized direct write
+        U->>U: Active app stores personal copy
+        U->>N: App automatically accepts credential
+    else Suggestion
+        U->>U: Learner chooses to accept and save credential
+        U->>N: Accept credential
+    end
+    opt Current consent permits sharing this outcome
+        U->>U: Encrypt sharing copy for current audience
+        U->>N: Sync permitted URI + current audienceVersion
+        N->>N: Save sync + durable event intent
+        N-->>P: Signed credentials_synced webhook
+        N-->>R: Signed credentials_synced webhook
+    end
     R->>N: Read current consented data (polling fallback)
     N-->>R: Only currently permitted records
 ```
 
-The diagram shows the logical order; webhook transport is asynchronous and at least once. Consent and event intents are committed together, while signing, delivery and client synchronization are separate operations. An auto-boost is a configured credential issued on consent, such as a connection badge. A partner write is a later outcome, such as enrollment. Both produce credentials the learner can claim; neither automatically makes a credential available in the audience's encrypted data view.
+The diagram shows the logical order; webhook transport is asynchronous and at least once. Consent and event intents are committed together, while signing, delivery and client synchronization are separate operations. An auto-boost is a configured credential issued on consent, such as a connection badge. A partner write is a later outcome, such as enrollment. The active app automatically stores and accepts authorized direct writes under the learner's existing write permissions. Suggestions wait for manual acceptance. Neither issuance nor acceptance alone makes a credential available in the audience's encrypted data view.
 
 ## What consent controls
 
@@ -65,7 +73,9 @@ If no account has verified the email, the person receives one invitation email. 
 
 ## Live sharing depends on the learner's client
 
-The server does not continuously scan the learner's personal account. The learner must claim a credential, and a compatible active client must encrypt and synchronize it under the selected live-sharing permissions. An unopened client, disabled live sharing, or an unclaimed outcome delays reporting. Webhooks and polling can report only the state already saved on the network; polling does not trigger claim or sync.
+The server does not continuously scan the learner's personal account. The active LearnCard app automatically accepts authorized direct writes when it next synchronizes; suggestions require manual acceptance. A compatible active client must then encrypt and synchronize the outcome under the selected sharing permissions.
+
+Automatic sharing requires live, unexpired consent with category sharing and “share all” enabled. When sharing only selected credentials, the learner must explicitly select the new outcome under valid consent. Expired or withdrawn consent does not permit sharing. One-time consent does not authorize ongoing synchronization. An unopened client, disabled sharing, a suggestion awaiting acceptance, or a failed read, store, acceptance, or synchronization delays reporting. Webhooks and polling report only the state already saved on the network; polling does not trigger acceptance or sync.
 
 Consumers verify signed webhook authentication, store events durably before acknowledging them, and deduplicate by `data.metadata.deliveryKey`. If delivery is unavailable or exhausts its bounded retries, poll request status and current permitted data to reconcile. A webhook is a change signal; current data APIs remain the authority for access.
 
