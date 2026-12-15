@@ -18,6 +18,7 @@ export interface PresentationGateOptions {
 
 export interface PresentationGateResult {
     canPresent: boolean;
+    pathname: string;
     reason:
         | 'ok'
         | 'disabled'
@@ -59,21 +60,20 @@ export const useInAppMessagePresentationGate = (
 
     const eligible = reason === 'ok';
 
-    const [settled, setSettled] = useState(false);
+    const { pathname } = location;
+    const [settledPath, setSettledPath] = useState<string | null>(null);
+
+    if (settledPath !== null && (!eligible || settledPath !== pathname)) setSettledPath(null);
 
     useEffect(() => {
-        if (!eligible) {
-            setSettled(false);
+        if (!eligible) return;
 
-            return;
-        }
-
-        const timer = setTimeout(() => setSettled(true), settleDelayMs);
+        const timer = setTimeout(() => setSettledPath(pathname), settleDelayMs);
 
         return () => clearTimeout(timer);
-    }, [eligible, settleDelayMs, location.pathname]);
+    }, [eligible, settleDelayMs, pathname]);
 
-    if (eligible && !settled) return { canPresent: false, reason: 'settling' };
-
-    return { canPresent: eligible && settled, reason };
+    if (eligible && settledPath !== pathname)
+        return { canPresent: false, reason: 'settling', pathname };
+    return { canPresent: eligible, reason, pathname };
 };

@@ -83,8 +83,51 @@ export default async function verifyMessageNavigation(v) {
             await v.expect(page).toHaveURL(/\/(wallet|dashboard|passport)$/);
             await v.expect(page.getByRole('dialog')).toHaveCount(0);
         });
+        await v.step(page, 'tour-navigates-and-highlights', async () => {
+            await page.evaluate(() =>
+                window.__inAppMessages.preview({
+                    title: 'Explore your Passport',
+                    presentation: 'tour',
+                    tour: {
+                        steps: [
+                            {
+                                anchor: 'wallet.category.achievement',
+                                route: '/passport',
+                                title: 'Your achievements',
+                            },
+                            { anchor: 'nav.apps', route: '/launchpad', title: 'Your apps' },
+                            {
+                                anchor: 'wallet.category.learning-history',
+                                route: '/passport',
+                                title: 'Your learning history',
+                            },
+                        ],
+                    },
+                })
+            );
+            const tour = page.locator('[data-iam-tour]');
+            await v.expect(tour.getByRole('heading', { name: 'Your achievements' })).toBeVisible();
+            await tour.getByRole('button', { name: 'Next' }).click();
+            await v.expect(page).toHaveURL(/\/launchpad$/);
+            await v.expect(tour.getByRole('heading', { name: 'Your apps' })).toBeVisible();
+        });
+        await v.step(page, 'tour-opens-final-control', async () => {
+            const tour = page.locator('[data-iam-tour]');
+            await tour.getByRole('button', { name: 'Next' }).click();
+            await v
+                .expect(tour.getByRole('heading', { name: 'Your learning history' }))
+                .toBeVisible();
+            await page
+                .locator('[data-iam-anchor="wallet.category.learning-history"]:visible')
+                .first()
+                .click();
+            await v.expect(page).toHaveURL(/\/learninghistory$/);
+            await v.expect(tour).toHaveCount(0);
+        });
         return {
             verified: [
+                'cross-route-tour',
+                'last-step-click-through',
                 'install-consent',
                 'initial-page',
                 'installed-launch',
