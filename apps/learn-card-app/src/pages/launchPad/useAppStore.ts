@@ -10,6 +10,7 @@ import {
     featuredCarouselQuery,
     installCountQuery,
     installedAppsQuery,
+    useInstalledAppsScope,
     publicListingQuery,
 } from './appStoreQueries';
 
@@ -76,8 +77,10 @@ export const useAppStore = () => {
     const useCuratedListApps = () => useQuery(curatedListQuery());
 
     // Query for user's installed apps
-    const useInstalledApps = (options?: { limit?: number; cursor?: string }) =>
-        useQuery(installedAppsQuery(initWallet, options));
+    const useInstalledApps = (options?: { limit?: number; cursor?: string }) => {
+        const scope = useInstalledAppsScope();
+        return useQuery(installedAppsQuery(initWallet, options, scope));
+    };
 
     // Query for checking if an app is installed
     const useIsAppInstalled = (listingId: string) => {

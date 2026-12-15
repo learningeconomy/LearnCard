@@ -1,5 +1,8 @@
 import { queryOptions } from '@tanstack/react-query';
 import { getAnonymousNetworkClient } from 'learn-card-base/helpers/anonymousNetworkClient';
+import { currentUserStore } from 'learn-card-base/stores/currentUserStore';
+import { networkStore } from 'learn-card-base/stores/NetworkStore';
+import { switchedProfileStore } from 'learn-card-base/stores/walletStore';
 import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
 import type {
     AppStoreListing,
@@ -102,13 +105,48 @@ export const installCountQuery = (listingId: string) =>
         staleTime: LISTING_FRESHNESS,
     });
 
-/** The signed-in user's installed apps; needs their wallet. */
+/**
+ * Whose installed apps a cache entry holds: the signed-in account, the switched profile (empty for
+ * the account's own profile) and the network. Installed apps belong to one profile on one network.
+ */
+export type InstalledAppsScope = {
+    account: string;
+    profile: string;
+    network: string;
+};
+
+const currentInstalledAppsScope = (): InstalledAppsScope => ({
+    account: currentUserStore.get.currentUser()?.uid ?? '',
+    profile: switchedProfileStore.get.switchedDid() ?? '',
+    network: networkStore.get.networkApiUrl(),
+});
+
+/** The active account, profile and network, re-rendering when any of them changes. */
+export const useInstalledAppsScope = (): InstalledAppsScope => ({
+    account: currentUserStore.use.currentUser()?.uid ?? '',
+    profile: switchedProfileStore.use.switchedDid() ?? '',
+    network: networkStore.use.networkApiUrl(),
+});
+
+/**
+ * The signed-in user's installed apps; needs their wallet. The key carries the account, profile and
+ * network, so another profile never reads a recent result fetched for the previous one.
+ */
 export const installedAppsQuery = (
     getWallet: () => Promise<BespokeLearnCard>,
-    options?: { limit?: number; cursor?: string }
+    options?: { limit?: number; cursor?: string },
+    scope: InstalledAppsScope = currentInstalledAppsScope()
 ) =>
     queryOptions({
-        queryKey: ['appStore', 'installed', options?.limit, options?.cursor],
+        queryKey: [
+            'appStore',
+            'installed',
+            scope.account,
+            scope.profile,
+            scope.network,
+            options?.limit,
+            options?.cursor,
+        ],
         queryFn: async (): Promise<PaginatedInstalledApps> => {
             const wallet = await getWallet();
             return wallet.invoke.getInstalledApps({
