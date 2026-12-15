@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { defineMcpTool, jsonToolResponse, McpToolError, type McpUiResource } from '@learncard/mcp';
 import {
     RecognitionBatchCardValidator,
@@ -5,11 +7,14 @@ import {
     RecognitionBatchInputValidator,
     RecognitionBatchStatusValidator,
     RecognitionCardApprovalInputValidator,
+    RecognitionDraftInputValidator,
+    RecognitionDraftReceiptValidator,
     type RecognitionBatchStatus,
+    type RecognitionDraftInput,
 } from '@learncard/types';
 
 import { getRecognitionBinding, RECOGNITION_DRAFT_SCOPE } from './auth';
-import type { RecognitionBatchBrain } from './brain';
+import type { RecognitionBatchBrain, RecognitionBrain } from './brain';
 import { parseRecognitionEndpoint } from './endpoint';
 import { buildRecognitionCardHtml } from './card-shell';
 
@@ -237,7 +242,8 @@ const approveSelection = async (reconnect = false) => {
 };
 
 const render = (result) => {
-    if (result && Array.isArray(result.nominations) && typeof result.reviewUrl === 'string') {
+    if (result && Array.isArray(result.nominations) &&
+        (typeof result.reviewUrl === 'string' || (result.draftCount === 1 && result.nominations.length === 1))) {
         if (!batch || batch.batchId !== result.batchId) {
             selected = new Set();
             cardAuthorization = undefined;
@@ -260,9 +266,11 @@ const render = (result) => {
         && batch.nominations[0].approvalSource === 'session' && typeof batch.claimUrl === 'string'
         ? batch.claimUrl
         : undefined;
+    const learnerView = typeof batch.reviewUrl !== 'string';
+    const learnerStatus = hasPending ? 'Badge sent for review' : 'Badge approved';
     const titles = element('div', '', 'batch-titles');
     titles.append(element('p', 'LearnCard Recognition', 'batch-brand'),
-        element('h1', claimUrl ? 'Badge ready to claim' : 'Review badge nominations'));
+        element('h1', claimUrl ? 'Badge ready to claim' : learnerView ? learnerStatus : 'Review badge nominations'));
     header.append(brandMark, titles);
     cardRoot.className = 'batch-card';
 
@@ -281,6 +289,19 @@ const render = (result) => {
         const details = element('section', '', 'batch-footer');
         details.append(element('h2', batch.nominations[0].badgeName || 'Badge'),
             element('p', 'Open LearnCard to accept your badge.', 'batch-guidance'), claim, claimFeedback);
+        const body = element('div', '', 'batch-body batch-claim-body');
+        body.append(details);
+        cardRoot.replaceChildren(header, body);
+        return;
+    }
+
+    if (learnerView) {
+        const details = element('section', '', 'batch-footer');
+        const message = hasPending
+            ? 'The provider will review your badge. Check LearnCard for updates.'
+            : 'Check your LearnCard alerts to claim your badge.';
+        details.append(element('h2', batch.nominations[0]?.badgeName || 'Badge'),
+            element('p', message, 'batch-guidance'));
         const body = element('div', '', 'batch-body batch-claim-body');
         body.append(details);
         cardRoot.replaceChildren(header, body);
@@ -401,9 +422,28 @@ const render = (result) => {
     ),
 };
 
+export type RecognitionSessionAwardEnrollment = Pick<
+    RecognitionDraftInput,
+    'boostId' | 'recipientProfileId'
+> & { grantId: string };
+
+type SessionAwardOptions = {
+    enrollment: RecognitionSessionAwardEnrollment;
+    draftBrain: Pick<RecognitionBrain, 'draftRecognition'>;
+};
+
+const assessmentEvidenceValidator = RecognitionDraftInputValidator.shape.evidenceRefs.element
+    .trim()
+    .min(1)
+    .max(500)
+    .describe('A short account of what the learner independently demonstrated.');
+
+const sessionAwardResultValidator = RecognitionBatchCardValidator.omit({ reviewUrl: true });
+
 export const createRecognitionBatchTools = (
     brain: RecognitionBatchBrain,
-    reviewPageOrigin: string
+    reviewPageOrigin: string,
+    sessionAward?: SessionAwardOptions
 ) => {
     const target = parseRecognitionEndpoint(
         reviewPageOrigin,
@@ -427,7 +467,7 @@ export const createRecognitionBatchTools = (
             ),
         });
 
-    const asCard = (batch: RecognitionBatchStatus) => {
+    const asStatusWithClaim = (batch: RecognitionBatchStatus) => {
         const status = asStatus(batch);
         const [nomination] = status.nominations;
         const claimUrl =
@@ -437,14 +477,105 @@ export const createRecognitionBatchTools = (
             nomination.approvalSource === 'session'
                 ? new URL('/recognition/claim/' + nomination.draftId, target).href
                 : undefined;
-        return RecognitionBatchCardValidator.parse({
-            ...status,
-            reviewUrl: new URL('/recognition/review/' + status.batchId, target).href,
-            ...(claimUrl ? { claimUrl } : {}),
-        });
+        return { ...status, ...(claimUrl ? { claimUrl } : {}) };
     };
 
+    const asCard = (batch: RecognitionBatchStatus) =>
+        RecognitionBatchCardValidator.parse({
+            ...asStatusWithClaim(batch),
+            reviewUrl: new URL('/recognition/review/' + batch.batchId, target).href,
+        });
+
+    const awardTool = sessionAward
+        ? defineMcpTool({
+              name: 'award_session_badge',
+              title: 'Award a Badge in This Session',
+              description:
+                  'Offer the enrolled badge when the learner independently demonstrates the provider’s criteria during this conversation. You can act as soon as you observe that evidence without the learner asking for a badge. Send a short, specific description of their work and reuse it unchanged on retry. Exclude private transcript details. Share the Claim badge link only if LearnCard returns claimUrl. If the award is pending, say it was sent for review.',
+              oauthScopes: [RECOGNITION_DRAFT_SCOPE],
+              annotations: {
+                  readOnlyHint: false,
+                  destructiveHint: false,
+                  idempotentHint: true,
+                  openWorldHint: false,
+              },
+              uiResourceUri: recognitionBatchCardResource.uri,
+              inputSchema: { assessmentEvidence: assessmentEvidenceValidator },
+              outputSchema: sessionAwardResultValidator.shape,
+              handler: async (args, context) => {
+                  const binding = getRecognitionBinding(context);
+                  const { grantId, boostId, recipientProfileId } = sessionAward.enrollment;
+                  if (binding.grantId !== grantId) {
+                      throw new McpToolError(
+                          'forbidden',
+                          'This connection is not enrolled for session awards.'
+                      );
+                  }
+
+                  const evidence = assessmentEvidenceValidator.safeParse(args.assessmentEvidence);
+                  if (!evidence.success) {
+                      throw new McpToolError(
+                          'invalid_request',
+                          'Summarize what the learner demonstrated in 500 characters or fewer.'
+                      );
+                  }
+
+                  const idempotencyKey = createHash('sha256')
+                      .update(
+                          JSON.stringify([
+                              'session-award',
+                              boostId,
+                              recipientProfileId,
+                              evidence.data,
+                          ])
+                      )
+                      .digest('hex');
+                  const draft = RecognitionDraftReceiptValidator.safeParse(
+                      await sessionAward.draftBrain.draftRecognition(
+                          binding,
+                          {
+                              boostId,
+                              recipientProfileId,
+                              evidenceRefs: [evidence.data],
+                              idempotencyKey,
+                          },
+                          context.signal
+                      )
+                  );
+                  if (!draft.success) {
+                      throw new McpToolError(
+                          'upstream_unavailable',
+                          'The Recognition service returned an invalid nomination.'
+                      );
+                  }
+
+                  const { draftId } = draft.data;
+                  const batch = await brain.assembleBatch(
+                      binding,
+                      { draftIds: [draftId] },
+                      context.signal
+                  );
+                  if (
+                      batch.draftCount !== 1 ||
+                      batch.nominations.length !== 1 ||
+                      batch.nominations[0]?.draftId !== draftId ||
+                      batch.nominations[0]?.recipientProfileId !== recipientProfileId
+                  ) {
+                      throw new McpToolError(
+                          'upstream_unavailable',
+                          'The Recognition service returned an invalid session award.'
+                      );
+                  }
+
+                  return jsonToolResponse(
+                      sessionAwardResultValidator.parse(asStatusWithClaim(batch))
+                  );
+              },
+          })
+        : undefined;
+
     return [
+        ...(awardTool ? [awardTool] : []),
         defineMcpTool({
             name: 'prepare_recognition_batch',
             oauthScopes: [RECOGNITION_DRAFT_SCOPE],

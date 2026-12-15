@@ -26,7 +26,7 @@ For the dedicated staging host and single organization enrollment, see the [stag
 
 ## Session badge pilot
 
-An enrolled connection can offer a claim link during a learning session after the provider has approved a badge-and-learner policy. See the [session awards pilot](./SESSION-AWARDS.md) for setup and an example conversation.
+An operator-enrolled connection can expose `award_session_badge` when configured for a specific learner. The agent can offer an award after the learner demonstrates the provider’s criteria. LearnCard returns a claim link when the award qualifies under the provider’s standing approval policy. See the [session awards pilot](./SESSION-AWARDS.md) for setup and an example conversation.
 
 ## Verification
 

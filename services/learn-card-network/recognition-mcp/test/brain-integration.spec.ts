@@ -1226,7 +1226,7 @@ it.skipIf(!claimDemo)(
 );
 
 it.skipIf(!claimDemo)(
-    'lets an owner enable one session award and delivers a recipient-bound claim without Friday proof',
+    'awards an enrolled learner one badge through MCP and delivers a recipient-bound claim without Friday proof',
     async () => {
         const didkit = await readFile(
             new URL(
@@ -1337,8 +1337,6 @@ it.skipIf(!claimDemo)(
                 timeout: 200,
             });
             await expect(assemble(initial.draftId)).resolves.toEqual(enrollment);
-            const next = await nominate('completed-lesson');
-            await expect(nominate('completed-lesson')).resolves.toEqual(next);
             const brainAdapter = createRecognitionBrain({
                 brainUrl,
                 getBrainCredential: async binding => (binding.grantId === grantId ? token : null),
@@ -1371,6 +1369,7 @@ it.skipIf(!claimDemo)(
                     },
                     brain: brainAdapter,
                     batchReview: { brain: brainAdapter, siteOrigin },
+                    sessionAward: { grantId, boostId, recipientProfileId },
                 })
             );
             await host.connect(
@@ -1378,33 +1377,52 @@ it.skipIf(!claimDemo)(
                     requestInit: { headers: { Authorization: `Bearer ${oauthToken}` } },
                 })
             );
-            const prepare = () =>
+            const awardBadge = (assessmentEvidence: string) =>
                 host.callTool({
-                    name: 'prepare_recognition_batch',
-                    arguments: { draftIds: [next.draftId] },
+                    name: 'award_session_badge',
+                    arguments: { assessmentEvidence },
                 });
-            const award = await prepare();
+            const evidence = 'The learner explained why three equal parts represent thirds.';
+            const award = await awardBadge(evidence);
             expect(award).toMatchObject({
                 structuredContent: {
                     nominations: [
-                        { draftId: next.draftId, status: 'approved', approvalSource: 'session' },
+                        {
+                            draftId: expect.any(String),
+                            recipientProfileId,
+                            badgeName,
+                            status: 'approved',
+                            approvalSource: 'session',
+                        },
                     ],
-                    claimUrl: siteOrigin + '/recognition/claim/' + next.draftId,
                 },
             });
-            await expect(prepare()).resolves.toMatchObject({
-                structuredContent: award.structuredContent,
+            const structuredContent = award.structuredContent as {
+                nominations: Array<{ draftId: string }>;
+                claimUrl: string;
+            };
+            const draftId = structuredContent.nominations[0]!.draftId;
+            expect(structuredContent.claimUrl).toBe(siteOrigin + '/recognition/claim/' + draftId);
+            expect(structuredContent).not.toHaveProperty('reviewUrl');
+            await expect(awardBadge('  ' + evidence + '  ')).resolves.toMatchObject({
+                structuredContent,
             });
+
+            const overLimit = await awardBadge('The learner explained what two fourths represent.');
+            expect(overLimit).toMatchObject({
+                structuredContent: { nominations: [{ status: 'pending' }] },
+            });
+            expect(overLimit.structuredContent).not.toHaveProperty('claimUrl');
             expect(signer.successfulIssues).toBe(0);
             expect(await learner.invoke.getReceivedCredentials()).toEqual([]);
             const claimNotices = (await readRecognitionNotifications()).filter(
-                notice => notice.data?.metadata?.recognitionDraftId === next.draftId
+                notice => notice.data?.metadata?.recognitionDraftId === draftId
             );
             expect(claimNotices).toMatchObject([
                 { type: 'RECOGNITION_CLAIM_READY', to: { profileId: recipientProfileId } },
             ]);
 
-            const claimId = { draftId: next.draftId };
+            const claimId = { draftId };
             await expect(
                 ownerClient.recognition.getMyRecognitionClaim.query(claimId)
             ).resolves.toBeNull();
