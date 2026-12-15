@@ -1,5 +1,45 @@
 # @learncard/network-brain-service
 
+## 5.6.0
+
+### Minor Changes
+
+- [#2209](https://github.com/learningeconomy/LearnCard/pull/2209) [`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f) Thanks [@goblincore](https://github.com/goblincore)! - Add guided referral setup with a learner preview, safe staging self-test retries, and production review backed by a time-limited staging receipt. The portal and CLI share direct referral validation and contract planning. The LearnCard Network SDK and HTTP API can check delivery of a specific integration event. Webhook configuration can guard changes against the reviewed URL, secret version, and paused state.
+
+- [#2254](https://github.com/learningeconomy/LearnCard/pull/2254) [`2895ded47ce410659b0403239fd6c660d824305c`](https://github.com/learningeconomy/LearnCard/commit/2895ded47ce410659b0403239fd6c660d824305c) Thanks [@goblincore](https://github.com/goblincore)! - Let an organization owner configure approval for new Friday Recognition nominations. Automatic approval applies only to the selected published badge revisions and enrolled recipients, within the weekly limit. Recipients claim through the existing signed badge flow. Automatic approvals leave a durable audit and notify the organization owner.
+
+### Patch Changes
+
+- [#2301](https://github.com/learningeconomy/LearnCard/pull/2301) [`27fe9410af2e6753ff011c895e2d1e0e290aa20d`](https://github.com/learningeconomy/LearnCard/commit/27fe9410af2e6753ff011c895e2d1e0e290aa20d) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - fix(hcp): MCP clients can find the purpose and categories their grant reads
+
+    - A grant from OAuth sign-in reads for `https://learncard.com/hcp/purposes/app-access`, and MCP clients had no way to learn that, so every guessed purpose was refused. The `hcp_queryContext` and `hcp_getEntry` schemas now name it, and say categories are ids like `general_preferences`, not OAuth scopes.
+    - New `hcp://grant` MCP resource: HCP "read own grant" (Draft 3 §5.2.6), the Core grant narrowed to the token's scopes, with its purpose codes and category ids.
+    - Every `scope-denied` tool result now points at `hcp://grant`. The text is the same for every refusal, so it still never says which bound was crossed or whether an entry exists (§5.5).
+    - `/.well-known/hcp-configuration` and the initialize extension pointed at `/mcp/mcp` and `/mcp/.well-known/...` on tenants whose resource is the `/mcp` URL; they now name routes that exist.
+
+- [#2283](https://github.com/learningeconomy/LearnCard/pull/2283) [`2ce2a3b97c2619ce07c08a99442645dadfa6283d`](https://github.com/learningeconomy/LearnCard/commit/2ce2a3b97c2619ce07c08a99442645dadfa6283d) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Fix HTTP 415 from the HCP MCP endpoint (`/mcp`) on the `hcpAuth` Lambda. serverless-http's mock request fills `headers` but not `rawHeaders`, and the MCP SDK's transport (through `@hono/node-server`) reads `Content-Type` from `rawHeaders`, so it saw no Content-Type behind API Gateway. `hcpAuthHandler` now passes a `request` option that fills `rawHeaders` from `headers`. A regression test runs the OAuth flow and MCP `initialize` plus `tools/list` through the serverless-http handler with API Gateway HTTP API v2 events.
+
+- [#2247](https://github.com/learningeconomy/LearnCard/pull/2247) [`c5750e8ed78c317124f8eb77de790ab1f0efc09c`](https://github.com/learningeconomy/LearnCard/commit/c5750e8ed78c317124f8eb77de790ab1f0efc09c) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - HCP OAuth now signs with the KMS key its alias resolved to, not the alias, so a token's `kid` always matches the key that signed it. Rotation is staged: when an instance sees the alias move, it publishes the new key in the JWKS first and only signs with it 10 minutes later, once every instance publishes it and cached JWKS responses have expired. Each key only signs tokens that expire within 30 minutes of the last lookup that saw it behind the alias (refresh interval + switch delay + the longest token lifetime the signer is built for), and a key that leaves the alias stays published and accepted for that same window. If lookups keep failing, an instance stops signing once a new token could outlive that window. Unknown-`kid` lookups now respect the retry backoff, and the authorization server refuses an access-token lifetime its signer was not built for.
+
+- [#2302](https://github.com/learningeconomy/LearnCard/pull/2302) [`78189fd104e297c3e4d77ed681fd6b24444ba7ba`](https://github.com/learningeconomy/LearnCard/commit/78189fd104e297c3e4d77ed681fd6b24444ba7ba) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Create the HCP v1 Neo4j constraints and indexes at brain startup with the other schema, instead of lazily on the store's first query.
+
+- Updated dependencies [[`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f), [`2895ded47ce410659b0403239fd6c660d824305c`](https://github.com/learningeconomy/LearnCard/commit/2895ded47ce410659b0403239fd6c660d824305c)]:
+    - @learncard/types@7.5.0
+    - @learncard/credential-library@3.0.5
+    - @learncard/core@11.0.5
+    - @learncard/helpers@2.1.4
+    - @learncard/did-web-plugin@2.0.5
+    - @learncard/didkey-plugin@3.0.1
+    - @learncard/didkit-plugin@2.0.5
+    - @learncard/didkit-plugin-node@1.0.5
+    - @learncard/encryption-plugin@2.0.5
+    - @learncard/learn-card-plugin@2.0.5
+    - @learncard/vc-plugin@2.0.5
+    - @learncard/vc-templates-plugin@2.0.5
+    - @learncard/crypto-plugin@3.0.5
+    - @learncard/dynamic-loader-plugin@2.0.5
+    - @learncard/expiration-plugin@2.0.5
+
 ## 5.5.3
 
 ### Patch Changes

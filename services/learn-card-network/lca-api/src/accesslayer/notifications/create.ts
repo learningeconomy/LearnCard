@@ -142,6 +142,7 @@ const isAmbiguousMongoWriteError = (error: unknown): boolean => {
 
 export const isRecognitionNotification = (notification: LCNNotification): boolean =>
     notification.type === 'RECOGNITION_REVIEW_PENDING' ||
+    notification.type === 'RECOGNITION_AUTOMATIC_APPROVALS' ||
     notification.type === 'RECOGNITION_CLAIM_READY';
 
 export const createNotification = async (
@@ -151,9 +152,9 @@ export const createNotification = async (
         if (isRecognitionNotification(notification)) {
             const metadata = notification.data?.metadata;
             const eventId =
-                notification.type === 'RECOGNITION_REVIEW_PENDING'
-                    ? metadata?.recognitionBatchId
-                    : metadata?.recognitionDraftId;
+                notification.type === 'RECOGNITION_CLAIM_READY'
+                    ? metadata?.recognitionDraftId
+                    : metadata?.recognitionBatchId;
             if (
                 !eventId ||
                 !metadata ||

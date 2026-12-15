@@ -1,5 +1,16 @@
 # @learncard/recognition-mcp
 
+## 0.0.5
+
+### Patch Changes
+
+- [#2304](https://github.com/learningeconomy/LearnCard/pull/2304) [`d186529052398cea7acb7b32f9b6c78f4c445a9b`](https://github.com/learningeconomy/LearnCard/commit/d186529052398cea7acb7b32f9b6c78f4c445a9b) Thanks [@goblincore](https://github.com/goblincore)! - Support reviewing Recognition nominations from Claude as well as ChatGPT. Review cards wait for link and approval confirmations, handle declined links, and follow the chat theme. The LearnCard review page uses wording that fits either chat app.
+
+- Updated dependencies [[`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f), [`2895ded47ce410659b0403239fd6c660d824305c`](https://github.com/learningeconomy/LearnCard/commit/2895ded47ce410659b0403239fd6c660d824305c)]:
+    - @learncard/types@7.5.0
+    - @learncard/network-brain-client@3.2.0
+    - @learncard/helpers@2.1.4
+
 ## 0.0.4
 
 ### Patch Changes

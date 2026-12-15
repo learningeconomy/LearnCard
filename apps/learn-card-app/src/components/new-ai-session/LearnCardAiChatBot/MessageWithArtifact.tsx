@@ -121,7 +121,7 @@ export const MessageWithArtifact: React.FC<MessageProps> = ({ message }) => {
 
     return (
         <>
-            <MarkdownRenderer>{message?.artifact?.question}</MarkdownRenderer>
+            <MarkdownRenderer tutorHints>{message?.artifact?.question}</MarkdownRenderer>
             <div className="flex gap-2 w-full">
                 {!claimed && !dismissed && artifact?.id && (
                     <button
