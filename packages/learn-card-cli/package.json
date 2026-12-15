@@ -1,6 +1,6 @@
 {
     "name": "@learncard/cli",
-    "version": "6.0.0",
+    "version": "6.1.0",
     "description": "Command Line Interface for LearnCard",
     "main": "dist/index.js",
     "bin": {
