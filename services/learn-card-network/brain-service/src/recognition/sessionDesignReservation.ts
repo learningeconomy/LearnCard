@@ -28,6 +28,7 @@ const digest = (value: unknown): string =>
 const RESERVE = `
 local prior = redis.call('GET', KEYS[1])
 if prior then return prior end
+if ARGV[5] == '0' then return 0 end
 local count = tonumber(redis.call('GET', KEYS[2]) or '0')
 if not count or count < 0 or count % 1 ~= 0 then return -2 end
 if count >= tonumber(ARGV[1]) then return -1 end
@@ -39,8 +40,9 @@ return ARGV[3]
 export const reserveSessionDesign = async (
     grant: RecognitionSessionDesignGrant,
     assessmentId: string,
-    request: unknown
-): Promise<SessionDesignReservation> => {
+    request: unknown,
+    allowNewReservation: boolean
+): Promise<SessionDesignReservation | null> => {
     const redis = cache.redis;
     if (!redis) throw new TRPCError({ code: 'SERVICE_UNAVAILABLE' });
     const now = new Date();
@@ -63,7 +65,8 @@ export const reserveSessionDesign = async (
             grant.weeklyLimit,
             QUOTA_TTL_SECONDS,
             JSON.stringify(reservation),
-            RESERVATION_TTL_SECONDS
+            RESERVATION_TTL_SECONDS,
+            allowNewReservation ? 1 : 0
         );
     } catch {
         throw new TRPCError({ code: 'SERVICE_UNAVAILABLE' });
@@ -74,6 +77,7 @@ export const reserveSessionDesign = async (
             message: 'This provider has reached its weekly session badge limit.',
         });
     }
+    if (result === 0) return null;
     if (typeof result !== 'string') throw new TRPCError({ code: 'SERVICE_UNAVAILABLE' });
     let saved: SessionDesignReservation;
     try {

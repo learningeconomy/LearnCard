@@ -192,7 +192,8 @@ export const createRecognitionSelfServeApp = ({
                 ) {
                     return null;
                 }
-                if ((await brain.resolveGrant(binding)) !== sessionPilot.grantId) return null;
+                if ((await brain.resolveGrant(binding, subject)) !== sessionPilot.grantId)
+                    return null;
                 const page = await brain.listRecognitionTemplates(binding, { limit: 1 });
                 if (
                     page.nextCursor !== undefined ||

@@ -136,6 +136,7 @@ describe('session badge design', () => {
             name: 'Sky Sleuth',
         });
         mocks.evalReservation.mockImplementation(async (...args) => {
+            if (savedReservation === undefined && args[8] === 0) return 0;
             savedReservation ??= args[6];
             return savedReservation;
         });
@@ -210,6 +211,30 @@ describe('session badge design', () => {
         expect(mocks.saveRecognitionApproval).toHaveBeenCalledTimes(1);
     });
 
+    it('returns the saved offer using its registered signer when no signer is currently primary', async () => {
+        const receipt = await caller().createAndOfferSessionBadge(input);
+        const existing = await mocks.saveRecognitionApproval.mock.results[0]?.value;
+        mocks.getRecognitionApproval.mockResolvedValue(existing);
+        mocks.getPrimarySigningAuthorityForUser.mockResolvedValue(undefined);
+
+        await expect(caller().createAndOfferSessionBadge(input)).resolves.toEqual(receipt);
+        expect(mocks.evalReservation.mock.lastCall?.[8]).toBe(0);
+        expect(mocks.createSessionDesignBoost).toHaveBeenCalledTimes(1);
+        expect(mocks.saveRecognitionApproval).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not allocate a new offer or spend quota when no signer is primary', async () => {
+        mocks.getPrimarySigningAuthorityForUser.mockResolvedValue(undefined);
+
+        await expect(caller().createAndOfferSessionBadge(input)).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+        });
+        expect(mocks.evalReservation.mock.lastCall?.[8]).toBe(0);
+        expect(savedReservation).toBeUndefined();
+        expect(mocks.createSessionDesignBoost).not.toHaveBeenCalled();
+        expect(mocks.saveRecognitionApproval).not.toHaveBeenCalled();
+    });
+
     it('rejects changed evidence for the same assessment before creating another badge', async () => {
         await caller().createAndOfferSessionBadge(input);
         await expect(
@@ -247,14 +272,18 @@ describe('session badge design', () => {
     });
 
     it('denies a rotated learner DID or a revoked provider grant', async () => {
+        await expect(caller().getSessionDesignGrantBinding()).resolves.toEqual({
+            grantId: activeGrant.id,
+            subject: learner.did,
+        });
         environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID = 'did:key:other';
         await expect(caller().getSessionDesignGrantBinding()).rejects.toMatchObject({
-            code: 'FORBIDDEN',
+            code: 'UNAUTHORIZED',
         });
         environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID = learner.did;
         mocks.getAuthGrantById.mockResolvedValue({ ...activeGrant, status: 'revoked' });
         await expect(caller().getSessionDesignGrantBinding()).rejects.toMatchObject({
-            code: 'FORBIDDEN',
+            code: 'UNAUTHORIZED',
         });
     });
 });

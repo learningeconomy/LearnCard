@@ -214,6 +214,9 @@ it(
                 if (!learnerProfile) throw new Error('Expected the enrolled learner profile');
                 vi.stubEnv('RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID', providerProfileId);
                 vi.stubEnv('RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID', recipientProfileId);
+                const enrolledRecipient = await getProfileByProfileId(recipientProfileId);
+                if (!enrolledRecipient) throw new Error('Expected an enrolled learner');
+                vi.stubEnv('RECOGNITION_PILOT_SESSION_RECIPIENT_DID', enrolledRecipient.did);
                 vi.stubEnv('RECOGNITION_PILOT_CLIENT_ID', CLIENT_ID);
                 vi.stubEnv('RECOGNITION_PILOT_BOOST_ID', boostId);
                 environment.RECOGNITION_SESSION_AWARD_GRANT_ID = grantId;
@@ -689,6 +692,13 @@ it(
                     (await recipient.invoke.getReceivedCredentials()).map(record => record.uri)
                 ).toEqual([credentialUri]);
 
+                vi.stubEnv(
+                    'RECOGNITION_PILOT_SESSION_RECIPIENT_DID',
+                    'did:key:different-controller'
+                );
+                await expect(learner.listTools()).rejects.toMatchObject({
+                    code: 401,
+                });
                 await pilot.provider.invoke.revokeAuthGrant(pilot.enrollment.grantId);
                 await expect(learner.listTools()).rejects.toThrow();
 

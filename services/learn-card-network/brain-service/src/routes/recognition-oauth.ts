@@ -145,6 +145,7 @@ const readSessionAwardConsent = async (
     const {
         RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID: organizationId,
         RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID: recipientProfileId,
+        RECOGNITION_PILOT_SESSION_RECIPIENT_DID: recipientDid,
         RECOGNITION_PILOT_CLIENT_ID: enrolledClientId,
         RECOGNITION_PILOT_BOOST_ID: boostId,
     } = getRecognitionOAuthRuntimeEnvironment();
@@ -154,6 +155,7 @@ const readSessionAwardConsent = async (
         !organizationId ||
         !boostId ||
         actor.profileId !== recipientProfileId ||
+        actor.did !== recipientDid ||
         clientId !== enrolledClientId
     ) {
         return;

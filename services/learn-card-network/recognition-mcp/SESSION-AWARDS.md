@@ -6,7 +6,7 @@ A connected learning agent can offer an earned badge as soon as a learner demons
 
 1. The provider publishes one badge with clear assessment criteria and creates a dedicated grant with the `recognition:draft:<badge ID>` scope. Use a separate grant from the tutor and Friday runner.
 2. Use [session enrollment on the existing staging connector](./STAGING.md#enable-a-session-award-for-one-learner). The learner signs in to LearnCard from ChatGPT and allows badge offers for the named badge.
-3. The provider owner opens **Session award settings** at `/recognition/approval-settings?source=session`, enables automatic approval, and confirms the badge revision, the same learner, and a weekly limit. The policy applies to future nominations. The owner can update it or turn it off in LearnCard.
+3. Have the agent submit one practice assessment with `award_session_badge`. Open the resulting review notification as the provider owner. In **Session award settings** for that batch, enable automatic approval and confirm the badge revision, learner, and weekly limit. The policy applies to fresh assessments. The owner can update it or turn it off in LearnCard.
 4. Include the badge’s published criteria in the agent’s session instructions. Ask the agent to teach the skill, assess a fresh example the learner completes independently, and offer recognition when the evidence meets the criteria.
 
 The operator-enrolled host also supports this tool. A live test requires an enrolled learner. Ordinary self-serve connections use provider review. The Friday runner uses its own grant and policy.
