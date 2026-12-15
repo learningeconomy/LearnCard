@@ -347,31 +347,25 @@ test.describe('Generic referrals @mocked', () => {
             await privacy.screenshot({ path: testInfo.outputPath('privacy-settings.png') });
         });
     for (const recipients of [true, false])
-        test(`S6 connected sharing details and editing disclose the audience (recipients=${recipients})`, async ({
+        test(`S6 the connected app page discloses the audience (recipients=${recipients})`, async ({
             page,
         }, testInfo) => {
             await setup(page, { connected: true, recipients });
             await openPrivacyAndData(page);
             await page.getByText('Partner services', { exact: true }).click();
-            const detailsAudience = page.getByTestId('contract-shared-with');
+            // LC-2462: the app's page replaces the details and Edit access modals.
+            await expect(page).toHaveURL(/\/privacy-and-data\/apps\//);
+            await expect(
+                page.getByRole('heading', { name: 'Partner services', level: 1 })
+            ).toBeVisible();
+            const audience = page.getByTestId('contract-shared-with');
             if (recipients) {
-                await expect(detailsAudience).toContainText('Partner Org');
-                await expect(detailsAudience).toContainText('Referrer Org');
-            } else {
-                await expect(detailsAudience).toHaveCount(0);
-            }
-            await page.getByRole('button', { name: 'Edit access', exact: true }).click();
-            const privacy = page.getByTestId('consent-privacy-and-data');
-            await expect(privacy).toBeVisible();
-            const audience = privacy.getByTestId('consent-shared-with');
-            if (recipients) {
-                await expect(audience).toBeVisible();
                 await expect(audience).toContainText('Partner Org');
                 await expect(audience).toContainText('Referrer Org');
             } else {
                 await expect(audience).toHaveCount(0);
             }
-            await privacy.screenshot({ path: testInfo.outputPath('privacy-settings.png') });
+            await page.screenshot({ path: testInfo.outputPath('app-detail-audience.png') });
         });
     test('S8 request read failure offers retry without consent', async ({ page }) => {
         const state = await setup(page, { readError: true });

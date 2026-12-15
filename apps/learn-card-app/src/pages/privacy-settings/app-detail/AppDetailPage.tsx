@@ -25,6 +25,7 @@ import { classifyContract, groupLabel } from '../components/ConnectedAppsSection
 import type { ConsentedContract } from '../../../components/data-sharing/ConsentedContractRow';
 import XApiDataFeedModal from '../../../components/data-sharing/XApiDataFeedModal';
 import { AddReferralOutcomeButton } from '../../../components/contract-requests/AddReferralOutcomeButton';
+import { ContractAudience } from '../../../components/contract-requests/ContractAudience';
 import { useAiConsentToggle } from '../../../hooks/useAiConsentToggle';
 import { useContractCategoryInfo } from '../../../hooks/useContractCategoryInfo';
 import { localizeCategoryTitle } from '../../../i18n/categoryTitle';
@@ -496,6 +497,13 @@ const AppDetailContent: React.FC<{ record: ConsentedContract }> = ({ record }) =
                         {m['hcp.apps.why']({ purpose: why })}
                     </p>
                 )}
+                {details.description && (
+                    <p className="text-sm leading-relaxed text-grayscale-600">
+                        {details.description}
+                    </p>
+                )}
+                {/* Who sees what this app gets: the owner and any referral recipients. */}
+                <ContractAudience contract={details} testId="contract-shared-with" />
                 {(openApp.canOpen || record.status === 'live') && (
                     <div className="flex flex-wrap gap-2">
                         {openApp.canOpen && (
