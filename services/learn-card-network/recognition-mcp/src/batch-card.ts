@@ -299,7 +299,7 @@ const render = (result) => {
         const details = element('section', '', 'batch-footer');
         const message = hasPending
             ? 'The provider will review your badge. Check LearnCard for updates.'
-            : 'Check your LearnCard alerts to claim your badge.';
+            : 'Check LearnCard for the status of this badge.';
         details.append(element('h2', batch.nominations[0]?.badgeName || 'Badge'),
             element('p', message, 'batch-guidance'));
         const body = element('div', '', 'batch-body batch-claim-body');
@@ -438,6 +438,10 @@ const assessmentEvidenceValidator = RecognitionDraftInputValidator.shape.evidenc
     .max(500)
     .describe('A short account of what the learner independently demonstrated.');
 
+const assessmentIdValidator = RecognitionDraftReceiptValidator.shape.draftId
+    .toLowerCase()
+    .describe('A fresh UUID for this assessment. Reuse it when retrying the same assessment.');
+
 const sessionAwardResultValidator = RecognitionBatchCardValidator.omit({ reviewUrl: true });
 
 export const createRecognitionBatchTools = (
@@ -491,7 +495,7 @@ export const createRecognitionBatchTools = (
               name: 'award_session_badge',
               title: 'Award a Badge in This Session',
               description:
-                  'Offer the enrolled badge when the learner independently demonstrates the provider’s criteria during this conversation. You can act as soon as you observe that evidence without the learner asking for a badge. Send a short, specific description of their work and reuse it unchanged on retry. Exclude private transcript details. Share the Claim badge link only if LearnCard returns claimUrl. If the award is pending, say it was sent for review.',
+                  'Offer the enrolled badge when the learner independently demonstrates the provider’s criteria during this conversation. You can act as soon as you observe that evidence without the learner asking for a badge. Create a fresh UUID for each assessment and send a short, specific description of their work. Reuse both values unchanged only when retrying that assessment. Exclude private transcript details. Share the Claim badge link only if LearnCard returns claimUrl. If the award is pending, say it was sent for review.',
               oauthScopes: [RECOGNITION_DRAFT_SCOPE],
               annotations: {
                   readOnlyHint: false,
@@ -500,7 +504,10 @@ export const createRecognitionBatchTools = (
                   openWorldHint: false,
               },
               uiResourceUri: recognitionBatchCardResource.uri,
-              inputSchema: { assessmentEvidence: assessmentEvidenceValidator },
+              inputSchema: {
+                  assessmentId: assessmentIdValidator,
+                  assessmentEvidence: assessmentEvidenceValidator,
+              },
               outputSchema: sessionAwardResultValidator.shape,
               handler: async (args, context) => {
                   const binding = getRecognitionBinding(context);
@@ -509,6 +516,14 @@ export const createRecognitionBatchTools = (
                       throw new McpToolError(
                           'forbidden',
                           'This connection is not enrolled for session awards.'
+                      );
+                  }
+
+                  const assessmentId = assessmentIdValidator.safeParse(args.assessmentId);
+                  if (!assessmentId.success) {
+                      throw new McpToolError(
+                          'invalid_request',
+                          'Use a UUID to identify the assessment.'
                       );
                   }
 
@@ -526,7 +541,7 @@ export const createRecognitionBatchTools = (
                               'session-award',
                               boostId,
                               recipientProfileId,
-                              evidence.data,
+                              assessmentId.data,
                           ])
                       )
                       .digest('hex');

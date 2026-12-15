@@ -85,7 +85,8 @@ const revokedGrant = () =>
 
 const toToolError = (
     error: unknown,
-    unavailableMessage = 'This badge template is unavailable.'
+    unavailableMessage = 'This badge template is unavailable.',
+    conflictMessage?: string
 ): McpToolError => {
     const code = error instanceof TRPCClientError ? error.data?.code : undefined;
 
@@ -97,14 +98,14 @@ const toToolError = (
             return new McpToolError('forbidden', unavailableMessage);
         case 'BAD_REQUEST':
             return new McpToolError('invalid_request', 'Check the Recognition request.');
+        case 'CONFLICT':
+            if (conflictMessage) return new McpToolError('invalid_request', conflictMessage);
+            break;
         case 'TOO_MANY_REQUESTS':
             return new McpToolError('rate_limited', 'The Recognition draft limit was reached.');
-        default:
-            return new McpToolError(
-                'upstream_unavailable',
-                'The Recognition service is unavailable.'
-            );
     }
+
+    return new McpToolError('upstream_unavailable', 'The Recognition service is unavailable.');
 };
 
 const createBrainCaller = (
@@ -117,10 +118,11 @@ const createBrainCaller = (
         action: (client: LCNClient) => Promise<T>,
         options: {
             unavailableMessage?: string;
+            conflictMessage?: string;
             getAdditionalHeaders?: () => Record<string, string>;
         } = {}
     ): Promise<T> => {
-        const { unavailableMessage, getAdditionalHeaders } = options;
+        const { unavailableMessage, conflictMessage, getAdditionalHeaders } = options;
         let token: string | null;
         try {
             token = await getBrainCredential(binding);
@@ -139,7 +141,7 @@ const createBrainCaller = (
             );
             return await action(client);
         } catch (error) {
-            throw toToolError(error, unavailableMessage);
+            throw toToolError(error, unavailableMessage, conflictMessage);
         }
     };
 
@@ -209,7 +211,10 @@ export const createRecognitionBrain = (
                 client.recognition.listRecognitionTemplates.query(input, { signal })
             ),
         draftRecognition: (binding, input, signal) =>
-            call(binding, client => client.recognition.draftRecognition.mutate(input, { signal })),
+            call(binding, client => client.recognition.draftRecognition.mutate(input, { signal }), {
+                conflictMessage:
+                    'This nomination identifier is already in use. Retry with the original details.',
+            }),
     };
 };
 

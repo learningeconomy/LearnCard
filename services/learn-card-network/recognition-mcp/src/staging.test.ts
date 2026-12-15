@@ -251,8 +251,11 @@ describe('Recognition staging enrollment over HTTP', () => {
                 name: 'award_session_badge',
                 inputSchema: expect.objectContaining({
                     type: 'object',
-                    properties: { assessmentEvidence: expect.any(Object) },
-                    required: ['assessmentEvidence'],
+                    properties: {
+                        assessmentId: expect.any(Object),
+                        assessmentEvidence: expect.any(Object),
+                    },
+                    required: ['assessmentId', 'assessmentEvidence'],
                 }),
             })
         );
@@ -277,10 +280,18 @@ describe('Recognition staging enrollment over HTTP', () => {
         });
 
         const assessmentEvidence = 'Used a new example to explain a fraction.';
-        for (const evidence of [assessmentEvidence, '  ' + assessmentEvidence + '  ']) {
+        const assessmentId = '63709cfb-32c4-4797-a341-496021d11449';
+        for (const args of [
+            { assessmentId, assessmentEvidence },
+            {
+                assessmentId: assessmentId.toUpperCase(),
+                assessmentEvidence: '  ' + assessmentEvidence + '  ',
+            },
+            { assessmentId: 'ac14c630-69e7-426e-9ac6-25c023867fb2', assessmentEvidence },
+        ]) {
             const response = await request(sessionLoopback, 'tools/call', {
                 name: 'award_session_badge',
-                arguments: { assessmentEvidence: evidence },
+                arguments: args,
             });
 
             expect(response.status).toBe(200);
@@ -297,7 +308,7 @@ describe('Recognition staging enrollment over HTTP', () => {
             actualBinding,
             input,
         ]);
-        expect(drafts).toHaveLength(2);
+        expect(drafts).toHaveLength(3);
         expect(drafts[0]).toEqual([
             binding,
             {
@@ -308,11 +319,17 @@ describe('Recognition staging enrollment over HTTP', () => {
             },
         ]);
         expect(drafts[1]).toEqual(drafts[0]);
+        expect(drafts[2]).toEqual([
+            binding,
+            expect.objectContaining({ evidenceRefs: [assessmentEvidence] }),
+        ]);
+        expect(drafts[2]?.[1]).not.toEqual(drafts[0]?.[1]);
         const batches = brain.assembleBatch.mock.calls.map(([actualBinding, input]) => [
             actualBinding,
             input,
         ]);
         expect(batches).toEqual([
+            [binding, { draftIds: [draftId] }],
             [binding, { draftIds: [draftId] }],
             [binding, { draftIds: [draftId] }],
         ]);
@@ -323,7 +340,10 @@ describe('Recognition staging enrollment over HTTP', () => {
         async assessmentEvidence => {
             const response = await request(sessionLoopback, 'tools/call', {
                 name: 'award_session_badge',
-                arguments: { assessmentEvidence },
+                arguments: {
+                    assessmentId: '63709cfb-32c4-4797-a341-496021d11449',
+                    assessmentEvidence,
+                },
             });
 
             expect(response.status).toBe(200);

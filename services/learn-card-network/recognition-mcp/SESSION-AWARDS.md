@@ -17,11 +17,12 @@ For an Everyday Percentages badge, the learner might ask, “Can we practice fig
 
 ```json
 {
+    "assessmentId": "63709cfb-32c4-4797-a341-496021d11449",
     "assessmentEvidence": "The learner independently found 15% of $80 by adding $8 and $4, then explained why 5% is half of 10%."
 }
 ```
 
-Use specific, observable facts in at most 500 characters. Omit private transcript excerpts and personal details. The host supplies the enrolled badge and recipient. It derives a retry key from the enrolled connection and the trimmed evidence. If the same assessment needs a retry, reuse the exact evidence text.
+Use specific, observable facts in at most 500 characters. Omit private transcript excerpts and personal details. The host supplies the enrolled badge and recipient. Generate a fresh UUID for each completed assessment, even if the evidence summary matches an earlier assessment. Reuse that UUID and the exact evidence text when retrying the same assessment.
 
 - **Ready to claim.** When LearnCard returns a claim link, the agent can say, “You worked out the tip on your own. Your Everyday Percentages badge is ready to claim in LearnCard.” Share the claim link with the learner. They sign in and accept, and the provider’s registered signing authority signs at acceptance.
 - **Pending review.** If LearnCard sends the nomination for provider review, tell the learner it is pending. The provider receives the review alert and can act in LearnCard.

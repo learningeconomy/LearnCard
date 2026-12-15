@@ -1377,13 +1377,14 @@ it.skipIf(!claimDemo)(
                     requestInit: { headers: { Authorization: `Bearer ${oauthToken}` } },
                 })
             );
-            const awardBadge = (assessmentEvidence: string) =>
+            const awardBadge = (assessmentId: string, assessmentEvidence: string) =>
                 host.callTool({
                     name: 'award_session_badge',
-                    arguments: { assessmentEvidence },
+                    arguments: { assessmentId, assessmentEvidence },
                 });
             const evidence = 'The learner explained why three equal parts represent thirds.';
-            const award = await awardBadge(evidence);
+            const assessmentId = randomUUID();
+            const award = await awardBadge(assessmentId, evidence);
             expect(award).toMatchObject({
                 structuredContent: {
                     nominations: [
@@ -1404,13 +1405,29 @@ it.skipIf(!claimDemo)(
             const draftId = structuredContent.nominations[0]!.draftId;
             expect(structuredContent.claimUrl).toBe(siteOrigin + '/recognition/claim/' + draftId);
             expect(structuredContent).not.toHaveProperty('reviewUrl');
-            await expect(awardBadge('  ' + evidence + '  ')).resolves.toMatchObject({
-                structuredContent,
+            await expect(
+                awardBadge(assessmentId.toUpperCase(), '  ' + evidence + '  ')
+            ).resolves.toMatchObject({ structuredContent });
+            await expect(
+                awardBadge(assessmentId, 'The learner explained what two fourths represent.')
+            ).resolves.toMatchObject({
+                isError: true,
+                structuredContent: {
+                    error: {
+                        code: 'invalid_request',
+                        message:
+                            'This nomination identifier is already in use. Retry with the original details.',
+                    },
+                },
             });
 
-            const overLimit = await awardBadge('The learner explained what two fourths represent.');
+            const overLimit = await awardBadge(randomUUID(), evidence);
             expect(overLimit).toMatchObject({
-                structuredContent: { nominations: [{ status: 'pending' }] },
+                structuredContent: {
+                    nominations: [
+                        { status: 'pending', draftId: expect.not.stringMatching(draftId) },
+                    ],
+                },
             });
             expect(overLimit.structuredContent).not.toHaveProperty('claimUrl');
             expect(signer.successfulIssues).toBe(0);

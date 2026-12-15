@@ -259,6 +259,18 @@ describe('Recognition batch card', () => {
         expect(find('button', 'Approve selected')).toBeUndefined();
     });
 
+    it('shows the badge status without promising a claim when no link is available', () => {
+        const { find, receiveMessage } = mountCard();
+        receiveMessage({
+            method: 'ui/notifications/tool-result',
+            params: { structuredContent: approvedBatch },
+        });
+
+        expect(find('h1', 'Badge approved')).toBeDefined();
+        expect(find('p', 'Check LearnCard for the status of this badge.')).toBeDefined();
+        expect(find('button', 'Claim badge')).toBeUndefined();
+    });
+
     it('validates the app approval request and strips upstream claim and proof material', async () => {
         const approveCardBatch = vi.fn().mockResolvedValue({
             ...batch,
