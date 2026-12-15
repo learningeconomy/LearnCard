@@ -131,7 +131,7 @@ The fixed-badge and open pilots share one configured provider profile and CIMD c
     A first-time learner can create their LearnCard account and profile from the same sign-in. After setup, LearnCard returns them to the consent screen. If setup takes more than 10 minutes and the request expires, start Connect again from the chat client. Each new offer is tied to the profile that gave consent.
 
 5. Before inviting others, verify that your test account receives a real badge offer from a regular conversation where you demonstrate a skill. Use the [conversation examples](./CONVERSATION-BADGES.md#try-a-new-topic). Open the returned claim in LearnCard and verify the badge appears in your wallet after you accept it. Repeat from a second staging account to verify that both learners can connect and claim their own offers with the same provider setup. If the fixed-badge pilot is enabled, reconnect as its enrolled learner and confirm that `award_session_badge` is still available for the published badge.
-6. To end the open pilot, revoke the dedicated grant in Brain. Confirm that a previously connected session can no longer request an offer. Remove `RECOGNITION_SESSION_DESIGN_SELF_SERVE` from the staging MCP host and redeploy.
+6. A learner can disconnect Recognition in their chat client. An access token already issued to that learner remains valid until its 15-minute expiry. To end the pilot for everyone immediately, revoke the dedicated provider grant in Brain. Confirm that a previously connected session can no longer request an offer. Remove `RECOGNITION_SESSION_DESIGN_SELF_SERVE` from the staging MCP host and redeploy.
 
 ### Enroll one learner for new badge designs
 
