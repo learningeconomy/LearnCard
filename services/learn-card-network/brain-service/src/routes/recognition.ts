@@ -85,6 +85,7 @@ import { canReviewRecognitionOAuthDraft } from 'src/recognition/oauth/bindings';
 import type { ProfileType } from 'types/profile';
 
 import { recognitionAuthorProcedures } from './recognition-authoring';
+import { recognitionSessionDesignProcedures } from './recognition-session-design';
 
 const reviewInput = z.strictObject({
     issuerProfileId: z.string().min(1).max(200),
@@ -860,6 +861,7 @@ const getScheduleRecipientCatalog = async (context: ScheduleSettingsContext) => 
 
 export const recognitionRouter = t.router({
     ...recognitionAuthorProcedures,
+    ...recognitionSessionDesignProcedures,
     getMyRecognitionClaim: profileRouteWithoutInputCapture
         .input(z.strictObject({ draftId: z.uuid() }))
         .output(approvalOutput.nullable())

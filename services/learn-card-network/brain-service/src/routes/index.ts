@@ -16,6 +16,7 @@ import {
     RECOGNITION_AUTHOR_GRANT_HEADER,
     RECOGNITION_DRAFT_GRANT_HEADER,
     RECOGNITION_FRIDAY_RUN_HEADER,
+    RECOGNITION_SESSION_DESIGN_GRANT_HEADER,
 } from '@learncard/types';
 import { ContactMethodType } from '@learncard/types';
 import { MAX_SHARE_LINK_REQUEST_BYTES, utf8ByteLength } from '@learncard/types';
@@ -56,9 +57,11 @@ import {
 } from '@helpers/delegate-auth-request.helpers';
 import {
     getRecognitionDraftTemplateIds,
+    getRecognitionSessionDesignScope,
     isRecognitionAuthorScope,
     RECOGNITION_AUTHOR_GRANT_PREFIX,
     RECOGNITION_DRAFT_GRANT_PREFIX,
+    RECOGNITION_SESSION_DESIGN_GRANT_PREFIX,
 } from 'src/recognition/grants';
 import { verifyRecognitionFridayRun } from 'src/recognition/fridayRun';
 import {
@@ -104,6 +107,7 @@ export type Context = {
     /** A draft grant alone never authorizes automatic Friday approvals. */
     recognitionFridayRunVerified?: boolean;
     recognitionAuthorGrant?: { id: string; profileId: string };
+    recognitionSessionDesignGrant?: { id: string; profileId: string };
     actAs?: string;
     contactMethod?: ContactMethodType;
     /**
@@ -280,14 +284,23 @@ export const createContext = async (
 
                 // A Recognition nonce stays on this path even if its grant was revoked or expired.
                 const isRecognitionAuthor = challenge.startsWith(RECOGNITION_AUTHOR_GRANT_PREFIX);
-                if (isRecognitionAuthor || challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)) {
+                const isSessionDesign = challenge.startsWith(
+                    RECOGNITION_SESSION_DESIGN_GRANT_PREFIX
+                );
+                if (
+                    isRecognitionAuthor ||
+                    isSessionDesign ||
+                    challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)
+                ) {
                     const context = { domain, tenant, sourceIp };
                     if (!isHolderVerified || actAs) return context;
 
                     const grant = await isAuthGrantChallengeValidForDID(challenge, did);
                     const grantHeader = isRecognitionAuthor
                         ? RECOGNITION_AUTHOR_GRANT_HEADER
-                        : RECOGNITION_DRAFT_GRANT_HEADER;
+                        : isSessionDesign
+                          ? RECOGNITION_SESSION_DESIGN_GRANT_HEADER
+                          : RECOGNITION_DRAFT_GRANT_HEADER;
                     // Recognition MCP sets this header. Direct Brain clients may use the grant token alone.
                     const expectedGrantId = headerEntries.find(
                         ([name]) => name.toLowerCase() === grantHeader.toLowerCase()
@@ -304,6 +317,17 @@ export const createContext = async (
                     }
 
                     // Legacy procedures require ctx.user. Recognition grants use a separate context.
+                    if (isSessionDesign) {
+                        return getRecognitionSessionDesignScope(grant.scope)
+                            ? {
+                                  ...context,
+                                  recognitionSessionDesignGrant: {
+                                      id: grant.id,
+                                      profileId: grant.profileId,
+                                  },
+                              }
+                            : context;
+                    }
                     if (isRecognitionAuthor) {
                         return isRecognitionAuthorScope(grant.scope)
                             ? {
@@ -785,6 +809,13 @@ export const recognitionAuthorRoute = openRouteWithPrivateInput.use(async ({ ctx
 
     return next({ ctx: { recognitionAuthorGrant: ctx.recognitionAuthorGrant } });
 });
+
+export const recognitionSessionDesignRoute = openRouteWithPrivateInput.use(
+    async ({ ctx, next }) => {
+        if (!ctx.recognitionSessionDesignGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
+        return next({ ctx: { recognitionSessionDesignGrant: ctx.recognitionSessionDesignGrant } });
+    }
+);
 
 /** `privateDidAndChallengeRoute` that also enforces `meta.requiredScope` for API tokens. */
 export const privateScopedRoute = privateDidAndChallengeRoute.use(requireMetaScope);

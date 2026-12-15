@@ -83,6 +83,10 @@ export const brainServiceEnvironmentShape = {
     ),
     /** Exact provider draft grant eligible for owner-configured session awards. */
     RECOGNITION_SESSION_AWARD_GRANT_ID: optionalEnvironmentString,
+    /** Separate staging grant for creating and offering a new badge during a session. */
+    RECOGNITION_SESSION_DESIGN_GRANT_ID: optionalEnvironmentString,
+    /** The learner's stored controller DID, independent of the editable profile handle. */
+    RECOGNITION_SESSION_DESIGN_RECIPIENT_DID: optionalEnvironmentString,
     APP_STORE_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_QUEUE_URL: optionalEnvironmentUrl,
