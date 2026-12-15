@@ -1,14 +1,16 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LCNNotification, VC } from '@learncard/types';
+import type { LCNNotification, UnsignedVP, VC } from '@learncard/types';
 import { clrMixedCareerRecord } from '@learncard/credential-library';
 import { createClrVerificationSnapshot } from 'learn-card-base/helpers/credentials/clr/verification';
 import type { ClrTranscriptDisplayModel } from 'learn-card-base/helpers/credentials/clr/renderer';
 import { isCredentialCollectionRecordVisible } from 'learn-card-base/helpers/credentialCollection';
 import type { LCR } from 'learn-card-base/types/credential-records';
 import { setLocale } from '../../../paraglide/runtime.js';
-import type ViewEndorsementRequest from '../../boost-endorsements/EndorsementRequestForm/ViewEndorsementRequest';
+import EndorsementRequestOptions from '../../boost-endorsements/EndorsementRequestForm/EndorsementRequestOptions';
+import { createEndorsementShareLinkInfo } from '../../boost-endorsements/EndorsementRequestForm/endorsement-request.helpers';
+import { getClrChildEndorsementTarget } from '../../clr-renderer/clrChildEndorsementTarget';
 
 const mocks = vi.hoisted(() => ({
     accept: vi.fn(),
@@ -23,12 +25,19 @@ const mocks = vi.hoisted(() => ({
     updateIndex: vi.fn(),
     publish: vi.fn(),
     upload: vi.fn(),
+    resolveDid: vi.fn(),
+    readerWallet: vi.fn(),
+    copyLink: vi.fn(),
 }));
 
 const learnerDid = 'did:web:network.example.test:users:learner';
-const targetId = `urn:learncard:clr-child:sha256:${'a'.repeat(64)}`;
+const learnerKey = 'did:key:zLearner';
+const readerKey = 'did:key:zReader';
+const invitationUri = 'urn:invite:child';
+const validProof = { checks: ['proof'], errors: [] };
 
-vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('react-router', () => ({ useNavigate: () => vi.fn(), useLocation: () => ({}) }));
+vi.mock('@capacitor/clipboard', () => ({ Clipboard: { write: mocks.copyLink } }));
 vi.mock('learn-card-base/ui/chrome', async importOriginal => ({
     ...(await importOriginal<typeof import('learn-card-base/ui/chrome')>()),
     AppPage: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
@@ -40,16 +49,27 @@ vi.mock('learn-card-base/ui/overlays/useAppAlert', () => ({
 vi.mock('learn-card-base/ui/icon', () => ({ AppIcon: () => null }));
 vi.mock('@learncard/react', () => ({ getVCDisplayCardVariant: () => 'certificate' }));
 vi.mock('learn-card-base', () => ({
-    getLogger: () => ({ info: vi.fn(), error: vi.fn() }),
-    useModal: () => ({ newModal: vi.fn(), closeModal: vi.fn() }),
+    getLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn() }),
+    useModal: () => ({ newModal: vi.fn(), closeModal: vi.fn(), closeAllModals: vi.fn() }),
+    useGetCurrentLCNUser: () => ({ currentLCNUser: { displayName: 'Learner' } }),
+    useGetVCInfo: () => ({ achievementType: 'Achievement', title: 'Credential' }),
+    useTenantBaseUrl: () => 'https://wallet.example.test',
+    useShareBoostMutation: () => ({ mutate: vi.fn(), isPending: false }),
+    useGetCredentialWithEdits: () => ({ credentialWithEdits: undefined }),
     ModalTypes: { Right: 'right' },
     useWallet: () => ({
         initWallet: async () => ({
-            id: { did: () => 'did:key:zLearner' },
+            id: { did: () => learnerKey },
             invoke: {
-                verifyCredential: mocks.verifyOuter,
+                verifyCredential: (_credential: VC, _options: unknown, detailed?: boolean) =>
+                    detailed ? mocks.verifyOuter() : Promise.resolve(validProof),
                 getProfile: mocks.getProfile,
-                resolveDid: async () => ({ id: learnerDid, controller: 'did:key:zLearner' }),
+                resolveDid: mocks.resolveDid,
+                didToVerificationMethod: async () => `${learnerKey}#zLearner`,
+                issuePresentation: async (presentation: UnsignedVP, options: object) => ({
+                    ...presentation,
+                    proof: { type: 'DataIntegrityProof', ...options },
+                }),
             },
             index: {
                 LearnCloud: {
@@ -95,7 +115,7 @@ vi.mock('learn-card-base/stores/boostPreviewStore', () => ({
 }));
 vi.mock('learn-card-base/helpers/walletHelpers', () => ({
     getUserHandleFromDid: () => undefined,
-    getBespokeLearnCard: vi.fn(),
+    getBespokeLearnCard: mocks.readerWallet,
 }));
 vi.mock('learn-card-base/hooks/useRegistry', () => ({
     useKnownDIDRegistry: () => ({ data: undefined }),
@@ -126,21 +146,17 @@ vi.mock('../boostCMS/BoostPreview/BoostDetailsSideBar', () => ({ default: () => 
 vi.mock('../boostCMS/BoostPreview/BoostDetailsSideMenu', () => ({ default: () => null }));
 vi.mock('../boostLinkedCredentials/BoostLinkedCredentialsBox', () => ({ default: () => null }));
 vi.mock('../boostLinkedCredentials/ClrAchievementsSummaryBox', () => ({ default: () => null }));
-vi.mock('../../boost-endorsements/EndorsementRequestForm/ViewEndorsementRequest', () => ({
-    default: function MockReview({
-        handleSaveEndorsement,
-        isLoading,
-        onVerifiedChildTarget,
-    }: React.ComponentProps<typeof ViewEndorsementRequest>) {
-        React.useEffect(() => {
-            onVerifiedChildTarget?.({ id: targetId, learnerDid, credential: transcript });
-        }, [onVerifiedChildTarget]);
-        return (
-            <button disabled={isLoading} onClick={() => handleSaveEndorsement?.(true)}>
-                Approve endorsement
-            </button>
-        );
-    },
+vi.mock('../../boost-endorsements/EndorsementForm/EndorsementFormHeader', () => ({
+    default: () => null,
+}));
+vi.mock('../../boost-endorsements/EndorsementForm/EndorsementFormBoostPreviewCard', () => ({
+    default: () => null,
+}));
+vi.mock('../../boost-endorsements/EndorsementsList/EndorsementFullView', () => ({
+    default: () => null,
+}));
+vi.mock('../../boost-endorsements/EndorsementRequestForm/EndorsementRequestSuccess', () => ({
+    default: () => null,
 }));
 vi.mock('../../credentials/duplicate-credential/useDuplicateCredentialGuard', () => ({
     useDuplicateCredentialGuard: () => ({
@@ -199,6 +215,12 @@ beforeEach(() => {
     mocks.updateIndex.mockReset().mockResolvedValue(true);
     mocks.publish.mockReset().mockResolvedValue(undefined);
     mocks.upload.mockReset().mockResolvedValue('urn:stored:endorsement');
+    mocks.getProfile.mockReset().mockResolvedValue({ did: learnerDid });
+    mocks.resolveDid
+        .mockReset()
+        .mockImplementation(async (did: string) => ({ id: did, controller: learnerKey }));
+    mocks.readerWallet.mockReset();
+    mocks.copyLink.mockReset().mockResolvedValue(undefined);
 });
 
 describe('incoming credential preview', () => {
@@ -246,33 +268,163 @@ describe('incoming credential preview', () => {
 });
 
 describe('claiming a CLR child endorsement', () => {
-    beforeEach(() => {
-        mocks.getProfile.mockResolvedValue({ did: learnerDid });
-    });
-    const endorsement = {
-        ...transcript,
+    const child: VC = {
+        '@context': ['https://www.w3.org/ns/credentials/v2'],
+        type: ['VerifiableCredential', 'AchievementCredential'],
+        id: 'urn:uuid:child',
+        issuer: 'did:web:school.example.test',
+        credentialSubject: { id: learnerDid },
+        proof: {
+            type: 'DataIntegrityProof',
+            cryptosuite: 'eddsa-jcs-2022',
+            proofPurpose: 'assertionMethod',
+            verificationMethod: 'did:web:school.example.test#key',
+        },
+    };
+    const createEndorsement = (targetId: string): VC => ({
+        ...child,
+        id: 'urn:uuid:endorsement',
         type: ['VerifiableCredential', 'EndorsementCredential'],
         credentialSubject: { id: targetId, type: ['EndorsementSubject'] },
-    } as VC;
-    const notification = {
-        data: { metadata: { credentialId: targetId } },
-    } as LCNNotification;
-    const claim = (successCallback: () => void) =>
+    });
+    const reader = (read: (uri: string) => unknown) => ({
+        id: { did: () => readerKey },
+        read: { get: vi.fn(read) },
+        invoke: {
+            resolveDid: mocks.resolveDid,
+            verifyPresentation: async () => validProof,
+            verifyCredential: async () => validProof,
+        },
+    });
+
+    let targetId: string;
+    let endorsement: VC;
+    const defaultLink = createEndorsementShareLinkInfo({
+        uri: invitationUri,
+        seed: 'seed',
+        pin: '1234',
+    });
+    beforeEach(async () => {
+        targetId = (await getClrChildEndorsementTarget(child))!.id;
+        endorsement = createEndorsement(targetId);
+        mocks.readerWallet.mockResolvedValue(
+            reader(() => ({
+                holder: learnerDid,
+                verifiableCredential: [child],
+                lcClrChildTarget: targetId,
+                proof: { type: 'DataIntegrityProof' },
+            }))
+        );
+    });
+
+    const claim = (
+        successCallback: () => void,
+        credential = endorsement,
+        credentialId = targetId,
+        sharedUri = defaultLink
+    ) =>
         render(
             <BoostClaimCard
-                credential={endorsement}
+                credential={credential}
                 credentialUri="urn:delivery:endorsement"
-                notification={notification}
+                notification={
+                    { data: { metadata: { credentialId, sharedUri } } } as LCNNotification
+                }
                 successCallback={successCallback}
             />
         );
-    const approve = () =>
-        fireEvent.click(screen.getByRole('button', { name: 'Approve endorsement' }));
+    const approve = async () => {
+        const button = screen.getByRole('button', { name: /^approve/i });
+        await waitFor(() => expect(button).toBeEnabled());
+        fireEvent.click(button);
+    };
+
+    it.each(['web', 'key'] as const)(
+        'requests and approves an endorsement for a did:%s subject on a path-qualified profile',
+        async method => {
+            const profile = 'did:web:pr-123.preview.learncard.ai:brain:users:alice';
+            mocks.getProfile.mockResolvedValue({ did: profile });
+            const record = {
+                ...child,
+                credentialSubject: { id: method === 'web' ? profile : learnerKey },
+            };
+            const target = (await getClrChildEndorsementTarget(record))!;
+            const invitationReader = reader(uri =>
+                uri === invitationUri ? mocks.upload.mock.calls[0]?.[0] : undefined
+            );
+            mocks.readerWallet.mockResolvedValue(invitationReader);
+            mocks.upload.mockResolvedValueOnce(invitationUri);
+
+            const request = render(
+                <EndorsementRequestOptions
+                    credential={record}
+                    clrChild={{ targetId: target.id, parentTitle: 'Learning record' }}
+                    categoryType={'Achievement' as never}
+                    endorsementRequest={{}}
+                    setEndorsementRequest={vi.fn()}
+                />
+            );
+            const copy = await screen.findByRole('button', { name: /copy link/i });
+            await waitFor(() => expect(copy).toBeEnabled());
+            fireEvent.click(copy);
+            await waitFor(() => expect(mocks.copyLink).toHaveBeenCalledOnce());
+            const { string: link } = mocks.copyLink.mock.calls[0][0];
+            const params = new URL(link).searchParams;
+            const credentialId = params.get('credentialId')!;
+            expect(credentialId).toBe(target.id);
+            const sharedUri = createEndorsementShareLinkInfo({
+                uri: params.get('uri')!,
+                seed: params.get('seed')!,
+                pin: params.get('pin')!,
+                credentialId,
+            });
+            const [requestKey] = mocks.readerWallet.mock.calls[0];
+            expect(requestKey).toMatch(/^[a-f0-9]{64}$/);
+            expect(mocks.upload).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    holder: target.learnerDid,
+                    verifiableCredential: [record],
+                }),
+                { recipients: [readerKey] }
+            );
+            request.unmount();
+
+            const issued = createEndorsement(target.id);
+            const done = vi.fn();
+            mocks.resolveDelivery.mockResolvedValue({ credential: issued });
+            mocks.accept.mockImplementation((_input, options) => void options.onSuccess(true));
+
+            // A wallet authenticated as the same handle on another service still cannot approve.
+            mocks.getProfile.mockResolvedValueOnce({
+                did: 'did:web:pr-123.preview.learncard.ai:other:users:alice',
+            });
+            const first = claim(done, issued, credentialId, sharedUri);
+            await approve();
+            await waitFor(() => expect(mocks.presentToast).toHaveBeenCalled());
+            expect(mocks.addToIndex).not.toHaveBeenCalled();
+            expect(mocks.accept).not.toHaveBeenCalled();
+            first.unmount();
+
+            claim(done, issued, credentialId, sharedUri);
+            await approve();
+            await waitFor(() => expect(done).toHaveBeenCalledOnce());
+            expect(invitationReader.read.get).toHaveBeenCalledWith(invitationUri);
+            expect(mocks.readerWallet).toHaveBeenLastCalledWith(requestKey);
+            expect(mocks.accept).toHaveBeenCalledWith(
+                expect.objectContaining({ uri: 'urn:delivery:endorsement' }),
+                expect.any(Object)
+            );
+            expect(mocks.updateIndex).toHaveBeenCalledWith(
+                expect.any(String),
+                expect.objectContaining({ originalCredentialId: target.id })
+            );
+        }
+    );
 
     it('does not approve after switching away from the authenticated learner', async () => {
         mocks.getProfile.mockResolvedValueOnce({ did: 'did:web:network.example.test:users:other' });
         claim(vi.fn());
-        approve();
+        await approve();
         await waitFor(() => expect(mocks.presentToast).toHaveBeenCalled());
         expect(mocks.addToIndex).not.toHaveBeenCalled();
         expect(mocks.accept).not.toHaveBeenCalled();
@@ -285,14 +437,14 @@ describe('claiming a CLR child endorsement', () => {
         mocks.accept.mockImplementation((_input, options) => void options.onSuccess(true));
 
         const first = claim(done);
-        approve();
+        await approve();
         await waitFor(() => expect(mocks.presentToast).toHaveBeenCalled());
         expect(mocks.accept).not.toHaveBeenCalled();
         expect(done).not.toHaveBeenCalled();
 
         first.unmount();
         claim(done);
-        approve();
+        await approve();
         await waitFor(() => expect(done).toHaveBeenCalledOnce());
         expect(mocks.accept).toHaveBeenCalledOnce();
         expect(mocks.updateIndex).toHaveBeenLastCalledWith(
@@ -323,7 +475,7 @@ describe('claiming a CLR child endorsement', () => {
             .mockImplementationOnce((_input, options) => void options.onSuccess(true));
 
         const first = claim(done);
-        approve();
+        await approve();
         await waitFor(() => expect(mocks.presentToast).toHaveBeenCalled());
         expect(done).not.toHaveBeenCalled();
         expect(rows.size).toBe(1);
@@ -333,7 +485,7 @@ describe('claiming a CLR child endorsement', () => {
 
         first.unmount();
         claim(done);
-        approve();
+        await approve();
         await waitFor(() => expect(done).toHaveBeenCalledOnce());
         expect(mocks.accept).toHaveBeenCalledTimes(2);
         expect(mocks.upload).toHaveBeenCalledOnce();
@@ -350,7 +502,7 @@ describe('claiming a CLR child endorsement', () => {
         mocks.accept.mockImplementation((_input, options) => void options.onSuccess(true));
 
         const first = claim(done);
-        approve();
+        await approve();
         await waitFor(() => expect(mocks.presentToast).toHaveBeenCalled());
         expect(done).not.toHaveBeenCalled();
         expect(mocks.publish).not.toHaveBeenCalled();
@@ -359,7 +511,7 @@ describe('claiming a CLR child endorsement', () => {
         mocks.readIndex.mockResolvedValue([stagedRecord]);
         first.unmount();
         claim(done);
-        approve();
+        await approve();
         await waitFor(() => expect(done).toHaveBeenCalledOnce());
         expect(mocks.addToIndex).toHaveBeenCalledOnce();
         expect(mocks.updateIndex).toHaveBeenCalledTimes(2);

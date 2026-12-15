@@ -1,7 +1,26 @@
 import type { DidDocument } from '@learncard/types';
 import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
 
-export const isClrProfileDid = (did: string): boolean => /^did:web:[^:]+:users:[\w.~-]+$/.test(did);
+const webAuthority =
+    /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?:%3a\d+)?$/i;
+
+export const isClrProfileDid = (did: string): boolean => {
+    const [scheme, method, authority, ...path] = did.split(':');
+    if (scheme !== 'did' || method !== 'web' || !authority || !webAuthority.test(authority)) {
+        return false;
+    }
+
+    // A service can have its own path (e.g. :brain). As in federation, the first
+    // resource marker determines whether this is a user, app or manager DID.
+    const resource = path.findIndex(
+        part => part === 'users' || part === 'app' || part === 'manager'
+    );
+    return (
+        path[resource] === 'users' &&
+        resource === path.length - 2 &&
+        path.every(part => part !== '.' && part !== '..' && /^[\w.~-]+$/.test(part))
+    );
+};
 export const isClrKeyDid = (did: string): boolean => /^did:key:z[1-9A-HJ-NP-Za-km-z]+$/.test(did);
 
 export type ClrIdentityWallet = {
@@ -17,7 +36,10 @@ export const isClrProfileController = async (
 ): Promise<boolean> => {
     if (!isClrProfileDid(profileDid) || !isClrKeyDid(keyDid)) return false;
     const doc = await invoke.resolveDid(profileDid);
-    return doc.id === profileDid && doc.controller === keyDid;
+    if (doc.id !== profileDid) return false;
+    return Array.isArray(doc.controller)
+        ? doc.controller.includes(keyDid)
+        : doc.controller === keyDid;
 };
 
 export const getClrLearnerProfile = async (

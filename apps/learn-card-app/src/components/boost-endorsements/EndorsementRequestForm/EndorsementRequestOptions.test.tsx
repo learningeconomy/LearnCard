@@ -149,11 +149,11 @@ describe('EndorsementRequestOptions', () => {
     });
 
     it.each([
-        ['https://www.w3.org/2018/credentials/v1', 'web'],
-        ['https://www.w3.org/ns/credentials/v2', 'web'],
-        ['https://www.w3.org/ns/credentials/v2', 'key'],
-    ])('creates a child-only invitation using %s for a did:%s subject', async (context, method) => {
-        const profile = 'did:web:network.example.test:users:learner';
+        ['https://www.w3.org/2018/credentials/v1', 'web', 'network.example.test'],
+        ['https://www.w3.org/ns/credentials/v2', 'web', 'pr-123.preview.learncard.ai:brain'],
+        ['https://www.w3.org/ns/credentials/v2', 'key', 'pr-123.preview.learncard.ai:brain'],
+    ])('creates a child-only invitation (%s, %s, %s)', async (context, method, authority) => {
+        const profile = `did:web:${authority}:users:learner`;
         const key = 'did:key:zLearner';
         const learner = method === 'web' ? profile : key;
         const signedChild = {

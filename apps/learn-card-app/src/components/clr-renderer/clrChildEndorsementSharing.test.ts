@@ -104,17 +104,21 @@ describe('CLR child endorsement associations', () => {
         ).toEqual([]);
     });
 
-    it('keeps the profile and its own key in distinct grants while excluding managed accounts', async () => {
+    it('shares separate grants for a path-qualified profile and its own key', async () => {
+        const profile = 'did:web:pr-123.preview.learncard.ai:brain:users:learner';
+        const otherAuthority = 'did:web:pr-123.preview.learncard.ai:other:users:learner';
+        const webChild = { ...child, credentialSubject: { id: profile } };
         const keyChild = { ...child, credentialSubject: { id: keyDid } };
-        const bundle = [parent([child]), parent([keyChild], keyDid)];
+        const bundle = [parent([webChild], profile), parent([keyChild], keyDid)];
+        const resolveProfile = vi.fn().mockResolvedValue({ id: profile, controller: keyDid });
         const register = vi.fn().mockResolvedValue({ ok: true });
         const wallet = {
             id: identity,
-            invoke: { registerClrEndorsementShare: register, resolveDid },
+            invoke: { registerClrEndorsementShare: register, resolveDid: resolveProfile },
         };
-        await registerClrEndorsementShare(wallet, access, bundle, learner);
+        await registerClrEndorsementShare(wallet, access, bundle, profile);
         const keyTarget = (await getClrChildEndorsementTarget(keyChild))!;
-        const profileTarget = (await getClrChildEndorsementTarget(child))!;
+        const profileTarget = (await getClrChildEndorsementTarget(webChild))!;
         const grants = new Map(
             register.mock.calls.map(([grant]) => [grant.capability, grant.targetIds])
         );
@@ -136,8 +140,12 @@ describe('CLR child endorsement associations', () => {
             }
         }
         register.mockClear();
-        resolveDid.mockResolvedValueOnce({ id: otherLearner, controller: 'did:key:zOther' });
-        await registerClrEndorsementShare(wallet, access, bundle, otherLearner);
+        // A resolved document from another authority cannot grant the profile's key access.
+        await registerClrEndorsementShare(wallet, access, bundle, otherAuthority);
+        expect(register).not.toHaveBeenCalled();
+
+        resolveProfile.mockResolvedValueOnce({ id: profile, controller: 'did:key:zOther' });
+        await registerClrEndorsementShare(wallet, access, [parent([keyChild], keyDid)], profile);
         expect(register).not.toHaveBeenCalled();
     });
 
