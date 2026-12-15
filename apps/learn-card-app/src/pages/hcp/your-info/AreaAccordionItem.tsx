@@ -24,9 +24,15 @@ const listFormat = (names: string[]): string =>
     new Intl.ListFormat(undefined, { style: 'long', type: 'conjunction' }).format(names);
 
 /** Who can read this area. Undefined while grants are unknown, so nothing misleading shows. */
-const statusLine = (area: AreaView, seenBy: string[] | undefined): string | undefined => {
+const statusLine = (
+    area: AreaView,
+    seenBy: string[] | undefined,
+    truncated: boolean
+): string | undefined => {
     if (seenBy === undefined) return undefined;
     if (seenBy.length > 0) return m['myInfo.seenBy']({ apps: listFormat(seenBy) });
+    // A truncated list can leave out an entry an app reads, so a negative line could be false.
+    if (truncated) return undefined;
     return isPrivateArea(area.id) ? m['myInfo.privateStatus']() : m['myInfo.seenByNone']();
 };
 
@@ -36,7 +42,9 @@ export const AreaAccordionItem: React.FC<{
     open: boolean;
     onToggle: () => void;
     seenBy: string[] | undefined;
-}> = ({ area, open, onToggle, seenBy }) => {
+    /** The entry list was cut at the cap, so entries an app reads may be missing. */
+    truncated?: boolean;
+}> = ({ area, open, onToggle, seenBy, truncated = false }) => {
     const change = useHcpChange();
     const { presentToast } = useToast();
     const inputRef = useRef<HTMLInputElement>(null);
@@ -47,7 +55,7 @@ export const AreaAccordionItem: React.FC<{
     const title = areaTitle(area.id);
     const value = draft.trim();
     const duplicate = isDuplicateText(area.entries, targetForNewEntry(area.category, value));
-    const status = statusLine(area, seenBy);
+    const status = statusLine(area, seenBy, truncated);
     const ids = {
         header: `area-${area.id}-header`,
         body: `area-${area.id}-body`,

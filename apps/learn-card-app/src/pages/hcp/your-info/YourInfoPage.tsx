@@ -124,6 +124,7 @@ const YourInfoContent: React.FC = () => {
                         open={open === area.id}
                         onToggle={() => setOpen(current => (current === area.id ? null : area.id))}
                         seenBy={grants.data ? appsThatSeeArea(grants.data, area) : undefined}
+                        truncated={entries.data.truncated}
                     />
                 ))}
                 {model.other.map(group => (

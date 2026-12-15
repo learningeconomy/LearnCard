@@ -458,3 +458,85 @@ describe('review 6361180039', () => {
         expect(acceptFromInbox()).toEqual(dismiss);
     });
 });
+
+// Review 6359258389 items 2-3.
+describe('review 6359258389 items 2-3', () => {
+    const areaOf = (name: RegExp) => areaButton(name).closest('h3')!.parentElement!;
+    const withPurposes = (entry: HcpEntry, permittedPurposes: string[]): HcpEntry => ({
+        ...entry,
+        classification: { ...entry.classification, permittedPurposes },
+    });
+    const grantWithPurposes = (
+        name: string,
+        categories: string[],
+        purposes: string[]
+    ): HcpGrant => {
+        const grant = testGrant(name, categories);
+        return {
+            ...grant,
+            access: grant.access.map(detail => ({
+                ...detail,
+                purposes: purposes.map(code => ({ code, description: code })),
+            })),
+        } as HcpGrant;
+    };
+    const healthAndTalk = (id: string, options: { status?: HcpEntry['record']['status'] } = {}) =>
+        withCategories(testEntry(id, 'health_context', 'Uses a screen reader', options), [
+            'health_context',
+            'general_preferences',
+        ]);
+
+    it('hides negative Not shared lines when the entry list is truncated', () => {
+        state.truncated = true;
+        renderPage();
+        expect(screen.queryByText('Not shared')).toBeNull();
+        expect(screen.queryByText('Off for every app until you turn it on')).toBeNull();
+    });
+
+    it('keeps Seen by lines when the list is truncated', () => {
+        state.entries = [testEntry('1', 'general_preferences', 'I like egg nog')];
+        state.grants = [testGrant('Claude Code', ['general_preferences'])];
+        state.truncated = true;
+        renderPage();
+        expect(within(areaOf(/How I like to talk/)).getByText('Seen by Claude Code')).toBeTruthy();
+    });
+
+    it('still shows Not shared lines when the list is complete', () => {
+        renderPage();
+        expect(screen.getAllByText('Not shared').length).toBeGreaterThan(0);
+        expect(screen.getByText('Off for every app until you turn it on')).toBeTruthy();
+    });
+
+    it('does not add an app to Seen by through an expired multi-category entry', () => {
+        state.entries = [healthAndTalk('1', { status: 'expired' })];
+        state.grants = [testGrant('Claude Code', ['general_preferences'])];
+        renderPage();
+        expect(within(areaOf(/Access & wellbeing/)).queryByText('Seen by Claude Code')).toBeNull();
+    });
+
+    it('does not add an app whose purposes do not overlap the entry purposes', () => {
+        state.entries = [withPurposes(healthAndTalk('1'), ['learning'])];
+        state.grants = [grantWithPurposes('Claude Code', ['general_preferences'], ['career'])];
+        renderPage();
+        expect(within(areaOf(/Access & wellbeing/)).queryByText('Seen by Claude Code')).toBeNull();
+    });
+
+    it('counts an app whose purposes overlap the entry purposes', () => {
+        state.entries = [withPurposes(healthAndTalk('1'), ['learning', 'career'])];
+        state.grants = [grantWithPurposes('Claude Code', ['general_preferences'], ['career'])];
+        renderPage();
+        expect(within(areaOf(/Access & wellbeing/)).getByText('Seen by Claude Code')).toBeTruthy();
+    });
+
+    it('counts an app when either side has no purpose restriction', () => {
+        state.entries = [healthAndTalk('1')];
+        state.grants = [grantWithPurposes('Claude Code', ['general_preferences'], ['career'])];
+        renderPage();
+        expect(within(areaOf(/Access & wellbeing/)).getByText('Seen by Claude Code')).toBeTruthy();
+        cleanup();
+        state.entries = [withPurposes(healthAndTalk('1'), ['learning'])];
+        state.grants = [testGrant('Nice Robot', ['general_preferences'])];
+        renderPage();
+        expect(within(areaOf(/Access & wellbeing/)).getByText('Seen by Nice Robot')).toBeTruthy();
+    });
+});

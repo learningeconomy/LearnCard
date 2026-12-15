@@ -243,9 +243,35 @@ export const isDuplicateText = (
     );
 };
 
+/** Access details of a grant that include `read`. */
+const readDetails = (grant: HcpGrant) =>
+    grant.access.filter(detail => detail.actions.includes('read'));
+
 /** Categories a grant lets its app read, from access details that include `read`. */
 const readableCategories = (grant: HcpGrant): string[] =>
-    grant.access.filter(detail => detail.actions.includes('read')).flatMap(d => d.categories);
+    readDetails(grant).flatMap(detail => detail.categories);
+
+/**
+ * Purposes a grant lets its app read a category for: the `purposes[].code` of the
+ * read details that list the category. Null when none are listed (unrestricted).
+ */
+const grantPurposesFor = (grant: HcpGrant, category: string): ReadonlySet<string> | null => {
+    const codes = readDetails(grant)
+        .filter(detail => detail.categories.includes(category))
+        .flatMap(detail => (detail.purposes ?? []).map(purpose => purpose.code));
+    return codes.length === 0 ? null : new Set(codes);
+};
+
+/** Absent purposes on either side are unrestricted, so they overlap everything. */
+const purposesOverlap = (
+    entry: ReadonlySet<string> | null,
+    grant: ReadonlySet<string> | null
+): boolean => entry === null || grant === null || [...entry].some(purpose => grant.has(purpose));
+
+/** The grant reads this category of the entry, for a purpose the entry allows. */
+const grantReadsEntryVia = (grant: HcpGrant, entry: HcpEntry, category: string): boolean =>
+    readableCategories(grant).includes(category) &&
+    purposesOverlap(effectivePurposes(entry), grantPurposesFor(grant, category));
 
 /**
  * Names of apps that can read any of the categories, in grant order. An app sees an
@@ -269,13 +295,31 @@ export const appsThatSee = (grants: readonly HcpGrant[], category: string): stri
 
 /**
  * Names of apps that can see an area: those that read the area's category, plus those
- * that read any entry shown in it through another of that entry's categories.
+ * that read a usable entry shown in it through one of that entry's categories, for a
+ * purpose the entry allows.
  */
-export const appsThatSeeArea = (grants: readonly HcpGrant[], area: AreaView): string[] =>
-    appsThatReadAny(
-        grants,
-        new Set([area.category, ...area.entries.flatMap(entry => entry.classification.categories)])
-    );
+export const appsThatSeeArea = (
+    grants: readonly HcpGrant[],
+    area: AreaView,
+    now: number = Date.now()
+): string[] => {
+    const usable = area.entries.filter(entry => isUsable(entry, now));
+    return [
+        ...new Set(
+            grants
+                .filter(
+                    grant =>
+                        readableCategories(grant).includes(area.category) ||
+                        usable.some(entry =>
+                            entry.classification.categories.some(category =>
+                                grantReadsEntryVia(grant, entry, category)
+                            )
+                        )
+                )
+                .map(grant => grant.client.name)
+        ),
+    ];
+};
 
 export const areaTitle = (area: AreaId): string => {
     switch (area) {
