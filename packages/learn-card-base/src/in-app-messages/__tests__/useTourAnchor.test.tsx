@@ -43,7 +43,7 @@ describe('useTourAnchor', () => {
             () =>
                 useTourAnchor(
                     0,
-                    { anchor: 'wallet.category.achievement' },
+                    { anchor: 'wallet.category.achievement', title: 'Achievements' },
                     false,
                     prefixes,
                     vi.fn(),
