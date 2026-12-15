@@ -1,5 +1,21 @@
 # @welibraryos/lca-api-service
 
+## 1.10.3
+
+### Patch Changes
+
+- [#2254](https://github.com/learningeconomy/LearnCard/pull/2254) [`2895ded47ce410659b0403239fd6c660d824305c`](https://github.com/learningeconomy/LearnCard/commit/2895ded47ce410659b0403239fd6c660d824305c) Thanks [@goblincore](https://github.com/goblincore)! - Let an organization owner configure approval for new Friday Recognition nominations. Automatic approval applies only to the selected published badge revisions and enrolled recipients, within the weekly limit. Recipients claim through the existing signed badge flow. Automatic approvals leave a durable audit and notify the organization owner.
+
+- Updated dependencies [[`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f), [`2895ded47ce410659b0403239fd6c660d824305c`](https://github.com/learningeconomy/LearnCard/commit/2895ded47ce410659b0403239fd6c660d824305c)]:
+    - @learncard/types@7.5.0
+    - @learncard/core@11.0.5
+    - @learncard/helpers@2.1.4
+    - @learncard/init@5.0.1
+    - @learncard/did-web-plugin@2.0.5
+    - @learncard/didkit-plugin@2.0.5
+    - @learncard/didkit-plugin-node@1.0.5
+    - @learncard/sss-key-manager@1.1.3
+
 ## 1.10.2
 
 ### Patch Changes

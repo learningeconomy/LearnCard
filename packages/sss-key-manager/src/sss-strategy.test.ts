@@ -16,6 +16,7 @@
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
+import { ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE } from '@learncard/types';
 
 import {
     createSSSStrategy,
@@ -1815,6 +1816,24 @@ describe('escrow strategy', () => {
             ).rejects.toMatchObject({ name: 'EscrowHoldRestartThrottledError', retryAfter });
         }
     );
+
+    it('maps a refused reset for a shared school email to EscrowSharedContactError', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(
+            new Response(JSON.stringify({ message: ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE }), {
+                status: 412,
+            })
+        );
+        await expect(strategy.startEscrowRecovery!({ token, providerType })).rejects.toMatchObject({
+            name: 'EscrowSharedContactError',
+        });
+        vi.mocked(fetch).mockResolvedValueOnce(
+            new Response(JSON.stringify({ message: 'Something else' }), { status: 412 })
+        );
+        await expect(strategy.startEscrowRecovery!({ token, providerType })).rejects.toMatchObject({
+            name: 'EscrowRequestError',
+            status: 412,
+        });
+    });
 
     it('supersedes a pending hold for each PIN attempt and supports hold fallback', async () => {
         await strategy.setEscrowPin!({ ...params, pin: '135790' });

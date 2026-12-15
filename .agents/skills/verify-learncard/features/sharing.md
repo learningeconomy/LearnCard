@@ -22,7 +22,7 @@ Preconditions:
 - Doctor ok. The owner context has `clipboard-read`/`clipboard-write` permissions (the journey grants them).
 
 - **Run.** `$LCV run sharing --dir /tmp/lcv` → `sharing: passed`; observations record `linkFormat` and the issuer.
-- **Earn something.** Self-issue a badge as in [credentials](credentials.md) and open its detail.
+- **Earn something.** Self-issue a badge as in [credentials](credentials.md), plus a second one titled `<title> extra`, so two badge buttons match the title. Open the first one by its exact visible title inside its `.boost-generic-card-wrapper` (`openEarnedBadge` in `apps/learn-card-app/scripts/verification/journeys/shared.ts`), not with `getByText(title).first()`.
 - **Copy.** `getByRole('dialog').getByRole('button', { name: 'More options' })` → **Share** → **Copy Link**. `navigator.clipboard.readText()` returns a URL whose host matches the allocated app host in `v.stack.app`, path `/share-boost`, with `uri`, `seed` and `pin` all present.
 - **Opt in.** Before consent, **Post to LinkedIn** is disabled and has no outgoing link while **Copy Link** remains available. Choose **Enable Public Preview**, then wait for the enabled **Post to LinkedIn** link. Resolve its `preview` and matching `uri` through this stack's public API; check the title and confirm an unrelated private index row is unchanged. Reopening Share requires opting in again.
 - **Recover a deleted preview.** Delete that owned preview with `wallet.invoke.deleteCredentialSharePreview(id)`, then reopen Share and opt in again. The old ID stays unavailable, the replacement resolves for the same presentation, and the exact private row holds the replacement ID.

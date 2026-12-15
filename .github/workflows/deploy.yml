@@ -714,9 +714,11 @@ jobs:
             - name: Run tests
               if: needs.determine-affected.outputs.tests_reused != 'true'
               id: tests
-              timeout-minutes: 20
+              # Match the PR test budget: the same full affected graph can run
+              # considerably slower on some hosted runners.
+              timeout-minutes: 25
               run: |
-                  args=(--target=test --base="$NX_BASE" --head="$NX_HEAD")
+                  args=(--target=test --base="$NX_BASE" --head="$NX_HEAD" --output-style=stream)
                   if [[ -n "$REUSED_TEST_PROJECTS" ]]; then
                     echo "Reusing verified queue tests for: $REUSED_TEST_PROJECTS" >> "$GITHUB_STEP_SUMMARY"
                     args+=(--exclude="$REUSED_TEST_PROJECTS")

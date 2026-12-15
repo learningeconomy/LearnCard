@@ -72,6 +72,8 @@ export interface OccupationDetailsResponse {
 }
 
 export interface Wages {
+    /** Optional metadata for this wage response; never inferred from another response. */
+    Metadata?: CareerOneStopWageMetadata;
     NationalWagesList: WageItem[];
     StateWagesList: WageItem[];
     BLSAreaWagesList: WageItem[];
@@ -83,6 +85,31 @@ export interface Wages {
         SocCode: string;
         SocTitle: string;
         SocDescription: string | null;
+    };
+}
+
+/** Whitelisted fields from the provider's wage-specific MetaData.DataSource entry. */
+export interface CareerOneStopWageDataSource {
+    DataName?: string;
+    DataSourceName?: string;
+    DataSourceUrl?: string;
+    DataLastUpdate?: string;
+    DataVintageOrVersion?: string;
+    DataDescription?: string;
+    DataSourceCitation?: string;
+}
+
+export interface CareerOneStopWageMetadata {
+    provider: 'CareerOneStop';
+    publisher?: string;
+    /** Available means one source entry was selected; individual fields may still be absent. */
+    sourceStatus: 'available' | 'missing' | 'malformed' | 'ambiguous' | 'conflicting';
+    /** Retained for inspection even when its association with the wages conflicts. */
+    source?: CareerOneStopWageDataSource;
+    currency?: {
+        code: 'USD';
+        origin: 'documentation';
+        evidenceUrl: string;
     };
 }
 

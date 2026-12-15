@@ -5,6 +5,7 @@ import type {
     OccupationDetailsResponse,
 } from '../../helpers/careerOneStop.helpers';
 import { getCareerOneStopConfig } from './careerOneStopConfig';
+import { normalizeCareerOneStopWageMetadata } from './careerOneStop.metadata';
 
 const careerOneStopBaseUrl = 'https://api.careeronestop.org/v1';
 
@@ -102,7 +103,21 @@ const getOccupationDetails = async ({
 
     const data = await res.json();
     const occupationDetails = data?.OccupationDetail?.[0] ?? null;
-
+    const metadata = normalizeCareerOneStopWageMetadata(
+        data?.MetaData,
+        occupationDetails?.Wages?.WageYear
+    );
+    if (
+        metadata &&
+        occupationDetails?.Wages &&
+        typeof occupationDetails.Wages === 'object' &&
+        !Array.isArray(occupationDetails.Wages)
+    ) {
+        return {
+            ...occupationDetails,
+            Wages: { ...occupationDetails.Wages, Metadata: metadata },
+        };
+    }
     return occupationDetails;
 };
 
@@ -213,7 +228,13 @@ export const getSalariesByKeywordCompare = async ({
         throw new Error(`CareerOneStop error ${res.status}: ${text}`);
     }
 
-    return res.json();
+    const data = await res.json();
+    // This endpoint has its own envelope and no documented WageYear. Never borrow
+    // national occupation metadata or turn a source vintage into a wage year.
+    const metadata = normalizeCareerOneStopWageMetadata(data?.MetaData);
+    return metadata && data && typeof data === 'object' && !Array.isArray(data)
+        ? { ...data, Metadata: metadata }
+        : data;
 };
 
 export type CareerOneStopTrainingProgramsParams = {

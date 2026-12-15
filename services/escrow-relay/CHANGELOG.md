@@ -1,5 +1,12 @@
 # @learncard/escrow-relay-service
 
+## 0.1.19
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/sss-key-manager@1.1.3
+
 ## 0.1.18
 
 ### Patch Changes

@@ -47,6 +47,8 @@ import {
     ESCROW_CONFIRM_WRONG_PIN_MESSAGE,
     ESCROW_PIN_CHANGE_REQUIRED_MESSAGE,
     ESCROW_PIN_LOCKED_MESSAGE,
+    ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE,
+    EscrowSharedContactError,
     ESCROW_PIN_MISMATCH_PATTERN,
     ESCROW_PIN_UNAVAILABLE_MESSAGE,
     type ArchivedKeyLookup,
@@ -1251,6 +1253,16 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                         ? reason
                         : undefined
                 );
+            }
+            if (!pinAttempt && path === '/recover' && response.status === 412) {
+                const body: unknown = await response.json().catch(() => undefined);
+                if (
+                    body &&
+                    typeof body === 'object' &&
+                    'message' in body &&
+                    body.message === ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE
+                )
+                    throw new EscrowSharedContactError();
             }
             if (!pinAttempt && path === '/recover' && response.status === 429) {
                 const body: unknown = await response.json().catch(() => undefined);

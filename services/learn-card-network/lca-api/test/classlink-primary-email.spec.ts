@@ -9,6 +9,7 @@ import {
 } from '../src/helpers/classlinkPrimaryEmail.helpers';
 import { createInMemoryAdminAuth } from '../src/helpers/firebaseAdminAuth.helpers';
 import { syntheticEmailForUid } from '../src/helpers/syntheticEmail.helpers';
+import { contactDigest } from '../src/helpers/escrowContactDigest';
 import { createFirebaseTokenForKeycloakUser } from '../src/helpers/firebase.helpers';
 import {
     getClassLinkIdentitiesCollection,
@@ -359,6 +360,42 @@ describe('school-channel notice recipients (getSchoolNoticeRecipients)', () => {
             getSchoolNoticeRecipients({ primaryDid: 'did:key:someone-else', linkedDids: [] })
         ).resolves.toEqual([]);
         await expect(getSchoolNoticeRecipients(null)).resolves.toEqual([]);
+    });
+
+    describe('the school address the escrow backup is sealed to (LC-2485)', () => {
+        const sealedTo = (email: string) => ({
+            ...account,
+            escrowContactDigest: contactDigest(email),
+        });
+
+        it('gets notices in a district that does not trust its domain', async () => {
+            setTenant({ allowedEmailDomains: [] });
+            await expect(getSchoolNoticeRecipients(account)).resolves.toEqual([]);
+            await expect(getSchoolNoticeRecipients(sealedTo(school))).resolves.toEqual([school]);
+        });
+
+        it('is not added twice, and a different sealed contact adds nothing', async () => {
+            await expect(getSchoolNoticeRecipients(sealedTo(school))).resolves.toEqual([school]);
+            setTenant({ allowedEmailDomains: [] });
+            await expect(getSchoolNoticeRecipients(sealedTo(personal))).resolves.toEqual([]);
+        });
+
+        it('a recycled address (two identities) or another account gets none', async () => {
+            setTenant({ allowedEmailDomains: [] });
+            await expect(
+                getSchoolNoticeRecipients({
+                    primaryDid: 'did:key:someone-else',
+                    linkedDids: [],
+                    escrowContactDigest: contactDigest(school),
+                })
+            ).resolves.toEqual([]);
+            await seedIdentity('classlink:tenant-alias:source-2', {
+                firebaseUid: 'other-uid',
+                subject: 'other-subject',
+                primaryDid: 'did:key:other-student',
+            });
+            await expect(getSchoolNoticeRecipients(sealedTo(school))).resolves.toEqual([]);
+        });
     });
 });
 

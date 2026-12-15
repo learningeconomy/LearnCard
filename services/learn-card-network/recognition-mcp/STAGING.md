@@ -14,17 +14,20 @@ The MCP host checks the token against the configured signing keys and enrollment
 
 ## Enable Recognition on the existing staging app
 
-| Setting                          | Value                                                                                  |
-| -------------------------------- | -------------------------------------------------------------------------------------- |
-| `RECOGNITION_RESOURCE_URL`       | Dedicated public HTTPS root URL, with a trailing slash in the issuer's audience policy |
-| `RECOGNITION_OAUTH_ISSUER_URL`   | Exact issuer identifier from the authorization server's metadata                       |
-| `RECOGNITION_OAUTH_JWKS_URL`     | HTTPS JWKS endpoint on the issuer's origin                                             |
-| `RECOGNITION_PILOT_SUBJECT`      | Verified LearnCard DID from the issuer's enrollment                                    |
-| `RECOGNITION_PILOT_CLIENT_ID`    | Pre-registered public client ID                                                        |
-| `RECOGNITION_PILOT_REDIRECT_URI` | Exact callback registered at the issuer                                                |
-| `RECOGNITION_PILOT_GRANT_ID`     | The Brain draft grant's ID                                                             |
-| `RECOGNITION_PILOT_BRAIN_TOKEN`  | The private credential for that grant, injected as a Fly secret                        |
-| `RECOGNITION_PILOT_BOOST_ID`     | UUID of the published badge template                                                   |
+| Setting                                          | Value                                                                                                                           |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `RECOGNITION_RESOURCE_URL`                       | Dedicated public HTTPS root URL, with a trailing slash in the issuer's audience policy                                          |
+| `RECOGNITION_OAUTH_ISSUER_URL`                   | Exact issuer identifier from the authorization server's metadata                                                                |
+| `RECOGNITION_OAUTH_JWKS_URL`                     | HTTPS JWKS endpoint on the issuer's origin                                                                                      |
+| `RECOGNITION_PILOT_SUBJECT`                      | Verified LearnCard DID from the issuer's enrollment                                                                             |
+| `RECOGNITION_PILOT_CLIENT_ID`                    | Pre-registered public client ID                                                                                                 |
+| `RECOGNITION_PILOT_REDIRECT_URI`                 | Exact callback registered at the issuer                                                                                         |
+| `RECOGNITION_PILOT_GRANT_ID`                     | The Brain draft grant's ID                                                                                                      |
+| `RECOGNITION_PILOT_BRAIN_TOKEN`                  | The private credential for that grant, injected as a Fly secret                                                                 |
+| `RECOGNITION_PILOT_BOOST_ID`                     | UUID of the published badge template                                                                                            |
+| `RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID` | Optional profile ID for the learner who owns the enrolled OAuth subject. Enables the [session award tool](./SESSION-AWARDS.md). |
+
+The staging app loads one Recognition configuration at a time. The operator-enrolled settings above apply when `RECOGNITION_SELF_SERVE` is unset or false.
 
 Recognition uses `https://staging.network.learncard.com/trpc` for Brain and `https://staging.learncard.ai` for review links. The shared listener on port 3000 routes each configured hostname to its own MCP app. The existing Fly hostname continues serving AI Passport with its own OAuth issuer and scopes. Fly staging without Recognition settings still serves AI Passport on its configured hostname.
 
@@ -76,6 +79,10 @@ The first self-serve slice uses 15-minute access tokens. After a token expires, 
 
 2. Attach the Recognition hostname and enable `RECOGNITION_SELF_SERVE=true` on the existing staging MCP app. Set the same resource and issuer URLs, `RECOGNITION_OAUTH_JWKS_URL` to the issuer URL plus `/jwks.json`, and the same broker key as a Fly secret. Use the existing **Deploy AI Passport MCP server** staging job.
 3. In ChatGPT, add and connect the MCP URL. In LearnCard, choose an organization and a published badge and allow draft access. Back in chat, list the badge and draft a sample nomination. Revoke the grant in LearnCard, then confirm the same ChatGPT connection can no longer list the badge.
+
+### Connect Claude
+
+Claude uses the same staging issuer. Its connector metadata at `https://claude.ai/oauth/mcp-oauth-client-metadata` is on the trusted CIMD origin list. Add the Recognition URL as a custom connector with its trailing slash and choose Claude's OAuth client (CIMD) if asked. Then follow the same consent, drafting, and revocation check. Self-serve sign-in grants draft access only, so use the [Claude pilot](./CLAUDE-PILOT.md) to show badge authoring.
 
 The integration test uses a fresh Neo4j and Redis stack, a real Brain consent request, an ES256 access token, and the MCP transport.
 

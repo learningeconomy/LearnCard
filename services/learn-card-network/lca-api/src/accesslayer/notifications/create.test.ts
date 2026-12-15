@@ -212,17 +212,22 @@ describe('campaign notification persistence', () => {
 });
 
 describe('Recognition notification persistence', () => {
-    it('preserves notification read state across retries and separates review and claim', async () => {
+    it('preserves notification read state across retries and separates the three Recognition notices', async () => {
         mocks.updateOne.mockReset();
         mocks.updateOne
             .mockResolvedValueOnce({ upsertedCount: 1 })
             .mockResolvedValueOnce({ upsertedCount: 0 })
+            .mockResolvedValueOnce({ upsertedCount: 1 })
             .mockResolvedValueOnce({ upsertedCount: 1 });
         const review = {
             type: 'RECOGNITION_REVIEW_PENDING' as const,
             to: { did: 'did:web:network.example:users:owner' },
             from: { did: 'did:web:network.example:users:owner' },
             data: { metadata: { recognitionBatchId: 'a'.repeat(64) } },
+        };
+        const automatic = {
+            ...review,
+            type: 'RECOGNITION_AUTOMATIC_APPROVALS' as const,
         };
         const claim = {
             ...review,
@@ -232,11 +237,12 @@ describe('Recognition notification persistence', () => {
 
         await expect(createNotification(review)).resolves.toEqual({ created: true });
         await expect(createNotification(review)).resolves.toEqual({ created: false });
+        await expect(createNotification(automatic)).resolves.toEqual({ created: true });
         await expect(createNotification(claim)).resolves.toEqual({ created: true });
 
-        const [first, retry, ready] = mocks.updateOne.mock.calls;
+        const [first, retry, owner, ready] = mocks.updateOne.mock.calls;
         expect(first?.[0]).toEqual(retry?.[0]);
-        expect(first?.[0]).not.toEqual(ready?.[0]);
+        expect(new Set([first?.[0]._id, owner?.[0]._id, ready?.[0]._id]).size).toBe(3);
         expect(retry?.[1]).toEqual({
             $setOnInsert: expect.objectContaining({ read: false, archived: false }),
         });

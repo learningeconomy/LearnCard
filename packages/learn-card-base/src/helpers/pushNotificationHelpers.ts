@@ -45,7 +45,8 @@ export const resolveNotificationRoute = (notification: LCNNotification): string 
             return resolveConsentFlowContractUpdateRoute(notification);
         case LCNNotificationTypeEnumValidator.enum.CREDENTIAL_REFRESHED:
             return resolveCredentialRefreshRoute(notification);
-        case LCNNotificationTypeEnumValidator.enum.RECOGNITION_REVIEW_PENDING: {
+        case LCNNotificationTypeEnumValidator.enum.RECOGNITION_REVIEW_PENDING:
+        case LCNNotificationTypeEnumValidator.enum.RECOGNITION_AUTOMATIC_APPROVALS: {
             const id = RecognitionBatchIdValidator.shape.batchId.safeParse(
                 notification.data?.metadata?.recognitionBatchId
             );

@@ -14,6 +14,13 @@ export interface MongoClassLinkIdentityType {
      * `@users.classlink.invalid` address (see syntheticEmail.helpers.ts).
      */
     email?: string;
+    /**
+     * Every school email this identity has had (lowercased), the current one included. Lets a
+     * backup sealed to an earlier address be checked after the district changes it (LC-2485):
+     * if another identity now has that old address, its reset codes are refused. Written by
+     * `upsertClassLinkIdentity` only; removed with the identity.
+     */
+    pastSchoolEmails?: string[];
     /** Legacy plaintext field. Never written; removed on every write and by cleanup. */
     stateStudentId?: string | null;
     /** AES-256-GCM payload from sealStateStudentId, kept only until stateStudentIdExpiresAt. */
@@ -118,7 +125,7 @@ const LEGACY_STATE_STUDENT_ID_UNSET = { stateStudentId: '', sourcedId: '' } as c
 
 export type ClassLinkIdentityInput = Omit<
     MongoClassLinkIdentityType,
-    'createdAt' | 'updatedAt' | StateStudentIdField
+    'createdAt' | 'updatedAt' | 'pastSchoolEmails' | StateStudentIdField
 > & {
     /** The sealed ID from this sign-in. Null clears any ID stored by an earlier sign-in. */
     sealedStateStudentId: SealedStateStudentId | null;
@@ -172,12 +179,14 @@ export const upsertClassLinkIdentity = async (
     const fields = Object.fromEntries(
         Object.entries(rest).filter(([, value]) => value !== undefined)
     ) as Partial<typeof rest>;
+    const schoolEmail = fields.email?.trim().toLowerCase();
     const upsert = () =>
         getClassLinkIdentitiesCollection().findOneAndUpdate(
             { identityKey },
             {
                 $setOnInsert: { identityKey, createdAt: now },
                 $set: { ...fields, ...sealedStateStudentId, updatedAt: now },
+                ...(schoolEmail ? { $addToSet: { pastSchoolEmails: schoolEmail } } : {}),
                 $unset: sealedStateStudentId
                     ? LEGACY_STATE_STUDENT_ID_UNSET
                     : STATE_STUDENT_ID_UNSET,

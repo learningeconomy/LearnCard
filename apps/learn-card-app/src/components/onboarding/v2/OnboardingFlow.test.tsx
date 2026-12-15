@@ -33,6 +33,10 @@ const mocks = vi.hoisted(() => ({
     transcriptArrived: false,
     transcriptRequested: true,
     showPin: false as boolean | Promise<boolean>,
+    // null: still loading, so no "Protect your account" step (the default here).
+    recoveryMethodCount: null as number | null,
+    openRecoverySetup: vi.fn(),
+    closeModal: vi.fn(),
     keepAccountNextStep: undefined as 'email' | 'pin' | 'method' | 'done' | undefined,
     keepAccountPinRecoverable: true,
     keepAccountHasSchoolEmail: true,
@@ -62,7 +66,7 @@ vi.mock('learn-card-base', () => ({
     authUserStore: { use: { currentUser: () => ({ displayName: mocks.authName }) } },
     authStore: { use: { typeOfLogin: () => mocks.loginType } },
     SocialLoginTypes: { apple: 'apple', classlink: 'classlink' },
-    useModal: () => ({ newModal: vi.fn(), closeModal: vi.fn() }),
+    useModal: () => ({ newModal: vi.fn(), closeModal: mocks.closeModal }),
     useWallet: () => ({
         initWallet: async () => ({
             invoke: {
@@ -121,13 +125,21 @@ vi.mock('learn-card-base/hooks/useGetCurrentUser', () => ({
 vi.mock('learn-card-base/helpers/authHelpers', () => ({ getAuthToken: () => 'test-token' }));
 vi.mock('learn-card-base/helpers/walletHelpers', () => ({ getSigningLearnCard: vi.fn() }));
 vi.mock('learn-card-base/stores/redirectStore', () => ({
-    default: { set: { isOnboardingOpen: mocks.setIsOnboardingOpen } },
+    default: {
+        set: { isOnboardingOpen: mocks.setIsOnboardingOpen, lcnRedirect: vi.fn() },
+        get: { lcnRedirect: () => null },
+    },
 }));
 vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
     useBrandingConfig: () => ({ name: 'LearnCard' }),
 }));
 vi.mock('../../../providers/AuthCoordinatorProvider', () => ({
-    useAppAuth: () => ({ state: { status: 'ready', did: 'did:key:z6MkOnboarding' } }),
+    useAppAuth: () => ({
+        state: { status: 'ready', did: 'did:key:z6MkOnboarding' },
+        capabilities: { recovery: true },
+        recoveryMethodCount: mocks.recoveryMethodCount,
+        openRecoverySetup: mocks.openRecoverySetup,
+    }),
 }));
 vi.mock('./requiredPinStep', async importOriginal => ({
     ...(await importOriginal<typeof import('./requiredPinStep')>()),
@@ -139,7 +151,10 @@ vi.mock('../../../hooks/useTranscriptPrompt', () => ({
 vi.mock('../../classlink/keepAccountSession', () => ({
     markKeepAccountAskedThisSession: mocks.markOnboardingFinished,
 }));
-vi.mock('@learncard/sss-key-manager', () => ({ generateEd25519PrivateKey: vi.fn() }));
+vi.mock('@learncard/sss-key-manager', () => ({
+    generateEd25519PrivateKey: vi.fn(),
+    isWebAuthnSupported: () => false,
+}));
 vi.mock('@tanstack/react-query', () => ({
     useQueryClient: () => ({ resetQueries: vi.fn(), refetchQueries: mocks.refetchQueries }),
 }));
@@ -293,6 +308,7 @@ beforeEach(() => {
     mocks.createProfile.mockResolvedValue('did:web:example.com');
     mocks.isClassLinkStudent = false;
     mocks.transcriptFlag = false;
+    mocks.recoveryMethodCount = null;
     mocks.transcriptsGetStatus.mockResolvedValue({
         eligible: true,
         stateDisplayName: 'Example State',
@@ -882,6 +898,37 @@ describe('ClassLink transcript onboarding step', () => {
             fireEvent.click(await screen.findByText('Not now keep account'));
             await screen.findByText(m['onboarding.transcript.onItsWay']());
             expect(screen.queryByTestId('onboarding-pin-step')).not.toBeInTheDocument();
+        });
+
+        it('flags an account with no escrow and no recovery method for the dashboard, then celebrates', async () => {
+            mocks.transcriptArrived = true;
+            mocks.showPin = false;
+            mocks.recoveryMethodCount = 0;
+            mocks.keepAccountNextStep = 'email';
+            mocks.keepAccountHasSchoolEmail = false;
+            await finishTranscript();
+
+            fireEvent.click(await screen.findByText('Not now keep account'));
+            await screen.findByText(m['onboarding.transcript.onItsWay']());
+            expect(localStorage.getItem('lc:recovery-protect-offered:did:key:z6MkOnboarding')).toBe(
+                '1'
+            );
+            // Setup is never opened from onboarding (it would sit below the modal stack).
+            expect(mocks.openRecoverySetup).not.toHaveBeenCalled();
+        });
+
+        it('does not flag an account that already has a recovery method', async () => {
+            mocks.transcriptArrived = true;
+            mocks.recoveryMethodCount = 1;
+            mocks.keepAccountNextStep = 'email';
+            mocks.keepAccountHasSchoolEmail = false;
+            await finishTranscript();
+
+            fireEvent.click(await screen.findByText('Not now keep account'));
+            await screen.findByText(m['onboarding.transcript.onItsWay']());
+            expect(
+                localStorage.getItem('lc:recovery-protect-offered:did:key:z6MkOnboarding')
+            ).toBeNull();
         });
 
         it('leaving the step with the answer unknown still asks an enrolled account for its PIN', async () => {
