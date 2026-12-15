@@ -27,6 +27,7 @@ import { AddReferralOutcomeButton } from '../../components/contract-requests/Add
 import ConsentFlowVerifiableDataSharingItem from './ConsentFlowVerifiableDataSharingItem';
 import ConsentFlowHcpAccess, { type GrantedHcpAccess } from './ConsentFlowHcpAccess';
 import { useHcpGrants } from 'learn-card-base/hcp/useHcp';
+import { earliestEnd } from 'learn-card-base/hcp/grantDuration';
 import { categoryName } from '../hcp/hcpModel';
 import { allowHcpFromTerms, categoriesTheAppCannotUse } from 'learn-card-base/hcp/allowFromTerms';
 import {
@@ -67,9 +68,14 @@ type ConsentFlowPrivacyAndDataProps = {
 };
 
 // Based on ConsentFlowEditAccess
-/** LC-2462: the HCP box, with how long each app's live grant lasts rather than the contract's most. */
+/**
+ * LC-2462: the HCP box, with how long each app's access lasts rather than the contract's most.
+ * Each grant's effective end is the earliest of its own end, the person's consent expiry and
+ * the contract's expiry, so a persistent grant under an expiring consent shows that end.
+ */
 const HcpAccessAsGranted: React.FC<React.ComponentProps<typeof ConsentFlowHcpAccess>> = props => {
     const grants = useHcpGrants('active');
+    const { consentedContract } = useConsentFlow(props.contractDetails);
     const grantedAccess = ((): GrantedHcpAccess => {
         if (grants.isError) return { status: 'error' };
         if (grants.isPending || !grants.data) return { status: 'loading' };
@@ -84,7 +90,11 @@ const HcpAccessAsGranted: React.FC<React.ComponentProps<typeof ConsentFlowHcpAcc
                 .map(grant => ({
                     clientId: grant.client.id,
                     name: grant.client.name,
-                    expiresAt: grant.expiresAt,
+                    expiresAt: earliestEnd(
+                        grant.expiresAt,
+                        consentedContract?.expiresAt,
+                        props.contractDetails.expiresAt
+                    ),
                 })),
         };
     })();

@@ -4,6 +4,7 @@ import {
     DEFAULT_GRANT_DURATION,
     GRANT_DURATIONS,
     grantDurationsUpTo,
+    earliestEnd,
     grantExpiresAt,
     initialGrantDuration,
     isGrantDuration,
@@ -40,5 +41,16 @@ describe('grantDuration (LC-2462)', () => {
     it('recognizes only the four durations', () => {
         for (const value of GRANT_DURATIONS) expect(isGrantDuration(value)).toBe(true);
         for (const value of ['48h', '', null, 4]) expect(isGrantDuration(value)).toBe(false);
+    });
+
+    it('ends at the earliest limit, treating null and undefined as no limit', () => {
+        const grant = '2026-12-15T05:00:00.000Z';
+        const consent = '2026-12-14T20:00:00.000Z';
+        const contract = '2026-12-16T00:00:00.000Z';
+        expect(earliestEnd(grant, consent, contract)).toBe(consent);
+        expect(earliestEnd(grant, null, contract)).toBe(grant);
+        expect(earliestEnd(null, undefined, contract)).toBe(contract);
+        expect(earliestEnd(null, null, null)).toBeNull();
+        expect(earliestEnd()).toBeNull();
     });
 });

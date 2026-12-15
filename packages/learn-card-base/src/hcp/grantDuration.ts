@@ -49,3 +49,16 @@ export const grantExpiresAt = (duration: GrantDuration, now: Date = new Date()):
     const ms = GRANT_DURATION_MS[duration];
     return ms === null ? null : new Date(now.getTime() + ms).toISOString();
 };
+
+/**
+ * LC-2462 review: when an app's access really ends, the earliest of the ends given (the
+ * grant's own, the person's consent, the contract's). null or undefined is no limit, so the
+ * result is null only when none of them ends. Mirrors the app detail page's earlierEnd.
+ */
+export const earliestEnd = (...ends: (string | null | undefined)[]): string | null => {
+    let earliest: string | null = null;
+    for (const end of ends) {
+        if (end && (earliest === null || Date.parse(end) < Date.parse(earliest))) earliest = end;
+    }
+    return earliest;
+};

@@ -272,6 +272,66 @@ describe('ConsentFlowPrivacyAndData HCP access (LC-2421)', () => {
             ]);
         });
 
+        describe("each grant's effective end (LC-2462 review 6359145494)", () => {
+            const grantEnd = '2026-12-15T05:00:00.000Z';
+            const consentEnd = '2026-12-14T20:00:00.000Z';
+            const contractEnd = '2026-12-16T00:00:00.000Z';
+            const withContractEnd = {
+                ...hcpDetails,
+                expiresAt: contractEnd,
+            } as ConsentFlowContractDetails;
+
+            afterEach(() => {
+                state.consentedContract = undefined;
+            });
+
+            it('a persistent grant under an expiring consent shows the consent end', () => {
+                state.consentedContract = { expiresAt: consentEnd };
+                state.grants = [grant(hcpDetails.uri, null)];
+                showHcp(['goals_and_constraints']);
+                expect(howLong()).toHaveTextContent(grantUntilText(consentEnd));
+                expect(howLong()).not.toHaveTextContent(grantUntilText(null));
+            });
+
+            it('a persistent grant under an expiring contract shows the contract end', () => {
+                state.grants = [grant(hcpDetails.uri, null)];
+                showHcp(['goals_and_constraints'], withContractEnd);
+                expect(howLong()).toHaveTextContent(grantUntilText(contractEnd));
+                expect(howLong()).not.toHaveTextContent(grantUntilText(null));
+            });
+
+            it('a temporary grant ending before the consent shows the grant end', () => {
+                state.consentedContract = { expiresAt: '2026-12-20T00:00:00.000Z' };
+                state.grants = [grant(hcpDetails.uri, grantEnd)];
+                showHcp(['goals_and_constraints'], withContractEnd);
+                expect(howLong()).toHaveTextContent(grantUntilText(grantEnd));
+            });
+
+            it('shows until they stop sharing only when the grant, consent and contract have no end', () => {
+                state.grants = [grant(hcpDetails.uri, null)];
+                showHcp(['goals_and_constraints']);
+                expect(howLong()).toHaveTextContent(grantUntilText(null));
+            });
+
+            it('two apps each show their own effective end', () => {
+                state.consentedContract = { expiresAt: consentEnd };
+                const later = '2026-12-14T18:00:00.000Z';
+                state.grants = [
+                    grant(hcpDetails.uri, grantEnd, {
+                        id: 'did:key:z6MkAgent',
+                        name: 'Demo Tutor',
+                    }),
+                    grant(hcpDetails.uri, later, { id: 'did:key:z6MkOther', name: 'Other App' }),
+                ];
+                showHcp(['goals_and_constraints']);
+                const lines = within(howLong() as HTMLElement).getAllByRole('listitem');
+                expect(lines.map(line => line.textContent)).toEqual([
+                    'Demo Tutor: ' + grantUntilText(consentEnd),
+                    'Other App: ' + grantUntilText(later),
+                ]);
+            });
+        });
+
         it("does not show the contract's most while the grants load", () => {
             state.grantsPending = true;
             showHcp(['goals_and_constraints']);
