@@ -44,6 +44,10 @@ const mocks = vi.hoisted(() => ({
     markTranscriptPromptOffered: vi.fn(),
     markOnboardingFinished: vi.fn(),
     refetchQueries: vi.fn(),
+    navigate: vi.fn(),
+    location: { pathname: '/', search: '' },
+    lcnRedirect: null as string | null,
+    setLcnRedirect: vi.fn(),
 }));
 
 /** Change the offer hook's answer and re-render whoever reads it. */
@@ -121,7 +125,10 @@ vi.mock('learn-card-base/hooks/useGetCurrentUser', () => ({
 vi.mock('learn-card-base/helpers/authHelpers', () => ({ getAuthToken: () => 'test-token' }));
 vi.mock('learn-card-base/helpers/walletHelpers', () => ({ getSigningLearnCard: vi.fn() }));
 vi.mock('learn-card-base/stores/redirectStore', () => ({
-    default: { set: { isOnboardingOpen: mocks.setIsOnboardingOpen } },
+    default: {
+        get: { lcnRedirect: () => mocks.lcnRedirect },
+        set: { isOnboardingOpen: mocks.setIsOnboardingOpen, lcnRedirect: mocks.setLcnRedirect },
+    },
 }));
 vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
     useBrandingConfig: () => ({ name: 'LearnCard' }),
@@ -143,10 +150,10 @@ vi.mock('@learncard/sss-key-manager', () => ({ generateEd25519PrivateKey: vi.fn(
 vi.mock('@tanstack/react-query', () => ({
     useQueryClient: () => ({ resetQueries: vi.fn(), refetchQueries: mocks.refetchQueries }),
 }));
-vi.mock('react-router', async () => {
-    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
-    return { useNavigate: () => navigateFromHistory({ replace: vi.fn() }) };
-});
+vi.mock('react-router', () => ({
+    useLocation: () => mocks.location,
+    useNavigate: () => mocks.navigate,
+}));
 vi.mock('../../../i18n', async importOriginal => ({
     ...(await importOriginal<typeof import('../../../i18n')>()),
     useLocale: () => 'en',
@@ -288,6 +295,8 @@ beforeEach(() => {
     mocks.authName = '';
     mocks.localName = '';
     mocks.occupiedHandle = '';
+    mocks.location = { pathname: '/', search: '' };
+    mocks.lcnRedirect = null;
     mocks.country = 'US';
     mocks.dob = '1990-01-01';
     mocks.createProfile.mockResolvedValue('did:web:example.com');
@@ -327,6 +336,42 @@ describe('onboarding open flag', () => {
         } finally {
             mocks.track = originalTrack;
         }
+    });
+});
+
+describe('Recognition consent signup continuation', () => {
+    const consent = `/recognition/connect?request=${'q'.repeat(43)}`;
+
+    const finishSignupFromRecognition = async () => {
+        mocks.location = {
+            pathname: '/login',
+            search: '?' + new URLSearchParams({ redirectTo: consent }),
+        };
+        await openProfile();
+        fireEvent.change(screen.getByLabelText(/Full Name/), { target: { value: 'New Learner' } });
+        await waitFor(() => expect(createButton()).toBeEnabled());
+        fireEvent.click(createButton());
+        const explore = await screen.findByRole('button', {
+            name: m['onboarding.v2.explore']({ brand: 'LearnCard' }),
+        });
+        expect(mocks.createProfile).toHaveBeenCalledOnce();
+        expect(mocks.navigate).not.toHaveBeenCalled();
+        fireEvent.click(explore);
+    };
+
+    it('returns to the original consent after creating a profile without saving the ticket', async () => {
+        await finishSignupFromRecognition();
+
+        expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(consent, { replace: true });
+        expect(mocks.setLcnRedirect).not.toHaveBeenCalled();
+    });
+
+    it('honors an existing onboarding destination first', async () => {
+        mocks.lcnRedirect = '/families?createFamily=true';
+        await finishSignupFromRecognition();
+
+        expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(mocks.lcnRedirect);
+        expect(mocks.setLcnRedirect).toHaveBeenCalledExactlyOnceWith(null);
     });
 });
 

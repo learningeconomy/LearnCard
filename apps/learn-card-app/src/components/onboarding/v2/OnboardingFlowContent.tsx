@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { authUserStore, useSignInAdapter } from 'learn-card-base';
 import { Check, Loader2, Edit2, ShieldCheck, User } from 'lucide-react';
 
@@ -50,7 +50,10 @@ import {
 } from '../onboardingNetworkForm/helpers/validators';
 import { generateHandle, generateRandomSuffix } from './handleGenerator';
 import { inferCountryCode } from './countryInference';
-import { resolvePostOnboardingRedirect } from './postOnboardingRedirect';
+import {
+    resolvePostOnboardingRedirect,
+    resolveRecognitionConsentAfterOnboarding,
+} from './postOnboardingRedirect';
 
 import { RecoveryPinStep } from './RecoveryPinStep';
 import { waitForEscrowEnrollment } from './waitForEscrowEnrollment';
@@ -171,6 +174,7 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
     const brandingConfig = useBrandingConfig();
     const brandName = brandingConfig?.name || 'LearnCard';
     const navigate = useNavigate();
+    const { pathname, search } = useLocation();
 
     const currentUser = useCurrentUser();
     const authToken = getAuthToken();
@@ -853,6 +857,13 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
         if (pendingRedirect) {
             redirectStore.set.lcnRedirect(null);
             navigate(pendingRedirect);
+            return;
+        }
+
+        // Recognition keeps its short-lived OAuth request in the login URL.
+        const recognitionConsent = resolveRecognitionConsentAfterOnboarding(pathname, search);
+        if (recognitionConsent) {
+            navigate(recognitionConsent, { replace: true });
             return;
         }
 
