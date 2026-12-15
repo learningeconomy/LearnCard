@@ -7,6 +7,7 @@ import {
     areaTitle,
     areaTitlesFor,
     credentialWriteRows,
+    earlierEnd,
     hcpAccessEndsAt,
     withArea,
     withWriteMode,
@@ -207,5 +208,17 @@ describe('hcpAccessEndsAt', () => {
         expect(
             hcpAccessEndsAt([grant(CONTRACT, early), grant(CONTRACT, null)], CONTRACT)
         ).toBeNull();
+    });
+});
+
+describe('earlierEnd', () => {
+    it('takes the earlier end, and the other when one has none', () => {
+        const a = '2026-12-15T18:00:00.000Z';
+        const b = '2026-12-15T21:00:00.000Z';
+        expect(earlierEnd(a, b)).toBe(a);
+        expect(earlierEnd(b, a)).toBe(a);
+        expect(earlierEnd(undefined, b)).toBe(b);
+        expect(earlierEnd(a, null)).toBe(a);
+        expect(earlierEnd(undefined, null)).toBeUndefined();
     });
 });

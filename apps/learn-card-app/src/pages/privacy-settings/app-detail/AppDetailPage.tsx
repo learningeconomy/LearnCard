@@ -43,6 +43,7 @@ import {
     areaRows,
     areaTitle,
     credentialWriteRows,
+    earlierEnd,
     hcpAccessEndsAt,
     untilText,
     withArea,
@@ -219,10 +220,17 @@ const LearnCardData: React.FC<{ record: ConsentedContract; editor: GrantEditor }
     // The AI sessions modal keeps these setters from when it opened, so each change is
     // applied to the terms when it saves, not to the terms on screen now.
     const setRead = curriedStateSlice<ConsentFlowTerms>(updater => {
-        void editor.save(terms => {
-            const draft = structuredClone(terms);
-            return typeof updater === 'function' ? (updater(draft) ?? draft) : updater;
-        });
+        void editor
+            .save(terms => {
+                const draft = structuredClone(terms);
+                return typeof updater === 'function' ? (updater(draft) ?? draft) : updater;
+            })
+            .then(saved => {
+                // The modal keeps its own copy of what it changed: close it when a change
+                // didn't save, so it never shows a choice that isn't so. The page shows
+                // the saved terms.
+                if (!saved) closeModal();
+            });
     })('read');
 
     return (
@@ -336,29 +344,36 @@ const WhatItCanAdd: React.FC<{
 export const AppDetailDuration: React.FC<{
     /** When access ends; null or undefined: until the person stops sharing. */
     expiresAt: string | null | undefined;
+    /** False while the end can't be known yet (or failed to load): no end is shown. */
+    known?: boolean;
     children?: React.ReactNode;
-}> = ({ expiresAt, children }) => (
+}> = ({ expiresAt, known = true, children }) => (
     <section aria-labelledby="app-detail-duration" className="flex flex-col gap-3">
         <SectionHeader id="app-detail-duration" title={m['hcp.connect.howLongLabel']()} />
         <GlassCard className="flex flex-col gap-2 p-4" data-testid="app-detail-duration">
             {children}
-            <p className="text-xs leading-normal text-grayscale-600">{untilText(expiresAt)}</p>
+            {known && (
+                <p className="text-xs leading-normal text-grayscale-600">{untilText(expiresAt)}</p>
+            )}
         </GlassCard>
     </section>
 );
 
 /**
- * For how long, for an app with HCP access: that ends with the app's grant, which can be
- * shorter than the consent (an OAuth sign-in's grant lasts hours). With no grant from
- * this contract, the consent's own end applies.
+ * For how long, for an app with HCP access: whichever ends first, the consent or the app's
+ * grant (an OAuth sign-in's grant lasts hours). With no grant from this contract, the
+ * consent's own end applies. Nothing is claimed until the grants load.
  */
 const HcpGrantDuration: React.FC<{ contractUri: string; consentExpiresAt?: string }> = ({
     contractUri,
     consentExpiresAt,
 }) => {
     const grants = useHcpGrants('active');
+    if (grants.isPending || grants.isError) {
+        return <AppDetailDuration expiresAt={undefined} known={false} />;
+    }
     const grantEnds = hcpAccessEndsAt(grants.data, contractUri);
-    return <AppDetailDuration expiresAt={grantEnds === undefined ? consentExpiresAt : grantEnds} />;
+    return <AppDetailDuration expiresAt={earlierEnd(consentExpiresAt, grantEnds)} />;
 };
 
 const StopSharingConfirm: React.FC<{

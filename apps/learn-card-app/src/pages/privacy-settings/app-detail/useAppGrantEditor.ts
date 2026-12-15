@@ -25,9 +25,10 @@ export type GrantEditor = {
      * Saves right away (there is no Save button). Changes save one at a time, each on top
      * of the last one saved, so a setter held from an earlier render (the AI sessions
      * modal keeps the ones from when it opened) never undoes another change. A change
-     * that fails is reverted with an error; the ones after it still save.
+     * that fails is reverted with an error; the ones after it still save. Resolves true
+     * when the change saved.
      */
-    save: (change: TermsChange) => Promise<void>;
+    save: (change: TermsChange) => Promise<boolean>;
 };
 
 /**
@@ -62,25 +63,33 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
     }, [record.terms]);
     const terms = queued.reduce((current, change) => change(current), record.terms);
 
-    const saveOne = async (change: TermsChange) => {
+    const saveOne = async (change: TermsChange): Promise<boolean> => {
         const before = saved.current;
         const next = change(before);
         let ran = false;
         let wrote = false;
         let reconnect: string[] = [];
-        const submit = (submitted: ConsentFlowTerms) =>
-            updateTerms({
+        // Resolves to the terms as written, which the next change builds on: live sync fills
+        // in the shared URIs only when a category turns live, so building on the input
+        // would drop them.
+        const submit = async (submitted: ConsentFlowTerms): Promise<ConsentFlowTerms> => {
+            let written = submitted;
+            await updateTerms({
                 // No expiresAt or oneTime: the brain keeps the grant's current duration.
                 terms: submitted,
                 shareAllCategories: newlyLiveSynced(before, submitted),
                 beforeSubmit: () => guardedAction(() => {}),
+                onSubmitted: persisted => {
+                    written = persisted;
+                },
             });
+            return written;
+        };
         try {
             await guardedAction(async () => {
                 ran = true;
-                await submit(next);
+                saved.current = await submit(next);
                 wrote = true;
-                saved.current = next;
                 const was = chosenHcpCategories(before, details.contract);
                 const chosen = chosenHcpCategories(next, details.contract);
                 const added = chosen.filter(category => !was.includes(category));
@@ -96,8 +105,7 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
                     if (reconnect.length > 0) {
                         const kept = chosen.filter(category => !reconnect.includes(category));
                         const reverted = { ...next, hcp: { categories: kept } };
-                        await submit(reverted);
-                        saved.current = reverted;
+                        saved.current = await submit(reverted);
                     }
                 } else {
                     // Only agents the person already connected: editing terms here must
@@ -109,7 +117,7 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
                     void queryClient.invalidateQueries({ queryKey: ['hcp'] });
                 }
             });
-            if (!ran) return;
+            if (!ran) return false;
             if (reconnect.length > 0) {
                 presentToast(
                     m['consentFlow.privacyData.hcpReconnect']({
@@ -118,9 +126,10 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
                     }),
                     { type: ToastTypeEnum.Error, hasDismissButton: true }
                 );
-                return;
+                return false;
             }
             presentToast(m['appDetail.updated']({ app }), { type: ToastTypeEnum.Success });
+            return true;
         } catch (error) {
             // The terms saved but the grant step after them failed: put the terms back so
             // they and the HCP grant agree, and the person can try the change again.
@@ -129,15 +138,16 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
                 await submit(before).catch(() => undefined);
             }
             // Cancelling the recipient review is a choice, not a failure: just revert.
-            if (error instanceof AudienceReviewCancelled) return;
+            if (error instanceof AudienceReviewCancelled) return false;
             presentToast(m['error.generic'](), {
                 type: ToastTypeEnum.Error,
                 hasDismissButton: true,
             });
+            return false;
         }
     };
 
-    const save = (change: TermsChange): Promise<void> => {
+    const save = (change: TermsChange): Promise<boolean> => {
         inFlight.current += 1;
         setQueued(current => [...current, change]);
         const run = tail.current
@@ -148,7 +158,10 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
                 // now shows this change; on failure it still shows what was there.
                 setQueued(current => current.slice(1));
             });
-        tail.current = run.catch(() => undefined);
+        tail.current = run.then(
+            () => undefined,
+            () => undefined
+        );
         return run;
     };
 

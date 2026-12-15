@@ -21,6 +21,9 @@ const state = vi.hoisted(() => ({
     closeModal: vi.fn(),
     reviewAudience: vi.fn(),
     grants: [] as unknown[],
+    grantsPending: false,
+    // What live sync fills in for a category, as getTermsWithSharedUrisForWallet does.
+    liveUris: {} as Record<string, string[]>,
     // The read setter from the first render, as the AI sessions modal keeps it.
     setRead: null as Updater<ConsentFlowTerms['read']> | null,
     audience: {
@@ -53,9 +56,21 @@ vi.mock('learn-card-base', () => ({
         _contract?: string,
         options: { reviewAudience?: (contract: unknown) => Promise<unknown> } = {}
     ) => ({
-        mutateAsync: async (input: unknown) => {
+        mutateAsync: async (input: {
+            terms: ConsentFlowTerms;
+            shareAllCategories?: string[];
+            onSubmitted?: (terms: ConsentFlowTerms) => void;
+        }) => {
             await (options.reviewAudience ?? state.reviewAudience)(state.audience);
-            return state.updateTerms(input);
+            // Live sync fills in the shared URIs of a category that turned live.
+            const written = structuredClone(input.terms);
+            for (const category of input.shareAllCategories ?? []) {
+                written.read.credentials.categories[category].shared =
+                    state.liveUris[category] ?? [];
+            }
+            const accepted = await state.updateTerms(input);
+            if (accepted) input.onSubmitted?.(written);
+            return accepted;
         },
     }),
 }));
@@ -98,7 +113,7 @@ vi.mock('../../../helpers/contract.helpers', () => ({
 }));
 vi.mock('../../hcp/useHcpEnabled', () => ({ useHcpEnabled: () => true }));
 vi.mock('learn-card-base/hcp/useHcp', () => ({
-    useHcpGrants: () => ({ data: state.grants, isPending: false }),
+    useHcpGrants: () => ({ data: state.grants, isPending: state.grantsPending, isError: false }),
 }));
 vi.mock('../../consentFlow/ConsentFlowReadSharing', () => ({
     default: ({ setState }: { setState: Updater<ConsentFlowTerms['read']> }) => {
@@ -120,6 +135,7 @@ const record = ({
     canWrite,
     oauth = false,
     reads = [],
+    liveSync = true,
     categoryActions,
     expiresAt,
 }: {
@@ -129,6 +145,8 @@ const record = ({
     oauth?: boolean;
     /** Credential categories the contract reads; the terms share each one. */
     reads?: string[];
+    /** Whether the terms share each read category with live sync, or not at all. */
+    liveSync?: boolean;
     categoryActions?: Record<string, ('read' | 'write')[]>;
     expiresAt?: string;
 } = {}) => ({
@@ -172,7 +190,7 @@ const record = ({
         read: {
             credentials: {
                 categories: Object.fromEntries(
-                    reads.map(c => [c, { sharing: true, shareAll: true, shared: [] }])
+                    reads.map(c => [c, { sharing: liveSync, shareAll: liveSync, shared: [] }])
                 ),
             },
             personal: {},
@@ -201,6 +219,8 @@ describe('AppDetailPage', () => {
         state.modal = null;
         state.setRead = null;
         state.grants = [];
+        state.grantsPending = false;
+        state.liveUris = {};
         state.records = [record()];
         state.updateTerms.mockResolvedValue(true);
         state.reviewAudience.mockResolvedValue(undefined);
@@ -535,6 +555,44 @@ describe('AppDetailPage', () => {
             expect(sharing(current())).toEqual({ 'AI Summary': false, 'AI Topic': false });
         });
 
+        it('keeps the URIs live sync filled in when another change follows', async () => {
+            state.records = [record({ reads: ['Achievement', ...AI], liveSync: false })];
+            state.liveUris = { Achievement: ['urn:cred:1', 'urn:cred:2'] };
+            show();
+            const achievement = modalSetter('Achievement');
+            const [summary] = AI.map(modalSetter);
+            act(() => achievement({ shareAll: true, sharing: true, shared: [] }));
+            act(() => summary(OFF));
+            await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(2));
+            expect(state.updateTerms.mock.calls[0][0].shareAllCategories).toEqual(['Achievement']);
+            expect(submitted(1).read.credentials.categories.Achievement).toEqual({
+                shareAll: true,
+                sharing: true,
+                shared: ['urn:cred:1', 'urn:cred:2'],
+            });
+        });
+
+        it('closes the modal when a change from it does not save', async () => {
+            state.updateTerms.mockRejectedValueOnce(new Error('offline'));
+            show();
+            const [summary, topic] = AI.map(modalSetter);
+            act(() => summary(OFF));
+            await waitFor(() => expect(state.closeModal).toHaveBeenCalledOnce());
+            act(() => topic(OFF));
+            await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(2));
+            await waitFor(() => expect(state.presentToast).toHaveBeenCalledTimes(2));
+            expect(state.closeModal).toHaveBeenCalledOnce();
+        });
+
+        it('closes the modal when the recipient review is cancelled', async () => {
+            state.reviewAudience.mockRejectedValueOnce(new Error('Sharing canceled.'));
+            show();
+            const [summary] = AI.map(modalSetter);
+            act(() => summary(OFF));
+            await waitFor(() => expect(state.closeModal).toHaveBeenCalledOnce());
+            expect(state.updateTerms).not.toHaveBeenCalled();
+        });
+
         it('saves the second on its own when the first fails', async () => {
             state.updateTerms.mockRejectedValueOnce(new Error('offline'));
             show();
@@ -570,13 +628,33 @@ describe('AppDetailPage', () => {
             expect(within(duration()).queryByText('Until you stop sharing')).toBeNull();
         });
 
-        it('shows until you stop sharing for an ongoing grant under a time-limited consent', () => {
-            state.records = [record({ expiresAt: '2027-01-01T00:00:00.000Z' })];
+        it("shows the consent's end for an ongoing grant under a time-limited consent", () => {
+            const consentEnds = '2027-01-01T00:00:00.000Z';
+            state.records = [record({ expiresAt: consentEnds })];
             state.grants = [
                 { source: { type: 'consentflow', contractUri: CONTRACT }, expiresAt: null },
             ];
             show();
-            expect(within(duration()).getByText('Until you stop sharing')).toBeInTheDocument();
+            expect(within(duration()).getByText(untilText(consentEnds))).toBeInTheDocument();
+        });
+
+        it('shows whichever ends first, the consent or a temporary grant', () => {
+            const consentEnds = '2026-12-15T19:00:00.000Z';
+            state.records = [record({ expiresAt: consentEnds })];
+            state.grants = [
+                {
+                    source: { type: 'consentflow', contractUri: CONTRACT },
+                    expiresAt: '2026-12-15T21:00:00.000Z',
+                },
+            ];
+            show();
+            expect(within(duration()).getByText(untilText(consentEnds))).toBeInTheDocument();
+        });
+
+        it('claims no end while the grants load', () => {
+            state.grantsPending = true;
+            show();
+            expect(within(duration()).queryByText(/^Until/)).toBeNull();
         });
 
         it("uses the consent's end when no grant comes from this contract", () => {

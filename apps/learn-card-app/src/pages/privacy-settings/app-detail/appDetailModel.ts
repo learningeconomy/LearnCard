@@ -197,6 +197,16 @@ export const hcpAccessEndsAt = (
     return last;
 };
 
+/** The earlier of two ends, where null or undefined has none. */
+export const earlierEnd = (
+    a: string | null | undefined,
+    b: string | null | undefined
+): string | undefined => {
+    if (!a) return b ?? undefined;
+    if (!b) return a;
+    return Date.parse(b) < Date.parse(a) ? b : a;
+};
+
 export const untilText = (expiresAt: string | null | undefined): string =>
     expiresAt ? m['hcp.apps.until']({ date: formatWhen(expiresAt) }) : m['hcp.apps.untilStopped']();
 
