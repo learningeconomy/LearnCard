@@ -4,6 +4,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import cache from '@cache';
 import { getDidDocForProfile, getDidDocCacheKey } from '@cache/did-docs';
 import * as profileUpdates from '@accesslayer/profile/update';
+import * as profileReads from '@accesslayer/profile/read';
+import { environment } from '@environment';
 import { getProfileByProfileId } from '@accesslayer/profile/read';
 import { getDidWeb } from '@helpers/did.helpers';
 import { app as didApp } from '../src/dids';
@@ -50,6 +52,60 @@ describe('profile rename DID-document cache', () => {
         expect(await getDidDocForProfile(oldId)).toBeTruthy();
         expect(await getDidDocForProfile(newId)).toBeTruthy();
     };
+
+    it('does not serve a deleted profile from a warmed canonical or legacy alias cache', async () => {
+        await cache.set(
+            `did-doc:${oldId.toUpperCase()}`,
+            JSON.stringify({
+                id: getDidWeb('localhost%3A3000', oldId),
+            })
+        );
+        await user.clients.fullAuth.profile.deleteProfile();
+        for (const spelling of [oldId, oldId.toUpperCase(), `%72${oldId.slice(1)}`]) {
+            expect((await request(spelling)).statusCode).toBe(404);
+        }
+    });
+
+    it('uses database resolution on a cache miss or unavailable cache', async () => {
+        vi.spyOn(cache, 'get').mockResolvedValue(undefined);
+        const lookup = vi.spyOn(profileReads, 'getProfileByProfileId');
+        const response = await request(oldId);
+        expect(response.statusCode).toBe(200);
+        expect(response.json().id).toBe(getDidWeb('localhost%3A3000', oldId));
+        expect(lookup).toHaveBeenCalledWith(oldId);
+    });
+
+    it('does not return a cached document for a different request hostname', async () => {
+        const domain = environment.DOMAIN_NAME;
+        environment.DOMAIN_NAME = undefined;
+        try {
+            const response = await didApp.inject({
+                method: 'GET',
+                url: `/users/${oldId}/did.json`,
+                headers: { host: 'other.example.test' },
+            });
+            expect(response.statusCode).toBe(200);
+            expect(response.json().id).toBe(getDidWeb('other.example.test', oldId));
+        } finally {
+            environment.DOMAIN_NAME = domain;
+        }
+    });
+
+    it.each(['rename', 'delete'] as const)(
+        'does not serve a stale document after %s persists but cache eviction is unavailable',
+        async mutation => {
+            // Cache.delete returns undefined on an unavailable cache rather than rejecting.
+            vi.spyOn(cache, 'delete').mockResolvedValue(undefined);
+            if (mutation === 'rename') {
+                await user.clients.fullAuth.profile.updateProfile({ profileId: rawNewId });
+            } else {
+                await user.clients.fullAuth.profile.deleteProfile();
+            }
+            expect(await getProfileByProfileId(oldId)).toBeFalsy();
+            expect(await getDidDocForProfile(oldId)).toBeTruthy();
+            expect((await request(oldId)).statusCode).toBe(404);
+        }
+    );
 
     it('evicts the warmed old and normalized new IDs only after the renamed profile is saved', async () => {
         const deleteCache = vi.spyOn(cache, 'delete');

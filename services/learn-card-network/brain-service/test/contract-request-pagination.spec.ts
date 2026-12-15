@@ -235,6 +235,38 @@ describe('sent-request database pagination', () => {
         const other = await traverse(13, otherSender);
         expect(other.every(row => row.requestedBy === otherSender.profileId)).toBe(true);
     });
+    it('matches legacy visibility and redaction for owners, writers and each recipient', async () => {
+        await seed(51);
+        const writer = await actor('writer');
+        await neogma.queryRunner.run(
+            `MATCH (c:ConsentFlowContract {id:$id}), (writer:Profile {profileId:$writer})
+             CREATE (c)-[:CAN_WRITE]->(writer)
+             CREATE (c)-[:HAS_REQUEST_INVITE]->(:ContractRequestInvite {
+                 id:$inviteId, email:'other-recipient@example.test', requestedBy:$otherSender,
+                 requestedAt:'2026-01-01T00:00:00.000Z',
+                 expiresAt:'2100-01-01T00:00:00.000Z', status:'pending'})`,
+            {
+                id: contractUri.split(':').at(-1),
+                writer: writer.profileId,
+                inviteId: `parity-${randomBytes(5).toString('hex')}`,
+                otherSender: otherSender.profileId,
+            }
+        );
+        for (const viewer of [owner, writer, sender, otherSender]) {
+            const legacy = await viewer.clients.fullAuth.contracts.getContractSentRequests({
+                contractUri,
+            });
+            const paginated = await traverse(7, viewer);
+            expect(paginated.map(row => JSON.stringify(row)).sort()).toEqual(
+                legacy.map(row => JSON.stringify(row)).sort()
+            );
+            expect(paginated.some(row => row.target && 'email' in row.target)).toBe(true);
+        }
+        await expect(
+            outsider.clients.fullAuth.contracts.getContractSentRequests({ contractUri })
+        ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+        await expect(page(7, undefined, outsider)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    });
     it('bounds database results on a representative 1001-request dataset', async () => {
         await seed(1001);
         const observed = vi.spyOn(neogma.queryRunner, 'run');

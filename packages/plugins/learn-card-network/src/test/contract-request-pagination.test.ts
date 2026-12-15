@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getClient } from '@learncard/network-brain-client';
 import { createTRPCUntypedClient, httpBatchLink } from '@trpc/client';
-import { initTRPC } from '@trpc/server';
+import { initTRPC, TRPCError } from '@trpc/server';
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import { z } from 'zod';
 import {
@@ -86,6 +86,43 @@ describe('sent-request SDK pagination', () => {
         expect(await network.methods.getContractSentRequests(wallet, uri)).toEqual(rows);
         expect(query).toHaveBeenCalledTimes(1);
         expect(legacyQuery).toHaveBeenCalledExactlyOnceWith({ contractUri: uri });
+    });
+    it('does not fall back on a real missing-contract error even though its path is the page procedure', async () => {
+        const t = initTRPC.create();
+        const router = t.router({
+            contracts: t.router({
+                getPaginatedContractSentRequests: t.procedure
+                    .input(z.object({ contractUri: z.string() }))
+                    .query(() => {
+                        throw new TRPCError({ code: 'NOT_FOUND', message: 'Contract not found' });
+                    }),
+            }),
+        });
+        const transport = createTRPCUntypedClient({
+            links: [
+                httpBatchLink({
+                    url: 'http://older-server.test/trpc',
+                    fetch: (url, options) =>
+                        fetchRequestHandler({
+                            endpoint: '/trpc',
+                            req: new Request(url, options),
+                            router,
+                            createContext: () => ({}),
+                        }),
+                }),
+            ],
+        });
+        query.mockImplementationOnce(async () =>
+            PaginatedContractSentRequestsValidator.parse(
+                await transport.query(path, { contractUri: uri })
+            )
+        );
+        const network = await plugin();
+        await expect(network.methods.getContractSentRequests(wallet, uri)).rejects.toMatchObject({
+            message: 'Contract not found',
+            data: { code: 'NOT_FOUND', httpStatus: 404, path },
+        });
+        expect(legacyQuery).not.toHaveBeenCalled();
     });
     it('falls back only on the first definitive missing-procedure response', async () => {
         query.mockRejectedValueOnce(unavailable());
