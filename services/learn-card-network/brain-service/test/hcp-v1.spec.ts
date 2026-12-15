@@ -1529,7 +1529,7 @@ describe('HCP v1 OAuth sign-in through ConsentFlow (LC-2461)', () => {
                     agents: [CLIENT_DID],
                     categories: ['general_preferences', 'health_context'],
                     actions: ['read'],
-                    duration: '4h',
+                    duration: 'ongoing',
                 },
             },
         });

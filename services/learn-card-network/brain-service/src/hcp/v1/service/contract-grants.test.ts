@@ -360,4 +360,63 @@ describe('a terms edit re-issues the grant without lengthening it (LC-2462)', ()
         const again = await createGrant(h.deps, subject, withTerms('4h'));
         expect(again.expiresAt).toBe(new Date(h.deps.now().getTime() + 4 * HOUR).toISOString());
     });
+
+    describe('the server tells a re-issue from fresh consent (LC-2462 review)', () => {
+        const reissue = () =>
+            CreateGrantInputSchema.parse({
+                client: { id: CLIENT_DID },
+                source: {
+                    type: 'consentflow',
+                    contractUri: URI,
+                    contractVersion: 1,
+                    termsUri: TERMS,
+                },
+                reissue: true,
+            });
+
+        it('a grant that expires during the save: the stale edit is refused and extends nothing', async () => {
+            const h = makeHarness();
+            publish(h, contract({}, { duration: 'ongoing' }));
+            h.terms.set(TERMS, terms(['goals_and_constraints']));
+            const first = await createGrant(h.deps, subject, withTerms('1h'));
+
+            // The app saw the live grant and started the edit; the grant lapses meanwhile.
+            h.advance(HOUR + 1000);
+            h.terms.set(TERMS, terms(['goals_and_constraints', 'education_learner_profile']));
+            await expect(createGrant(h.deps, subject, reissue())).rejects.toThrow(
+                'no longer holds access'
+            );
+            expect(await listGrants(h.deps, subject, 'active')).toEqual([]);
+            expect((await h.store.getGrant(first.grantId))?.status).not.toBe('active');
+        });
+
+        it("a re-issue keeps the live grant's own end", async () => {
+            const h = makeHarness();
+            publish(h, contract({}, { duration: 'ongoing' }));
+            h.terms.set(TERMS, terms(['goals_and_constraints']));
+            const first = await createGrant(h.deps, subject, withTerms('1h'));
+            h.advance(10 * 60 * 1000);
+            const again = await createGrant(h.deps, subject, reissue());
+            expect(again).toMatchObject({ grantType: 'temporary', expiresAt: first.expiresAt });
+        });
+
+        it('a re-issue keeps an ongoing grant ongoing', async () => {
+            const h = makeHarness();
+            publish(h, contract({}, { duration: 'ongoing' }));
+            h.terms.set(TERMS, terms(['goals_and_constraints']));
+            await createGrant(h.deps, subject, withTerms('ongoing'));
+            const again = await createGrant(h.deps, subject, reissue());
+            expect(again).toMatchObject({ grantType: 'persistent', expiresAt: null });
+        });
+
+        it('fresh consent after a lapsed grant still issues at the contract default', async () => {
+            const h = makeHarness();
+            publish(h, contract({}, { duration: 'ongoing' }));
+            h.terms.set(TERMS, terms(['goals_and_constraints']));
+            await createGrant(h.deps, subject, withTerms('1h'));
+            h.advance(HOUR + 1000);
+            const fresh = await createGrant(h.deps, subject, withTerms());
+            expect(fresh).toMatchObject({ grantType: 'persistent', expiresAt: null });
+        });
+    });
 });

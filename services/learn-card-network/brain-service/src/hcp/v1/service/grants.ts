@@ -160,10 +160,18 @@ const contractTerms = async (
     // Re-issued with no pick, as a terms edit does (LC-2462): never outlast the grant it
     // replaces, so a 1 hour grant stays 1 hour and never becomes the contract's default.
     const replaced =
-        input.duration === undefined && !isOAuthClientContract(contract)
+        (input.reissue || input.duration === undefined) && !isOAuthClientContract(contract)
             ? await grantItReplaces(deps, subjectDid, input.client.id, contract.uri, now)
             : undefined;
-    const lasts = replaced ? earlier(replaced.expiresAt, picked) : picked;
+    // A re-issue is a terms edit, not fresh consent: with no live grant left to replace (it
+    // lapsed between the app's check and this write), refuse rather than start a new one.
+    if (input.reissue && !replaced)
+        throw malformed('This app no longer holds access under this contract to re-issue.');
+    const lasts = replaced
+        ? input.reissue
+            ? replaced.expiresAt
+            : earlier(replaced.expiresAt, picked)
+        : picked;
     return {
         client: { id: input.client.id, name: contract.name },
         access: normalizeAccess(granted),

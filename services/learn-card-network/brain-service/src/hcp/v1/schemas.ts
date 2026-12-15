@@ -489,6 +489,13 @@ export const CreateGrantInputSchema = z
          * sign-in contract, whose own duration (`ongoing`) is only the longest on offer.
          */
         duration: ContractGrantDurationSchema.optional(),
+        /**
+         * LC-2462 review: contract grants only. True when a terms edit re-issues a grant the
+         * agent already holds. The brain then requires a still-live grant to that agent under
+         * this contract and keeps its end; with none, it refuses instead of issuing a first
+         * grant at the contract's default.
+         */
+        reissue: z.boolean().optional(),
         source: z
             .discriminatedUnion('type', [
                 z.object({ type: z.literal('direct') }),
@@ -512,6 +519,12 @@ export const CreateGrantInputSchema = z
                 code: 'custom',
                 path: ['duration'],
                 message: 'Only contract grants take a duration; use grantType and expiresAt.',
+            });
+        if (input.reissue)
+            ctx.addIssue({
+                code: 'custom',
+                path: ['reissue'],
+                message: 'Only contract grants can be re-issued.',
             });
     });
 export type CreateGrantInput = z.infer<typeof CreateGrantInputSchema>;

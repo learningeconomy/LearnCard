@@ -90,6 +90,7 @@ export const allowHcpFromTerms = async (
                 termsUri: terms.uri,
             },
             ...(duration ? { duration } : {}),
+            ...(existingOnly ? { reissue: true } : {}),
         });
     }
     return { granted: agents.length };
