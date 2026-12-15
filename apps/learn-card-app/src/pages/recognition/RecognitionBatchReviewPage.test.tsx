@@ -465,6 +465,44 @@ it('opens the separate session approval settings and can turn off the session po
     });
 });
 
+it('explains how to change a session selection when alternatives are disabled', async () => {
+    review.getScheduleApprovalPolicy.mockResolvedValue(
+        ownerSettings({
+            source: 'session',
+            policy: {
+                mode: 'automatic',
+                templateUris: [templateUri],
+                recipientProfileIds: [recipient.profileId],
+                weeklyLimit: 1,
+            },
+            revision: policyRevision,
+            eligibleRecipients: [
+                recipient,
+                { ...recipient, profileId: 'other-learner', displayName: 'Other Learner' },
+            ],
+        })
+    );
+    render(
+        <MemoryRouter initialEntries={[`${recognitionApprovalSettingsPath}?source=session`]}>
+            <RecognitionScheduleApprovalSettingsPage />
+        </MemoryRouter>
+    );
+
+    const recipients = within(await screen.findByRole('group', { name: 'Eligible recipients' }));
+    const current = recipients.getByRole('checkbox', { name: /Second Learner/ });
+    const alternative = recipients.getByRole('checkbox', { name: /Other Learner/ });
+    const hint = 'Clear your current choice to select another.';
+
+    expect(current).toBeChecked();
+    expect(alternative).toBeDisabled();
+    expect(recipients.getByText(hint)).toBeVisible();
+
+    fireEvent.click(current);
+
+    expect(alternative).toBeEnabled();
+    expect(recipients.queryByText(hint)).not.toBeInTheDocument();
+});
+
 it('preserves the previously confirmed badge when only the cap changes', async () => {
     const policy = {
         mode: 'automatic' as const,

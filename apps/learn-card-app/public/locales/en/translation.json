@@ -3134,6 +3134,7 @@
     "recognition": {
         "approvalSettings": {
             "selectionLimit": "Remove a selection to choose another.",
+            "sessionSelectionLimit": "Clear your current choice to select another.",
             "criteria": "Criteria",
             "recipientName": "{{name}} (@{{profileId}})",
             "pageTitle": "Recognition",

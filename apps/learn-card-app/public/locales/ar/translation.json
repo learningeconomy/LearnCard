@@ -3088,6 +3088,7 @@
     "recognition": {
         "approvalSettings": {
             "selectionLimit": "أزِل أحد الاختيارات لاختيار عنصر آخر.",
+            "sessionSelectionLimit": "ألغِ اختيارك الحالي لاختيار عنصر آخر.",
             "criteria": "المعايير",
             "recipientName": "{{name}} (‎@{{profileId}})",
             "pageTitle": "التقدير",

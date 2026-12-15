@@ -3088,6 +3088,7 @@
     "recognition": {
         "approvalSettings": {
             "selectionLimit": "Quita una selección para elegir otra.",
+            "sessionSelectionLimit": "Quita tu selección actual para elegir otra.",
             "criteria": "Criterios",
             "recipientName": "{{name}} (@{{profileId}})",
             "pageTitle": "Reconocimientos",

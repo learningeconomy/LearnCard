@@ -146,11 +146,14 @@ const ApprovalChoices = ({
                 );
             })}
         </div>
-        {selectionLimit > 1 && selected.length >= selectionLimit && (
-            <p className="mt-2 text-xs text-grayscale-700">
-                {m['recognition.approvalSettings.selectionLimit']()}
-            </p>
-        )}
+        {selected.length >= selectionLimit &&
+            (selectionLimit > 1 || options.length > selected.length) && (
+                <p className="mt-2 text-xs text-grayscale-700">
+                    {selectionLimit === 1
+                        ? m['recognition.approvalSettings.sessionSelectionLimit']()
+                        : m['recognition.approvalSettings.selectionLimit']()}
+                </p>
+            )}
         {children}
     </fieldset>
 );
