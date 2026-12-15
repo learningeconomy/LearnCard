@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { getDidWeb } from '@learncard/helpers';
 import { initLearnCard } from '@learncard/init';
 import { getClient } from '@learncard/network-brain-client';
-import { ACT_AS_HEADER } from '@learncard/types';
+import { ACT_AS_HEADER, RecognitionBatchCardValidator } from '@learncard/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
@@ -183,9 +183,15 @@ it(
                     shortBio: 'Learner badges for fieldwork.',
                     bio: 'A test organization for badges earned through fossil observation.',
                 });
-                const providerClient = await getClient(brainUrl, challenge =>
-                    provider.invoke.getDidAuthVp({ challenge, proofFormat: 'jwt' })
-                );
+                const providerClient = await getClient(brainUrl, async challenge => {
+                    const proof = await provider.invoke.getDidAuthVp({
+                        challenge,
+                        proofFormat: 'jwt',
+                    });
+                    if (typeof proof !== 'string')
+                        throw new Error('Expected a signed provider JWT');
+                    return proof;
+                });
                 const badgeName = 'Dino Track Detective';
                 const badgeUri = await providerClient.boost.createBoost.mutate({
                     credential: { ...testUnsignedBoost, issuer: providerDid },
@@ -643,7 +649,12 @@ it(
                         nominations: [{ status: 'approved', approvalSource: 'session' }],
                     },
                 });
-                const claimUrl = new URL(String(earned.structuredContent?.claimUrl));
+                const receipt = RecognitionBatchCardValidator.omit({ reviewUrl: true }).parse(
+                    earned.structuredContent
+                );
+                if (!receipt.claimUrl)
+                    throw new Error('Expected a claim link for the earned badge');
+                const claimUrl = new URL(receipt.claimUrl);
                 const claim = await learnerClient.recognition.getMyRecognitionClaim.query({
                     draftId: claimUrl.pathname.split('/').at(-1)!,
                 });
