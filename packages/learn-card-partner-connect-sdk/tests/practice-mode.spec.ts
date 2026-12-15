@@ -137,6 +137,33 @@ test('matches the announced physical corners without changing RTL text direction
     expect((await bounds(pill)).x).toBe(12);
 });
 
+for (const edge of ['top', 'bottom']) {
+    test(`dismisses notices instead of replaying the entrance at the ${edge} of a phone`, async ({
+        page,
+    }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        if (edge === 'bottom') {
+            await page.getByRole('button', { name: /Show details/ }).click();
+            await page.getByRole('button', { name: /Move Practice mode to/ }).press('Enter');
+        }
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await page.getByRole('button', { name: 'Open wallet' }).press('Enter');
+        const prompt = page.getByRole('status').locator('.lc-mock-toast--publish');
+        await expect(prompt).toHaveCSS(
+            'animation-name',
+            edge === 'top' ? 'lc-mock-in-top' : 'lc-mock-in'
+        );
+
+        // Read the exit style synchronously before the dismissal timer removes the prompt.
+        const exit = await prompt.evaluate(el => {
+            el.querySelector('button')!.click();
+            return getComputedStyle(el).animationName;
+        });
+        expect(exit).toBe('lc-mock-out');
+        await expect(prompt).toHaveCount(0);
+    });
+}
+
 test('keeps the live region accessible between notices without taking space', async ({ page }) => {
     await page.clock.install();
     await page.reload();

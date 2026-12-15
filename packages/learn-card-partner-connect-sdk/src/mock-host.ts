@@ -284,7 +284,7 @@ const MOCK_STYLES = `
 .lc-mock-toast {
   position: relative; pointer-events: auto; flex: none; display: flex; align-items: flex-start; gap: 12px;
   width: 100%; padding: 12px 14px 13px 12px; border-radius: 22px;
-  animation: lc-mock-in 460ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: var(--lc-toast-enter, lc-mock-in) 460ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .lc-mock-toast:hover { transform: translateY(-2px); }
@@ -455,13 +455,15 @@ const MOCK_STYLES = `
   }
   .lc-mock-hud { grid-row: 3; }
   .lc-mock-hud-card { width: calc(100vw - var(--lc-inset-left) - var(--lc-inset-right)); }
-  .lc-mock-stack { align-self: start; width: 100%; flex-direction: column; }
-  .lc-mock-stack .lc-mock-toast { animation-name: lc-mock-in-top; }
+  .lc-mock-stack {
+    align-self: start; width: 100%; flex-direction: column;
+    --lc-toast-enter: lc-mock-in-top;
+  }
   .lc-mock-overlay[data-hud-corner^="top-"] .lc-mock-hud { grid-row: 1; }
   .lc-mock-overlay[data-hud-corner^="top-"] .lc-mock-stack {
     grid-row: 3; align-self: end; flex-direction: column-reverse;
+    --lc-toast-enter: lc-mock-in;
   }
-  .lc-mock-overlay[data-hud-corner^="top-"] .lc-mock-toast { animation-name: lc-mock-in; }
   .lc-mock-toast--older { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
