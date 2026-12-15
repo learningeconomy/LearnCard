@@ -84,6 +84,7 @@ export const createRecognitionSelfServeApp = ({
             issuerUrl: tokenConfig.issuerUrl,
             resourceUrl: tokenConfig.resourceUrl,
             externalAuthorizationServer: true,
+            allowPersonalSend: true,
             authorizePath: '/authorize',
             tokenPath: '/token',
             getClient: async () => undefined,
@@ -97,5 +98,6 @@ export const createRecognitionSelfServeApp = ({
         },
         brain,
         batchReview: { brain, siteOrigin },
+        personalSend: { siteOrigin },
     });
 };

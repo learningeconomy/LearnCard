@@ -655,11 +655,14 @@
     },
     "recognitionConnect": {
         "heading": "Conectar Recognition",
-        "primaryProfileRequired": "Usa tu perfil principal de LearnCard para conectar una organización.",
+        "primaryProfileRequired": "Usa tu perfil principal de LearnCard para conectar Recognition.",
         "switchToPrimaryProfile": "Cambiar al perfil principal",
         "switchingProfile": "Cambiando de perfil…",
         "switchProfileError": "No se pudo cambiar de perfil. Inténtalo de nuevo.",
-        "profileRequired": "Configura tu perfil de LearnCard antes de conectar una organización.",
+        "profileRequired": "Configura tu perfil de LearnCard antes de conectar Recognition.",
+        "personalTitle": "Tú envías la insignia",
+        "personalDescription": "{{app}} puede preparar insignias de tu cuenta personal de LearnCard. Revisarás y confirmarás cada envío en LearnCard.",
+        "personalAllow": "Conectar insignias personales",
         "loadMoreOrganizations": "Cargar más organizaciones",
         "loadMoreBadges": "Cargar más insignias",
         "description": "{{app}} puede preparar nominaciones para la insignia que elijas. Una persona revisará y aprobará cada nominación antes de que el destinatario pueda aceptar la insignia.",
@@ -3091,6 +3094,20 @@
         }
     },
     "recognition": {
+        "personalSend": {
+            "title": "Revisa tu insignia",
+            "fromYou": "Tú envías la insignia",
+            "issuer": "Aparecerás como emisor de la insignia.",
+            "recipient": "Enviar a",
+            "badge": "Insignia",
+            "send": "Enviar insignia",
+            "sending": "Enviando insignia…",
+            "loading": "Preparando tu insignia…",
+            "sent": "Insignia enviada. La persona destinataria puede aceptarla en LearnCard.",
+            "unknown": "No pudimos confirmar si se envió la insignia. Consulta tu actividad en LearnCard antes de enviar otra.",
+            "unavailable": "Esta propuesta de insignia no está disponible. Inicia sesión con la cuenta de LearnCard que conectaste en el chat y abre una nueva propuesta.",
+            "error": "No pudimos iniciar el envío. Vuelve a abrir la propuesta en LearnCard para intentarlo de nuevo."
+        },
         "approvalSettings": {
             "selectionLimit": "Quita una selección para elegir otra.",
             "sessionSelectionLimit": "Quita tu selección actual para elegir otra.",

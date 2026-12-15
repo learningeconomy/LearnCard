@@ -1860,6 +1860,18 @@ export const RecognitionDraftInputValidator = z.strictObject({
 });
 export type RecognitionDraftInput = z.infer<typeof RecognitionDraftInputValidator>;
 
+export const RecognitionPersonalBadgeProposalValidator = z.strictObject({
+    proposalId: z.uuid(),
+    senderProfileId: z.string().regex(/^[a-z0-9_-]{3,40}$/u),
+    recipientProfileId: z.string().regex(/^[a-z0-9_-]{3,40}$/u),
+    name: z.string().trim().min(1).max(80),
+    description: z.string().trim().min(1).max(400),
+    expiresAt: z.int().positive(),
+});
+export type RecognitionPersonalBadgeProposal = z.infer<
+    typeof RecognitionPersonalBadgeProposalValidator
+>;
+
 export const RecognitionDraftReceiptValidator = z.object({
     draftId: z.uuid(),
     expiresAt: z.iso.datetime(),

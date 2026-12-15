@@ -34,6 +34,8 @@ export type RecognitionOAuthClaims = {
     grantId?: string;
     /** Separately consented authority to author templates in the organization. */
     authorGrantId?: string;
+    /** A personal connection can prepare a wallet preview, with no organization grant. */
+    personalProfileId?: string;
     scopes: readonly string[];
     /** OAuth expiration time in Unix seconds. */
     expiresAt: number;
@@ -57,6 +59,7 @@ export type RecognitionMcpAuthOptions = Omit<
     resolveGrant: (binding: OAuthGrantBinding) => Promise<string | null>;
     /** Enable the author scope only when the host can resolve its separate live binding. */
     resolveAuthorGrant?: (binding: OAuthGrantBinding) => Promise<string | null>;
+    allowPersonalSend?: boolean;
 };
 
 const getRootResourceUrl = (value: string): string => {
@@ -112,6 +115,7 @@ export const createRecognitionMcpAuth = ({
     verifyOAuthAccessToken,
     resolveGrant,
     resolveAuthorGrant,
+    allowPersonalSend,
     ...proxyOptions
 }: RecognitionMcpAuthOptions): McpAuthOptions => {
     const audience = getRootResourceUrl(resourceUrl);
@@ -176,6 +180,32 @@ export const createRecognitionMcpAuth = ({
                 Array.isArray(claims.scopes) && claims.scopes.includes(RECOGNITION_DRAFT_SCOPE);
             const hasAuthorScope =
                 Array.isArray(claims.scopes) && claims.scopes.includes(RECOGNITION_AUTHOR_SCOPE);
+            if (claims.personalProfileId !== undefined) {
+                if (
+                    !allowPersonalSend ||
+                    !hasDraftScope ||
+                    claims.scopes.length !== 1 ||
+                    claims.authorGrantId !== undefined ||
+                    !/^[a-z0-9_-]{3,40}$/u.test(claims.personalProfileId)
+                ) {
+                    throw new InvalidTokenError('Invalid Recognition personal connection');
+                }
+
+                // A wallet preview carries no Brain grant that the nomination tools can use.
+                const authorization = {
+                    token,
+                    clientId: claims.clientId,
+                    scopes: [RECOGNITION_DRAFT_SCOPE],
+                    expiresAt: claims.expiresAt,
+                    extra: {
+                        clientId: claims.clientId,
+                        personalProfileId: claims.personalProfileId,
+                    },
+                };
+                scopeChallenges.set(authorization, challenges);
+                return authorization;
+            }
+
             if (!hasDraftScope && !(hasAuthorScope && resolveAuthorGrant)) {
                 throw new InsufficientScopeError('An authorized Recognition scope is required');
             }

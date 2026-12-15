@@ -229,7 +229,7 @@ const RecognitionConsent = ({
 }) => {
     const [organizationId, setOrganizationId] = useState('');
     const [boostId, setBoostId] = useState('');
-    const [decision, setDecision] = useState<'allow' | 'deny'>();
+    const [decision, setDecision] = useState<'allow' | 'deny' | 'personal'>();
     const [decisionFailed, setDecisionFailed] = useState(false);
     const [unavailable, setUnavailable] = useState(false);
     const deciding = useRef<AbortController>(null);
@@ -269,16 +269,22 @@ const RecognitionConsent = ({
 
     useEffect(() => () => deciding.current?.abort(), []);
 
-    const decide = async (selection?: Selection) => {
+    const decide = async (choice?: Selection | 'personal') => {
         if (deciding.current) return;
         const controller = new AbortController();
         deciding.current = controller;
-        setDecision(selection ? 'allow' : 'deny');
+        setDecision(choice === 'personal' ? 'personal' : choice ? 'allow' : 'deny');
         setDecisionFailed(false);
 
         try {
+            const input =
+                choice === 'personal'
+                    ? { personalSend: true as const }
+                    : choice
+                      ? { selection: choice }
+                      : {};
             const { redirectUrl } = await getOAuthClient().decide.mutate(
-                { request, ...(selection ? { selection } : {}) },
+                { request, ...input },
                 { signal: controller.signal }
             );
             if (!controller.signal.aborted) {
@@ -302,9 +308,42 @@ const RecognitionConsent = ({
 
     if (unavailable) return <ErrorNotice message={m['recognitionConnect.invalidRequest']()} />;
 
+    const showOrganizationChoice =
+        consent &&
+        (!consent.personalSendAvailable ||
+            consent.organizations.length > 0 ||
+            Boolean(consent.nextCursor));
+
     return (
         <>
-            {consent && (
+            {consent?.personalSendAvailable && (
+                <section className="space-y-3 rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
+                    <div className="space-y-1">
+                        <h2 className="text-sm font-semibold text-grayscale-900">
+                            {m['recognitionConnect.personalTitle']()}
+                        </h2>
+                        <p className="text-sm leading-relaxed text-grayscale-700">
+                            {m['recognitionConnect.personalDescription']({
+                                app: consent.clientName,
+                            })}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        className={`${buttonClass} w-full bg-grayscale-900 text-white hover:opacity-90`}
+                        disabled={Boolean(decision)}
+                        onClick={() => void decide('personal')}
+                    >
+                        {decision === 'personal' && (
+                            <AppSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
+                        )}
+                        {decision === 'personal'
+                            ? m['recognitionConnect.connecting']()
+                            : m['recognitionConnect.personalAllow']()}
+                    </button>
+                </section>
+            )}
+            {showOrganizationChoice && (
                 <>
                     <p className="text-sm leading-relaxed text-grayscale-600">
                         {m['recognitionConnect.description']({ app: consent.clientName })}
@@ -386,23 +425,25 @@ const RecognitionConsent = ({
                                 ? m['recognitionConnect.returning']()
                                 : m['recognitionConnect.deny']()}
                         </button>
-                        <button
-                            type="button"
-                            className={`${buttonClass} flex-1 bg-grayscale-900 text-white hover:opacity-90`}
-                            disabled={Boolean(decision) || !organizationId || !boostId}
-                            onClick={() => void decide({ organizationId, boostId })}
-                        >
-                            {decision === 'allow' && (
-                                <AppSpinner
-                                    name="crescent"
-                                    aria-hidden="true"
-                                    className="h-4 w-4"
-                                />
-                            )}
-                            {decision === 'allow'
-                                ? m['recognitionConnect.connecting']()
-                                : m['recognitionConnect.allow']()}
-                        </button>
+                        {showOrganizationChoice && (
+                            <button
+                                type="button"
+                                className={`${buttonClass} flex-1 bg-grayscale-900 text-white hover:opacity-90`}
+                                disabled={Boolean(decision) || !organizationId || !boostId}
+                                onClick={() => void decide({ organizationId, boostId })}
+                            >
+                                {decision === 'allow' && (
+                                    <AppSpinner
+                                        name="crescent"
+                                        aria-hidden="true"
+                                        className="h-4 w-4"
+                                    />
+                                )}
+                                {decision === 'allow'
+                                    ? m['recognitionConnect.connecting']()
+                                    : m['recognitionConnect.allow']()}
+                            </button>
+                        )}
                     </div>
                 </>
             )}

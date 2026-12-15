@@ -46,10 +46,18 @@ const pendingSchema = z.object({
     state: z.string().optional(),
 });
 
-const approvalSchema = z.object({
-    subject: z.string().min(1),
-    grantId: z.string().min(1),
-});
+export const recognitionPersonalProfileId = z.string().regex(/^(?!sample-)[a-z0-9_-]{3,40}$/u);
+
+const approvalSchema = z
+    .object({
+        subject: z.string().min(1),
+        grantId: z.string().min(1),
+        personalProfileId: recognitionPersonalProfileId.optional(),
+    })
+    .refine(
+        ({ grantId, personalProfileId }) =>
+            !personalProfileId || z.uuid().safeParse(grantId).success
+    );
 
 const codeSchema = z.object({ request: pendingSchema, approval: approvalSchema });
 
@@ -363,6 +371,9 @@ export const createRecognitionOAuthServer = (
                 sub: approval.subject,
                 client_id: request.clientId,
                 grant_id: approval.grantId,
+                ...(approval.personalProfileId && {
+                    personal_profile_id: approval.personalProfileId,
+                }),
                 scope: request.scope,
                 iat: issuedAt,
                 exp: issuedAt + ACCESS_TTL_SECONDS,

@@ -43,6 +43,7 @@ export const createStagingTokenVerifier = ({
                 sub: subject,
                 client_id: clientId,
                 grant_id: grantId,
+                personal_profile_id: personalProfileId,
                 exp: expiresAt,
                 iat,
                 jti,
@@ -58,7 +59,10 @@ export const createStagingTokenVerifier = ({
                 !isIdentifier(jti) ||
                 !isTimestamp(expiresAt) ||
                 !isTimestamp(iat) ||
-                typeof scope !== 'string'
+                typeof scope !== 'string' ||
+                (personalProfileId !== undefined &&
+                    (typeof personalProfileId !== 'string' ||
+                        !/^[a-z0-9_-]{3,40}$/u.test(personalProfileId)))
             ) {
                 return null;
             }
@@ -74,6 +78,7 @@ export const createStagingTokenVerifier = ({
                 subject,
                 clientId,
                 grantId,
+                ...(personalProfileId !== undefined && { personalProfileId }),
                 scopes,
                 expiresAt,
             };

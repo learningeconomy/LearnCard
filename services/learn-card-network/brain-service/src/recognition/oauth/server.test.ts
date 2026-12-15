@@ -307,6 +307,39 @@ describe('Recognition CIMD OAuth server', () => {
         expect(await wrongRedirect.json()).toEqual({ error: 'invalid_grant' });
     });
 
+    it('signs the personal profile on a short-lived token only for personal consent', async () => {
+        const verifier = createCodeVerifier();
+        const ticket = await startConsent(verifier);
+        const personalApproval = {
+            subject: 'did:web:brain.example:users:learner',
+            grantId: '29121600-a23f-40d9-b250-46afa0043760',
+            personalProfileId: 'learner',
+        };
+        const decision = await issuer.completeConsent(ticket, async () => ({
+            approve: async () => personalApproval,
+            revoke: vi.fn(async () => {}),
+        }));
+        const code = new URL(decision!.redirectUrl).searchParams.get('code')!;
+        const response = await exchange(code, verifier);
+        expect(response.status).toBe(200);
+        const token = await response.json();
+        expect(token).not.toHaveProperty('refresh_token');
+        const jwks = await (await fetch(new URL(RECOGNITION_OAUTH_JWKS_PATH, origin))).json();
+        const { payload } = await jwtVerify(token.access_token, createLocalJWKSet(jwks), {
+            typ: 'at+jwt',
+            issuer: issuerUrl,
+            audience: resourceUrl,
+            algorithms: ['ES256'],
+        });
+        expect(payload).toMatchObject({
+            sub: personalApproval.subject,
+            grant_id: personalApproval.grantId,
+            personal_profile_id: personalApproval.personalProfileId,
+            scope: RECOGNITION_OAUTH_SCOPE,
+            exp: Math.floor(now / 1000) + 900,
+        });
+    });
+
     it('settles denied and expired requests without issuing redeemable codes', async () => {
         const verifier = createCodeVerifier();
         const ticket = await startConsent(verifier);

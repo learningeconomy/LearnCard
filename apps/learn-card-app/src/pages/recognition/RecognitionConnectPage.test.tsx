@@ -147,6 +147,28 @@ describe('Recognition connection consent', () => {
         expect(decide).not.toHaveBeenCalled();
     });
 
+    it('connects personal badges without an organization or a badge template', async () => {
+        getConsent.mockResolvedValue({
+            clientName: 'ChatGPT',
+            actorProfileId: 'owner',
+            organizations: [],
+            personalSendAvailable: true,
+        });
+        decide.mockReturnValue(new Promise(() => undefined));
+        show();
+
+        expect(await screen.findByRole('heading', { name: 'Sends from you' })).toBeInTheDocument();
+        expect(screen.getByText(/review and confirm each send in LearnCard/)).toBeInTheDocument();
+        expect(screen.queryByRole('combobox', { name: 'Organization' })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Connect personal badges' }));
+
+        expect(decide).toHaveBeenCalledExactlyOnceWith(
+            { request, personalSend: true },
+            expect.objectContaining({ signal: expect.any(AbortSignal) })
+        );
+        expect(listBadges).not.toHaveBeenCalled();
+    });
+
     it('lets a user without an eligible organization decline without providing a selection', async () => {
         getConsent.mockResolvedValue({
             clientName: 'ChatGPT',
