@@ -283,3 +283,11 @@ The authorization system also supports wildcard scopes like `*:read` (read acces
 Use `getAPITokenForAuthGrant(grantId)` to get the token. Pass it as the third argument to `getLearnCardNetworkPlugin(learnCard, networkUrl, token)` when adding the plugin to the integration's LearnCard instance. An ordinary signed-in client or a general API token receives `UNAUTHORIZED` on both methods. Access ends when the issuer revokes the grant or when the configured `expiresAt` time passes.
 
 `listRecognitionTemplates` lists the eligible templates in the grant. `draftRecognition` saves an unsigned draft for a LearnCard profile ID and returns its ID and expiry. Issuance requires a separate approval flow.
+
+#### Friday approval settings
+
+The Friday pilot defaults to human approval. A draft grant used by an interactive client can prepare a batch for review. Automatic approval requires a separate, time-limited proof from the configured Friday runner.
+
+The issuing organization's owner can call `learnCard.invoke.getRecognitionScheduleApprovalSettings(input)` from a direct signed-in session. Supply a `batchId` to see the recipients reviewed in that batch. Use each `nextTemplateCursor` as the next `templateCursor` to find more eligible badge templates.
+
+Call `learnCard.invoke.setRecognitionScheduleApprovalPolicy(input)` with the revision returned by the read as `expectedRevision`. To enable automatic approval, include the selected published templates, eligible recipients, and weekly limit. Include the review digests returned for any new or changed selection. If the server reports a conflict, read the current settings and review the selections before saving again.
