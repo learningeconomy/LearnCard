@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import {
@@ -8,6 +8,7 @@ import {
     useContract,
     useModal,
     useToast,
+    walletStore,
 } from 'learn-card-base';
 import {
     useHcpOAuthApproveFromTerms,
@@ -59,7 +60,21 @@ const OAuthConsent: React.FC<{ signIn: OAuthSignIn; fallbackPath: string }> = ({
     const contractUri = prepare.data?.contractUri;
     const clientDid = prepare.data?.clientDid;
     const { data: details, isPending: contractPending } = useContract(contractUri, !!contractUri);
-    const { data: consented, isLoading: consentLoading } = useConsentedContracts();
+    const {
+        data: consented,
+        isLoading: consentLoading,
+        refetch: refetchConsented,
+    } = useConsentedContracts();
+    // LC-2462: the modal opens once, so ask the brain before it does. The list restored from
+    // the cache can predate an Accept moments ago (a host signing in again), and until the
+    // wallet loads the query cannot refresh it, so someone who already said yes would get
+    // Accept instead of Continue.
+    const walletReady = !!walletStore.use.wallet();
+    const [consentChecked, setConsentChecked] = useState(false);
+    useEffect(() => {
+        if (!walletReady || consentChecked) return;
+        void refetchConsented().finally(() => setConsentChecked(true));
+    }, [walletReady, consentChecked, refetchConsented]);
     const accepted = !!consented?.some(
         record => record?.contract?.uri === contractUri && record?.status === 'live'
     );
@@ -104,7 +119,7 @@ const OAuthConsent: React.FC<{ signIn: OAuthSignIn; fallbackPath: string }> = ({
         );
     }, [details, clientDid, accepted, finish, newModal, signIn]);
 
-    const ready = !!details?.contract.hcp && !!clientDid && !consentLoading;
+    const ready = !!details?.contract.hcp && !!clientDid && consentChecked;
     const opened = useRef(false);
     useEffect(() => {
         if (!ready || opened.current) return;
@@ -113,7 +128,7 @@ const OAuthConsent: React.FC<{ signIn: OAuthSignIn; fallbackPath: string }> = ({
     }, [ready, open]);
 
     if (prepare.isError) return <HcpBadLink />;
-    if (!contractUri || contractPending || consentLoading) return <HcpLoading />;
+    if (!contractUri || contractPending || consentLoading || !consentChecked) return <HcpLoading />;
     if (!details?.contract.hcp) return <HcpBadLink />;
 
     const busy = approve.isPending || approve.isSuccess || deny.isPending || deny.isSuccess;
