@@ -40,6 +40,7 @@ import { ClassLinkProviderUnavailable, ClassLinkTokenInvalid } from '@helpers/cl
 import { resolveStateStudentId } from '@helpers/classlink.stateId';
 import { classLinkFirebaseUid, sealStateStudentId } from '@helpers/classlinkPii.helpers';
 import { maybeClearExpiredStateStudentIds } from '@helpers/classlinkCleanup.helpers';
+import { createPhaseTimer } from '@helpers/phaseTimer.helpers';
 import {
     findClassLinkIdentityForAccount,
     getAccountDids,
@@ -82,6 +83,13 @@ import { connectProcedures } from './classlinkConnect';
  * is high because a whole school can share one NAT address.
  */
 export const CLASSLINK_EXCHANGE_FAILURE_LIMIT = 200;
+
+/**
+ * Sign-in exchanges handled by this instance, for the timing log: the first one on a new
+ * Lambda instance also pays for its cold start.
+ */
+let exchangesInInstance = 0;
+const instanceStartedAt = Date.now();
 
 /** Shown when the school account's email already belongs to a LearnCard account. */
 export const CLASSLINK_EMAIL_ACCOUNT_CONFLICT_MESSAGE =
@@ -223,6 +231,17 @@ export const classlinkRouter = t.router({
         .input(classLinkExchangeInput)
         .output(z.object({ token: z.string(), displayName: z.string().max(200).optional() }))
         .mutation(async ({ input, ctx }) => {
+            exchangesInInstance += 1;
+            const timer = createPhaseTimer();
+            // Diagnostic timing for every outcome; step names and durations only, no identity.
+            const logTiming = (outcome: string, extra: Record<string, unknown> = {}) =>
+                console.info('classlink.exchange.timing', {
+                    outcome,
+                    ...timer.summary(),
+                    ...extra,
+                    firstInInstance: exchangesInInstance === 1,
+                    instanceAgeMs: Date.now() - instanceStartedAt,
+                });
             const rateKey = `classlink:rate:exchange:${ctx.clientIp ?? 'unknown'}`;
             if (await isRateLimited(rateKey, CLASSLINK_EXCHANGE_FAILURE_LIMIT)) {
                 throw new TRPCError({
@@ -230,9 +249,10 @@ export const classlinkRouter = t.router({
                     message: 'Too many sign-in attempts. Please try again later.',
                 });
             }
+            timer.step('rateLimitCheckMs');
             try {
                 const { config, claims, tenantId, tenant, identityKey } =
-                    await verifyClassLinkExchange(input);
+                    await verifyClassLinkExchange(input, timer);
                 // A missing email no longer blocks sign-in: the account gets a synthetic one.
                 const { email, emailTrusted, exactVerified } = getSchoolEmailClaim(claims, tenant);
                 const existing = await findClassLinkIdentityByIdentityKey(identityKey);
@@ -249,6 +269,7 @@ export const classlinkRouter = t.router({
                 // account's post-rebind uid, or after the identity row was deleted.
                 const ownUid = classLinkFirebaseUid(identityKey);
                 const otherEmailUser = emailUser?.uid === ownUid ? undefined : emailUser;
+                timer.step('identityAndEmailLookupMs');
                 if (existing) await assertIdentityAccountNotMoved(existing, tenantId);
                 const existingUid = existing?.firebaseUid;
                 // A known identity always signs in to its own account. If another Firebase user
@@ -295,6 +316,7 @@ export const classlinkRouter = t.router({
                             existing?.primaryEmail || existing?.demotedPrimaryEmail?.uid === uid
                         ),
                     });
+                timer.step('firebaseUserMs');
                 let subject = existing?.subject;
                 if (!subject) {
                     const found = emailTrusted
@@ -336,6 +358,7 @@ export const classlinkRouter = t.router({
                                 otherEmailUser
                             ))))
                 );
+                timer.step('authSubjectMs');
                 // Time of this verified sign-in. ClassLink's auth_time is the start of the
                 // ClassLink session and does not move on later sign-ins, so it cannot prove
                 // freshness; iat is checked to be within five minutes of now.
@@ -406,19 +429,26 @@ export const classlinkRouter = t.router({
                     // later recovery rebind or revoke is not treated as the identity's owner.
                     await recordClassLinkIdentityDid({ identityKey }, accountKey);
                 }
-                await maybeClearExpiredStateStudentIds();
-                return {
-                    ...(displayName ? { displayName } : {}),
-                    token: auth
-                        ? await auth.createCustomToken(uid, {
-                              classlink: true,
-                              continuityAuthTime: claims.iat,
-                              // Lets onboarding show student privacy settings before the account exists.
-                              ...(isStudent ? { classlinkStudent: true } : {}),
-                          })
-                        : `classlink-e2e-${uid}`,
-                };
+                timer.step('identitySaveAndAccountLinkMs');
+                const sweptStateIds = await maybeClearExpiredStateStudentIds();
+                timer.step('stateIdSweepMs');
+                const token = auth
+                    ? await auth.createCustomToken(uid, {
+                          classlink: true,
+                          continuityAuthTime: claims.iat,
+                          // Lets onboarding show student privacy settings before the account exists.
+                          ...(isStudent ? { classlinkStudent: true } : {}),
+                      })
+                    : `classlink-e2e-${uid}`;
+                timer.step('customTokenMs');
+                logTiming('ok', {
+                    tenantId,
+                    newIdentity: !existing,
+                    stateIdSweepRan: sweptStateIds !== null,
+                });
+                return { ...(displayName ? { displayName } : {}), token };
             } catch (error) {
+                logTiming('error');
                 // Only failures that suggest abuse count toward the per-IP limit.
                 if (error instanceof ClassLinkTokenInvalid) {
                     await recordFailure(rateKey);
