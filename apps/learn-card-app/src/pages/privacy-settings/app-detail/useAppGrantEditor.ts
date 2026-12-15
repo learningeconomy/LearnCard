@@ -44,6 +44,7 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
         setPending(next);
         setSaving(true);
         let ran = false;
+        let saved = false;
         let reconnect: string[] = [];
         const submit = (submitted: ConsentFlowTerms) =>
             updateTerms({
@@ -56,6 +57,7 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
             await guardedAction(async () => {
                 ran = true;
                 await submit(next);
+                saved = true;
                 const was = chosenHcpCategories(before, details.contract);
                 const chosen = chosenHcpCategories(next, details.contract);
                 const added = chosen.filter(category => !was.includes(category));
@@ -96,6 +98,9 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
             }
             presentToast(m['appDetail.updated']({ app }), { type: ToastTypeEnum.Success });
         } catch {
+            // The terms saved but the grant step after them failed: put the terms back so
+            // they and the HCP grant agree, and the person can try the change again.
+            if (saved) await submit(before).catch(() => undefined);
             presentToast(m['error.generic'](), {
                 type: ToastTypeEnum.Error,
                 hasDismissButton: true,

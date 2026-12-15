@@ -13,7 +13,8 @@ type SegmentedControlProps<T extends string> = {
 
 /**
  * LC-2462 hug-style segmented control: unselected options hug their label and the
- * selected one fills the rest of the track. A radiogroup with arrow-key navigation.
+ * selected one fills the rest of the track. A radiogroup: arrow keys move focus, and a
+ * click, Enter or Space chooses.
  * A control with one option can't change, so it is disabled.
  */
 const SegmentedControl = <T extends string>({
@@ -27,10 +28,11 @@ const SegmentedControl = <T extends string>({
     const refs = useRef<(HTMLButtonElement | null)[]>([]);
     const locked = disabled || options.length < 2;
 
+    // Arrow keys only move focus. Each change is a saved permission, so it takes a click,
+    // Enter or Space to choose; moving past the end must never land on Off by accident.
     const move = (from: number, step: number) => {
         const next = (from + step + options.length) % options.length;
         refs.current[next]?.focus();
-        onChange(options[next].value);
     };
 
     return (

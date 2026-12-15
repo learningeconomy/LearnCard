@@ -146,6 +146,7 @@ describe('AppDetailPage', () => {
         state.updateTerms.mockResolvedValue(true);
         state.cannotUse.mockResolvedValue([]);
         state.withdraw.mockResolvedValue(true);
+        state.allowHcp.mockResolvedValue(undefined);
     });
     afterEach(cleanup);
 
@@ -233,6 +234,35 @@ describe('AppDetailPage', () => {
             )
         );
         expect(areaSwitch('My schedule')).toHaveAttribute('aria-checked', 'false');
+    });
+
+    it('puts the terms back when the grant step after them fails', async () => {
+        state.allowHcp.mockRejectedValue(new Error('grant failed'));
+        show();
+        fireEvent.click(areaSwitch('My schedule'));
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(2));
+        expect(submitted(0).hcp?.categories).toEqual([
+            'general_preferences',
+            'coordination_context',
+        ]);
+        expect(submitted(1).hcp?.categories).toEqual(['general_preferences']);
+        await waitFor(() =>
+            expect(state.presentToast).toHaveBeenCalledWith(
+                'Something went wrong. Please try again.',
+                { type: 'error', hasDismissButton: true }
+            )
+        );
+    });
+
+    it('moves focus with arrow keys without saving an access level', () => {
+        show();
+        const group = screen.getByRole('radiogroup', { name: 'How this app can add Achievement' });
+        const [off, suggest] = within(group).getAllByRole('radio');
+        fireEvent.keyDown(off, { key: 'ArrowRight' });
+        expect(suggest).toHaveFocus();
+        fireEvent.keyDown(suggest, { key: 'ArrowRight' });
+        expect(off).toHaveFocus();
+        expect(state.updateTerms).not.toHaveBeenCalled();
     });
 
     it('offers Off and Suggest only for credentials and saves the access level', async () => {
