@@ -2,7 +2,10 @@ import { resolveTenantFromRequest } from '@learncard/email-templates';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { environment } from '@environment';
-import { RECOGNITION_DRAFT_GRANT_PREFIX } from '../recognition/grants';
+import {
+    RECOGNITION_DRAFT_GRANT_PREFIX,
+    RECOGNITION_SESSION_DESIGN_GRANT_PREFIX,
+} from '../recognition/grants';
 import type { RecognitionOAuthServer } from '../recognition/oauth/server';
 import type { Context } from './index';
 import { recognitionOAuthRouter } from './recognition-oauth';
@@ -58,6 +61,13 @@ const grant = {
     status: 'active',
     scope: 'recognition:draft:' + boostId,
     challenge: RECOGNITION_DRAFT_GRANT_PREFIX + grantId,
+};
+const designGrantId = '2673dbf8-765f-4769-a287-67f6bd455c92';
+const designGrant = {
+    id: designGrantId,
+    status: 'active',
+    scope: 'recognition:session:design:learner:2',
+    challenge: RECOGNITION_SESSION_DESIGN_GRANT_PREFIX + designGrantId,
 };
 const learner = { profileId: 'learner', did: 'did:key:learner' };
 const unrelatedLearner = { profileId: 'another-learner', did: 'did:key:another-learner' };
@@ -234,5 +244,70 @@ describe('pilot session badge consent', () => {
             redirectUrl,
         });
         expect(mocks.recordApproval).toHaveBeenCalledOnce();
+    });
+
+    describe('session badge design consent', () => {
+        let currentDesignGrant: typeof designGrant;
+        const originalDesignEnvironment = {
+            DOMAIN_NAME: environment.DOMAIN_NAME,
+            LAMBDA_STAGE: environment.LAMBDA_STAGE,
+            RECOGNITION_SESSION_DESIGN_GRANT_ID: environment.RECOGNITION_SESSION_DESIGN_GRANT_ID,
+            RECOGNITION_SESSION_DESIGN_RECIPIENT_DID:
+                environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID,
+        };
+
+        beforeEach(() => {
+            currentDesignGrant = designGrant;
+            environment.DOMAIN_NAME = 'localhost%3A3000';
+            environment.LAMBDA_STAGE = undefined;
+            environment.RECOGNITION_SESSION_DESIGN_GRANT_ID = designGrantId;
+            environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID = learner.did;
+            mocks.getAuthGrantById.mockImplementation(async id => {
+                if (id === designGrantId) return currentDesignGrant;
+                if (id === grantId) return grant;
+                return undefined;
+            });
+            mocks.getProfileByProfileId.mockImplementation(async profileId =>
+                [organization, learner].find(profile => profile.profileId === profileId)
+            );
+        });
+
+        afterEach(() => {
+            Object.assign(environment, originalDesignEnvironment);
+        });
+
+        it('requires explicit consent and binds the design grant to the learner controller', async () => {
+            const enrolled = caller();
+            const { sessionDesign } = await enrolled.getConsent({ request });
+            expect(sessionDesign).toEqual({
+                enrollmentId: expect.stringMatching(/^[a-f0-9]{64}$/u),
+                organizationName: organization.displayName,
+                weeklyLimit: 2,
+            });
+
+            await expect(enrolled.decide({ request })).resolves.toEqual({ redirectUrl });
+            expect(mocks.recordApproval).not.toHaveBeenCalled();
+            await expect(
+                enrolled.decide({ request, sessionDesign: sessionDesign!.enrollmentId })
+            ).resolves.toEqual({ redirectUrl });
+            expect(mocks.recordApproval).toHaveBeenCalledExactlyOnceWith({
+                subject: learner.did,
+                grantId: designGrantId,
+            });
+        });
+
+        it('rejects the consent choice after the provider changes the displayed weekly limit', async () => {
+            const enrolled = caller();
+            const { sessionDesign } = await enrolled.getConsent({ request });
+            currentDesignGrant = {
+                ...designGrant,
+                scope: 'recognition:session:design:learner:1',
+            };
+
+            await expect(
+                enrolled.decide({ request, sessionDesign: sessionDesign!.enrollmentId })
+            ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+            expect(mocks.recordApproval).not.toHaveBeenCalled();
+        });
     });
 });

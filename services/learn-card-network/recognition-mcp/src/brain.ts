@@ -6,10 +6,13 @@ import {
     RECOGNITION_AUTHOR_GRANT_HEADER,
     RECOGNITION_DRAFT_GRANT_HEADER,
     RECOGNITION_FRIDAY_RUN_HEADER,
+    RECOGNITION_SESSION_DESIGN_GRANT_HEADER,
     RecognitionFridayRunSecretValidator,
 } from '@learncard/types';
 import { getApiTokenClient, type LCNClient } from '@learncard/network-brain-client';
 import type {
+    RecognitionAutonomousBadgeInput,
+    RecognitionAutonomousBadgeReceipt,
     RecognitionBatchId,
     RecognitionBatchInput,
     RecognitionBatchStatus,
@@ -86,7 +89,8 @@ const revokedGrant = () =>
 const toToolError = (
     error: unknown,
     unavailableMessage = 'This badge template is unavailable.',
-    conflictMessage?: string
+    conflictMessage?: string,
+    rateLimitMessage = 'The Recognition draft limit was reached.'
 ): McpToolError => {
     const code = error instanceof TRPCClientError ? error.data?.code : undefined;
 
@@ -102,7 +106,7 @@ const toToolError = (
             if (conflictMessage) return new McpToolError('invalid_request', conflictMessage);
             break;
         case 'TOO_MANY_REQUESTS':
-            return new McpToolError('rate_limited', 'The Recognition draft limit was reached.');
+            return new McpToolError('rate_limited', rateLimitMessage);
     }
 
     return new McpToolError('upstream_unavailable', 'The Recognition service is unavailable.');
@@ -110,7 +114,8 @@ const toToolError = (
 
 const createBrainCaller = (
     { brainUrl, getBrainCredential }: RecognitionBrainOptions,
-    grantHeader: string
+    grantHeader: string,
+    rateLimitMessage?: string
 ) => {
     const endpoint = parseRecognitionEndpoint(brainUrl, 'Recognition Brain endpoint').href;
     const call = async <T>(
@@ -141,7 +146,7 @@ const createBrainCaller = (
             );
             return await action(client);
         } catch (error) {
-            throw toToolError(error, unavailableMessage, conflictMessage);
+            throw toToolError(error, unavailableMessage, conflictMessage, rateLimitMessage);
         }
     };
 
@@ -168,6 +173,43 @@ const createBrainCaller = (
 type GrantResolver = {
     /** Returns the exact live grant ID, or null if the binding no longer has a matching grant. */
     resolveGrant: (binding: RecognitionBinding) => Promise<string | null>;
+};
+
+export type RecognitionSessionDesignBrain = {
+    resolveGrant: (binding: RecognitionBinding, expectedSubject: string) => Promise<string | null>;
+    createAndOfferSessionBadge: (
+        binding: RecognitionBinding,
+        input: RecognitionAutonomousBadgeInput,
+        signal?: AbortSignal
+    ) => Promise<RecognitionAutonomousBadgeReceipt>;
+};
+
+export const createRecognitionSessionDesignBrain = (
+    options: RecognitionBrainOptions
+): RecognitionSessionDesignBrain => {
+    const { call, resolveGrant } = createBrainCaller(
+        options,
+        RECOGNITION_SESSION_DESIGN_GRANT_HEADER,
+        'The provider’s weekly session badge limit was reached.'
+    );
+    return {
+        resolveGrant: (binding, expectedSubject) =>
+            resolveGrant(
+                binding,
+                client => client.recognition.getSessionDesignGrantBinding.query(),
+                expectedSubject
+            ),
+        createAndOfferSessionBadge: (binding, input, signal) =>
+            call(
+                binding,
+                client => client.recognition.createAndOfferSessionBadge.mutate(input, { signal }),
+                {
+                    unavailableMessage: 'This session badge authorization is unavailable.',
+                    conflictMessage:
+                        'LearnCard could not complete the badge offer for this assessment.',
+                }
+            ),
+    };
 };
 
 export type RecognitionBrainClient = RecognitionBrain &

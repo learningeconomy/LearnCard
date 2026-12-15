@@ -53,7 +53,7 @@ vi.mock('../../brain-service/src/oauth/cimd', async importOriginal => {
 });
 
 it(
-    'keeps publisher draft and enrolled learner connections separate on the same OAuth issuer',
+    'keeps ordinary nominations, fixed awards, and autonomous badge design separate on the same OAuth issuer',
     async () => {
         const issuerUrl =
             process.env.LEARNCARD_RECOGNITION_CIMD_ISSUER ??
@@ -76,6 +76,8 @@ it(
         const originalDomain = environment.DOMAIN_NAME;
         const originalDelegates = environment.RECOGNITION_APPROVAL_DELEGATES;
         const originalSessionGrant = environment.RECOGNITION_SESSION_AWARD_GRANT_ID;
+        const originalSessionDesignGrant = environment.RECOGNITION_SESSION_DESIGN_GRANT_ID;
+        const originalSessionDesignRecipient = environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID;
         let issuerServer:
             | ReturnType<NonNullable<ReturnType<typeof getRecognitionOAuthServer>>['app']['listen']>
             | undefined;
@@ -204,6 +206,12 @@ it(
                     name: 'Session badge pilot',
                     scope: `recognition:draft:${boostId}`,
                 });
+                const designGrantId = await provider.invoke.addAuthGrant({
+                    name: 'Session badge design pilot',
+                    scope: `recognition:session:design:${recipientProfileId}:1`,
+                });
+                const learnerProfile = await getProfileByProfileId(recipientProfileId);
+                if (!learnerProfile) throw new Error('Expected the enrolled learner profile');
                 vi.stubEnv('RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID', providerProfileId);
                 vi.stubEnv('RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID', recipientProfileId);
                 const enrolledRecipient = await getProfileByProfileId(recipientProfileId);
@@ -212,6 +220,13 @@ it(
                 vi.stubEnv('RECOGNITION_PILOT_CLIENT_ID', CLIENT_ID);
                 vi.stubEnv('RECOGNITION_PILOT_BOOST_ID', boostId);
                 environment.RECOGNITION_SESSION_AWARD_GRANT_ID = grantId;
+                environment.RECOGNITION_SESSION_DESIGN_GRANT_ID = designGrantId;
+                environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID = learnerProfile.did;
+                const connection = {
+                    subject: getDidWeb(domain, recipientProfileId),
+                    clientId: CLIENT_ID,
+                    recipientProfileId,
+                };
                 return {
                     provider,
                     providerClient,
@@ -221,12 +236,15 @@ it(
                     badgeName,
                     badgeUri,
                     enrollment: {
-                        subject: getDidWeb(domain, recipientProfileId),
-                        clientId: CLIENT_ID,
+                        ...connection,
                         grantId,
                         brainToken: await provider.invoke.getAPITokenForAuthGrant(grantId),
                         boostId,
-                        recipientProfileId,
+                    },
+                    designEnrollment: {
+                        ...connection,
+                        grantId: designGrantId,
+                        brainToken: await provider.invoke.getAPITokenForAuthGrant(designGrantId),
                     },
                 };
             };
@@ -258,6 +276,7 @@ it(
                 siteOrigin,
                 brokerKey,
                 sessionPilot: pilot?.enrollment,
+                sessionDesignPilot: pilot?.designEnrollment,
             }).listen(MANUAL_PROOF ? 48373 : 0, '127.0.0.1');
             await once(resourceServer, 'listening');
             const mcpUrl = new URL(
@@ -362,6 +381,7 @@ it(
                 actorProfileId: 'recognition-test-owner',
             });
             expect(consentPage).not.toHaveProperty('sessionAward');
+            expect(consentPage).not.toHaveProperty('sessionDesign');
             expect(consentPage.organizations).toContainEqual({
                 profileId: organizationId,
                 displayName: 'Recognition Demo Lab',
@@ -432,6 +452,7 @@ it(
                 const tools = (await client.listTools()).tools.map(tool => tool.name);
                 expect(tools).toContain('draft_recognition');
                 expect(tools).not.toContain('award_session_badge');
+                expect(tools).not.toContain('create_and_offer_session_badge');
                 await expect(
                     client.callTool({ name: 'award_session_badge', arguments: awardInput })
                 ).resolves.toMatchObject({
@@ -680,6 +701,119 @@ it(
                 });
                 await pilot.provider.invoke.revokeAuthGrant(pilot.enrollment.grantId);
                 await expect(learner.listTools()).rejects.toThrow();
+
+                const designConsent = await beginConsent();
+                const designPage = await learnerClient.recognitionOAuth.getConsent.query({
+                    request: designConsent.request,
+                });
+                expect(designPage.sessionDesign).toEqual({
+                    organizationName: pilot.organizationName,
+                    weeklyLimit: 1,
+                    enrollmentId: expect.stringMatching(/^[a-f0-9]{64}$/u),
+                });
+                const designEnrollmentId = designPage.sessionDesign!.enrollmentId;
+                await expect(
+                    ownerClient.recognitionOAuth.decide.mutate({
+                        request: designConsent.request,
+                        sessionDesign: designEnrollmentId,
+                    })
+                ).rejects.toMatchObject({ data: { code: 'FORBIDDEN' } });
+                const designApproved = await learnerClient.recognitionOAuth.decide.mutate({
+                    request: designConsent.request,
+                    sessionDesign: designEnrollmentId,
+                });
+                const designer = new Client({
+                    name: 'recognition-session-design-integration',
+                    version: '1.0.0',
+                });
+                try {
+                    await designer.connect(
+                        await exchangeConsent(designApproved.redirectUrl, designConsent.verifier)
+                    );
+                    expect((await designer.listTools()).tools.map(tool => tool.name)).toEqual([
+                        'create_and_offer_session_badge',
+                    ]);
+                    const skySleuth = {
+                        assessmentId: randomUUID(),
+                        assessmentEvidence:
+                            'The learner compared two light sources and proposed a second viewpoint to distinguish them.',
+                        template: {
+                            name: 'Sky Sleuth',
+                            description:
+                                'Recognizes careful reasoning about a night-sky observation.',
+                            criteria: {
+                                narrative:
+                                    'Compare two explanations and name evidence that could distinguish them.',
+                            },
+                        },
+                    };
+                    const designAndOffer = (assessmentId: string) =>
+                        designer.callTool({
+                            name: 'create_and_offer_session_badge',
+                            arguments: { ...skySleuth, assessmentId },
+                        });
+                    const [designed, repeated] = await Promise.all([
+                        designAndOffer(skySleuth.assessmentId),
+                        designAndOffer(skySleuth.assessmentId),
+                    ]);
+                    expect(designed).toMatchObject({
+                        structuredContent: {
+                            badgeName: 'Sky Sleuth',
+                            claimUrl: expect.stringContaining('/recognition/claim/'),
+                            expiresAt: expect.any(String),
+                        },
+                    });
+                    expect(repeated.structuredContent).toEqual(designed.structuredContent);
+                    await expect(designAndOffer(randomUUID())).resolves.toMatchObject({
+                        isError: true,
+                        structuredContent: { error: { code: 'rate_limited' } },
+                    });
+                    await expect(designAndOffer(skySleuth.assessmentId)).resolves.toMatchObject({
+                        structuredContent: designed.structuredContent,
+                    });
+
+                    const designClaimUrl = designed.structuredContent?.claimUrl;
+                    if (typeof designClaimUrl !== 'string') throw new Error('Expected a claim URL');
+                    const designClaimInput = {
+                        draftId: new URL(designClaimUrl).pathname.split('/').at(-1)!,
+                    };
+                    expect(designClaimInput.draftId).not.toBe(claimUrl.pathname.split('/').at(-1));
+                    await expect(
+                        ownerClient.recognition.getMyRecognitionClaim.query(designClaimInput)
+                    ).resolves.toBeNull();
+                    const designClaim =
+                        await learnerClient.recognition.getMyRecognitionClaim.query(
+                            designClaimInput
+                        );
+                    if (!designClaim) throw new Error('Expected an approved Sky Sleuth claim');
+                    expect(designClaim.boostUri).not.toBe(pilot.badgeUri);
+                    const designedCredentialUri =
+                        await learnerClient.boost.claimBoostWithLink.mutate({
+                            boostUri: designClaim.boostUri,
+                            challenge: designClaim.challenge,
+                        });
+                    if (environment.NODE_ENV !== 'test') expect(signer.successfulIssues).toBe(2);
+                    expect(
+                        (await recipient.invoke.getReceivedCredentials())
+                            .map(record => record.uri)
+                            .sort()
+                    ).toEqual([credentialUri, designedCredentialUri].sort());
+                    expect(await recipient.read.get(designedCredentialUri)).toMatchObject({
+                        name: 'Sky Sleuth',
+                        description: expect.stringContaining('Assessed by an AI agent'),
+                        proof: expect.anything(),
+                    });
+
+                    const designRecipientDid = environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID;
+                    environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID =
+                        'did:key:different-controller';
+                    await expect(designer.listTools()).rejects.toMatchObject({ code: 401 });
+                    environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID = designRecipientDid;
+                    await pilot.provider.invoke.revokeAuthGrant(pilot.designEnrollment.grantId);
+                    await expect(designer.listTools()).rejects.toThrow();
+                } finally {
+                    await designer.close();
+                }
             } finally {
                 await Promise.all([learner.close(), signer?.close()]);
             }
@@ -695,6 +829,8 @@ it(
             environment.DOMAIN_NAME = originalDomain;
             environment.RECOGNITION_APPROVAL_DELEGATES = originalDelegates;
             environment.RECOGNITION_SESSION_AWARD_GRANT_ID = originalSessionGrant;
+            environment.RECOGNITION_SESSION_DESIGN_GRANT_ID = originalSessionDesignGrant;
+            environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID = originalSessionDesignRecipient;
             vi.unstubAllEnvs();
             vi.unstubAllGlobals();
         }
