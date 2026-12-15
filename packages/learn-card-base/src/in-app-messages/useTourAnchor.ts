@@ -66,6 +66,7 @@ export const useTourAnchor = (
         let missingSince = Date.now();
         let timer: ReturnType<typeof setTimeout>;
         let frame = 0;
+        let viewportResized = false;
         const observer = new ResizeObserver(() => schedule());
         const scrollRoots = new Set<ShadowRoot>();
         const detachScroll = () => {
@@ -75,16 +76,23 @@ export const useTourAnchor = (
         const measure = () => {
             clearTimeout(timer);
             const found = findTourAnchor(anchor);
-            if (element !== found) {
+            const anchorChanged = element !== found;
+            const shouldScroll =
+                found &&
+                (anchorChanged || (viewportResized && !inViewport(found.getBoundingClientRect())));
+            viewportResized = false;
+            if (shouldScroll) {
+                found.scrollIntoView({
+                    block: 'center',
+                    inline: 'nearest',
+                    behavior: reduced ? 'instant' : 'smooth',
+                });
+            }
+            if (anchorChanged) {
                 observer.disconnect();
                 detachScroll();
                 element = found;
                 if (found) {
-                    found.scrollIntoView({
-                        block: 'center',
-                        inline: 'nearest',
-                        behavior: reduced ? 'instant' : 'smooth',
-                    });
                     observer.observe(found);
                     // Ionic's scroll container lives in a shadow root around slotted page content.
                     for (let node: HTMLElement | null = found; node; node = node.parentElement) {
@@ -124,13 +132,18 @@ export const useTourAnchor = (
         }
         if (shouldNavigate) schedule();
         else measure();
-        window.addEventListener('resize', schedule);
+        const onResize = () => {
+            // Recenter once after a viewport change; polling must not restart smooth scrolling.
+            viewportResized = true;
+            schedule();
+        };
+        window.addEventListener('resize', onResize);
         window.addEventListener('scroll', schedule, true);
         return () => {
             clearTimeout(timer);
             cancelAnimationFrame(frame);
             observer.disconnect();
-            window.removeEventListener('resize', schedule);
+            window.removeEventListener('resize', onResize);
             window.removeEventListener('scroll', schedule, true);
             detachScroll();
         };
