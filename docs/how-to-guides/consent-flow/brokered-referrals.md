@@ -353,7 +353,47 @@ For large integrations, process each page before fetching the next. `getContract
 
 The brain route `getConsentedDataForDid` is named `getConsentFlowDataForDid` in the SDK; it returns paginated current data across permitted contracts, so the example reads every page and filters by `contractUri`. These reads retain their default of 25 and now reject limits above 200 rather than silently truncating outcomes.
 
-For HTTP-only clients, use `GET /consent-flow-contracts/sent-requests?contractUri=<encoded-uri>` and `POST /consent-flow-contract/data-for-did` with `{ "did": "<learner-did>", "limit": 25 }`, passing the read token as a bearer token. Follow `hasMore`/`cursor` for the data response. The paths are relative to `brainApiUrl`. Request status alone is not proof of current consent: an accepted referral remains accepted after withdrawal, while current data reads return no permitted record. Polling cannot recover a missed event history or trigger credential acceptance and client synchronization.
+For HTTP-only clients, use `GET /consent-flow-contracts/sent-requests/page` with a bearer token containing `contracts:read` or both legacy scopes `contracts:write contracts-data:read`. The caller must still have contract access, and each page includes only requests visible to that caller. Start without a cursor, process `records`, and follow the returned opaque cursor while `hasMore` is true:
+
+<!-- snippet: contract-requests/http-request-pages.mjs -->
+
+```javascript
+// brainApiUrl is the REST base, such as http://localhost:4000/api.
+export async function* getReferralRequestPages({ brainApiUrl, token, contractUri }) {
+    let cursor;
+    do {
+        const url = new URL(`${brainApiUrl}/consent-flow-contracts/sent-requests/page`);
+        url.searchParams.set('contractUri', contractUri);
+        url.searchParams.set('limit', '25');
+        if (cursor) url.searchParams.set('cursor', cursor);
+
+        const response = await fetch(url, {
+            headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!response.ok) throw new Error(`Request listing failed: HTTP ${response.status}`);
+        const page = await response.json(); // { records, hasMore, cursor? }
+        yield page.records;
+        if (!page.hasMore) return;
+        if (!page.cursor) throw new Error('Missing request-list continuation cursor');
+        cursor = page.cursor;
+    } while (cursor);
+}
+
+// Process each batch before requesting the next page.
+export const pollReferralRequests = async (options, processRecords) => {
+    for await (const records of getReferralRequestPages(options)) {
+        await processRecords(records);
+    }
+};
+```
+
+<!-- /snippet -->
+
+Call `pollReferralRequests({ brainApiUrl, token, contractUri }, processRecords)` with your batch processor. `URL.searchParams` encodes the contract URI and cursor once. The paths are relative to `brainApiUrl`, the REST API base described above. Existing integrations can continue using `GET /consent-flow-contracts/sent-requests?contractUri=<encoded-uri>` for the legacy full array, with the same listing authorization.
+
+Pages reflect current state on each request; they do not provide a snapshot across concurrent changes. An invitation attaching to a profile can appear again after the cursor. HTTP/page consumers can reconcile nonempty `requestId` values; legacy rows without an ID must be retained separately. The SDK's automatic array traversal keeps the first occurrence of each nonempty request ID and retains all rows without an ID. This prevents repeats for identified requests, but does not recover rows that move behind the cursor or guarantee their latest status. Reconcile again on a later polling cycle.
+
+Read current consented outcomes with `POST /consent-flow-contract/data-for-did`, passing `{ "did": "<learner-did>", "limit": 25 }` and a bearer token with `contracts-data:read` plus current data access. Follow `hasMore`/`cursor` for that response too. Request status alone is not proof of current consent: an accepted referral remains accepted after withdrawal, while current data reads return no permitted record. Polling cannot recover a missed event history or trigger credential acceptance and client synchronization.
 
 ## Enable and verify the app experience
 
