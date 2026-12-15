@@ -3,7 +3,13 @@ import React from 'react';
 import * as m from '../../../paraglide/messages.js';
 import { categoryName, entryText } from '../hcpModel';
 import { SuggestedEntryRow } from '../MyInfoSection';
-import { areaTitle, isDuplicateText, type AreaView, type Suggestion } from './areas';
+import {
+    areaTitle,
+    isDuplicateText,
+    targetForEntry,
+    type AreaView,
+    type Suggestion,
+} from './areas';
 
 /** LC-2462 Suggestions inbox: app suggestions wait here until accepted or dismissed. */
 export const SuggestionsInbox: React.FC<{
@@ -40,7 +46,7 @@ export const SuggestionsInbox: React.FC<{
                                 app: entry.record.provenance.submittedByClient.name,
                                 area: area ? areaTitle(area) : categoryName(category),
                             })}
-                            duplicate={isDuplicateText(saved, entryText(entry))}
+                            duplicate={isDuplicateText(saved, targetForEntry(entry))}
                         />
                     );
                 })}

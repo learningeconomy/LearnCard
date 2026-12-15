@@ -319,3 +319,65 @@ describe('review 6344483058', () => {
         });
     });
 });
+
+// Review 6359258389 regressions: Accept must not withdraw a suggestion unless an
+// equivalent, usable entry already exists.
+describe('review 6359258389', () => {
+    const suggestion = () =>
+        testEntry('s1', 'general_preferences', 'I like egg nog', {
+            status: 'suggested',
+            app: 'Claude Code',
+        });
+    const acceptFromInbox = () => {
+        renderPage();
+        const inbox = screen.getByRole('region', { name: 'Suggestions' });
+        fireEvent.click(within(inbox).getByRole('button', { name: 'Accept' }));
+        return state.mutate.mock.lastCall?.[0];
+    };
+
+    it('accepts a suggestion whose match is past validUntil but still marked active', () => {
+        const lapsed = testEntry('old', 'general_preferences', 'i like  egg nog');
+        state.entries = [
+            {
+                ...lapsed,
+                assertion: { ...lapsed.assertion, validUntil: '2020-01-01T00:00:00.000Z' },
+            },
+            suggestion(),
+        ];
+        expect(acceptFromInbox()).toEqual({ kind: 'accept', entryId: 's1', version: 1 });
+    });
+
+    it('accepts a suggestion whose match has different categories', () => {
+        state.entries = [
+            testEntry('old', 'general_preferences', 'I like egg nog'),
+            {
+                ...suggestion(),
+                classification: {
+                    categories: ['general_preferences', 'health_context'],
+                    dimension: null,
+                },
+            },
+        ];
+        expect(acceptFromInbox()).toEqual({ kind: 'accept', entryId: 's1', version: 1 });
+    });
+
+    it('accepts a suggestion whose match has different permitted purposes', () => {
+        state.entries = [
+            {
+                ...testEntry('old', 'general_preferences', 'I like egg nog'),
+                classification: {
+                    categories: ['general_preferences'],
+                    dimension: null,
+                    permittedPurposes: ['learning'],
+                },
+            },
+            suggestion(),
+        ];
+        expect(acceptFromInbox()).toEqual({ kind: 'accept', entryId: 's1', version: 1 });
+    });
+
+    it('still withdraws a suggestion that matches an equivalent active entry', () => {
+        state.entries = [testEntry('old', 'general_preferences', 'I like egg nog'), suggestion()];
+        expect(acceptFromInbox()).toEqual({ kind: 'dismiss', entryId: 's1' });
+    });
+});

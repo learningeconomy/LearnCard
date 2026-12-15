@@ -13,6 +13,8 @@ import {
     areaSubtitle,
     areaTitle,
     isDuplicateText,
+    targetForEntry,
+    targetForNewEntry,
     isPrivateArea,
     type AreaView,
 } from './areas';
@@ -44,7 +46,7 @@ export const AreaAccordionItem: React.FC<{
 
     const title = areaTitle(area.id);
     const value = draft.trim();
-    const duplicate = isDuplicateText(area.entries, value);
+    const duplicate = isDuplicateText(area.entries, targetForNewEntry(area.category, value));
     const status = statusLine(area, seenBy);
     const ids = {
         header: `area-${area.id}-header`,
@@ -127,7 +129,11 @@ export const AreaAccordionItem: React.FC<{
                                             editing={{ kind: 'edit', entry }}
                                             onDone={() => setEditing(null)}
                                             duplicateHint={(_category, text) =>
-                                                isDuplicateText(area.entries, text, entry.id)
+                                                isDuplicateText(
+                                                    area.entries,
+                                                    targetForEntry(entry, text),
+                                                    entry.id
+                                                )
                                                     ? m['myInfo.duplicate']({ area: title })
                                                     : undefined
                                             }
@@ -189,7 +195,10 @@ export const AreaAccordionItem: React.FC<{
                             <StarterChip
                                 key={chip}
                                 label={chip}
-                                added={isDuplicateText(area.entries, chip)}
+                                added={isDuplicateText(
+                                    area.entries,
+                                    targetForNewEntry(area.category, chip)
+                                )}
                                 onSelect={() => chooseChip(chip)}
                             />
                         ))}

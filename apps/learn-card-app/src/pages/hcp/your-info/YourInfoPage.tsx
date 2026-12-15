@@ -18,6 +18,7 @@ import {
     areaTitle,
     buildYourInfo,
     isDuplicateText,
+    targetForNewEntry,
     type AreaId,
     type OtherGroup,
 } from './areas';
@@ -84,7 +85,8 @@ const YourInfoContent: React.FC = () => {
                     }))}
                     duplicateHint={(category, text) => {
                         const area = model.areas.find(view => view.category === category);
-                        return area && isDuplicateText(area.entries, text)
+                        return area &&
+                            isDuplicateText(area.entries, targetForNewEntry(category, text))
                             ? m['myInfo.duplicate']({ area: areaTitle(area.id) })
                             : undefined;
                     }}

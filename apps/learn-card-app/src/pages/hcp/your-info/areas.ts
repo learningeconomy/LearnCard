@@ -133,22 +133,88 @@ export const normalizeEntryText = (text: string): string =>
         .trim()
         .toLowerCase();
 
-/** True when text matches an active saved entry in the list, skipping exceptId (the entry being edited). */
+/**
+ * What a duplicate is compared against: the text, plus the disclosure scope of the
+ * entry that would result (a suggestion being accepted, an entry being edited, or a
+ * new entry added to an area).
+ */
+export type DuplicateTarget = {
+    text: string;
+    categories: readonly string[];
+    /** Effective permitted purposes, or null when nothing restricts them. */
+    purposes: ReadonlySet<string> | null;
+};
+
+/**
+ * Purposes an entry may be disclosed for: the intersection of the limits on its
+ * classification and its assertion (brain `disclosableCategories` checks both).
+ * Null means unrestricted.
+ */
+const effectivePurposes = (entry: HcpEntry): ReadonlySet<string> | null => {
+    const limits = [
+        entry.classification.permittedPurposes,
+        entry.assertion.permittedPurposes,
+    ].filter((limit): limit is string[] => Array.isArray(limit));
+    if (limits.length === 0) return null;
+    return limits
+        .map(limit => new Set(limit))
+        .reduce((acc, set) => new Set([...acc].filter(purpose => set.has(purpose))));
+};
+
+const sameSet = (a: Iterable<string>, b: Iterable<string>): boolean => {
+    const left = new Set(a);
+    const right = new Set(b);
+    return left.size === right.size && [...left].every(value => right.has(value));
+};
+
+const samePurposes = (a: ReadonlySet<string> | null, b: ReadonlySet<string> | null): boolean =>
+    a === null || b === null ? a === b : sameSet(a, b);
+
+export const targetForEntry = (entry: HcpEntry, text = entryText(entry)): DuplicateTarget => ({
+    text,
+    categories: entry.classification.categories,
+    purposes: effectivePurposes(entry),
+});
+
+/** A new entry added from the app: one category, no purpose limits. */
+export const targetForNewEntry = (category: string, text: string): DuplicateTarget => ({
+    text,
+    categories: [category],
+    purposes: null,
+});
+
+/**
+ * Usable means an app could read it: status active and not past `validUntil`.
+ * entries.list does not settle expiry (the brain does that lazily), so a lapsed
+ * entry can still arrive with status active.
+ */
+const isUsable = (entry: HcpEntry, now: number): boolean => {
+    if (entry.record.status !== 'active') return false;
+    const until = entry.assertion.validUntil ? Date.parse(entry.assertion.validUntil) : NaN;
+    return Number.isNaN(until) || until > now;
+};
+
+/**
+ * True when the list holds a usable saved entry that is equivalent to the target:
+ * same normalized text, same set of categories and the same effective purposes.
+ * Skips exceptId (the entry being edited).
+ */
 export const isDuplicateText = (
     saved: readonly HcpEntry[],
-    text: string,
-    exceptId?: string
+    target: DuplicateTarget,
+    exceptId?: string,
+    now: number = Date.now()
 ): boolean => {
-    const wanted = normalizeEntryText(text);
+    const wanted = normalizeEntryText(target.text);
     return (
         wanted !== '' &&
         saved.some(
             entry =>
                 entry.id !== exceptId &&
-                // Only an active entry is a duplicate: an expired or otherwise inactive one
-                // can't be shared, so the same text may be saved or accepted again.
-                entry.record.status === 'active' &&
-                normalizeEntryText(entryText(entry)) === wanted
+                isUsable(entry, now) &&
+                normalizeEntryText(entryText(entry)) === wanted &&
+                sameSet(entry.classification.categories, target.categories) &&
+                samePurposes(effectivePurposes(entry), target.purposes)
         )
     );
 };

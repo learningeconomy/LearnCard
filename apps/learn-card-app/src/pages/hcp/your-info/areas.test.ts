@@ -10,6 +10,7 @@ import {
     isDuplicateText,
     isPrivateArea,
     normalizeEntryText,
+    targetForNewEntry,
 } from './areas';
 import { testEntry, testGrant } from './testFixtures';
 
@@ -96,10 +97,20 @@ describe('duplicates', () => {
             testEntry('1', 'general_preferences', 'Keep answers short'),
             testEntry('2', 'general_preferences', 'Use bullet points', { status: 'suggested' }),
         ];
-        expect(isDuplicateText(saved, 'keep   ANSWERS short')).toBe(true);
-        expect(isDuplicateText(saved, 'Use bullet points')).toBe(false);
-        expect(isDuplicateText(saved, 'Keep answers short', '1')).toBe(false);
-        expect(isDuplicateText(saved, '   ')).toBe(false);
+        expect(
+            isDuplicateText(saved, targetForNewEntry('general_preferences', 'keep   ANSWERS short'))
+        ).toBe(true);
+        expect(
+            isDuplicateText(saved, targetForNewEntry('general_preferences', 'Use bullet points'))
+        ).toBe(false);
+        expect(
+            isDuplicateText(
+                saved,
+                targetForNewEntry('general_preferences', 'Keep answers short'),
+                '1'
+            )
+        ).toBe(false);
+        expect(isDuplicateText(saved, targetForNewEntry('general_preferences', '   '))).toBe(false);
     });
 });
 
@@ -128,7 +139,12 @@ describe('review: duplicates ignore inactive entries', () => {
             'conflicted',
         ] as const) {
             const saved = [testEntry('1', 'general_preferences', 'Keep answers short', { status })];
-            expect(isDuplicateText(saved, 'Keep answers short')).toBe(false);
+            expect(
+                isDuplicateText(
+                    saved,
+                    targetForNewEntry('general_preferences', 'Keep answers short')
+                )
+            ).toBe(false);
         }
     });
 });
