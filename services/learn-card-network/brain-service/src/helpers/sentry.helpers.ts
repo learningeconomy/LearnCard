@@ -17,6 +17,46 @@ export const shouldReportError = (errorCode: string): boolean => {
     return !IGNORED_ERROR_CODES.includes(errorCode);
 };
 
+/** Longest message or stack text written per log line, so one error cannot flood the log. */
+const MAX_LOG_TEXT = 2000;
+
+const clip = (text: string | undefined): string | undefined =>
+    text === undefined ? undefined : text.slice(0, MAX_LOG_TEXT);
+
+/**
+ * One structured log line per failed request, so a REST or tRPC failure can be diagnosed
+ * from CloudWatch even where Sentry is off or filters it. Logs only the route, the error
+ * code, its message, the underlying cause and the calling profile ID: never request
+ * input, headers, tokens or the context object. Server errors (5xx) also log the stack.
+ */
+export const logTrpcError = ({
+    error,
+    ctx,
+    path,
+}: {
+    error: TRPCError;
+    ctx: unknown;
+    path?: string;
+}): void => {
+    const status = TRPC_ERROR_CODE_HTTP_STATUS[error.code] ?? 500;
+    const cause = error.cause;
+    const profileId = (ctx as { user?: { profile?: { profileId?: unknown } } } | undefined)?.user
+        ?.profile?.profileId;
+    const entry = {
+        path: path ?? 'unknown',
+        code: error.code,
+        status,
+        message: clip(error.message),
+        ...(typeof profileId === 'string' ? { profileId } : {}),
+        ...(cause && cause !== error
+            ? { causeName: cause.name, causeMessage: clip(cause.message) }
+            : {}),
+        ...(status >= 500 ? { stack: clip((cause ?? error).stack) } : {}),
+    };
+    if (status >= 500) console.error('api.request.error', JSON.stringify(entry));
+    else console.warn('api.request.error', JSON.stringify(entry));
+};
+
 /**
  * Standardized tRPC error handler for Sentry.
  * Only captures unexpected/critical errors to reduce noise.
@@ -32,6 +72,13 @@ export const handleTrpcError = ({
 }): void => {
     error.stack = error.stack?.replace('Mr: ', '');
     error.name = error.message;
+
+    // Never let logging break error handling.
+    try {
+        logTrpcError({ error, ctx, path });
+    } catch {
+        // ignore
+    }
 
     // Check if this is an invalid challenge error (expected, should not report)
     const isInvalidChallenge =
