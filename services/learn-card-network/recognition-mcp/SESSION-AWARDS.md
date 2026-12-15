@@ -1,12 +1,30 @@
 # Session awards pilot
 
-A connected agent can tell the learner a badge is ready during the conversation. For example, after a new example confirms the learner can calculate a percentage, the agent can say, “You worked out the tip on your own. Your Percentages badge is ready to claim in LearnCard.”
+A connected learning agent can offer an earned badge as soon as a learner demonstrates the provider’s published criteria. A learner can simply ask for help with a skill. The agent decides when to offer the badge based on the learner’s work. The provider owner sets the approval policy in advance. LearnCard still verifies the award and requires the learner to sign in and accept it.
 
 ## Enroll a disposable pilot
 
-1. The provider creates and publishes a badge with the assessment criteria. Create a dedicated grant for that one badge using the existing `recognition:draft:<badge ID>` scope. Use a different grant from any tutor or Friday runner grant.
-2. For the operator-enrolled Recognition server, bind the intended test learner’s verified OAuth subject, the pilot client, and the exact badge and grant. See the [staging configuration](./README.md). Set Brain’s `RECOGNITION_SESSION_AWARD_GRANT_ID` to this grant ID. Keep the Brain token in the server configuration.
-3. Have the connected pilot agent draft a nomination for the test learner and prepare its review. The provider owner opens the review in LearnCard and uses **Session award settings** to confirm the badge version, learner, and weekly limit. It applies to future nominations. The owner can update or turn off the policy from the settings page.
-4. Begin a new learning session and assess a fresh example. After a successful check, the agent drafts one nomination with a private 64-character lowercase hexadecimal idempotency key. It reuses that key when retrying the same assessment, then calls `prepare_recognition_batch` with the returned draft ID. After LearnCard confirms approval, use the **Claim badge** action or the returned LearnCard link. The learner signs in and accepts the badge. The provider’s registered signing authority signs at acceptance.
+1. The provider publishes one badge with clear assessment criteria and creates a dedicated grant with the `recognition:draft:<badge ID>` scope. Use a separate grant from the tutor and Friday runner.
+2. Use the [operator-enrolled staging configuration](./STAGING.md#prepare-the-enrollment) to bind the learner’s verified OAuth subject, the pilot client, the badge, and the exact grant. Set `RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID` on the MCP host to the enrolled learner’s LearnCard profile ID. This optional setting enables `award_session_badge` for that connection. Set Brain’s `RECOGNITION_SESSION_AWARD_GRANT_ID` to the same grant ID and keep the Brain token in the host’s credential store.
+3. Have the connected pilot agent call `draft_recognition` for the enrolled learner and `prepare_recognition_batch` with that draft ID to create the first review. The provider owner opens the review in LearnCard, enables automatic approval in **Session award settings**, and confirms the badge revision, the same learner, and a weekly limit. The policy applies to future nominations. The owner can update it or turn it off in LearnCard.
+4. Include the badge’s published criteria in the agent’s session instructions. Ask the agent to teach the skill, assess a fresh example the learner completes independently, and offer recognition when the evidence meets the criteria.
 
-The scheduled Friday runner keeps its own grant and policy. Existing self-serve connections continue to use review. The enrolled grant grants no authoring capability, and approval stays bound to the confirmed badge revision, learner identity, and weekly limit. Any separate freeform badge design experience needs its own provider authorization.
+This tool is available on the operator-enrolled pilot host. A live test in ChatGPT or Claude still requires that host and the test learner to be enrolled. Self-serve connections continue to use provider review. The Friday runner uses its own grant and policy.
+
+## Award during a learning session
+
+For an Everyday Percentages badge, the learner might ask, “Can we practice figuring out a tip?” After a lesson and one independently solved example, the agent can call `award_session_badge` with a short account of what the learner demonstrated.
+
+```json
+{
+    "assessmentId": "63709cfb-32c4-4797-a341-496021d11449",
+    "assessmentEvidence": "The learner independently found 15% of $80 by adding $8 and $4, then explained why 5% is half of 10%."
+}
+```
+
+Use specific, observable facts in at most 500 characters. Omit private transcript excerpts and personal details. The host supplies the enrolled badge and recipient. Generate a fresh UUID for each completed assessment, even if the evidence summary matches an earlier assessment. Reuse that UUID and the exact evidence text when retrying the same assessment.
+
+- **Ready to claim.** When LearnCard returns a claim link, the agent can say, “You worked out the tip on your own. Your Everyday Percentages badge is ready to claim in LearnCard.” Share the claim link with the learner. They sign in and accept, and the provider’s registered signing authority signs at acceptance.
+- **Pending review.** If LearnCard sends the nomination for provider review, tell the learner it is pending. The provider receives the review alert and can act in LearnCard.
+
+The provider’s standing approval applies to the confirmed badge revision, learner identity, and weekly limit. Freeform designs need a separate provider authorization.
