@@ -40,6 +40,7 @@ import SegmentedControl from './SegmentedControl';
 import { useAppGrantEditor, type GrantEditor } from './useAppGrantEditor';
 import {
     appInitials,
+    applyEdits,
     areaRows,
     areaTitle,
     credentialWriteRows,
@@ -168,20 +169,28 @@ const YourInfoAreas: React.FC<{ record: ConsentedContract; editor: GrantEditor }
     );
 };
 
-/** Opens the full contract editor, for profile details and verifiable data. */
+/**
+ * Opens the full contract editor, for profile details and verifiable data. It opens on
+ * the terms on screen (with any change still saving) and its save goes through the page's
+ * queue as just what it changed, so it can't undo a change saved meanwhile.
+ */
 const openFullEditor = (
     newModal: ReturnType<typeof useModal>['newModal'],
     closeModal: () => void,
-    record: ConsentedContract
+    record: ConsentedContract,
+    editor: GrantEditor
 ) =>
     newModal(
         <div className="flex h-[80vh] w-full max-w-[450px] flex-col overflow-hidden rounded-[20px] bg-white">
             <ConsentFlowPrivacyAndData
                 contractDetails={record.contract}
-                terms={record.terms}
+                terms={editor.terms}
                 setTerms={() => {}}
                 isPostConsent
                 embedded
+                onSubmitTerms={(edited, initial) =>
+                    editor.save(latest => applyEdits(latest, initial, edited))
+                }
                 termsUri={record.uri}
                 ownerDid={record.contract.owner?.did}
                 onSaved={closeModal}
@@ -256,7 +265,7 @@ const LearnCardData: React.FC<{ record: ConsentedContract; editor: GrantEditor }
             {hasProfileData && (
                 <button
                     type="button"
-                    onClick={() => openFullEditor(newModal, closeModal, record)}
+                    onClick={() => openFullEditor(newModal, closeModal, record, editor)}
                     className="flex min-h-11 items-center justify-between gap-2 text-start text-sm font-medium text-grayscale-900"
                 >
                     {m['consentFlow.privacyData.sharePersonalData']()}

@@ -250,3 +250,25 @@ export const appInitials = (name: string): string =>
         .slice(0, 2)
         .map(word => word[0]?.toUpperCase() ?? '')
         .join('') || '?';
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Applies what an editor changed (`edited` against the `initial` it opened with) to
+ * `latest`, leaving everything it didn't touch as `latest` has it. A changed list or
+ * value is taken whole from `edited`.
+ */
+export const applyEdits = <T>(latest: T, initial: T, edited: T): T => {
+    if (sameValue(initial, edited)) return latest;
+    if (!isPlainObject(initial) || !isPlainObject(edited) || !isPlainObject(latest)) return edited;
+    const next: Record<string, unknown> = { ...latest };
+    for (const key of new Set([...Object.keys(initial), ...Object.keys(edited)])) {
+        if (sameValue(initial[key], edited[key])) continue;
+        if (edited[key] === undefined) delete next[key];
+        else next[key] = applyEdits(latest[key], initial[key], edited[key]);
+    }
+    return next as T;
+};

@@ -58,6 +58,12 @@ type ConsentFlowPrivacyAndDataProps = {
 
     embedded?: boolean;
     onSaved?: () => void;
+    /**
+     * LC-2462: saves the edit instead of this component writing the whole terms itself, so
+     * a page with its own save queue can apply only what changed here (edited against
+     * initial) on top of its latest saved terms. Resolves whether it saved.
+     */
+    onSubmitTerms?: (edited: ConsentFlowTerms, initial: ConsentFlowTerms) => Promise<boolean>;
     onCancel?: () => void;
 
     // Optional: pass these directly to avoid lookup issues
@@ -77,6 +83,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
 
     embedded = false,
     onSaved,
+    onSubmitTerms,
     onCancel,
 
     termsUri: propTermsUri,
@@ -600,6 +607,12 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                 }
                 actionButtonColorClass={embedded ? 'bg-emerald-600' : undefined}
                 onActionButtonClick={async () => {
+                    if (isPostConsent && isUpdated && onSubmitTerms) {
+                        if (!(await onSubmitTerms(terms, initialTerms))) return;
+                        if (embedded) onSaved?.();
+                        else closeModal();
+                        return;
+                    }
                     if (isPostConsent && isUpdated) {
                         try {
                             let needsReconnect = false;

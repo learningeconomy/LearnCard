@@ -189,6 +189,36 @@ describe('ConsentFlowPrivacyAndData HCP access (LC-2421)', () => {
     });
     afterEach(cleanup);
 
+    it('hands the edit to onSubmitTerms instead of saving it itself', async () => {
+        const onSubmitTerms = vi.fn().mockResolvedValue(true);
+        const onSaved = vi.fn();
+        const initial = {
+            read: { credentials: { categories: {} }, personal: {} },
+            write: { credentials: { categories: {} }, personal: {} },
+            hcp: { categories: ['goals_and_constraints', 'health_context'] },
+        };
+        render(
+            <ConsentFlowPrivacyAndData
+                contractDetails={hcpDetails}
+                terms={initial}
+                setTerms={vi.fn()}
+                isPostConsent
+                embedded
+                onSaved={onSaved}
+                onSubmitTerms={onSubmitTerms}
+            />
+        );
+        fireEvent.click(screen.getByRole('switch', { name: 'Health' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+        await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+        const [edited, from] = onSubmitTerms.mock.calls[0];
+        expect(edited.hcp).toEqual({ categories: ['goals_and_constraints'] });
+        expect(from).toEqual(initial);
+        expect(state.updateTerms).not.toHaveBeenCalled();
+        expect(state.allowHcp).not.toHaveBeenCalled();
+    });
+
     it('saves a category switched off without issuing another grant', async () => {
         showHcp(['goals_and_constraints', 'health_context']);
         fireEvent.click(screen.getByRole('switch', { name: 'Health' }));

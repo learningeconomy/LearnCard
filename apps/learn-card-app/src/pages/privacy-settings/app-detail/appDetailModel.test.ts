@@ -3,6 +3,7 @@ import type { ConsentFlowContract, ConsentFlowTerms } from '@learncard/types';
 
 import {
     APP_AREAS,
+    applyEdits,
     areaRows,
     areaTitle,
     areaTitlesFor,
@@ -220,5 +221,37 @@ describe('earlierEnd', () => {
         expect(earlierEnd(undefined, b)).toBe(b);
         expect(earlierEnd(a, null)).toBe(a);
         expect(earlierEnd(undefined, null)).toBeUndefined();
+    });
+});
+
+describe('applyEdits', () => {
+    const base = {
+        read: { personal: { name: 'Ada' }, credentials: { categories: { A: { sharing: true } } } },
+        hcp: { categories: ['general_preferences', 'coordination_context'] },
+    };
+
+    it('applies only what the editor changed onto the latest terms', () => {
+        const latest = { ...base, hcp: { categories: ['coordination_context'] } };
+        const edited = { ...base, read: { ...base.read, personal: { name: 'Ada L.' } } };
+        expect(applyEdits(latest, base, edited)).toEqual({
+            read: {
+                personal: { name: 'Ada L.' },
+                credentials: { categories: { A: { sharing: true } } },
+            },
+            hcp: { categories: ['coordination_context'] },
+        });
+    });
+
+    it('returns the latest terms untouched when nothing was edited', () => {
+        const latest = { ...base, hcp: { categories: [] as string[] } };
+        expect(applyEdits(latest, base, structuredClone(base))).toBe(latest);
+    });
+
+    it('drops a key the editor removed and takes a changed list whole', () => {
+        const edited = { read: base.read, hcp: { categories: ['general_preferences'] } };
+        const initial = { ...base, extra: 1 } as typeof base & { extra?: number };
+        const out = applyEdits({ ...initial }, initial, edited as typeof initial);
+        expect(out).not.toHaveProperty('extra');
+        expect(out.hcp.categories).toEqual(['general_preferences']);
     });
 });

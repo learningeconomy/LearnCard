@@ -22,6 +22,12 @@ const state = vi.hoisted(() => ({
     reviewAudience: vi.fn(),
     grants: [] as unknown[],
     grantsPending: false,
+    // The props the personal-data editor modal was opened with.
+    fullEditor: null as null | {
+        terms: ConsentFlowTerms;
+        onSubmitTerms: (edited: ConsentFlowTerms, initial: ConsentFlowTerms) => Promise<boolean>;
+        onSaved: () => void;
+    },
     // What live sync fills in for a category, as getTermsWithSharedUrisForWallet does.
     liveUris: {} as Record<string, string[]>,
     // The read setter from the first render, as the AI sessions modal keeps it.
@@ -121,7 +127,12 @@ vi.mock('../../consentFlow/ConsentFlowReadSharing', () => ({
         return null;
     },
 }));
-vi.mock('../../consentFlow/ConsentFlowPrivacyAndData', () => ({ default: () => null }));
+vi.mock('../../consentFlow/ConsentFlowPrivacyAndData', () => ({
+    default: (props: unknown) => {
+        state.fullEditor = props as typeof state.fullEditor;
+        return null;
+    },
+}));
 vi.mock('../../../components/data-sharing/XApiDataFeedModal', () => ({ default: () => null }));
 vi.mock('../../../components/contract-requests/AddReferralOutcomeButton', () => ({
     AddReferralOutcomeButton: () => null,
@@ -220,6 +231,7 @@ describe('AppDetailPage', () => {
         state.setRead = null;
         state.grants = [];
         state.grantsPending = false;
+        state.fullEditor = null;
         state.liveUris = {};
         state.records = [record()];
         state.updateTerms.mockResolvedValue(true);
@@ -728,5 +740,48 @@ describe('AppDetailPage', () => {
             show();
             expect(screen.queryByText(/also stops Claude Code suggesting/)).toBeNull();
         });
+    });
+});
+
+describe('AppDetailPage personal-data editor', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        state.fullEditor = null;
+        state.grants = [];
+        state.updateTerms.mockResolvedValue(true);
+        state.reviewAudience.mockResolvedValue(undefined);
+        state.cannotUse.mockResolvedValue([]);
+        state.allowHcp.mockResolvedValue(undefined);
+    });
+    afterEach(cleanup);
+
+    it('keeps an area turned off while saving when the editor saves a profile change', async () => {
+        const base = record({ hcp: ['general_preferences', 'coordination_context'] });
+        base.contract.contract.read.personal = { name: { required: false } } as never;
+        state.records = [base];
+        let release = () => {};
+        state.updateTerms.mockImplementationOnce(
+            () =>
+                new Promise(resolve => {
+                    release = () => resolve(true);
+                })
+        );
+        show();
+        fireEvent.click(areaSwitch('How I like to talk'));
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(1));
+
+        // While that saves, open the editor and save a profile change in it.
+        fireEvent.click(screen.getByRole('button', { name: /personal/i }));
+        render(<>{state.modal}</>);
+        const opened = state.fullEditor!;
+        const edited = structuredClone(opened.terms);
+        edited.read.personal = { name: 'Ada' };
+        const saving = act(() => opened.onSubmitTerms(edited, opened.terms));
+        release();
+        await saving;
+
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(2));
+        expect(submitted(1).hcp?.categories).toEqual(['coordination_context']);
+        expect(submitted(1).read.personal).toEqual({ name: 'Ada' });
     });
 });
