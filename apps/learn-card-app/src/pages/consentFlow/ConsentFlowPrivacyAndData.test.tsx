@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
     presentToast: vi.fn(),
     invalidateQueries: vi.fn(),
     grants: [] as unknown[],
+    consentedContract: undefined as { expiresAt?: string } | undefined,
 }));
 
 vi.mock('learn-card-base', () => ({
@@ -38,7 +39,11 @@ vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
     useBrandingConfig: () => ({ name: 'LearnCard' }),
 }));
 vi.mock('./useConsentFlow', () => ({
-    default: () => ({ updateTerms: state.updateTerms, updatingTerms: false }),
+    default: () => ({
+        updateTerms: state.updateTerms,
+        updatingTerms: false,
+        consentedContract: state.consentedContract,
+    }),
 }));
 vi.mock('../../hooks/useGuardianGate', () => ({
     default: () => ({ guardedAction: async (action: () => unknown) => action() }),
@@ -126,6 +131,27 @@ describe('ConsentFlowPrivacyAndData write permissions', () => {
         expect(within(toggleRow).getByText(checked ? 'Active' : 'Off')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     });
+
+    it.each([false, true])(
+        'keeps a time-limited consent time-limited when saving (LC-2462, direct update=%s)',
+        async direct => {
+            const until = '2999-01-01T00:00:00.000Z';
+            state.consentedContract = { expiresAt: until };
+            showPrivacyAndData({ Achievement: false, 'AI Insight': true }, direct);
+            fireEvent.click(screen.getByRole('switch'));
+            fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+            const update = direct ? state.directUpdateTerms : state.updateTerms;
+            await waitFor(() => expect(update).toHaveBeenCalledOnce());
+            if (direct) expect(update.mock.calls[0][0].expiresAt).toBe(until);
+            else
+                expect(update.mock.calls[0][1]).toEqual({
+                    oneTimeShare: false,
+                    customDuration: until,
+                });
+            state.consentedContract = undefined;
+        }
+    );
 
     it.each([
         { direct: false, enabled: false },

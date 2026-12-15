@@ -1808,7 +1808,10 @@ export const contractsRouter = t.router({
 
             const changes = {
                 terms,
-                expiresAt,
+                // LC-2462: a blank expiry is "no change", never "until you stop sharing".
+                // Saving terms (e.g. Privacy & data) must not turn a time-limited
+                // consent into an ongoing one; only a real date replaces the expiry.
+                expiresAt: expiresAt?.trim() ? expiresAt : undefined,
                 oneTime,
                 audienceVersion,
                 ...(guardianIdentity

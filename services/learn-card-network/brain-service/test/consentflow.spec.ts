@@ -3453,6 +3453,39 @@ describe('Consent Flow Contracts', () => {
             ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
         });
 
+        it('keeps a time-limited consent time-limited when terms are saved without a new expiry (LC-2462)', async () => {
+            const until = '2999-01-01T00:00:00.000Z';
+            const limitedUri = await userA.clients.fullAuth.contracts.createConsentFlowContract({
+                contract: minimalContract,
+                name: 'time-limited',
+            });
+            const { termsUri: limitedTerms } =
+                await userB.clients.fullAuth.contracts.consentToContract({
+                    contractUri: limitedUri,
+                    terms: minimalTerms,
+                    expiresAt: until,
+                });
+            const expiry = async () => (await getContractTermsByUri(limitedTerms))?.terms.expiresAt;
+            expect(await expiry()).toBe(until);
+
+            for (const blank of ['', '   ', undefined]) {
+                await userB.clients.fullAuth.contracts.updateConsentedContractTerms({
+                    uri: limitedTerms,
+                    terms: minimalTerms,
+                    ...(blank === undefined ? {} : { expiresAt: blank }),
+                });
+                expect(await expiry()).toBe(until);
+            }
+
+            const sooner = '2998-01-01T00:00:00.000Z';
+            await userB.clients.fullAuth.contracts.updateConsentedContractTerms({
+                uri: limitedTerms,
+                terms: minimalTerms,
+                expiresAt: sooner,
+            });
+            expect(await expiry()).toBe(sooner);
+        });
+
         it('should allow you to update terms', async () => {
             await expect(
                 userB.clients.fullAuth.contracts.updateConsentedContractTerms({
