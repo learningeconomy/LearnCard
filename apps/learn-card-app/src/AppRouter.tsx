@@ -48,6 +48,7 @@ import {
     redirectStore,
 } from 'learn-card-base';
 import { useAppAuth } from './providers/AuthCoordinatorProvider';
+import { useRecoverySetupAutoOpen } from './components/recovery/useRecoverySetupAutoOpen';
 import { useAuthStatus } from 'learn-card-base';
 import { OfflineBootGate } from './components/network-listener/OfflineBootGate';
 import { connectivityStore } from 'learn-card-base';
@@ -94,8 +95,24 @@ const AppRouter: React.FC = () => {
         classLinkSignInHandoff: signInHandoff,
         classLinkDestinationProgress,
         onClassLinkSignInComplete,
+        capabilities,
+        recoveryMethodCount,
+        openRecoverySetup: openRecoverySetupFromApp,
     } = useAppAuth();
     const showDestinationProgress = classLinkDestinationProgress && !isShareViewer;
+    // App-wide, not only on the dashboard: onboarding can end on a pending claim or a
+    // consent flow, and those accounts still need the one-time recovery setup.
+    const readyForRecoveryPrompt =
+        walletReady && !isShareViewer && coordinatorState.status === 'ready';
+    useRecoverySetupAutoOpen({
+        did: readyForRecoveryPrompt ? coordinatorState.did : undefined,
+        recoverySupported: capabilities.recovery,
+        recoveryMethodCount,
+        escrowEnrollment: readyForRecoveryPrompt ? coordinatorState.escrowEnrollment : undefined,
+        contactShared:
+            readyForRecoveryPrompt && coordinatorState.authUser?.recoveryContactShared === true,
+        openRecoverySetup: openRecoverySetupFromApp,
+    });
 
     // Initial-load gate: when true, render the loader instead of <Routes>.
     //

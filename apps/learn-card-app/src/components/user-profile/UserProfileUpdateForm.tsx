@@ -18,7 +18,6 @@ import {
     currentUserStore,
     useSQLiteStorage,
     useWallet,
-    getNotificationsEndpoint,
     useGetProfile,
     switchedProfileStore,
     useModal,
@@ -253,7 +252,6 @@ const UserProfileUpdateForm: React.FC<UserProfileUpdateFormProps> = ({
             const updatedProfile = await wallet.invoke.updateProfile({
                 displayName: name ?? '',
                 image: photo ?? '',
-                notificationsWebhook: getNotificationsEndpoint(),
                 dob: dob ?? '',
                 role: role ?? '',
                 country: country ?? '',

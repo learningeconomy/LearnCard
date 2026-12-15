@@ -1,7 +1,10 @@
+import { createHmac } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { createServer } from 'node:http';
-import { RegExpTransformer } from '@learncard/helpers';
+import { canonicalizeCredentialJson, RegExpTransformer } from '@learncard/helpers';
 import {
+    RECOGNITION_DRAFT_GRANT_HEADER,
+    RECOGNITION_FRIDAY_RUN_HEADER,
     RecognitionBatchIdValidator,
     RecognitionBatchInputValidator,
     RecognitionDraftInputValidator,
@@ -11,7 +14,7 @@ import { initTRPC, TRPCError } from '@trpc/server';
 import { createHTTPServer } from '@trpc/server/adapters/standalone';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createRecognitionBrain } from './brain';
+import { createFridayRecognitionBrain, createRecognitionBrain } from './brain';
 
 const templateId = '5e916240-95e0-418b-a429-a87924caf28a';
 const binding = { grantId: 'draft-grant', clientId: 'recognition-client' };
@@ -27,37 +30,78 @@ const draft = {
 };
 const page = { records: [{ boostId: templateId, name: 'Mentorship', status: 'LIVE' } as const] };
 
+const runSecret = 'f'.repeat(64);
+const batch = {
+    batchId: 'b'.repeat(64),
+    draftCount: 1,
+    expiresAt: draft.expiresAt,
+    nominations: [
+        { draftId: draft.draftId, recipientProfileId: input.recipientProfileId, status: 'pending' },
+    ],
+};
+
+const onRequest = vi.fn();
+const onBatch = vi.fn();
 const onList = vi.fn();
 const onDraft = vi.fn();
 const onBinding = vi.fn();
-const onAssembleBatch = vi.fn();
 const onBatchStatus = vi.fn();
 const getBrainCredential = vi.fn();
-const t = initTRPC.context<{ authorization: string | undefined }>().create({
-    transformer: {
-        input: RegExpTransformer,
-        output: { serialize: value => value, deserialize: value => value },
-    },
-});
-const api = t.procedure.use(({ ctx, next }) => {
+const t = initTRPC
+    .context<{
+        authorization?: string;
+        grantId?: string | string[];
+        proof?: string | string[];
+    }>()
+    .create({
+        transformer: {
+            input: RegExpTransformer,
+            output: { serialize: value => value, deserialize: value => value },
+        },
+    });
+const api = t.procedure.use(async ({ ctx, getRawInput, next, path }) => {
     if (ctx.authorization !== `Bearer ${apiToken}`) {
         throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Private Brain response' });
     }
+    const { grantId, proof } = ctx;
+    const match = typeof proof === 'string' && /^(\d{13})\.([a-f0-9]{64})$/.exec(proof);
+    onRequest({
+        grantId,
+        proofPresent: proof !== undefined,
+        matchesScheduler: Boolean(
+            match &&
+            createHmac('sha256', Buffer.from(runSecret, 'hex'))
+                .update(
+                    canonicalizeCredentialJson([
+                        'recognition-friday-v2',
+                        grantId,
+                        Number(match[1]),
+                        path,
+                        await getRawInput(),
+                    ])
+                )
+                .digest('hex') === match[2]
+        ),
+    });
     return next();
 });
 const server = createHTTPServer({
     allowMethodOverride: true,
-    createContext: ({ req }) => ({ authorization: req.headers.authorization }),
+    createContext: ({ req }) => ({
+        authorization: req.headers.authorization,
+        grantId: req.headers[RECOGNITION_DRAFT_GRANT_HEADER],
+        proof: req.headers[RECOGNITION_FRIDAY_RUN_HEADER],
+    }),
     router: t.router({
         recognition: t.router({
             getDraftGrantBinding: api.query(() => onBinding()),
-            assembleBatch: api
-                .input(RecognitionBatchInputValidator)
-                .mutation(() => onAssembleBatch()),
             getBatchStatus: api.input(RecognitionBatchIdValidator).query(() => onBatchStatus()),
             listRecognitionTemplates: api
                 .input(RecognitionTemplateListInputValidator)
                 .query(({ input: options }) => onList(options)),
+            assembleBatch: api
+                .input(RecognitionBatchInputValidator)
+                .mutation(({ input: batchInput }) => onBatch(batchInput)),
             draftRecognition: api
                 .input(RecognitionDraftInputValidator)
                 .mutation(({ input: nomination }) => onDraft(nomination)),
@@ -83,6 +127,7 @@ afterAll(async () => {
 beforeEach(() => {
     vi.resetAllMocks();
     getBrainCredential.mockResolvedValue(apiToken);
+    onBatch.mockReturnValue(batch);
     onList.mockReturnValue(page);
     onDraft.mockReturnValue(draft);
     onBinding.mockReturnValue({ grantId: binding.grantId });
@@ -180,7 +225,7 @@ describe('Recognition Brain client', () => {
         const notFound = () => {
             throw new TRPCError({ code: 'NOT_FOUND', message: 'Private Brain response' });
         };
-        onAssembleBatch.mockImplementation(notFound);
+        onBatch.mockImplementation(notFound);
         onBatchStatus.mockImplementation(notFound);
         const brain = createRecognitionBrain({ brainUrl, getBrainCredential });
 
@@ -201,6 +246,11 @@ describe('Recognition Brain client', () => {
     it.each([
         ['FORBIDDEN', 'forbidden', 'This badge template is unavailable.'],
         ['NOT_FOUND', 'forbidden', 'This badge template is unavailable.'],
+        [
+            'CONFLICT',
+            'invalid_request',
+            'This nomination identifier is already in use. Retry with the original details.',
+        ],
         ['TOO_MANY_REQUESTS', 'rate_limited', 'The Recognition draft limit was reached.'],
         [
             'INTERNAL_SERVER_ERROR',
@@ -217,5 +267,70 @@ describe('Recognition Brain client', () => {
             code: expected,
             message,
         });
+    });
+});
+
+describe('Friday Recognition Brain client', () => {
+    it('sends scheduler proof for drafts and batches only through the configured Friday client', async () => {
+        const interactive = createRecognitionBrain({ brainUrl, getBrainCredential });
+        const friday = createFridayRecognitionBrain({
+            brainUrl,
+            binding,
+            draftToken: apiToken,
+            runSecret,
+        });
+        const manual = createFridayRecognitionBrain({
+            brainUrl,
+            binding,
+            draftToken: apiToken,
+        });
+        const batchInput = { draftIds: [draft.draftId] };
+
+        await expect(interactive.draftRecognition(binding, input)).resolves.toEqual(draft);
+        await expect(interactive.assembleBatch(binding, batchInput)).resolves.toEqual(batch);
+        await expect(friday.draftRecognition(binding, input)).resolves.toEqual(draft);
+        await expect(friday.assembleBatch(binding, batchInput)).resolves.toEqual(batch);
+        await expect(manual.assembleBatch(binding, batchInput)).resolves.toEqual(batch);
+
+        const ordinary = { grantId: binding.grantId, proofPresent: false, matchesScheduler: false };
+        const scheduled = { grantId: binding.grantId, proofPresent: true, matchesScheduler: true };
+        expect(onRequest.mock.calls).toEqual([
+            [ordinary],
+            [ordinary],
+            [scheduled],
+            [scheduled],
+            [ordinary],
+        ]);
+    });
+
+    it('rejects a different grant or client binding before requesting Brain', async () => {
+        const friday = createFridayRecognitionBrain({
+            brainUrl,
+            binding,
+            draftToken: apiToken,
+            runSecret,
+        });
+        await expect(
+            friday.draftRecognition({ ...binding, grantId: 'other-grant' }, input)
+        ).rejects.toMatchObject({ code: 'unauthorized' });
+        await expect(
+            friday.assembleBatch(
+                { ...binding, clientId: 'other-client' },
+                { draftIds: [draft.draftId] }
+            )
+        ).rejects.toMatchObject({ code: 'unauthorized' });
+        expect(onRequest).not.toHaveBeenCalled();
+    });
+
+    it('rejects invalid configured proof before requesting Brain', () => {
+        expect(() =>
+            createFridayRecognitionBrain({
+                brainUrl,
+                binding,
+                draftToken: apiToken,
+                runSecret: 'invalid',
+            })
+        ).toThrow(TypeError);
+        expect(onRequest).not.toHaveBeenCalled();
     });
 });

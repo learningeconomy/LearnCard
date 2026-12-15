@@ -1,4 +1,6 @@
 import type { Plugin, ViteDevServer } from 'vite';
+import { renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /**
  * Playwright and `lc verify` treat "the HTML document is 200" as ready. On a cold Vite
@@ -186,30 +188,118 @@ const warmupByServer: WeakMap<ViteDevServer, Promise<void>> = ((
     globalThis as Record<symbol, unknown>
 )[WARMUP_REGISTRY] ??= new WeakMap()) as WeakMap<ViteDevServer, Promise<void>>;
 
+type WarmupPhase =
+    | 'warmup-seed'
+    | 'warmup-seed-idle'
+    | 'warmup-prime'
+    | 'warmup-prime-idle'
+    | 'warmup-http-crawl'
+    | 'warmup-final-idle'
+    | 'warmup-total';
+type WarmupTiming = {
+    phase: WarmupPhase;
+    status: 'running' | 'passed' | 'failed';
+    durationMs: number;
+};
+
+/** Record only fixed phase names and durations; diagnostic failures never change warmup. */
+const createWarmupTimings = (directory: string | undefined) => {
+    const timings: WarmupTiming[] = [];
+    const active = new Map<WarmupTiming, number>();
+    let unavailable = false;
+    const save = (): void => {
+        if (!directory || unavailable) return;
+        const now = performance.now();
+        for (const [timing, started] of active) timing.durationMs = Math.round(now - started);
+        const path = join(directory, 'warmup-timings.json');
+        const temporary = `${path}.${process.pid}.tmp`;
+        try {
+            writeFileSync(temporary, `${JSON.stringify(timings, null, 2)}\n`, { mode: 0o600 });
+            renameSync(temporary, path);
+        } catch {
+            unavailable = true;
+            console.error('[warm] Could not save warmup timings; continuing without them.');
+        }
+    };
+    const start = (phase: WarmupPhase) => {
+        const timing: WarmupTiming = { phase, status: 'running', durationMs: 0 };
+        timings.push(timing);
+        active.set(timing, performance.now());
+        save();
+        return (status: 'passed' | 'failed'): void => {
+            timing.durationMs = Math.round(performance.now() - active.get(timing)!);
+            timing.status = status;
+            active.delete(timing);
+            save();
+        };
+    };
+    const measure = async <T>(phase: WarmupPhase, action: () => Promise<T>): Promise<T> => {
+        const finish = start(phase);
+        try {
+            const value = await action();
+            finish('passed');
+            return value;
+        } catch (error) {
+            finish('failed');
+            throw error;
+        }
+    };
+    return { start, measure, save };
+};
+
 export const warmViteDevServer = async (server: ViteDevServer): Promise<void> => {
     const existing = warmupByServer.get(server);
     if (existing) return existing;
     const warmup = (async () => {
         const started = performance.now();
-        for (const url of DEV_SERVER_WARMUP_URLS) await server.warmupRequest(url);
-        // warmupRequest only waits for that URL. Static imports are queued as further
-        // warmup work and would otherwise still be transforming when /__lc-dev-ready
-        // flipped, so the first Firefox document could hang on Loading.
-        await server.environments.client.waitForRequestsIdle();
-        const afterSeed = Math.round(performance.now() - started);
-        console.info(`[warm] warmupRequest+idle in ${afterSeed}ms`);
-        const origin = originForViteServer(server);
-        // The first HTML fetch discovers prebundle entries and can reload. Do that
-        // once, then wait, so the HTTP crawl is not aborted mid-walk.
-        await fetch(`${origin}/developer/sign-in`).catch(() => undefined);
-        await server.environments.client.waitForRequestsIdle();
-        const afterPrime = Math.round(performance.now() - started);
-        console.info(`[warm] primed sign-in+idle in ${afterPrime - afterSeed}ms`);
-        await warmViteDevServerThroughHttp(origin);
-        const afterCrawl = Math.round(performance.now() - started);
-        await server.environments.client.waitForRequestsIdle();
-        const total = Math.round(performance.now() - started);
-        console.info(`[warm] final idle in ${total - afterCrawl}ms; total ${total}ms`);
+        // The verification child receives this before Vite's listening hook can start warmup.
+        // Other dev servers retain their ordinary behavior without a diagnostics file.
+        const timings = createWarmupTimings(process.env.LC_VERIFY_DIRECTORY);
+        const finishTotal = timings.start('warmup-total');
+        const heartbeat = process.env.LC_VERIFY_DIRECTORY
+            ? setInterval(timings.save, 2000)
+            : undefined;
+        heartbeat?.unref();
+        try {
+            await timings.measure('warmup-seed', async () => {
+                for (const url of DEV_SERVER_WARMUP_URLS) await server.warmupRequest(url);
+            });
+            // warmupRequest only waits for that URL. Static imports are queued as further
+            // warmup work and would otherwise still be transforming when /__lc-dev-ready
+            // flipped, so the first Firefox document could hang on Loading.
+            await timings.measure('warmup-seed-idle', () =>
+                server.environments.client.waitForRequestsIdle()
+            );
+            const afterSeed = Math.round(performance.now() - started);
+            console.info(`[warm] warmupRequest+idle in ${afterSeed}ms`);
+            const origin = originForViteServer(server);
+            // The first HTML fetch discovers prebundle entries and can reload. Do that
+            // once, then wait, so the HTTP crawl is not aborted mid-walk.
+            await timings
+                .measure('warmup-prime', async () => {
+                    const response = await fetch(`${origin}/developer/sign-in`);
+                    if (!response.ok) throw new Error('Warmup prime request failed');
+                })
+                .catch(() => undefined);
+            await timings.measure('warmup-prime-idle', () =>
+                server.environments.client.waitForRequestsIdle()
+            );
+            const afterPrime = Math.round(performance.now() - started);
+            console.info(`[warm] primed sign-in+idle in ${afterPrime - afterSeed}ms`);
+            await timings.measure('warmup-http-crawl', () => warmViteDevServerThroughHttp(origin));
+            const afterCrawl = Math.round(performance.now() - started);
+            await timings.measure('warmup-final-idle', () =>
+                server.environments.client.waitForRequestsIdle()
+            );
+            const total = Math.round(performance.now() - started);
+            console.info(`[warm] final idle in ${total - afterCrawl}ms; total ${total}ms`);
+            finishTotal('passed');
+        } catch (error) {
+            finishTotal('failed');
+            throw error;
+        } finally {
+            if (heartbeat) clearInterval(heartbeat);
+        }
     })();
     // The plugin's listen hook and verification/server.ts both call this for the same
     // server; share one warmup instead of crawling twice concurrently. Forget a failed

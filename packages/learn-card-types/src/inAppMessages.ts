@@ -240,7 +240,7 @@ export const inAppMessageFrequencyValidator = z
 export type InAppMessageFrequency = z.infer<typeof inAppMessageFrequencyValidator>;
 
 export const inAppMessagePresentationValidator = z
-    .enum(['modal', 'banner', 'toast', 'story', 'iframe'])
+    .enum(['modal', 'banner', 'toast', 'story', 'iframe', 'tour'])
     .default('modal');
 export type InAppMessagePresentation = z.infer<typeof inAppMessagePresentationValidator>;
 
@@ -302,6 +302,18 @@ export const inAppMessageInternalPathValidator = z
         'A single-slash app-relative path without whitespace or backslashes is required'
     );
 
+export const inAppMessageTourStepValidator = z.object({
+    anchor: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, 'A stable anchor ID is required'),
+    route: z
+        .string()
+        .refine(isSafeInAppMessagePath, 'An app-relative route is required')
+        .optional(),
+    title: z.string().trim().min(1),
+    body: z.string().optional(),
+    actionLabel: z.string().trim().min(1).optional(),
+});
+export type InAppMessageTourStep = z.infer<typeof inAppMessageTourStepValidator>;
+
 export const inAppMessageIframeValidator = z
     .object({
         url: inAppMessageHttpsUrlValidator,
@@ -352,6 +364,7 @@ export const inAppMessageAuthoringValidator = z
         body: z.string().optional(),
         actions: z.array(inAppMessageActionValidator).default([]),
         steps: z.array(inAppMessageStepValidator).optional(),
+        tour: z.object({ steps: z.array(inAppMessageTourStepValidator).min(1) }).optional(),
         iframe: inAppMessageIframeValidator.optional(),
         locales: inAppMessageLocalesValidator.optional(),
         /** Targeting predicate tree. Omitted → matches everyone. */
@@ -363,6 +376,29 @@ export const inAppMessageAuthoringValidator = z
     })
     .passthrough()
     .superRefine((message, ctx) => {
+        if ((message.presentation === 'tour') !== Boolean(message.tour)) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ['tour'],
+                message: message.tour ? 'Only tours can define tour steps' : 'Tours require steps',
+            });
+        }
+        if (message.presentation === 'tour') {
+            if (!message.dismissible) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ['dismissible'],
+                    message: 'Tours must allow dismissal',
+                });
+            }
+            if (message.actions.length) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ['actions'],
+                    message: 'Tours use step controls and cannot define message buttons',
+                });
+            }
+        }
         if (message.presentation === 'story') {
             message.steps?.slice(0, -1).forEach((step, index) => {
                 if (step.actions !== undefined) {

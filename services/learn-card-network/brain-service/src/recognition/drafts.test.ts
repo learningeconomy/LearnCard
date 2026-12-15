@@ -39,6 +39,28 @@ describe('recognition drafts', () => {
         await expect(getRecognitionDraft(scope, draftId)).resolves.toBeNull();
     });
 
+    it('keeps a past draft manual when the same scheduled request is retried after opt-in', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-04T14:50:00Z'));
+        const scheduled = { ...input, idempotencyKey: 'c'.repeat(64) };
+        const prior = await createRecognitionDraft(scope, scheduled);
+        vi.setSystemTime(new Date('2026-12-04T15:00:00Z'));
+        const version = 'b77e5f51-f8c4-487e-b9f0-a89fad93cde4';
+        await expect(createRecognitionDraft(scope, scheduled, version)).resolves.toEqual(prior);
+        expect(await getRecognitionDraft(scope, prior.draftId)).not.toHaveProperty(
+            'automaticPolicyVersion'
+        );
+        const fresh = await createRecognitionDraft(
+            scope,
+            { ...scheduled, idempotencyKey: 'd'.repeat(64) },
+            version
+        );
+        expect(await getRecognitionDraft(scope, fresh.draftId)).toMatchObject({
+            automaticPolicyVersion: version,
+            createdAt: '2026-12-04T15:00:00.000Z',
+        });
+    });
+
     it('deduplicates concurrent retries without replacing the draft or extending its expiry', async () => {
         vi.useFakeTimers({ toFake: ['Date'] });
         vi.setSystemTime(new Date('2026-12-04T15:00:00Z'));

@@ -138,8 +138,11 @@ export type DashboardRecoveryPromptViewModel = {
     recoveryMethodCount: number | null;
     activationPending: boolean;
     totalCredentialCount: number | null;
+    protectStepOffered?: boolean;
     escrowEnrolled?: boolean;
     pinEnabled?: boolean | null;
+    /** The sealed school address became shared (LC-2485). */
+    contactShared?: boolean;
     onSetupPin?: () => void;
     onSetup: (options: {
         initialMethod: RecoverySetupType;

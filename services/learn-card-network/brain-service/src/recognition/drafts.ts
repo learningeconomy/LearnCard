@@ -85,11 +85,21 @@ return { 'receipt', ARGV[1] }
 /** Store a scoped intent without issuing a badge or modifying the credential graph. */
 export const createRecognitionDraft = async (
     scope: RecognitionDraftScope,
-    input: RecognitionDraftInput
+    input: RecognitionDraftInput,
+    automaticPolicyVersion?: string
 ): Promise<RecognitionDraftReceipt> => {
     const draftId = randomUUID();
-    const expiresAt = new Date(Date.now() + DRAFT_TTL_SECONDS * 1000).toISOString();
-    const draft = RecognitionDraftValidator.parse({ ...input, ...scope, expiresAt });
+    const now = Date.now();
+    const expiresAt = new Date(now + DRAFT_TTL_SECONDS * 1000).toISOString();
+    const draft = RecognitionDraftValidator.parse({
+        ...input,
+        ...scope,
+        expiresAt,
+        ...(automaticPolicyVersion && {
+            automaticPolicyVersion,
+            createdAt: new Date(now).toISOString(),
+        }),
+    });
     const redis = cache.redis ?? cache.node;
     const payload = JSON.stringify(draft);
     const receipt = { draftId, expiresAt };

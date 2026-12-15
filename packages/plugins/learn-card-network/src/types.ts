@@ -14,6 +14,10 @@ import type {
     CampaignAudienceResult,
     RecognitionDraftInput,
     RecognitionDraftReceipt,
+    RecognitionScheduleApprovalPolicyResult,
+    RecognitionScheduleApprovalSettings,
+    RecognitionScheduleApprovalSettingsInput,
+    RecognitionSetScheduleApprovalPolicyInput,
     RecognitionTemplateList,
     RecognitionTemplateListInput,
 } from '@learncard/types';
@@ -36,6 +40,7 @@ import type {
     SendContractRequestResult,
     ContractRequest,
     ContractSentRequest,
+    PaginatedContractSentRequests,
     ConsentFlowContractRequestForProfile,
     GuardianApprovalRequestStatus,
 } from '@learncard/types';
@@ -1000,8 +1005,14 @@ export type LearnCardNetworkPluginMethods = {
         childProfileId?: string
     ) => Promise<boolean>;
 
-    /** A request addressed to an email has no `profile` until it is accepted. */
+    /** Compatibility array: follows pages, falling back to the legacy array only if paging is unavailable. */
     getContractSentRequests: (contractUri: string) => Promise<ContractSentRequest[]>;
+
+    /** Send order; default 25, maximum 200. Email requests omit `profile` until accepted. */
+    getPaginatedContractSentRequests: (
+        contractUri: string,
+        options?: { limit?: number; cursor?: string }
+    ) => Promise<PaginatedContractSentRequests>;
 
     getRequestStatusForProfile: (
         targetProfileId: string,
@@ -1083,6 +1094,15 @@ export type LearnCardNetworkPluginMethods = {
     listRecognitionTemplates: (
         input?: RecognitionTemplateListInput
     ) => Promise<RecognitionTemplateList>;
+    /** Read Friday approval settings and available nominations as the organization owner. */
+    getRecognitionScheduleApprovalSettings: (
+        input?: RecognitionScheduleApprovalSettingsInput,
+        signal?: AbortSignal
+    ) => Promise<RecognitionScheduleApprovalSettings>;
+    /** Save a Friday approval policy against the revision the organization owner reviewed. */
+    setRecognitionScheduleApprovalPolicy: (
+        input: RecognitionSetScheduleApprovalPolicyInput
+    ) => Promise<RecognitionScheduleApprovalPolicyResult>;
 
     /** Queue 1–100 credentials; workers may start up to a minute later. Use sendCredentialViaInbox for immediate single issuance. */
     sendCredentialsViaInbox: (batch: IssueInboxCredentialBatch) => Promise<InboxBatchReceipt>;

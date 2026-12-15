@@ -1,6 +1,7 @@
 import 'dotenv/config';
 
 import { z } from 'zod';
+import { RecognitionFridayRunSecretValidator } from '@learncard/types';
 import {
     DEFAULT_SKILL_EMBEDDING_DIMENSION,
     DEFAULT_SKILL_EMBEDDING_REGION,
@@ -76,6 +77,12 @@ export const brainServiceEnvironmentShape = {
     RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID: optionalEnvironmentString,
     /** Exact draft grant dedicated to scheduled Friday Recognition notifications. */
     RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID: optionalEnvironmentString,
+    /** Separate 32-byte secret for the private Friday runner. */
+    RECOGNITION_FRIDAY_RUN_SECRET: optionalEnvironmentString.pipe(
+        RecognitionFridayRunSecretValidator.optional()
+    ),
+    /** Exact provider draft grant eligible for owner-configured session awards. */
+    RECOGNITION_SESSION_AWARD_GRANT_ID: optionalEnvironmentString,
     APP_STORE_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_QUEUE_URL: optionalEnvironmentUrl,
@@ -506,6 +513,11 @@ const recognitionOAuthRuntimeEnvironmentSchema = z.object({
     RECOGNITION_SITE_URL: optionalEnvironmentUrl,
     RECOGNITION_OAUTH_BROKER_KEY: optionalEnvironmentString,
     RECOGNITION_OAUTH_SIGNING_KEY: optionalEnvironmentString,
+    RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID: optionalEnvironmentString,
+    RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID: optionalEnvironmentString,
+    RECOGNITION_PILOT_SESSION_RECIPIENT_DID: optionalEnvironmentString,
+    RECOGNITION_PILOT_CLIENT_ID: optionalEnvironmentString,
+    RECOGNITION_PILOT_BOOST_ID: optionalEnvironmentString,
 });
 
 export const getRecognitionOAuthRuntimeEnvironment = () =>
