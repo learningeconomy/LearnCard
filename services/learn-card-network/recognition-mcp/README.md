@@ -2,7 +2,7 @@
 
 Recognition MCP uses `@learncard/mcp` for Streamable HTTP and OAuth discovery. A draft grant can list eligible published templates and save nominations. When configured, it can also prepare a batch review card and check its status. A separate author grant enables previewing, saving, and publishing templates.
 
-For connecting a custom agent or SDK client, see the [Recognition MCP quickstart](./QUICKSTART.md).
+For connecting a custom agent or SDK client, see the [Recognition MCP quickstart](./QUICKSTART.md). For designing and offering badges across learning topics, see [Offer badges during a conversation](./CONVERSATION-BADGES.md).
 
 ## Host integration
 

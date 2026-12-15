@@ -115,7 +115,7 @@ Use the [Dino Track Detective scenario](./SESSION-AWARDS.md#award-during-a-learn
 
 ## Enable creation and offers during a conversation
 
-The [Sky Sleuth demo](./SKY-SLEUTH.md) uses the same staging server and CIMD client. Use a test provider organization with a primary registered signing authority.
+Use the same staging server and enrolled CIMD client for [conversation badges](./CONVERSATION-BADGES.md). Use a test provider organization with a primary registered signing authority. To try another topic, change the agent’s instructions.
 
 ### Let staging learners opt in
 
@@ -128,7 +128,7 @@ Any signed-in learner with a primary LearnCard staging profile can opt in from t
 
     A first-time learner can create their LearnCard account and profile from the same sign-in. After setup, LearnCard returns them to the consent screen. If setup takes more than 10 minutes and the request expires, start Connect again from the chat client. Each new offer is tied to the profile that gave consent.
 
-5. Before inviting others, verify that your test account receives a real badge offer from a regular conversation where you demonstrate a skill. Use the [walkthrough](./SKY-SLEUTH.md) for a sample. Open the returned claim in LearnCard and verify the badge appears in your wallet after you accept it. Repeat from a second staging account to verify that both learners can connect and claim their own offers with the same provider setup.
+5. Before inviting others, verify that your test account receives a real badge offer from a regular conversation where you demonstrate a skill. Use the [conversation examples](./CONVERSATION-BADGES.md#try-a-new-topic). Open the returned claim in LearnCard and verify the badge appears in your wallet after you accept it. Repeat from a second staging account to verify that both learners can connect and claim their own offers with the same provider setup.
 6. To end the open pilot, revoke the dedicated grant in Brain. Confirm that a previously connected session can no longer request an offer. Remove `RECOGNITION_SESSION_DESIGN_SELF_SERVE` from the staging MCP host and redeploy.
 
 ### Enroll one learner for new badge designs

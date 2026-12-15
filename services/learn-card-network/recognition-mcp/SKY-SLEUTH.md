@@ -2,6 +2,8 @@
 
 The learner comes to chat for help understanding a night-sky observation. The agent can recognize the learner’s reasoning and design and offer a badge during that conversation. The learner decides whether to claim it in LearnCard.
 
+See [Offer badges during a conversation](./CONVERSATION-BADGES.md) to try other topics on the same connection.
+
 ## Prepare the session
 
 1. Use an enrolled staging client, one test learner, and a provider organization with a registered signing authority. Have the provider authorize badge creation and offers for that learner with a weekly limit of one to five.
