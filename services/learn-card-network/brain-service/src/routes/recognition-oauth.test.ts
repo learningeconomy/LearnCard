@@ -247,6 +247,7 @@ describe('pilot session badge consent', () => {
     });
 
     describe('session badge design consent', () => {
+        let currentDesignGrant: typeof designGrant;
         const originalDesignEnvironment = {
             DOMAIN_NAME: environment.DOMAIN_NAME,
             LAMBDA_STAGE: environment.LAMBDA_STAGE,
@@ -256,12 +257,13 @@ describe('pilot session badge consent', () => {
         };
 
         beforeEach(() => {
+            currentDesignGrant = designGrant;
             environment.DOMAIN_NAME = 'localhost%3A3000';
             environment.LAMBDA_STAGE = undefined;
             environment.RECOGNITION_SESSION_DESIGN_GRANT_ID = designGrantId;
             environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID = learner.did;
             mocks.getAuthGrantById.mockImplementation(async id => {
-                if (id === designGrantId) return designGrant;
+                if (id === designGrantId) return currentDesignGrant;
                 if (id === grantId) return grant;
             });
             mocks.getProfileByProfileId.mockImplementation(async profileId =>
@@ -296,10 +298,10 @@ describe('pilot session badge consent', () => {
         it('rejects the consent choice after the provider changes the displayed weekly limit', async () => {
             const enrolled = caller();
             const { sessionDesign } = await enrolled.getConsent({ request });
-            mocks.getAuthGrantById.mockResolvedValueOnce({
+            currentDesignGrant = {
                 ...designGrant,
                 scope: 'recognition:session:design:learner:1',
-            });
+            };
 
             await expect(
                 enrolled.decide({ request, sessionDesign: sessionDesign!.enrollmentId })
