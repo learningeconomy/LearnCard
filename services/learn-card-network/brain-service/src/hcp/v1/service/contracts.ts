@@ -109,7 +109,7 @@ export const earlier = (a: string | null, b: string | null): string | null => {
 };
 
 /** When the contract's current duration and expiry end a grant issued at `issuedAt`. */
-const contractLimit = (contract: UsableContract, issuedAt: string): string | null => {
+export const contractLimit = (contract: UsableContract, issuedAt: string): string | null => {
     const ms = DURATION_MS[contract.hcp.duration];
     const byDuration = ms === null ? null : new Date(Date.parse(issuedAt) + ms).toISOString();
     return earlier(byDuration, contract.expiresAt);
