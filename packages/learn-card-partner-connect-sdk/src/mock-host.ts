@@ -279,7 +279,8 @@ const MOCK_STYLES = `
   /* Newest first at the scroll origin, whether the stack grows up or down. */
   display: flex; flex-direction: column-reverse; gap: 10px;
 }
-.lc-mock-stack:empty { display: none; }
+/* Keep the live region available between announcements without reserving space. */
+.lc-mock-stack:empty { padding: 0; }
 .lc-mock-toast {
   position: relative; pointer-events: auto; flex: none; display: flex; align-items: flex-start; gap: 12px;
   width: 100%; padding: 12px 14px 13px 12px; border-radius: 22px;

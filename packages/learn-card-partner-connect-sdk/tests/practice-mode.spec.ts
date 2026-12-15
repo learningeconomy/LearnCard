@@ -137,6 +137,21 @@ test('matches the announced physical corners without changing RTL text direction
     expect((await bounds(pill)).x).toBe(12);
 });
 
+test('keeps the live region accessible between notices without taking space', async ({ page }) => {
+    await page.clock.install();
+    await page.reload();
+    await page.getByRole('button', { name: 'Request identity' }).click();
+    const status = page.getByRole('status');
+    await expect(status).toContainText('practice profile');
+    await page.clock.fastForward(10_000);
+    await page.clock.fastForward(250);
+    await expect(status).toBeEmpty();
+    await expect(status).toHaveCSS('height', '0px');
+
+    await page.getByRole('button', { name: 'Add a practice notice' }).click();
+    await expect(status.getByText('points-1')).toBeInViewport();
+});
+
 test('keeps the latest notice in view past the publish prompt on either edge', async ({ page }) => {
     const notices = page.getByRole('status');
     const add = page.getByRole('button', { name: 'Add a practice notice' });
