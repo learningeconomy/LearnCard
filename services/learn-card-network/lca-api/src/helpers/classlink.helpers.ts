@@ -124,6 +124,9 @@ const claimsValidator = z
     })
     .passthrough();
 
+/** LaunchPad launch tokens carry no nonce from this app. */
+const launchClaimsValidator = claimsValidator.extend({ nonce: nonblank.optional() });
+
 const requireConfig = (): ClassLinkConfig => {
     const config = getClassLinkConfig();
     if (!config) throw new ClassLinkTokenInvalid();
@@ -151,11 +154,41 @@ export const getClassLinkDiscovery = async (): Promise<z.infer<typeof discoveryV
 };
 
 /**
- * Exchange the authorization code server-side without exposing upstream request errors.
- * A rejected code (OAuth 4xx) is `ClassLinkTokenInvalid`; network failures, timeouts, 5xx,
+ * POST to ClassLink's token endpoint without exposing upstream request errors. A rejected
+ * code (OAuth 4xx) is `ClassLinkTokenInvalid`; network failures, timeouts, 5xx,
  * client-registration errors and malformed responses are `ClassLinkProviderUnavailable`.
  * Neither retains the upstream error as a cause.
  */
+const requestClassLinkTokens = async (
+    stage: string,
+    params: Record<string, string>
+): Promise<z.infer<typeof tokenResponseValidator>> => {
+    const config = requireConfig();
+    const discovery = await getClassLinkDiscovery();
+    try {
+        const body = new URLSearchParams({
+            grant_type: 'authorization_code',
+            client_id: config.clientId,
+            client_secret: config.clientSecret,
+            ...params,
+        });
+        const { data } = await axios.post(discovery.token_endpoint, body.toString(), {
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            timeout: 10000,
+            maxRedirects: 0,
+        });
+        return tokenResponseValidator.parse(data);
+    } catch (error) {
+        // Axios errors can retain the secret-bearing form body; never propagate their cause.
+        if (isTokenRequestRejected(error)) {
+            logVerifyFailure(stage, error);
+            throw new ClassLinkTokenInvalid();
+        }
+        throw providerUnavailable(stage, error);
+    }
+};
+
+/** Exchange a code this app requested (PKCE + exact redirect URI) server-side. */
 export const exchangeClassLinkCode = async ({
     code,
     codeVerifier,
@@ -169,30 +202,23 @@ export const exchangeClassLinkCode = async ({
     if (!code || !codeVerifier || !config.redirectUris.includes(redirectUri)) {
         throw new ClassLinkTokenInvalid();
     }
-    const discovery = await getClassLinkDiscovery();
-    try {
-        const body = new URLSearchParams({
-            grant_type: 'authorization_code',
-            client_id: config.clientId,
-            client_secret: config.clientSecret,
-            code,
-            code_verifier: codeVerifier,
-            redirect_uri: redirectUri,
-        });
-        const { data } = await axios.post(discovery.token_endpoint, body.toString(), {
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            timeout: 10000,
-            maxRedirects: 0,
-        });
-        return tokenResponseValidator.parse(data);
-    } catch (error) {
-        // Axios errors can retain the secret-bearing form body; never propagate their cause.
-        if (isTokenRequestRejected(error)) {
-            logVerifyFailure('exchange', error);
-            throw new ClassLinkTokenInvalid();
-        }
-        throw providerUnavailable('exchange', error);
-    }
+    return requestClassLinkTokens('exchange', {
+        code,
+        code_verifier: codeVerifier,
+        redirect_uri: redirectUri,
+    });
+};
+
+/**
+ * Exchange a code ClassLink sent with a LaunchPad launch (IdP-initiated: this app never
+ * requested it, so there is no PKCE verifier or redirect URI to bind). The confidential
+ * client secret is what authenticates the exchange.
+ */
+export const exchangeClassLinkLaunchCode = async (
+    code: string
+): Promise<z.infer<typeof tokenResponseValidator>> => {
+    if (!code) throw new ClassLinkTokenInvalid();
+    return requestClassLinkTokens('launch_exchange', { code });
 };
 
 /**
@@ -203,7 +229,7 @@ export const exchangeClassLinkCode = async ({
  */
 export const verifyClassLinkIdToken = async (
     idToken: string,
-    { nonce }: { nonce: string }
+    binding: { nonce: string } | { launch: true }
 ): Promise<ClassLinkClaims> => {
     const config = requireConfig();
     const discovery = await getClassLinkDiscovery();
@@ -217,12 +243,15 @@ export const verifyClassLinkIdToken = async (
             maxIatSkewSeconds: MAX_IAT_SKEW_SECONDS,
         });
         // Check the nonce before claim shape, so only a token bound to this attempt can
-        // produce the more specific not-rostered error.
-        if (!nonce || payload.nonce !== nonce) {
+        // produce the more specific not-rostered error. A LaunchPad launch token was not
+        // requested by this app, so it has no nonce of ours; its freshness rests on the
+        // single-use code and the iat skew check above.
+        const isLaunch = 'launch' in binding;
+        if (!isLaunch && (!binding.nonce || payload.nonce !== binding.nonce)) {
             logVerifyFailure('binding', { code: 'nonce' });
             throw new ClassLinkTokenInvalid();
         }
-        const parsed = claimsValidator.safeParse(payload);
+        const parsed = (isLaunch ? launchClaimsValidator : claimsValidator).safeParse(payload);
         if (!parsed.success) {
             logVerifyFailure('verify', parsed.error);
             const onlySourcedId = parsed.error.issues.every(

@@ -5,6 +5,7 @@ import axios from 'axios';
 import cache from '@cache';
 import {
     exchangeClassLinkCode,
+    exchangeClassLinkLaunchCode,
     getClassLinkDiscovery,
     getClassLinkEmail,
     verifyClassLinkIdToken,
@@ -248,6 +249,23 @@ describe('ClassLink token verification', () => {
             ).resolves.toMatchObject({ classLink_tenant_id: tenantId });
         }
     );
+    it('accepts a LaunchPad launch token without a nonce', async () => {
+        const token = await sign({ nonce: undefined });
+        await expect(verify(token)).rejects.toBeInstanceOf(ClassLinkTokenInvalid);
+        await expect(verifyClassLinkIdToken(token, { launch: true })).resolves.toMatchObject({
+            classLink_sourcedId: 'student-test',
+        });
+    });
+    it('still checks signature and claims on a launch token', async () => {
+        await expect(
+            verifyClassLinkIdToken(await sign({ nonce: undefined }, otherKey), { launch: true })
+        ).rejects.toBeInstanceOf(ClassLinkTokenInvalid);
+        await expect(
+            verifyClassLinkIdToken(await sign({ nonce: undefined, aud: 'other-client' }), {
+                launch: true,
+            })
+        ).rejects.toBeInstanceOf(ClassLinkTokenInvalid);
+    });
     it('rejects empty expected nonce', async () => {
         await expect(
             verifyClassLinkIdToken(await sign({ nonce: '' }), { nonce: '' })
@@ -480,6 +498,22 @@ describe('discovery and code exchange', () => {
             timeout: 10000,
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         });
+    });
+    it('exchanges a LaunchPad launch code with the client secret only (no PKCE or redirect)', async () => {
+        const result = await exchangeClassLinkLaunchCode('launch+&=');
+        expect(result.id_token).toBe('returned-token');
+        const [url, body] = vi.mocked(axios.post).mock.calls[0]!;
+        expect(url).toBe(discovery.token_endpoint);
+        expect(Object.fromEntries(new URLSearchParams(String(body)))).toEqual({
+            client_id: 'client-test',
+            client_secret: 'secret+&=test',
+            code: 'launch+&=',
+            grant_type: 'authorization_code',
+        });
+    });
+    it('rejects an empty launch code before exchange', async () => {
+        await expect(exchangeClassLinkLaunchCode('')).rejects.toBeInstanceOf(ClassLinkTokenInvalid);
+        expect(axios.post).not.toHaveBeenCalled();
     });
     it('rejects a redirect outside the exact allowlist before exchange', async () => {
         await expect(

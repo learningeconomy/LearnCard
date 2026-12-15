@@ -6,7 +6,11 @@ import {
 } from '../src/routes/classlink';
 import { getClassLinkConfig } from '../src/helpers/classlink.config';
 import { getContinuityStudentStatus } from '../src/helpers/classlinkContext.helpers';
-import { exchangeClassLinkCode, verifyClassLinkIdToken } from '../src/helpers/classlink.helpers';
+import {
+    exchangeClassLinkCode,
+    exchangeClassLinkLaunchCode,
+    verifyClassLinkIdToken,
+} from '../src/helpers/classlink.helpers';
 import {
     ClassLinkProviderUnavailable,
     ClassLinkTokenInvalid,
@@ -76,6 +80,7 @@ vi.mock('../src/helpers/classlink.helpers', async importOriginal => ({
         authorization_endpoint: 'https://school.example/authorize',
     })),
     exchangeClassLinkCode: vi.fn(),
+    exchangeClassLinkLaunchCode: vi.fn(),
     verifyClassLinkIdToken: vi.fn(),
 }));
 vi.mock('@cache', () => ({
@@ -170,6 +175,7 @@ beforeEach(async () => {
     };
     vi.mocked(getClassLinkConfig).mockImplementation(() => config);
     vi.mocked(exchangeClassLinkCode).mockResolvedValue({ id_token: 'private-id-token' });
+    vi.mocked(exchangeClassLinkLaunchCode).mockResolvedValue({ id_token: 'private-id-token' });
     vi.mocked(verifyClassLinkIdToken).mockImplementation(async () => claims);
     firebase.auth.mockReturnValue(firebase);
     firebase.getUserByEmail.mockRejectedValue({ code: 'auth/user-not-found' });
@@ -186,6 +192,22 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('ClassLink sign-in broker', () => {
+    it('signs in from a LaunchPad launch code without PKCE or a nonce', async () => {
+        delete claims.nonce;
+        expect(await caller().exchangeLaunchCode({ code: 'launch-code' })).toEqual({
+            token: `custom-${uid}`,
+        });
+        expect(exchangeClassLinkLaunchCode).toHaveBeenCalledWith('launch-code');
+        expect(verifyClassLinkIdToken).toHaveBeenCalledWith('private-id-token', { launch: true });
+        expect(exchangeClassLinkCode).not.toHaveBeenCalled();
+    });
+
+    it('rejects extra fields on a launch exchange', async () => {
+        await expect(
+            caller().exchangeLaunchCode({ code: 'launch-code', state: 'x' } as never)
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    });
+
     it('records the exact verified school email assertion on a sign-in', async () => {
         await caller().exchangeCode(exchange);
         expect(

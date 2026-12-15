@@ -28,6 +28,7 @@ import app from '../firebase';
 import { getClassLinkDiscovery } from '@helpers/classlink.helpers';
 import {
     classLinkExchangeInput,
+    classLinkLaunchExchangeInput,
     classLinkNonce,
     getSchoolEmailClaim,
     classLinkRedirectUri,
@@ -35,6 +36,8 @@ import {
     isClassLinkStudent,
     requireClassLinkConfig,
     verifyClassLinkExchange,
+    verifyClassLinkLaunchExchange,
+    type VerifiedClassLinkExchange,
 } from '@helpers/classlinkExchange.helpers';
 import { ClassLinkProviderUnavailable, ClassLinkTokenInvalid } from '@helpers/classlink.errors';
 import { resolveStateStudentId } from '@helpers/classlink.stateId';
@@ -188,6 +191,215 @@ const assertIdentityAccountNotMoved = async (
     });
 };
 
+/**
+ * Sign in (or create) the LearnCard account for a verified ClassLink identity and mint its
+ * Firebase custom token. `verify` performs the code exchange; it is shared by app-initiated
+ * sign-in (state + PKCE + nonce) and LaunchPad launches (client secret only).
+ */
+const signInWithClassLink = async (
+    clientIp: string | undefined,
+    verify: () => Promise<VerifiedClassLinkExchange>
+): Promise<{ token: string; displayName?: string }> => {
+    const rateKey = `classlink:rate:exchange:${clientIp ?? 'unknown'}`;
+    if (await isRateLimited(rateKey, CLASSLINK_EXCHANGE_FAILURE_LIMIT)) {
+        throw new TRPCError({
+            code: 'TOO_MANY_REQUESTS',
+            message: 'Too many sign-in attempts. Please try again later.',
+        });
+    }
+    try {
+        const { config, claims, tenantId, tenant, identityKey } = await verify();
+        // A missing email no longer blocks sign-in: the account gets a synthetic one.
+        const { email, emailTrusted, exactVerified } = getSchoolEmailClaim(claims, tenant);
+        const existing = await findClassLinkIdentityByIdentityKey(identityKey);
+        const auth = environment.IS_E2E_TEST ? undefined : app?.auth();
+        if (!environment.IS_E2E_TEST && !auth) throw new Error('Authentication unavailable');
+        // Lookup before the verification guard so an unsafe existing-email join is CONFLICT.
+        const emailUser =
+            auth && email ? await getFirebaseUserByEmailOrUndefined(auth, email) : undefined;
+        // The identity's own deterministic Firebase user is never "someone else": it
+        // can still hold the school email after School Connect moved the identity to the
+        // account's post-rebind uid, or after the identity row was deleted.
+        const ownUid = classLinkFirebaseUid(identityKey);
+        const otherEmailUser = emailUser?.uid === ownUid ? undefined : emailUser;
+        if (existing) await assertIdentityAccountNotMoved(existing, tenantId);
+        const existingUid = existing?.firebaseUid;
+        // A known identity always signs in to its own account. If another Firebase user
+        // (e.g. an email-code or Google account) holds its trusted school email, only
+        // the email upgrade and email-subject link are skipped.
+        const emailHeldElsewhere = Boolean(
+            existingUid && emailTrusted && otherEmailUser && otherEmailUser.uid !== existingUid
+        );
+        if (emailHeldElsewhere) console.warn('classlink.email.collision', { tenantId });
+        if (!existing && otherEmailUser) {
+            // Join an existing email account only for a trusted domain and verified email.
+            if (!emailTrusted || !otherEmailUser.emailVerified) conflict(tenantId, 'email_account');
+            await assertNoOtherClassLinkIdentity(otherEmailUser.uid, identityKey, tenantId);
+        }
+        const displayName =
+            typeof claims.name === 'string'
+                ? claims.name.trim().slice(0, 200) || undefined
+                : undefined;
+        const attrs = {
+            ...(emailTrusted ? { email } : {}),
+            emailVerified: emailTrusted,
+        };
+        const joined = !existing && otherEmailUser ? otherEmailUser.uid : undefined;
+        const uid = existingUid ?? joined ?? ownUid;
+        // The identity moved off its deterministic user, which may still hold a real
+        // email (the school email, or a personal email promoted before the move):
+        // release it so neither address resolves to a stale account. A no-op when that
+        // user is gone or already synthetic.
+        if (auth && existing && uid !== ownUid) await releaseClassLinkFirebaseEmail(auth, existing);
+        if (auth && uid !== joined)
+            await ensureClassLinkFirebaseUser(auth, uid, {
+                identityKey,
+                trustedEmail: emailTrusted && !emailHeldElsewhere ? email : undefined,
+                // The deterministic user can outlive its identity row (deleteMyData).
+                isNew: !existing && emailUser?.uid !== ownUid,
+                // Promoted, or demoted off this uid (LC-2409 review): the school email
+                // stays off T and signs in only through the checked alias.
+                personalEmailPrimary: Boolean(
+                    existing?.primaryEmail || existing?.demotedPrimaryEmail?.uid === uid
+                ),
+            });
+        let subject = existing?.subject;
+        if (!subject) {
+            const found = emailTrusted
+                ? await findAuthSubjectByIdentityKey(`email:${email}`)
+                : null;
+            // LC-2409: a promoted student's school address no longer sits on their
+            // Firebase user, so the email-account guard above does not see it. A
+            // recycled school address must not hand this new identity the previous
+            // student's subject: reuse it only while no other ClassLink identity has it.
+            const emailSubject =
+                found && (await isSubjectOfOtherClassLinkIdentity(found.subject, identityKey))
+                    ? null
+                    : found;
+            if (found && !emailSubject)
+                console.warn('classlink.email_subject.mismatch', {
+                    tenantId,
+                    reason: 'other_identity',
+                });
+            subject = (
+                emailSubject
+                    ? await getOrCreateAuthSubjectLinkedTo(identityKey, emailSubject.subject, attrs)
+                    : await getOrCreateAuthSubject(identityKey, attrs)
+            ).subject;
+        }
+        const linkSchoolEmail = Boolean(
+            emailTrusted &&
+            email &&
+            (!emailHeldElsewhere ||
+                (otherEmailUser &&
+                    (await canRenewSchoolEmailWithPlaceholder(
+                        existing,
+                        email,
+                        exactVerified,
+                        otherEmailUser
+                    ))))
+        );
+        // Time of this verified sign-in. ClassLink's auth_time is the start of the
+        // ClassLink session and does not move on later sign-ins, so it cannot prove
+        // freshness; iat is checked to be within five minutes of now.
+        const lastAuthTime = new Date(claims.iat * 1000);
+        const isStudent = existing?.isMinorHint === true || isClassLinkStudent(claims);
+        const hintChanged = !existing || existing.isMinorHint !== isStudent;
+        // A recorded DID that no live account holds: its owner was deleted and the
+        // cascade did not finish. A uid or subject alone never claims it.
+        const recordedOrphaned = existing?.primaryDid
+            ? await isOrphanedClassLinkIdentity(existing)
+            : false;
+        const accountKey =
+            isStudent || hintChanged || !existing?.primaryDid || recordedOrphaned
+                ? await findUserKeyByAuthProvider('firebase', uid)
+                : null;
+        await persistClassLinkSchoolIdentity(
+            {
+                identityKey,
+                tenantId,
+                sub: claims.sub,
+                role: claims.classLink_role ?? '',
+                // The real school email (trusted or not), never the synthetic address.
+                ...(email ? { email } : {}),
+                // Kept only for the transcript sign-in window, encrypted.
+                sealedStateStudentId: sealStateStudentId(
+                    await resolveStateStudentId(claims, tenant),
+                    identityKey,
+                    lastAuthTime,
+                    config.maxAuthAgeSeconds
+                ),
+                state: tenant.state,
+                firebaseUid: uid,
+                subject,
+                lastAuthTime,
+                // Preferences require a DID; apply this hint when the account first binds one.
+                isMinorHint: isStudent,
+                // Whether that hint rests on a recognized role (continuity fails closed otherwise).
+                studentStatusKnown: isStudent || hasRecognizedClassLinkRole(claims),
+            },
+            {
+                linkSchoolEmail,
+                exactVerified,
+                afterIdentitySaved: async () => {
+                    // Reapply the durable lock on every student sign-in, including a
+                    // refresh of an existing identity. Only a stored lock protects
+                    // every DID regardless of cached non-student answers.
+                    if (!accountKey || (!isStudent && !hintChanged)) return;
+                    const accountDids = getAccountDids(accountKey);
+                    if (isStudent)
+                        await Promise.all(accountDids.map(d => enforceMinorPreferences(d)));
+                    await Promise.all(accountDids.map(clearNotStudentCache));
+                },
+            }
+        );
+        if (recordedOrphaned && !accountKey) {
+            // The returning student has no wallet yet: forget the dead DID (only if it
+            // is unchanged), so the wallet they create next records itself like a new
+            // sign-in. If a wallet already holds this uid it may be a stale session's,
+            // so nothing is re-claimed here; School Connect from inside that wallet
+            // (wallet session plus a fresh ClassLink proof) adopts the identity.
+            await clearClassLinkIdentityPrimaryDid(identityKey, existing?.primaryDid as string);
+        } else if (accountKey && !existing?.primaryDid) {
+            // Record the account's DID now (fill-only), rather than on first use of a
+            // ClassLink feature: once recorded, a fresh wallet made for this uid after a
+            // later recovery rebind or revoke is not treated as the identity's owner.
+            await recordClassLinkIdentityDid({ identityKey }, accountKey);
+        }
+        await maybeClearExpiredStateStudentIds();
+        return {
+            ...(displayName ? { displayName } : {}),
+            token: auth
+                ? await auth.createCustomToken(uid, {
+                      classlink: true,
+                      continuityAuthTime: claims.iat,
+                      // Lets onboarding show student privacy settings before the account exists.
+                      ...(isStudent ? { classlinkStudent: true } : {}),
+                  })
+                : `classlink-e2e-${uid}`,
+        };
+    } catch (error) {
+        // Only failures that suggest abuse count toward the per-IP limit.
+        if (error instanceof ClassLinkTokenInvalid) {
+            await recordFailure(rateKey);
+            throw error;
+        }
+        if (error instanceof ClassLinkProviderUnavailable) throw error;
+        if (
+            error instanceof TRPCError &&
+            ['CONFLICT', 'BAD_REQUEST', 'PRECONDITION_FAILED'].includes(error.code)
+        )
+            throw error;
+        // Provider and database errors may contain secrets or PII: log only the
+        // error name/code and never retain the cause.
+        console.error('classlink.exchange.failed', safeErrorDetail(error));
+        throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'School sign-in could not be completed. Please try again.',
+        });
+    }
+};
+
 export const classlinkRouter = t.router({
     ...personalEmailProcedures,
     ...connectProcedures,
@@ -222,223 +434,20 @@ export const classlinkRouter = t.router({
     exchangeCode: openRoute
         .input(classLinkExchangeInput)
         .output(z.object({ token: z.string(), displayName: z.string().max(200).optional() }))
-        .mutation(async ({ input, ctx }) => {
-            const rateKey = `classlink:rate:exchange:${ctx.clientIp ?? 'unknown'}`;
-            if (await isRateLimited(rateKey, CLASSLINK_EXCHANGE_FAILURE_LIMIT)) {
-                throw new TRPCError({
-                    code: 'TOO_MANY_REQUESTS',
-                    message: 'Too many sign-in attempts. Please try again later.',
-                });
-            }
-            try {
-                const { config, claims, tenantId, tenant, identityKey } =
-                    await verifyClassLinkExchange(input);
-                // A missing email no longer blocks sign-in: the account gets a synthetic one.
-                const { email, emailTrusted, exactVerified } = getSchoolEmailClaim(claims, tenant);
-                const existing = await findClassLinkIdentityByIdentityKey(identityKey);
-                const auth = environment.IS_E2E_TEST ? undefined : app?.auth();
-                if (!environment.IS_E2E_TEST && !auth)
-                    throw new Error('Authentication unavailable');
-                // Lookup before the verification guard so an unsafe existing-email join is CONFLICT.
-                const emailUser =
-                    auth && email
-                        ? await getFirebaseUserByEmailOrUndefined(auth, email)
-                        : undefined;
-                // The identity's own deterministic Firebase user is never "someone else": it
-                // can still hold the school email after School Connect moved the identity to the
-                // account's post-rebind uid, or after the identity row was deleted.
-                const ownUid = classLinkFirebaseUid(identityKey);
-                const otherEmailUser = emailUser?.uid === ownUid ? undefined : emailUser;
-                if (existing) await assertIdentityAccountNotMoved(existing, tenantId);
-                const existingUid = existing?.firebaseUid;
-                // A known identity always signs in to its own account. If another Firebase user
-                // (e.g. an email-code or Google account) holds its trusted school email, only
-                // the email upgrade and email-subject link are skipped.
-                const emailHeldElsewhere = Boolean(
-                    existingUid &&
-                    emailTrusted &&
-                    otherEmailUser &&
-                    otherEmailUser.uid !== existingUid
-                );
-                if (emailHeldElsewhere) console.warn('classlink.email.collision', { tenantId });
-                if (!existing && otherEmailUser) {
-                    // Join an existing email account only for a trusted domain and verified email.
-                    if (!emailTrusted || !otherEmailUser.emailVerified)
-                        conflict(tenantId, 'email_account');
-                    await assertNoOtherClassLinkIdentity(otherEmailUser.uid, identityKey, tenantId);
-                }
-                const displayName =
-                    typeof claims.name === 'string'
-                        ? claims.name.trim().slice(0, 200) || undefined
-                        : undefined;
-                const attrs = {
-                    ...(emailTrusted ? { email } : {}),
-                    emailVerified: emailTrusted,
-                };
-                const joined = !existing && otherEmailUser ? otherEmailUser.uid : undefined;
-                const uid = existingUid ?? joined ?? ownUid;
-                // The identity moved off its deterministic user, which may still hold a real
-                // email (the school email, or a personal email promoted before the move):
-                // release it so neither address resolves to a stale account. A no-op when that
-                // user is gone or already synthetic.
-                if (auth && existing && uid !== ownUid)
-                    await releaseClassLinkFirebaseEmail(auth, existing);
-                if (auth && uid !== joined)
-                    await ensureClassLinkFirebaseUser(auth, uid, {
-                        identityKey,
-                        trustedEmail: emailTrusted && !emailHeldElsewhere ? email : undefined,
-                        // The deterministic user can outlive its identity row (deleteMyData).
-                        isNew: !existing && emailUser?.uid !== ownUid,
-                        // Promoted, or demoted off this uid (LC-2409 review): the school email
-                        // stays off T and signs in only through the checked alias.
-                        personalEmailPrimary: Boolean(
-                            existing?.primaryEmail || existing?.demotedPrimaryEmail?.uid === uid
-                        ),
-                    });
-                let subject = existing?.subject;
-                if (!subject) {
-                    const found = emailTrusted
-                        ? await findAuthSubjectByIdentityKey(`email:${email}`)
-                        : null;
-                    // LC-2409: a promoted student's school address no longer sits on their
-                    // Firebase user, so the email-account guard above does not see it. A
-                    // recycled school address must not hand this new identity the previous
-                    // student's subject: reuse it only while no other ClassLink identity has it.
-                    const emailSubject =
-                        found &&
-                        (await isSubjectOfOtherClassLinkIdentity(found.subject, identityKey))
-                            ? null
-                            : found;
-                    if (found && !emailSubject)
-                        console.warn('classlink.email_subject.mismatch', {
-                            tenantId,
-                            reason: 'other_identity',
-                        });
-                    subject = (
-                        emailSubject
-                            ? await getOrCreateAuthSubjectLinkedTo(
-                                  identityKey,
-                                  emailSubject.subject,
-                                  attrs
-                              )
-                            : await getOrCreateAuthSubject(identityKey, attrs)
-                    ).subject;
-                }
-                const linkSchoolEmail = Boolean(
-                    emailTrusted &&
-                    email &&
-                    (!emailHeldElsewhere ||
-                        (otherEmailUser &&
-                            (await canRenewSchoolEmailWithPlaceholder(
-                                existing,
-                                email,
-                                exactVerified,
-                                otherEmailUser
-                            ))))
-                );
-                // Time of this verified sign-in. ClassLink's auth_time is the start of the
-                // ClassLink session and does not move on later sign-ins, so it cannot prove
-                // freshness; iat is checked to be within five minutes of now.
-                const lastAuthTime = new Date(claims.iat * 1000);
-                const isStudent = existing?.isMinorHint === true || isClassLinkStudent(claims);
-                const hintChanged = !existing || existing.isMinorHint !== isStudent;
-                // A recorded DID that no live account holds: its owner was deleted and the
-                // cascade did not finish. A uid or subject alone never claims it.
-                const recordedOrphaned = existing?.primaryDid
-                    ? await isOrphanedClassLinkIdentity(existing)
-                    : false;
-                const accountKey =
-                    isStudent || hintChanged || !existing?.primaryDid || recordedOrphaned
-                        ? await findUserKeyByAuthProvider('firebase', uid)
-                        : null;
-                await persistClassLinkSchoolIdentity(
-                    {
-                        identityKey,
-                        tenantId,
-                        sub: claims.sub,
-                        role: claims.classLink_role ?? '',
-                        // The real school email (trusted or not), never the synthetic address.
-                        ...(email ? { email } : {}),
-                        // Kept only for the transcript sign-in window, encrypted.
-                        sealedStateStudentId: sealStateStudentId(
-                            await resolveStateStudentId(claims, tenant),
-                            identityKey,
-                            lastAuthTime,
-                            config.maxAuthAgeSeconds
-                        ),
-                        state: tenant.state,
-                        firebaseUid: uid,
-                        subject,
-                        lastAuthTime,
-                        // Preferences require a DID; apply this hint when the account first binds one.
-                        isMinorHint: isStudent,
-                        // Whether that hint rests on a recognized role (continuity fails closed otherwise).
-                        studentStatusKnown: isStudent || hasRecognizedClassLinkRole(claims),
-                    },
-                    {
-                        linkSchoolEmail,
-                        exactVerified,
-                        afterIdentitySaved: async () => {
-                            // Reapply the durable lock on every student sign-in, including a
-                            // refresh of an existing identity. Only a stored lock protects
-                            // every DID regardless of cached non-student answers.
-                            if (!accountKey || (!isStudent && !hintChanged)) return;
-                            const accountDids = getAccountDids(accountKey);
-                            if (isStudent)
-                                await Promise.all(accountDids.map(d => enforceMinorPreferences(d)));
-                            await Promise.all(accountDids.map(clearNotStudentCache));
-                        },
-                    }
-                );
-                if (recordedOrphaned && !accountKey) {
-                    // The returning student has no wallet yet: forget the dead DID (only if it
-                    // is unchanged), so the wallet they create next records itself like a new
-                    // sign-in. If a wallet already holds this uid it may be a stale session's,
-                    // so nothing is re-claimed here; School Connect from inside that wallet
-                    // (wallet session plus a fresh ClassLink proof) adopts the identity.
-                    await clearClassLinkIdentityPrimaryDid(
-                        identityKey,
-                        existing?.primaryDid as string
-                    );
-                } else if (accountKey && !existing?.primaryDid) {
-                    // Record the account's DID now (fill-only), rather than on first use of a
-                    // ClassLink feature: once recorded, a fresh wallet made for this uid after a
-                    // later recovery rebind or revoke is not treated as the identity's owner.
-                    await recordClassLinkIdentityDid({ identityKey }, accountKey);
-                }
-                await maybeClearExpiredStateStudentIds();
-                return {
-                    ...(displayName ? { displayName } : {}),
-                    token: auth
-                        ? await auth.createCustomToken(uid, {
-                              classlink: true,
-                              continuityAuthTime: claims.iat,
-                              // Lets onboarding show student privacy settings before the account exists.
-                              ...(isStudent ? { classlinkStudent: true } : {}),
-                          })
-                        : `classlink-e2e-${uid}`,
-                };
-            } catch (error) {
-                // Only failures that suggest abuse count toward the per-IP limit.
-                if (error instanceof ClassLinkTokenInvalid) {
-                    await recordFailure(rateKey);
-                    throw error;
-                }
-                if (error instanceof ClassLinkProviderUnavailable) throw error;
-                if (
-                    error instanceof TRPCError &&
-                    ['CONFLICT', 'BAD_REQUEST', 'PRECONDITION_FAILED'].includes(error.code)
-                )
-                    throw error;
-                // Provider and database errors may contain secrets or PII: log only the
-                // error name/code and never retain the cause.
-                console.error('classlink.exchange.failed', safeErrorDetail(error));
-                throw new TRPCError({
-                    code: 'INTERNAL_SERVER_ERROR',
-                    message: 'School sign-in could not be completed. Please try again.',
-                });
-            }
-        }),
+        .mutation(async ({ input, ctx }) =>
+            signInWithClassLink(ctx.clientIp, () => verifyClassLinkExchange(input))
+        ),
+    /**
+     * Redeem the code ClassLink sends with a LaunchPad launch (`/auth/classlink/start?code=`).
+     * IdP-initiated: there is no state, PKCE or nonce, so the client confirms the returned
+     * account with the student before signing in (login CSRF).
+     */
+    exchangeLaunchCode: openRoute
+        .input(classLinkLaunchExchangeInput)
+        .output(z.object({ token: z.string(), displayName: z.string().max(200).optional() }))
+        .mutation(async ({ input, ctx }) =>
+            signInWithClassLink(ctx.clientIp, () => verifyClassLinkLaunchExchange(input.code))
+        ),
     /**
      * Delete the caller's ClassLink data (identities, their AuthSubjects, personal-email
      * subject when safe, transcript requests). Idempotent, and still works after the

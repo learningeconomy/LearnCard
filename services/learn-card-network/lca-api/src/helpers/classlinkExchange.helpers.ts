@@ -3,7 +3,11 @@ import { z } from 'zod';
 import { isSyntheticEmail } from '@helpers/syntheticEmail.helpers';
 
 import { getClassLinkConfig, getClassLinkTenant } from '@helpers/classlink.config';
-import { exchangeClassLinkCode, verifyClassLinkIdToken } from '@helpers/classlink.helpers';
+import {
+    exchangeClassLinkCode,
+    exchangeClassLinkLaunchCode,
+    verifyClassLinkIdToken,
+} from '@helpers/classlink.helpers';
 import { classLinkSubjectDigest } from '@helpers/classlinkPii.helpers';
 import { classifyClassLinkRole } from '@helpers/classlinkRole.helpers';
 import type { ClassLinkClaims, ClassLinkConfig, ClassLinkTenantConfig } from 'types/classlink';
@@ -40,6 +44,11 @@ export const classLinkExchangeInput = z
     .strict();
 
 export type ClassLinkExchangeInput = z.infer<typeof classLinkExchangeInput>;
+
+/** A code ClassLink sent with a LaunchPad launch; it has no state, PKCE or nonce of ours. */
+export const classLinkLaunchExchangeInput = z
+    .object({ code: z.string().min(1).max(4096) })
+    .strict();
 
 export const requireClassLinkConfig = (redirectUri: string): ClassLinkConfig => {
     const config = getClassLinkConfig();
@@ -91,6 +100,32 @@ export const verifyClassLinkExchange = async (
     const config = requireClassLinkConfig(input.redirectUri);
     const tokens = await exchangeClassLinkCode(input);
     const claims = await verifyClassLinkIdToken(tokens.id_token, { nonce: input.nonce });
+    return finishVerifiedExchange(config, claims);
+};
+
+/**
+ * Server-side exchange of a LaunchPad launch code plus id_token verification. Without state,
+ * PKCE or a nonce, the caller cannot prove it started this sign-in, so the client must
+ * confirm the account before using the result (login CSRF).
+ */
+export const verifyClassLinkLaunchExchange = async (
+    code: string
+): Promise<VerifiedClassLinkExchange> => {
+    const config = getClassLinkConfig();
+    if (!config)
+        throw new TRPCError({
+            code: 'PRECONDITION_FAILED',
+            message: 'School sign-in is not configured.',
+        });
+    const tokens = await exchangeClassLinkLaunchCode(code);
+    const claims = await verifyClassLinkIdToken(tokens.id_token, { launch: true });
+    return finishVerifiedExchange(config, claims);
+};
+
+const finishVerifiedExchange = (
+    config: ClassLinkConfig,
+    claims: ClassLinkClaims
+): VerifiedClassLinkExchange => {
     const tenantId = claims.classLink_tenant_id;
     const tenant = getClassLinkTenant(config, tenantId);
     logApiFieldNames(tenantId, claims.api_fields);

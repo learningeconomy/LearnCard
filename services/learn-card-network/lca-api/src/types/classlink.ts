@@ -131,7 +131,8 @@ export interface ClassLinkClaims extends JWTPayload {
     aud: string | string[];
     exp: number;
     iat: number;
-    nonce: string;
+    /** Absent on LaunchPad launch tokens, which this app did not request. */
+    nonce?: string;
     classLink_tenant_id: string;
     classLink_sourcedId: string;
     classLink_role?: string;

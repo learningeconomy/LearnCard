@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     replace: vi.fn(),
     presentToast: vi.fn(),
     exchangeCode: vi.fn(),
+    exchangeLaunchCode: vi.fn(),
     connect: vi.fn(),
     signIn: vi.fn(),
     logout: vi.fn(),
@@ -49,6 +50,7 @@ vi.mock('learn-card-base', () => ({
 }));
 vi.mock('learn-card-base/react-query/mutations/firebase', () => ({
     useClassLinkExchangeCode: () => ({ mutateAsync: mocks.exchangeCode }),
+    useClassLinkExchangeLaunchCode: () => ({ mutateAsync: mocks.exchangeLaunchCode }),
     useClassLinkConnect: () => ({ mutateAsync: mocks.connect }),
 }));
 vi.mock('../../config/brandingAssets', () => ({
@@ -67,6 +69,7 @@ vi.mock('../../providers/AuthCoordinatorProvider', () => ({
 }));
 vi.mock('../../auth/classlink/classlinkPkce', () => ({
     CLASSLINK_START_PATH: '/auth/classlink/start',
+    CLASSLINK_LAUNCH_PARAM: 'launch',
     consumeClassLinkAttempt: mocks.consume,
 }));
 vi.mock('../../auth/classlink/classlinkProfileDefaults', () => ({
@@ -308,6 +311,44 @@ describe('ClassLinkCallback (sign-in)', () => {
         render(<ClassLinkCallback />);
         await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/auth/classlink/start'));
         expect(mocks.exchangeCode).not.toHaveBeenCalled();
+    });
+
+    it('redeems a forwarded LaunchPad code only after the student confirms the account', async () => {
+        mocks.search = '?code=launch-code&launch=1';
+        mocks.exchangeLaunchCode.mockResolvedValue({
+            token: 'launch-token',
+            displayName: 'Example Learner',
+        });
+        render(<ClassLinkCallback />);
+        const confirm = await screen.findByRole('button', {
+            name: m['login.classlink.launchConfirm.continue'](),
+        });
+        expect(
+            screen.getByText(m['login.classlink.launchConfirm.title']({ name: 'Example Learner' }))
+        ).toBeTruthy();
+        expect(mocks.exchangeLaunchCode).toHaveBeenCalledWith({ code: 'launch-code' });
+        expect(mocks.exchangeCode).not.toHaveBeenCalled();
+        expect(mocks.consume).not.toHaveBeenCalled();
+        expect(mocks.signIn).not.toHaveBeenCalled();
+
+        await act(async () => confirm.click());
+        await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/wallet'));
+        expect(mocks.signIn).toHaveBeenCalledWith('launch-token', expect.anything());
+    });
+
+    it('does not sign in when the student says the LaunchPad account is not theirs', async () => {
+        mocks.search = '?code=launch-code&launch=1';
+        mocks.exchangeLaunchCode.mockResolvedValue({ token: 'launch-token' });
+        render(<ClassLinkCallback />);
+        const notMe = await screen.findByRole('button', {
+            name: m['login.classlink.launchConfirm.cancel'](),
+        });
+        expect(screen.getByText(m['login.classlink.launchConfirm.titleNoName']())).toBeTruthy();
+
+        await act(async () => notMe.click());
+        await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/login'));
+        expect(mocks.signIn).not.toHaveBeenCalled();
+        expect(mocks.logout).not.toHaveBeenCalled();
     });
 
     it('reports a closed sheet as cancelled', async () => {
