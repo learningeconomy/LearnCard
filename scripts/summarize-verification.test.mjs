@@ -9,6 +9,27 @@ import { test } from 'node:test';
 const exec = promisify(execFile);
 const script = new URL('./summarize-verification.mjs', import.meta.url);
 
+test('sanitized container names stay aligned with the stack readiness contract', async () => {
+    const stack = await readFile(
+        new URL('../apps/learn-card-app/scripts/verification/stack.ts', import.meta.url),
+        'utf8'
+    );
+    const summary = await readFile(script, 'utf8');
+    const literalNames = (source, name) => {
+        const match = source.match(new RegExp(`const ${name}\\s*=\\s*\\[([\\s\\S]*?)\\]`));
+        assert.ok(match, `missing ${name} service list`);
+        const entries = [...match[1].matchAll(/'([a-zA-Z0-9]+)'/g)];
+        assert.ok(entries.length, `${name} service list must not be empty`);
+        assert.equal(
+            match[1].replace(/'[a-zA-Z0-9]+'/g, '').replace(/[\s,]/g, ''),
+            '',
+            `${name} must remain a fixed list of literal service names`
+        );
+        return entries.map(entry => entry[1]);
+    };
+    assert.deepEqual(literalNames(summary, 'services'), literalNames(stack, 'SERVICES'));
+});
+
 const fixture = async action => {
     const directory = await mkdtemp(join(tmpdir(), 'lc-summary-'));
     const run = join(directory, 'runs', 'private-run-id');
@@ -285,6 +306,9 @@ test('reports only allowlisted readiness probes and warmup timings', async () =>
             token: 'private-token',
             directory: '/tmp/private-path',
             failures: ['private-error'],
+            ok: 'private-token',
+            containers: 'private-error',
+            frontend: 'private-token',
             services: {
                 brain: {
                     ok: true,
@@ -324,6 +348,9 @@ test('reports only allowlisted readiness probes and warmup timings', async () =>
         assert.deepEqual(
             data.readinessProbes.map(value => value.probe),
             [
+                'overall',
+                'containerCountMatches',
+                'frontendProcess',
                 'brain',
                 'cloud',
                 'api',
@@ -341,6 +368,7 @@ test('reports only allowlisted readiness probes and warmup timings', async () =>
                 'apiHostGatewayDid',
                 'notificationQueue',
                 'frontend',
+                'frontend.fatal',
                 'brain.portOwned',
                 'cloud.portOwned',
                 'api.portOwned',
@@ -352,6 +380,9 @@ test('reports only allowlisted readiness probes and warmup timings', async () =>
             ]
         );
         const status = probe => data.readinessProbes.find(value => value.probe === probe).status;
+        assert.equal(status('overall'), 'unknown');
+        assert.equal(status('containerCountMatches'), 'unknown');
+        assert.equal(status('frontendProcess'), 'unknown');
         assert.equal(status('brain'), true);
         assert.equal(status('cloud'), false);
         assert.equal(status('api'), 'unknown');
@@ -360,6 +391,7 @@ test('reports only allowlisted readiness probes and warmup timings', async () =>
         assert.equal(status('brainHostGatewayDid'), false);
         assert.equal(status('notificationQueue'), false);
         assert.equal(status('frontend'), false);
+        assert.equal(status('frontend.fatal'), true);
         assert.equal(status('brain.portOwned'), true);
         assert.equal(status('cloud.portOwned'), false);
         assert.equal(status('brain.imageOwned'), true);
@@ -383,12 +415,74 @@ test('reports only allowlisted readiness probes and warmup timings', async () =>
     });
 });
 
+test('reports overall readiness and extra owned containers even when every named probe passes', async () => {
+    await fixture(async ({ directory, json, summarize }) => {
+        const names = [
+            'brain',
+            'cloud',
+            'api',
+            'neo4j',
+            'mongodb',
+            'redis',
+            'redis2',
+            'redis3',
+            'elasticmq',
+            'brainDid',
+            'cloudDid',
+            'apiDid',
+            'brainHostGatewayDid',
+            'cloudHostGatewayDid',
+            'apiHostGatewayDid',
+            'notificationQueue',
+            'frontend',
+        ];
+        const services = Object.fromEntries(
+            names.map(name => [name, { ok: true, portOwned: true, imageOwned: true }])
+        );
+        await json(join(directory, 'readiness.json'), {
+            ok: false,
+            frontend: true,
+            // A duplicate token-labelled container can make top-level readiness fail
+            // even when every named service and endpoint probe succeeds.
+            containers: Array(10).fill('private-container-id'),
+            services,
+        });
+        const { data, markdown, github } = await summarize();
+        const status = probe => data.readinessProbes.find(value => value.probe === probe).status;
+        assert.equal(status('overall'), false);
+        assert.equal(status('containerCountMatches'), false);
+        assert.equal(status('frontendProcess'), true);
+        assert.equal(status('frontend'), true);
+        assert.equal(status('frontend.fatal'), 'missing');
+        assert.ok(names.every(name => status(name) === true));
+        assert.match(markdown, /\| overall \| false \|/);
+        assert.match(markdown, /\| containerCountMatches \| false \|/);
+        assert.doesNotMatch(JSON.stringify(data) + markdown + github, /private-container-id/);
+
+        await json(join(directory, 'readiness.json'), {
+            ok: true,
+            frontend: false,
+            containers: Array(9).fill('private-container-id'),
+            services,
+        });
+        const valid = await summarize();
+        const current = probe =>
+            valid.data.readinessProbes.find(value => value.probe === probe).status;
+        assert.equal(current('overall'), true);
+        assert.equal(current('containerCountMatches'), true);
+        assert.equal(current('frontendProcess'), false);
+    });
+});
+
 test('handles missing and malformed readiness and warmup data without publishing it', async () => {
     await fixture(async ({ directory, json, summarize }) => {
         const missing = await summarize();
         assert.equal(missing.data.readinessProbes, null);
         assert.deepEqual(missing.data.warmupTimings, []);
-        assert.doesNotMatch(missing.markdown, /Final readiness probes|Frontend warmup breakdown/);
+        assert.doesNotMatch(
+            missing.markdown,
+            /Last completed readiness probes|Frontend warmup breakdown/
+        );
 
         await writeFile(join(directory, 'readiness.json'), '{"services":"private-error"');
         await writeFile(join(directory, 'warmup-timings.json'), '[{"private-token":');
@@ -400,6 +494,16 @@ test('handles missing and malformed readiness and warmup data without publishing
         await json(join(directory, 'readiness.json'), { services: {} });
         const noWarmup = await summarize();
         assert.match(noWarmup.markdown, /Frontend warmup timings unavailable/);
+        for (const probe of [
+            'overall',
+            'containerCountMatches',
+            'frontendProcess',
+            'frontend.fatal',
+        ])
+            assert.equal(
+                noWarmup.data.readinessProbes.find(value => value.probe === probe).status,
+                'missing'
+            );
 
         await json(join(directory, 'readiness.json'), { services: [] });
         await json(join(directory, 'warmup-timings.json'), { phase: 'warmup-seed' });

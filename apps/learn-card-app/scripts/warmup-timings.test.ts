@@ -107,6 +107,53 @@ describe('verification warmup timings', () => {
         }
     });
 
+    it.each(['rejection', 'http-error'] as const)(
+        'records optional prime %s without preventing the required crawl',
+        async failureMode => {
+            const directory = mkdtempSync(join(tmpdir(), 'lc-warm-timing-'));
+            const previous = process.env.LC_VERIFY_DIRECTORY;
+            process.env.LC_VERIFY_DIRECTORY = directory;
+            const origin = serve('127.0.0.1', request =>
+                new URL(request.url).pathname === '/developer/sign-in' ? html('<p>hi</p>') : js('')
+            );
+            const originalFetch = globalThis.fetch;
+            let calls = 0;
+            const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((...args) => {
+                if (calls++ === 0)
+                    return failureMode === 'rejection'
+                        ? Promise.reject(new Error('private-prime-error'))
+                        : Promise.resolve(new Response('private-prime-error', { status: 503 }));
+                return originalFetch(...args);
+            });
+            const server = fakeServer({
+                httpServer: { address: () => null },
+                resolvedUrls: { local: [origin], network: [] },
+                warmupRequest: async () => {},
+                environments: { client: { waitForRequestsIdle: async () => {} } },
+            });
+            try {
+                await warmViteDevServer(server);
+                const report = readFileSync(join(directory, 'warmup-timings.json'), 'utf8');
+                const timings = JSON.parse(report) as { phase: string; status: string }[];
+                expect(timings.find(timing => timing.phase === 'warmup-prime')?.status).toBe(
+                    'failed'
+                );
+                expect(timings.find(timing => timing.phase === 'warmup-http-crawl')?.status).toBe(
+                    'passed'
+                );
+                expect(timings.find(timing => timing.phase === 'warmup-total')?.status).toBe(
+                    'passed'
+                );
+                expect(report).not.toContain('private-prime-error');
+            } finally {
+                fetchSpy.mockRestore();
+                if (previous === undefined) delete process.env.LC_VERIFY_DIRECTORY;
+                else process.env.LC_VERIFY_DIRECTORY = previous;
+                rmSync(directory, { recursive: true, force: true });
+            }
+        }
+    );
+
     it('does not let an unavailable diagnostics directory change warmup failures', async () => {
         const directory = mkdtempSync(join(tmpdir(), 'lc-warm-timing-'));
         const previous = process.env.LC_VERIFY_DIRECTORY;

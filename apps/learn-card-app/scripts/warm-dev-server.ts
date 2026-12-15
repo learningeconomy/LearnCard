@@ -275,9 +275,12 @@ export const warmViteDevServer = async (server: ViteDevServer): Promise<void> =>
             const origin = originForViteServer(server);
             // The first HTML fetch discovers prebundle entries and can reload. Do that
             // once, then wait, so the HTTP crawl is not aborted mid-walk.
-            await timings.measure('warmup-prime', async () => {
-                await fetch(`${origin}/developer/sign-in`).catch(() => undefined);
-            });
+            await timings
+                .measure('warmup-prime', async () => {
+                    const response = await fetch(`${origin}/developer/sign-in`);
+                    if (!response.ok) throw new Error('Warmup prime request failed');
+                })
+                .catch(() => undefined);
             await timings.measure('warmup-prime-idle', () =>
                 server.environments.client.waitForRequestsIdle()
             );

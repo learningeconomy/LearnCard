@@ -146,11 +146,20 @@ const readReadinessProbes = async path => {
         Array.isArray(report.services)
     )
         return null;
+    const containerCountMatches = !Object.hasOwn(report, 'containers')
+        ? 'missing'
+        : Array.isArray(report.containers)
+          ? report.containers.length === services.length
+          : 'unknown';
     return [
+        { probe: 'overall', status: probeStatus(report, 'ok') },
+        { probe: 'containerCountMatches', status: containerCountMatches },
+        { probe: 'frontendProcess', status: probeStatus(report, 'frontend') },
         ...readinessProbeNames.map(probe => ({
             probe,
             status: probeStatus(report.services[probe], 'ok'),
         })),
+        { probe: 'frontend.fatal', status: probeStatus(report.services.frontend, 'fatal') },
         ...['brain', 'cloud', 'api', 'neo4j', 'mongodb'].map(service => ({
             probe: `${service}.portOwned`,
             status: probeStatus(report.services[service], 'portOwned'),
@@ -350,7 +359,7 @@ if (summary.startupTimings.length) {
     timingTable(summary.startupTimings);
 }
 if (summary.readinessProbes) {
-    lines.push('## Last completed readiness probes', '', '| Probe | Ready |', '| --- | --- |');
+    lines.push('## Last completed readiness probes', '', '| Probe | Result |', '| --- | --- |');
     for (const value of summary.readinessProbes) lines.push(`| ${value.probe} | ${value.status} |`);
     lines.push('');
 }
