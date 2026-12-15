@@ -102,12 +102,13 @@ Use the same staging Recognition URL and CIMD sign-in. The provider needs a publ
     | `RECOGNITION_SESSION_AWARD_GRANT_ID`                | Dedicated provider draft grant ID                        |
     | `RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID` | Profile ID of the provider that owns the badge and grant |
     | `RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID`    | Profile ID of the learner who signs in and can claim     |
+    | `RECOGNITION_PILOT_SESSION_RECIPIENT_DID`           | Learner's current controller DID stored in Brain         |
     | `RECOGNITION_PILOT_BOOST_ID`                        | Published badge template UUID                            |
     | `RECOGNITION_PILOT_CLIENT_ID`                       | Exact CIMD client ID for this enrollment                 |
 
-2. With `RECOGNITION_SELF_SERVE=true`, set the matching `RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID`, `RECOGNITION_PILOT_BOOST_ID`, and `RECOGNITION_PILOT_CLIENT_ID` on the **staging MCP host**. Also set `RECOGNITION_PILOT_GRANT_ID` to the same dedicated grant ID and store the scoped Brain token as `RECOGNITION_PILOT_BRAIN_TOKEN` in the MCP secret store. The host derives the learner's staging LearnCard DID from the configured profile ID. Apply these settings together. Restart or deploy the staging MCP host.
-3. As the provider owner, open `/recognition/approval-settings?source=session` in LearnCard. Enable automatic approval and confirm the badge revision, learner, and weekly limit.
-4. Reconnect the staging app from the enrolled ChatGPT client and sign in as the learner. Choose **Allow badge offers**. The connection should list the one badge and offer `award_session_badge`. Verify that the learner can claim an eligible award and open it in their wallet. Check that an ordinary sign-in still exposes the nomination tools.
+2. With `RECOGNITION_SELF_SERVE=true`, stage the matching `RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID`, `RECOGNITION_PILOT_BOOST_ID`, and `RECOGNITION_PILOT_CLIENT_ID` as Fly secrets on the **staging MCP host** so they survive redeploys. Also set `RECOGNITION_PILOT_GRANT_ID` to the same dedicated grant ID and store the scoped Brain token as `RECOGNITION_PILOT_BRAIN_TOKEN`. Apply the settings together, then deploy. Brain checks the learner's current controller DID before MCP accepts its OAuth binding.
+3. Reconnect from the enrolled ChatGPT client and sign in as the learner. Choose **Allow badge offers**. Have the agent use `award_session_badge` for one practice assessment. The provider owner opens the pending batch from the review notification. In **Session award settings** for that batch, enable automatic approval and confirm the badge revision, learner, and weekly limit.
+4. Run a fresh assessment. Verify that the learner can claim the badge and open it in their wallet. Check that an ordinary sign-in still exposes the nomination tools.
 5. After the pilot, revoke the dedicated Brain grant. Confirm an existing pilot session can no longer call the tool.
 
 Use the [Dino Track Detective scenario](./SESSION-AWARDS.md#award-during-a-learning-session) to verify the award during a lesson.
