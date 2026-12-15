@@ -265,6 +265,7 @@ describe('pilot session badge consent', () => {
             mocks.getAuthGrantById.mockImplementation(async id => {
                 if (id === designGrantId) return currentDesignGrant;
                 if (id === grantId) return grant;
+                return undefined;
             });
             mocks.getProfileByProfileId.mockImplementation(async profileId =>
                 [organization, learner].find(profile => profile.profileId === profileId)
