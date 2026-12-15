@@ -17,6 +17,7 @@ import {
 } from './approvals';
 import { getRecognitionApprovalDelegate, isRecognitionControllerDid } from './approvalPolicy';
 import type { RecognitionBatch } from './batches';
+import { getConfiguredSessionRecognitionGrantId } from './scheduleApprovalPolicy';
 
 type RecognitionNotification =
     | { type: 'RECOGNITION_REVIEW_PENDING'; batchId: string }
@@ -113,7 +114,9 @@ const queueOnce = async (
     }
 };
 
-const getNotificationPolicy = (batch: RecognitionBatch): 'tutor' | 'friday' | undefined => {
+const getNotificationPolicy = (
+    batch: RecognitionBatch
+): 'tutor' | 'friday' | 'session' | undefined => {
     const {
         RECOGNITION_NOTIFICATION_GRANT_ID: tutorGrantId,
         RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID: tutorLearnerProfileId,
@@ -137,6 +140,9 @@ const getNotificationPolicy = (batch: RecognitionBatch): 'tutor' | 'friday' | un
 
     // Only the dedicated grant identifies scheduled batches at the authenticated assembly boundary.
     if (fridayGrantId && batch.grantId === fridayGrantId) return 'friday';
+    if (batch.grantId === getConfiguredSessionRecognitionGrantId() && batch.drafts.length === 1) {
+        return 'session';
+    }
     return undefined;
 };
 

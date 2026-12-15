@@ -174,17 +174,21 @@ import {
 } from '../components/recovery/recoveryPinPromptFlag';
 import {
     RecoverySetupModal,
+    type RecoverySetupReason,
     type RecoverySetupType,
 } from '../components/recovery/RecoverySetupModal';
 import { DeviceLinkModal } from '../components/device-link/DeviceLinkModal';
 import { PENDING_SEED_STORAGE_KEY } from '../pages/developer/pendingSeedStorage';
 import ReAuthOverlay from '../components/auth/ReAuthOverlay';
+import { checkRecoverySession } from '../components/recovery/recoverySessionCheck';
 import { m } from '../paraglide/messages.js';
 
 const log = getLogger('auth-coordinator');
 
 export interface RecoverySetupOptions {
     initialMethod?: RecoverySetupType;
+    /** Set when the app opened setup by itself: shows the user why. */
+    reason?: RecoverySetupReason;
     /**
      * Start `initialMethod` right away (the passkey OS prompt, or generating the recovery
      * phrase) for a caller whose own button already asked for it. The modal stays open
@@ -1012,27 +1016,13 @@ const AuthSessionManager: React.FC<{
 
         let cancelled = false;
 
-        const check = async () => {
-            // Try a force-refresh first via the coordinator
-            const refreshed = await refreshAuthSession();
-
-            if (cancelled) return;
-
-            if (refreshed) {
-                setRecoverySessionValid(true);
-            } else {
-                // Fallback: try plain getIdToken (may still work if Firebase SDK has a valid session)
-                try {
-                    await authProvider.getIdToken();
-
-                    if (!cancelled) setRecoverySessionValid(true);
-                } catch {
-                    if (!cancelled) setRecoverySessionValid(false);
-                }
-            }
-        };
-
-        check();
+        // Bounded: a stalled refresh falls through to the (cancellable) re-auth screen.
+        void checkRecoverySession({
+            refreshAuthSession,
+            getIdToken: () => authProvider.getIdToken(),
+        }).then(valid => {
+            if (!cancelled) setRecoverySessionValid(valid);
+        });
 
         return () => {
             cancelled = true;
@@ -2278,11 +2268,19 @@ const AuthSessionManager: React.FC<{
                                 aria-label={m['recovery.verifyingSession']()}
                                 onDismiss={closeRecoverySetup}
                             >
-                                <div className="p-8 flex flex-col items-center">
+                                <div className="p-8 flex flex-col items-center justify-center min-h-[100dvh] sm:min-h-0">
                                     <div className="w-8 h-8 border-2 border-grayscale-200 border-t-emerald-600 rounded-full animate-spin mb-3" />
                                     <p className="text-sm text-grayscale-500">
                                         {m['recovery.verifyingSession']()}
                                     </p>
+                                    {/* Touch users have no Escape key: always a way out. */}
+                                    <button
+                                        type="button"
+                                        onClick={closeRecoverySetup}
+                                        className="mt-5 py-3 px-4 rounded-[20px] border border-grayscale-300 text-grayscale-700 font-medium text-sm hover:bg-grayscale-10 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                    >
+                                        {m['common.cancel']()}
+                                    </button>
                                 </div>
                             </Overlay>
                         );
@@ -2424,6 +2422,7 @@ const AuthSessionManager: React.FC<{
                                 existingMethods={[]}
                                 maskedRecoveryEmail={null}
                                 initialMethod={recoverySetupOptionsRef.current.initialMethod}
+                                reason={recoverySetupOptionsRef.current.reason}
                                 autoStart={recoverySetupOptionsRef.current.autoStart}
                                 onCompleted={completeRecoverySetup}
                                 onSetupPasskey={async () => {

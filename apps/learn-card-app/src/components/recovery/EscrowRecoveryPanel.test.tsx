@@ -2,6 +2,7 @@ import React from 'react';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { EscrowHoldRestartThrottledError } from '@learncard/sss-key-manager';
+import { EscrowSharedContactError } from '@learncard/types';
 import { EscrowRecoveryPanel, formatTimeRemaining } from './EscrowRecoveryPanel';
 import {
     clearPendingEscrowRecovery,
@@ -53,6 +54,33 @@ describe('EscrowRecoveryPanel', () => {
         );
         expect(await screen.findByText('Start a 7-day recovery')).toBeInTheDocument();
         expect(screen.queryByLabelText('PIN digit 1')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Use my recovery PIN instead' }));
+        expect(onUsePin).toHaveBeenCalledOnce();
+    });
+
+    it('explains a refused reset for a shared school email and hides the 7-day option', async () => {
+        const onUsePin = vi.fn();
+        render(
+            <EscrowRecoveryPanel
+                view="start"
+                available
+                pinAvailable
+                onUsePin={onUsePin}
+                onStart={vi.fn().mockRejectedValue(new EscrowSharedContactError())}
+                onStatus={vi.fn()}
+                onRecover={vi.fn()}
+                onConfirmCode={vi.fn()}
+                onResendCode={vi.fn()}
+            />
+        );
+        fireEvent.click(await screen.findByText('Start a 7-day recovery'));
+        expect(
+            await screen.findByText(/Your school email is also used by another account/)
+        ).toBeInTheDocument();
+        expect(screen.queryByText('Start a 7-day recovery')).not.toBeInTheDocument();
+        expect(
+            screen.queryByText('Something went wrong. Please try again.')
+        ).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Use my recovery PIN instead' }));
         expect(onUsePin).toHaveBeenCalledOnce();
     });

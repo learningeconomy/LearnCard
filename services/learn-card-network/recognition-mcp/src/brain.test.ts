@@ -246,6 +246,11 @@ describe('Recognition Brain client', () => {
     it.each([
         ['FORBIDDEN', 'forbidden', 'This badge template is unavailable.'],
         ['NOT_FOUND', 'forbidden', 'This badge template is unavailable.'],
+        [
+            'CONFLICT',
+            'invalid_request',
+            'This nomination identifier is already in use. Retry with the original details.',
+        ],
         ['TOO_MANY_REQUESTS', 'rate_limited', 'The Recognition draft limit was reached.'],
         [
             'INTERNAL_SERVER_ERROR',

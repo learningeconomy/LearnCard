@@ -8,6 +8,7 @@ type AutomaticApprovalAudit = {
     policyId: string;
     policyVersion: string;
     policySavedByDid: string;
+    source?: 'session';
     approvedAt: string;
 };
 

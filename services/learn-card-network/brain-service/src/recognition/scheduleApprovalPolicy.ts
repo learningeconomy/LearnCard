@@ -13,12 +13,22 @@ export const getConfiguredFridayRecognitionGrantId = (): string | undefined => {
         : undefined;
 };
 
-type ScheduleScope = { issuerDid: string; grantId: string };
+export const getConfiguredSessionRecognitionGrantId = (): string | undefined => {
+    const grantId = environment.RECOGNITION_SESSION_AWARD_GRANT_ID;
+    return grantId &&
+        grantId !== environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID &&
+        grantId !== environment.RECOGNITION_NOTIFICATION_GRANT_ID
+        ? grantId
+        : undefined;
+};
+
+type ScheduleScope = { issuerDid: string; grantId: string; source?: 'session' };
 
 const policyRecordValidator = z.strictObject({
     id: z.string().min(1),
     issuerDid: z.string().min(1),
     grantId: z.string().min(1),
+    source: z.literal('session').optional(),
     version: z.uuid(),
     effectiveAt: z.iso.datetime(),
     policy: RecognitionScheduleApprovalPolicyValidator,
@@ -31,9 +41,11 @@ export type ScheduleApprovalPolicySnapshot = { record: PolicyRecord; key: string
 
 type PolicyInput = Pick<PolicyRecord, 'policy' | 'recipients' | 'templateDigests'>;
 
-const policyId = ({ issuerDid, grantId }: ScheduleScope): string =>
+// Moving a grant between the runner and session enrollment requires new owner consent.
+// Keep the original ID and record shape for existing Friday policies.
+const policyId = ({ issuerDid, grantId, source }: ScheduleScope): string =>
     createHash('sha256')
-        .update(JSON.stringify([issuerDid, grantId]))
+        .update(JSON.stringify(source ? [issuerDid, grantId, source] : [issuerDid, grantId]))
         .digest('hex');
 const keyFor = (id: string): string => `recognitionScheduleApproval:v1:${id}`;
 
@@ -65,7 +77,8 @@ export const readScheduleApprovalPolicy = async (
     if (
         record.id !== id ||
         record.issuerDid !== scope.issuerDid ||
-        record.grantId !== scope.grantId
+        record.grantId !== scope.grantId ||
+        record.source !== scope.source
     ) {
         throw new TRPCError({ code: 'SERVICE_UNAVAILABLE' });
     }

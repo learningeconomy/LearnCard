@@ -38,6 +38,7 @@ const RecognitionApprovalValidator = z
                 policyId: identifier,
                 policyVersion: z.uuid(),
                 batchId: identifier,
+                source: z.literal('session').optional(),
                 effectiveAt: z.iso.datetime(),
                 weeklyLimit: z.number().int().positive(),
                 approvedAt: z.iso.datetime(),
@@ -124,16 +125,17 @@ const readApproval = async (key: string): Promise<RecognitionApproval | null> =>
 // spending another slot or creating a new link.
 const persistApprovalAudit = async (approval: RecognitionApproval): Promise<void> => {
     if (!approval.automaticApproval || !isIdentityBoundRecognitionApproval(approval)) return;
-    const { batchId, policyId, policyVersion, approvedAt } = approval.automaticApproval;
+    const { batchId, policyId, policyVersion, source, approvedAt } = approval.automaticApproval;
     try {
         await recordAutomaticRecognitionApproval({
             draftId: approval.draftId,
             issuerProfileId: approval.issuerProfileId,
-            // Only the organization controller can save a Friday approval policy.
+            // Only the organization controller can save the automatic approval policy.
             policySavedByDid: approval.issuerDid,
             batchId,
             policyId,
             policyVersion,
+            ...(source && { source }),
             approvedAt,
         });
     } catch {
@@ -248,6 +250,7 @@ const saveApproval = async (
                         policyId: schedule.id,
                         policyVersion: schedule.version,
                         batchId: automatic.batchId,
+                        ...(schedule.source && { source: schedule.source }),
                         effectiveAt: schedule.effectiveAt,
                         weeklyLimit: policy.weeklyLimit,
                         approvedAt: now.toISOString(),
