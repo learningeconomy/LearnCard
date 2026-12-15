@@ -2963,7 +2963,12 @@
         "addAnotherMethod": "Añadir otro método",
         "fullyProtected": "Tu cuenta está totalmente protegida.",
         "added": "Añadido",
+        "setupReason": {
+            "noWayBackIn": "Agrega una forma de volver a iniciar sesión para entrar a tu cuenta desde un dispositivo nuevo.",
+            "sharedContact": "Tu correo escolar ahora también lo usa otra cuenta, así que no podemos enviarte códigos ahí. Agrega una llave de acceso o una frase de recuperación para no perder el acceso."
+        },
         "escrowHold": {
+            "sharedSchoolContact": "Tu correo escolar también lo usa otra cuenta, así que no podemos enviarte un código ahí. Inicia sesión con tu PIN, llave de acceso o frase de recuperación.",
             "title": "¿Fuiste tú?",
             "body": "Alguien empezó a recuperar tu cuenta {{timeAgo}}.",
             "finishesIn": "La recuperación finalizará {{when}} a menos que la detengas.",

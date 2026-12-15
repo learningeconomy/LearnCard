@@ -14,7 +14,12 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { AuthCoordinator, createAuthCoordinator, customTokenUid } from '../AuthCoordinator';
+import {
+    AuthCoordinator,
+    createAuthCoordinator,
+    customTokenUid,
+    RECOVERY_CONTACT_RETRY_DELAYS_MS,
+} from '../AuthCoordinator';
 import {
     createSSSStrategy,
     EscrowPinMismatchError,
@@ -842,7 +847,7 @@ describe('AuthCoordinator', () => {
         });
 
         describe('no contact email (no-contact)', () => {
-            const run = async (email?: string) => {
+            const run = async (email?: string, recoveryContactEmail?: string) => {
                 const ensureEscrowEnrollment = vi
                     .fn()
                     .mockResolvedValue({ enrolled: false, reason: 'no-contact' });
@@ -850,7 +855,7 @@ describe('AuthCoordinator', () => {
                     state: 'not-enrolled',
                     escrowPin: { state: 'none', enabled: false, attemptsRemaining: 0 },
                 });
-                const user = { ...mockUser, email };
+                const user = { ...mockUser, email, recoveryContactEmail };
                 const { coordinator } = setup({
                     authProvider: { getCurrentUser: vi.fn().mockResolvedValue(user) },
                     keyDerivation: { ensureEscrowEnrollment, getEscrowEnrollmentState },
@@ -882,10 +887,172 @@ describe('AuthCoordinator', () => {
                 expect(coordinator.getState()).not.toHaveProperty('escrowPinResetRequired', true);
             });
 
+            it('keeps asking on a bounded schedule until a late contact arrives', async () => {
+                vi.useFakeTimers({ shouldAdvanceTime: true });
+                try {
+                    const ensureEscrowEnrollment = vi
+                        .fn()
+                        .mockResolvedValue({ enrolled: false, reason: 'no-contact' });
+                    const getEscrowEnrollmentState = vi.fn().mockResolvedValue({
+                        state: 'not-enrolled',
+                        escrowPin: { state: 'none', enabled: false, attemptsRemaining: 0 },
+                    });
+                    const late = { ...mockUser, email: undefined };
+                    const getCurrentUser = vi.fn().mockResolvedValue(late);
+                    const { coordinator } = setup({
+                        authProvider: { getCurrentUser },
+                        keyDerivation: { ensureEscrowEnrollment, getEscrowEnrollmentState },
+                        config: { signDidAuthVp: vi.fn() },
+                    });
+                    await coordinator.initialize();
+                    await vi.waitFor(() => expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(1));
+                    // First retry: still no claim.
+                    await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_RETRY_DELAYS_MS[0]);
+                    expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(1);
+                    // The claim arrives before the second retry.
+                    getCurrentUser.mockResolvedValue({
+                        ...late,
+                        recoveryContactEmail: 'student@school.example',
+                    });
+                    await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_RETRY_DELAYS_MS[1]);
+                    await vi.waitFor(() => expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(2));
+                    expect(ensureEscrowEnrollment).toHaveBeenLastCalledWith(
+                        expect.objectContaining({
+                            options: expect.objectContaining({
+                                recoveryEmail: 'student@school.example',
+                            }),
+                        })
+                    );
+                    // The schedule ends once the contact was adopted.
+                    await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_RETRY_DELAYS_MS[2] * 2);
+                    expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(2);
+                } finally {
+                    vi.useRealTimers();
+                }
+            });
+
+            it('adopts the contact a retry read, even if a later read misses it', async () => {
+                vi.useFakeTimers({ shouldAdvanceTime: true });
+                try {
+                    const ensureEscrowEnrollment = vi
+                        .fn()
+                        .mockResolvedValue({ enrolled: false, reason: 'no-contact' });
+                    const getEscrowEnrollmentState = vi.fn().mockResolvedValue({
+                        state: 'not-enrolled',
+                        escrowPin: { state: 'none', enabled: false, attemptsRemaining: 0 },
+                    });
+                    const late = { ...mockUser, email: undefined };
+                    const getCurrentUser = vi.fn().mockResolvedValue(late);
+                    const { coordinator } = setup({
+                        authProvider: { getCurrentUser },
+                        keyDerivation: { ensureEscrowEnrollment, getEscrowEnrollmentState },
+                        config: { signDidAuthVp: vi.fn() },
+                    });
+                    await coordinator.initialize();
+                    await vi.waitFor(() => expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(1));
+                    // The retry sees the contact once; every later read times out.
+                    getCurrentUser
+                        .mockResolvedValueOnce({
+                            ...late,
+                            recoveryContactEmail: 'student@school.example',
+                        })
+                        .mockResolvedValue({ ...late, recoveryClaimsUnread: true });
+                    await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_RETRY_DELAYS_MS[0]);
+                    await vi.waitFor(() => expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(2));
+                    expect(ensureEscrowEnrollment).toHaveBeenLastCalledWith(
+                        expect.objectContaining({
+                            options: expect.objectContaining({
+                                recoveryEmail: 'student@school.example',
+                            }),
+                        })
+                    );
+                } finally {
+                    vi.useRealTimers();
+                }
+            });
+
+            it('picks up a shared-contact warning that a timed-out read missed on an enrolled account', async () => {
+                vi.useFakeTimers({ shouldAdvanceTime: true });
+                try {
+                    const ensureEscrowEnrollment = vi.fn().mockResolvedValue({ enrolled: true });
+                    const getEscrowEnrollmentState = vi.fn().mockResolvedValue({
+                        state: 'enrolled',
+                        escrowPin: { state: 'enabled', enabled: true, attemptsRemaining: 5 },
+                    });
+                    const user = { ...mockUser, email: 'student@school.example' };
+                    const getCurrentUser = vi
+                        .fn()
+                        .mockResolvedValue({ ...user, recoveryClaimsUnread: true });
+                    const { coordinator } = setup({
+                        authProvider: { getCurrentUser },
+                        keyDerivation: { ensureEscrowEnrollment, getEscrowEnrollmentState },
+                        config: { signDidAuthVp: vi.fn() },
+                    });
+                    await coordinator.initialize();
+                    await vi.waitFor(() =>
+                        expect(coordinator.getState()).toMatchObject({
+                            escrowEnrollment: 'enrolled',
+                        })
+                    );
+                    getCurrentUser.mockResolvedValue({ ...user, recoveryContactShared: true });
+                    await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_RETRY_DELAYS_MS[0]);
+                    await vi.waitFor(() =>
+                        expect(coordinator.getState()).toMatchObject({
+                            authUser: expect.objectContaining({ recoveryContactShared: true }),
+                        })
+                    );
+                } finally {
+                    vi.useRealTimers();
+                }
+            });
+
+            it('stops after the last retry when no contact ever arrives', async () => {
+                vi.useFakeTimers({ shouldAdvanceTime: true });
+                try {
+                    const { ensureEscrowEnrollment, coordinator } = await run(undefined);
+                    const total = RECOVERY_CONTACT_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0);
+                    await vi.advanceTimersByTimeAsync(total * 2);
+                    expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(1);
+                    expect(coordinator.getState()).toMatchObject({
+                        escrowEnrollment: 'not-enrolled',
+                    });
+                } finally {
+                    vi.useRealTimers();
+                }
+            });
+
             it('keeps asking while the account has an email', async () => {
                 const { ensureEscrowEnrollment, refresh } = await run('student@example.com');
                 await refresh();
                 expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(2);
+            });
+
+            it('seals to the escrow-only recovery contact when there is no sign-in email', async () => {
+                const { ensureEscrowEnrollment, refresh } = await run(
+                    undefined,
+                    'student@school.example'
+                );
+                expect(ensureEscrowEnrollment).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        options: expect.objectContaining({
+                            recoveryEmail: 'student@school.example',
+                        }),
+                    })
+                );
+                await refresh();
+                expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(2);
+            });
+
+            it('prefers the sign-in email over the recovery contact', async () => {
+                const { ensureEscrowEnrollment } = await run(
+                    'student@example.com',
+                    'student@school.example'
+                );
+                expect(ensureEscrowEnrollment).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        options: expect.objectContaining({ recoveryEmail: 'student@example.com' }),
+                    })
+                );
             });
         });
 

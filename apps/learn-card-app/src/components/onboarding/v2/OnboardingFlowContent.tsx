@@ -54,7 +54,8 @@ import { resolvePostOnboardingRedirect } from './postOnboardingRedirect';
 
 import { RecoveryPinStep } from './RecoveryPinStep';
 import { waitForEscrowEnrollment } from './waitForEscrowEnrollment';
-import { decideOnboardingPinStep } from './requiredPinStep';
+import { decideOnboardingPinStep, shouldOfferProtectStep } from './requiredPinStep';
+import { markProtectStepOffered } from '../../recovery/protectStepFlag';
 import {
     readRecoveryPinPromptFlag,
     writeRecoveryPinPromptFlag,
@@ -115,7 +116,21 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
     const adapter = useSignInAdapter();
     const authUser = authUserStore.use.currentUser();
     const { newModal, closeModal } = useModal();
-    const { state: coordinatorState, setupNewKey, setEscrowPin, authProvider } = useAppAuth();
+    const {
+        state: coordinatorState,
+        setupNewKey,
+        setEscrowPin,
+        authProvider,
+        capabilities,
+        recoveryMethodCount,
+        openRecoverySetup,
+    } = useAppAuth();
+    // Read when the PIN step is decided (after async waits), so through a ref.
+    const recoveryInfoRef = useRef({
+        recoverySupported: capabilities.recovery,
+        recoveryMethodCount,
+    });
+    recoveryInfoRef.current = { recoverySupported: capabilities.recovery, recoveryMethodCount };
     // Async handlers must read the live coordinator state, not their render-time snapshot.
     const coordinatorStateRef = useRef(coordinatorState);
     coordinatorStateRef.current = coordinatorState;
@@ -287,9 +302,20 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
     // The keep-account step set the sign-in email (celebrate says so).
     const [keptAccountEmail, setKeptAccountEmail] = useState(false);
 
-    /** The PIN step when escrow allows it (see `decidePinStep`), then celebrate. */
+    /**
+     * The PIN step when escrow allows it (see `decidePinStep`), then celebrate. An account
+     * with no way back in is flagged so the dashboard opens recovery setup once (see
+     * `useRecoverySetupAutoOpen`): setup opens there, never over this modal stack.
+     */
     const goToPinStep = useCallback(async (): Promise<void> => {
-        setStep((await decidePinStep()) ? 'pin' : 'celebrate');
+        if (await decidePinStep()) return setStep('pin');
+        const state = coordinatorStateRef.current;
+        const needsRecovery = shouldOfferProtectStep({
+            ...recoveryInfoRef.current,
+            escrowEnrolled: state.status === 'ready' && state.escrowEnrollment === 'enrolled',
+        });
+        if (needsRecovery && state.status === 'ready') markProtectStepOffered(state.did);
+        setStep('celebrate');
     }, [decidePinStep]);
 
     /**
