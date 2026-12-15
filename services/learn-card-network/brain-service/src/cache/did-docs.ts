@@ -1,6 +1,7 @@
 import cache from '@cache';
 import { DidDocument } from '@learncard/types';
 
+/** Uses the persisted profile ID verbatim; re-normalizing stored escapes can change the ID. */
 export const getDidDocCacheKey = (profileId: string): string => `did-doc:${profileId}`;
 
 export const getDidDocForProfile = async (profileId: string): Promise<DidDocument> => {

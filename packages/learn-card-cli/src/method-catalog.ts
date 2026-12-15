@@ -243,6 +243,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'getPaginatedBoosts',
     'getPaginatedConnectionRequests',
     'getPaginatedConnections',
+    'getPaginatedContractSentRequests',
     'getPaginatedPendingConnections',
     'getPendingConnectionPrompts',
     'getPendingConnections',

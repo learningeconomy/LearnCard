@@ -1,4 +1,13 @@
 {
+    "apiTokenScopes": {
+        "referrer": "Referral Integration",
+        "referrerDescription": "Send referrals, poll requests, and read outcomes permitted by consent.",
+        "contractDataRead": "Contract Data (Read)",
+        "contractDataReadDescription": "Read consented outcomes; does not allow polling requests.",
+        "custom": "Custom scopes",
+        "customDescription": "Enter only the permissions this token needs, separated by spaces.",
+        "invalid": "Use valid resource:action scopes separated by spaces."
+    },
     "wagePresentation": {
         "unitWithCurrency": "{{unit}} · {{currency}}",
         "sourceLabel": "Source: {{source}}",

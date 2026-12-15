@@ -16,20 +16,19 @@ import {
     RefreshCw,
     Send,
 } from 'lucide-react';
-
-import { getLogger } from 'learn-card-base';
-const log = getLogger('issue-credentials-guide');
-
-import { useWallet, useToast, ToastTypeEnum, useConfirmation } from 'learn-card-base';
-import { networkStore } from 'learn-card-base/stores/NetworkStore';
 import { Clipboard } from '@capacitor/clipboard';
+import { getLogger, useWallet, useToast, ToastTypeEnum, useConfirmation } from 'learn-card-base';
+import { networkStore } from 'learn-card-base/stores/NetworkStore';
 
+import { API_TOKEN_SCOPES } from '../../../../helpers/apiTokenScopes';
 import * as m from '../../../../paraglide/messages.js';
 import { StepProgress, CodeOutputPanel, StatusIndicator, GoLiveStep } from '../shared';
 import { useGuideState } from '../shared/useGuideState';
 import { TemplateListManager } from '../../components/TemplateListManager';
 import type { ManagedTemplate } from '../../dashboards/hooks/useTemplateDetails';
 import type { GuideProps } from '../GuidePage';
+
+const log = getLogger('issue-credentials-guide');
 
 type AuthGrant = {
     id: string;
@@ -58,12 +57,12 @@ const getSteps = () => [
 const getScopeOptions = () => [
     {
         label: m['developerPortal.guides.issueCredentials.scopeOptions.fullAccess'](),
-        value: '*:*',
+        value: API_TOKEN_SCOPES.full,
         description: m['developerPortal.guides.issueCredentials.scopeOptions.fullAccessDesc'](),
     },
     {
         label: m['developerPortal.guides.issueCredentials.scopeOptions.credentialsOnly'](),
-        value: 'credential:* presentation:*',
+        value: API_TOKEN_SCOPES.credentialsOnly,
         description:
             m['developerPortal.guides.issueCredentials.scopeOptions.credentialsOnlyDesc'](),
     },
