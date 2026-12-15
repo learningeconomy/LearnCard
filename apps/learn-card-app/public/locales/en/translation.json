@@ -3018,7 +3018,12 @@
         "addAnotherMethod": "Add another method",
         "fullyProtected": "You're fully protected.",
         "added": "Added",
+        "setupReason": {
+            "noWayBackIn": "Add a way to sign back in, so you can get into your account on a new device.",
+            "sharedContact": "Your school email is now also used by another account, so we can't send reset codes there. Add a passkey or recovery phrase to keep access."
+        },
         "escrowHold": {
+            "sharedSchoolContact": "Your school email is also used by another account, so we can't send a reset code there. Sign in with your PIN, passkey or recovery phrase instead.",
             "title": "Was this you?",
             "body": "Someone started recovering your account {{timeAgo}}.",
             "finishesIn": "It finishes {{when}} unless you stop it.",
