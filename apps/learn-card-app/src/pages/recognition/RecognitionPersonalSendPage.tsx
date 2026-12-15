@@ -105,11 +105,12 @@ const getWalletIdentity = () =>
 const sendWalletBadge = async (
     wallet: Wallet,
     proposal: Proposal,
+    senderDid: string,
     canSend: () => boolean
 ): Promise<boolean> => {
     const credential = wallet.invoke.newCredential({
         type: 'boost',
-        subject: wallet.id.did(),
+        subject: senderDid,
         issuanceDate: new Date().toISOString(),
         boostName: proposal.name,
         achievementType: 'Badge',
@@ -231,7 +232,7 @@ const PersonalSend = ({
             // cannot be retried here. Web Locks serializes this check across tabs.
             window.localStorage.setItem(sendKey, 'started');
             attempted = true;
-            const sent = await sendWalletBadge(wallet, proposal, canSend);
+            const sent = await sendWalletBadge(wallet, proposal, current.sender.did, canSend);
             if (!sent) return 'unavailable';
             window.localStorage.setItem(sendKey, 'sent');
             return 'sent';

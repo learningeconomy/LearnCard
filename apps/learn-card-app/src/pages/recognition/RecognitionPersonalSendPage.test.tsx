@@ -29,7 +29,6 @@ vi.mock('learn-card-base', () => ({
     useIsLoggedIn: () => login.active,
     useWallet: () => ({
         initWallet: async () => ({
-            id: { did: () => 'did:key:alice' },
             invoke: { createBoost, getProfile, newCredential },
         }),
     }),
@@ -106,7 +105,7 @@ describe('personal Recognition badge send', () => {
         const sent = 'Badge sent. The recipient can accept it in LearnCard.';
         expect(await screen.findByText(sent)).toBeVisible();
         expect(newCredential).toHaveBeenCalledWith(
-            expect.objectContaining({ subject: 'did:key:alice' })
+            expect.objectContaining({ subject: sender.did })
         );
         expect(createBoost).toHaveBeenCalledWith(
             expect.objectContaining({ name: 'Post-Quantum Cryptography Guide' }),
