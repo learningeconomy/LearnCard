@@ -5,11 +5,13 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createRecognitionBrain, type RecognitionBrainClient } from './brain';
+import { createRecognitionSelfServeApp, readRecognitionSelfServeConfig } from './self-serve';
 import { createRecognitionStagingApp, readRecognitionStagingConfig } from './staging';
 
 vi.mock('./brain', () => ({ createRecognitionBrain: vi.fn() }));
 
 const pilot = {
+    NODE_ENV: 'test' as const,
     RECOGNITION_RESOURCE_URL: 'https://recognition.example.test',
     RECOGNITION_OAUTH_ISSUER_URL: 'https://issuer.example.test',
     RECOGNITION_OAUTH_JWKS_URL: 'https://issuer.example.test/.well-known/jwks.json',
@@ -22,8 +24,37 @@ const pilot = {
 };
 
 const sessionRecipientProfileId = 'session-learner';
+const selfServePilot = {
+    subject: 'did:web:staging.network.learncard.com:users:session-learner',
+    clientId: 'https://chatgpt.com/oauth/client.json',
+    grantId: 'd410d58e-781f-42a6-8d6e-6e8322817f31',
+    brainToken: 'session-test-token',
+    boostId: pilot.RECOGNITION_PILOT_BOOST_ID,
+    recipientProfileId: sessionRecipientProfileId,
+};
 
 describe('Recognition staging settings', () => {
+    it('enables the self-serve pilot only with a complete learner enrollment', () => {
+        const issuer = 'https://staging.network.learncard.com/recognition/oauth';
+        const env = {
+            NODE_ENV: 'test' as const,
+            RECOGNITION_RESOURCE_URL: pilot.RECOGNITION_RESOURCE_URL,
+            RECOGNITION_OAUTH_ISSUER_URL: issuer,
+            RECOGNITION_OAUTH_JWKS_URL: issuer + '/jwks.json',
+            RECOGNITION_OAUTH_BROKER_KEY: Buffer.alloc(32).toString('base64url'),
+            RECOGNITION_PILOT_CLIENT_ID: selfServePilot.clientId,
+            RECOGNITION_PILOT_GRANT_ID: selfServePilot.grantId,
+            RECOGNITION_PILOT_BRAIN_TOKEN: selfServePilot.brainToken,
+            RECOGNITION_PILOT_BOOST_ID: selfServePilot.boostId,
+            RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID: selfServePilot.recipientProfileId,
+        };
+        expect(readRecognitionSelfServeConfig(env).sessionPilot).toEqual(selfServePilot);
+        expect(
+            readRecognitionSelfServeConfig({ ...env, RECOGNITION_PILOT_BRAIN_TOKEN: undefined })
+                .sessionPilot
+        ).toBeUndefined();
+    });
+
     it('pins Brain and review links to staging and preserves the exact issuer', () => {
         const config = readRecognitionStagingConfig({
             ...pilot,
@@ -90,9 +121,11 @@ describe('Recognition staging enrollment over HTTP', () => {
 
     let app: Server;
     let sessionApp: Server;
+    let selfServeApp: Server;
     let jwks: Server;
     let loopback: string;
     let sessionLoopback: string;
+    let selfServeLoopback: string;
     let keys: Awaited<ReturnType<typeof generateKeyPair>>;
 
     const listen = async (server: Server): Promise<string> => {
@@ -119,12 +152,24 @@ describe('Recognition staging enrollment over HTTP', () => {
                 sessionRecipientProfileId,
             })
         );
-        [loopback, sessionLoopback] = await Promise.all([listen(app), listen(sessionApp)]);
+        selfServeApp = createServer(
+            createRecognitionSelfServeApp({
+                ...config,
+                jwksUrl: jwksOrigin + '/jwks',
+                brokerKey: Buffer.alloc(32),
+                sessionPilot: selfServePilot,
+            })
+        );
+        [loopback, sessionLoopback, selfServeLoopback] = await Promise.all([
+            listen(app),
+            listen(sessionApp),
+            listen(selfServeApp),
+        ]);
     });
 
     afterAll(async () => {
         await Promise.all(
-            [app, sessionApp, jwks].map(
+            [app, sessionApp, selfServeApp, jwks].map(
                 server =>
                     new Promise<void>(resolve =>
                         server ? server.close(() => resolve()) : resolve()
@@ -139,14 +184,18 @@ describe('Recognition staging enrollment over HTTP', () => {
         brain.listRecognitionTemplates.mockResolvedValue({ records: [enrolled] });
     });
 
-    const issueToken = (subject = config.subject) => {
+    const issueToken = (
+        subject = config.subject,
+        clientId = config.clientId,
+        grantId = config.grantId
+    ) => {
         const now = Math.floor(Date.now() / 1000);
         return new SignJWT({
             sub: subject,
             iss: config.issuerUrl,
             aud: config.resourceUrl,
-            client_id: config.clientId,
-            grant_id: config.grantId,
+            client_id: clientId,
+            grant_id: grantId,
             scope: 'recognition:draft',
             jti: 'pilot-token',
             iat: now,
@@ -183,6 +232,57 @@ describe('Recognition staging enrollment over HTTP', () => {
 
     const list = (cursor?: number, token?: string) =>
         call('list_recognition_templates', cursor === undefined ? {} : { cursor }, token);
+
+    it('restricts the learner grant to discovering and offering the enrolled badge', async () => {
+        const token = await issueToken(
+            selfServePilot.subject,
+            selfServePilot.clientId,
+            selfServePilot.grantId
+        );
+        brain.resolveGrant.mockResolvedValue(selfServePilot.grantId);
+        const learnerTools = await request(selfServeLoopback, 'tools/list', {}, token);
+        expect(
+            (await learnerTools.json()).result.tools.map(({ name }: { name: string }) => name)
+        ).toEqual(['list_recognition_templates', 'award_session_badge']);
+        const draft = await request(
+            selfServeLoopback,
+            'tools/call',
+            {
+                name: 'draft_recognition',
+                arguments: {
+                    boostId: selfServePilot.boostId,
+                    recipientProfileId: 'another-learner',
+                    evidenceRefs: ['Assessment'],
+                },
+            },
+            token
+        );
+        expect((await draft.json()).result.isError).toBe(true);
+        expect(brain.draftRecognition).not.toHaveBeenCalled();
+    });
+
+    it('does not expose the session award to an ordinary self-serve connection', async () => {
+        const response = await request(selfServeLoopback, 'tools/list', {}, await issueToken());
+        const tools = (await response.json()).result.tools.map(
+            ({ name }: { name: string }) => name
+        );
+        expect(tools).toContain('draft_recognition');
+        expect(tools).not.toContain('award_session_badge');
+        expect(brain.resolveGrant).toHaveBeenCalledWith(
+            { grantId: config.grantId, clientId: config.clientId },
+            config.subject
+        );
+    });
+
+    it.each([
+        ['different learner', 'did:key:other', selfServePilot.clientId],
+        ['different OAuth client', selfServePilot.subject, 'https://claude.ai/demo'],
+    ])('does not resolve the pilot grant for a %s', async (_reason, subject, clientId) => {
+        const token = await issueToken(subject, clientId, selfServePilot.grantId);
+        const response = await request(selfServeLoopback, 'tools/list', {}, token);
+        expect(response.status).toBe(401);
+        expect(brain.resolveGrant).not.toHaveBeenCalled();
+    });
 
     it('refuses a validly signed token for a different subject before querying Brain', async () => {
         const response = await list(undefined, await issueToken('did:key:other-pilot'));

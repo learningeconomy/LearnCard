@@ -513,6 +513,11 @@ const recognitionOAuthRuntimeEnvironmentSchema = z.object({
     RECOGNITION_SITE_URL: optionalEnvironmentUrl,
     RECOGNITION_OAUTH_BROKER_KEY: optionalEnvironmentString,
     RECOGNITION_OAUTH_SIGNING_KEY: optionalEnvironmentString,
+    RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID: optionalEnvironmentString,
+    RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID: optionalEnvironmentString,
+    RECOGNITION_PILOT_SESSION_RECIPIENT_DID: optionalEnvironmentString,
+    RECOGNITION_PILOT_CLIENT_ID: optionalEnvironmentString,
+    RECOGNITION_PILOT_BOOST_ID: optionalEnvironmentString,
 });
 
 export const getRecognitionOAuthRuntimeEnvironment = () =>
