@@ -1562,6 +1562,15 @@ export const escrowRouter = t.router({
             if (!hold.holdRecord || !envelope) {
                 throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             }
+            // LC-2485: the address may have become shared after this hold started; a resent
+            // code must not reach another student's inbox (checked again on every resend).
+            if (userKey && (await isSealedSchoolContactShared(userKey))) {
+                console.warn('escrow.resend.shared_school_contact');
+                throw new TRPCError({
+                    code: 'PRECONDITION_FAILED',
+                    message: SHARED_SCHOOL_CONTACT_MESSAGE,
+                });
+            }
             const resendCode = getEscrowEnclave().resendCode;
             if (!resendCode) throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             await enclaveOperation(() =>

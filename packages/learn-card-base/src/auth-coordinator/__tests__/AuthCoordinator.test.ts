@@ -931,6 +931,81 @@ describe('AuthCoordinator', () => {
                 }
             });
 
+            it('adopts the contact a retry read, even if a later read misses it', async () => {
+                vi.useFakeTimers({ shouldAdvanceTime: true });
+                try {
+                    const ensureEscrowEnrollment = vi
+                        .fn()
+                        .mockResolvedValue({ enrolled: false, reason: 'no-contact' });
+                    const getEscrowEnrollmentState = vi.fn().mockResolvedValue({
+                        state: 'not-enrolled',
+                        escrowPin: { state: 'none', enabled: false, attemptsRemaining: 0 },
+                    });
+                    const late = { ...mockUser, email: undefined };
+                    const getCurrentUser = vi.fn().mockResolvedValue(late);
+                    const { coordinator } = setup({
+                        authProvider: { getCurrentUser },
+                        keyDerivation: { ensureEscrowEnrollment, getEscrowEnrollmentState },
+                        config: { signDidAuthVp: vi.fn() },
+                    });
+                    await coordinator.initialize();
+                    await vi.waitFor(() => expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(1));
+                    // The retry sees the contact once; every later read times out.
+                    getCurrentUser
+                        .mockResolvedValueOnce({
+                            ...late,
+                            recoveryContactEmail: 'student@school.example',
+                        })
+                        .mockResolvedValue({ ...late, recoveryClaimsUnread: true });
+                    await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_RETRY_DELAYS_MS[0]);
+                    await vi.waitFor(() => expect(ensureEscrowEnrollment).toHaveBeenCalledTimes(2));
+                    expect(ensureEscrowEnrollment).toHaveBeenLastCalledWith(
+                        expect.objectContaining({
+                            options: expect.objectContaining({
+                                recoveryEmail: 'student@school.example',
+                            }),
+                        })
+                    );
+                } finally {
+                    vi.useRealTimers();
+                }
+            });
+
+            it('picks up a shared-contact warning that a timed-out read missed on an enrolled account', async () => {
+                vi.useFakeTimers({ shouldAdvanceTime: true });
+                try {
+                    const ensureEscrowEnrollment = vi.fn().mockResolvedValue({ enrolled: true });
+                    const getEscrowEnrollmentState = vi.fn().mockResolvedValue({
+                        state: 'enrolled',
+                        escrowPin: { state: 'enabled', enabled: true, attemptsRemaining: 5 },
+                    });
+                    const user = { ...mockUser, email: 'student@school.example' };
+                    const getCurrentUser = vi
+                        .fn()
+                        .mockResolvedValue({ ...user, recoveryClaimsUnread: true });
+                    const { coordinator } = setup({
+                        authProvider: { getCurrentUser },
+                        keyDerivation: { ensureEscrowEnrollment, getEscrowEnrollmentState },
+                        config: { signDidAuthVp: vi.fn() },
+                    });
+                    await coordinator.initialize();
+                    await vi.waitFor(() =>
+                        expect(coordinator.getState()).toMatchObject({
+                            escrowEnrollment: 'enrolled',
+                        })
+                    );
+                    getCurrentUser.mockResolvedValue({ ...user, recoveryContactShared: true });
+                    await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_RETRY_DELAYS_MS[0]);
+                    await vi.waitFor(() =>
+                        expect(coordinator.getState()).toMatchObject({
+                            authUser: expect.objectContaining({ recoveryContactShared: true }),
+                        })
+                    );
+                } finally {
+                    vi.useRealTimers();
+                }
+            });
+
             it('stops after the last retry when no contact ever arrives', async () => {
                 vi.useFakeTimers({ shouldAdvanceTime: true });
                 try {

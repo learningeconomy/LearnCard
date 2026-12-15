@@ -296,6 +296,21 @@ describe('RecoveryBanner', () => {
         ).toHaveLength(1);
     });
 
+    it('keeps showing tier 2 (backup) after two snoozes when the school contact is shared', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
+        firstStartupStore.set.recoveryBackupPromptSnoozeCount(2);
+
+        renderPrompt({
+            escrowEnrolled: true,
+            pinEnabled: true,
+            recoveryMethodCount: 0,
+            contactShared: true,
+        });
+
+        expect(screen.getByText('Add a backup way in')).toBeVisible();
+    });
+
     it('hides tier 2 (backup) after two snoozes', () => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));

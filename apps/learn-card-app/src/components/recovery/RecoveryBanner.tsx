@@ -34,6 +34,8 @@ export interface RecoveryBannerProps {
     protectStepOffered?: boolean;
     escrowEnrolled?: boolean;
     pinEnabled?: boolean | null;
+    /** The sealed school address became shared (LC-2485): the backup ask never stops for good. */
+    contactShared?: boolean;
     onSetupPin?: () => void;
     onSetup: (options: {
         initialMethod: RecoverySetupType;
@@ -65,6 +67,7 @@ export const RecoveryBanner: React.FC<RecoveryBannerProps> = ({
     protectStepOffered = false,
     escrowEnrolled = false,
     pinEnabled = null,
+    contactShared = false,
     onSetupPin,
     onSetup,
 }) => {
@@ -94,7 +97,13 @@ export const RecoveryBanner: React.FC<RecoveryBannerProps> = ({
         } else if (escrowEnrolled) {
             if (pinEnabled === false && !isSnoozed) {
                 activeTier = 'pin-first';
-            } else if (pinEnabled === true && !isSnoozed && backupSnoozeCount < 2) {
+            } else if (
+                pinEnabled === true &&
+                !isSnoozed &&
+                // Reset codes are refused for a shared school address, so the backup ask
+                // keeps coming back (after each snooze) instead of stopping after two.
+                (backupSnoozeCount < 2 || contactShared)
+            ) {
                 activeTier = 'backup';
             }
         } else if (

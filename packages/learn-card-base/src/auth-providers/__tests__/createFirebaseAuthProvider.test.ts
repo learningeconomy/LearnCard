@@ -175,6 +175,7 @@ describe('createFirebaseAuthProvider', () => {
                 const user = await pending;
                 expect(user?.id).toBe('user-1');
                 expect(user).not.toHaveProperty('recoveryContactEmail');
+                expect(user?.recoveryClaimsUnread).toBe(true);
             } finally {
                 vi.useRealTimers();
             }
@@ -238,7 +239,26 @@ describe('createFirebaseAuthProvider', () => {
 
             expect(user?.email).toBe('test@example.com');
             expect(user).not.toHaveProperty('recoveryContactEmail');
-            expect(getIdTokenResult).not.toHaveBeenCalled();
+        });
+
+        it('reads the shared-contact warning even when the account has a sign-in email', async () => {
+            const getIdTokenResult = vi.fn().mockResolvedValue({
+                claims: {
+                    recoveryContactEmail: 'student@school.example',
+                    recoveryContactShared: true,
+                },
+            });
+            const provider = createFirebaseAuthProvider(
+                createConfig({
+                    getAuth: () => ({ currentUser: createMockCurrentUser({ getIdTokenResult }) }),
+                })
+            );
+
+            const user = await provider.getCurrentUser();
+
+            expect(user?.email).toBe('test@example.com');
+            expect(user?.recoveryContactShared).toBe(true);
+            expect(user).not.toHaveProperty('recoveryContactEmail');
         });
 
         it.each([

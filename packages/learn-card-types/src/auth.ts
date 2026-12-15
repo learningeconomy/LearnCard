@@ -90,6 +90,12 @@ export interface AuthUser {
      */
     recoveryContactShared?: boolean;
 
+    /**
+     * The recovery claims (`recoveryContactEmail`, `recoveryContactShared`) could not be read
+     * in time this call; the coordinator asks again later instead of treating them as absent.
+     */
+    recoveryClaimsUnread?: boolean;
+
     /** Account creation timestamp (when available from the auth provider) */
     createdAt?: Date;
 }

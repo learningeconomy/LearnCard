@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { wasProtectStepOffered } from '../../components/recovery/protectStepFlag';
-import { useRecoverySetupAutoOpen } from '../../components/recovery/useRecoverySetupAutoOpen';
 import { useNavigate } from 'react-router';
 
 import * as m from '../../paraglide/messages.js';
@@ -106,14 +105,6 @@ const DashboardPage: React.FC = () => {
         recoveryActivationPending,
         openRecoverySetup,
     } = useAppAuth();
-    useRecoverySetupAutoOpen({
-        did: state.status === 'ready' ? state.did : undefined,
-        recoverySupported: capabilities.recovery,
-        recoveryMethodCount,
-        escrowEnrollment: state.status === 'ready' ? state.escrowEnrollment : undefined,
-        contactShared: state.status === 'ready' && state.authUser?.recoveryContactShared === true,
-        openRecoverySetup,
-    });
     const { getIconSet, getColorSet } = useTheme();
     const brandingConfig = useBrandingConfig();
     const sideMenuIcons = getIconSet(IconSetEnum.sideMenu);
@@ -582,6 +573,8 @@ const DashboardPage: React.FC = () => {
             escrowEnrolled:
                 state.status === 'ready' ? state.escrowEnrollment === 'enrolled' : false,
             pinEnabled: state.status === 'ready' ? (state.escrowPin?.enabled ?? null) : null,
+            contactShared:
+                state.status === 'ready' && state.authUser?.recoveryContactShared === true,
             onSetupPin: () => openRecoverySetup({}),
             onSetup: openRecoverySetup,
         },

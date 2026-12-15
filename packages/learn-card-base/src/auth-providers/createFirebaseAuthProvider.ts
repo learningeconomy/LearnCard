@@ -52,21 +52,24 @@ type FirebaseCurrentUser = NonNullable<ReturnType<FirebaseAuthConfig['getAuth']>
 export const RECOVERY_CONTACT_CLAIM_TIMEOUT_MS = 1000;
 
 /**
- * The `recoveryContactEmail` claim lca-api puts in a ClassLink sign-in's custom token, read
- * only when the account has no sign-in email. Best effort: a failed token read means no
- * contact (escrow then reports `no-contact`, as before), never a failed sign-in.
+ * The recovery claims lca-api puts in a ClassLink sign-in's custom token:
+ * `recoveryContactEmail` (used only when the account has no sign-in email) and
+ * `recoveryContactShared` (read for every account: a district account can carry the school
+ * email as its sign-in email and still have its sealed address become shared). Best effort:
+ * a failed or slow read never fails sign-in; a timeout is reported as `unread` so the
+ * coordinator asks again.
  */
-const readRecoveryContactClaim = async (
-    cu: FirebaseCurrentUser
-): Promise<{ contact?: string; shared?: boolean }> => {
+type RecoveryClaims = { contact?: string; shared?: boolean; unread?: boolean };
+
+const readRecoveryClaims = async (cu: FirebaseCurrentUser): Promise<RecoveryClaims> => {
     // Each call is a fresh read with its own bound (nothing is shared across calls or
     // sessions, so a hung read never blocks a later one); the coordinator retries a miss.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<{ contact?: string; shared?: boolean }>(resolve => {
-        timer = setTimeout(() => resolve({}), RECOVERY_CONTACT_CLAIM_TIMEOUT_MS);
+    const timeout = new Promise<RecoveryClaims>(resolve => {
+        timer = setTimeout(() => resolve({ unread: true }), RECOVERY_CONTACT_CLAIM_TIMEOUT_MS);
     });
     const read = Promise.resolve(cu.getIdTokenResult?.())
-        .then(result => {
+        .then((result): RecoveryClaims => {
             const claim = result?.claims.recoveryContactEmail;
             const contact =
                 typeof claim === 'string' ? getContactEmail(claim.trim().toLowerCase()) : undefined;
@@ -75,7 +78,7 @@ const readRecoveryContactClaim = async (
                 ...(result?.claims.recoveryContactShared === true ? { shared: true } : {}),
             };
         })
-        .catch(() => ({}));
+        .catch((): RecoveryClaims => ({ unread: true }));
     try {
         return await Promise.race([read, timeout]);
     } finally {
@@ -87,14 +90,15 @@ const readRecoveryContactClaim = async (
 const firebaseUserToAuthUser = async (cu: FirebaseCurrentUser): Promise<AuthUser> => {
     // Synthetic ClassLink placeholders are not contact emails; expose them as no email.
     const email = getContactEmail(cu.email);
-    const { contact: recoveryContactEmail, shared } = email
-        ? {}
-        : await readRecoveryContactClaim(cu);
+    const { contact, shared, unread } = await readRecoveryClaims(cu);
+    // The escrow-only contact matters only for an account with no sign-in email.
+    const recoveryContactEmail = email ? undefined : contact;
     return {
         id: cu.uid,
         email,
         ...(recoveryContactEmail ? { recoveryContactEmail } : {}),
         ...(shared ? { recoveryContactShared: true } : {}),
+        ...(unread ? { recoveryClaimsUnread: true } : {}),
         phone: cu.phoneNumber || undefined,
         displayName: cu.displayName || undefined,
         photoUrl: cu.photoURL || undefined,

@@ -505,14 +505,20 @@ export class AuthCoordinator {
     }
 
     /**
-     * A recovery-contact claim read can time out at sign-in (it is bounded so sign-in stays
-     * fast). Ask the provider again on `RECOVERY_CONTACT_RETRY_DELAYS_MS`; once the contact
-     * arrives, adopt it and re-run escrow enrollment. One schedule per account and session;
-     * it stops when the account or session changes.
+     * The recovery claims (`recoveryContactEmail`, `recoveryContactShared`) are read with a
+     * short bound so sign-in stays fast, so a read can miss them. Ask the provider again on
+     * `RECOVERY_CONTACT_RETRY_DELAYS_MS` while the account has no escrow contact or the last
+     * read timed out (`recoveryClaimsUnread`, which can also hide the shared-contact warning
+     * from an enrolled account). Once a read brings something new, adopt that exact user
+     * (no second read that could miss it again) and re-run escrow enrollment. One schedule
+     * per account and session; it stops when the account or session changes.
      */
     private retryRecoveryContact(ready: Extract<UnifiedAuthState, { status: 'ready' }>): void {
         const userId = ready.authUser?.id;
-        if (!userId || ready.authUser?.email || ready.authUser?.recoveryContactEmail) return;
+        const needsContact = (user: AuthUser | null | undefined): boolean =>
+            !user?.email && !user?.recoveryContactEmail;
+        if (!userId || (!needsContact(ready.authUser) && !ready.authUser?.recoveryClaimsUnread))
+            return;
         const key = `${ready.did}|${userId}`;
         if (this.recoveryContactRetried.has(key)) return;
         this.recoveryContactRetried.add(key);
@@ -530,9 +536,20 @@ export class AuthCoordinator {
                     )
                         return;
                     const user = await this.config.authProvider.getCurrentUser().catch(() => null);
-                    if (user?.id === userId && !user.email && user.recoveryContactEmail) {
-                        await this.applyAccountContact(current, {});
-                        return;
+                    if (user?.id === userId && !user.recoveryClaimsUnread) {
+                        const gainedContact =
+                            needsContact(current.authUser) &&
+                            !user.email &&
+                            Boolean(user.recoveryContactEmail);
+                        const sharedChanged =
+                            Boolean(user.recoveryContactShared) !==
+                            Boolean(current.authUser?.recoveryContactShared);
+                        if (gainedContact || sharedChanged) {
+                            await this.applyAccountContact(current, {}, user);
+                            return;
+                        }
+                        // Read in full and nothing new: done, unless there is still no contact.
+                        if (!needsContact(current.authUser)) return;
                     }
                     attempt(index + 1);
                 })();
@@ -551,6 +568,8 @@ export class AuthCoordinator {
             !this.keyDerivation.getEscrowEnrollmentState
         )
             return;
+        // A timed-out claim read must not hide the shared-contact warning for the session.
+        if (ready.authUser?.recoveryClaimsUnread) this.retryRecoveryContact(ready);
         const generation = ++this.escrowStatusGeneration;
         const isCurrentAccount = () =>
             generation === this.escrowStatusGeneration &&
@@ -1353,9 +1372,14 @@ export class AuthCoordinator {
         return { ...pending.params };
     }
 
+    /**
+     * `observed`: a user the caller already read from the provider (the recovery-claim
+     * retry), adopted as is instead of reading again.
+     */
     private async applyAccountContact(
         ready: Extract<UnifiedAuthState, { status: 'ready' }>,
-        params: { expectedEmail?: string; customToken?: string; primaryUid?: string }
+        params: { expectedEmail?: string; customToken?: string; primaryUid?: string },
+        observed?: AuthUser
     ): Promise<'ok' | 'mismatch' | 'other-uid'> {
         const expected =
             params.expectedEmail === undefined
@@ -1376,7 +1400,7 @@ export class AuthCoordinator {
                 if (tokenUid !== ready.authUser.id) return 'other-uid';
                 user = await authProvider.reauthenticateWithToken(params.customToken);
             } else {
-                user = await authProvider.getCurrentUser();
+                user = observed ?? (await authProvider.getCurrentUser());
             }
         } catch (err) {
             log.warn('account.contact.refresh.failed', err);
