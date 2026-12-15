@@ -33,10 +33,17 @@ import {
 
 import { makeBadgeTemplate } from './recognition-authoring';
 
-const requireSessionGrant = async (id: string, providerProfileId: string) => {
+const requireSessionGrant = async (
+    id: string,
+    providerProfileId: string,
+    missingGrantCode: 'FORBIDDEN' | 'UNAUTHORIZED' = 'FORBIDDEN'
+) => {
     const grant = await readSessionDesignGrant(id);
     if (grant?.provider.profileId !== providerProfileId) {
-        throw new TRPCError({ code: 'FORBIDDEN', message: 'Session badge design is unavailable.' });
+        throw new TRPCError({
+            code: missingGrantCode,
+            message: 'Session badge design is unavailable.',
+        });
     }
     return grant;
 };
@@ -70,11 +77,11 @@ const getReceipt = (
 
 export const recognitionSessionDesignProcedures = {
     getSessionDesignGrantBinding: recognitionSessionDesignRoute
-        .output(z.strictObject({ grantId: z.uuid() }))
+        .output(z.strictObject({ grantId: z.uuid(), subject: z.string().min(1) }))
         .query(async ({ ctx }) => {
             const { id, profileId } = ctx.recognitionSessionDesignGrant;
-            await requireSessionGrant(id, profileId);
-            return { grantId: id };
+            const grant = await requireSessionGrant(id, profileId, 'UNAUTHORIZED');
+            return { grantId: id, subject: grant.recipient.did };
         }),
 
     createAndOfferSessionBadge: recognitionSessionDesignRoute
@@ -89,18 +96,23 @@ export const recognitionSessionDesignProcedures = {
             }
             const { name } = result.preview;
             const providerSigner = await getPrimarySigningAuthorityForUser(grant.provider);
-            if (!providerSigner) {
-                throw new TRPCError({
+            const reservation = await reserveSessionDesign(
+                grant,
+                input.assessmentId,
+                [
+                    name,
+                    result.preview.description,
+                    result.preview.criteria.narrative,
+                    input.assessmentEvidence,
+                ],
+                Boolean(providerSigner)
+            );
+            const noPrimarySigner = () =>
+                new TRPCError({
                     code: 'NOT_FOUND',
                     message: 'The provider signing authority is unavailable.',
                 });
-            }
-            const reservation = await reserveSessionDesign(grant, input.assessmentId, [
-                name,
-                result.preview.description,
-                result.preview.criteria.narrative,
-                input.assessmentEvidence,
-            ]);
+            if (!reservation) throw noPrimarySigner();
             const boostUri = getBoostUri(reservation.boostId, ctx.domain);
             const existing = await getRecognitionApproval(reservation.draftId);
             if (existing) {
@@ -123,6 +135,7 @@ export const recognitionSessionDesignProcedures = {
                 }
                 return receipt;
             }
+            if (!providerSigner) throw noPrimarySigner();
             if (Date.parse(reservation.reservedAt) + SESSION_DESIGN_WINDOW_MS <= Date.now()) {
                 throw new TRPCError({
                     code: 'CONFLICT',
