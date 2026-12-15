@@ -7,6 +7,7 @@ import {
 
 export const endorsementsRequestStore = createStore('endorsementsRequestStore')<{
     endorsementRequest: EndorsementState;
+    draftChildRequestId: string | undefined;
     credentialInfo:
         | {
               uri: string;
@@ -18,6 +19,7 @@ export const endorsementsRequestStore = createStore('endorsementsRequestStore')<
 }>(
     {
         endorsementRequest: initialEndorsementState,
+        draftChildRequestId: undefined,
         credentialInfo: undefined,
     },
     { persist: { name: 'endorsementsRequestStore', enabled: true } }

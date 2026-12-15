@@ -11,6 +11,7 @@ import {
 } from 'learn-card-base/helpers/credentials/clr/helpers';
 import type { ClrVerificationSnapshot } from 'learn-card-base/helpers/credentials/clr/verification.types';
 import { ClrRecordVerification } from './ClrVerificationSummary';
+import { ClrRecordEndorsementCount } from '../clr-renderer/ClrRecordEndorsementCount';
 
 const ClrProgramsSection: React.FC<{
     programs: ProgramDisplayModel[];
@@ -53,9 +54,12 @@ const ClrProgramsSection: React.FC<{
                         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                             {/* Left: name + meta */}
                             <div className="min-w-0 flex-1 space-y-v3-1">
-                                <p className="text-sm font-semibold text-grayscale-900 leading-snug wrap-break-word">
-                                    {p.name?.value ?? 'Program'}
-                                </p>
+                                <div className="flex items-start gap-2">
+                                    <p className="min-w-0 flex-1 text-sm font-semibold text-grayscale-900 leading-snug wrap-break-word">
+                                        {p.name?.value ?? 'Program'}
+                                    </p>
+                                    <ClrRecordEndorsementCount recordId={p.sourceCredentialId} />
+                                </div>
                                 <ClrRecordVerification
                                     node={verification?.records[p.sourceCredentialId]}
                                     recordId={p.sourceCredentialId}

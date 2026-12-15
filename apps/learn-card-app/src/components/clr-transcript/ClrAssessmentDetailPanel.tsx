@@ -33,6 +33,7 @@ const ClrAssessmentDetailPanel: React.FC<{
     issuerName?: string;
     issuerLogo?: string;
     showCloseButton?: boolean;
+    endorsementSection?: React.ReactNode;
 }> = ({
     assessment,
     boost,
@@ -42,6 +43,7 @@ const ClrAssessmentDetailPanel: React.FC<{
     issuerName,
     issuerLogo,
     showCloseButton = true,
+    endorsementSection,
 }) => {
     const record = model.records.find(candidate => candidate.id === assessment.sourceCredentialId);
     const { closeModal } = useModal();
@@ -142,6 +144,7 @@ const ClrAssessmentDetailPanel: React.FC<{
                 <ClrResultWithScaleList results={assessment.results} showResultType={adminMode} />
 
                 <ClrRecordDetails record={record} />
+                {endorsementSection}
 
                 {assessment.alignments.length > 0 && (
                     <ClrAlignmentList alignments={assessment.alignments} />

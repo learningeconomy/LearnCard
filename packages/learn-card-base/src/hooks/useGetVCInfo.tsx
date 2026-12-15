@@ -56,12 +56,21 @@ export const useGetVCInfo = (
     vc: UnsignedVC | UnsignedAchievementCredential,
     categoryType?: string,
     /**
+     * Either a verified subject profile DID (a verified invitation can bind a key-addressed
+     * subject to a network profile), or options.
+     *
      * `walletQueries: false` holds every lookup that builds a wallet (the viewer's DID, issuer,
      * subject, and app profiles, endorsements). Pages that render before sign-in settles pass it
      * until then, so the card shows the credential's own fields without starting wallet init.
      */
-    { walletQueries = true }: { walletQueries?: boolean } = {}
+    verifiedSubjectOrOptions?: string | { walletQueries?: boolean }
 ) => {
+    const verifiedSubjectProfileDid =
+        typeof verifiedSubjectOrOptions === 'string' ? verifiedSubjectOrOptions : undefined;
+    const walletQueries =
+        typeof verifiedSubjectOrOptions === 'object'
+            ? (verifiedSubjectOrOptions.walletQueries ?? true)
+            : true;
     type CredentialResultDisplay = {
         name: string;
         value: string;
@@ -100,7 +109,13 @@ export const useGetVCInfo = (
         walletQueries && Boolean(issuerAppSlug)
     );
 
-    const issueeProfileId = getProfileIdFromLCNDidWeb(issueeDid);
+    // A verified invitation can bind a key-addressed subject to a network profile.
+    // Keep the original subject for ownership checks and signed credential display.
+    const issueeProfileId = getProfileIdFromLCNDidWeb(
+        issueeDid.startsWith('did:key:') && verifiedSubjectProfileDid
+            ? verifiedSubjectProfileDid
+            : issueeDid
+    );
     const { data: issueeProfile, isLoading: issueeProfileLoading } = useGetProfile(
         issueeProfileId!,
         walletQueries && Boolean(issueeProfileId)

@@ -1238,6 +1238,11 @@ export const ContractSentRequestValidator = ContractRequestFieldsValidator.exten
 });
 export type ContractSentRequest = z.infer<typeof ContractSentRequestValidator>;
 
+export const PaginatedContractSentRequestsValidator = PaginationResponseValidator.extend({
+    records: ContractSentRequestValidator.array(),
+});
+export type PaginatedContractSentRequests = z.infer<typeof PaginatedContractSentRequestsValidator>;
+
 export const PaginatedConsentFlowContractsValidator = PaginationResponseValidator.extend({
     records: ConsentFlowContractDetailsValidator.omit({ owner: true }).array(),
 });
@@ -1755,6 +1760,8 @@ export const RECOGNITION_DRAFT_GRANT_HEADER = 'x-learncard-recognition-draft-gra
 export const RECOGNITION_FRIDAY_RUN_HEADER = 'x-learncard-recognition-friday-run';
 export const RecognitionFridayRunSecretValidator = z.string().regex(/^[0-9a-f]{64}$/);
 export const RECOGNITION_AUTHOR_GRANT_HEADER = 'x-learncard-recognition-author-grant-id';
+export const RECOGNITION_SESSION_DESIGN_GRANT_HEADER =
+    'x-learncard-recognition-session-design-grant-id';
 
 export const ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN = /^(https?:\/\/|urn:)/i;
 export const ACHIEVEMENT_TEMPLATE_CTID_PATTERN =
@@ -1847,6 +1854,28 @@ export const RecognitionAuthorTemplateReceiptValidator = z.object({
 });
 export type RecognitionAuthorTemplateReceipt = z.infer<
     typeof RecognitionAuthorTemplateReceiptValidator
+>;
+
+export const RecognitionAutonomousBadgeInputValidator = z.strictObject({
+    assessmentId: z.uuid().toLowerCase(),
+    assessmentEvidence: RecognitionTemplateText.max(500),
+    template: z.strictObject({
+        name: RecognitionTemplateText.max(80),
+        description: RecognitionTemplateText.max(400),
+        criteria: z.strictObject({ narrative: RecognitionTemplateText.max(500) }),
+    }),
+});
+export type RecognitionAutonomousBadgeInput = z.infer<
+    typeof RecognitionAutonomousBadgeInputValidator
+>;
+
+export const RecognitionAutonomousBadgeReceiptValidator = z.strictObject({
+    draftId: z.uuid(),
+    badgeName: RecognitionTemplateText.max(80),
+    expiresAt: z.iso.datetime(),
+});
+export type RecognitionAutonomousBadgeReceipt = z.infer<
+    typeof RecognitionAutonomousBadgeReceiptValidator
 >;
 
 export const RecognitionDraftInputValidator = z.strictObject({

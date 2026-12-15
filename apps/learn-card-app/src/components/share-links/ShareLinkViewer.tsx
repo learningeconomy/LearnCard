@@ -18,7 +18,12 @@ import {
     bookmarkOutline,
 } from 'learn-card-base/icons/ionicons';
 import { Clipboard } from '@capacitor/clipboard';
-import type { ShareLinkPublicState, SharePayload, VC } from '@learncard/types';
+import type {
+    ShareLinkPublicContentView,
+    ShareLinkPublicState,
+    SharePayload,
+    VC,
+} from '@learncard/types';
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import {
     buildShareLinkUrl,
@@ -59,6 +64,8 @@ import {
     ClrTranscriptSurface,
 } from 'learn-card-base/helpers/credentials/clr/renderer';
 import { ClrRenderer } from '../clr-renderer/ClrRenderer';
+import type { ClrEndorsementView } from '../clr-renderer/ClrChildEndorsements';
+import { createClrEndorsementBatchLookup } from '../clr-renderer/clrChildEndorsementSharing';
 import {
     createClrCertificationCheck,
     getClrCredentialVerifier,
@@ -69,6 +76,8 @@ type Ready = {
     payload: SharePayload;
     metadata: Extract<ShareLinkPublicState, { state: 'active' }>;
     receipt: string;
+    clrEndorsementAccess: ShareLinkPublicContentView['clrEndorsementAccess'];
+    endorsementEnvelopeIv?: string;
 };
 type ViewState =
     | 'loading'
@@ -156,6 +165,65 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
     const [actionError, setActionError] = useState<'copy' | 'download' | 'try_later'>();
     const [passcode, setPasscode] = useState('');
     const [submittedPasscode, setSubmittedPasscode] = useState<string>();
+    const endorsementView = useMemo<ClrEndorsementView | undefined>(() => {
+        if (!ready) return;
+        const { contentVersion } = ready.payload;
+        const { endorsementEnvelopeIv } = ready;
+        let access = ready.clrEndorsementAccess;
+        let renewal: Promise<string | undefined> | undefined;
+        const getAccessToken =
+            access &&
+            (async (rejectedToken?: string): Promise<string | undefined> => {
+                if (renewal) return renewal;
+                if (
+                    access &&
+                    access.token !== rejectedToken &&
+                    access.expiresAt > Date.now() + 15_000
+                )
+                    return access.token;
+                renewal = getBespokeLearnCard('a')
+                    .then(wallet =>
+                        shareWallet(wallet).invoke.getShareLinkContent(id, submittedPasscode)
+                    )
+                    .then(content => {
+                        if (
+                            content.id !== id ||
+                            content.contentVersion !== contentVersion ||
+                            (content.clrEndorsementsBound ? content.envelope.iv : undefined) !==
+                                endorsementEnvelopeIv ||
+                            !content.clrEndorsementAccess
+                        )
+                            throw new Error(
+                                'The shared credential or its endorsement access changed'
+                            );
+                        access = content.clrEndorsementAccess;
+                        return access.token;
+                    })
+                    .finally(() => {
+                        renewal = undefined;
+                    });
+                return renewal;
+            });
+        return {
+            kind: 'shared',
+            access: {
+                share: {
+                    kind: 'managed',
+                    id,
+                    contentVersion,
+                    ...(endorsementEnvelopeIv && { envelopeIv: endorsementEnvelopeIv }),
+                },
+                linkSecret: endorsementEnvelopeIv
+                    ? `${hash.slice(1)}:${endorsementEnvelopeIv}`
+                    : hash.slice(1),
+                passcode: submittedPasscode,
+                getAccessToken,
+                getBatches: createClrEndorsementBatchLookup(
+                    Array.from(clrModels.values(), clr => clr.model.canonical)
+                ),
+            },
+        };
+    }, [id, hash, ready, submittedPasscode, clrModels]);
     const [passcodeError, setPasscodeError] = useState(false);
     const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
     const saveButtonRef = useRef<HTMLButtonElement>(null);
@@ -399,7 +467,15 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                     if (cancelled) return;
                     const payload = validated.manifest;
                     const members = payload.presentation.verifiableCredential;
-                    setReady({ payload, metadata, receipt: content.receipt });
+                    setReady({
+                        payload,
+                        metadata,
+                        receipt: content.receipt,
+                        clrEndorsementAccess: content.clrEndorsementAccess,
+                        endorsementEnvelopeIv: content.clrEndorsementsBound
+                            ? content.envelope.iv
+                            : undefined,
+                    });
                     setProofs(members.map(() => 'checking'));
                     setState('ready');
                 } catch {
@@ -867,6 +943,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                                         verification={
                                                             clrVerifications[index] ?? clr.pending
                                                         }
+                                                        endorsementView={endorsementView}
                                                         onRetryVerification={() =>
                                                             setVerificationAttempt(
                                                                 value => value + 1

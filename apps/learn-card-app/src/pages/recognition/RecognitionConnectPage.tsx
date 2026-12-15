@@ -22,7 +22,10 @@ import useJoinLCNetworkModal from '../../components/network-prompts/hooks/useJoi
 type RecognitionOAuth = LCNClient['recognitionOAuth'];
 type Consent = Awaited<ReturnType<RecognitionOAuth['getConsent']['query']>>;
 type BadgeList = Awaited<ReturnType<RecognitionOAuth['listBadges']['query']>>;
-type Selection = { organizationId: string; boostId: string };
+type ConsentDecision =
+    | { action: 'allow'; selection: { organizationId: string; boostId: string } }
+    | { action: 'session'; sessionAward: string }
+    | { action: 'deny' };
 type ConsentIdentity = {
     accountId: string | undefined;
     networkUrl: string;
@@ -229,7 +232,7 @@ const RecognitionConsent = ({
 }) => {
     const [organizationId, setOrganizationId] = useState('');
     const [boostId, setBoostId] = useState('');
-    const [decision, setDecision] = useState<'allow' | 'deny'>();
+    const [decision, setDecision] = useState<ConsentDecision['action']>();
     const [decisionFailed, setDecisionFailed] = useState(false);
     const [unavailable, setUnavailable] = useState(false);
     const deciding = useRef<AbortController>(null);
@@ -269,16 +272,16 @@ const RecognitionConsent = ({
 
     useEffect(() => () => deciding.current?.abort(), []);
 
-    const decide = async (selection?: Selection) => {
+    const decide = async ({ action, ...approval }: ConsentDecision) => {
         if (deciding.current) return;
         const controller = new AbortController();
         deciding.current = controller;
-        setDecision(selection ? 'allow' : 'deny');
+        setDecision(action);
         setDecisionFailed(false);
 
         try {
             const { redirectUrl } = await getOAuthClient().decide.mutate(
-                { request, ...(selection ? { selection } : {}) },
+                { request, ...approval },
                 { signal: controller.signal }
             );
             if (!controller.signal.aborted) {
@@ -302,9 +305,47 @@ const RecognitionConsent = ({
 
     if (unavailable) return <ErrorNotice message={m['recognitionConnect.invalidRequest']()} />;
 
+    const sessionAward = consent?.sessionAward;
+    const showDraftConsent =
+        consent &&
+        (!sessionAward || consent.organizations.length > 0 || Boolean(consent.nextCursor));
+
     return (
         <>
-            {consent && (
+            {decisionFailed && <ErrorNotice message={m['recognitionConnect.decisionError']()} />}
+            {consent && sessionAward && (
+                <section className="space-y-3 rounded-2xl border border-grayscale-200 p-4">
+                    <h2 className="text-sm font-semibold text-grayscale-900">
+                        {m['recognitionConnect.sessionAwardHeading']()}
+                    </h2>
+                    <p className="text-sm leading-relaxed text-grayscale-600">
+                        {m['recognitionConnect.sessionAwardDescription']({
+                            app: consent.clientName,
+                            badge: sessionAward.badgeName,
+                            organization: sessionAward.organizationName,
+                        })}
+                    </p>
+                    <button
+                        type="button"
+                        className={`${buttonClass} w-full bg-grayscale-900 text-white hover:opacity-90`}
+                        disabled={Boolean(decision)}
+                        onClick={() =>
+                            void decide({
+                                action: 'session',
+                                sessionAward: sessionAward.enrollmentId,
+                            })
+                        }
+                    >
+                        {decision === 'session' && (
+                            <AppSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
+                        )}
+                        {decision === 'session'
+                            ? m['recognitionConnect.connecting']()
+                            : m['recognitionConnect.allowSessionAward']()}
+                    </button>
+                </section>
+            )}
+            {showDraftConsent && (
                 <>
                     <p className="text-sm leading-relaxed text-grayscale-600">
                         {m['recognitionConnect.description']({ app: consent.clientName })}
@@ -365,15 +406,12 @@ const RecognitionConsent = ({
             )}
             {consent && (
                 <>
-                    {decisionFailed && (
-                        <ErrorNotice message={m['recognitionConnect.decisionError']()} />
-                    )}
                     <div className="flex flex-wrap gap-2">
                         <button
                             type="button"
                             className={`${buttonClass} flex-1 border border-grayscale-300 text-grayscale-700 hover:bg-grayscale-10`}
                             disabled={Boolean(decision)}
-                            onClick={() => void decide()}
+                            onClick={() => void decide({ action: 'deny' })}
                         >
                             {decision === 'deny' && (
                                 <AppSpinner
@@ -386,23 +424,32 @@ const RecognitionConsent = ({
                                 ? m['recognitionConnect.returning']()
                                 : m['recognitionConnect.deny']()}
                         </button>
-                        <button
-                            type="button"
-                            className={`${buttonClass} flex-1 bg-grayscale-900 text-white hover:opacity-90`}
-                            disabled={Boolean(decision) || !organizationId || !boostId}
-                            onClick={() => void decide({ organizationId, boostId })}
-                        >
-                            {decision === 'allow' && (
-                                <AppSpinner
-                                    name="crescent"
-                                    aria-hidden="true"
-                                    className="h-4 w-4"
-                                />
-                            )}
-                            {decision === 'allow'
-                                ? m['recognitionConnect.connecting']()
-                                : m['recognitionConnect.allow']()}
-                        </button>
+                        {showDraftConsent && (
+                            <button
+                                type="button"
+                                className={`${buttonClass} flex-1 bg-grayscale-900 text-white hover:opacity-90`}
+                                disabled={Boolean(decision) || !organizationId || !boostId}
+                                onClick={() =>
+                                    void decide({
+                                        action: 'allow',
+                                        selection: { organizationId, boostId },
+                                    })
+                                }
+                            >
+                                {decision === 'allow' && (
+                                    <AppSpinner
+                                        name="crescent"
+                                        aria-hidden="true"
+                                        className="h-4 w-4"
+                                    />
+                                )}
+                                {decision === 'allow'
+                                    ? m['recognitionConnect.connecting']()
+                                    : sessionAward
+                                      ? m['recognitionConnect.allowNominations']()
+                                      : m['recognitionConnect.allow']()}
+                            </button>
+                        )}
                     </div>
                 </>
             )}

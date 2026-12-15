@@ -413,6 +413,14 @@ const NonBoostPreview: React.FC<NonBoostPreviewProps> = ({
                 // boostUri comes from boost cards; credentialUri from direct credential views
                 boostUri={boostUri ?? credentialUri}
                 options={{ viewer: 'student', surface: ClrTranscriptSurface.Full }}
+                endorsementView={
+                    isEarnedBoost &&
+                    !isPreview &&
+                    lifecycleStatus !== 'revoked' &&
+                    lifecycleStatus !== 'suspended'
+                        ? { kind: 'owner' }
+                        : undefined
+                }
             />
         );
     } else if (isIssuerViewSelected && renderMethod) {
