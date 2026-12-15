@@ -5,7 +5,7 @@
  * "relinquish own grant" (§5.2.7).
  */
 import { requireSubject, settleGrantExpiry } from '../auth';
-import type { StoredGrant } from '../store/port';
+import type { StoredEvent, StoredGrant } from '../store/port';
 import { scopesForAccess } from '../scopes';
 import {
     orderCategories,
@@ -117,7 +117,7 @@ const contractTerms = async (
     subjectDid: string,
     input: ContractGrantInput,
     now: Date
-): Promise<GrantTerms> => {
+): Promise<GrantTerms & { reissueOf?: string }> => {
     const contract = usableContract(await deps.contracts.current(input.source.contractUri), now);
     const access = contract && contractAccess(contract.hcp);
     if (!contract || !access) throw malformed(NO_HCP_OFFER);
@@ -215,6 +215,8 @@ const contractTerms = async (
         },
         // A contract grant never writes directly: a client with write only suggests (LC-2423).
         canWrite: false,
+        // Not stored: the grant a re-issue replaces, committed together with the replacement.
+        ...(input.reissue && replaced ? { reissueOf: replaced.grantId } : {}),
     };
 };
 
@@ -239,7 +241,7 @@ const termsFor = async (
     subjectDid: string,
     input: CreateGrantInput,
     now: Date
-): Promise<GrantTerms> => {
+): Promise<GrantTerms & { reissueOf?: string }> => {
     const { source, client, access } = input;
     if (source.type === 'consentflow')
         return contractTerms(deps, subjectDid, { ...input, source }, now);
@@ -251,27 +253,26 @@ const termsFor = async (
     );
 };
 
-/** Revokes a grant this request just issued and must not keep. */
-const withdrawGrant = async (
+/** The audit event for an earlier grant that the replacement supersedes. */
+const supersededEvent = (
     deps: HcpV1Deps,
     caller: HcpV1Caller,
-    grant: StoredGrant
-): Promise<void> => {
-    const at = deps.now().toISOString();
-    await deps.store.transitionGrantStatus(grant.grantId, 'revoked', at, {
-        eventId: urn(deps.newId()),
-        eventType: 'grant.revoked',
-        timestamp: at,
-        subjectDid: grant.subjectDid,
-        providerId: deps.providerId,
-        initiator: { role: 'management-client', id: caller.did },
-        entryId: null,
-        categories: [],
-        purpose: null,
-        grantId: grant.grantId,
-        data: { reason: 'reissue_predecessor_gone' },
-    });
-};
+    grant: StoredGrant,
+    replacement: StoredGrant,
+    at: string
+): StoredEvent => ({
+    eventId: urn(deps.newId()),
+    eventType: 'grant.revoked',
+    timestamp: at,
+    subjectDid: grant.subjectDid,
+    providerId: deps.providerId,
+    initiator: { role: 'management-client', id: caller.did },
+    entryId: null,
+    categories: [],
+    purpose: null,
+    grantId: grant.grantId,
+    data: { reason: 'superseded', supersededBy: replacement.grantId },
+});
 
 export const createGrant = async (
     deps: HcpV1Deps,
@@ -280,7 +281,7 @@ export const createGrant = async (
 ): Promise<Grant> => {
     const subjectDid = requireSubject(caller);
     const now = deps.now();
-    const terms = await termsFor(deps, subjectDid, input, now);
+    const { reissueOf, ...terms } = await termsFor(deps, subjectDid, input, now);
 
     const issuedAt = now.toISOString();
     const grant: StoredGrant = {
@@ -292,7 +293,7 @@ export const createGrant = async (
         statusChangedAt: null,
     };
 
-    await deps.store.insertGrant(grant, {
+    const issued: StoredEvent = {
         eventId: urn(deps.newId()),
         eventType: 'grant.issued',
         timestamp: issuedAt,
@@ -312,28 +313,24 @@ export const createGrant = async (
             source: grant.source,
             canWrite: grant.canWrite === true,
         },
-    });
-    if (grant.source.type === 'consentflow') {
-        // A re-issue only replaces a grant that is still held. If the predecessor was
-        // revoked (the person stopped sharing) after it was looked up, withdraw the
-        // replacement instead of restoring access without fresh consent.
-        if (
-            input.reissue &&
-            input.source.type === 'consentflow' &&
-            !(await deps.store.listGrants(subjectDid, 'active')).some(
-                other =>
-                    other.grantId !== grant.grantId &&
-                    other.client.id === grant.client.id &&
-                    other.source.type === 'consentflow' &&
-                    grant.source.type === 'consentflow' &&
-                    other.source.contractUri === grant.source.contractUri
-            )
-        ) {
-            await withdrawGrant(deps, caller, grant);
+    };
+    if (reissueOf !== undefined) {
+        // One conditional write: the replacement is stored and the predecessor superseded
+        // only if the predecessor is still active, so a revoke that lands after the lookup
+        // leaves no live replacement.
+        const committed = await deps.store.commitReissue(
+            grant,
+            issued,
+            reissueOf,
+            issuedAt,
+            replaced => supersededEvent(deps, caller, replaced, grant, issuedAt)
+        );
+        if (!committed)
             throw malformed('This app no longer holds access under this contract to re-issue.');
-        }
-        await supersede(deps, caller, grant);
+        return toGrant(grant);
     }
+    await deps.store.insertGrant(grant, issued);
+    if (grant.source.type === 'consentflow') await supersede(deps, caller, grant);
     return toGrant(grant);
 };
 

@@ -475,6 +475,45 @@ describe('a terms edit re-issues the grant without lengthening it (LC-2462)', ()
             expect(again.source).toMatchObject({ termsUri: TERMS });
         });
 
+        it('a predecessor revoked between the active-grant check and the supersede is not brought back', async () => {
+            const h = makeHarness();
+            publish(h, contract({}, { duration: 'ongoing' }));
+            h.terms.set(TERMS, terms(['goals_and_constraints']));
+            const first = await createGrant(h.deps, subject, withTerms('1h'));
+
+            // Before the conditional write, the re-issue checked for another active grant
+            // after inserting the replacement and then superseded. Revoke the predecessor
+            // right after that check returns, before the supersede runs.
+            let inserted = false;
+            const insert = h.deps.store.insertGrant.bind(h.deps.store);
+            h.deps.store.insertGrant = async (grant, event) => {
+                inserted = true;
+                return insert(grant, event);
+            };
+            const list = h.deps.store.listGrants.bind(h.deps.store);
+            h.deps.store.listGrants = async (subjectDid, status) => {
+                const grants = await list(subjectDid, status);
+                if (inserted) {
+                    inserted = false;
+                    await revokeGrant(h.deps, subject, first.grantId);
+                }
+                return grants;
+            };
+            // With the conditional write, the same moment is just before it commits.
+            const commit = h.deps.store.commitReissue?.bind(h.deps.store);
+            if (commit)
+                h.deps.store.commitReissue = async (...args) => {
+                    h.deps.store.commitReissue = commit;
+                    await revokeGrant(h.deps, subject, first.grantId);
+                    return commit(...args);
+                };
+            await expect(createGrant(h.deps, subject, reissue())).rejects.toThrow(
+                'no longer holds access'
+            );
+            expect(await listGrants(h.deps, subject, 'active')).toEqual([]);
+            expect((await h.store.getGrant(first.grantId))?.status).toBe('revoked');
+        });
+
         it('a predecessor revoked while the re-issue is written is not brought back', async () => {
             const h = makeHarness();
             publish(h, contract({}, { duration: 'ongoing' }));
@@ -482,11 +521,11 @@ describe('a terms edit re-issues the grant without lengthening it (LC-2462)', ()
             const first = await createGrant(h.deps, subject, withTerms('1h'));
 
             // The person stops sharing in another session after the lookup, before the write.
-            const insert = h.deps.store.insertGrant.bind(h.deps.store);
-            h.deps.store.insertGrant = async (grant, event) => {
-                h.deps.store.insertGrant = insert;
+            const commit = h.deps.store.commitReissue.bind(h.deps.store);
+            h.deps.store.commitReissue = async (...args) => {
+                h.deps.store.commitReissue = commit;
                 await revokeGrant(h.deps, subject, first.grantId);
-                return insert(grant, event);
+                return commit(...args);
             };
             await expect(createGrant(h.deps, subject, reissue())).rejects.toThrow(
                 'no longer holds access'
