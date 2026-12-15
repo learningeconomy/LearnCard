@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { CreateGrantInputSchema, type CreateGrantInput } from '../schemas';
 import type { HcpContract, HcpTerms } from './deps';
 import { queryEntries } from './entries';
-import { createGrant, getContractOffer, getGrant, listGrants } from './grants';
+import { createGrant, getContractOffer, getGrant, listGrants, revokeGrant } from './grants';
 import { listAudit } from './governance';
 import { ListAuditInputSchema } from '../schemas';
 import {
@@ -407,6 +407,91 @@ describe('a terms edit re-issues the grant without lengthening it (LC-2462)', ()
             await createGrant(h.deps, subject, withTerms('ongoing'));
             const again = await createGrant(h.deps, subject, reissue());
             expect(again).toMatchObject({ grantType: 'persistent', expiresAt: null });
+        });
+
+        it('a re-issue never outlasts a predecessor the contract has since shortened', async () => {
+            const h = makeHarness();
+            publish(h, contract({}, { duration: '24h' }));
+            h.terms.set(TERMS, terms(['goals_and_constraints']));
+            const first = await createGrant(h.deps, subject, withTerms('24h'));
+
+            // The contract shortens to 1 hour: the first grant now ends an hour after issue.
+            publish(h, contract({ version: 2 }, { duration: '1h' }));
+            h.advance(50 * 60 * 1000);
+            const again = await createGrant(
+                h.deps,
+                subject,
+                CreateGrantInputSchema.parse({
+                    ...reissue(),
+                    source: { ...reissue().source, contractVersion: 2 },
+                })
+            );
+            const end = Date.parse(first.issuedAt) + HOUR;
+            expect(Date.parse(again.expiresAt!)).toBeLessThanOrEqual(end);
+            h.advance(end - h.deps.now().getTime() + 1000);
+            expect(await listGrants(h.deps, subject, 'active')).toEqual([]);
+        });
+
+        it('a re-issue of a grant whose linked consent expired is refused', async () => {
+            const h = makeHarness();
+            publish(h, contract({}, { duration: 'ongoing' }));
+            h.terms.set(TERMS, {
+                ...terms(['goals_and_constraints']),
+                expiresAt: new Date(h.deps.now().getTime() + HOUR).toISOString(),
+            });
+            const first = await createGrant(h.deps, subject, withTerms('ongoing'));
+            h.advance(HOUR + 1000);
+            const { termsUri: _none, ...source } = reissue().source as {
+                type: 'consentflow';
+                contractUri: string;
+                contractVersion: number;
+                termsUri?: string;
+            };
+            await expect(
+                createGrant(h.deps, subject, CreateGrantInputSchema.parse({ ...reissue(), source }))
+            ).rejects.toThrow('no longer holds access');
+            // The predecessor stays stored, but gives nothing and nothing replaced it.
+            expect(
+                (await listGrants(h.deps, subject, 'active')).map(g => [g.grantId, g.access])
+            ).toEqual([[first.grantId, []]]);
+        });
+
+        it('a re-issue that names no terms stays tied to the consent it replaces', async () => {
+            const h = makeHarness();
+            publish(h, contract({}, { duration: 'ongoing' }));
+            h.terms.set(TERMS, terms(['goals_and_constraints']));
+            await createGrant(h.deps, subject, withTerms('ongoing'));
+            const { termsUri: _none, ...source } = reissue().source as {
+                type: 'consentflow';
+                contractUri: string;
+                contractVersion: number;
+                termsUri?: string;
+            };
+            const again = await createGrant(
+                h.deps,
+                subject,
+                CreateGrantInputSchema.parse({ ...reissue(), source })
+            );
+            expect(again.source).toMatchObject({ termsUri: TERMS });
+        });
+
+        it('a predecessor revoked while the re-issue is written is not brought back', async () => {
+            const h = makeHarness();
+            publish(h, contract({}, { duration: 'ongoing' }));
+            h.terms.set(TERMS, terms(['goals_and_constraints']));
+            const first = await createGrant(h.deps, subject, withTerms('1h'));
+
+            // The person stops sharing in another session after the lookup, before the write.
+            const insert = h.deps.store.insertGrant.bind(h.deps.store);
+            h.deps.store.insertGrant = async (grant, event) => {
+                h.deps.store.insertGrant = insert;
+                await revokeGrant(h.deps, subject, first.grantId);
+                return insert(grant, event);
+            };
+            await expect(createGrant(h.deps, subject, reissue())).rejects.toThrow(
+                'no longer holds access'
+            );
+            expect(await listGrants(h.deps, subject, 'active')).toEqual([]);
         });
 
         it('fresh consent after a lapsed grant still issues at the contract default', async () => {

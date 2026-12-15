@@ -21,6 +21,7 @@ import {
     contractAccess,
     DURATION_MS,
     durationsUpTo,
+    contractLimit,
     earlier,
     effectiveGrant,
     isOAuthClientContract,
@@ -167,23 +168,50 @@ const contractTerms = async (
     // lapsed between the app's check and this write), refuse rather than start a new one.
     if (input.reissue && !replaced)
         throw malformed('This app no longer holds access under this contract to re-issue.');
+    // The predecessor as it stands now: its linked consent may have expired, or the
+    // contract's duration may have shortened since it was issued. A re-issue of a grant
+    // that gives nothing any more is refused.
+    const standing = input.reissue && replaced ? await effectiveGrant(deps, replaced) : undefined;
+    if (standing && standing.access.length === 0)
+        throw malformed('This app no longer holds access under this contract to re-issue.');
     const lasts = replaced
         ? input.reissue
-            ? replaced.expiresAt
+            ? standing && standing.grantType === 'temporary'
+                ? standing.expiresAt
+                : replaced.expiresAt
             : earlier(replaced.expiresAt, picked)
         : picked;
+    // A persistent predecessor ends when the contract's duration or expiry, counted from
+    // its own issue, passes. The replacement is issued now, so pin that end on it rather
+    // than letting the contract's clock restart.
+    const pinnedEnd =
+        input.reissue && replaced && standing?.grantType === 'persistent'
+            ? contractLimit(contract, replaced.issuedAt)
+            : null;
+    // A re-issue stays tied to the consent its predecessor depended on when the request
+    // names none, so it cannot drop an expiring consent.
+    const linkedTerms =
+        termsUri ??
+        (input.reissue && replaced?.source.type === 'consentflow'
+            ? replaced.source.termsUri
+            : undefined);
     return {
         client: { id: input.client.id, name: contract.name },
         access: normalizeAccess(granted),
-        grantType: lasts === null ? 'persistent' : 'temporary',
+        grantType: pinnedEnd !== null || lasts !== null ? 'temporary' : 'persistent',
         // Capped by the contract's expiry. A persistent grant has none (Draft 3 §6.1.5);
         // the contract's expiry still ends its access when it passes.
-        expiresAt: lasts === null ? null : earlier(lasts, contract.expiresAt),
+        expiresAt:
+            pinnedEnd !== null
+                ? pinnedEnd
+                : lasts === null
+                  ? null
+                  : earlier(lasts, contract.expiresAt),
         source: {
             type: 'consentflow',
             contractUri: contract.uri,
             contractVersion: contract.version,
-            ...(termsUri !== undefined ? { termsUri } : {}),
+            ...(linkedTerms !== undefined ? { termsUri: linkedTerms } : {}),
         },
         // A contract grant never writes directly: a client with write only suggests (LC-2423).
         canWrite: false,
@@ -221,6 +249,28 @@ const termsFor = async (
         { ...input, client: { id: client.id, name: client.name }, access, source },
         now
     );
+};
+
+/** Revokes a grant this request just issued and must not keep. */
+const withdrawGrant = async (
+    deps: HcpV1Deps,
+    caller: HcpV1Caller,
+    grant: StoredGrant
+): Promise<void> => {
+    const at = deps.now().toISOString();
+    await deps.store.transitionGrantStatus(grant.grantId, 'revoked', at, {
+        eventId: urn(deps.newId()),
+        eventType: 'grant.revoked',
+        timestamp: at,
+        subjectDid: grant.subjectDid,
+        providerId: deps.providerId,
+        initiator: { role: 'management-client', id: caller.did },
+        entryId: null,
+        categories: [],
+        purpose: null,
+        grantId: grant.grantId,
+        data: { reason: 'reissue_predecessor_gone' },
+    });
 };
 
 export const createGrant = async (
@@ -263,7 +313,27 @@ export const createGrant = async (
             canWrite: grant.canWrite === true,
         },
     });
-    if (grant.source.type === 'consentflow') await supersede(deps, caller, grant);
+    if (grant.source.type === 'consentflow') {
+        // A re-issue only replaces a grant that is still held. If the predecessor was
+        // revoked (the person stopped sharing) after it was looked up, withdraw the
+        // replacement instead of restoring access without fresh consent.
+        if (
+            input.reissue &&
+            input.source.type === 'consentflow' &&
+            !(await deps.store.listGrants(subjectDid, 'active')).some(
+                other =>
+                    other.grantId !== grant.grantId &&
+                    other.client.id === grant.client.id &&
+                    other.source.type === 'consentflow' &&
+                    grant.source.type === 'consentflow' &&
+                    other.source.contractUri === grant.source.contractUri
+            )
+        ) {
+            await withdrawGrant(deps, caller, grant);
+            throw malformed('This app no longer holds access under this contract to re-issue.');
+        }
+        await supersede(deps, caller, grant);
+    }
     return toGrant(grant);
 };
 
