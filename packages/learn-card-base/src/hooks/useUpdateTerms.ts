@@ -13,12 +13,17 @@ import { useConsentAudienceReview } from './useConsentAudienceReview';
 export const useUpdateTerms = (
     termsUri: string,
     _contractOwnerDid: string,
-    contractUri?: string
+    contractUri?: string,
+    options: {
+        /** Replaces the recipient review step; the app detail page shows it once per visit. */
+        reviewAudience?: ReturnType<typeof useConsentAudienceReview>;
+    } = {}
 ) => {
     const { initWallet } = useWallet();
     const queryClient = useQueryClient();
 
-    const reviewAudience = useConsentAudienceReview();
+    const defaultReviewAudience = useConsentAudienceReview();
+    const reviewAudience = options.reviewAudience ?? defaultReviewAudience;
 
     return useMutation({
         mutationFn: async (_terms: {

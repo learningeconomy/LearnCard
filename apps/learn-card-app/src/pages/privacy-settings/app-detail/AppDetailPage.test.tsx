@@ -16,6 +16,13 @@ const state = vi.hoisted(() => ({
     presentToast: vi.fn(),
     modal: null as React.ReactNode,
     closeModal: vi.fn(),
+    reviewAudience: vi.fn(),
+    audience: {
+        uri: 'lc:network:localhost%3A4000/trpc:contract:claude',
+        owner: { did: 'did:web:owner' },
+        recipients: [{ did: 'did:web:partner' }],
+        audienceVersion: 1,
+    },
 }));
 
 vi.mock('learn-card-base', () => ({
@@ -32,7 +39,22 @@ vi.mock('learn-card-base', () => ({
     useToast: () => ({ presentToast: state.presentToast }),
     useWallet: () => ({ initWallet: async () => ({}) }),
     useWithdrawConsent: () => ({ mutateAsync: state.withdraw }),
-    useUpdateTerms: () => ({ mutateAsync: state.updateTerms }),
+    // Like the real hook: the recipient review (the page's, else the default) runs before
+    // the terms are written, and a cancelled review stops the save.
+    useUpdateTerms: (
+        _terms: string,
+        _owner: string,
+        _contract?: string,
+        options: { reviewAudience?: (contract: unknown) => Promise<unknown> } = {}
+    ) => ({
+        mutateAsync: async (input: unknown) => {
+            await (options.reviewAudience ?? state.reviewAudience)(state.audience);
+            return state.updateTerms(input);
+        },
+    }),
+}));
+vi.mock('learn-card-base/hooks/useConsentAudienceReview', () => ({
+    useConsentAudienceReview: () => state.reviewAudience,
 }));
 vi.mock('learn-card-base/hooks/useConsentedContracts', () => ({
     useConsentedContracts: () => ({
@@ -144,6 +166,8 @@ describe('AppDetailPage', () => {
         state.modal = null;
         state.records = [record()];
         state.updateTerms.mockResolvedValue(true);
+        state.reviewAudience.mockResolvedValue(undefined);
+        state.audience = { ...state.audience, recipients: [{ did: 'did:web:partner' }] };
         state.cannotUse.mockResolvedValue([]);
         state.withdraw.mockResolvedValue(true);
         state.allowHcp.mockResolvedValue(undefined);
@@ -361,6 +385,52 @@ describe('AppDetailPage', () => {
         show(TERMS_URI, ['/privacy-and-data']);
         fireEvent.click(screen.getByRole('button', { name: 'Privacy & Data' }));
         expect(screen.getByText('Privacy hub')).toBeInTheDocument();
+    });
+
+    it('shows the recipient review on the first save of a visit only', async () => {
+        const view = show();
+        fireEvent.click(areaSwitch('My schedule'));
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(1));
+        expect(state.reviewAudience).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(areaSwitch('Access & wellbeing')).not.toBeDisabled());
+        fireEvent.click(areaSwitch('Access & wellbeing'));
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(2));
+        expect(state.reviewAudience).toHaveBeenCalledTimes(1);
+        // A new visit asks again.
+        view.unmount();
+        show();
+        fireEvent.click(areaSwitch('My schedule'));
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(3));
+        expect(state.reviewAudience).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows the review again when the recipients change during a visit', async () => {
+        show();
+        fireEvent.click(areaSwitch('My schedule'));
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(1));
+        state.audience = { ...state.audience, recipients: [{ did: 'did:web:someone-new' }] };
+        await waitFor(() => expect(areaSwitch('Access & wellbeing')).not.toBeDisabled());
+        fireEvent.click(areaSwitch('Access & wellbeing'));
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(2));
+        expect(state.reviewAudience).toHaveBeenCalledTimes(2);
+    });
+
+    it('reverts quietly when the recipient review is cancelled', async () => {
+        state.reviewAudience.mockRejectedValue(new Error('Sharing canceled.'));
+        show();
+        fireEvent.click(areaSwitch('My schedule'));
+        await waitFor(() => expect(state.reviewAudience).toHaveBeenCalledOnce());
+        await waitFor(() =>
+            expect(areaSwitch('My schedule')).toHaveAttribute('aria-checked', 'false')
+        );
+        await waitFor(() => expect(areaSwitch('My schedule')).not.toBeDisabled());
+        expect(state.updateTerms).not.toHaveBeenCalled();
+        expect(state.presentToast).not.toHaveBeenCalled();
+        // Cancelling isn't confirming: the next save asks again.
+        state.reviewAudience.mockResolvedValue(undefined);
+        fireEvent.click(areaSwitch('My schedule'));
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledOnce());
+        expect(state.reviewAudience).toHaveBeenCalledTimes(2);
     });
 
     it('says when the app is not connected anymore', () => {

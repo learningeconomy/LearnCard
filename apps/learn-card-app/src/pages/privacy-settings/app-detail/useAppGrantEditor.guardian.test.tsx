@@ -60,6 +60,9 @@ vi.mock('../../../components/familyCMS/FamilyBoostPreview/FamilyPin/FamilyPinWra
     FamilyPinViewModeEnum: { edit: 'edit' },
     FamilyPinWrapper: () => null,
 }));
+vi.mock('learn-card-base/hooks/useConsentAudienceReview', () => ({
+    useConsentAudienceReview: () => async () => undefined,
+}));
 vi.mock('learn-card-base/hcp/allowFromTerms', () => ({
     allowHcpFromTerms: (...args: unknown[]) => state.allowHcp(...args),
     categoriesTheAppCannotUse: (...args: unknown[]) => state.cannotUse(...args),

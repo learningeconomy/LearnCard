@@ -9,6 +9,10 @@ import useGuardianGate from '../../../hooks/useGuardianGate';
 import type { ConsentedContract } from '../../../components/data-sharing/ConsentedContractRow';
 import { chosenHcpCategories, isOAuthClientContract } from '../../consentFlow/hcpTerms';
 import { areaTitlesFor, newlyLiveSynced } from './appDetailModel';
+import {
+    AudienceReviewCancelled,
+    useAudienceReviewOncePerVisit,
+} from './useAudienceReviewOncePerVisit';
 
 export type GrantEditor = {
     /** The terms on screen: the saved ones, or a change that is saving. */
@@ -30,10 +34,12 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
     const { guardedAction } = useGuardianGate();
     const { initWallet } = useWallet();
     const queryClient = useQueryClient();
+    const reviewAudience = useAudienceReviewOncePerVisit();
     const { mutateAsync: updateTerms } = useUpdateTerms(
         record.uri,
         details.owner?.did ?? '',
-        details.uri
+        details.uri,
+        { reviewAudience }
     );
     const [pending, setPending] = useState<ConsentFlowTerms | null>(null);
     const [saving, setSaving] = useState(false);
@@ -97,10 +103,12 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
                 return;
             }
             presentToast(m['appDetail.updated']({ app }), { type: ToastTypeEnum.Success });
-        } catch {
+        } catch (error) {
             // The terms saved but the grant step after them failed: put the terms back so
             // they and the HCP grant agree, and the person can try the change again.
             if (saved) await submit(before).catch(() => undefined);
+            // Cancelling the recipient review is a choice, not a failure: just revert.
+            if (error instanceof AudienceReviewCancelled) return;
             presentToast(m['error.generic'](), {
                 type: ToastTypeEnum.Error,
                 hasDismissButton: true,
