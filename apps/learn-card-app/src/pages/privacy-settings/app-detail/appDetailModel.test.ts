@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest';
+import type { ConsentFlowContract, ConsentFlowTerms } from '@learncard/types';
+
+import {
+    APP_AREAS,
+    areaRows,
+    areaTitle,
+    areaTitlesFor,
+    credentialWriteRows,
+    withArea,
+    withWriteMode,
+    yourInfoWriteMode,
+} from './appDetailModel';
+import { appDetailPath } from './appDetailRoute';
+
+const contract = {
+    read: { credentials: { categories: {} }, personal: {} },
+    write: {
+        credentials: {
+            categories: {
+                Achievement: { required: false },
+                'AI Insight': { required: true, canWrite: false },
+            },
+        },
+        personal: {},
+    },
+    hcp: {
+        agents: ['did:web:agent'],
+        categories: [
+            'general_preferences',
+            'coordination_context',
+            'purchase_history_preferences',
+            'health_context',
+        ],
+        actions: ['read'],
+        categoryActions: { coordination_context: ['read', 'write'] },
+        purposes: [
+            { id: 'https://learncard.com/hcp/purposes/app-access', description: 'Use your info' },
+        ],
+        duration: 'PT4H',
+    },
+} as unknown as ConsentFlowContract;
+
+const terms = (
+    hcp: string[],
+    write: Record<string, boolean> = {},
+    canWrite?: Record<string, boolean>
+) =>
+    ({
+        read: { credentials: { categories: {} }, personal: {} },
+        write: { credentials: { categories: write, canWrite }, personal: {} },
+        hcp: { categories: hcp },
+    }) as ConsentFlowTerms;
+
+describe('app detail areas', () => {
+    it('lists the eight areas in order with the agreed names and no Shopping', () => {
+        expect(APP_AREAS.map(area => areaTitle(area.id))).toEqual([
+            'How I like to talk',
+            'Goals & limits',
+            'How I learn',
+            'My work',
+            'What I care about',
+            'My schedule',
+            'Where I am',
+            'Access & wellbeing',
+        ]);
+        expect(APP_AREAS.map(area => area.category)).not.toContain('purchase_history_preferences');
+        expect(APP_AREAS.filter(area => area.private).map(area => area.id)).toEqual([
+            'accessWellbeing',
+        ]);
+    });
+
+    it('marks what the contract asks for and what the person turned on', () => {
+        const rows = areaRows(terms(['coordination_context']), contract);
+        expect(rows).toHaveLength(8);
+        expect(rows.filter(row => row.requested).map(row => row.id)).toEqual([
+            'howITalk',
+            'mySchedule',
+            'accessWellbeing',
+        ]);
+        expect(rows.filter(row => row.on).map(row => row.id)).toEqual(['mySchedule']);
+    });
+
+    it('switches an area on in contract order and keeps a hidden Shopping choice', () => {
+        const before = terms(['purchase_history_preferences', 'health_context']);
+        const row = areaRows(before, contract).find(item => item.id === 'howITalk')!;
+        expect(withArea(before, contract, row, true).hcp?.categories).toEqual([
+            'general_preferences',
+            'purchase_history_preferences',
+            'health_context',
+        ]);
+        const health = areaRows(before, contract).find(item => item.id === 'accessWellbeing')!;
+        expect(withArea(before, contract, health, false).hcp?.categories).toEqual([
+            'purchase_history_preferences',
+        ]);
+    });
+
+    it('never turns on an area the contract did not ask for', () => {
+        const before = terms([]);
+        const row = areaRows(before, contract).find(item => item.id === 'myWork')!;
+        expect(row.requested).toBe(false);
+        expect(withArea(before, contract, row, true)).toBe(before);
+    });
+
+    it('names HCP categories by area, skipping ones with no area', () => {
+        expect(
+            areaTitlesFor(['location_context', 'purchase_history_preferences', 'values_and_ethics'])
+        ).toEqual(['Where I am', 'What I care about']);
+    });
+
+    it('shows Suggest only for Your info only when a chosen area may suggest', () => {
+        expect(yourInfoWriteMode(terms(['coordination_context']), contract)).toBe('suggest');
+        expect(yourInfoWriteMode(terms(['general_preferences']), contract)).toBe('off');
+    });
+});
+
+describe('app detail credential write modes', () => {
+    it('hides Add directly unless it already applies, and drops Off when required', () => {
+        expect(
+            credentialWriteRows(terms([], { Achievement: false, 'AI Insight': true }), contract)
+        ).toEqual([
+            { category: 'Achievement', required: false, mode: 'off', options: ['off', 'suggest'] },
+            { category: 'AI Insight', required: true, mode: 'suggest', options: ['suggest'] },
+        ]);
+        const [direct] = credentialWriteRows(terms([], { Achievement: true }), contract);
+        expect(direct.mode).toBe('direct');
+        expect(direct.options).toEqual(['off', 'suggest', 'direct']);
+    });
+
+    it('writes the chosen mode to the terms', () => {
+        const next = withWriteMode(terms([], { Achievement: false }), 'Achievement', 'suggest');
+        expect(next.write.credentials.categories.Achievement).toBe(true);
+        expect(next.write.credentials.canWrite?.Achievement).toBe(false);
+        const off = withWriteMode(next, 'Achievement', 'off');
+        expect(off.write.credentials.categories.Achievement).toBe(false);
+    });
+});
+
+describe('appDetailPath', () => {
+    it('keeps the terms URI in one path segment', () => {
+        expect(appDetailPath('lc:network:localhost%3A4000/trpc:terms:abc')).toBe(
+            '/privacy-and-data/apps/lc%3Anetwork%3Alocalhost%253A4000%2Ftrpc%3Aterms%3Aabc'
+        );
+    });
+});

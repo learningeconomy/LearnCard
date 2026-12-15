@@ -1,0 +1,304 @@
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import type { ConsentFlowTerms } from '@learncard/types';
+
+import AppDetailPage from './AppDetailPage';
+import { appDetailPath } from './appDetailRoute';
+
+const state = vi.hoisted(() => ({
+    records: [] as unknown[],
+    updateTerms: vi.fn(),
+    withdraw: vi.fn(),
+    cannotUse: vi.fn(),
+    allowHcp: vi.fn(),
+    presentToast: vi.fn(),
+    modal: null as React.ReactNode,
+    closeModal: vi.fn(),
+}));
+
+vi.mock('learn-card-base', () => ({
+    ModalTypes: { Center: 'center', BottomSheet: 'bottom-sheet', Right: 'right' },
+    ToastTypeEnum: { Success: 'success', Error: 'error' },
+    getLogger: () => ({ error: vi.fn(), debug: vi.fn() }),
+    isLearnCardAiPassportContractUri: () => false,
+    useModal: () => ({
+        newModal: (node: React.ReactNode) => {
+            state.modal = node;
+        },
+        closeModal: state.closeModal,
+    }),
+    useToast: () => ({ presentToast: state.presentToast }),
+    useWallet: () => ({ initWallet: async () => ({}) }),
+    useWithdrawConsent: () => ({ mutateAsync: state.withdraw }),
+    useUpdateTerms: () => ({ mutateAsync: state.updateTerms }),
+}));
+vi.mock('learn-card-base/hooks/useConsentedContracts', () => ({
+    useConsentedContracts: () => ({
+        data: state.records,
+        isPending: false,
+        isError: false,
+        refetch: vi.fn(),
+    }),
+}));
+vi.mock('learn-card-base/hcp/allowFromTerms', () => ({
+    allowHcpFromTerms: (...args: unknown[]) => state.allowHcp(...args),
+    categoriesTheAppCannotUse: (...args: unknown[]) => state.cannotUse(...args),
+}));
+vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
+    useBrandingConfig: () => ({ name: 'LearnCard' }),
+}));
+vi.mock('learn-card-base/ui/chrome', () => ({
+    AppPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    AppContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+vi.mock('@tanstack/react-query', () => ({
+    useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}));
+vi.mock('../../../hooks/useGuardianGate', () => ({
+    default: () => ({ guardedAction: async (action: () => unknown) => action() }),
+}));
+vi.mock('../../../hooks/useAiConsentToggle', () => ({
+    useAiConsentToggle: () => ({ handleAiToggle: vi.fn() }),
+}));
+vi.mock('../../../hooks/useContractCategoryInfo', () => ({
+    useContractCategoryInfo: (category: string) => ({ title: category }),
+}));
+vi.mock('../../../helpers/contract.helpers', () => ({
+    isVerifiableDataContractCategory: (category: string) => category.startsWith('VerifiableData:'),
+}));
+vi.mock('../../hcp/useHcpEnabled', () => ({ useHcpEnabled: () => true }));
+vi.mock('../../consentFlow/ConsentFlowReadSharing', () => ({ default: () => null }));
+vi.mock('../../consentFlow/ConsentFlowPrivacyAndData', () => ({ default: () => null }));
+vi.mock('../../../components/data-sharing/XApiDataFeedModal', () => ({ default: () => null }));
+vi.mock('../../../components/contract-requests/AddReferralOutcomeButton', () => ({
+    AddReferralOutcomeButton: () => null,
+}));
+
+const TERMS_URI = 'lc:network:localhost%3A4000/trpc:terms:claude';
+
+const record = ({
+    hcp = ['general_preferences'],
+    write = { Achievement: false } as Record<string, boolean>,
+    canWrite,
+    oauth = false,
+}: {
+    hcp?: string[];
+    write?: Record<string, boolean>;
+    canWrite?: Record<string, boolean>;
+    oauth?: boolean;
+} = {}) => ({
+    uri: TERMS_URI,
+    status: 'live',
+    contract: {
+        uri: oauth
+            ? 'lc:network:localhost%3A4000/trpc:contract:hcp-oauth-abc'
+            : 'lc:network:localhost%3A4000/trpc:contract:claude',
+        name: 'Claude Code',
+        owner: { did: 'did:web:owner' },
+        contract: {
+            read: { credentials: { categories: {} }, personal: {} },
+            write: {
+                credentials: { categories: { Achievement: { required: false } } },
+                personal: {},
+            },
+            hcp: {
+                agents: ['did:web:agent'],
+                categories: [
+                    'general_preferences',
+                    'education_learner_profile',
+                    'coordination_context',
+                    'purchase_history_preferences',
+                    'health_context',
+                ],
+                actions: ['read', 'write'],
+                purposes: [{ id: 'p', description: 'Use your info in Claude Code' }],
+                duration: 'PT4H',
+            },
+        },
+    },
+    terms: {
+        read: { credentials: { categories: {} }, personal: {} },
+        write: { credentials: { categories: write, canWrite }, personal: {} },
+        hcp: { categories: hcp },
+    } as ConsentFlowTerms,
+});
+
+const show = (uri = TERMS_URI) =>
+    render(
+        <MemoryRouter initialEntries={[appDetailPath(uri)]}>
+            <Routes>
+                <Route path="/privacy-and-data/apps/:id" element={<AppDetailPage />} />
+                <Route path="/privacy-and-data" element={<p>Privacy hub</p>} />
+            </Routes>
+        </MemoryRouter>
+    );
+
+const areaSwitch = (name: string) => screen.getByRole('switch', { name: new RegExp(`^${name}`) });
+const submitted = (call = 0) => state.updateTerms.mock.calls[call][0].terms as ConsentFlowTerms;
+
+describe('AppDetailPage', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        state.modal = null;
+        state.records = [record()];
+        state.updateTerms.mockResolvedValue(true);
+        state.cannotUse.mockResolvedValue([]);
+        state.withdraw.mockResolvedValue(true);
+    });
+    afterEach(cleanup);
+
+    it('lists all eight areas with the agreed names, Private on wellbeing, and no Shopping', () => {
+        show();
+        expect(screen.getByRole('heading', { name: 'Claude Code', level: 1 })).toBeInTheDocument();
+        const card = screen.getByTestId('app-detail-your-info');
+        const names = within(card)
+            .getAllByRole('switch')
+            .map(toggle => toggle.getAttribute('aria-label'));
+        expect(names).toEqual([
+            'How I like to talk for Claude Code',
+            'Goals & limits for Claude Code',
+            'How I learn for Claude Code',
+            'My work for Claude Code',
+            'What I care about for Claude Code',
+            'My schedule for Claude Code',
+            'Where I am for Claude Code',
+            'Access & wellbeing, private, for Claude Code',
+        ]);
+        expect(within(card).getByText('Private')).toBeInTheDocument();
+        expect(screen.queryByText(/shopping/i)).not.toBeInTheDocument();
+        expect(areaSwitch('How I like to talk')).toHaveAttribute('aria-checked', 'true');
+        expect(areaSwitch('My schedule')).toHaveAttribute('aria-checked', 'false');
+    });
+
+    it('disables areas the app never asked for', () => {
+        show();
+        expect(areaSwitch('My work')).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getAllByText("Claude Code didn't ask for this")).toHaveLength(4);
+    });
+
+    it('saves an area as soon as it is switched on, then confirms', async () => {
+        show();
+        fireEvent.click(areaSwitch('My schedule'));
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledOnce());
+        expect(submitted().hcp?.categories).toEqual([
+            'general_preferences',
+            'coordination_context',
+        ]);
+        // The grant keeps its duration: no expiresAt or oneTime goes with the change.
+        expect(state.updateTerms.mock.calls[0][0]).not.toHaveProperty('expiresAt');
+        expect(state.updateTerms.mock.calls[0][0]).not.toHaveProperty('oneTime');
+        expect(state.allowHcp).toHaveBeenCalledWith(expect.anything(), {
+            contractUri: 'lc:network:localhost%3A4000/trpc:contract:claude',
+            existingOnly: true,
+        });
+        await waitFor(() =>
+            expect(state.presentToast).toHaveBeenCalledWith('Updated what Claude Code can see', {
+                type: 'success',
+            })
+        );
+    });
+
+    it('saves an area switched off and keeps a hidden Shopping choice', async () => {
+        state.records = [record({ hcp: ['general_preferences', 'purchase_history_preferences'] })];
+        show();
+        fireEvent.click(areaSwitch('How I like to talk'));
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledOnce());
+        expect(submitted().hcp?.categories).toEqual(['purchase_history_preferences']);
+        expect(state.allowHcp).not.toHaveBeenCalled();
+    });
+
+    it('turns an area an OAuth app cannot use back off and says to sign in again', async () => {
+        state.records = [record({ oauth: true })];
+        state.cannotUse.mockResolvedValue(['coordination_context']);
+        show();
+        fireEvent.click(areaSwitch('My schedule'));
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(2));
+        expect(submitted(1).hcp?.categories).toEqual(['general_preferences']);
+        expect(state.presentToast).toHaveBeenCalledWith(
+            "Claude Code can't use My schedule yet. Sign in to Claude Code again to add it.",
+            { type: 'error', hasDismissButton: true }
+        );
+    });
+
+    it('reverts the switch and shows an error when saving fails', async () => {
+        state.updateTerms.mockRejectedValue(new Error('offline'));
+        show();
+        fireEvent.click(areaSwitch('My schedule'));
+        await waitFor(() =>
+            expect(state.presentToast).toHaveBeenCalledWith(
+                'Something went wrong. Please try again.',
+                { type: 'error', hasDismissButton: true }
+            )
+        );
+        expect(areaSwitch('My schedule')).toHaveAttribute('aria-checked', 'false');
+    });
+
+    it('offers Off and Suggest only for credentials and saves the access level', async () => {
+        show();
+        const group = screen.getByRole('radiogroup', { name: 'How this app can add Achievement' });
+        expect(
+            within(group)
+                .getAllByRole('radio')
+                .map(radio => radio.textContent)
+        ).toEqual(['Off', 'Suggest only']);
+        fireEvent.click(within(group).getByRole('radio', { name: 'Suggest only' }));
+        await waitFor(() => expect(state.updateTerms).toHaveBeenCalledOnce());
+        expect(submitted().write.credentials.categories.Achievement).toBe(true);
+        expect(submitted().write.credentials.canWrite?.Achievement).toBe(false);
+    });
+
+    it('keeps Add directly visible only when it already applies', () => {
+        state.records = [record({ write: { Achievement: true } })];
+        show();
+        const group = screen.getByRole('radiogroup', { name: 'How this app can add Achievement' });
+        expect(within(group).getByRole('radio', { name: 'Add directly' })).toHaveAttribute(
+            'aria-checked',
+            'true'
+        );
+    });
+
+    it('shows how the app can add to Your info without letting it change', () => {
+        show();
+        const group = screen.getByRole('radiogroup', { name: 'How this app can add Your info' });
+        expect(within(group).getByRole('radio', { name: 'Suggest only' })).toBeDisabled();
+        expect(screen.queryByRole('radio', { name: 'Add directly' })).not.toBeInTheDocument();
+        expect(
+            screen.getByText('Suggestions wait in Your info until you accept them.')
+        ).toBeInTheDocument();
+    });
+
+    it('leaves a For how long section for the duration', () => {
+        show();
+        expect(
+            within(screen.getByTestId('app-detail-duration')).getByText('Until you stop sharing')
+        ).toBeInTheDocument();
+    });
+
+    it('stops sharing after the confirm and returns to Privacy & Data', async () => {
+        show();
+        fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }));
+        const { unmount } = render(<>{state.modal}</>);
+        expect(
+            screen.getByText(
+                "Stop sharing with Claude Code? It won't see anything new, but it may keep what it already saw."
+            )
+        ).toBeInTheDocument();
+        fireEvent.click(
+            within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Stop sharing' })
+        );
+        await waitFor(() => expect(state.withdraw).toHaveBeenCalledWith(TERMS_URI));
+        expect(state.presentToast).toHaveBeenCalledWith('Stopped sharing with Claude Code', {
+            type: 'success',
+        });
+        unmount();
+        expect(await screen.findByText('Privacy hub')).toBeInTheDocument();
+    });
+
+    it('says when the app is not connected anymore', () => {
+        state.records = [];
+        show();
+        expect(screen.getByText("This app isn't connected anymore")).toBeInTheDocument();
+    });
+});

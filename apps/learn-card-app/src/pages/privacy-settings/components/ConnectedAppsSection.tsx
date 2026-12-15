@@ -5,21 +5,20 @@ import { SearchInput, isLearnCardAiPassportContractUri } from 'learn-card-base';
 import {
     ConsentedContractRow,
     type ConsentedContract,
-} from '../../../components/data-sharing/ManageDataSharingModal';
+} from '../../../components/data-sharing/ConsentedContractRow';
 import GlassCard from './GlassCard';
 import * as m from '../../../paraglide/messages.js';
 
 type ConnectedAppsSectionProps = {
     contracts: ConsentedContract[];
-    onUpdate: () => Promise<unknown> | void;
     delay?: number;
 };
 
-type GroupKey = 'ai' | 'school' | 'app';
+export type GroupKey = 'ai' | 'school' | 'app';
 
 const GROUP_THRESHOLD = 8;
 
-const groupLabel = (key: GroupKey): string => {
+export const groupLabel = (key: GroupKey): string => {
     switch (key) {
         case 'ai':
             return m['dataShareCenter.groups.ai']();
@@ -35,7 +34,7 @@ const GROUP_ORDER: GroupKey[] = ['ai', 'school', 'app'];
 const SCHOOL_PATTERN = /school|universit|college|academ|district|campus|education|institute|k-?12/;
 const AI_PATTERN = /\bai\b|gpt|claude|assistant|copilot|chatbot|\bbot\b/;
 
-const classifyContract = (contract: ConsentedContract): GroupKey => {
+export const classifyContract = (contract: ConsentedContract): GroupKey => {
     const uri = contract.contract?.uri ?? contract.uri;
     const name = (contract.contract?.name ?? '').toLowerCase();
 
@@ -44,11 +43,7 @@ const classifyContract = (contract: ConsentedContract): GroupKey => {
     return 'app';
 };
 
-const ConnectedAppsSection: React.FC<ConnectedAppsSectionProps> = ({
-    contracts,
-    onUpdate,
-    delay = 0,
-}) => {
+const ConnectedAppsSection: React.FC<ConnectedAppsSectionProps> = ({ contracts, delay = 0 }) => {
     const [query, setQuery] = useState('');
     const isEmpty = contracts.length === 0;
     const useGroups = contracts.length > GROUP_THRESHOLD;
@@ -130,7 +125,6 @@ const ConnectedAppsSection: React.FC<ConnectedAppsSectionProps> = ({
                                         <ConsentedContractRow
                                             key={contract.uri}
                                             contract={contract}
-                                            onUpdate={onUpdate}
                                         />
                                     ))}
                                 </div>
@@ -140,11 +134,7 @@ const ConnectedAppsSection: React.FC<ConnectedAppsSectionProps> = ({
                 ) : (
                     <div className="flex flex-col gap-1 p-2">
                         {filtered.map(contract => (
-                            <ConsentedContractRow
-                                key={contract.uri}
-                                contract={contract}
-                                onUpdate={onUpdate}
-                            />
+                            <ConsentedContractRow key={contract.uri} contract={contract} />
                         ))}
                     </div>
                 )}

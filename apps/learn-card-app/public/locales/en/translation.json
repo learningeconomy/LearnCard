@@ -5207,6 +5207,30 @@
         "tryAgain": "Try again",
         "retrying": "Retrying…"
     },
+    "appDetail": {
+        "canSee": "What it can see",
+        "canAdd": "What it can add",
+        "suggestHint": "Suggestions wait in Your info until you accept them.",
+        "notRequested": "{{app}} didn't ask for this",
+        "areaLabel": "{{area}} for {{app}}",
+        "privateAreaLabel": "{{area}}, private, for {{app}}",
+        "private": "Private",
+        "seeAllForApp": "See all {{app}} activity",
+        "stopHint": "It won't see anything new, but it may keep what it already saw.",
+        "updated": "Updated what {{app}} can see",
+        "stopped": "Stopped sharing with {{app}}",
+        "notFound": "This app isn't connected anymore",
+        "area": {
+            "howITalk": "How I like to talk",
+            "goalsLimits": "Goals & limits",
+            "howILearn": "How I learn",
+            "myWork": "My work",
+            "whatICareAbout": "What I care about",
+            "mySchedule": "My schedule",
+            "whereIAm": "Where I am",
+            "accessWellbeing": "Access & wellbeing"
+        }
+    },
     "recoveryPrompt": {
         "title": "Recover Your Progress",
         "continueEditing": "Continue Editing",

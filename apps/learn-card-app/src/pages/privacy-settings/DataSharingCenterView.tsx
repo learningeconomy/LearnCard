@@ -34,8 +34,7 @@ const DataSharingCenterView: React.FC<DataSharingCenterViewProps> = ({
     showOwnerLinks = true,
 }) => {
     const hcpEnabled = useHcpEnabled();
-    const { isLoading, isMinor, contracts, onContractsUpdate, ai, profile, diagnostics, shared } =
-        vm;
+    const { isLoading, isMinor, contracts, ai, profile, diagnostics, shared } = vm;
     const hasSharedSection = Boolean(
         shared &&
         (showOwnerLinks ||
@@ -100,7 +99,6 @@ const DataSharingCenterView: React.FC<DataSharingCenterViewProps> = ({
 
                         <ConnectedAppsSection
                             contracts={contracts}
-                            onUpdate={onContractsUpdate}
                             delay={hasSharedSection ? 120 : 60}
                         />
 

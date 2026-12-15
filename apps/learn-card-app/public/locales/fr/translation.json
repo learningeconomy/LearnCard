@@ -5155,6 +5155,30 @@
         "tryAgain": "Réessayer",
         "retrying": "Nouvelle tentative..."
     },
+    "appDetail": {
+        "canSee": "Ce qu'elle peut voir",
+        "canAdd": "Ce qu'elle peut ajouter",
+        "suggestHint": "Les suggestions attendent dans Vos informations jusqu'à ce que vous les acceptiez.",
+        "notRequested": "{{app}} n'a pas demandé ceci",
+        "areaLabel": "{{area}} pour {{app}}",
+        "privateAreaLabel": "{{area}}, privé, pour {{app}}",
+        "private": "Privé",
+        "seeAllForApp": "Voir toute l'activité de {{app}}",
+        "stopHint": "Elle ne verra plus rien de nouveau, mais peut garder ce qu'elle a déjà vu.",
+        "updated": "Ce que {{app}} peut voir a été mis à jour",
+        "stopped": "Partage arrêté avec {{app}}",
+        "notFound": "Cette app n'est plus connectée",
+        "area": {
+            "howITalk": "Comment j'aime qu'on me parle",
+            "goalsLimits": "Objectifs et limites",
+            "howILearn": "Comment j'apprends",
+            "myWork": "Mon travail",
+            "whatICareAbout": "Ce qui compte pour moi",
+            "mySchedule": "Mon emploi du temps",
+            "whereIAm": "Où je suis",
+            "accessWellbeing": "Accessibilité et bien-être"
+        }
+    },
     "recoveryPrompt": {
         "title": "Récupérez votre progression",
         "continueEditing": "Continuer la modification",
