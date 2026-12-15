@@ -1,5 +1,6 @@
 /* Keep utilities unlayered to preserve the existing Ionic/Sass cascade. */
 @import 'tailwindcss/theme.css' layer(theme);
+/* Inline utilities to avoid Vite transforming the imported file with an unscoped scan. */
 @tailwind utilities source(none);
 @import '../../../../learn-card-base/src/assets/styles/tailwind-v3-theme.css';
 @import '../../../../learn-card-base/src/assets/styles/tailwind-v3-colors.css'
