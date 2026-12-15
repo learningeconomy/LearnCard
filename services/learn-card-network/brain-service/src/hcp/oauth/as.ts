@@ -604,11 +604,15 @@ const exchangeCode = async (deps: AsDeps, body: TokenRequest): Promise<AsResult<
     }
 
     // Only a successful exchange makes the new grant the one the client uses, so only now
-    // does an earlier grant for the same client and scopes give way (an abandoned code or
-    // a failed exchange leaves it working). Each revocation is a conditional
-    // active->revoked transition of a strictly older grant, so retries are no-ops and
-    // overlapping exchanges converge on the newest grant without a lock. A failure here
-    // does not undo the token; the next exchange retries it.
+    // does an earlier grant for the same client give way (an abandoned code or a failed
+    // exchange leaves it working). Each revocation is a conditional active->revoked
+    // transition of a strictly older grant, so retries are no-ops and overlapping
+    // exchanges converge on the newest grant without a lock.
+    //
+    // The exchange fails closed: the token is returned only once earlier grants are
+    // retired, so an older, broader grant cannot outlive a failed revocation. On failure
+    // the code goes back (it was taken above), so the client can retry the same exchange,
+    // which runs the idempotent supersede again. Nothing minted here was sent.
     if (grant.client.id === deriveOAuthClientDid(deps.tokens.issuerUrl, body.client_id)) {
         try {
             const superseded = await supersedeEarlierOAuthGrants(deps.hcp, grant, grant.subjectDid);
@@ -617,6 +621,23 @@ const exchangeCode = async (deps: AsDeps, body: TokenRequest): Promise<AsResult<
                 await deps.store.revokeRefreshTokensForGrant(grantId, 'grant_superseded', at);
         } catch (error) {
             console.error('hcp-oauth supersede', error);
+            if (refreshToken)
+                await deps.store
+                    .revokeRefreshTokensForGrant(
+                        grant.grantId,
+                        'exchange_failed',
+                        nowOf(deps).toISOString()
+                    )
+                    .catch(revokeError =>
+                        console.error('hcp-oauth supersede cleanup', revokeError)
+                    );
+            if (record.expiresAt > Date.now())
+                await deps.sessions
+                    .saveCode(record)
+                    .catch(saveError =>
+                        console.error('hcp-oauth supersede restore code', saveError)
+                    );
+            return fail(500, 'server_error', 'could not retire earlier grants; retry');
         }
     }
 
