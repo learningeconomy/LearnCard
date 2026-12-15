@@ -16,7 +16,16 @@ export const RecognitionNominationBatchValidator = z
     .max(RECOGNITION_BATCH_LIMIT)
     .refine(drafts => new Set(drafts.map(draft => draft.idempotencyKey)).size === drafts.length, {
         message: 'Each nomination in the batch needs a distinct idempotency key.',
-    });
+    })
+    .refine(
+        drafts =>
+            new Set(
+                drafts.map(({ recipientProfileId, boostId }) =>
+                    JSON.stringify([recipientProfileId, boostId])
+                )
+            ).size === drafts.length,
+        { message: 'A recipient can be nominated for the same badge only once per batch.' }
+    );
 
 type RecognitionSubmissionBrain = Pick<RecognitionBrain, 'draftRecognition'> &
     Pick<RecognitionBatchBrain, 'assembleBatch'>;

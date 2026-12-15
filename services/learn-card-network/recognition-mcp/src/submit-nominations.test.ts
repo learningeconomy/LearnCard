@@ -60,7 +60,12 @@ describe('submitRecognitionNominations', () => {
 
     it.each([
         { rejected: [] },
-        { rejected: [nominations[0], nominations[0]] },
+        {
+            rejected: [
+                nominations[0],
+                { ...nominations[1], idempotencyKey: nominations[0].idempotencyKey },
+            ],
+        },
         { rejected: [nominations[0], { ...nominations[1], idempotencyKey: undefined }] },
         {
             rejected: Array.from({ length: RECOGNITION_BATCH_LIMIT + 1 }, (_, index) => ({
@@ -75,6 +80,37 @@ describe('submitRecognitionNominations', () => {
         ).rejects.toThrow();
         expect(brain.draftRecognition).not.toHaveBeenCalled();
         expect(brain.assembleBatch).not.toHaveBeenCalled();
+    });
+
+    it('rejects a duplicate recipient and badge before drafting even with distinct keys', async () => {
+        const brain = createBrain();
+        const duplicate = {
+            ...nominations[1],
+            recipientProfileId: nominations[0].recipientProfileId,
+            boostId: nominations[0].boostId,
+        };
+
+        await expect(
+            submitRecognitionNominations(brain, binding, [nominations[0], duplicate])
+        ).rejects.toThrow('A recipient can be nominated for the same badge only once per batch.');
+        expect(brain.draftRecognition).not.toHaveBeenCalled();
+        expect(brain.assembleBatch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        {
+            field: 'recipientProfileId',
+            shared: { recipientProfileId: nominations[0].recipientProfileId },
+        },
+        { field: 'boostId', shared: { boostId: nominations[0].boostId } },
+    ])('allows distinct pairs with the same $field', async ({ shared }) => {
+        const brain = createBrain();
+        const second = { ...nominations[1], ...shared };
+
+        await expect(
+            submitRecognitionNominations(brain, binding, [nominations[0], second])
+        ).resolves.toEqual(batch);
+        expect(brain.draftRecognition).toHaveBeenCalledTimes(2);
     });
 
     it('stops after cancellation without submitting a partial batch', async () => {
