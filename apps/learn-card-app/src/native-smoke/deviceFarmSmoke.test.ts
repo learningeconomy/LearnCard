@@ -12,6 +12,7 @@ import { patchPbxprojBundleIds } from './patchPbxprojBundleIds';
 
 import {
     createMaestroZip,
+    DefiniteScheduleRejection,
     deviceFarmAwsArgs,
     deviceFarmConsoleUrl,
     devicePoolRuleForArn,
@@ -23,6 +24,7 @@ import {
     parseSmokeRuns,
     resolveProjectArn,
     runAndroidOnDeviceFarm,
+    runDeviceFarmPlan,
     runIosXcuiOnDeviceFarm,
     scheduleInstrumentationInput,
     scheduleRunInput,
@@ -622,6 +624,175 @@ describe('device farm maestro package', () => {
 });
 
 describe('native smoke runners', () => {
+    it.each(['android', 'ios'] as const)(
+        'retries only failed %s samples and reports recovered and persistent failures',
+        async platform => {
+            for (const outcomes of [
+                ['PASSED'],
+                ['FAILED', 'PASSED'],
+                ['FAILED', 'FAILED'],
+                ['FAILED', 'PASSED', 'FAILED'],
+            ] as const) {
+                const selected =
+                    platform === 'ios'
+                        ? device({
+                              platform: 'IOS',
+                              manufacturer: 'Apple',
+                              name: 'iPhone 16',
+                              os: '18',
+                          })
+                        : device();
+                let scheduled = 0;
+                const client: DeviceFarmClient = {
+                    listDevices: vi.fn(async () => [selected]),
+                    createUpload: vi.fn(async () => ({ arn: 'upload', url: 'https://upload' })),
+                    putBytes: vi.fn(async () => undefined),
+                    getUpload: vi.fn(async () => ({ status: 'SUCCEEDED' })),
+                    createDevicePool: vi.fn(async () => 'pool'),
+                    deleteDevicePool: vi.fn(async () => undefined),
+                    devicePoolExists: vi.fn(async () => false),
+                    scheduleRun: vi.fn(async () => `run-${++scheduled}`),
+                    getRun: vi.fn(async arn => ({
+                        arn,
+                        status: 'COMPLETED',
+                        result: outcomes[scheduled - 1],
+                    })),
+                    listJobs: vi.fn(async () => []),
+                    listSuites: vi.fn(async () => []),
+                    listTests: vi.fn(async () => []),
+                    listArtifacts: vi.fn(async () => []),
+                    stopRun: vi.fn(async () => undefined),
+                };
+                const result = await runDeviceFarmPlan(
+                    {
+                        platform,
+                        projectArn: FALLBACK_PROJECT_ARN,
+                        runs: outcomes.length === 3 ? 2 : 1,
+                        sha: 'abc',
+                        runId: 'test',
+                        sessions: [
+                            {
+                                framework: platform === 'ios' ? 'xctest' : 'espresso',
+                                uploads: [],
+                                test: () => ({
+                                    type: platform === 'ios' ? 'XCTEST_UI' : 'INSTRUMENTATION',
+                                    testPackageArn: 'test',
+                                }),
+                            },
+                        ],
+                    },
+                    client,
+                    { now: () => 0, sleep: async () => undefined }
+                );
+                expect(scheduled).toBe(outcomes.length);
+                expect(result.runs.map(run => run.attempt)).toEqual(
+                    outcomes.map((_, i) => (i === 1 ? 2 : 1))
+                );
+                const report = summarizeDeviceFarm([result], [platform]);
+                expect(report.failed).toBe(outcomes.at(-1) === 'FAILED');
+                const expectedRatio =
+                    outcomes.length === 3 ? '1/2' : outcomes.at(-1) === 'PASSED' ? '1/1' : '0/1';
+                expect(report.markdown).toContain(`${platform}: ${expectedRatio} passed.`);
+                expect(
+                    report.platformAlerts.find(alert => alert.platform === platform)?.flakyCount
+                ).toBe(outcomes.length >= 2 && outcomes[1] === 'PASSED' ? 1 : 0);
+                if (outcomes.length >= 2) expect(report.markdown).toContain('(retry)');
+            }
+        }
+    );
+
+    it.each([
+        'timeout',
+        'slow stop',
+        'definite rejection',
+        'poll error',
+        'stop denied',
+        'stop never completes',
+        'schedule error',
+    ] as const)('avoids orphaning Device Farm runs when %s occurs', async scenario => {
+        let clock = 0;
+        let stopped = false;
+        let scheduled = 0;
+        const client: DeviceFarmClient = {
+            listDevices: vi.fn(async () => [device()]),
+            createUpload: vi.fn(async () => ({ arn: 'upload', url: 'https://upload' })),
+            putBytes: vi.fn(async () => undefined),
+            getUpload: vi.fn(async () => ({ status: 'SUCCEEDED' })),
+            createDevicePool: vi.fn(async () => 'pool'),
+            deleteDevicePool: vi.fn(async () => undefined),
+            devicePoolExists: vi.fn(async () => false),
+            scheduleRun: vi.fn(async () => {
+                scheduled++;
+                if (scenario === 'schedule error') throw new Error('schedule failed');
+                if (scenario === 'definite rejection' && scheduled === 1)
+                    throw new DefiniteScheduleRejection('ArgumentException');
+                return `run-${scheduled}`;
+            }),
+            getRun: vi.fn(async arn => {
+                if (scheduled > 1) return { arn, status: 'COMPLETED', result: 'PASSED' };
+                if (scenario === 'poll error' && !stopped) throw new Error('poll failed');
+                if (
+                    stopped &&
+                    scenario !== 'stop never completes' &&
+                    (scenario !== 'slow stop' || clock >= 120_000)
+                )
+                    return { arn, status: 'COMPLETED', result: 'STOPPED' };
+                return { arn, status: 'RUNNING' };
+            }),
+            listJobs: vi.fn(async () => []),
+            listSuites: vi.fn(async () => []),
+            listTests: vi.fn(async () => []),
+            listArtifacts: vi.fn(async () => []),
+            stopRun: vi.fn(async () => {
+                if (scenario === 'stop denied') throw new Error('denied');
+                stopped = true;
+            }),
+        };
+        const result = await runDeviceFarmPlan(
+            {
+                platform: 'android',
+                projectArn: FALLBACK_PROJECT_ARN,
+                runs: 2,
+                sha: 'abc',
+                runId: 'test',
+                sessions: [
+                    {
+                        framework: 'espresso',
+                        uploads: [],
+                        test: () => ({ type: 'INSTRUMENTATION', testPackageArn: 'test' }),
+                    },
+                ],
+            },
+            client,
+            {
+                now: () => clock,
+                sleep: async ms => {
+                    clock += ms;
+                },
+                runTimeoutMs: 1000,
+                pollIntervalMs: 1000,
+            }
+        );
+        const uncertain = ['stop denied', 'stop never completes', 'schedule error'].includes(
+            scenario
+        );
+        if (scenario === 'slow stop') expect(result.runs[0]?.durationSeconds).toBe(1);
+        if (scenario === 'definite rejection' || scenario === 'schedule error')
+            expect(result.runs[0]?.durationSeconds).toBeNull();
+        if (uncertain) {
+            expect(scheduled).toBe(1);
+            expect(client.deleteDevicePool).not.toHaveBeenCalled();
+            expect(result.cleanup).toMatchObject({ status: 'failed', poolArn: 'pool' });
+            expect(result.runs[0]?.detail).toContain('termination unconfirmed');
+        } else {
+            expect(scheduled).toBe(3); // retry plus the next requested sample
+            expect(result.runs[1]?.status).toBe('passed');
+            expect(result.cleanup?.status).toBe('deleted');
+            if (scenario === 'slow stop') expect(clock).toBeGreaterThanOrEqual(120_000);
+            if (scenario === 'definite rejection') expect(client.stopRun).not.toHaveBeenCalled();
+        }
+    });
+
     it('defaults to espresso and accepts each Android framework choice', () => {
         expect(parseAndroidFrameworks(undefined)).toEqual(['espresso']);
         expect(parseAndroidFrameworks('maestro')).toEqual(['maestro']);
