@@ -4,6 +4,7 @@
  */
 import {
     disclosableCategories,
+    grantedCategories,
     queryCategories,
     requireWrite,
     resolveActor,
@@ -529,6 +530,14 @@ export const ownPendingSuggestion = async (
         record.current.provenance.submittedByClient.id !== actor.did
     )
         return null;
+    // The person, or a narrowed token, may have taken away a category the suggestion is
+    // in. Then it is out of reach like any other ref: null, so the caller gives the usual
+    // denial. A suggest-only category carries `write`, so this keeps suggest-only reads.
+    const reachable = new Set([
+        ...grantedCategories(actor.grant, 'read'),
+        ...grantedCategories(actor.grant, 'write'),
+    ]);
+    if (!record.header.categories.every(category => reachable.has(category))) return null;
     return { ref: input.ref, status: 'pending_suggestion', note: PENDING_SUGGESTION_NOTE };
 };
 

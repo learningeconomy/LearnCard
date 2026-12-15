@@ -12,7 +12,7 @@ import { CreateGrantInputSchema, QueryInputSchema } from '../v1/schemas';
 import type { HcpTerms } from '../v1/service/deps';
 import { createGrant } from '../v1/service/grants';
 import { contractAccess } from '../v1/service/contracts';
-import { createEntry, queryEntries } from '../v1/service/entries';
+import { createEntry, ownPendingSuggestion, queryEntries } from '../v1/service/entries';
 import {
     OAUTH_CONTRACT_DURATION,
     OAUTH_GRANT_PURPOSE_CODE,
@@ -28,6 +28,7 @@ import { createHcpOAuthApp } from './app';
 import { deriveOAuthClientDid } from './client-did';
 import { createCodeChallenge, createCodeVerifier } from './pkce';
 import { resolveBearerToGrant } from './rs';
+import { withTokenScopedGrant } from '../mcp/auth-bridge';
 import { generateLocalSigner } from './signer';
 import type { TokenSignerConfig } from './tokens';
 
@@ -770,6 +771,111 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
         const dead = await refresh(first.clientId, old.refresh_token);
         expect(dead.status).toBe(400);
         expect(await dead.json()).toMatchObject({ error: 'invalid_grant' });
+    });
+
+    it('fails closed when retiring earlier grants fails at exchange, and the same code can be retried', async () => {
+        // A broader direct grant from before ConsentFlow: its token works.
+        const first = await signIn(SCOPE);
+        const direct = await approveOAuthRequest(
+            harness.deps,
+            subject,
+            { ticket: first.ticket },
+            config
+        );
+        const directFinish = await finish(direct.completeUrl, first.clientId);
+        const old = (await (await directFinish.exchange(first.verifier)).json()) as {
+            access_token: string;
+        };
+        const bearer = (accessToken: string) =>
+            resolveBearerToGrant(harness.deps, tokens, accessToken);
+        expect(await bearer(old.access_token)).toMatchObject({ ok: true });
+
+        // The same client reconnects through ConsentFlow with fewer categories.
+        harness.advance(1000);
+        const second = await signIn('hcp:general_preferences:read', first.clientId);
+        const prepared = await prepareOAuthConsent(
+            subject,
+            { ticket: second.ticket },
+            config,
+            ensure
+        );
+        await accept(prepared.contractUri, second.clientDid, ['general_preferences']);
+        const approval = await approveOAuthFromTerms(
+            harness.deps,
+            subject,
+            { ticket: second.ticket },
+            config
+        );
+        const secondFinish = await finish(approval.completeUrl, second.clientId);
+
+        // The store fails while the exchange retires the earlier grant.
+        const listGrants = harness.store.listGrants;
+        harness.store.listGrants = async () => {
+            throw new Error('store unavailable');
+        };
+        let failed: Response;
+        try {
+            failed = await secondFinish.exchange(second.verifier);
+        } finally {
+            harness.store.listGrants = listGrants;
+        }
+        expect(failed.status).toBe(500);
+        expect(await failed.json()).toMatchObject({ error: 'server_error' });
+        // No token was handed out, and the earlier grant is untouched.
+        expect((await harness.store.getGrant(direct.grantId))?.status).toBe('active');
+
+        // The code was not spent: retrying the same exchange succeeds and retires the old grant.
+        const retried = await secondFinish.exchange(second.verifier);
+        expect(retried.status).toBe(200);
+        const fresh = (await retried.json()) as { access_token: string };
+        expect(await bearer(fresh.access_token)).toMatchObject({ ok: true });
+        expect((await harness.store.getGrant(direct.grantId))?.status).toBe('revoked');
+        expect(await bearer(old.access_token)).toEqual({
+            ok: false,
+            status: 401,
+            error: 'revoked_grant',
+        });
+        // And the code is single-use again after the successful exchange.
+        expect((await secondFinish.exchange(second.verifier)).status).toBe(400);
+    });
+
+    it('stops showing a pending suggestion in a category once that category is off, the same as a ref that does not exist', async () => {
+        // Preferences is suggest-write; Health is read. Only Preferences can hold a suggestion.
+        const scope = 'hcp:general_preferences:write hcp:health_context:read';
+        const { clientId, verifier, ticket, clientDid } = await signIn(scope);
+        const prepared = await prepareOAuthConsent(subject, { ticket }, config, ensure);
+        const { terms, grant } = await accept(prepared.contractUri, clientDid, [
+            'general_preferences',
+            'health_context',
+        ]);
+        const approval = await approveOAuthFromTerms(harness.deps, subject, { ticket }, config);
+        const { exchange } = await finish(approval.completeUrl, clientId);
+        expect((await exchange(verifier)).status).toBe(200);
+
+        const caller = { did: clientDid, subjectDid: null };
+        const created = await createEntry(
+            harness.deps,
+            caller,
+            entryInput({ grantId: grant.grantId, categories: ['general_preferences'] })
+        );
+        if (!('ref' in created)) throw new Error('expected a client ref');
+        const prefs = created.ref;
+        const pending = (ref: string, deps = harness.deps) =>
+            ownPendingSuggestion(deps, caller, { grantId: grant.grantId, ref });
+        const missing = 'urn:uuid:00000000-0000-4000-8000-00000000dead';
+        expect(await pending(prefs)).toMatchObject({ status: 'pending_suggestion', ref: prefs });
+
+        // A token narrowed to Health cannot poll the Preferences suggestion.
+        const narrowed = withTokenScopedGrant(harness.deps, grant.grantId, [
+            'hcp:health_context:read',
+        ]);
+        expect(await pending(prefs, narrowed)).toBeNull();
+        expect(await pending(prefs, narrowed)).toEqual(await pending(missing, narrowed));
+
+        // The person turns Preferences off and keeps Health. The suggestion stops showing.
+        harness.terms.set(terms.uri, { ...terms, hcpCategories: ['health_context'] });
+        expect(await pending(prefs)).toBeNull();
+        expect(await pending(prefs)).toEqual(await pending(missing));
     });
 
     describe('how long the person allows it (LC-2462)', () => {
