@@ -76,7 +76,7 @@ export const createRecognitionMcpTools = (
         oauthScopes: [RECOGNITION_DRAFT_SCOPE],
         title: 'Nominate Someone for a Badge',
         description:
-            'Save a badge nomination for review. A clear request such as “Recognize Sam with Incident Triage for leading the outage response” can start a nomination once the person, badge, and supporting evidence are clear. Find the badge ID with list_recognition_templates and keep IDs in the background. In chat, tell the user which nomination is ready for review.',
+            'Save a badge nomination once the person, badge, and supporting evidence are clear. Find the badge ID with list_recognition_templates. Use the returned draftId with prepare_recognition_batch when available, and keep IDs in the background. If review preparation is unavailable or fails, report the draft as saved and its submission for review as unconfirmed.',
         annotations: {
             readOnlyHint: false,
             destructiveHint: false,

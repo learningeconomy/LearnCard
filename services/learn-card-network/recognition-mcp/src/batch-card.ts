@@ -409,7 +409,7 @@ export const createRecognitionBatchTools = (
             oauthScopes: [RECOGNITION_DRAFT_SCOPE],
             title: 'Prepare Badge Review',
             description:
-                'Group saved nominations by their returned draft IDs and show the review card. Tell the user which people and badges are ready for review. Share the LearnCard review link when the card is unavailable. The reviewer signs in to approve before recipients can claim.',
+                'Group 1 to 20 saved nominations by their returned draft IDs and show the review card. After preparation succeeds, use the returned statuses to tell the user which nominations need review. Share the LearnCard review link when the card is unavailable. The reviewer signs in to approve before recipients can claim.',
             annotations: {
                 readOnlyHint: false,
                 destructiveHint: false,
@@ -469,7 +469,7 @@ export const createRecognitionBatchTools = (
             oauthScopes: [RECOGNITION_DRAFT_SCOPE],
             title: 'Open Badge Review',
             description:
-                'Open the review card and check which nominations still need a decision. Say which badges are ready to claim only after confirming approval. The authorized Friday runner can approve nominations that fit the organization’s settings.',
+                'Open the review card and read the current status of an existing batch, including one prepared by the Friday runner. Use the returned statuses to distinguish nominations that still need a reviewer from those already approved.',
             annotations: {
                 readOnlyHint: true,
                 destructiveHint: false,
