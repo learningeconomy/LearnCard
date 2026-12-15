@@ -116,7 +116,7 @@ export const NotificationRecognitionCard = ({ notification, className }: Props) 
                                 <button
                                     type="button"
                                     onClick={open}
-                                    className={`${notificationCardStyles.primaryButton} ${unclaimedButtonStyles} min-h-[42px] w-[143px] min-w-0 max-[359px]:px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500`}
+                                    className={`${notificationCardStyles.primaryButton} ${unclaimedButtonStyles} min-h-[42px] min-w-0 [overflow-wrap:anywhere] max-[359px]:px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500`}
                                 >
                                     {action}
                                 </button>
