@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
     contractPending: false,
     consented: [] as unknown[],
     consentedLoading: false,
+    refetchConsented: vi.fn(async () => undefined),
     newModal: vi.fn(),
     approve: vi.fn(),
     deny: vi.fn(),
@@ -48,7 +49,9 @@ vi.mock('learn-card-base', async () => {
         useConsentedContracts: () => ({
             isLoading: state.consentedLoading,
             data: state.consented,
+            refetch: state.refetchConsented,
         }),
+        walletStore: { use: { wallet: () => ({}) } },
         useModal: () => ({ newModal: state.newModal }),
         useToast: () => ({ presentToast: state.toast }),
         ModalTypes: { FullScreen: 'fullscreen' },
@@ -150,6 +153,7 @@ beforeEach(() => {
     state.contractPending = false;
     state.consented = [];
     state.consentedLoading = false;
+    state.refetchConsented.mockClear();
     state.newModal.mockReset();
     state.approve.mockReset();
     state.deny.mockReset();
@@ -574,7 +578,7 @@ const oauthContract = {
 };
 
 /** Runs `body` with window.location.assign spied on. */
-const withAssign = (body: (assign: ReturnType<typeof vi.fn>) => void) => {
+const withAssign = async (body: (assign: ReturnType<typeof vi.fn>) => Promise<void>) => {
     const assign = vi.fn();
     const original = window.location;
     Object.defineProperty(window, 'location', {
@@ -582,10 +586,17 @@ const withAssign = (body: (assign: ReturnType<typeof vi.fn>) => void) => {
         value: { ...original, assign },
     });
     try {
-        body(assign);
+        await body(assign);
     } finally {
         Object.defineProperty(window, 'location', { configurable: true, value: original });
     }
+};
+
+/** renderAt, then lets the page's check of the person's consented contracts settle. */
+const openAt = async (url: string) => {
+    const page = renderAt(url);
+    await act(async () => {});
+    return page;
 };
 
 describe('HCP OAuth sign-in through ConsentFlow (LC-2461)', () => {
@@ -596,10 +607,10 @@ describe('HCP OAuth sign-in through ConsentFlow (LC-2461)', () => {
 
     it.each(['/hcp/connect', '/connect-app'])(
         "asks the brain for the client's contract, then opens its ConsentFlow confirmation (%s)",
-        path => {
+        async path => {
             prepared();
             const ticket = ticketFor(oauthClaims);
-            renderAt(`${path}?oauth_request=${ticket}`);
+            await openAt(`${path}?oauth_request=${ticket}`);
             expect(state.prepare).toHaveBeenCalledWith({ ticket });
             expect(state.newModal).toHaveBeenCalledOnce();
             const [flow] = state.newModal.mock.calls[0];
@@ -618,10 +629,10 @@ describe('HCP OAuth sign-in through ConsentFlow (LC-2461)', () => {
         }
     );
 
-    it('hands the confirmation what the AS checked about the client, so it shows before Accept', () => {
+    it('hands the confirmation what the AS checked about the client, so it shows before Accept', async () => {
         prepared();
         // A registered (DCR) client: no client_id host, so its name is self-asserted.
-        renderAt(
+        await openAt(
             `/connect-app?oauth_request=${ticketFor({
                 ...oauthClaims,
                 redirect_host: '127.0.0.1',
@@ -636,9 +647,9 @@ describe('HCP OAuth sign-in through ConsentFlow (LC-2461)', () => {
         });
     });
 
-    it('names the verified client_id host for a CIMD client', () => {
+    it('names the verified client_id host for a CIMD client', async () => {
         prepared();
-        renderAt(
+        await openAt(
             `/connect-app?oauth_request=${ticketFor({
                 ...oauthClaims,
                 client_id_host: 'claude.ai',
@@ -651,27 +662,39 @@ describe('HCP OAuth sign-in through ConsentFlow (LC-2461)', () => {
         });
     });
 
-    it('waits for the contract before opening anything', () => {
-        renderAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
+    it('waits for the contract before opening anything', async () => {
+        await openAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
         expect(screen.getByRole('status')).toBeTruthy();
         expect(state.newModal).not.toHaveBeenCalled();
     });
 
-    it('opens as already consented, with Continue, when the person has live terms', () => {
+    it('opens as already consented, with Continue, when the person has live terms', async () => {
         prepared();
         state.consented = [{ contract: { uri: OAUTH_CONTRACT }, status: 'live' }];
-        renderAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
+        await openAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
         expect(state.newModal.mock.calls[0][0].props).toMatchObject({
             isPostConsent: true,
             continueAfterConsent: true,
         });
     });
 
-    it('after consent, approves from the terms and hands the browser back to the AS', () => {
+    it('asks the brain before opening, so terms saved moments ago give Continue (LC-2462)', async () => {
         prepared();
-        withAssign(assign => {
+        // The cached list predates the Accept; the brain's answer has the live terms.
+        state.refetchConsented.mockImplementationOnce(async () => {
+            state.consented = [{ contract: { uri: OAUTH_CONTRACT }, status: 'live' }];
+        });
+        await openAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
+        expect(state.refetchConsented).toHaveBeenCalledOnce();
+        expect(state.newModal).toHaveBeenCalledOnce();
+        expect(state.newModal.mock.calls[0][0].props).toMatchObject({ isPostConsent: true });
+    });
+
+    it('after consent, approves from the terms and hands the browser back to the AS', async () => {
+        prepared();
+        await withAssign(async assign => {
             const ticket = ticketFor(oauthClaims);
-            renderAt(`/connect-app?oauth_request=${ticket}`);
+            await openAt(`/connect-app?oauth_request=${ticket}`);
             act(() => state.newModal.mock.calls[0][0].props.successCallback());
             expect(state.approve).toHaveBeenCalledTimes(1);
             const [input, callbacks] = state.approve.mock.calls[0];
@@ -686,9 +709,9 @@ describe('HCP OAuth sign-in through ConsentFlow (LC-2461)', () => {
         });
     });
 
-    it('says so and stays on the page when approving fails', () => {
+    it('says so and stays on the page when approving fails', async () => {
         prepared();
-        renderAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
+        await openAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
         act(() => state.newModal.mock.calls[0][0].props.successCallback());
         act(() => state.approve.mock.calls[0][1].onError(new Error('no grant')));
         expect(state.toast).toHaveBeenCalledWith("Couldn't allow access. Please try again.", {
@@ -699,11 +722,11 @@ describe('HCP OAuth sign-in through ConsentFlow (LC-2461)', () => {
         expect(state.newModal).toHaveBeenCalledTimes(2);
     });
 
-    it("Don't Allow asks the brain to deny, then hands the browser back to the AS", () => {
+    it("Don't Allow asks the brain to deny, then hands the browser back to the AS", async () => {
         prepared();
-        withAssign(assign => {
+        await withAssign(async assign => {
             const ticket = ticketFor(oauthClaims);
-            renderAt(`/hcp/connect?oauth_request=${ticket}`);
+            await openAt(`/hcp/connect?oauth_request=${ticket}`);
             fireEvent.click(screen.getByRole('button', { name: "Don't Allow" }));
             expect(state.approve).not.toHaveBeenCalled();
             const [input, callbacks] = state.deny.mock.calls[0];
@@ -720,18 +743,18 @@ describe('HCP OAuth sign-in through ConsentFlow (LC-2461)', () => {
     it.each([
         ['/hcp/connect', '/hcp'],
         ['/connect-app', '/'],
-    ])("Don't Allow on %s falls back to %s when the brain cannot deny", (path, fallback) => {
+    ])("Don't Allow on %s falls back to %s when the brain cannot deny", async (path, fallback) => {
         prepared();
-        const { location } = renderAt(`${path}?oauth_request=${ticketFor(oauthClaims)}`);
+        const { location } = await openAt(`${path}?oauth_request=${ticketFor(oauthClaims)}`);
         fireEvent.click(screen.getByRole('button', { name: "Don't Allow" }));
         const [, callbacks] = state.deny.mock.calls[0];
         act(() => callbacks.onError(new Error('bad ticket')));
         expect(location()).toBe(fallback);
     });
 
-    it('shows the bad-link state when the brain refuses the ticket', () => {
+    it('shows the bad-link state when the brain refuses the ticket', async () => {
         state.prepareFailed = true;
-        renderAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
+        await openAt(`/connect-app?oauth_request=${ticketFor(oauthClaims)}`);
         expect(screen.getByText("This link doesn't work")).toBeTruthy();
         expect(state.newModal).not.toHaveBeenCalled();
     });
@@ -740,14 +763,14 @@ describe('HCP OAuth sign-in through ConsentFlow (LC-2461)', () => {
         ['an expired ticket', { ...oauthClaims, exp: Math.floor(Date.now() / 1000) - 1 }],
         ['a ticket of another kind', { ...oauthClaims, typ: 'hcp-consent' }],
         ['an unknown scope', { ...oauthClaims, scope: 'hcp:not_a_category:read' }],
-    ])('shows the bad-link state for %s without asking the brain', (_label, claims) => {
-        renderAt(`/hcp/connect?oauth_request=${ticketFor(claims)}`);
+    ])('shows the bad-link state for %s without asking the brain', async (_label, claims) => {
+        await openAt(`/hcp/connect?oauth_request=${ticketFor(claims)}`);
         expect(screen.getByText("This link doesn't work")).toBeTruthy();
         expect(state.prepare).not.toHaveBeenCalled();
     });
 
-    it('/connect-app takes only an OAuth ticket', () => {
-        renderAt(consentUrl.replace('/hcp/connect', '/connect-app'));
+    it('/connect-app takes only an OAuth ticket', async () => {
+        await openAt(consentUrl.replace('/hcp/connect', '/connect-app'));
         expect(screen.getByText("This link doesn't work")).toBeTruthy();
         expect(state.prepare).not.toHaveBeenCalled();
     });
