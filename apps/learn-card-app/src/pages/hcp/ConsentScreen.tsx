@@ -1,26 +1,10 @@
 import React from 'react';
 
 import * as m from '../../paraglide/messages.js';
-import type { AccessRequest, Duration } from './consentLink';
+import type { AccessRequest } from './consentLink';
+import { grantDurationLabel } from './GrantDurationPicker';
 import { categoryName } from './hcpModel';
 import { Spinner } from './HcpStates';
-
-export const durationText = (duration: Duration): string => {
-    switch (duration) {
-        case '1h':
-            return m['hcp.connect.for1h']();
-        case '4h':
-            return m['hcp.connect.for4h']();
-        case '24h':
-            return m['hcp.connect.for24h']();
-        case 'ongoing':
-            return m['hcp.connect.untilStopped']();
-        default: {
-            const _exhaustive: never = duration;
-            return _exhaustive;
-        }
-    }
-};
 
 /**
  * Presentational: what the app asks for, and Allow / Don't allow.
@@ -62,7 +46,7 @@ const ConsentScreen: React.FC<{
                 <p className="text-xs font-medium text-grayscale-500 mb-1">
                     {m['hcp.connect.howLongLabel']()}
                 </p>
-                <p className="text-sm text-grayscale-900">{durationText(request.duration)}</p>
+                <p className="text-sm text-grayscale-900">{grantDurationLabel(request.duration)}</p>
             </div>
         </section>
         <p className="text-xs text-grayscale-500">{m['hcp.connect.stopAnytime']()}</p>

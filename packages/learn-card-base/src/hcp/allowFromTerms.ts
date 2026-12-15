@@ -8,6 +8,7 @@ import type { LCNClient } from '@learncard/network-brain-client';
 import type { PaginatedConsentFlowTerms } from '@learncard/types';
 
 import type { BespokeLearnCard } from '../types/learn-card';
+import type { GrantDuration } from './grantDuration';
 
 type HcpClient = LCNClient['hcp']['v1'];
 type TermsRecord = PaginatedConsentFlowTerms['records'][number];
@@ -36,6 +37,11 @@ export type AllowFromTermsResult = { granted: number };
  *
  * `existingOnly` re-issues only for agents that already hold an active grant under this
  * contract, so editing terms later never reaches an agent the person did not connect.
+ *
+ * `duration` (LC-2462) is how long the person picked; the brain refuses one longer than the
+ * contract offers. Without it, a re-issue (as with existingOnly) keeps the expiry of the grant
+ * it replaces, so editing terms never lengthens access; a first grant gets the contract's
+ * default.
  */
 export const allowHcpFromTerms = async (
     wallet: BespokeLearnCard,
@@ -43,7 +49,13 @@ export const allowHcpFromTerms = async (
         contractUri,
         client,
         existingOnly = false,
-    }: { contractUri: string; client?: string | null; existingOnly?: boolean }
+        duration,
+    }: {
+        contractUri: string;
+        client?: string | null;
+        existingOnly?: boolean;
+        duration?: GrantDuration;
+    }
 ): Promise<AllowFromTermsResult> => {
     const terms = await findLiveTerms(wallet, contractUri);
     if (!terms) throw new Error('No live ConsentFlow terms for this contract');
@@ -77,6 +89,7 @@ export const allowHcpFromTerms = async (
                 contractVersion: offer.version,
                 termsUri: terms.uri,
             },
+            ...(duration ? { duration } : {}),
         });
     }
     return { granted: agents.length };

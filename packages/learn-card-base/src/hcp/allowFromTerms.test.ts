@@ -74,6 +74,14 @@ describe('allowHcpFromTerms', () => {
         );
     });
 
+    it('sends the length the person picked with each grant (LC-2462)', async () => {
+        const { wallet: w, hcp } = wallet([live({ categories: ['health_context'] })]);
+        await allowHcpFromTerms(w, { contractUri: CONTRACT, client: AGENT_A, duration: 'ongoing' });
+        expect(hcp.grants.create.mutate).toHaveBeenCalledWith(
+            expect.objectContaining({ client: { id: AGENT_A }, duration: 'ongoing' })
+        );
+    });
+
     it('grants only the agent a link picked', async () => {
         const { wallet: w, hcp } = wallet([live({ categories: ['health_context'] })]);
         expect(await allowHcpFromTerms(w, { contractUri: CONTRACT, client: AGENT_B })).toEqual({

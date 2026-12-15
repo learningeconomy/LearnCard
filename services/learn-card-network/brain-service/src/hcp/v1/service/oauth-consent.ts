@@ -433,9 +433,12 @@ export type OAuthClientContract = {
     hcp: ConsentFlowContractHcp;
 };
 
-/** Sign-ins through ConsentFlow get the same default length the picker had (4h). */
-export const OAUTH_CONTRACT_DURATION: ConsentFlowContractHcp['duration'] =
-    OAUTH_DEFAULT_GRANT_DURATION;
+/**
+ * LC-2462: the longest a sign-in through ConsentFlow can last. The person picks 1h, 4h,
+ * 24h or until they stop sharing in the confirmation (default 1h,
+ * OAUTH_SIGN_IN_DEFAULT_DURATION), and the grant lasts that long.
+ */
+export const OAUTH_CONTRACT_DURATION: ConsentFlowContractHcp['duration'] = 'ongoing';
 
 /** Appended to the name of a client the AS did not verify (not a CIMD client_id URL). */
 export const OAUTH_UNVERIFIED_MARKER = '(unverified)';

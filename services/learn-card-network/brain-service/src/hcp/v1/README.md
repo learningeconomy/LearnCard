@@ -223,8 +223,13 @@ that may act under it. `actions` is read only; contract grants never get `canWri
   The consent screen shows that name and owner instead of a self-asserted name.
 - `grants.create({ client: { id }, source: { type: 'consentflow', contractUri,
 contractVersion } })` issues the grant. Only the agent DID and the version the
-  person reviewed come from the request; access, duration and the client name come
-  from the contract. A contract that moved past that version is `version-conflict`;
+  person reviewed come from the request; access and the client name come from the
+  contract. `duration` (LC-2462, `1h`, `4h`, `24h` or `ongoing`) is the person's pick, at
+  most the contract's own duration, else `malformed-request`. Without it the grant gets
+  the contract's duration, or `1h` for an OAuth client's sign-in contract (whose own
+  duration is `ongoing`, the longest on offer). Re-issued without one under a contract that
+  is not an OAuth sign-in (a terms edit), it never outlasts the live grant it replaces: same
+  expiry, and an ongoing grant stays ongoing. Direct grants refuse it. A contract that moved past that version is `version-conflict`;
   an agent the contract does not name, or a contract without an HCP section (gone,
   retired or expired), is `malformed-request`.
 - Two optional fields tie the grant to the person's consent. `access` is the
