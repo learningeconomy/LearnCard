@@ -5162,6 +5162,7 @@
         "notRequested": "{{app}} no pidió esto",
         "suggestOnlyArea": "{{app}} solo puede sugerir añadidos aquí",
         "hcpActivityEmpty": "{{app}} aún no ha usado Tu información.",
+        "hcpActivityIncomplete": "No se pudo cargar parte de la actividad de {{app}}, así que puede que falten eventos en esta lista.",
         "offStopsSuggestions": "Si desactivas un área, {{app}} también deja de sugerir añadidos en ella.",
         "areaLabel": "{{area}} para {{app}}",
         "privateAreaLabel": "{{area}}, privado, para {{app}}",

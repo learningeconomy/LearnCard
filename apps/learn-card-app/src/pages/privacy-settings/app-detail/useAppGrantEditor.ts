@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { ConsentFlowTerms } from '@learncard/types';
 import { ToastTypeEnum, useToast, useUpdateTerms, useWallet } from 'learn-card-base';
 import { allowHcpFromTerms, categoriesTheAppCannotUse } from 'learn-card-base/hcp/allowFromTerms';
+import type { GrantDuration } from 'learn-card-base/hcp/grantDuration';
 
 import * as m from '../../../paraglide/messages.js';
 import useGuardianGate from '../../../hooks/useGuardianGate';
@@ -29,12 +30,18 @@ export type GrantEditor = {
      * when the change saved.
      */
     save: (change: TermsChange) => Promise<boolean>;
+    /**
+     * LC-2462: how long the app's agents keep Your info, from now. Re-issues each named
+     * agent's grant for that long (the brain replaces the one it holds), in turn with the
+     * term changes. Resolves true when every grant was issued.
+     */
+    setDuration: (duration: GrantDuration, agents: readonly string[]) => Promise<boolean>;
 };
 
 /**
  * LC-2462: every change on the app detail page saves on change. Mirrors the post-consent
  * save in ConsentFlowPrivacyAndData: guardian gate, then the terms, then the HCP grant.
- * Duration is left as it is: changing it belongs to the LC-2462 time limit picker.
+ * A terms change leaves the duration as it is; setDuration changes it.
  */
 export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
     const details = record.contract;
@@ -165,5 +172,39 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
         return run;
     };
 
-    return { terms, saving: queued.length > 0, save };
+    const setDuration = (duration: GrantDuration, agents: readonly string[]): Promise<boolean> => {
+        const run = tail.current.then(async () => {
+            try {
+                let ran = false;
+                await guardedAction(async () => {
+                    ran = true;
+                    const wallet = await initWallet();
+                    // A pick, not a re-issue: the grant then lasts the pick from now.
+                    for (const client of agents) {
+                        await allowHcpFromTerms(wallet, {
+                            contractUri: details.uri,
+                            client,
+                            duration,
+                        });
+                    }
+                });
+                if (!ran) return false;
+                presentToast(m['appDetail.updated']({ app }), { type: ToastTypeEnum.Success });
+                return true;
+            } catch {
+                presentToast(m['error.generic'](), {
+                    type: ToastTypeEnum.Error,
+                    hasDismissButton: true,
+                });
+                return false;
+            } finally {
+                // Some agents may have been re-issued before a failure: show what holds now.
+                void queryClient.invalidateQueries({ queryKey: ['hcp'] });
+            }
+        });
+        tail.current = run.then(() => undefined);
+        return run;
+    };
+
+    return { terms, saving: queued.length > 0, save, setDuration };
 };

@@ -5159,6 +5159,7 @@
         "notRequested": "لم يطلب {{app}} هذا",
         "suggestOnlyArea": "يمكن لـ {{app}} اقتراح إضافات هنا فقط",
         "hcpActivityEmpty": "لم يستخدم {{app}} معلوماتك بعد.",
+        "hcpActivityIncomplete": "تعذّر تحميل جزء من نشاط {{app}}، لذا قد تنقص هذه القائمة بعض الأحداث.",
         "offStopsSuggestions": "إيقاف مجال ما يمنع {{app}} أيضًا من اقتراح إضافات إليه.",
         "areaLabel": "{{area}} لـ {{app}}",
         "privateAreaLabel": "{{area}}، خاص، لـ {{app}}",

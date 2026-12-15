@@ -32,7 +32,13 @@ import { useContractCategoryInfo } from '../../../hooks/useContractCategoryInfo'
 import { localizeCategoryTitle } from '../../../i18n/categoryTitle';
 import ConsentFlowReadSharing from '../../consentFlow/ConsentFlowReadSharing';
 import ConsentFlowPrivacyAndData from '../../consentFlow/ConsentFlowPrivacyAndData';
-import { hasHcpSection } from '../../consentFlow/hcpTerms';
+import { hasHcpSection, isOAuthClientContract } from '../../consentFlow/hcpTerms';
+import {
+    earliestEnd,
+    isGrantDuration,
+    type GrantDuration,
+} from 'learn-card-base/hcp/grantDuration';
+import GrantDurationPicker from '../../hcp/GrantDurationPicker';
 import { isVerifiableDataContractCategory } from '../../../helpers/contract.helpers';
 import { useHcpEnabled } from '../../hcp/useHcpEnabled';
 import { HcpError, HcpLoading } from '../../hcp/HcpStates';
@@ -45,7 +51,7 @@ import {
     areaRows,
     areaTitle,
     credentialWriteRows,
-    earlierEnd,
+    heldGrantDuration,
     hcpAccessEndsAt,
     untilText,
     withArea,
@@ -348,8 +354,7 @@ const WhatItCanAdd: React.FC<{
 };
 
 /**
- * For how long. The time limit picker (1 hour, 4 hours, 24 hours, until you stop
- * sharing) is built separately; pass it as children to render it above the line.
+ * For how long. A time limit picker passed as children renders above the line.
  */
 export const AppDetailDuration: React.FC<{
     /** When access ends; null or undefined: until the person stops sharing. */
@@ -370,25 +375,53 @@ export const AppDetailDuration: React.FC<{
 );
 
 /**
- * For how long, for an app with HCP access: whichever ends first, the consent or the app's
- * grant (an OAuth sign-in's grant lasts hours). With no grant from this contract, the
- * consent's own end applies. Nothing is claimed until the grants load.
+ * For how long, for an app with HCP access: the earliest of the consent's end, the app's
+ * grant (an OAuth sign-in's grant lasts hours) and the contract's, as the Consent Flow
+ * editor shows it (earliestEnd). Nothing is claimed until the grants load. While an agent
+ * holds a grant the person can pick a new length up to the contract's; an OAuth app's
+ * grant is the one its sign-in token uses, so it changes only by signing in again.
  */
 const HcpGrantDuration: React.FC<{
-    contractUri: string;
+    contract: ConsentedContract['contract'];
     consentExpiresAt?: string;
-    /** The brain stops HCP access when the contract expires, whatever the grant says. */
-    contractExpiresAt?: string;
-}> = ({ contractUri, consentExpiresAt, contractExpiresAt }) => {
+    editor: GrantEditor;
+}> = ({ contract, consentExpiresAt, editor }) => {
     const grants = useHcpGrants('active');
+    const [picking, setPicking] = useState<GrantDuration | null>(null);
     if (grants.isPending || grants.isError) {
         return <AppDetailDuration expiresAt={undefined} known={false} />;
     }
-    const grantEnds = hcpAccessEndsAt(grants.data, contractUri);
+    const held = grants.data.filter(
+        grant => grant.source.type === 'consentflow' && grant.source.contractUri === contract.uri
+    );
+    const max = contract.contract.hcp?.duration;
+    const canPick = held.length > 0 && isGrantDuration(max) && !isOAuthClientContract(contract);
+    const pick = async (duration: GrantDuration) => {
+        if (picking) return;
+        setPicking(duration);
+        try {
+            await editor.setDuration(duration, [...new Set(held.map(grant => grant.client.id))]);
+        } finally {
+            setPicking(null);
+        }
+    };
     return (
         <AppDetailDuration
-            expiresAt={earlierEnd(earlierEnd(consentExpiresAt, grantEnds), contractExpiresAt)}
-        />
+            expiresAt={earliestEnd(
+                consentExpiresAt,
+                hcpAccessEndsAt(grants.data, contract.uri),
+                contract.expiresAt
+            )}
+        >
+            {canPick && (
+                <GrantDurationPicker
+                    value={picking ?? heldGrantDuration(held, max)}
+                    max={max}
+                    disabled={picking !== null}
+                    onChange={duration => void pick(duration)}
+                />
+            )}
+        </AppDetailDuration>
     );
 };
 
@@ -623,9 +656,9 @@ const AppDetailContent: React.FC<{ record: ConsentedContract }> = ({ record }) =
 
             {showYourInfo ? (
                 <HcpGrantDuration
-                    contractUri={details.uri}
+                    contract={details}
                     consentExpiresAt={record.expiresAt}
-                    contractExpiresAt={details.expiresAt}
+                    editor={editor}
                 />
             ) : (
                 <AppDetailDuration expiresAt={record.expiresAt} />

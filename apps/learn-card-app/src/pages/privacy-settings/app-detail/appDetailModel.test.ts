@@ -9,7 +9,7 @@ import {
     areaTitle,
     areaTitlesFor,
     credentialWriteRows,
-    earlierEnd,
+    heldGrantDuration,
     hcpAccessEndsAt,
     withArea,
     withWriteMode,
@@ -41,7 +41,7 @@ const contract = {
         purposes: [
             { id: 'https://learncard.com/hcp/purposes/app-access', description: 'Use your info' },
         ],
-        duration: 'PT4H',
+        duration: '24h',
     },
 } as unknown as ConsentFlowContract;
 
@@ -213,15 +213,25 @@ describe('hcpAccessEndsAt', () => {
     });
 });
 
-describe('earlierEnd', () => {
-    it('takes the earlier end, and the other when one has none', () => {
-        const a = '2026-12-15T18:00:00.000Z';
-        const b = '2026-12-15T21:00:00.000Z';
-        expect(earlierEnd(a, b)).toBe(a);
-        expect(earlierEnd(b, a)).toBe(a);
-        expect(earlierEnd(undefined, b)).toBe(b);
-        expect(earlierEnd(a, null)).toBe(a);
-        expect(earlierEnd(undefined, null)).toBeUndefined();
+describe('heldGrantDuration', () => {
+    const at = '2026-12-15T12:00:00.000Z';
+    const after = (hours: number) => new Date(Date.parse(at) + hours * 3600_000).toISOString();
+    const grant = (expiresAt: string | null) => ({ issuedAt: at, expiresAt });
+
+    it('maps a timed grant to the nearest length on offer', () => {
+        expect(heldGrantDuration([grant(after(1))], '24h')).toBe('1h');
+        expect(heldGrantDuration([grant(after(3.5))], '24h')).toBe('4h');
+        expect(heldGrantDuration([grant(after(20))], '24h')).toBe('24h');
+    });
+
+    it('takes the longest grant held, and ongoing for a grant with no end', () => {
+        expect(heldGrantDuration([grant(after(1)), grant(after(4))], '24h')).toBe('4h');
+        expect(heldGrantDuration([grant(after(1)), grant(null)], 'ongoing')).toBe('ongoing');
+    });
+
+    it('never picks longer than the contract offers', () => {
+        expect(heldGrantDuration([grant(after(24))], '4h')).toBe('4h');
+        expect(heldGrantDuration([grant(null)], '4h')).toBe('4h');
     });
 });
 

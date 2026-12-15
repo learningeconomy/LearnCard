@@ -1,5 +1,10 @@
 import type { ConsentFlowContract, ConsentFlowTerms } from '@learncard/types';
 import type { HcpEvent, HcpGrant } from 'learn-card-base/hcp/useHcp';
+import {
+    GRANT_DURATION_MS,
+    grantDurationsUpTo,
+    type GrantDuration,
+} from 'learn-card-base/hcp/grantDuration';
 
 import * as m from '../../../paraglide/messages.js';
 import {
@@ -197,14 +202,24 @@ export const hcpAccessEndsAt = (
     return last;
 };
 
-/** The earlier of two ends, where null or undefined has none. */
-export const earlierEnd = (
-    a: string | null | undefined,
-    b: string | null | undefined
-): string | undefined => {
-    if (!a) return b ?? undefined;
-    if (!b) return a;
-    return Date.parse(b) < Date.parse(a) ? b : a;
+/**
+ * Which pick an app's live grants under a contract match, for the time limit picker: the
+ * longest one held, as `hcpAccessEndsAt` takes the last end. The brain keeps no pick on a
+ * grant, so a timed one maps to the nearest length on offer (its span from issue to end).
+ */
+export const heldGrantDuration = (
+    grants: readonly Pick<HcpGrant, 'issuedAt' | 'expiresAt'>[],
+    max: GrantDuration
+): GrantDuration => {
+    const options = grantDurationsUpTo(max);
+    if (grants.some(grant => grant.expiresAt === null)) return options[options.length - 1]!;
+    const held = Math.max(
+        ...grants.map(grant => Date.parse(grant.expiresAt!) - Date.parse(grant.issuedAt))
+    );
+    const timed = options.filter(option => GRANT_DURATION_MS[option] !== null);
+    if (timed.length === 0) return options[0]!;
+    const off = (option: GrantDuration) => Math.abs(GRANT_DURATION_MS[option]! - held);
+    return timed.reduce((best, option) => (off(option) < off(best) ? option : best));
 };
 
 export const untilText = (expiresAt: string | null | undefined): string =>

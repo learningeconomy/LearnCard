@@ -23,6 +23,8 @@ const state = vi.hoisted(() => ({
     grants: [] as unknown[],
     grantsPending: false,
     events: [] as unknown[],
+    grantsFailed: [] as string[],
+    refetchGrants: vi.fn(),
     // The props the personal-data editor modal was opened with.
     fullEditor: null as null | {
         terms: ConsentFlowTerms;
@@ -120,7 +122,15 @@ vi.mock('../../../helpers/contract.helpers', () => ({
 }));
 vi.mock('../../hcp/useHcpEnabled', () => ({ useHcpEnabled: () => true }));
 vi.mock('learn-card-base/hcp/useHcp', () => ({
-    useHcpGrants: () => ({ data: state.grants, isPending: state.grantsPending, isError: false }),
+    useHcpGrants: (status: string) => {
+        const failed = state.grantsFailed.includes(status);
+        return {
+            data: failed ? undefined : state.grants,
+            isPending: state.grantsPending,
+            isError: failed,
+            refetch: () => state.refetchGrants(status),
+        };
+    },
     useHcpActivity: () => ({
         data: { pages: [{ events: state.events, nextCursor: null }] },
         isPending: false,
@@ -200,7 +210,7 @@ const record = ({
                 actions: ['read', 'write'],
                 categoryActions,
                 purposes: [{ id: 'p', description: 'Use your info in Claude Code' }],
-                duration: 'PT4H',
+                duration: '24h',
             },
         },
     },
@@ -240,6 +250,7 @@ describe('AppDetailPage', () => {
         state.grantsPending = false;
         state.fullEditor = null;
         state.events = [];
+        state.grantsFailed = [];
         state.liveUris = {};
         state.records = [record()];
         state.updateTerms.mockResolvedValue(true);
@@ -896,11 +907,99 @@ describe('AppDetailPage HCP activity', () => {
         ).toBeInTheDocument();
     });
 
+    it('waits for the grant lists before saying anything about the activity', () => {
+        state.events = [read('e1', 'mine')];
+        state.grantsPending = true;
+        show();
+        const card = screen.getByTestId('app-detail-hcp-activity');
+        expect(within(card).getByRole('status')).toHaveTextContent('Loading');
+        expect(within(card).queryByRole('listitem')).toBeNull();
+        expect(card).not.toHaveTextContent("hasn't used Your info");
+    });
+
+    it("says the history is incomplete, with a retry, when an event's grant lookup fails", () => {
+        // The app's grant was revoked, and the revoked list fails to load.
+        state.grants = [];
+        state.grantsFailed = ['revoked'];
+        state.events = [read('e1', 'mine')];
+        show();
+        const card = screen.getByTestId('app-detail-hcp-activity');
+        expect(card).not.toHaveTextContent("hasn't used Your info");
+        expect(within(card).getByRole('status')).toHaveTextContent(
+            "Some of Claude Code's activity couldn't load"
+        );
+        fireEvent.click(within(card).getByRole('button', { name: 'Try Again' }));
+        expect(state.refetchGrants).toHaveBeenCalledExactlyOnceWith('revoked');
+    });
+
     it('shows no HCP activity for an app without Your info access', () => {
         const base = record();
         const { hcp: _hcp, ...noHcp } = base.contract.contract;
         state.records = [{ ...base, contract: { ...base.contract, contract: noHcp } }];
         show();
         expect(screen.queryByTestId('app-detail-hcp-activity')).toBeNull();
+    });
+});
+
+describe('AppDetailPage time limit picker', () => {
+    const CONTRACT = 'lc:network:localhost%3A4000/trpc:contract:claude';
+    const issuedAt = new Date(Date.now() - 10 * 60_000).toISOString();
+    const held = (contractUri = CONTRACT, hours = 1) => ({
+        grantId: 'g1',
+        client: { id: 'did:web:agent', name: 'Claude Code' },
+        source: { type: 'consentflow', contractUri, contractVersion: 1 },
+        grantType: 'temporary',
+        issuedAt,
+        expiresAt: new Date(Date.parse(issuedAt) + hours * 3600_000).toISOString(),
+    });
+    const picker = () =>
+        within(screen.getByTestId('app-detail-duration')).queryByRole('radiogroup');
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        state.records = [record()];
+        state.grantsPending = false;
+        state.grantsFailed = [];
+        state.events = [];
+        state.allowHcp.mockResolvedValue({ granted: 1 });
+    });
+    afterEach(cleanup);
+
+    it("shows the app's current length, up to the contract's, and re-issues its grant for a new one", async () => {
+        state.grants = [held()];
+        show();
+        const group = picker()!;
+        const options = within(group).getAllByRole('radio');
+        expect(options.map(option => option.textContent)).toEqual([
+            '1 hour',
+            '4 hours',
+            '24 hours',
+        ]);
+        expect(within(group).getByRole('radio', { name: '1 hour' })).toHaveAttribute(
+            'aria-checked',
+            'true'
+        );
+
+        fireEvent.click(within(group).getByRole('radio', { name: '24 hours' }));
+        await waitFor(() => expect(state.allowHcp).toHaveBeenCalledOnce());
+        expect(state.allowHcp.mock.calls[0][1]).toEqual({
+            contractUri: CONTRACT,
+            client: 'did:web:agent',
+            duration: '24h',
+        });
+        expect(state.updateTerms).not.toHaveBeenCalled();
+    });
+
+    it('offers no pick when the app holds no grant under this contract', () => {
+        state.grants = [held('lc:other:contract')];
+        show();
+        expect(picker()).toBeNull();
+    });
+
+    it("offers no pick for an OAuth app, whose grant is its sign-in token's", () => {
+        state.records = [record({ oauth: true })];
+        state.grants = [held('lc:network:localhost%3A4000/trpc:contract:hcp-oauth-abc')];
+        show();
+        expect(picker()).toBeNull();
     });
 });

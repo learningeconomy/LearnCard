@@ -18,53 +18,86 @@ const AppHcpActivity: React.FC<{ contractUri: string; app: string }> = ({ contra
     const active = useHcpGrants('active');
     const revoked = useHcpGrants('revoked');
     const expired = useHcpGrants('expired');
+    const grantLookups = [active, revoked, expired];
 
-    if (activity.isPending) return <HcpLoading />;
-    if (activity.isError) return <HcpError onRetry={() => void activity.refetch()} />;
+    const body = (() => {
+        // Events are tied to this app through its grants, so until every grant list is in,
+        // nothing can be said about what it did.
+        if (activity.isPending || grantLookups.some(lookup => lookup.isPending))
+            return <HcpLoading />;
+        if (activity.isError) return <HcpError onRetry={() => void activity.refetch()} />;
 
-    const grants = [...(active.data ?? []), ...(revoked.data ?? []), ...(expired.data ?? [])];
-    const all = activity.data.pages.flatMap(page => page.events);
-    const events = appAuditEvents(all, grants, contractUri);
-    const names = appNames(grants, all);
+        const failed = grantLookups.filter(lookup => lookup.isError);
+        const grants = grantLookups.flatMap(lookup => lookup.data ?? []);
+        const all = activity.data.pages.flatMap(page => page.events);
+        const events = appAuditEvents(all, grants, contractUri);
+        const names = appNames(grants, all);
+
+        return (
+            <>
+                {events.length > 0 && (
+                    <ul className="flex flex-col">
+                        {events.map(event => (
+                            <li
+                                key={event.eventId}
+                                className="border-b border-grayscale-200 py-2.5 last:border-b-0"
+                            >
+                                <p className="text-sm text-grayscale-900">
+                                    {activitySentence(event, names)}
+                                </p>
+                                <p className="text-xs text-grayscale-600">
+                                    {formatWhen(event.timestamp)}
+                                </p>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                {/* A grant list that failed hides that grant's events: say the list may be
+                    short rather than that the app did nothing. */}
+                {failed.length > 0 ? (
+                    <div role="status" className="flex flex-col items-start gap-1">
+                        <p className="text-xs leading-normal text-grayscale-600">
+                            {m['appDetail.hcpActivityIncomplete']({ app })}
+                        </p>
+                        <button
+                            type="button"
+                            onClick={() => failed.forEach(lookup => void lookup.refetch())}
+                            className="min-h-11 text-sm font-medium text-grayscale-900 underline"
+                        >
+                            {m['common.tryAgain']()}
+                        </button>
+                    </div>
+                ) : (
+                    events.length === 0 && (
+                        <p className="text-xs leading-normal text-grayscale-600">
+                            {m['appDetail.hcpActivityEmpty']({ app })}
+                        </p>
+                    )
+                )}
+                {/* The log is the person's whole history, newest first: older events for
+                    this app can be on a later page. */}
+                {activity.hasNextPage && (
+                    <button
+                        type="button"
+                        disabled={activity.isFetchingNextPage}
+                        onClick={() => void activity.fetchNextPage()}
+                        className="min-h-11 rounded-[20px] border border-grayscale-300 text-sm text-grayscale-700"
+                    >
+                        {activity.isFetchingNextPage
+                            ? m['common.loading']()
+                            : m['hcp.activity.more']()}
+                    </button>
+                )}
+            </>
+        );
+    })();
 
     return (
         <GlassCard className="flex flex-col gap-2 p-4" data-testid="app-detail-hcp-activity">
             <h3 className="text-[15px] font-semibold leading-normal text-grayscale-900">
                 {m['hcp.access.title']()}
             </h3>
-            {events.length === 0 ? (
-                <p className="text-xs leading-normal text-grayscale-600">
-                    {m['appDetail.hcpActivityEmpty']({ app })}
-                </p>
-            ) : (
-                <ul className="flex flex-col">
-                    {events.map(event => (
-                        <li
-                            key={event.eventId}
-                            className="border-b border-grayscale-200 py-2.5 last:border-b-0"
-                        >
-                            <p className="text-sm text-grayscale-900">
-                                {activitySentence(event, names)}
-                            </p>
-                            <p className="text-xs text-grayscale-600">
-                                {formatWhen(event.timestamp)}
-                            </p>
-                        </li>
-                    ))}
-                </ul>
-            )}
-            {/* The log is the person's whole history, newest first: older events for this
-                app can be on a later page. */}
-            {activity.hasNextPage && (
-                <button
-                    type="button"
-                    disabled={activity.isFetchingNextPage}
-                    onClick={() => void activity.fetchNextPage()}
-                    className="min-h-11 rounded-[20px] border border-grayscale-300 text-sm text-grayscale-700"
-                >
-                    {activity.isFetchingNextPage ? m['common.loading']() : m['hcp.activity.more']()}
-                </button>
-            )}
+            {body}
         </GlassCard>
     );
 };

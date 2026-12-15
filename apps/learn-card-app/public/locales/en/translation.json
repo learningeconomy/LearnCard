@@ -5214,6 +5214,7 @@
         "notRequested": "{{app}} didn't ask for this",
         "suggestOnlyArea": "{{app}} can only suggest additions here",
         "hcpActivityEmpty": "{{app}} hasn't used Your info yet.",
+        "hcpActivityIncomplete": "Some of {{app}}'s activity couldn't load, so this list may be missing events.",
         "offStopsSuggestions": "Turning an area off also stops {{app}} suggesting additions to it.",
         "areaLabel": "{{area}} for {{app}}",
         "privateAreaLabel": "{{area}}, private, for {{app}}",
