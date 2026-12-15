@@ -16,12 +16,24 @@
 #   bun run env:pull --env=staging        # Pull staging env overlays (*.env.staging)
 #   bun run env:pull -- --only=brain      # Pull dev env for brain-service only
 #   bun run env:pull -- --list            # Show available service targets
+#   bun run env:pull -- --only=ai-passport  # AI Passport backend (secret-management project)
 #
 # Infisical folder structure (LearnCard project):
 #   /LearnCard/brain-service       → brain-service secrets
 #   /LearnCard/cloud-service       → learn-cloud-service secrets
 #   /learn-card-app                → learn-card-app secrets
 #   /LearnCard/lca-api             → lca-api secrets
+#
+# AI Passport backend (services/ai-passport-backend) is the exception: its shared
+# secrets (for example AWS_BEARER_TOKEN_BEDROCK) live in the separate Infisical
+# "secret-management" project, so that target carries its own project ID and is
+# limited to the keys declared in the service's .env.example (and never writes the
+# container-only AI_PRIVACY_PYTHON / AI_PRIVACY_ASSET_DIR paths). You need access to
+# that project; `.infisical.json` is not used for it.
+#
+# Non-dev pulls write `<target .env>.<env>` overlays (for example `.env.staging`,
+# `.env.prod`). Every one of them is gitignored; the script refuses to write a
+# secret file that git would not ignore.
 # ==============================================================================
 
 set -euo pipefail
@@ -36,7 +48,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # conflicts). Use this when a service needs root-level vars combined with its
 # own folder.
 #
-# To add a new service, add an entry to all four arrays below.
+# To add a new service, add an entry to every array below.
 # ---------------------------------------------------------------------------
 
 SERVICE_KEYS=(
@@ -45,6 +57,7 @@ SERVICE_KEYS=(
   app
   lca-api
   vc-api
+  ai-passport
 )
 
 # Infisical folder paths — use "|" to merge multiple paths into one export.
@@ -55,6 +68,46 @@ INFISICAL_PATHS=(
   "/learn-card-app"                           # app
   "/LearnCard/lca-api"                        # lca-api
   "/LearnCard/vc-api-service"                 # vc-api
+  "/"                                         # ai-passport (secret-management project root)
+)
+
+# Infisical project ID per service. Empty means the project from .infisical.json
+# (or --projectId). A --projectId argument overrides every entry.
+SECRET_MANAGEMENT_PROJECT_ID="d9fdd58f-d499-4644-8cb4-55faf414af68"
+INFISICAL_PROJECT_IDS=(
+  ""                                          # brain
+  ""                                          # cloud
+  ""                                          # app
+  ""                                          # lca-api
+  ""                                          # vc-api
+  "$SECRET_MANAGEMENT_PROJECT_ID"             # ai-passport
+)
+
+# Optional per-service allowlist: a .env.example (relative to repo root) whose
+# declared keys (including commented-out ones) are the only keys written. Empty
+# means every secret in the path is written. Use this for shared projects so
+# unrelated secrets never land in a service's .env.
+KEY_FILTER_FILES=(
+  ""                                          # brain
+  ""                                          # cloud
+  ""                                          # app
+  ""                                          # lca-api
+  ""                                          # vc-api
+  "services/ai-passport-backend/.env.example" # ai-passport
+)
+
+# Optional per-service host-only keys (space separated). They are never copied from
+# Infisical. A value already present in the existing target file is kept, unless
+# it is a container path (/opt/ai-privacy/...), which is dropped. ai-passport:
+# these two point at the Docker image's Python and assets; a host that runs the
+# backend directly can override them in .env (or .env.local).
+KEY_EXCLUDES=(
+  ""                                          # brain
+  ""                                          # cloud
+  ""                                          # app
+  ""                                          # lca-api
+  ""                                          # vc-api
+  "AI_PRIVACY_PYTHON AI_PRIVACY_ASSET_DIR"    # ai-passport
 )
 
 # Local .env file paths (relative to repo root). Staging/prod pulls write
@@ -65,6 +118,7 @@ LOCAL_ENV_FILES=(
   "apps/learn-card-app/.env"                                # app
   "services/learn-card-network/lca-api/.env"                # lca-api
   "services/learn-card-network/vc-api-service/.env"         # vc-api
+  "services/ai-passport-backend/.env"                       # ai-passport
 )
 
 # Human-readable labels for --list output
@@ -74,6 +128,7 @@ SERVICE_LABELS=(
   "LearnCard App"
   "LCA API"
   "VC-API Service"
+  "AI Passport Backend"
 )
 
 # ---------------------------------------------------------------------------
@@ -113,7 +168,11 @@ if $LIST_MODE; then
   echo ""
   for i in "${!SERVICE_KEYS[@]}"; do
     printf "  %-12s → %s\n" "${SERVICE_KEYS[$i]}" "${SERVICE_LABELS[$i]}"
-    printf "  %-12s   Infisical: %s\n" "" "${INFISICAL_PATHS[$i]}"
+    printf "  %-12s   Infisical: %s" "" "${INFISICAL_PATHS[$i]}"
+    if [[ -n "${INFISICAL_PROJECT_IDS[$i]}" ]]; then
+      printf " (project %s)" "${INFISICAL_PROJECT_IDS[$i]}"
+    fi
+    printf "\n"
     printf "  %-12s   Local:     %s\n" "" "${LOCAL_ENV_FILES[$i]}"
     echo ""
   done
@@ -166,6 +225,12 @@ base_template_for_env_file() {
 export_path_to_json() {
   local path="$1"
   local output_file="$2"
+  local project_id="$3"
+  local project_flag="$PROJECT_ID_FLAG"
+
+  if [[ -z "$project_flag" && -n "$project_id" ]]; then
+    project_flag="--projectId=${project_id}"
+  fi
 
   # shellcheck disable=SC2086
   infisical export \
@@ -174,7 +239,7 @@ export_path_to_json() {
     --format=json \
     --include-imports \
     --output-file="$output_file" \
-    $PROJECT_ID_FLAG >/dev/null
+    $project_flag >/dev/null
 }
 
 # ---------------------------------------------------------------------------
@@ -187,6 +252,9 @@ for i in "${!SERVICE_KEYS[@]}"; do
   key="${SERVICE_KEYS[$i]}"
   label="${SERVICE_LABELS[$i]}"
   paths_str="${INFISICAL_PATHS[$i]}"
+  project_id="${INFISICAL_PROJECT_IDS[$i]}"
+  key_filter_file="${KEY_FILTER_FILES[$i]:+${REPO_ROOT}/${KEY_FILTER_FILES[$i]}}"
+  key_excludes="${KEY_EXCLUDES[$i]}"
   env_file="${REPO_ROOT}/${LOCAL_ENV_FILES[$i]}"
   output_file="$(output_env_file_for_slug "$env_file")"
   base_template_file="$(base_template_for_env_file "$env_file" "$output_file")"
@@ -197,6 +265,22 @@ for i in "${!SERVICE_KEYS[@]}"; do
   fi
 
   echo "  ▸ ${label} (${key})"
+
+  # A configured allowlist file must exist; an empty allowlist would silently
+  # write nothing useful.
+  if [[ -n "$key_filter_file" && ! -f "$key_filter_file" ]]; then
+    echo "    ✖ Error: key filter file not found: ${key_filter_file#${REPO_ROOT}/}" >&2
+    exit 1
+  fi
+
+  # Never write secrets to a path git would not ignore (for example a
+  # `.env.prod` overlay that no .gitignore rule covers).
+  if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree &>/dev/null \
+    && ! git -C "$REPO_ROOT" check-ignore -q -- "${output_file#${REPO_ROOT}/}"; then
+    echo "    ✖ Error: ${output_file#${REPO_ROOT}/} is not gitignored — refusing to write secrets there." >&2
+    echo "       Add an ignore rule for it, then re-run." >&2
+    exit 1
+  fi
 
   # Split paths on "|"
   IFS='|' read -ra paths <<< "$paths_str"
@@ -210,10 +294,13 @@ for i in "${!SERVICE_KEYS[@]}"; do
     export_name="$(printf '%s' "$p" | tr '/:' '__' | tr -cd '[:alnum:]_')"
     export_file="${tmp_dir}/${export_name:-root}.json"
     echo "    pulling from ${p} ..."
-    if export_path_to_json "$p" "$export_file"; then
+    if export_path_to_json "$p" "$export_file" "$project_id"; then
       export_json_files+=("$export_file")
     else
-      echo "    ⚠  Warning: failed to export path '${p}' — skipping" >&2
+      echo "    ⚠  Warning: failed to export path '${p}'${project_id:+ (project ${project_id})} — skipping" >&2
+      if [[ -n "$project_id" ]]; then
+        echo "       Check that you are logged in (infisical login) and have access to that project." >&2
+      fi
     fi
   done
 
@@ -221,7 +308,7 @@ for i in "${!SERVICE_KEYS[@]}"; do
     # Ensure parent directory exists
     mkdir -p "$(dirname "$output_file")"
 
-    python3 - "$base_template_file" "$output_file" "$ENV_SLUG" "${export_json_files[@]}" <<'PY'
+    python3 - "$base_template_file" "$output_file" "$ENV_SLUG" "$key_filter_file" "$key_excludes" "${export_json_files[@]}" <<'PY'
 import json
 import re
 import sys
@@ -231,7 +318,9 @@ from pathlib import Path
 base_template = Path(sys.argv[1])
 output_file = Path(sys.argv[2])
 env_slug = sys.argv[3]
-export_files = [Path(p) for p in sys.argv[4:]]
+key_filter_file = Path(sys.argv[4]) if sys.argv[4] else None
+excluded_keys = set(sys.argv[5].split())
+export_files = [Path(p) for p in sys.argv[6:]]
 
 
 def parse_env_file(path: Path) -> OrderedDict[str, str]:
@@ -279,8 +368,26 @@ def parse_env_file(path: Path) -> OrderedDict[str, str]:
     return values
 
 
+def declared_keys(path: Path) -> set[str]:
+    # Every KEY= line, including commented-out ones (for example "# KEY=").
+    keys: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"^#?\s*(?:export\s+)?([A-Z][A-Z0-9_]*)=", line)
+        if match:
+            keys.add(match.group(1))
+    return keys
+
+
+allowed_keys = None
+if key_filter_file is not None:
+    if not key_filter_file.exists():
+        print(f"Error: key filter file not found: {key_filter_file}", file=sys.stderr)
+        sys.exit(1)
+    allowed_keys = declared_keys(key_filter_file)
+
 merged: OrderedDict[str, str] = parse_env_file(base_template)
 base_order = list(merged.keys())
+from_infisical: set[str] = set()
 
 
 def normalize_export_data(data) -> dict[str, str]:
@@ -320,7 +427,44 @@ for export_file in export_files:
         continue
     data = json.loads(export_file.read_text(encoding="utf-8") or "{}")
     for key, value in normalize_export_data(data).items():
+        if key in excluded_keys:
+            continue
+        if allowed_keys is not None and (key not in allowed_keys or not value):
+            # Filtered targets skip undeclared keys and blank values (a blank
+            # AWS_BEARER_TOKEN_BEDROCK= line is treated as an empty token).
+            # Keep CareerOneStop split keys so they can be composed below.
+            if key not in {"CAREER_ONE_STOP_USER_ID", "CAREER_ONE_STOP_API_KEY"} or not value:
+                continue
         merged[key] = "" if value is None else str(value)
+        from_infisical.add(key)
+
+
+# The backend reads CAREER_ONE_STOP_CONFIG as USER_ID:API_KEY and throws at
+# startup on any other nonempty value. Infisical stores the two parts separately,
+# so compose the combined key when Infisical does not already provide it. This
+# only applies to filtered targets whose allowlist declares the key.
+if allowed_keys is not None and "CAREER_ONE_STOP_CONFIG" in allowed_keys:
+    user_id = merged.get("CAREER_ONE_STOP_USER_ID") or ""
+    api_key = merged.get("CAREER_ONE_STOP_API_KEY") or ""
+    if "CAREER_ONE_STOP_CONFIG" not in from_infisical:
+        if user_id and api_key:
+            merged["CAREER_ONE_STOP_CONFIG"] = f"{user_id}:{api_key}"
+        elif not re.fullmatch(r"[^:\s]+:[^:\s]+", merged.get("CAREER_ONE_STOP_CONFIG", "")):
+            # No complete configuration anywhere: drop the .env.example
+            # placeholder (CAREER_ONE_STOP_CONFIG=CAREER_ONE_STOP_CONFIG) so the
+            # backend treats CareerOneStop as not configured instead of throwing.
+            # A hand-set valid USER_ID:API_KEY value is kept.
+            merged["CAREER_ONE_STOP_CONFIG"] = ""
+    merged.pop("CAREER_ONE_STOP_USER_ID", None)
+    merged.pop("CAREER_ONE_STOP_API_KEY", None)
+
+# Host-only keys: keep an override that was already in the existing target file,
+# but never a container path (the Docker image provides those itself; they come
+# from .env.example on a fresh pull).
+for excluded in excluded_keys:
+    value = merged.get(excluded, "")
+    if not value or value.startswith("/opt/ai-privacy"):
+        merged.pop(excluded, None)
 
 
 def quote_value(value: str) -> str:

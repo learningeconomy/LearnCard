@@ -29,6 +29,8 @@ type BoostGenericCardWrapperProps = {
     onCheckClick?: () => void;
     customThumbComponent?: React.ReactNode;
     innerOnClick?: () => void;
+    openDisabled?: boolean;
+    openButtonAttributes?: Pick<React.ComponentPropsWithoutRef<'button'>, 'id' | 'aria-label'>;
     bgImgSrc?: string;
     issuerName?: string;
     customIssuerName?: React.ReactNode | undefined;
@@ -67,6 +69,8 @@ export const BoostGenericCardWrapper: React.FC<BoostGenericCardWrapperProps> = (
     checkStatus,
     customThumbComponent,
     innerOnClick,
+    openDisabled,
+    openButtonAttributes,
     bgImgSrc,
     issuerName,
     customIssuerName,
@@ -90,11 +94,14 @@ export const BoostGenericCardWrapper: React.FC<BoostGenericCardWrapperProps> = (
     lifecycleStatus = 'active',
     trustedVerifierOnly,
 }) => {
+    const tourAnchor = isCLR && innerOnClick && !loading ? 'learning-history.detail' : undefined;
     if (boostPageViewMode === BoostPageViewMode.List) {
         return (
             <BoostListItem
+                data-iam-anchor={tourAnchor}
                 credential={credential}
                 title={title}
+                issuerName={issuerName}
                 categoryType={categoryType}
                 onClick={innerOnClick}
                 onOptionsClick={optionsTriggerOnClick}
@@ -117,7 +124,10 @@ export const BoostGenericCardWrapper: React.FC<BoostGenericCardWrapperProps> = (
 
     return (
         <BoostGenericCard
+            data-iam-anchor={tourAnchor}
             innerOnClick={innerOnClick}
+            openDisabled={openDisabled}
+            openButtonAttributes={openButtonAttributes}
             onCheckClick={onCheckClick}
             showChecked={showChecked}
             checkStatus={checkStatus}

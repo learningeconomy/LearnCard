@@ -33,7 +33,7 @@ The unit tests cover: first-try success, non-chunk error passthrough, retry succ
 
 ### 1. Simulate a permanent stale chunk
 
-In `apps/learn-card-app/src/Routes.tsx`, temporarily change one lazy import:
+In `apps/learn-card-app/src/AppRoutes.tsx`, temporarily change one lazy import:
 
 ```ts
 // Replace this:
@@ -106,7 +106,7 @@ sessionStorage.removeItem('__chunk_reload__');
 | `packages/learn-card-base/src/helpers/lazyWithRetry.ts`               | Retry + reload + sessionStorage guard              |
 | `packages/learn-card-base/src/components/ErrorBoundary/index.tsx`     | `ChunkBoundary` — second line of defense           |
 | `apps/learn-card-app/src/components/generic/GenericErrorBoundary.tsx` | Final safety net — auto-reloads on stale chunk     |
-| `apps/learn-card-app/src/Routes.tsx`                                  | Where `lazyWithRetry` and `ChunkBoundary` are used |
+| `apps/learn-card-app/src/AppRoutes.tsx`                               | Where `lazyWithRetry` and `ChunkBoundary` are used |
 
 ## Sentry issue
 

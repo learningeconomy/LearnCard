@@ -5,6 +5,9 @@ import {
     classlinkRouter,
 } from '../src/routes/classlink';
 import { getClassLinkConfig } from '../src/helpers/classlink.config';
+import { findSoleSchoolEmailIdentity } from '../src/helpers/classlinkPrimaryEmail.helpers';
+import { contactDigest } from '../src/helpers/escrowContactDigest';
+import { getContinuityStudentStatus } from '../src/helpers/classlinkContext.helpers';
 import { exchangeClassLinkCode, verifyClassLinkIdToken } from '../src/helpers/classlink.helpers';
 import {
     ClassLinkProviderUnavailable,
@@ -17,6 +20,8 @@ import {
 } from '../src/models/ClassLinkIdentity';
 import { getUserKeysCollection, type MongoUserKeyType } from '../src/models/UserKey';
 import { getNotStudentCacheKey } from '../src/accesslayer/preferences/privacyLock';
+import { Preferences } from '../src/accesslayer/preferences';
+import { ThemeEnum } from '../src/types/preferences';
 import { syntheticEmailForUid } from '../src/helpers/syntheticEmail.helpers';
 import {
     getAuthSubjectsCollection,
@@ -67,6 +72,11 @@ vi.mock('../src/helpers/classlink.config', async importOriginal => ({
     ...(await importOriginal<typeof import('../src/helpers/classlink.config')>()),
     getClassLinkConfig: vi.fn(),
 }));
+vi.mock('../src/helpers/classlinkPrimaryEmail.helpers', async importOriginal => {
+    const actual =
+        await importOriginal<typeof import('../src/helpers/classlinkPrimaryEmail.helpers')>();
+    return { ...actual, findSoleSchoolEmailIdentity: vi.fn(actual.findSoleSchoolEmailIdentity) };
+});
 vi.mock('../src/helpers/classlink.helpers', async importOriginal => ({
     ...(await importOriginal<typeof import('../src/helpers/classlink.helpers')>()),
     getClassLinkDiscovery: vi.fn(async () => ({
@@ -178,10 +188,39 @@ beforeEach(async () => {
     await getClassLinkIdentitiesCollection().deleteMany({});
     await getAuthSubjectsCollection().deleteMany({});
     await getUserKeysCollection().deleteMany({});
+    await Preferences.deleteMany({});
 });
 afterEach(() => vi.restoreAllMocks());
 
 describe('ClassLink sign-in broker', () => {
+    it('records the exact verified school email assertion on a sign-in', async () => {
+        await caller().exchangeCode(exchange);
+        expect(
+            await getClassLinkIdentitiesCollection().findOne({ firebaseUid: uid })
+        ).toMatchObject({
+            verifiedSchoolEmail: { address: claims.email, at: new Date(claims.iat * 1000) },
+        });
+    });
+
+    it('refreshes the school association generation without changing email-code login freshness', async () => {
+        await caller().exchangeCode(exchange);
+        const identityKey = `email:${claims.email}`;
+        const original = await findAuthSubjectByIdentityKey(identityKey);
+        expect(original?.schoolLinkVersion).toBeTruthy();
+        const loginTime = new Date(0);
+        await getAuthSubjectsCollection().updateOne(
+            { identityKey },
+            { $set: { lastLoginAt: loginTime, reservedBy: 'completed-school-association-fixture' } }
+        );
+        firebase.getUser.mockResolvedValue({ uid, email: claims.email });
+        await caller().exchangeCode(exchange);
+        const refreshed = await findAuthSubjectByIdentityKey(identityKey);
+        expect(refreshed?.subject).toBe(original?.subject);
+        expect(refreshed?.schoolLinkVersion).not.toBe(original?.schoolLinkVersion);
+        expect(refreshed?.lastLoginAt).toEqual(loginTime);
+        expect(refreshed?.reservedBy).toBeUndefined();
+    });
+
     it('returns the verified name only in the response, not Firebase or auth subjects', async () => {
         claims.name = '  Example Learner  ';
         expect(await caller().exchangeCode(exchange)).toEqual({
@@ -244,7 +283,9 @@ describe('ClassLink sign-in broker', () => {
         });
         expect(firebase.createCustomToken).toHaveBeenLastCalledWith(uid, {
             classlink: true,
+            continuityAuthTime: claims.iat,
             classlinkStudent: true,
+            recoveryContactEmail: claims.email,
         });
         expect(await findClassLinkIdentityByIdentityKey(identityKey)).toMatchObject({
             subject: first?.subject,
@@ -477,20 +518,81 @@ describe('ClassLink sign-in broker', () => {
         await expect(caller().exchangeCode(exchange)).resolves.toEqual({ token: `custom-${uid}` });
         expect(firebase.updateUser).toHaveBeenCalledOnce();
     });
-    it('drops cached "not a student" answers when a fresh identity binds to an existing account', async () => {
-        // e.g. the identity was re-created after deleteMyData; the wallet already exists.
+    it('does not put the school email back on T after a personal-email demote (LC-2409 review)', async () => {
+        await caller().exchangeCode(exchange);
+        // A removed personal email left T on its synthetic address.
+        await getClassLinkIdentitiesCollection().updateOne(
+            { identityKey },
+            {
+                $set: {
+                    demotedPrimaryEmail: {
+                        uid,
+                        emails: ['own@example.com'],
+                        prevFirebaseEmail: 'student@example.edu',
+                        at: new Date(),
+                    },
+                },
+            }
+        );
+        firebase.updateUser.mockClear();
+        firebase.getUser.mockResolvedValue({ uid, email: syntheticEmailForUid(uid) });
+        firebase.getUserByEmail.mockRejectedValue({ code: 'auth/user-not-found' });
+        await expect(caller().exchangeCode(exchange)).resolves.toEqual({ token: `custom-${uid}` });
+        // The school email signs in only through the checked alias, never as T's own email.
+        expect(firebase.updateUser).not.toHaveBeenCalled();
+    });
+    it('maintains student privacy across repeated ClassLink sign-ins for all wallet DIDs', async () => {
+        const primary = 'did:key:returning';
+        const linked = 'did:key:returning-linked';
         await getUserKeysCollection().insertOne({
-            primaryDid: 'did:key:returning',
-            linkedDids: [],
+            primaryDid: primary,
+            linkedDids: [linked],
             authProviders: [{ type: 'firebase', id: uid }],
             contactMethod: { type: 'email', value: 'student@example.edu' },
         } as unknown as MongoUserKeyType);
+        await Preferences.insertOne({ did: linked, theme: ThemeEnum.Formal });
         await caller().exchangeCode(exchange);
-        expect(deletedKeys).toContain(getNotStudentCacheKey('did:key:returning'));
+        const originalLocks = await Promise.all(
+            [primary, linked].map(did => Preferences.findOne({ did }))
+        );
+        for (const preferences of originalLocks)
+            expect(preferences).toMatchObject({
+                isMinor: true,
+                privacyLock: { source: 'classlink', lockedAt: expect.any(Date) },
+            });
         deletedKeys.length = 0;
-        // A repeat sign-in with an unchanged student hint does no cache work.
         await caller().exchangeCode(exchange);
-        expect(deletedKeys).not.toContain(getNotStudentCacheKey('did:key:returning'));
+        for (const [index, did] of [primary, linked].entries()) {
+            expect(await Preferences.findOne({ did })).toMatchObject({
+                isMinor: true,
+                aiEnabled: false,
+                analyticsEnabled: false,
+                bugReportsEnabled: false,
+                privacyLock: originalLocks[index]?.privacyLock,
+            });
+            expect(deletedKeys).toContain(getNotStudentCacheKey(did));
+        }
+        expect(await Preferences.findOne({ did: linked })).toMatchObject({
+            theme: ThemeEnum.Formal,
+        });
+    });
+
+    it('leaves staff preferences unchanged on repeated ClassLink sign-in', async () => {
+        const primary = 'did:key:staff';
+        claims.classLink_role = 'teacher';
+        await getUserKeysCollection().insertOne({
+            primaryDid: primary,
+            linkedDids: [],
+            authProviders: [{ type: 'firebase', id: uid }],
+        } as unknown as MongoUserKeyType);
+        await Preferences.insertOne({ did: primary, theme: ThemeEnum.Formal, aiEnabled: true });
+        await caller().exchangeCode(exchange);
+        const original = await Preferences.findOne({ did: primary });
+        deletedKeys.length = 0;
+        await caller().exchangeCode(exchange);
+        expect(await Preferences.findOne({ did: primary })).toEqual(original);
+        expect(original?.privacyLock).toBeUndefined();
+        expect(deletedKeys).not.toContain(getNotStudentCacheKey(primary));
     });
     it.each(['auth/uid-already-exists', 'auth/email-already-exists'])(
         'reuses the deterministic Firebase user when its ClassLink identity row was deleted (%s)',
@@ -693,6 +795,42 @@ describe('ClassLink sign-in broker', () => {
             tenantId: 'tenant-test',
         });
     });
+    it('a recycled school email never gives a new identity the promoted student subject (LC-2409)', async () => {
+        // Student A promoted a personal email: no Firebase user holds the school address any
+        // more, but `email:<school>` still points at A's subject.
+        const subjectA = await getOrCreateAuthSubject('email:student@example.edu', {
+            email: claims.email,
+            emailVerified: true,
+        });
+        await upsertClassLinkIdentity({
+            identityKey: 'classlink:tenant-test:v1:student-a',
+            tenantId: 'tenant-test',
+            sub: 'student-a',
+            role: 'student',
+            email: 'student@example.edu',
+            state: 'XX',
+            firebaseUid: 'uid-a',
+            subject: subjectA.subject,
+            lastAuthTime: new Date(),
+            sealedStateStudentId: null,
+        });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        // Student B now has the address.
+        await caller().exchangeCode(exchange);
+        const identityB = await findClassLinkIdentityByIdentityKey(identityKey);
+        expect(identityB?.subject).toBeDefined();
+        expect(identityB?.subject).not.toBe(subjectA.subject);
+        expect(await findAuthSubjectByIdentityKey(identityKey)).toMatchObject({
+            subject: identityB?.subject,
+        });
+        expect(await findAuthSubjectByIdentityKey('email:student@example.edu')).toMatchObject({
+            subject: subjectA.subject,
+        });
+        expect(warn).toHaveBeenCalledWith('classlink.email_subject.mismatch', {
+            tenantId: 'tenant-test',
+            reason: 'other_identity',
+        });
+    });
     it('gives actionable guidance when the school email already has an account', async () => {
         config.tenants['tenant-test']!.allowedEmailDomains = [];
         firebase.getUserByEmail.mockResolvedValue({ uid: 'existing-user', emailVerified: true });
@@ -729,6 +867,129 @@ describe('ClassLink sign-in broker', () => {
             await getClassLinkIdentitiesCollection().findOne({ identityKey })
         ).not.toHaveProperty('stateStudentIdEnc');
     });
+    it('gives a district without an override an escrow-only recovery contact, not a sign-in email', async () => {
+        config.tenants = {};
+        await caller().exchangeCode(exchange);
+        // The sign-in email stays the synthetic placeholder.
+        expect(firebase.createUser).toHaveBeenCalledExactlyOnceWith({
+            uid,
+            email: syntheticEmailForUid(uid),
+            emailVerified: false,
+        });
+        expect(firebase.createCustomToken).toHaveBeenLastCalledWith(
+            uid,
+            expect.objectContaining({ recoveryContactEmail: 'student@example.edu' })
+        );
+        expect(await findAuthSubjectByIdentityKey('email:student@example.edu')).toBeNull();
+    });
+    it('also gives a trusted district the claim (the app uses it only without a sign-in email)', async () => {
+        await caller().exchangeCode(exchange);
+        expect(firebase.createCustomToken).toHaveBeenLastCalledWith(
+            uid,
+            expect.objectContaining({ recoveryContactEmail: 'student@example.edu' })
+        );
+    });
+    it('gives the recovery contact claim when another user holds the trusted school email', async () => {
+        config.tenants['tenant-test']!.allowedEmailDomains = [];
+        await caller().exchangeCode(exchange);
+        config.tenants['tenant-test']!.allowedEmailDomains = ['example.edu'];
+        firebase.getUser.mockResolvedValue({ uid, email: syntheticEmailForUid(uid) });
+        firebase.getUserByEmail.mockResolvedValue({ uid: 'email-code-user', emailVerified: true });
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        await caller().exchangeCode(exchange);
+        expect(firebase.updateUser).not.toHaveBeenCalled();
+        expect(firebase.createCustomToken).toHaveBeenLastCalledWith(
+            uid,
+            expect.objectContaining({ recoveryContactEmail: 'student@example.edu' })
+        );
+    });
+    it('gives no recovery contact when another ClassLink identity has the same school email', async () => {
+        config.tenants = {};
+        await upsertClassLinkIdentity({
+            identityKey: 'classlink:other-tenant:v1:recycled',
+            tenantId: 'other-tenant',
+            sub: 'other',
+            role: 'student',
+            email: 'student@example.edu',
+            sealedStateStudentId: null,
+            state: 'XX',
+            firebaseUid: 'other-uid',
+            subject: 'other-subject',
+            lastAuthTime: new Date(),
+        });
+        await caller().exchangeCode(exchange);
+        expect(firebase.createCustomToken).toHaveBeenLastCalledWith(
+            uid,
+            expect.not.objectContaining({ recoveryContactEmail: expect.anything() })
+        );
+    });
+    it('flags an enrolled account whose school address another student later got (A, B, A)', async () => {
+        config.tenants = {};
+        // A signs in while the address is theirs alone: it becomes the escrow contact.
+        await caller().exchangeCode(exchange);
+        expect(firebase.createCustomToken).toHaveBeenLastCalledWith(
+            uid,
+            expect.objectContaining({ recoveryContactEmail: 'student@example.edu' })
+        );
+        await getClassLinkIdentitiesCollection().updateOne(
+            { firebaseUid: uid },
+            { $set: { primaryDid: 'did:key:student-a' } }
+        );
+        await getUserKeysCollection().insertOne({
+            primaryDid: 'did:key:student-a',
+            linkedDids: [],
+            authProviders: [{ type: 'firebase', id: uid }],
+            contactMethod: { type: 'email', value: syntheticEmailForUid(uid) },
+            escrowContactDigest: contactDigest('student@example.edu'),
+        } as unknown as MongoUserKeyType);
+        // B, another student, now has the same school address.
+        await upsertClassLinkIdentity({
+            identityKey: 'classlink:other-tenant:v1:student-b',
+            tenantId: 'other-tenant',
+            sub: 'student-b',
+            role: 'student',
+            email: 'student@example.edu',
+            sealedStateStudentId: null,
+            state: 'XX',
+            firebaseUid: 'student-b-uid',
+            subject: 'student-b-subject',
+            lastAuthTime: new Date(),
+        });
+        // A signs in again: no contact, and the app is told to ask for another method.
+        await caller().exchangeCode(exchange);
+        const lastClaims = firebase.createCustomToken.mock.calls.at(-1)![1];
+        expect(lastClaims).toMatchObject({ recoveryContactShared: true });
+        expect(lastClaims).not.toHaveProperty('recoveryContactEmail');
+    });
+    it('still signs in, without a recovery contact, when the contact lookup fails', async () => {
+        config.tenants = {};
+        vi.mocked(findSoleSchoolEmailIdentity).mockRejectedValueOnce(new Error('mongo down'));
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        await expect(caller().exchangeCode(exchange)).resolves.toBeDefined();
+        expect(firebase.createCustomToken).toHaveBeenLastCalledWith(
+            uid,
+            expect.not.objectContaining({ recoveryContactEmail: expect.anything() })
+        );
+        expect(warn).toHaveBeenCalledWith('classlink.recovery_contact.lookup_failed', {
+            tenantId: 'tenant-test',
+        });
+    });
+    it.each([
+        ['an unverified email', () => (claims.email_verified = false)],
+        ['no email', () => delete (claims as { email?: string }).email],
+    ])('gives no recovery contact for %s and counts it per district', async (_l, setUp) => {
+        config.tenants = {};
+        setUp();
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        await caller().exchangeCode(exchange);
+        expect(firebase.createCustomToken).toHaveBeenLastCalledWith(
+            uid,
+            expect.not.objectContaining({ recoveryContactEmail: expect.anything() })
+        );
+        expect(warn).toHaveBeenCalledWith('classlink.recovery_contact.missing', {
+            tenantId: 'tenant-test',
+        });
+    });
     it('never joins an existing email account for a district without an override', async () => {
         config.tenants = {};
         firebase.getUserByEmail.mockResolvedValue({ uid: 'existing-user', emailVerified: true });
@@ -743,6 +1004,43 @@ describe('ClassLink sign-in broker', () => {
         expect(await findClassLinkIdentityByIdentityKey(identityKey)).toMatchObject({
             lastAuthTime: new Date(claims.iat * 1000),
             isMinorHint: false,
+        });
+    });
+    it.each([
+        ['without a role claim', undefined, false, 'unknown'],
+        ['with a blank role claim', '  ', false, 'unknown'],
+        ['with a non-student role', 'teacher', true, 'not_student'],
+        ['with a padded non-student role', ' Teacher ', true, 'not_student'],
+        ['with an unlisted role', 'Guest', false, 'unknown'],
+        ['with the student role', 'student', true, 'student'],
+        ['with a padded student role', ' Student ', true, 'student'],
+    ] as const)(
+        'records whether the role was recognized: a sign-in %s (LC-2409 review)',
+        async (_label, role, known, continuity) => {
+            if (role === undefined) delete claims.classLink_role;
+            else claims.classLink_role = role;
+            await caller().exchangeCode(exchange);
+            const stored = await findClassLinkIdentityByIdentityKey(identityKey);
+            expect(stored).toMatchObject({
+                isMinorHint: continuity === 'student',
+                studentStatusKnown: known,
+            });
+            expect(
+                getContinuityStudentStatus({
+                    identities: [stored!],
+                    heldElsewhere: [],
+                    orphaned: [],
+                })
+            ).toBe(continuity);
+        }
+    );
+    it('a later sign-in without a role keeps a recorded student a student', async () => {
+        await caller().exchangeCode(exchange);
+        delete claims.classLink_role;
+        await caller().exchangeCode(exchange);
+        expect(await findClassLinkIdentityByIdentityKey(identityKey)).toMatchObject({
+            isMinorHint: true,
+            studentStatusKnown: true,
         });
     });
     it('clears a stored state ID and legacy plaintext when a sign-in supplies no ID', async () => {
@@ -847,13 +1145,13 @@ describe('ClassLink sign-in broker', () => {
         vi.mocked(verifyClassLinkIdToken).mockRejectedValue(new ClassLinkTokenInvalid());
         for (let i = 0; i < 200; i++)
             await expect(caller().exchangeCode(exchange)).rejects.toMatchObject({
-                code: 'UNAUTHORIZED',
+                code: 'BAD_REQUEST',
             });
         await expect(caller().exchangeCode(exchange)).rejects.toMatchObject({
             code: 'TOO_MANY_REQUESTS',
         });
         await expect(caller('other-ip').exchangeCode(exchange)).rejects.toMatchObject({
-            code: 'UNAUTHORIZED',
+            code: 'BAD_REQUEST',
         });
         expect(windows.get('classlink:rate:exchange:test-ip')).toBe(600);
         expect(counts.get('classlink:rate:exchange:test-ip')).toBe(200);

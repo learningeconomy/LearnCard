@@ -39,7 +39,6 @@ export type ConfigDebugEventType =
     | 'bootstrap:image_upload_config_set'
     | 'bootstrap:network_store_init'
     | 'bootstrap:sentry_init'
-    | 'bootstrap:userflow_init'
     | 'bootstrap:theme_enforced'
     | 'bootstrap:complete'
     // ── Theme ──

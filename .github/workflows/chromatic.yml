@@ -86,6 +86,9 @@ jobs:
 
             - name: Build @learncard/react
               run: bunx nx build react
+              env:
+                  # Match hosted E2E so optional Sentry telemetry cannot abort compilation.
+                  SENTRY_BUILD_TELEMETRY: 'false'
 
             - name: Publish to Chromatic
               uses: chromaui/action@latest
@@ -124,6 +127,8 @@ jobs:
             # from the nx graph at runtime (rather than hardcoded) so new dependencies are covered
             # automatically. run-many skips any project in the closure that has no build target.
             - name: Build workspace dependencies
+              env:
+                  SENTRY_BUILD_TELEMETRY: 'false'
               run: |
                   bunx nx graph --focus=learn-card-app --file=dep-graph.json
                   PROJECTS=$(bun -e "const g=require('./dep-graph.json');const deps=g.graph.dependencies;const seen=new Set();const q=['learn-card-app'];while(q.length){const n=q.pop();for(const d of (deps[n]||[])){if(d.target.startsWith('npm:'))continue;if(!seen.has(d.target)){seen.add(d.target);q.push(d.target);}}}process.stdout.write([...seen].join(','));")

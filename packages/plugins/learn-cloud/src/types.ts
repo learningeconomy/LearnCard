@@ -1,5 +1,6 @@
 import type { Filter } from '@learncard/learn-cloud-client';
 import {
+    type CredentialRecord,
     JWE,
     JWKWithPrivateKey,
     UnsignedVC,
@@ -22,10 +23,19 @@ export type LearnCloudPluginDependentMethods = {
     ) => Promise<VC>;
     crypto: () => Crypto;
     hash?: (message: string, algorithm?: string) => Promise<string | undefined>;
+    /** Raw hex seed, provided by @learncard/didkey-plugin. Used as the index HMAC key input. */
+    getKey?: () => string;
 };
 
 /** @group LearnCloud Plugin */
 export type LearnCloudPluginMethods = {
+    /** Read a record directly from LearnCloud, bypassing cached index pages. */
+    learnCloudGetIndexRecordForUpdate: (id: string) => Promise<CredentialRecord[]>;
+    /** Atomically replace the exact record read, or insert if absent. False means another writer won. */
+    learnCloudCompareAndSwapIndexRecord: (
+        expected: CredentialRecord | null,
+        next: CredentialRecord
+    ) => Promise<boolean>;
     learnCloudCreate: <Document extends Record<string, any>>(
         document: Document
     ) => Promise<boolean>;

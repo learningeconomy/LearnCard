@@ -277,7 +277,8 @@ describe('issueCredential', () => {
         expect(options.cryptosuite).toBeUndefined();
 
         const payload = issueCredentialMock.mock.calls[0][0] as Credential;
+        const contexts = payload['@context'] as unknown[];
 
-        expect((payload['@context'] as unknown[]).at(-1)).toEqual(MANAGED_REFRESH_SERVICE_CONTEXT);
+        expect(contexts[contexts.length - 1]).toEqual(MANAGED_REFRESH_SERVICE_CONTEXT);
     });
 });

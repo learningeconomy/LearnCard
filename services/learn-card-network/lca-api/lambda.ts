@@ -36,3 +36,7 @@ export const escrowHoldRemindersHandler = async (
 export const escrowBlobRewrapHandler = async (
     ...args: Parameters<LambdaApp['escrowBlobRewrapHandler']>
 ) => (await getApplication()).escrowBlobRewrapHandler(...args);
+
+export const accountDeletionRetryHandler = async (
+    ...args: Parameters<LambdaApp['accountDeletionRetryHandler']>
+) => (await getApplication()).accountDeletionRetryHandler(...args);

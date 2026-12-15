@@ -1,5 +1,9 @@
 import { authorizeContractNotification } from '@helpers/contract-events.helpers';
-import { ConsentFlowWebhookMetadataValidator, LCNNotificationValidator } from '@learncard/types';
+import {
+    ConsentFlowWebhookMetadataValidator,
+    isReferralUpdateNotification,
+    LCNNotificationValidator,
+} from '@learncard/types';
 
 import { acknowledgeConnectionPromptNotificationDelivery } from '@helpers/connectionPrompt.helpers';
 import { acknowledgeCampaignNotification } from '@accesslayer/campaign/delivery';
@@ -15,9 +19,9 @@ export const deliverQueuedNotification = async (body: string): Promise<void> => 
     if (!(await authorizeCampaignNotification(notification))) return;
     if (!(await authorizeContractNotification(notification))) return;
 
-    const isContractEvent = ConsentFlowWebhookMetadataValidator.safeParse(
-        notification.data?.metadata
-    ).success;
+    const isContractEvent =
+        isReferralUpdateNotification(notification) ||
+        ConsentFlowWebhookMetadataValidator.safeParse(notification.data?.metadata).success;
     let stored: boolean | undefined;
     try {
         stored = await sendNotification(notification, {

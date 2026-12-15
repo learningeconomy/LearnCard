@@ -2,9 +2,11 @@ const { appendFileSync, readFileSync } = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const { join } = require('node:path');
 const { loadNxGraph, isProse, isConfigOrUnknownPath } = require('./mock-e2e-ci.cjs');
+const { taskDependencyId } = require('./nx-task-dependency.cjs');
 
 const brainTasks = [
     'test:integration',
+    'test:readable-delivery',
     'test:profile-search',
     'test:inbox:e2e',
     'test:boost-recipients',
@@ -25,7 +27,7 @@ const groups = {
 const graphArgs = [
     'run-many',
     '--projects=network-brain-service,lca-api-service',
-    '--targets=test:integration,test:profile-search,test:inbox:e2e,test:boost-recipients,test:campaigns',
+    '--targets=test:integration,test:readable-delivery,test:profile-search,test:inbox:e2e,test:boost-recipients,test:campaigns',
 ];
 const all = reason =>
     Object.fromEntries(Object.keys(groups).map(key => [key, { run: true, reason }]));
@@ -96,14 +98,15 @@ const decideFromGraph = (paths, { graph, tasks, workspaceConfig = {} }) => {
             group.projects.forEach(visit);
             const seenTasks = new Set();
             const visitTask = id => {
+                if (id === undefined || !Object.hasOwn(tasks.tasks, id))
+                    throw new Error('Missing prerequisite task');
                 if (seenTasks.has(id)) return;
                 seenTasks.add(id);
                 const task = tasks.tasks[id];
-                if (!task) throw new Error('Missing prerequisite task');
                 visit(task.target.project);
                 if (!Array.isArray(tasks.dependencies[id]))
                     throw new Error('Missing task dependencies');
-                for (const dependency of tasks.dependencies[id]) visitTask(dependency);
+                for (const edge of tasks.dependencies[id]) visitTask(taskDependencyId(edge));
             };
             group.tasks.forEach(visitTask);
             const run = changed.some(name => required.has(name));

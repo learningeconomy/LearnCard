@@ -1,8 +1,119 @@
 import { test, expect } from './fixtures/mocked-test';
 import { installNetwork } from './mocks/network';
 
+import { waitForAuthenticatedState } from './test.helpers';
+import { TEST_USER_PROFILE_ID } from './constants';
+
 const SIGN_IN_WITH_CUSTOM_TOKEN =
     /identitytoolkit\.googleapis\.com\/v1\/accounts:signInWithCustomToken/;
+
+test.describe('ClassLink full-screen progress @mocked', () => {
+    for (const scenario of [
+        { name: 'signed-out launch', width: 1280, previousSession: false, callback: false },
+        { name: 'desktop account switch', width: 1280, previousSession: true, callback: true },
+        { name: 'mobile account switch', width: 390, previousSession: true, callback: true },
+    ]) {
+        test(scenario.name, async ({ page }, testInfo) => {
+            await page.setViewportSize({ width: scenario.width, height: 800 });
+            await installNetwork(page);
+            if (scenario.previousSession) {
+                await waitForAuthenticatedState(page, { profileId: TEST_USER_PROFILE_ID });
+                await expect(
+                    page
+                        .locator(scenario.width === 390 ? '[data-app-tab-bar]' : '[data-app-menu]')
+                        .first()
+                ).toBeVisible();
+            }
+
+            // Pause the lazy handler so we can inspect the mounted app layout before it redirects.
+            const handler = scenario.callback ? 'ClassLinkCallback' : 'ClassLinkStart';
+            const handlerUrl = new RegExp('/pages/auth/' + handler + '\\.tsx(?:\\?|$)');
+            const requested = page.waitForRequest(handlerUrl);
+            const release = Promise.withResolvers<void>();
+            await page.route(handlerUrl, async route => {
+                await release.promise;
+                await route.continue();
+            });
+            try {
+                const target = scenario.callback
+                    ? '/auth/classlink/callback?error=access_denied'
+                    : '/auth/classlink/start?code=launch';
+                await page.goto(target, { waitUntil: 'commit' });
+                await requested;
+                await expect(
+                    page.getByRole('status').filter({
+                        hasText:
+                            /Signing you in with ClassLink…|Hang tight, we're still signing you in…|This is taking a little longer than usual/,
+                    })
+                ).toBeVisible();
+                await expect(page.locator('[data-app-menu], [data-app-tab-bar]')).toHaveCount(0);
+                // Keep the signed-in desktop case on the real handoff route while
+                // the wait copy advances; the ordinary application shell stays out.
+                if (scenario.name === 'desktop account switch') {
+                    await expect(page.getByRole('status')).toContainText(
+                        'This is taking a little longer than usual. Thanks for your patience!',
+                        { timeout: 10_000 }
+                    );
+                    await expect(page.locator('[data-app-menu], [data-app-tab-bar]')).toHaveCount(
+                        0
+                    );
+                }
+                await testInfo.attach('ClassLink sign-in progress', {
+                    body: await page.screenshot(),
+                    contentType: 'image/png',
+                });
+            } finally {
+                release.resolve();
+            }
+            if (scenario.callback) {
+                await page.waitForURL(/\/login/);
+                await expect(page.getByText(/ClassLink sign-in was cancelled/)).toBeVisible();
+                await expect(page.getByText('Signing you in with ClassLink…')).toHaveCount(0);
+            }
+        });
+    }
+});
+
+test.describe('ClassLink successful switch presentation @mocked', () => {
+    test('keeps the loader through a successful synthetic callback and delayed wallet boot', async ({
+        page,
+    }) => {
+        // Browser presentation only; no backend or provider is involved. The
+        // actual success callback ordering is tested with the unit-test adapter.
+        await page.route('**/*', route => {
+            const url = new URL(route.request().url());
+            return url.origin === `http://localhost:${process.env.PW_MOCK_PORT ?? 3010}`
+                ? route.fallback()
+                : route.abort();
+        });
+        await page.goto('/tests/fixtures/classlink-switch-harness.html', { waitUntil: 'commit' });
+        const navigation = page.getByRole('navigation', { name: 'Fixture wallet navigation' });
+        await expect(navigation).toContainText('Previous wallet', { timeout: 30_000 });
+        await page.getByRole('button', { name: 'Select managed profile' }).click();
+        await expect(navigation).toContainText('Managed profile selected');
+        await page.getByRole('button', { name: 'Begin test account switch' }).click();
+        await expect(page.getByRole('status')).toContainText('Signing you in with ClassLink…');
+        await expect(navigation).toHaveCount(0);
+        await page.getByRole('button', { name: 'Complete synthetic callback' }).click();
+        const finish = page.getByRole('button', { name: 'Complete synthetic wallet boot' });
+        await expect(finish).toBeVisible({ timeout: 30_000 });
+        await expect(navigation).toHaveCount(0);
+        await expect(page.getByRole('status')).toContainText(
+            "Hang tight, we're still signing you in…",
+            { timeout: 10_000 }
+        );
+        await expect(navigation).toHaveCount(0);
+        await expect(page.getByRole('status')).toContainText(
+            'This is taking a little longer than usual. Thanks for your patience!',
+            { timeout: 10_000 }
+        );
+        await expect(navigation).toHaveCount(0);
+        await finish.click();
+        await expect(navigation).toContainText('School wallet');
+        await expect(navigation).toContainText('Primary profile selected');
+        await expect(page.getByRole('status')).toHaveCount(0);
+    });
+});
 
 test.describe('ClassLink callback handling @mocked', () => {
     test.beforeEach(async ({ page }) => {
@@ -125,6 +236,108 @@ test.describe('ClassLink sign-in hand-off @mocked', () => {
         expect(exchangeInput.code).toBe('stub-auth-code');
         expect(exchangeInput.codeVerifier?.length ?? 0).toBeGreaterThanOrEqual(43);
         expect(exchangeInput.codeVerifier?.length ?? 0).toBeLessThanOrEqual(128);
+    });
+});
+
+test.describe('ClassLink login hint @mocked', () => {
+    // The first paint of /login can take well over 5 s on a cold CI runner (Firefox).
+    const FIRST_PAINT_MS = 30_000;
+    const keepAccountFlags = (on: boolean) => ({
+        classlinkPersonalEmail: on,
+        classlinkKeepAccount: on,
+    });
+    const withClassLinkSso = async (
+        page: import('@playwright/test').Page,
+        on: boolean,
+        // The hint is only for tenants where students can add a personal email.
+        keepAccount = true
+    ) => {
+        await page.route('**/tenant-config.json', async route => {
+            const response = await route.fetch();
+            const json = await response.json();
+            await route.fulfill({
+                status: response.status(),
+                headers: response.headers(),
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    ...json,
+                    features: {
+                        ...json.features,
+                        classlinkSso: on,
+                        ...keepAccountFlags(keepAccount),
+                    },
+                }),
+            });
+        });
+    };
+
+    test('a ClassLink tenant points people who left school to their personal email', async ({
+        page,
+    }) => {
+        await installNetwork(page);
+        await withClassLinkSso(page, true);
+        await page.goto('/login');
+        const hint = page.getByTestId('login-classlink-personal-email-hint');
+        await expect(hint).toHaveText('Left your school? Sign in with your personal email.', {
+            timeout: FIRST_PAINT_MS,
+        });
+        await hint.click();
+        await expect(page.locator('input[type="email"]').first()).toBeFocused();
+    });
+
+    test('no hint while the email form asks for its code', async ({ page }) => {
+        await installNetwork(page);
+        await withClassLinkSso(page, true);
+        // The email form opens on its code step; the social buttons (and the hint) are hidden.
+        await page.goto('/login?verifyCode=1');
+        await expect(page.getByLabel(/digit 1/i).first()).toBeVisible({ timeout: FIRST_PAINT_MS });
+        await expect(page.getByTestId('login-classlink-personal-email-hint')).toHaveCount(0);
+    });
+
+    test('"Sign in with Email" in the lost-login sheet opens the email form', async ({ page }) => {
+        await installNetwork(page);
+        await withClassLinkSso(page, true);
+        await page.goto('/login');
+        await page
+            .getByText('I lost access to my school email or login')
+            .click({ timeout: FIRST_PAINT_MS });
+        await page.getByTestId('recovery-identity-sign-in-with-email').click();
+        await expect(page.getByTestId('recovery-identity-sign-in-with-email')).toHaveCount(0);
+        await expect(page.locator('input[type="email"]').first()).toBeFocused();
+    });
+
+    test('denied school sign-in offers the linked personal email alternative', async ({ page }) => {
+        await installNetwork(page);
+        await withClassLinkSso(page, true);
+        // Simulate the provider refusing school access, with no existing browser session.
+        await page.goto('/auth/classlink/callback?error=access_denied');
+        await page.waitForURL(/\/login/);
+        await expect(page.getByText(/cancel/i)).toBeVisible({ timeout: FIRST_PAINT_MS });
+        await page.getByTestId('login-classlink-personal-email-hint').click();
+        const email = page.locator('input[type="email"]').first();
+        await expect(email).toBeFocused();
+        await email.fill('personal@example.com');
+        await expect(email).toHaveValue('personal@example.com');
+    });
+
+    test('no hint on a ClassLink tenant without the keep-account flags', async ({ page }) => {
+        await installNetwork(page);
+        await withClassLinkSso(page, true, false);
+        await page.goto('/login');
+        await expect(page.locator('input[type="email"]').first()).toBeVisible({
+            timeout: FIRST_PAINT_MS,
+        });
+        await expect(page.getByTestId('login-classlink-personal-email-hint')).toHaveCount(0);
+    });
+
+    test('no hint without ClassLink', async ({ page }) => {
+        await installNetwork(page);
+        await withClassLinkSso(page, false);
+        await page.goto('/login');
+        await expect(page.locator('input[type="email"]').first()).toBeVisible({
+            timeout: FIRST_PAINT_MS,
+        });
+        await expect(page.getByTestId('login-classlink-personal-email-hint')).toHaveCount(0);
     });
 });
 

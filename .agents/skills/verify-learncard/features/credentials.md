@@ -33,4 +33,4 @@ Preconditions:
 - The card heading reads `<category> <title>` (for example `Social Badge Verify self 1a2b`), so match with a substring at level 1.
 - If `peerbadges.com` is unreachable, the picker shows "No badges found". That's an external prerequisite failure, not a pass.
 - The recipient must have a network profile to appear in people search. `signInAs` creates one.
-- `useIonModal` phantom modals can block `getByRole`. See `apps/learn-card-app/AGENTS.md` for workarounds.
+- An open modal hides the page behind it from `getByRole` and blocks clicks on it. See "Modal Gotchas" in `apps/learn-card-app/AGENTS.md` for workarounds.

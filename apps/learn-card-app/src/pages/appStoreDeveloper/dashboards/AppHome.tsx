@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
-import { useHistory } from 'react-router-dom';
-import { IonIcon } from '@ionic/react';
-import { alertCircleOutline, checkmarkCircleOutline, chevronForwardOutline } from 'ionicons/icons';
+import { useNavigate } from 'react-router';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import {
+    alertCircleOutline,
+    checkmarkCircleOutline,
+    chevronForwardOutline,
+} from 'learn-card-base/icons/ionicons';
 import type { LCNIntegration, AppStoreListing, CapturedTemplateRecord } from '@learncard/types';
 import { useDeveloperPortal } from '../useDeveloperPortal';
 import { ManifestDiffPanel } from './components/ManifestDiffPanel';
@@ -15,7 +19,7 @@ interface AppHomeProps {
 }
 
 export const AppHome: React.FC<AppHomeProps> = ({ integration, onBack, onToggleAdvanced }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const {
         useListingsForIntegration,
         useManifestVersions,
@@ -202,7 +206,7 @@ export const AppHome: React.FC<AppHomeProps> = ({ integration, onBack, onToggleA
                 action: latestListing ? (
                     <button
                         onClick={() =>
-                            history.push(
+                            navigate(
                                 `/app-store/developer/integrations/${integration.id}/apps/${latestListing.listing_id}/listing`
                             )
                         }
@@ -305,7 +309,7 @@ export const AppHome: React.FC<AppHomeProps> = ({ integration, onBack, onToggleA
 
             {error && (
                 <div className="mb-5 p-3 bg-red-50 border border-red-100 rounded-2xl flex items-start gap-2.5">
-                    <IonIcon
+                    <AppIcon
                         icon={alertCircleOutline}
                         className="text-red-400 text-lg mt-0.5 shrink-0"
                     />

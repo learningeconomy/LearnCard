@@ -237,12 +237,17 @@ export const CAPABILITIES: readonly Capability[] = [
             'getContractRequest',
             'cancelContractRequest',
             'getContractSentRequests',
+            'getPaginatedContractSentRequests',
             'getRequestStatusForProfile',
             'syncCredentialsToContract',
         ],
         api: {
             tag: 'Contracts',
-            paths: ['/consent-flow-contracts/request', '/consent-flow-contracts/sent-requests'],
+            paths: [
+                '/consent-flow-contracts/request',
+                '/consent-flow-contracts/sent-requests',
+                '/consent-flow-contracts/sent-requests/page',
+            ],
         },
         docs: `${DOCS}/reference/learncard-network/contract-requests-and-events`,
         snippet: 'docs/snippets/contract-requests/request-and-poll.mjs',

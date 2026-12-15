@@ -1,16 +1,11 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { RouteProbe } from 'learn-card-base/test-utils/RouteProbe';
 import { describe, expect, it, vi } from 'vitest';
 
 import BuildHomePage from './BuildHomePage';
 
-vi.mock('@ionic/react', () => ({
-    IonPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    IonContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    IonIcon: () => <span />,
-    IonSpinner: () => <div>Loading</div>,
-}));
 vi.mock('../components/AppStoreHeader', () => ({ AppStoreHeader: () => null }));
 vi.mock('../../../i18n/mDynamic', () => ({ mDynamic: (key: string) => key }));
 vi.mock('../useDeveloperPortal', () => ({
@@ -45,15 +40,17 @@ vi.mock('../DeveloperPortalContext', () => ({
 const renderPage = () =>
     render(
         <MemoryRouter initialEntries={['/app-store/developer/build']}>
-            <Route exact path="/app-store/developer/build" component={BuildHomePage} />
-            <Route
-                path="/app-store/developer/guides/:useCase"
-                render={({ match }) => <div>Guide {match.params.useCase}</div>}
-            />
-            <Route
-                path="/app-store/developer/integrations/:id/guides/:useCase"
-                render={({ match }) => <div>Resume {match.params.id}</div>}
-            />
+            <Routes>
+                <Route path="/app-store/developer/build" element={<BuildHomePage />} />
+                <Route
+                    path="/app-store/developer/guides/:useCase/*"
+                    element={<RouteProbe render={({ useCase }) => <div>Guide {useCase}</div>} />}
+                />
+                <Route
+                    path="/app-store/developer/integrations/:id/guides/:useCase/*"
+                    element={<RouteProbe render={({ id }) => <div>Resume {id}</div>} />}
+                />
+            </Routes>
         </MemoryRouter>
     );
 

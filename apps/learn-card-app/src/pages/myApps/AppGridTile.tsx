@@ -2,6 +2,7 @@ import React from 'react';
 
 export type AppGridTileProps = {
     title: string;
+    tourAnchor?: string;
     /** ReactNode → rendered inside a gradient tile; string → rendered as an <img> */
     icon: React.ReactNode | string;
     gradientFrom?: string;
@@ -11,6 +12,7 @@ export type AppGridTileProps = {
 
 const AppGridTile: React.FC<AppGridTileProps> = ({
     title,
+    tourAnchor,
     icon,
     gradientFrom,
     gradientTo,
@@ -21,6 +23,7 @@ const AppGridTile: React.FC<AppGridTileProps> = ({
     return (
         <button
             type="button"
+            data-iam-anchor={tourAnchor}
             onClick={onClick}
             aria-label={title}
             className="flex w-full flex-col items-center gap-[10px] focus:outline-hidden"

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import * as m from '../../paraglide/messages.js';
 import { TransP } from '../../i18n/TransP';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { QRCodeSVG } from 'qrcode.react';
 import {
     LoginTypesEnum,
@@ -46,8 +46,13 @@ import { useSignInAdapter } from 'learn-card-base';
 import { readKeycloakReauth } from '../../auth/keycloakReauth';
 import { getConfigCapabilities } from 'learn-card-base/config/authConfig';
 
-import { IonContent, IonGrid, IonPage, IonRow } from '@ionic/react';
+import { AppGrid, AppRow } from 'learn-card-base/ui/layout';
 import EmailForm from './forms/EmailForm';
+import {
+    consumePersonalEmailSignIn,
+    shouldShowPersonalEmailHint,
+    subscribePersonalEmailSignIn,
+} from './personalEmailSignIn';
 import PhoneForm from './forms/PhoneForm';
 import LoginFooter from './LoginFooter';
 import { LanguagePickerCompact } from '../../components/sidemenu/LanguagePicker';
@@ -72,6 +77,7 @@ import {
     LAST_LOGIN_METHOD_KEY,
     getOrCreateSignupFlow,
 } from '@analytics';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 export const LoginContent: React.FC = () => {
     const adapter = useSignInAdapter();
@@ -88,7 +94,7 @@ export const LoginContent: React.FC = () => {
 
     // const { installChapi } = useWallet();
     const query = usePathQuery();
-    const history = useHistory();
+    const navigate = useNavigate();
     const { initWallet } = useWallet();
     const [showSocialLogins, setShowSocialLogins] = useState<boolean>(true);
 
@@ -99,6 +105,9 @@ export const LoginContent: React.FC = () => {
             : LoginTypesEnum.phone
     );
     const [showQrLogin, setShowQrLogin] = useState(false);
+    // LC-2409: the ClassLink hint asks for the email form's field to take focus once shown.
+    const emailFormRef = useRef<HTMLDivElement>(null);
+    const [focusEmailField, setFocusEmailField] = useState(false);
     const [qrApproved, setQrApproved] = useState(false);
     const [showLinkedBanner, setShowLinkedBanner] = useState(false);
     const [accountHint, setAccountHint] = useState<string | null>(null);
@@ -289,18 +298,18 @@ export const LoginContent: React.FC = () => {
                 redirectStore.set.lcnRedirect(null);
                 redirectStore.set.authRedirect(null);
                 chapiStore.set.isChapiInteraction(null);
-                resumeAuthRedirect(history, redirectTo);
+                resumeAuthRedirect(navigate, redirectTo);
                 void handleGeneratePinUpdateToken();
                 if (canRepromptOnboarding) void handlePromptOnboarding();
             } else if (lcnRedirectTo) {
                 redirectStore.set.lcnRedirect(null);
-                history.push(lcnRedirectTo);
+                navigate(lcnRedirectTo);
                 void handleGeneratePinUpdateToken();
                 if (canRepromptOnboarding) void handlePromptOnboarding();
             } else {
                 // Preserve the demo shortcut's existing landing page after the
                 // profile/onboarding gates above have completed.
-                history.push(currentUser?.uid === 'demo' ? '/wallet' : '/dashboard');
+                navigate(currentUser?.uid === 'demo' ? '/wallet' : '/dashboard');
                 void handleGeneratePinUpdateToken();
                 if (canRepromptOnboarding) void handlePromptOnboarding();
             }
@@ -313,7 +322,7 @@ export const LoginContent: React.FC = () => {
         currentUser,
         isLoggedIn,
         coordinatorState.status,
-        history,
+        navigate,
         query,
         handleGeneratePinUpdateToken,
         handlePromptOnboarding,
@@ -342,9 +351,7 @@ export const LoginContent: React.FC = () => {
 
     /** Resolves `true` while navigating away, so the button keeps its loading state. */
     const classLinkLogin = async (): Promise<boolean> => {
-        const outcome = await runClassLinkLogin(getClassLinkAuthorizeUrl, path =>
-            history.push(path)
-        );
+        const outcome = await runClassLinkLogin(getClassLinkAuthorizeUrl, path => navigate(path));
         // 'handled' (sheet closed / timed out) is reported by the callback route.
         if (outcome === 'failed') {
             presentClassLinkToast(m['login.classlink.failed'](), {
@@ -354,6 +361,43 @@ export const LoginContent: React.FC = () => {
         }
         return outcome === 'started';
     };
+
+    // A ClassLink user who left school signs in with the personal email they added (only
+    // where the keep-account flags let them add one). Only next to the ClassLink button: not
+    // while the email or phone form asks for its code.
+    const canUseEmailForm = adapter.capabilities.emailOtp || adapter.capabilities.emailLink;
+    const showPersonalEmailHint = shouldShowPersonalEmailHint({
+        features,
+        coordinatorStatus: coordinatorState.status,
+        showSocialLogins,
+        canUseEmailForm,
+    });
+    const usePersonalEmail = (): void => {
+        setShowSocialLogins(true);
+        setActiveLoginType(LoginTypesEnum.email);
+        setFocusEmailField(true);
+    };
+    // The lost-login modal's "Sign in with Email" does the same (`requestPersonalEmailSignIn`).
+    useEffect(() => {
+        if (!canUseEmailForm) return;
+        const apply = (): void => {
+            if (!consumePersonalEmailSignIn()) return;
+            setShowSocialLogins(true);
+            setActiveLoginType(LoginTypesEnum.email);
+            setFocusEmailField(true);
+        };
+        apply();
+        return subscribePersonalEmailSignIn(apply);
+    }, [canUseEmailForm]);
+    useEffect(() => {
+        if (!focusEmailField || coordinatorState.status !== 'idle') return;
+        // Wait until the recovery overlay has unmounted and restored its previous focus.
+        const frame = window.requestAnimationFrame(() => {
+            emailFormRef.current?.querySelector<HTMLInputElement>('input[type="email"]')?.focus();
+            setFocusEmailField(false);
+        });
+        return () => window.cancelAnimationFrame(frame);
+    }, [focusEmailField, coordinatorState.status]);
 
     // custom logins associated with the app
     const extraSocialLogins = [
@@ -390,8 +434,8 @@ export const LoginContent: React.FC = () => {
     // only on the tick AFTER React has already painted this component,
     // flashing the login form between the boot loader and the app. Bridge
     // that gap with a loader-colored overlay instead. Intentionally NOT
-    // LoginLoadingPage (an IonPage): nesting a page inside this route
-    // triggers Ionic's page transition twice — same reasoning as
+    // LoginLoadingPage (a full page): nesting a page inside this route
+    // triggered Ionic's page transition twice when it was an IonPage — same reasoning as
     // RouteTransitionLoader. needs_setup is excluded so the form stays
     // visible under the onboarding modal.
     const redirectPending =
@@ -416,7 +460,7 @@ export const LoginContent: React.FC = () => {
 
     return (
         <div className="w-full h-full flex flex-col items-center justify-center p-0 m-0 px-[30px] overflow-y-auto  pt-[150px] pb-[100px] sm:pt-[0px] sm:pb-[0px] ">
-            <IonRow className="p-0 m-0 w-full flex items-center justify-center relative pb-[20px]">
+            <AppRow className="p-0 m-0 w-full flex items-center justify-center relative pb-[20px]">
                 <div className="flex flex-col items-center justify-center w-full">
                     {fullLogoDark ? (
                         <img
@@ -439,9 +483,9 @@ export const LoginContent: React.FC = () => {
                         </>
                     )}
                 </div>
-            </IonRow>
+            </AppRow>
             {showQrLogin && !qrApproved ? (
-                <IonRow className="w-full max-w-[500px] flex items-center justify-center px-4">
+                <AppRow className="w-full max-w-[500px] flex items-center justify-center px-4">
                     <div className="w-full bg-white rounded-[20px] shadow-2xl">
                         <QrLoginRequester
                             serverUrl={getSSSConfig().serverUrl}
@@ -473,9 +517,9 @@ export const LoginContent: React.FC = () => {
                             renderQrCode={data => <QRCodeSVG value={data} size={192} level="M" />}
                         />
                     </div>
-                </IonRow>
+                </AppRow>
             ) : showQrLogin && qrApproved ? (
-                <IonRow className="w-full max-w-[500px] flex items-center justify-center px-4">
+                <AppRow className="w-full max-w-[500px] flex items-center justify-center px-4">
                     <div className="w-full bg-white rounded-[20px] shadow-2xl p-8 text-center font-poppins animate-fade-in-up">
                         <div className="w-16 h-16 mx-auto mb-4 bg-emerald-50 rounded-full flex items-center justify-center">
                             <svg
@@ -522,10 +566,10 @@ export const LoginContent: React.FC = () => {
                             {m['login.qrApproved.continueButton']()}
                         </button>
                     </div>
-                </IonRow>
+                </AppRow>
             ) : (
                 <>
-                    <IonRow className="w-full max-w-[500px] flex items-center justify-center px-4 mb-3">
+                    <AppRow className="w-full max-w-[500px] flex items-center justify-center px-4 mb-3">
                         <p className="w-full text-center text-sm font-medium text-white">
                             {isNewUserSetup
                                 ? m['login.prompt.newUser']()
@@ -533,10 +577,10 @@ export const LoginContent: React.FC = () => {
                                   ? m['login.prompt.returning']()
                                   : m['login.prompt.default']()}
                         </p>
-                    </IonRow>
+                    </AppRow>
 
                     {showLinkedBanner && (
-                        <IonRow className="w-full max-w-[500px] flex items-center justify-center px-4 mb-3">
+                        <AppRow className="w-full max-w-[500px] flex items-center justify-center px-4 mb-3">
                             <div className="w-full p-3 bg-black/10 backdrop-blur-xs rounded-[20px] flex items-center justify-center gap-2.5">
                                 <svg
                                     width="16"
@@ -566,11 +610,11 @@ export const LoginContent: React.FC = () => {
                                     )}
                                 </span>
                             </div>
-                        </IonRow>
+                        </AppRow>
                     )}
 
                     {coordinatorState.status === 'awaiting_rebind' && (
-                        <IonRow className="w-full max-w-[500px] flex items-center justify-center px-4 mb-3">
+                        <AppRow className="w-full max-w-[500px] flex items-center justify-center px-4 mb-3">
                             <div className="w-full p-4 bg-white rounded-[20px] shadow-xl text-center">
                                 <p className="text-sm font-medium text-grayscale-900">
                                     {m['recovery.identity.signInPrompt']()}
@@ -579,11 +623,11 @@ export const LoginContent: React.FC = () => {
                                     {m['recovery.identity.signInPromptDescription']()}
                                 </p>
                             </div>
-                        </IonRow>
+                        </AppRow>
                     )}
 
                     {installIntent?.listingId && (
-                        <IonRow className="w-full max-w-[500px] flex items-center justify-center px-4 mb-3">
+                        <AppRow className="w-full max-w-[500px] flex items-center justify-center px-4 mb-3">
                             <div className="w-full p-3 bg-black/10 backdrop-blur-xs rounded-[20px] flex items-center gap-3 justify-center">
                                 {installIntent.appIcon && (
                                     <img
@@ -604,12 +648,12 @@ export const LoginContent: React.FC = () => {
                                     />
                                 </span>
                             </div>
-                        </IonRow>
+                        </AppRow>
                     )}
 
                     {((query.get('redirectTo') ?? '').includes('createFamily=true') ||
                         Boolean(query.get('underageFamily'))) && (
-                        <IonRow className="w-full max-w-[500px] flex items-center justify-center px-4 mb-3">
+                        <AppRow className="w-full max-w-[500px] flex items-center justify-center px-4 mb-3">
                             <div className="w-full p-3 bg-black/10 backdrop-blur-xs rounded-[20px] flex items-start gap-2.5">
                                 <svg
                                     viewBox="0 0 24 24"
@@ -631,10 +675,10 @@ export const LoginContent: React.FC = () => {
                                     add your child.
                                 </span>
                             </div>
-                        </IonRow>
+                        </AppRow>
                     )}
 
-                    <IonRow className="w-full flex flex-col items-center justify-center">
+                    <AppRow className="w-full flex flex-col items-center justify-center">
                         <GenericErrorBoundary hideGoHome>
                             {showSocialLogins && (
                                 <SocialLoginsButtons
@@ -646,33 +690,47 @@ export const LoginContent: React.FC = () => {
                                 />
                             )}
                         </GenericErrorBoundary>
-                        <IonRow className="w-full max-w-[500px] flex items-center justify-center">
-                            <GenericErrorBoundary hideGoHome>
-                                {activeLoginType === LoginTypesEnum.email &&
-                                    (adapter.capabilities.emailOtp ||
-                                        adapter.capabilities.emailLink) && (
-                                        <EmailForm
-                                            suppressRedirect
-                                            setShowSocialLogins={setShowSocialLogins}
-                                            showSocialLogins={showSocialLogins}
-                                        />
-                                    )}
-                                {activeLoginType === LoginTypesEnum.phone &&
-                                    adapter.capabilities.phoneOtp && (
-                                        <PhoneForm
-                                            setShowSocialLogins={setShowSocialLogins}
-                                            showSocialLogins={showSocialLogins}
-                                        />
-                                    )}
-                            </GenericErrorBoundary>
-                        </IonRow>
-                    </IonRow>
+                        {showPersonalEmailHint && (
+                            <AppRow className="w-full max-w-[500px] flex items-center justify-center px-4 mt-1">
+                                <button
+                                    type="button"
+                                    data-testid="login-classlink-personal-email-hint"
+                                    onClick={usePersonalEmail}
+                                    className="min-h-[44px] px-2 text-center text-sm text-white underline underline-offset-2 hover:opacity-90"
+                                >
+                                    {m['login.classlink.personalEmailHint']()}
+                                </button>
+                            </AppRow>
+                        )}
+                        <AppRow className="w-full max-w-[500px] flex items-center justify-center">
+                            <div ref={emailFormRef} className="contents">
+                                <GenericErrorBoundary hideGoHome>
+                                    {activeLoginType === LoginTypesEnum.email &&
+                                        (adapter.capabilities.emailOtp ||
+                                            adapter.capabilities.emailLink) && (
+                                            <EmailForm
+                                                suppressRedirect
+                                                setShowSocialLogins={setShowSocialLogins}
+                                                showSocialLogins={showSocialLogins}
+                                            />
+                                        )}
+                                    {activeLoginType === LoginTypesEnum.phone &&
+                                        adapter.capabilities.phoneOtp && (
+                                            <PhoneForm
+                                                setShowSocialLogins={setShowSocialLogins}
+                                                showSocialLogins={showSocialLogins}
+                                            />
+                                        )}
+                                </GenericErrorBoundary>
+                            </div>
+                        </AppRow>
+                    </AppRow>
 
                     <div className="w-full max-w-[500px] px-4">
                         {adapter.providerType === 'keycloak' && <SignInPersistenceError />}
                     </div>
                     {isWeb && configCapabilities.localKeyPersistence && (
-                        <IonRow className="w-full max-w-[500px] flex items-center justify-center mt-3">
+                        <AppRow className="w-full max-w-[500px] flex items-center justify-center mt-3">
                             <button
                                 role="switch"
                                 aria-checked={isPublicMode}
@@ -719,29 +777,29 @@ export const LoginContent: React.FC = () => {
                                     )}
                                 </span>
                             </button>
-                        </IonRow>
+                        </AppRow>
                     )}
 
                     {configCapabilities.deviceLinking && (
-                        <IonRow className="w-full max-w-[500px] flex items-center justify-center mt-4">
+                        <AppRow className="w-full max-w-[500px] flex items-center justify-center mt-4">
                             <button
                                 onClick={() => setShowQrLogin(true)}
                                 className="text-sm text-white hover:text-white underline transition-colors"
                             >
                                 {m['login.signInFromAnotherDevice']()}
                             </button>
-                        </IonRow>
+                        </AppRow>
                     )}
 
                     {configCapabilities.recovery && coordinatorState.status === 'idle' && (
-                        <IonRow className="w-full max-w-[500px] flex items-center justify-center mt-3">
+                        <AppRow className="w-full max-w-[500px] flex items-center justify-center mt-3">
                             <button
                                 onClick={beginIdentityRecovery}
                                 className="text-sm text-white hover:text-white underline transition-colors"
                             >
                                 {m['recovery.identity.lostSchoolLogin']()}
                             </button>
-                        </IonRow>
+                        </AppRow>
                     )}
 
                     <GenericErrorBoundary hideGoHome>
@@ -783,11 +841,11 @@ const LoginPage: React.FC<{ alternateBgComponent?: React.ReactNode }> = ({
     }, [isMobile, isDesktop, isSuccessEndorsementModalOpen]);
 
     return (
-        <IonPage className="flex flex-col h-full" style={{ backgroundColor: loginBgColor }}>
+        <AppPage className="flex flex-col h-full" style={{ backgroundColor: loginBgColor }}>
             {showConfirmation && (
                 <DeleteUserSuccessConfirmation branding={BrandingEnum.learncard} />
             )}
-            <IonContent
+            <AppContent
                 fullscreen
                 className="flex flex-col grow"
                 style={{ '--background': loginBgColor } as React.CSSProperties}
@@ -798,7 +856,7 @@ const LoginPage: React.FC<{ alternateBgComponent?: React.ReactNode }> = ({
                 <div className="absolute top-0 inset-e-0 z-10 pe-4 pt-[max(env(safe-area-inset-top),12px)]">
                     <LanguagePickerCompact />
                 </div>
-                <IonGrid
+                <AppGrid
                     className="h-full w-full flex items-center justify-center"
                     style={{ backgroundColor: loginBgColor }}
                 >
@@ -827,9 +885,9 @@ const LoginPage: React.FC<{ alternateBgComponent?: React.ReactNode }> = ({
                                 <EndorsementSuccessfullRequestModal />
                             </>
                         )}
-                </IonGrid>
-            </IonContent>
-        </IonPage>
+                </AppGrid>
+            </AppContent>
+        </AppPage>
     );
 };
 

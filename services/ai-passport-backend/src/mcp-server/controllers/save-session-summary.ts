@@ -10,7 +10,8 @@ import {
     generateCredentialEmbeddingTexts,
     streamingAiCall,
 } from '../../ai';
-import { CHAT_MODEL } from '../../constants/env';
+import { CHAT_MODEL, LCA_URL } from '../../constants/env';
+import { joinUrlPath } from '../../utils/url';
 import { fetchCredentials } from '../../credentials/service';
 import {
     projectCredential,
@@ -281,7 +282,7 @@ Be educational and motivational. Extract specific, actionable information.`,
             console.error(`⚠️  Failed to store embeddings:`, embeddingError);
         }
 
-        const learnCardLink = `https://learncard.app/ai/sessions?topicBoostUri=${topicCredentialUri}&summaryUri=${summaryBoostUri}`;
+        const learnCardLink = `${joinUrlPath(LCA_URL, '/ai/sessions')}?topicBoostUri=${topicCredentialUri}&summaryUri=${summaryBoostUri}`;
 
         console.log(`✅ Saved session summary successfully!`);
         console.log(`   Topic URI: ${topicCredentialUri}`);

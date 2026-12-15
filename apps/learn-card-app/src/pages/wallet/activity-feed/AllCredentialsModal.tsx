@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { IonIcon, IonSpinner } from '@ionic/react';
-import { closeOutline } from 'ionicons/icons';
-import { useCredentialCollection } from 'learn-card-base';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { closeOutline } from 'learn-card-base/icons/ionicons';
+import { useCredentialCollection, useTenantConfig } from 'learn-card-base';
 import useOnScreen from 'learn-card-base/hooks/useOnScreen';
 import PassportCredentialCard from './PassportCredentialCard';
 import { groupByRelativeTime } from './activityFeed.helpers';
 import * as m from '../../../paraglide/messages.js';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
+import { getStagingCapstoneOpenButtonAttributes } from '../../../native-smoke/capstoneFixture';
 
 export const AllCredentialsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+    const { stage } = useTenantConfig();
     const collection = useCredentialCollection();
     const {
         records,
@@ -48,11 +51,12 @@ export const AllCredentialsModal: React.FC<{ onClose: () => void }> = ({ onClose
                     aria-label={m['common.close']()}
                     className="w-8 h-8 flex items-center justify-center bg-grayscale-100 hover:bg-grayscale-200 rounded-full text-grayscale-700 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
                 >
-                    <IonIcon icon={closeOutline} className="text-xl" />
+                    <AppIcon icon={closeOutline} className="text-xl" />
                 </button>
             </div>
 
             <div
+                id="wallet-all-credentials"
                 role="region"
                 aria-label={m['passport.activity.allCreds']()}
                 // Keyboard users need a tab stop to scroll records outside the viewport.
@@ -89,19 +93,32 @@ export const AllCredentialsModal: React.FC<{ onClose: () => void }> = ({ onClose
                         </p>
                         <div className="flex flex-wrap gap-3 justify-center sm:justify-start">
                             {group.items.map(record => (
-                                <PassportCredentialCard key={record.uri} record={record} />
+                                <PassportCredentialCard
+                                    key={record.uri}
+                                    record={record}
+                                    getOpenButtonAttributes={
+                                        stage === 'staging'
+                                            ? getStagingCapstoneOpenButtonAttributes
+                                            : undefined
+                                    }
+                                />
                             ))}
                         </div>
                     </div>
                 ))}
-                <div role="presentation" ref={sentinelRef} />
+                <div
+                    id="wallet-credentials-end"
+                    role="presentation"
+                    className="h-px"
+                    ref={sentinelRef}
+                />
                 {isFetching && !isPending && !isError && (
                     <div
                         role="status"
                         aria-label={m['credentialCollection.loadingCredentials']()}
                         className="flex justify-center py-4"
                     >
-                        <IonSpinner name="crescent" />
+                        <AppSpinner name="crescent" />
                     </div>
                 )}
                 {isError && (

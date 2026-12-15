@@ -40,7 +40,7 @@ Preference reads and updates check the authenticated profile's current birth dat
 
 Age-restricted reads stay off even if saving a correction fails; a later read attempts the repair again. Other preference values remain readable.
 
-PostHog, Userflow, Firebase collection and optional Sentry replay/tracing remain off until both account preferences and tenant analytics policy resolve. Web Firebase is not initialized merely to disable collection. Turning Usage Analytics off stops optional collection immediately, including queued PostHog retries and Sentry replay uploads. An initialized Userflow session must be replaced by a fresh document before another session starts, including after account/profile changes, so messages from the retired session cannot be delivered under a new identity or permission.
+PostHog, Firebase collection and optional Sentry replay/tracing remain off until both account preferences and tenant analytics policy resolve. Web Firebase is not initialized merely to disable collection. Turning Usage Analytics off stops optional collection immediately, including queued PostHog retries and Sentry replay uploads.
 
 Necessary security error reporting remains separate from Usage Analytics. LaunchDarkly still supplies feature flags, but its optional analytics events and diagnostics are disabled.
 
@@ -90,6 +90,8 @@ Recovery retains the original request identifier for the same link context and k
 If another tab is finishing the same claim, **Check for my credential** looks up its result without issuing another copy. A claim that is already saved and refreshed stays successful if your account or connection settings change before navigation. The page confirms it was saved to the original account, keeps the original recovery identifier, and does not navigate in the changed context. You do not need to reopen the link to finish that completed claim.
 
 If you're signed out, **Accept** opens the sign-in prompt. **Close** returns to the original preview without starting a claim.
+
+Incoming transcripts opened from **Alerts** use the same transcript layout as **Passport → Studies**, including verification of the publisher and signed records inside the transcript. Review the transcript before selecting **Accept**; after accepting, open it from Studies to inspect the same records.
 
 ### Receiving Credentials from a Website
 
@@ -369,3 +371,7 @@ For how this works under the hood, see [Key Management (SSS)](../../core-concept
 - [Build an App Inside LearnCard](../../how-to-guides/publish-your-app.md) — Build an experience inside the app
 - [Verify Credentials](../../tutorials/verify-credentials.md) — For verifiers
 - [ConsentFlow Overview](../../core-concepts/consent-and-permissions/consentflow-overview.md) — How users control what they share
+
+## Organization readable delivery
+
+When an organization uses readable delivery, the consent dialog names it and explains that LearnCard can process the selected information on its behalf. You still choose which credentials to provide. Withdrawing consent stops subsequent API reads; it cannot recall information the organization already received. See [Readable Delivery](../../how-to-guides/consent-flow/readable-delivery.md) for integration details.

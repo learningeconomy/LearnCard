@@ -3,16 +3,18 @@ import React, { useEffect, useRef } from 'react';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
-import { useLocation, useHistory } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import queryString from 'query-string';
 
-import { IonSplitPane } from '@ionic/react';
+import { AppSplitPane } from 'learn-card-base/ui/app-shell/AppSplitPane';
 import SideMenu from './components/sidemenu/SideMenu';
 import NewMyData from './components/new-my-data/NewMyData';
 import ViewSharedBoost from './components/creds-bundle/ViewSharedBoost';
 import MobileNavBar from './components/mobile-nav-bar/MobileNavBar';
 import { preloadRoutes } from './components/mobile-nav-bar/RoutesOutlet';
 import { afterFirstScreen } from 'learn-card-base/helpers/firstScreen';
+import { ClassLinkRouteGate } from './pages/auth/ClassLinkHandoff';
+import { ClassLinkAwareModals } from './pages/auth/ClassLinkAwareModals';
 import LoginLoadingPage from './pages/login/LoginPageLoader/LoginLoader';
 import GenericErrorBoundary from './components/generic/GenericErrorBoundary';
 import { ShareInsightsWithUserWrapper } from './pages/ai-insights/share-insights/ShareInsightsWithUser';
@@ -46,6 +48,7 @@ import {
     redirectStore,
 } from 'learn-card-base';
 import { useAppAuth } from './providers/AuthCoordinatorProvider';
+import { useRecoverySetupAutoOpen } from './components/recovery/useRecoverySetupAutoOpen';
 import { useAuthStatus } from 'learn-card-base';
 import { OfflineBootGate } from './components/network-listener/OfflineBootGate';
 import { connectivityStore } from 'learn-card-base';
@@ -55,10 +58,12 @@ import endorsementsRequestStore from './stores/endorsementsRequestStore';
 import { useFirebase } from './hooks/useFirebase';
 import { useKeycloakRedirect } from './auth/useKeycloakRedirect';
 import { assertCurrentKeycloakReauth } from './auth/keycloakReauth';
-import MyLearnCardModal from './components/learncard/MyLearnCardModal';
+import MyLearnCardModal, {
+    prefetchMyLearnCardWhenIdle,
+} from './components/learncard/MyLearnCardModal';
 import { useSentryIdentify } from './constants/useSentryIdentify';
 
-import { Modals, getLogger } from 'learn-card-base';
+import { getLogger } from 'learn-card-base';
 import { SharedI18nProvider } from './i18n/SharedI18nProvider';
 import { LocaleProfileSync } from './i18n/useSyncLocaleToProfile';
 import { useSetAnalyticsUserId, useAnalytics, useScreenView } from '@analytics';
@@ -72,7 +77,6 @@ import { useFinalizeInboxCredentials } from './hooks/useFinalizeInboxCredentials
 import { useTranscriptPrompt } from './hooks/useTranscriptPrompt';
 import useConsentFlow from './pages/consentFlow/useConsentFlow';
 import { runCredentialIndexBackfills } from 'learn-card-base/helpers/credentialVisibilityBackfill';
-import ReducedMotionManager from './components/accessibility/ReducedMotionManager';
 import { observeDashboardLongTasks, useDashboardPathMark } from './helpers/dashboardPathMarks';
 
 const log = getLogger('app-router');
@@ -80,7 +84,31 @@ const log = getLogger('app-router');
 const AppRouter: React.FC = () => {
     const location = useLocation();
     const isShareViewer = isShareViewerPath(location.pathname);
-    const { state: coordinatorState, walletReady } = useAppAuth();
+    const {
+        state: coordinatorState,
+        walletReady,
+        classLinkPage,
+        classLinkSignInHandoff: signInHandoff,
+        classLinkDestinationProgress,
+        onClassLinkSignInComplete,
+        capabilities,
+        recoveryMethodCount,
+        openRecoverySetup: openRecoverySetupFromApp,
+    } = useAppAuth();
+    const showDestinationProgress = classLinkDestinationProgress && !isShareViewer;
+    // App-wide, not only on the dashboard: onboarding can end on a pending claim or a
+    // consent flow, and those accounts still need the one-time recovery setup.
+    const readyForRecoveryPrompt =
+        walletReady && !isShareViewer && coordinatorState.status === 'ready';
+    useRecoverySetupAutoOpen({
+        did: readyForRecoveryPrompt ? coordinatorState.did : undefined,
+        recoverySupported: capabilities.recovery,
+        recoveryMethodCount,
+        escrowEnrollment: readyForRecoveryPrompt ? coordinatorState.escrowEnrollment : undefined,
+        contactShared:
+            readyForRecoveryPrompt && coordinatorState.authUser?.recoveryContactShared === true,
+        openRecoverySetup: openRecoverySetupFromApp,
+    });
 
     // Initial-load gate: when true, render the loader instead of <Routes>.
     //
@@ -120,7 +148,10 @@ const AppRouter: React.FC = () => {
             coordinatorState.status === 'needs_recovery' ||
             coordinatorState.status === 'error'
         );
-    useDashboardPathMark('shell_commit', !showOfflineBootGate && !initLoading);
+    useDashboardPathMark(
+        'shell_commit',
+        !showOfflineBootGate && !initLoading && !showDestinationProgress
+    );
 
     // Native splash bridge. The Capacitor splash is configured with
     // launchAutoHide=false so it stays visible during the entire JS bootstrap
@@ -151,7 +182,7 @@ const AppRouter: React.FC = () => {
         return () => clearTimeout(t);
     }, []);
     const { verifySignInLinkAndLogin, verifyAppleLogin } = useFirebase();
-    const history = useHistory();
+    const navigate = useNavigate();
 
     const isLoggedIn = useIsLoggedIn();
     const isOnboardingOpen = redirectStore.use.isOnboardingOpen();
@@ -256,7 +287,7 @@ const AppRouter: React.FC = () => {
         assertCurrentKeycloakReauth(intent, (await authProvider?.getCurrentUser())?.id);
         if (!(await refreshAuthSession())) throw new Error('Session could not be restored');
         assertCurrentKeycloakReauth(intent, (await authProvider?.getCurrentUser())?.id);
-        history.replace(intent.returnTo);
+        navigate(intent.returnTo, { replace: true });
         if (intent.action === 'account-recovery') {
             newModal(<MyLearnCardModal branding={BrandingEnum.learncard} resumeRecovery />);
         } else if (intent.action === 'secure-account') {
@@ -296,7 +327,7 @@ const AppRouter: React.FC = () => {
     useEffect(() => {
         if (params.myNewDataOpen) {
             const { myNewDataOpen: _unused, ...allOtherSearchParams } = params;
-            history.replace({ search: queryString.stringify(allOtherSearchParams) });
+            navigate({ search: queryString.stringify(allOtherSearchParams) }, { replace: true });
             newModal(
                 <NewMyData />,
                 { sectionClassName: 'max-w-[350px]!' },
@@ -308,7 +339,7 @@ const AppRouter: React.FC = () => {
     useEffect(() => {
         if (params.summaryUri && isMobile) {
             const { summaryUri, ...allOtherSearchParams } = params;
-            history.replace({ search: queryString.stringify(allOtherSearchParams) });
+            navigate({ search: queryString.stringify(allOtherSearchParams) }, { replace: true });
             newModal(
                 <AiSessionAssessmentPreviewContainer summaryUri={summaryUri as string} />,
                 {},
@@ -322,7 +353,7 @@ const AppRouter: React.FC = () => {
             const email = params.email as string;
             redirectStore.set.email(email);
 
-            history.replace(`/login?verifyCode=true`);
+            navigate(`/login?verifyCode=true`, { replace: true });
         }
     }, []);
 
@@ -411,13 +442,23 @@ const AppRouter: React.FC = () => {
             .then(() => {
                 if (cancelled) return;
                 // Lazy-import to avoid a circular import on the Routes module graph.
-                return import('./Routes').then(m => m.prefetchRoutes({ aiEnabled: isAiEnabled }));
+                return import('./AppRoutes').then(m =>
+                    m.prefetchRoutes({ aiEnabled: isAiEnabled })
+                );
             })
             .catch(() => undefined);
         return () => {
             cancelled = true;
         };
     }, [enablePrefetch, isAiEnabled]);
+
+    // The My LearnCard modal (avatar, header profile button, side-menu Settings) is its own chunk.
+    // Fetch it once the first screen has painted and the browser is idle, so the first open doesn't
+    // wait on the network. Its triggers also prefetch on hover, focus and press.
+    useEffect(() => {
+        if (!enablePrefetch) return;
+        return prefetchMyLearnCardWhenIdle();
+    }, [enablePrefetch]);
 
     // Warm the landing chunks immediately — while the boot loader or login
     // form is still up, before auth resolves. The post-login redirect
@@ -431,7 +472,7 @@ const AppRouter: React.FC = () => {
         observeDashboardLongTasks();
         // Lets the shell mount Routes without suspending once the wallet is ready.
         preloadRoutes().catch(() => undefined);
-        import('./Routes')
+        import('./AppRoutes')
             .then(m => {
                 void m.ROUTE_PRELOAD['/dashboard']?.();
                 void m.ROUTE_PRELOAD['/wallet']?.();
@@ -450,7 +491,7 @@ const AppRouter: React.FC = () => {
     useScreenView();
     useAutoVerifyContactMethodWithProofOfLogin();
     useFinalizeInboxCredentials();
-    useTranscriptPrompt();
+    useTranscriptPrompt(signInHandoff);
 
     const saved_email = window.localStorage.getItem('emailForSignIn');
 
@@ -478,7 +519,7 @@ const AppRouter: React.FC = () => {
 
             if (params.get('verifyCode') === 'true' && isNative) {
                 redirectStore.set.email(params.get('email') as string);
-                history.replace('/login?verifyCode=true');
+                navigate('/login?verifyCode=true', { replace: true });
             } else if (!isEndorsementLink) {
                 // Only run auth verification for non-endorsement links
                 if (authLink) {
@@ -541,6 +582,8 @@ const AppRouter: React.FC = () => {
     // recreated, resetting its internal step state (bouncing the user back to
     // the age gate). Keeping it as a persistent sibling of the loader/app
     // content preserves the live modal instance across the transition. It
+    // An explicit ClassLink account handoff is the exception: it discards prompt
+    // instances from the account being replaced. The ordinary modal host
     // must also survive error fallbacks: the LC-2086 feedback flow lets an
     // error boundary open a feedback composer through the modal host, so the
     // host cannot unmount when the guarded surface swaps to its fallback.
@@ -555,43 +598,52 @@ const AppRouter: React.FC = () => {
                 <div id="app-router" style={{ display: `${showScanner ? 'none' : 'block'}` }}>
                     {showOfflineBootGate ? (
                         <OfflineBootGate />
-                    ) : initLoading ? (
-                        <LoginLoadingPage />
                     ) : (
-                        <>
-                            <a
-                                href="#main"
-                                onClick={event => {
-                                    event.preventDefault();
-                                    document.getElementById('main')?.focus();
-                                }}
-                                className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:left-4 focus-visible:top-4 focus-visible:z-[10000] focus-visible:rounded-[20px] focus-visible:bg-white focus-visible:px-4 focus-visible:py-3 focus-visible:text-sm focus-visible:font-medium focus-visible:text-grayscale-900 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
-                            >
-                                Skip to main content
-                            </a>
-                            <IonSplitPane
-                                contentId="main"
-                                className={
-                                    collapsed
-                                        ? 'side-menu-split-pane-container-collapsed'
-                                        : 'side-menu-split-pane-container-visible'
-                                }
-                            >
-                                <GenericErrorBoundary>
-                                    {isLoggedIn && !hideSideMenu && (
-                                        <SideMenu branding={BrandingEnum.learncard} />
-                                    )}
-                                    <div id="main" tabIndex={-1} className="w-full">
-                                        <MobileNavBar />
-                                    </div>
-                                </GenericErrorBoundary>
-                            </IonSplitPane>
-                        </>
+                        <ClassLinkRouteGate
+                            handlerKey={location.key}
+                            page={classLinkPage}
+                            showDestinationProgress={showDestinationProgress}
+                            initializing={initLoading}
+                            onSignInComplete={onClassLinkSignInComplete}
+                        >
+                            {initLoading ? (
+                                <LoginLoadingPage />
+                            ) : (
+                                <>
+                                    <a
+                                        href="#main"
+                                        onClick={event => {
+                                            event.preventDefault();
+                                            document.getElementById('main')?.focus();
+                                        }}
+                                        className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:left-4 focus-visible:top-4 focus-visible:z-[10000] focus-visible:rounded-[20px] focus-visible:bg-white focus-visible:px-4 focus-visible:py-3 focus-visible:text-sm focus-visible:font-medium focus-visible:text-grayscale-900 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                    >
+                                        Skip to main content
+                                    </a>
+                                    <AppSplitPane
+                                        contentId="main"
+                                        className={
+                                            collapsed
+                                                ? 'side-menu-split-pane-container-collapsed'
+                                                : 'side-menu-split-pane-container-visible'
+                                        }
+                                    >
+                                        <GenericErrorBoundary>
+                                            {isLoggedIn && !hideSideMenu && (
+                                                <SideMenu branding={BrandingEnum.learncard} />
+                                            )}
+                                            <div id="main" tabIndex={-1} className="w-full">
+                                                <MobileNavBar />
+                                            </div>
+                                        </GenericErrorBoundary>
+                                    </AppSplitPane>
+                                </>
+                            )}
+                        </ClassLinkRouteGate>
                     )}
                 </div>
             </GenericErrorBoundary>
-            <Modals />
-            <ReducedMotionManager />
+            <ClassLinkAwareModals suspended={signInHandoff} />
         </SharedI18nProvider>
     );
 };

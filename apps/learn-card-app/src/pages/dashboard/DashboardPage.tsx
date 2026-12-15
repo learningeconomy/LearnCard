@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
-import { useHistory } from 'react-router-dom';
+import { wasProtectStepOffered } from '../../components/recovery/protectStepFlag';
+import { useNavigate } from 'react-router';
 
 import * as m from '../../paraglide/messages.js';
 
-import { IonContent, IonPage } from '@ionic/react';
 import {
     CredentialCategoryEnum,
     useAllContractRequestsForProfile,
@@ -13,6 +13,7 @@ import {
     useGetConnections,
     useGetConnectionsRequests,
     useGetCurrentLCNUser,
+    useIsProfileRestoring,
     useGetUnreadUserNotifications,
     useVerifiableData,
     useExistingAiInsightCredential,
@@ -31,10 +32,12 @@ import { summarizeConsent } from '../../components/data-sharing/consentSummary';
 import { BrandingEnum } from 'learn-card-base/components/headerBranding/headerBrandingHelpers';
 import { useModal, ModalTypes, useBrandingConfig } from 'learn-card-base';
 import useOpenMyLearnCard from '../../components/learncard/useOpenMyLearnCard';
+import { prefetchMyLearnCard } from '../../components/learncard/MyLearnCardModal';
 import { ErrorBoundaryFallback } from '../../components/boost/boostErrors/BoostErrorsDisplay';
 import { ErrorBoundary } from 'react-error-boundary';
 
 import pathwayStore from '../../stores/pathways/pathwayStore';
+import { isHeroLoading } from './helpers/heroLoading';
 import { usePathwaysEnabled } from '../pathways/hooks/usePathwaysEnabled';
 import useTheme from '../../theme/hooks/useTheme';
 import useHeaderScrollSync from '../../hooks/useHeaderScrollSync';
@@ -67,6 +70,7 @@ import { countReviewsDueToday } from './helpers/dueReviews';
 import AddToPassportMenu from '../../components/add-to-passport/AddToPassportMenu';
 import useAddToLearnCardActions from './hooks/useAddToLearnCardActions';
 import useSkillProfileModal from './hooks/useSkillProfileModal';
+import { useKeepAccountBanner } from './hooks/useKeepAccountBanner';
 import useAppStore from '../launchPad/useAppStore';
 import { useSkillProfileCompletion } from '../ai-pathways/ai-pathways-skill-profile/SkillProfileProgressBar';
 import { DEFAULT_REGISTRY } from './quickActions/registry';
@@ -83,6 +87,7 @@ import ProfileAlertsIsland from '../../components/main-header/ProfileAlertsIslan
 import { useAppAuth } from '../../providers/AuthCoordinatorProvider';
 import { markDashboardPath, useDashboardPathMark } from '../../helpers/dashboardPathMarks';
 import { markFirstScreenPainted } from 'learn-card-base/helpers/firstScreen';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 /** The activity card lists at most three passive records. */
 const RECENT_ACTIVITY_RECORDS = 3;
@@ -91,7 +96,7 @@ const DashboardPage: React.FC = () => {
     markDashboardPath('page_body_render', true);
     useDashboardPathMark('dashboard_commit');
     useEffect(() => markFirstScreenPainted(), []);
-    const history = useHistory();
+    const navigate = useNavigate();
     const { track } = useAnalytics();
     const {
         state,
@@ -117,6 +122,7 @@ const DashboardPage: React.FC = () => {
         openScanQr: openScanQrCredential,
     } = useAddToLearnCardActions();
     const { openSkillProfile } = useSkillProfileModal();
+    const keepAccount = useKeepAccountBanner();
     const { percentage: skillProfilePercentage } = useSkillProfileCompletion();
     const { newModal: openHeaderModal } = useModal({
         desktop: ModalTypes.FullScreen,
@@ -132,6 +138,7 @@ const DashboardPage: React.FC = () => {
 
     const currentUser = useCurrentUser();
     const { currentLCNUser } = useGetCurrentLCNUser();
+    const profileLoading = useIsProfileRestoring();
 
     // Totals come from index counts; only the newest records are listed (LC-2412, LC-2413).
     const collection = useVisibleCredentialCount();
@@ -150,7 +157,7 @@ const DashboardPage: React.FC = () => {
 
     const { data: skillProfileData } =
         useVerifiableData<SkillProfileProfileData>(SKILL_PROFILE_PROFILE_KEY);
-    const { data: skillProfileGoalsData } =
+    const { data: skillProfileGoalsData, isLoading: skillProfileGoalsLoading } =
         useVerifiableData<SkillProfileGoalsData>(SKILL_PROFILE_GOALS_KEY);
 
     const { data: unreadNotificationsData } = useGetUnreadUserNotifications();
@@ -222,15 +229,15 @@ const DashboardPage: React.FC = () => {
         openHeaderModal(
             <QrCodeUserCardModal
                 branding={BrandingEnum.learncard}
-                history={history}
+                history={navigate}
                 connections={connections ?? []}
                 qrOnly
             />
         );
     };
     const openManageDataSharing = useCallback(() => {
-        history.push('/privacy-and-data');
-    }, [history]);
+        navigate('/privacy-and-data');
+    }, [navigate]);
 
     const pathways = pathwayStore.use.pathways();
     const activePathwayId = pathwayStore.use.activePathwayId();
@@ -291,31 +298,31 @@ const DashboardPage: React.FC = () => {
             { desktop: ModalTypes.Center, mobile: ModalTypes.BottomSheet }
         );
     };
-    const goToInsights = () => history.push('/ai/insights');
-    const goToSkills = () => history.push('/skills');
+    const goToInsights = () => navigate('/ai/insights');
+    const goToSkills = () => navigate('/skills');
     const goToSetGoal = () => {
-        history.push(pathwaysEnabled ? '/pathways/onboard' : '/ai/pathways');
+        navigate(pathwaysEnabled ? '/pathways/onboard' : '/ai/pathways');
     };
     const goToBrowsePathways = () => {
-        history.push(pathwaysEnabled ? '/pathways' : '/ai/pathways');
+        navigate(pathwaysEnabled ? '/pathways' : '/ai/pathways');
     };
 
     const goToPathway = () => {
         if (!pathwaysEnabled) {
-            history.push('/ai/pathways');
+            navigate('/ai/pathways');
             return;
         }
         if (goalSummary?.nextNode && goalSummary.pathwayId) {
-            history.push(`/pathways/node/${goalSummary.pathwayId}/${goalSummary.nextNode.id}`);
+            navigate(`/pathways/node/${goalSummary.pathwayId}/${goalSummary.nextNode.id}`);
         } else if (activePathway) {
-            history.push('/pathways/today');
+            navigate('/pathways/today');
         } else {
-            history.push('/pathways/onboard');
+            navigate('/pathways/onboard');
         }
     };
 
     const goToReviews = () => {
-        if (pathwaysEnabled) history.push('/pathways/today');
+        if (pathwaysEnabled) navigate('/pathways/today');
     };
 
     const hasCredentials = (totalCredentialCount ?? 0) > 0 || allCredentialRecords.length > 0;
@@ -323,8 +330,8 @@ const DashboardPage: React.FC = () => {
     const hasSkillProfile = skillProfilePercentage >= 100;
     const hasDiscoveredApps = installedApps.length > 0;
 
-    const goToWallet = () => history.push('/wallet');
-    const goToDiscoverApps = () => history.push('/launchpad?tab=All');
+    const goToWallet = () => navigate('/wallet');
+    const goToDiscoverApps = () => navigate('/launchpad?tab=All');
 
     const secondChecklistStep = pathwaysEnabled
         ? {
@@ -347,6 +354,14 @@ const DashboardPage: React.FC = () => {
         !getStartedDismissed &&
         (!hasCredentials || !secondStepDone);
     const heroSlot: 'getStarted' | 'goal' = showGetStarted ? 'getStarted' : 'goal';
+
+    const heroLoading = isHeroLoading({
+        profileLoading,
+        credentialCountLoading: collection.loading,
+        credentialCountFetching: collection.isFetching,
+        pathwaysEnabled,
+        savedGoalsLoading: skillProfileGoalsLoading,
+    });
 
     const withChecklistTracking = (item: {
         key: string;
@@ -412,7 +427,7 @@ const DashboardPage: React.FC = () => {
         goToSetGoal,
         goToPathway,
         goToBrowsePathways,
-        goToBrowseAppStore: () => history.push('/launchpad'),
+        goToBrowseAppStore: () => navigate('/launchpad'),
     };
 
     const slotIcons: SlotIcons = {
@@ -528,12 +543,15 @@ const DashboardPage: React.FC = () => {
             shortBio: currentLCNUser?.shortBio,
             professionalTitle: skillProfileData?.professionalTitle,
             onAvatarClick: openMyLearnCard,
+            onAvatarIntent: prefetchMyLearnCard,
             onScanQrTopRight: openQrScanner,
             onNotificationsClick: openNotifications,
             unreadCount: unreadNotifications.length,
             roleSwitcher: <DashboardRoleSwitcher />,
+            profileLoading,
         },
         heroSlot,
+        heroLoading,
         checklistItems: checklistItems.map(withChecklistTracking),
         onDismissGetStarted: dismissGetStarted,
         goalSummary,
@@ -548,13 +566,21 @@ const DashboardPage: React.FC = () => {
             recoveryMethodCount,
             activationPending: recoveryActivationPending,
             totalCredentialCount,
+            protectStepOffered:
+                state.status === 'ready' &&
+                (wasProtectStepOffered(state.did) ||
+                    state.authUser?.recoveryContactShared === true),
             escrowEnrolled:
                 state.status === 'ready' ? state.escrowEnrollment === 'enrolled' : false,
             pinEnabled: state.status === 'ready' ? (state.escrowPin?.enabled ?? null) : null,
+            contactShared:
+                state.status === 'ready' && state.authUser?.recoveryContactShared === true,
             onSetupPin: () => openRecoverySetup({}),
             onSetup: openRecoverySetup,
         },
         pendingGuardianApproval: currentLCNUser?.approved === false,
+        keepAccount: keepAccount.banner,
+        keepAccountPending: keepAccount.pending,
         dataTrust,
         activity: {
             notifications: unreadNotifications,
@@ -574,7 +600,7 @@ const DashboardPage: React.FC = () => {
     };
 
     return (
-        <IonPage className="bg-grayscale-100">
+        <AppPage className="bg-grayscale-100">
             <ErrorBoundary fallback={<ErrorBoundaryFallback />}>
                 {isMobile && (
                     <MainHeader
@@ -593,16 +619,16 @@ const DashboardPage: React.FC = () => {
                         <ProfileAlertsIsland />
                     </div>
                 )}
-                <IonContent
+                <AppContent
                     fullscreen
                     color="grayscale-100"
                     scrollEvents
                     onIonScroll={onHeaderScroll}
                 >
                     <DashboardView vm={viewModel} />
-                </IonContent>
+                </AppContent>
             </ErrorBoundary>
-        </IonPage>
+        </AppPage>
     );
 };
 

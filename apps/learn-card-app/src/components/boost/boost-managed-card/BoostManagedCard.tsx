@@ -1,16 +1,17 @@
 'use client';
 import React, { useState } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import useBoost from '../hooks/useBoost';
 import useManagedBoost from 'apps/learn-card-app/src/hooks/useManagedBoost';
 
-import { IonCol } from '@ionic/react';
+import { AppCol } from 'learn-card-base/ui/layout';
 
 import { LoadingSpinner } from 'learn-card-base/components/loaders/LoadingSpinner';
 import { BoostSmallCard } from '@learncard/react';
 import { ErrorBoundary } from 'react-error-boundary';
 import FamilyCard from '../../familyCMS/FamilyCard/FamilyCard';
+import { getClrCredentialDisplayTitle } from '../../clr-transcript/ClrTranscriptTitleDisplay';
 import { BoostIssuanceLoading } from '../boostLoader/BoostLoader';
 import CustomManagedBoostButton from './helpers/CustomManagedBoostButton';
 import BoostListItem from 'learn-card-base/components/boost/BoostListItem';
@@ -66,7 +67,7 @@ export const BoostManagedCard: React.FC<BoostManagedCardProps> = ({
     loading,
     renderPreviewTrigger,
 }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const { newModal, closeAllModals } = useModal({
         mobile: ModalTypes.FullScreen,
         desktop: ModalTypes.FullScreen,
@@ -96,7 +97,7 @@ export const BoostManagedCard: React.FC<BoostManagedCardProps> = ({
         isClrCredential && boostVC ? getClrTranscriptIssuerInfo(boostVC) : {};
 
     const [issueLoading, setIssueLoading] = useState(false);
-    const { handleSubmitExistingBoostOther } = useBoost(history);
+    const { handleSubmitExistingBoostOther } = useBoost(navigate);
 
     const handleShowShortBoostModal = () => {
         closeAll();
@@ -227,11 +228,11 @@ export const BoostManagedCard: React.FC<BoostManagedCardProps> = ({
     return (
         <ErrorBoundary fallback={<div>Something went wrong</div>}>
             {isCardView && (
-                <IonCol
+                <AppCol
                     size="6"
-                    size-sm={sizeSm}
-                    size-md={sizeMd}
-                    size-lg={sizeLg}
+                    sizeSm={sizeSm}
+                    sizeMd={sizeMd}
+                    sizeLg={sizeLg}
                     className="flex justify-center items-center relative"
                 >
                     <BoostSmallCard
@@ -308,11 +309,11 @@ export const BoostManagedCard: React.FC<BoostManagedCardProps> = ({
                         issueHistory={issueHistory}
                         type={type}
                     />
-                </IonCol>
+                </AppCol>
             )}
             {!isCardView && (
                 <BoostListItem
-                    title={cardTitle}
+                    title={getClrCredentialDisplayTitle(boostVC, cardTitle)}
                     onClick={innerOnClick}
                     onOptionsClick={handleOptionsMenu}
                     credential={cred}

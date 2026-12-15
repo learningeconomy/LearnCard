@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useHistory } from 'react-router';
+import { useParams, useNavigate } from 'react-router';
 
-import { IonContent, IonPage, IonSpinner } from '@ionic/react';
 import MainHeader from '../../components/main-header/MainHeader';
 import MiniGhost from 'learn-card-base/assets/images/emptystate-ghost.png';
 
@@ -12,14 +11,16 @@ import { AddressBookContact } from '../addressBook/addressBookHelpers';
 import AddContactView, { AddContactViewMode } from '../addressBook/addContactView/AddContactView';
 import * as m from '../../paraglide/messages.js';
 import { getLogger } from 'learn-card-base';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 const log = getLogger('connect-page');
 
 const ConnectPage: React.FC = () => {
     const isLoggedIn = useIsLoggedIn();
     const { initWallet } = useWallet();
-    const history = useHistory();
+    const navigate = useNavigate();
     const query = usePathQuery();
-    const { profileId } = useParams<{ profileId: string }>();
+    const { profileId } = useParams() as { profileId: string };
 
     const userDid = query.get('did');
 
@@ -97,16 +98,16 @@ const ConnectPage: React.FC = () => {
     }, []);
 
     return (
-        <IonPage className="bg-white">
+        <AppPage className="bg-white">
             <MainHeader
                 customClassName="bg-white px-0"
                 branding={BrandingEnum.scoutPass}
                 customHeaderClass="px-0"
             />
-            <IonContent fullscreen>
+            <AppContent fullscreen>
                 {loading && (
                     <section className="relative loading-spinner-container flex flex-col items-center justify-center h-[80%] w-full ">
-                        <IonSpinner color="black" />
+                        <AppSpinner color="black" />
                         <p className="mt-2 font-bold text-lg">{m['common.loading']()}</p>
                     </section>
                 )}
@@ -129,13 +130,15 @@ const ConnectPage: React.FC = () => {
                 {!loading && lcNetworkProfile && (
                     <AddContactView
                         user={lcNetworkProfile}
-                        handleCancel={() => history.push('/')}
+                        handleCancel={() => {
+                            navigate('/');
+                        }}
                         customContainerClass="mb-20"
                         mode={AddContactViewMode.requestConnection}
                     />
                 )}
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 

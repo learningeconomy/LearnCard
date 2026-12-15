@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { IonContent, IonPage } from '@ionic/react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useIsLoggedIn, useWallet, redirectStore } from 'learn-card-base';
 import { walletStore } from 'learn-card-base/stores/walletStore';
 import {
@@ -17,6 +16,7 @@ import type { DigitalCredentialWallet } from './inventory';
 import type { PendingDigitalCredentialRequest } from './types';
 import { markStartupPhase } from '../helpers/startupDiagnostics';
 import { NativeRequestState } from './NativeRequestState';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 type Prepared = Awaited<ReturnType<typeof prepareAccountPresentation>>;
 
@@ -29,7 +29,7 @@ export default function NativeDigitalCredentialFlow() {
     const accountReady = loggedIn && Boolean(activeWallet);
     const { initWallet } = useWallet();
     const revision = useHistoryAccountRevision();
-    const history = useHistory();
+    const navigate = useNavigate();
     const [pending, setPending] = useState<PendingDigitalCredentialRequest>();
     const [isProvider, setIsProvider] = useState(false);
     const [prepared, setPrepared] = useState<Prepared>();
@@ -86,7 +86,7 @@ export default function NativeDigitalCredentialFlow() {
         try {
             if (pending || isProvider)
                 await nativeDigitalCredentials.cancel({ requestId: pending?.requestId });
-            else history.replace('/wallet');
+            else navigate('/wallet', { replace: true });
         } catch {
             setError(true);
             setCanceling(false);
@@ -112,8 +112,8 @@ export default function NativeDigitalCredentialFlow() {
 
     if (!accountReady && !error) return <LoginPage />;
     return (
-        <IonPage>
-            <IonContent>
+        <AppPage>
+            <AppContent>
                 {prepared && !error && (
                     <RequestConsent
                         request={prepared.request}
@@ -143,7 +143,7 @@ export default function NativeDigitalCredentialFlow() {
                         onCancel={() => void cancel()}
                     />
                 )}
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 }

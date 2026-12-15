@@ -1,11 +1,13 @@
 import type { ModalInstanceToken } from 'learn-card-base/components/modals/types/Modals';
 import React, { useState, useEffect } from 'react';
 import moment from 'moment';
-import { useHistory } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { Capacitor } from '@capacitor/core';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import Checkmark from 'learn-card-base/svgs/Checkmark';
 import { ModalTypes, useModal, QRCodeScannerStore, useAiFeatureGate } from 'learn-card-base';
+import { useIsProfileRestoring } from 'learn-card-base/auth-status/useIsProfileRestoring';
+import { SkeletonBlock } from 'learn-card-base/components/skeleton/SkeletonBlock';
 import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
 import CheckListContainer from '../../../components/learncard/checklist/CheckListContainer';
 import AiPassportPersonalizationContainer from '../../../components/ai-passport/AiPassportPersonalizationContainer';
@@ -216,7 +218,7 @@ const ActionButton: React.FC<{
     onClick?: () => void;
     role?: string;
 }> = ({ label, bg, bgHex, textColor, borderColor, to, onClick, role }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const { newModal, newModalWithToken, forceCloseModalByToken, closeModal, closeAllModals } =
         useModal();
     const { checkAndPromptRecovery } = useBoostRecoveryCheck();
@@ -238,7 +240,7 @@ const ActionButton: React.FC<{
             return;
         }
         if (to) {
-            history.push(to);
+            navigate(to);
             closeModal();
             return;
         }
@@ -253,7 +255,7 @@ const ActionButton: React.FC<{
                 );
                 return;
             case 'Create Family':
-                history.push('/families?createFamily=1');
+                navigate('/families?createFamily=1');
                 closeModal();
                 return;
             case 'Switch Child': {
@@ -295,7 +297,7 @@ const ActionButton: React.FC<{
                             const link = user?.profileId
                                 ? `${baseLink}&otherUserProfileId=${user.profileId}`
                                 : baseLink;
-                            history.push(link);
+                            navigate(link);
                         }}
                         onPlayerSwitch={() => closeAllModals()}
                     />,
@@ -357,7 +359,7 @@ const ActionButton: React.FC<{
             case 'Create Credential':
                 checkAndPromptRecovery(() => {
                     closeAllModals();
-                    history.push('/issue');
+                    navigate('/issue');
                 });
                 return;
             case 'Create API Token':
@@ -413,7 +415,7 @@ const ActionButton: React.FC<{
                 closeModal();
                 return;
             case 'Understand My Skills':
-                history.push('/ai/insights');
+                navigate('/ai/insights');
                 closeModal();
                 return;
             case 'Customize AI Sessions':
@@ -425,7 +427,7 @@ const ActionButton: React.FC<{
                 );
                 return;
             case 'New AI Tutoring Session':
-                history.push('/ai/topics');
+                navigate('/ai/topics');
                 closeModal();
                 return;
             case 'Claim Credential':
@@ -476,7 +478,8 @@ const ActionButton: React.FC<{
 
 const LaunchPadActionModal: React.FC<{ showFooterNav?: boolean }> = ({ showFooterNav }) => {
     const { newModal, closeModal } = useModal();
-    const history = useHistory();
+    const navigate = useNavigate();
+    const location = useLocation();
     const { initWallet } = useWallet();
     const { colors: themeColors } = useTheme();
     const actionModalButtonColors = themeColors?.defaults?.actionModalButtonColors;
@@ -497,6 +500,7 @@ const LaunchPadActionModal: React.FC<{ showFooterNav?: boolean }> = ({ showFoote
     const currentHour = moment().hour();
     const { emoji, greeting } = getGreetingAndEmoji(currentHour);
     const name = getFirstName(currentUser?.name ?? '');
+    const profileRestoring = useIsProfileRestoring();
 
     type ConsentFlowContractLike = { name?: string; uri?: string };
 
@@ -571,8 +575,12 @@ const LaunchPadActionModal: React.FC<{ showFooterNav?: boolean }> = ({ showFoote
     const isChildProfile = profileType === 'child';
     const { isAiEnabled, isLoading: isAiFeatureLoading } = useAiFeatureGate();
 
+    // Read the profile's role directly: waiting for the effect above to copy it into `role`
+    // would render the Learner fallback for a commit once the skeleton goes away.
     const activeRole = (
-        isChildProfile ? LearnCardRolesEnum.learner : (role ?? LearnCardRolesEnum.learner)
+        isChildProfile
+            ? LearnCardRolesEnum.learner
+            : (optimisticRole ?? lcNetworkProfile?.role ?? role ?? LearnCardRolesEnum.learner)
     ) as LearnCardRolesEnum;
 
     const roleLabel = getRoleTitle(activeRole);
@@ -731,17 +739,17 @@ const LaunchPadActionModal: React.FC<{ showFooterNav?: boolean }> = ({ showFoote
     };
 
     const handleViewChildInsights = () => {
-        history.push(`/ai/insights?tab=${AiInsightsTabsEnum.ChildInsights}`);
+        navigate(`/ai/insights?tab=${AiInsightsTabsEnum.ChildInsights}`);
         closeModal();
     };
 
     const handleEditSkillsFrameworks = () => {
-        history.push('/skills?tab=admin-panel');
+        navigate('/skills?tab=admin-panel');
         closeModal();
     };
 
     const handleViewLearnerInsights = () => {
-        history.push(`/ai/insights?tab=${AiInsightsTabsEnum.LearnerInsights}`);
+        navigate(`/ai/insights?tab=${AiInsightsTabsEnum.LearnerInsights}`);
         closeModal();
     };
 
@@ -823,13 +831,26 @@ const LaunchPadActionModal: React.FC<{ showFooterNav?: boolean }> = ({ showFoote
                 </button>
                 <p className="text-grayscale-700 font-normal text-[16px] font-poppins pt-[20px] pb-[12px]">
                     <span className="mr-2">{emoji}</span>
-                    <span>
+                    <span aria-busy={profileRestoring || undefined}>
                         {greeting}
-                        {name ? `, ${name}` : ''}
+                        {profileRestoring ? (
+                            <>
+                                {', '}
+                                <SkeletonBlock className="inline-block h-[14px] w-20 rounded-md align-middle" />
+                            </>
+                        ) : name ? (
+                            `, ${name}`
+                        ) : (
+                            ''
+                        )}
                     </span>
                 </p>
                 <div className="w-full flex items-center justify-center pb-[12px]">
-                    {isChildProfile ? (
+                    {profileRestoring ? (
+                        <span aria-busy="true" className="inline-flex">
+                            <SkeletonBlock className="h-[34px] w-[130px] rounded-[10px]" />
+                        </span>
+                    ) : isChildProfile ? (
                         // Child profiles are pinned to Learner — render the pill
                         // as a non-interactive label.
                         <button type="button" disabled className={rolePillClassName}>
@@ -923,7 +944,7 @@ const LaunchPadActionModal: React.FC<{ showFooterNav?: boolean }> = ({ showFoote
             </div>
 
             <div className="mt-1 flex flex-wrap justify-center gap-4">
-                {isAiFeatureLoading
+                {isAiFeatureLoading || profileRestoring
                     ? Array.from({ length: 6 }).map((_, i) => (
                           <div
                               key={`skeleton-${i}`}
@@ -959,7 +980,7 @@ const LaunchPadActionModal: React.FC<{ showFooterNav?: boolean }> = ({ showFoote
                                                     mobile: ModalTypes.FullScreen,
                                                 }
                                             );
-                                            history.push('/families');
+                                            navigate('/families');
                                         }
                                       : label === 'View Learner Insights'
                                         ? handleViewLearnerInsights
@@ -981,7 +1002,7 @@ const LaunchPadActionModal: React.FC<{ showFooterNav?: boolean }> = ({ showFoote
                     <button
                         type="button"
                         onClick={() => {
-                            history.push('/passport');
+                            navigate('/passport');
                             closeModal();
                         }}
                         className="w-full bg-white text-grayscale-900 rounded-[15px] border border-solid border-[#E2E3E9] py-3 shadow-[0_2px_6px_0_rgba(0,0,0,0.15)] flex items-center justify-center gap-2"
@@ -997,10 +1018,10 @@ const LaunchPadActionModal: React.FC<{ showFooterNav?: boolean }> = ({ showFoote
                     <button
                         type="button"
                         onClick={() => {
-                            if (history.location.pathname === '/launchpad') {
+                            if (location.pathname === '/launchpad') {
                                 closeModal();
                             } else {
-                                history.push('/launchpad');
+                                navigate('/launchpad');
                                 closeModal();
                             }
                         }}

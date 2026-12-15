@@ -1,7 +1,15 @@
 import { neogma } from '@instance';
+import { inviteViewerWhere } from '@accesslayer/contract-request-invite/read';
 import { QueryBuilder, BindParam } from 'neogma';
+import { int, type Record as Neo4jRecord } from 'neo4j-driver';
+import {
+    decodeContractRequestCursor,
+    encodeContractRequestCursor,
+} from '@helpers/contract-request-cursor.helpers';
 
 import { getIdFromUri } from '@helpers/uri.helpers';
+import { pendingLiveReferralConsentWhere } from '@helpers/contract-request-replacement.helpers';
+import { visibleRequestCypher } from '@helpers/contract-request-visibility.helpers';
 import { ConsentFlowContract, ConsentFlowInstance, Profile } from '@models';
 import { DbContractType, DbContractValidator } from 'types/consentflowcontract';
 import { inflateObject } from '@helpers/objects.helpers';
@@ -102,36 +110,134 @@ const requestingRecipientWhere = `r.requestedBy = $viewerProfileId AND EXISTS {
     MATCH (c)-[:SHARES_DATA_WITH]->(:Profile {profileId:$viewerProfileId})
 }`;
 
+// The unattached-invite projection follows contractRequestFromInvite, with the same pending expiry.
 export const getRequestedForList = async (id: string, viewerProfileId: string) => {
     const result = await neogma.queryRunner.run(
-        `MATCH (c:ConsentFlowContract {id: $id})-[r:REQUESTED_FOR]->(p:Profile)
-         WHERE ${requestManagerWhere} OR (${requestingRecipientWhere})
-         OPTIONAL MATCH (c)-[:HAS_REQUEST_INVITE]->(invite:ContractRequestInvite)
-             WHERE invite.id = r.requestId
-         RETURN r, p, invite.email AS email, invite.expiresAt AS expiresAt`,
+        `MATCH (c:ConsentFlowContract {id: $id})
+         CALL {
+             WITH c
+             MATCH (c)-[r:REQUESTED_FOR|PREVIOUS_VISIBLE_REQUEST|PENDING_EMAIL_REQUEST|CLOSED_DIRECT_REQUEST]->(p:Profile)
+             WHERE NOT coalesce(r.requestHistoryOnly, false)
+                 AND (${requestManagerWhere} OR (${requestingRecipientWhere}))
+             OPTIONAL MATCH (c)-[:HAS_REQUEST_INVITE]->(invite:ContractRequestInvite)
+                 WHERE invite.id = r.requestId
+             RETURN properties(r) AS request, properties(p) AS profile,
+                 invite.email AS email, invite.expiresAt AS expiresAt
+             UNION ALL
+             WITH c
+             MATCH (c)-[:HAS_REQUEST_INVITE]->(invite:ContractRequestInvite)
+             WHERE invite.attachedProfileId IS NULL AND ${inviteViewerWhere}
+             RETURN invite{.requestedBy, .externalReferenceId, .message, .requestedAt,
+                 requestId: invite.id, addressedByEmail: true,
+                 status: CASE WHEN invite.status IN ['denied', 'cancelled', 'expired']
+                     THEN invite.status ELSE 'pending' END} AS request,
+                 null AS profile, invite.email AS email, invite.expiresAt AS expiresAt
+         }
+         RETURN request, profile, email, expiresAt`,
         { id, viewerProfileId }
     );
 
-    return result.records.map(rec => {
-        const request = rec.get('r').properties;
-        const email: string | null = rec.get('email');
-        const expiresAt: string | null = request?.expiresAt ?? rec.get('expiresAt');
+    return result.records.map(requestedForRow);
+};
 
-        return {
-            ...requestFields(request),
-            profile: rec.get('p').properties as ProfileType,
-            status: effectiveRequestStatus(
-                (request?.status ?? null) as NonNullable<StoredContractRequest['status']> | null,
-                { addressedByEmail: request?.addressedByEmail === true, expiresAt }
-            ),
-            readStatus: (request?.readStatus ?? null) as NonNullable<
-                StoredContractRequest['readStatus']
-            > | null,
-            addressedByEmail: request?.addressedByEmail === true,
-            ...(email ? { email } : {}),
-            ...(expiresAt ? { expiresAt } : {}),
-        };
-    });
+const requestedForRow = (rec: Neo4jRecord) => {
+    const request = rec.get('request');
+    const email: string | null = rec.get('email');
+    const expiresAt: string | null = request?.expiresAt ?? rec.get('expiresAt');
+
+    return {
+        ...requestFields(request),
+        profile: (rec.get('profile') as ProfileType | null) ?? undefined,
+        status: effectiveRequestStatus(
+            (request?.status ?? null) as NonNullable<StoredContractRequest['status']> | null,
+            { addressedByEmail: request?.addressedByEmail === true, expiresAt }
+        ),
+        readStatus: (request?.readStatus ?? null) as NonNullable<
+            StoredContractRequest['readStatus']
+        > | null,
+        addressedByEmail: request?.addressedByEmail === true,
+        ...(email ? { email } : {}),
+        ...(expiresAt ? { expiresAt } : {}),
+    };
+};
+
+/** Limit each visible source in Neo4j before merging; never materialize the entire list in JS. */
+export const getRequestedForListPage = async (
+    id: string,
+    viewerProfileId: string,
+    { limit, cursor }: { limit: number; cursor?: string }
+) => {
+    const after = decodeContractRequestCursor(cursor, id, viewerProfileId);
+    const cursorWhere = after
+        ? `WHERE requestedAt > $cursorDate OR
+            (requestedAt = $cursorDate AND requestId > $cursorId) OR
+            (requestedAt = $cursorDate AND requestId = $cursorId AND key > $cursorKey)`
+        : '';
+    const result = await neogma.queryRunner.run(
+        `MATCH (c:ConsentFlowContract {id: $id})
+         WITH c, ${requestManagerWhere} AS isManager,
+             EXISTS { MATCH (c)-[:SHARES_DATA_WITH]->(:Profile {profileId:$viewerProfileId}) } AS isRecipient
+         CALL {
+             WITH c, isManager, isRecipient
+             MATCH (c)-[r:REQUESTED_FOR|PREVIOUS_VISIBLE_REQUEST|PENDING_EMAIL_REQUEST|CLOSED_DIRECT_REQUEST]->(p:Profile)
+             WHERE NOT coalesce(r.requestHistoryOnly, false)
+                 AND (isManager OR (isRecipient AND r.requestedBy = $viewerProfileId))
+             WITH r, p, coalesce(r.requestedAt, '') AS requestedAt,
+                 coalesce(r.requestId, '') AS requestId, 'r:' + elementId(r) AS key
+             ${cursorWhere}
+             ORDER BY requestedAt, requestId, key LIMIT $limit
+             RETURN r, p, null AS invite, requestedAt, requestId, key
+             UNION ALL
+             WITH c, isManager, isRecipient
+             MATCH (c)-[:HAS_REQUEST_INVITE]->(invite:ContractRequestInvite)
+             WHERE invite.attachedProfileId IS NULL
+                 AND (isManager OR (isRecipient AND invite.requestedBy = $viewerProfileId))
+             WITH invite, coalesce(invite.requestedAt, '') AS requestedAt,
+                 invite.id AS requestId, 'i:' + invite.id AS key
+             ${cursorWhere}
+             ORDER BY requestedAt, requestId, key LIMIT $limit
+             RETURN null AS r, null AS p, invite, requestedAt, requestId, key
+         }
+         WITH c, r, p, invite, requestedAt, requestId, key
+         ORDER BY requestedAt, requestId, key LIMIT $limit
+         OPTIONAL MATCH (c)-[:HAS_REQUEST_INVITE]->(attached:ContractRequestInvite)
+             WHERE attached.id = r.requestId
+         RETURN CASE WHEN r IS NOT NULL THEN properties(r) ELSE
+             invite{.requestedBy, .externalReferenceId, .message, .requestedAt,
+                 requestId: invite.id, addressedByEmail: true,
+                 status: CASE WHEN invite.status IN ['denied', 'cancelled', 'expired']
+                     THEN invite.status ELSE 'pending' END} END AS request,
+             properties(p) AS profile, coalesce(invite.email, attached.email) AS email,
+             coalesce(invite.expiresAt, attached.expiresAt) AS expiresAt,
+             requestedAt, requestId, key
+         ORDER BY requestedAt, requestId, key`,
+        {
+            id,
+            viewerProfileId,
+            limit: int(limit + 1),
+            ...(after
+                ? { cursorDate: after.requestedAt, cursorId: after.requestId, cursorKey: after.key }
+                : {}),
+        }
+    );
+    const records = result.records.slice(0, limit);
+    const hasMore = result.records.length > limit;
+    const last = records.at(-1);
+    return {
+        records: records.map(requestedForRow),
+        hasMore,
+        ...(hasMore && last
+            ? {
+                  cursor: encodeContractRequestCursor(
+                      id,
+                      viewerProfileId,
+                      last.get('requestedAt'),
+                      last.get('requestId'),
+                      last.get('key')
+                  ),
+              }
+            : {}),
+    };
 };
 
 export const getSharedInsightsRequestsForTargetProfile = async (
@@ -217,17 +323,23 @@ export const getRequestedForByStatus = async (
 export const getRequestedForForUser = async (
     contractId: string,
     requesterProfileId: string,
-    viewerProfileId: string
+    viewerProfileId: string,
+    requestId?: string
 ) => {
-    const query = new QueryBuilder(new BindParam({ requesterProfileId, viewerProfileId }))
+    const query = new QueryBuilder(
+        new BindParam({ requesterProfileId, viewerProfileId, requestId: requestId ?? null })
+    )
         .match({
             model: ConsentFlowContract,
             identifier: 'c',
             where: { id: contractId },
         })
-        .match('(c)-[r:REQUESTED_FOR]->(p:Profile)')
+        .match('(c)-[current:REQUESTED_FOR]->(p:Profile {profileId: $requesterProfileId})')
+        .raw(visibleRequestCypher('public'))
         .where(
-            `p.profileId = $requesterProfileId AND
+            `r IS NOT NULL AND NOT coalesce(r.requestHistoryOnly, false) AND
+             ($requestId IS NULL OR r.requestId = $requestId) AND
+             (p.profileId <> $viewerProfileId OR ${pendingLiveReferralConsentWhere}) AND
              (p.profileId = $viewerProfileId OR ${requestManagerWhere} OR (${requestingRecipientWhere}))`
         );
     const result = await query.return(['p', 'r']).run();
@@ -240,6 +352,7 @@ export const getRequestedForForUser = async (
             profile: p.properties,
             status: effectiveRequestStatus(r.properties?.status ?? null, r.properties ?? {}),
             readStatus: r.properties?.readStatus ?? null,
+            referralOnly: r.properties?.liveReferral === true,
             addressedByEmail: r.properties?.addressedByEmail === true,
         };
     });
@@ -253,9 +366,11 @@ export const getAllRequestsForTargetProfile = async (targetProfileId: string) =>
             model: ConsentFlowContract,
             identifier: 'c',
         })
-        .match('(c)-[r:REQUESTED_FOR]->(p:Profile)')
+        .match('(c)-[r:REQUESTED_FOR|PENDING_EMAIL_REQUEST]->(p:Profile)')
         .where(
-            `p.profileId = $targetProfileId AND coalesce(r.status, '') <> 'expired' AND
+            `p.profileId = $targetProfileId AND NOT coalesce(r.requestHistoryOnly, false)
+             AND ${pendingLiveReferralConsentWhere}
+             AND coalesce(r.status, '') <> 'expired' AND
              NOT (r.status = 'pending' AND r.expiresAt IS NOT NULL AND r.expiresAt <= $now)`
         )
         .return(['c', 'p', 'r'])
@@ -292,7 +407,7 @@ export const getContractRequestById = async (
     viewerProfileId: string
 ): Promise<StoredContractRequestById | null> => {
     const result = await neogma.queryRunner.run(
-        `MATCH (c:ConsentFlowContract {id: $contractId})-[r:REQUESTED_FOR]->(p:Profile)
+        `MATCH (c:ConsentFlowContract {id: $contractId})-[r:REQUESTED_FOR|PREVIOUS_VISIBLE_REQUEST|PENDING_EMAIL_REQUEST|CLOSED_DIRECT_REQUEST]->(p:Profile)
          WHERE r.requestId = $requestId AND (${requestManagerWhere} OR (${requestingRecipientWhere}))
          OPTIONAL MATCH (c)-[:HAS_REQUEST_INVITE]->(invite:ContractRequestInvite)
              WHERE invite.id = r.requestId
@@ -321,6 +436,7 @@ export const getContractRequestById = async (
 };
 
 export type StoredContractRequest = ContractRequestFields & {
+    liveReferral?: boolean;
     status?: 'pending' | 'accepted' | 'denied' | 'cancelled' | 'expired' | null;
     readStatus?: 'unseen' | 'seen' | null;
     addressedByEmail?: boolean;
@@ -328,16 +444,28 @@ export type StoredContractRequest = ContractRequestFields & {
     expiresAt?: string;
 };
 
+type StoredRequestReadOptions = { requestId?: string } & (
+    { mode: 'internal' } | { mode: 'public'; viewerProfileId: string }
+);
+
+/** Internal callers can compare a stale ID with the current request before acting on it. */
 export const getStoredContractRequest = async (
     contractId: string,
-    targetProfileId: string
+    targetProfileId: string,
+    options: StoredRequestReadOptions
 ): Promise<StoredContractRequest | null> => {
     const result = await neogma.queryRunner.run(
-        `
-        MATCH (:ConsentFlowContract {id: $contractId})-[request:REQUESTED_FOR]->(:Profile {profileId: $targetProfileId})
-        RETURN request
-    `,
-        { contractId, targetProfileId }
+        `MATCH (c:ConsentFlowContract {id: $contractId})-[current:REQUESTED_FOR]->(p:Profile {profileId: $targetProfileId})
+         ${visibleRequestCypher(options.mode)}
+         WHERE r IS NOT NULL AND NOT coalesce(r.requestHistoryOnly, false)
+             ${options.mode === 'public' ? 'AND ($requestId IS NULL OR r.requestId = $requestId)' : ''}
+         RETURN r`,
+        {
+            contractId,
+            targetProfileId,
+            requestId: options.requestId ?? null,
+            viewerProfileId: options.mode === 'public' ? options.viewerProfileId : null,
+        }
     );
-    return result.records[0]?.get('request').properties ?? null;
+    return result.records[0]?.get('r')?.properties ?? null;
 };

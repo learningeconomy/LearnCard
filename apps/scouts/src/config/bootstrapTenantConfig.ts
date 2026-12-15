@@ -89,7 +89,6 @@ const SCOUTS_TENANT_BASE_CONFIG: TenantConfig = {
         ],
         launchDarklyClientId: '64b59e8227d2d212ef8e8968',
         googleMapsApiKey: environment.GOOGLE_MAPS_API_KEY,
-        userflowToken: '',
         analyticsProvider: 'firebase',
         posthogKey: undefined,
         posthogHost: undefined,

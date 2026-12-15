@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { IonToggle } from '@ionic/react';
 import { Check, Lock } from 'lucide-react';
 
 import * as m from '../../../paraglide/messages.js';
 import type { DataSharingAiViewModel } from '../DataSharingCenter.types';
 import GlassCard from './GlassCard';
+import { AppToggle } from 'learn-card-base/ui/controls/AppToggle';
 
 type AiConnectionStatus = 'idle' | 'connecting' | 'connected' | 'disconnecting' | 'disconnected';
 
@@ -27,7 +27,7 @@ const AiPersonalizationCard: React.FC<AiPersonalizationCardProps> = ({
     const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const clearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const aiToggleChecked = aiToggleOverride ?? checked;
+    const aiToggleChecked = disabled ? checked : (aiToggleOverride ?? checked);
     const showAiConnectionStatus = aiConnectionStatus !== 'idle';
     const shouldShowConsentWarning =
         showConsentWarning && !isSyncingAiConsent && !retryingAiConsent;
@@ -136,11 +136,11 @@ const AiPersonalizationCard: React.FC<AiPersonalizationCardProps> = ({
                             </p>
                         )}
                     </div>
-                    <IonToggle
+                    <AppToggle
                         className="ds-toggle"
                         checked={aiToggleChecked}
                         disabled={disabled || isSyncingAiConsent || retryingAiConsent}
-                        onIonChange={e => !disabled && handleAiFeatureToggle(e.detail.checked)}
+                        onCheckedChange={checked => !disabled && handleAiFeatureToggle(checked)}
                         aria-label={m['settings.aiFeatures']()}
                     />
                 </div>

@@ -75,3 +75,16 @@ export const decideOnboardingPinStep = async ({
         return false;
     }
 };
+
+/**
+ * When the PIN step is not shown, whether onboarding asks for another way back in
+ * ("Protect your account": a passkey or recovery phrase). Only for an account with no
+ * escrow and no recovery method, so nobody finishes sign-up unable to sign in on a new
+ * device. An unknown method count (still loading) skips it: never block sign-up on it.
+ */
+export const shouldOfferProtectStep = (params: {
+    recoverySupported: boolean;
+    recoveryMethodCount: number | null;
+    escrowEnrolled: boolean;
+}): boolean =>
+    params.recoverySupported && !params.escrowEnrolled && params.recoveryMethodCount === 0;

@@ -1,5 +1,188 @@
 # @learncard/network-brain-service
 
+## 2.6.6
+
+### Patch Changes
+
+- Updated dependencies [[`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f), [`2895ded47ce410659b0403239fd6c660d824305c`](https://github.com/learningeconomy/LearnCard/commit/2895ded47ce410659b0403239fd6c660d824305c)]:
+    - @learncard/types@7.5.0
+    - @learncard/core@11.0.5
+    - @learncard/helpers@2.1.4
+    - @learncard/did-web-plugin@2.0.5
+    - @learncard/didkey-plugin@3.0.1
+    - @learncard/didkit-plugin@2.0.5
+    - @learncard/didkit-plugin-node@1.0.5
+    - @learncard/encryption-plugin@2.0.5
+    - @learncard/learn-card-plugin@2.0.5
+    - @learncard/vc-plugin@2.0.5
+    - @learncard/vc-templates-plugin@2.0.5
+    - @learncard/crypto-plugin@3.0.5
+    - @learncard/expiration-plugin@2.0.5
+
+## 2.6.5
+
+### Patch Changes
+
+- Updated dependencies [[`72b97d9018816575da590c4a320924ed2ef98b76`](https://github.com/learningeconomy/LearnCard/commit/72b97d9018816575da590c4a320924ed2ef98b76), [`6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7`](https://github.com/learningeconomy/LearnCard/commit/6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7), [`191e7788779a754810992232edd7c632013a1b57`](https://github.com/learningeconomy/LearnCard/commit/191e7788779a754810992232edd7c632013a1b57)]:
+    - @learncard/didkey-plugin@3.0.0
+    - @learncard/didkit-plugin@2.0.4
+    - @learncard/didkit-plugin-node@1.0.4
+    - @learncard/types@7.4.0
+    - @learncard/core@11.0.4
+    - @learncard/helpers@2.1.3
+    - @learncard/did-web-plugin@2.0.4
+    - @learncard/encryption-plugin@2.0.4
+    - @learncard/learn-card-plugin@2.0.4
+    - @learncard/vc-plugin@2.0.4
+    - @learncard/vc-templates-plugin@2.0.4
+    - @learncard/crypto-plugin@3.0.4
+    - @learncard/expiration-plugin@2.0.4
+
+## 2.6.4
+
+### Patch Changes
+
+- Updated dependencies [[`ea337166057bed7ebee4e1e1312b89d3031ce467`](https://github.com/learningeconomy/LearnCard/commit/ea337166057bed7ebee4e1e1312b89d3031ce467)]:
+    - @learncard/types@7.3.0
+    - @learncard/core@11.0.3
+    - @learncard/helpers@2.1.2
+    - @learncard/did-web-plugin@2.0.3
+    - @learncard/didkey-plugin@2.0.3
+    - @learncard/didkit-plugin@2.0.3
+    - @learncard/didkit-plugin-node@1.0.3
+    - @learncard/encryption-plugin@2.0.3
+    - @learncard/learn-card-plugin@2.0.3
+    - @learncard/vc-plugin@2.0.3
+    - @learncard/vc-templates-plugin@2.0.3
+    - @learncard/crypto-plugin@3.0.3
+    - @learncard/expiration-plugin@2.0.3
+
+## 2.6.3
+
+### Patch Changes
+
+- [#2082](https://github.com/learningeconomy/LearnCard/pull/2082) [`e5c660c32b04275f25975a2a350176fd395d93fb`](https://github.com/learningeconomy/LearnCard/commit/e5c660c32b04275f25975a2a350176fd395d93fb) Thanks [@Custard7](https://github.com/Custard7)! - Make removing all credential records idempotent when the index is already empty, so normal account cleanup can retry safely.
+
+- Updated dependencies [[`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713)]:
+    - @learncard/types@7.2.0
+    - @learncard/core@11.0.2
+    - @learncard/helpers@2.1.1
+    - @learncard/did-web-plugin@2.0.2
+    - @learncard/didkey-plugin@2.0.2
+    - @learncard/didkit-plugin@2.0.2
+    - @learncard/didkit-plugin-node@1.0.2
+    - @learncard/encryption-plugin@2.0.2
+    - @learncard/learn-card-plugin@2.0.2
+    - @learncard/vc-plugin@2.0.2
+    - @learncard/vc-templates-plugin@2.0.2
+    - @learncard/crypto-plugin@3.0.2
+    - @learncard/expiration-plugin@2.0.2
+
+## 2.6.2
+
+### Patch Changes
+
+- Updated dependencies [[`74311059e5ec0b0af00e8be09f5243c226b58dc8`](https://github.com/learningeconomy/LearnCard/commit/74311059e5ec0b0af00e8be09f5243c226b58dc8), [`36681c3113deabdba4c9544b1667dd20c5b06ac2`](https://github.com/learningeconomy/LearnCard/commit/36681c3113deabdba4c9544b1667dd20c5b06ac2), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`d8c27a75c3b049acb33937079cebb288cfc9b419`](https://github.com/learningeconomy/LearnCard/commit/d8c27a75c3b049acb33937079cebb288cfc9b419), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`119b802c54cb77dd6c66b08dc6de9aecdeaefcdf`](https://github.com/learningeconomy/LearnCard/commit/119b802c54cb77dd6c66b08dc6de9aecdeaefcdf), [`862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1`](https://github.com/learningeconomy/LearnCard/commit/862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1)]:
+    - @learncard/types@7.1.0
+    - @learncard/helpers@2.1.0
+    - @learncard/didkit-plugin@2.0.1
+    - @learncard/core@11.0.1
+    - @learncard/did-web-plugin@2.0.1
+    - @learncard/didkey-plugin@2.0.1
+    - @learncard/didkit-plugin-node@1.0.1
+    - @learncard/encryption-plugin@2.0.1
+    - @learncard/learn-card-plugin@2.0.1
+    - @learncard/vc-plugin@2.0.1
+    - @learncard/vc-templates-plugin@2.0.1
+    - @learncard/crypto-plugin@3.0.1
+    - @learncard/expiration-plugin@2.0.1
+
+## 2.6.1
+
+### Patch Changes
+
+- Updated dependencies [[`3b63d99cda89b7f528cd7f76e60b48a824b03bd8`](https://github.com/learningeconomy/LearnCard/commit/3b63d99cda89b7f528cd7f76e60b48a824b03bd8), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`4ed7c2118336bd3ab97faab700c6826160b6265f`](https://github.com/learningeconomy/LearnCard/commit/4ed7c2118336bd3ab97faab700c6826160b6265f), [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7), [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d)]:
+    - @learncard/types@7.0.0
+    - @learncard/helpers@2.0.0
+    - @learncard/core@11.0.0
+    - @learncard/crypto-plugin@3.0.0
+    - @learncard/did-web-plugin@2.0.0
+    - @learncard/didkey-plugin@2.0.0
+    - @learncard/didkit-plugin@2.0.0
+    - @learncard/didkit-plugin-node@1.0.0
+    - @learncard/encryption-plugin@2.0.0
+    - @learncard/expiration-plugin@2.0.0
+    - @learncard/learn-card-plugin@2.0.0
+    - @learncard/vc-plugin@2.0.0
+    - @learncard/vc-templates-plugin@2.0.0
+
+## 2.6.0
+
+### Minor Changes
+
+- [#2091](https://github.com/learningeconomy/LearnCard/pull/2091) [`e168ad0d0e550700733b28eee656e7e375f0871d`](https://github.com/learningeconomy/LearnCard/commit/e168ad0d0e550700733b28eee656e7e375f0871d) Thanks [@gerardopar](https://github.com/gerardopar)! - Add conditional writes to the encrypted LearnCloud index so concurrent profile field updates preserve the latest answer.
+
+### Patch Changes
+
+- [#2135](https://github.com/learningeconomy/LearnCard/pull/2135) [`a08f1f4b915777984cab960e16b4b217c979c8b5`](https://github.com/learningeconomy/LearnCard/commit/a08f1f4b915777984cab960e16b4b217c979c8b5) Thanks [@rhen92](https://github.com/rhen92)! - chore: [LC-2212] Auto-tag all Serverless Framework Lambdas with `sprinto=prod|notprod` for compliance scoping
+
+- [#2171](https://github.com/learningeconomy/LearnCard/pull/2171) [`e1f54f50ebd50b89d5a95cb906819a7ef56ed5c7`](https://github.com/learningeconomy/LearnCard/commit/e1f54f50ebd50b89d5a95cb906819a7ef56ed5c7) Thanks [@Custard7](https://github.com/Custard7)! - fix: [LC-2212] Drop `sprinto` stackTags; keep function-level tags only
+
+- Updated dependencies [[`afb25c9b840c75db9eccfe792428b0327a98afb6`](https://github.com/learningeconomy/LearnCard/commit/afb25c9b840c75db9eccfe792428b0327a98afb6), [`b113454e247a67c301dbd42427a979ba3d201eb7`](https://github.com/learningeconomy/LearnCard/commit/b113454e247a67c301dbd42427a979ba3d201eb7), [`e168ad0d0e550700733b28eee656e7e375f0871d`](https://github.com/learningeconomy/LearnCard/commit/e168ad0d0e550700733b28eee656e7e375f0871d), [`818979835a305dea973eac06f7b2fd5a6f100305`](https://github.com/learningeconomy/LearnCard/commit/818979835a305dea973eac06f7b2fd5a6f100305), [`902aebe9ba82986c6be52c46bc16f22cc1822294`](https://github.com/learningeconomy/LearnCard/commit/902aebe9ba82986c6be52c46bc16f22cc1822294), [`8439138165e4c7406a123693480d2ed54a557fe6`](https://github.com/learningeconomy/LearnCard/commit/8439138165e4c7406a123693480d2ed54a557fe6), [`3f0df39d575604176fe5394eb738f5028531c7cc`](https://github.com/learningeconomy/LearnCard/commit/3f0df39d575604176fe5394eb738f5028531c7cc), [`29d6949fd19a6179bd012932ee40fe4014b18941`](https://github.com/learningeconomy/LearnCard/commit/29d6949fd19a6179bd012932ee40fe4014b18941)]:
+    - @learncard/types@6.3.0
+    - @learncard/helpers@1.8.4
+    - @learncard/core@10.0.1
+    - @learncard/did-web-plugin@1.1.48
+    - @learncard/didkey-plugin@1.2.1
+    - @learncard/didkit-plugin@1.11.1
+    - @learncard/didkit-plugin-node@0.3.14
+    - @learncard/encryption-plugin@1.2.4
+    - @learncard/learn-card-plugin@1.2.48
+    - @learncard/vc-plugin@1.7.4
+    - @learncard/vc-templates-plugin@1.1.48
+    - @learncard/crypto-plugin@2.0.1
+    - @learncard/expiration-plugin@1.2.48
+
+## 2.5.47
+
+### Patch Changes
+
+- [#2015](https://github.com/learningeconomy/LearnCard/pull/2015) [`f071d44b47d04ed50e148d72bb267e1ff7d326cf`](https://github.com/learningeconomy/LearnCard/commit/f071d44b47d04ed50e148d72bb267e1ff7d326cf) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Batch /wallet credential resolution through LearnCloud storage.batchResolve so Passport no longer fires one storage.resolve POST per URI (LC-2382). storage.batchResolve now resolves Redis misses from MongoDB by credential ID and rejects URIs for other hosts.
+  Also fix in-app credential facts: look up the account-scoped resolved-credential RQ key, and on miss join fetchResolvedCredential (batch coalescer) instead of raw wallet.read.get so a cold facts backfill cannot race the wallet warmer with standalone storage.resolve.
+  Also: prefetch shares per-URI in-flight React Query work with individual readers; failed refreshes of invalidated entries return unresolved slots; same-host batches run independently of foreign/network reads; and batchResolve cold-miss lookups skip malformed IDs so they cannot empty the rest of the batch.
+  Also fix the qualification-category backfill: when a QueryClient is provided, resolve legacy records through tryFetchResolvedCredential (join the batch coalescer / reuse a warm RQ cache) instead of serial wallet.read.get, which re-issued standalone storage.resolve after a successful batchResolve (LC-2382 retake3).
+  Also: null-slot read.get retries for one 64-URI batch chunk no longer block later chunks, so a slow or stuck fallback cannot stall otherwise valid credentials.
+
+- [#2063](https://github.com/learningeconomy/LearnCard/pull/2063) [`6d4be59b2aa76c609149658480a0731c5f49ed9b`](https://github.com/learningeconomy/LearnCard/commit/6d4be59b2aa76c609149658480a0731c5f49ed9b) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - LearnCloud `index.get` now returns at most 100 records per page. A larger `limit` is clamped instead of rejected, so older clients keep paging with `hasMore`/`cursor`. Pages cached under the old, larger limit are no longer served, since the cache key uses the clamped limit (LC-2428).
+
+- [#2088](https://github.com/learningeconomy/LearnCard/pull/2088) [`90e522712e9b9449991e950a21fa27ff7797580d`](https://github.com/learningeconomy/LearnCard/commit/90e522712e9b9449991e950a21fa27ff7797580d) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - LearnCloud `index.get` and `index.count` now return a 500 when the database read fails, instead of an empty page or 0. A failed read is no longer cached as an empty index page, so Passport counts and categories show the unavailable/retry state instead of 0 for up to a day (LC-2434). A failed user lookup also throws now, instead of counting only the signed-in DID.
+
+    The index cache key is versioned (`index:v2:<did>`), so empty pages cached by earlier versions are never served again and expire on their own. Unexpected failures in the index and user routes return a fixed message; the database error is kept as the cause for logs and Sentry, not sent to the client.
+
+- [#2045](https://github.com/learningeconomy/LearnCard/pull/2045) [`acda1d1bd362add238a7c6ff8096c295e844e586`](https://github.com/learningeconomy/LearnCard/commit/acda1d1bd362add238a7c6ff8096c295e844e586) Thanks [@goblincore](https://github.com/goblincore)! - Stop installing the backend services and React Native tooling with the SDK.
+
+    - `@learncard/network-brain-client` and `@learncard/learn-cloud-client` no longer depend on `@learncard/network-brain-service` / `@learncard/learn-cloud-service`. Workspace development continues to resolve their source without a build. Release manifest preparation removes that source-only development condition, so published entry points use built JavaScript and bundled declarations under both default and development conditions. The brain client bundles its helper runtime dependencies in ESM and CommonJS. The declarations contain the router types they need, so consumers type-check without the server packages. `@learncard/learn-cloud-client` also exports `Filter`, which `@learncard/learn-cloud-plugin` now imports from there.
+    - `@learncard/core`, `@learncard/crypto-plugin` and `@learncard/lca-api-plugin` no longer depend on `isomorphic-webcrypto`, which pulled in Expo and React Native through its optional dependencies. They use the platform's `globalThis.crypto` (Node.js 20+, every current browser). **Breaking for environments without WebCrypto** (React Native, Node.js 18 and older): they must now load a WebCrypto polyfill before initializing LearnCard; `learnCard.invoke.crypto()` throws a clear error if it is missing.
+    - `@learncard/types` declares the `zod-openapi` type augmentation imported by its published development sources, so client types also resolve with the development condition enabled.
+    - The service packages publish only `dist`, `README.md` and `CHANGELOG.md`.
+
+    The WebCrypto requirement is a major release for `core`, `crypto-plugin`, and the public entry points that initialize LearnCard: `init`, `lca-api-plugin`, `react`, `holder-continuity`, and `create-http-bridge`. Changesets otherwise propagates internal dependency updates as patches; explicit majors prevent existing compatible ranges from silently losing the polyfill. The CLI already requires Node.js 20+. Plugins that call WebCrypto directly, including `sd-jwt-vc`, `openid4vc`, `linked-claims`, and `learn-cloud`, also require the platform API or a consumer-provided polyfill before use; loading core no longer supplies it. Only callers of `learnCard.invoke.crypto()` receive the explicit missing-WebCrypto error; direct callers can fail with a native error. Packages that only reference core/plugin types do not acquire a new runtime requirement.
+
+- Updated dependencies [[`e096512e4291bcaa5e424b7abbfc0932ca2a2317`](https://github.com/learningeconomy/LearnCard/commit/e096512e4291bcaa5e424b7abbfc0932ca2a2317), [`ff6f013bdedc9aee84e9849fa5736a8ad4a90c81`](https://github.com/learningeconomy/LearnCard/commit/ff6f013bdedc9aee84e9849fa5736a8ad4a90c81), [`e096512e4291bcaa5e424b7abbfc0932ca2a2317`](https://github.com/learningeconomy/LearnCard/commit/e096512e4291bcaa5e424b7abbfc0932ca2a2317), [`154941805bd8e2aa626afe3582e7794921debd27`](https://github.com/learningeconomy/LearnCard/commit/154941805bd8e2aa626afe3582e7794921debd27), [`1e4a9e97b825c18300ae0f00c2b9324120be196f`](https://github.com/learningeconomy/LearnCard/commit/1e4a9e97b825c18300ae0f00c2b9324120be196f), [`bd450e7b0467a94bbd30573fa0aebfcd6333db22`](https://github.com/learningeconomy/LearnCard/commit/bd450e7b0467a94bbd30573fa0aebfcd6333db22), [`261e0f46814595d06460dc617ba50800671f03b1`](https://github.com/learningeconomy/LearnCard/commit/261e0f46814595d06460dc617ba50800671f03b1), [`acda1d1bd362add238a7c6ff8096c295e844e586`](https://github.com/learningeconomy/LearnCard/commit/acda1d1bd362add238a7c6ff8096c295e844e586), [`6d5afc9c348c20ac6ac9c7b35651e5b850b13401`](https://github.com/learningeconomy/LearnCard/commit/6d5afc9c348c20ac6ac9c7b35651e5b850b13401), [`0bb92c2cc8047aa4bf307fd0952c1714219286a9`](https://github.com/learningeconomy/LearnCard/commit/0bb92c2cc8047aa4bf307fd0952c1714219286a9)]:
+    - @learncard/types@6.2.0
+    - @learncard/didkey-plugin@1.2.0
+    - @learncard/didkit-plugin@1.11.0
+    - @learncard/core@10.0.0
+    - @learncard/crypto-plugin@2.0.0
+    - @learncard/helpers@1.8.3
+    - @learncard/did-web-plugin@1.1.47
+    - @learncard/didkit-plugin-node@0.3.13
+    - @learncard/encryption-plugin@1.2.3
+    - @learncard/learn-card-plugin@1.2.47
+    - @learncard/vc-plugin@1.7.3
+    - @learncard/vc-templates-plugin@1.1.47
+    - @learncard/expiration-plugin@1.2.47
+
 ## 2.5.46
 
 ### Patch Changes

@@ -1,17 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import X from 'learn-card-base/svgs/X';
 import * as m from '../../../paraglide/messages.js';
 import Checkmark from 'learn-card-base/svgs/Checkmark';
 import NotificationSkeleton from './NotificationSkeleton';
-// @ts-ignore
 import ArrowArcLeft from '../../../assets/images/ArrowArcLeft.svg';
 import BoostClaimCard from '../../boost/claim-boost-card/BoostClaimCard';
 import CredentialBadge from 'learn-card-base/components/CredentialBadge/CredentialBadge';
 import ViewTroopIdModal from '../../../pages/troop/ViewTroopIdModal';
 
-import { useIonAlert } from '@ionic/react';
 import useOnScreen from 'learn-card-base/hooks/useOnScreen';
 
 import {
@@ -34,6 +32,7 @@ import {
 
 import { NotificationType } from 'packages/plugins/lca-api-plugin/src/types';
 import { NotificationTypeStyles, CATEGORY_TO_NOTIFICATION_ENUM } from './types';
+import { useAppAlert } from 'learn-card-base/ui/overlays';
 
 type NotificationBoostCardProps = {
     notification: NotificationType;
@@ -69,14 +68,15 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
     });
 
     // Ref for the element that we want to detect whether on screen
-    const ref: any = useRef<HTMLDivElement>();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
+    const ref: any = useRef<HTMLDivElement>(undefined);
     // Call the hook passing in ref and root margin
     // In this case it would only be considered onScreen if more ...
     // ... than 300px of element is visible.
     const onScreen: boolean = useOnScreen<HTMLDivElement>(ref, '-130px');
 
     const credentialUri = notification?.data?.vcUris?.[0];
-    const history = useHistory();
+    const navigate = useNavigate();
     const query = usePathQuery();
     const _uri = query.get('uri') ?? '';
     const _claim = query.get('claim') ?? '';
@@ -88,12 +88,14 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
     const unwrappedCred = data && unwrapBoostCredential(boostVc);
     const credCategory =
         boostVc &&
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
         (getDefaultCategoryForCredential(unwrappedCred as any) as CredentialCategoryEnum);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
     const credImgUrl = boostVc && getImageUrlFromCredential(unwrappedCred as any);
     const notificationCategoryFromCredCategory =
         credCategory && CATEGORY_TO_NOTIFICATION_ENUM[credCategory];
 
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
 
     const handleReadStatus = async () => {
         setIsRead(true);
@@ -133,6 +135,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
     const presentClaimModal = () => {
         newClaimModal(
             <BoostClaimCard
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                 credential={unwrappedCred as any}
                 credentialUri={credentialUri as string}
                 dismiss={() => closeClaimModal()}
@@ -155,7 +158,9 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                 if (isID) {
                     newModal(
                         <ViewTroopIdModal
+                            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                             credential={unwrappedCred as any}
+                            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                             boostUri={(unwrappedCred as any)?.boostId}
                             claimCredentialUri={credentialUri}
                             useCurrentUserInfo
@@ -193,7 +198,9 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
         if (isID) {
             newModal(
                 <ViewTroopIdModal
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                     credential={unwrappedCred as any}
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                     boostUri={(unwrappedCred as any)?.boostId}
                     claimCredentialUri={credentialUri}
                     useCurrentUserInfo
@@ -256,6 +263,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                         achievementType={
                             unwrappedCred?.credentialSubject?.achievement?.achievementType
                         }
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                         boostType={credCategory as any}
                         badgeThumbnail={credImgUrl as string}
                         badgeCircleCustomClass="w-[90px] h-[90px]"
@@ -265,6 +273,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                         showBackgroundImage={false}
                         backgroundImage={unwrappedCred?.display?.backgroundImage ?? ''}
                         backgroundColor={unwrappedCred?.display?.backgroundColor ?? ''}
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                         credential={unwrappedCred as any}
                     />
                 )}

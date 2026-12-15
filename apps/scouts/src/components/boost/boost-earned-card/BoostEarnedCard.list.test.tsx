@@ -10,6 +10,9 @@ const real = vi.hoisted(() => ({
     Wrapper: undefined as undefined | React.ComponentType<Record<string, unknown>>,
 }));
 
+vi.mock('learn-card-base/hooks/useRegistry', () => ({
+    useKnownDIDRegistry: () => ({ data: undefined }),
+}));
 vi.mock('learn-card-base', async () => {
     const metadata = await vi.importActual<
         typeof import('learn-card-base/types/boostAndCredentialMetadata')
@@ -32,12 +35,6 @@ vi.mock('learn-card-base', async () => {
     };
 });
 
-vi.mock('@ionic/react', () => ({
-    IonCol: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    IonRow: ({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-        <div {...props}>{children}</div>
-    ),
-}));
 vi.mock('@learncard/react', () => ({
     BoostGenericCard: () => null,
     isDid: () => false,

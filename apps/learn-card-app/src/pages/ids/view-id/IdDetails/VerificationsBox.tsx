@@ -4,17 +4,23 @@ import VerificationRow from './VerificationRow';
 import InfoBox from './InfoBox';
 import InfoIcon from 'learn-card-base/svgs/InfoIcon';
 
-import { VerificationItem } from '@learncard/types';
+import { VC, VerificationItem } from '@learncard/types';
 import { prettifyVerificationItems } from 'learn-card-base/helpers/verificationPrettifier';
 
+import { isMissingBoostAssociation } from '../../../../helpers/boostAssociationVerification';
 import useTheme from '../../../../theme/hooks/useTheme';
 import * as m from '../../../../paraglide/messages.js';
 
 type VerificationsBoxProps = {
     verificationItems: VerificationItem[];
+    /** Original payload used for verification, including any signed network association. */
+    verificationCredential?: VC;
 };
 
-const VerificationsBox: React.FC<VerificationsBoxProps> = ({ verificationItems }) => {
+const VerificationsBox: React.FC<VerificationsBoxProps> = ({
+    verificationItems,
+    verificationCredential,
+}) => {
     const [showInfo, setShowInfo] = useState(false);
 
     const { colors } = useTheme();
@@ -24,7 +30,6 @@ const VerificationsBox: React.FC<VerificationsBoxProps> = ({ verificationItems }
         () => prettifyVerificationItems(verificationItems),
         [verificationItems]
     );
-
     return (
         <div className="verifications-box bg-white flex flex-col items-start gap-[10px] rounded-[20px] shadow-bottom-2-4 px-[15px] py-[20px] w-full relative">
             <h3 className="text-[17px] font-notoSans text-grayscale-900">
@@ -48,7 +53,14 @@ const VerificationsBox: React.FC<VerificationsBoxProps> = ({ verificationItems }
             )}
 
             {prettifiedItems.map((verification, index) => (
-                <VerificationRow key={index} verification={verification} />
+                <VerificationRow
+                    key={index}
+                    verification={verification}
+                    missingBoostAssociation={isMissingBoostAssociation(
+                        verification,
+                        verificationCredential
+                    )}
+                />
             ))}
         </div>
     );

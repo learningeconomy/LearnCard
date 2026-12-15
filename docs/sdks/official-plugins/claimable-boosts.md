@@ -25,7 +25,7 @@ This example shows the minimum setup to generate your first claimable boost link
 
 #### Prerequisites:
 
-- Node.js 20 or later installed.
+- Node.js 24 or later installed.
 - A secure seed phrase for initializing LearnCard. Never hardcode your seed in production code. Use environment variables or a secure secrets management system. For this example, we'll use an environment variable `SECURE_SEED`.
 - A unique ID for your issuer profile (e.g., `my-awesome-org-profile`).
 
@@ -151,7 +151,7 @@ This section provides a comprehensive walkthrough of creating and managing Claim
 
 #### Prerequisites:
 
-- Node.js 20 or later
+- Node.js 24 or later
 - npm, yarn, or Bun
 - A LearnCard Network account (implied by using the plugin with `network: true`)
 - A secure seed phrase for your issuer identity.

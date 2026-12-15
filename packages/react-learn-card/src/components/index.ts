@@ -12,6 +12,7 @@ export * from './CircleCheckButton/index';
 export * from './CircleIcon/index';
 export * from './CourseCard/index';
 export * from './CourseVerticalCard/index';
+export * from './CredentialPlainText/index';
 export * from './FlippyCard/index';
 export * from './GenericCard/index';
 export * from './JobHistoryCard/index';

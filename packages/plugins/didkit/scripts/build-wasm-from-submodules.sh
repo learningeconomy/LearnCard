@@ -59,7 +59,3 @@ mkdir -p "${TARGET_PKG_DIR}"
 for file in didkit_wasm.d.ts didkit_wasm.js didkit_wasm_bg.wasm didkit_wasm_bg.wasm.d.ts; do
     cp "${SOURCE_PKG_DIR}/${file}" "${TARGET_PKG_DIR}/${file}"
 done
-
-# Intentional generation updates the bridge guard alongside the canonical artifact.
-# Ordinary bridge builds use the same script without this flag and remain fail-closed.
-bun "${ROOT_DIR}/packages/learn-card-bridge-http/scripts/sync-didkit.ts" --update-integrity

@@ -30,6 +30,7 @@ const host = vi.hoisted(() => ({
     lifecycleLookupFails: false,
     client: undefined as unknown as import('@tanstack/react-query').QueryClient,
     unreadable: new Set<string>(),
+    suggested: new Set<string>(),
     failAccept: new Set<string>(),
     failAcceptOnce: new Set<string>(),
     failStoreOnce: new Set<string>(),
@@ -47,6 +48,7 @@ const wallet = {
                 credentialUri,
                 contractUri: 'lc:network:test:contract:jota-joti',
                 termsUri: 'lc:network:test:terms:scout',
+                ...(host.suggested.has(credentialUri) ? { action: 'suggest' } : {}),
             })),
         })),
         getMyCredentialLifecycleStatuses: vi.fn(async ({ uris }: { uris: string[] }) => {
@@ -82,7 +84,10 @@ vi.mock('learn-card-base', () => ({
     CredentialCategoryEnum: {},
     contractCategoryNameToCategoryMetadata: vi.fn(),
     newCredsStore: { set: { addNewCreds: vi.fn() } },
-    switchedProfileStore: { use: { switchedDid: () => 'did:web:test:scout' } },
+    switchedProfileStore: {
+        use: { switchedDid: () => 'did:web:test:scout' },
+        get: { switchedDid: () => 'did:web:test:scout' },
+    },
     syncProgressStore: { set: {}, get: {} },
     useToast: () => ({ presentToast: vi.fn() }),
     useWallet: () => ({
@@ -144,6 +149,7 @@ describe('useSyncConsentFlow', () => {
         host.lifecycle.clear();
         host.lifecycleLookupFails = false;
         host.unreadable.clear();
+        host.suggested.clear();
         host.failAccept.clear();
         host.failAcceptOnce.clear();
         host.failStoreOnce.clear();
@@ -222,6 +228,16 @@ describe('useSyncConsentFlow', () => {
         await waitFor(() =>
             expect(storedUris()).toEqual(['urn:test:a:first-write', 'urn:test:a:second-write'])
         );
+    });
+
+    it('never accepts or stores a suggestion, only direct writes (LC-2423)', async () => {
+        host.pending = ['urn:test:s:write', 'urn:test:s:suggestion'];
+        host.suggested.add('urn:test:s:suggestion');
+        renderSync();
+
+        await waitFor(() => expect(storedUris()).toEqual(['urn:test:s:write']));
+        expect(host.accept).toHaveBeenCalledWith({ uri: 'urn:test:s:write' });
+        expect(host.accept).not.toHaveBeenCalledWith({ uri: 'urn:test:s:suggestion' });
     });
 
     it('does not let one unreadable credential block the others', async () => {
@@ -431,6 +447,33 @@ describe('useSyncConsentFlow', () => {
         await waitFor(() => expect(host.stored.has(uri)).toBe(false));
         expect(listedUris()).not.toContain(uri);
         expect(host.addVCtoWallet).toHaveBeenCalledTimes(1);
+    });
+
+    it('refreshes the switched profile skills and IDs after a rollback', async () => {
+        // goblincore r4530368502: rollback invalidation must use the active profile DID.
+        const uri = 'urn:test:k2:rollback-switched-profile';
+        host.pending = [uri];
+        host.lifecycle.set(uri, 'suspended');
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const skillsKey = ['useGetSkills', 'did:web:test:scout'];
+        const idsKey = ['useGetIDs', 'did:web:test:scout'];
+        client.setQueryData(skillsKey, ['stale-skill']);
+        client.setQueryData(idsKey, ['stale-id']);
+        const normalStore = host.addVCtoWallet.getMockImplementation()!;
+        host.addVCtoWallet.mockImplementationOnce(async (args: Record<string, string>) => {
+            await normalStore(args);
+            throw new TypeError('Failed to fetch');
+        });
+        const hook = renderSync(client);
+        await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+        expect(client.getQueryState(skillsKey)?.isInvalidated).toBe(false);
+
+        await act(async () => {
+            await hook.result.current.refetch();
+        });
+        await waitFor(() => expect(host.stored.has(uri)).toBe(false));
+        await waitFor(() => expect(client.getQueryState(skillsKey)?.isInvalidated).toBe(true));
+        expect(client.getQueryState(idsKey)?.isInvalidated).toBe(true);
     });
 
     it('rolls back after an app reload when the store worked, the accept failed, and the issuer then suspended it', async () => {

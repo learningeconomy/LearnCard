@@ -14,6 +14,8 @@ https://docs.learncard.com
 
 ## Install
 
+For Node.js applications, use Node.js 24 or later.
+
 ```bash
 bun add @learncard/init
 ```

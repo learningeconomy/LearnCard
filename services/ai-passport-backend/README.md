@@ -2,22 +2,112 @@
 
 ## Running the Backend
 
-1. Install dependencies:
+Run the steps in this order. Docker Compose reads `.env` (it is the `backend`
+service's `env_file`), so generate it before the first Compose command.
+
+1. Install dependencies (from the repo root):
 
     ```
     bun install
     ```
 
-2. Start Qdrant vector database (required for embeddings storage):
+2. Generate `.env` from Infisical (needs access to the `secret-management` project), from the repo root:
 
     ```
-    docker-compose up -d
+    infisical login
+    bun run env:pull --only=ai-passport
     ```
 
-3. Start the backend service:
+    Or copy `.env.example` to `.env` and fill it in by hand. See
+    [environment-variables.md](../../environment-variables.md#ai-passport-backend).
+    `env:pull` does not write infrastructure settings (`MONGO_URI`, `REDIS_*`). It never
+    copies the container-only `AI_PRIVACY_PYTHON` / `AI_PRIVACY_ASSET_DIR` paths from
+    Infisical or `.env.example` (the Docker image sets them), but it keeps a host override
+    you already have in `.env`. Put host overrides in `.env.local` instead (step 4 and
+    [File extraction on the host](#file-extraction-on-the-host-optional)).
+
+3. Start the local dependencies (Qdrant, Redis, and MongoDB) from this directory:
+
     ```
+    cd services/ai-passport-backend
+    docker compose up -d qdrant redis mongo
+    ```
+
+    Compose publishes Mongo on `27018`, Redis on `6384`, and Qdrant on `6333`.
+    Running `docker compose up -d` with no service names also builds and starts the
+    `backend` container. It runs the API inside Docker with its own connection settings
+    and the image's Python and Tesseract, so skip steps 4 and 5 in that case. Its port is
+    published on the host loopback only, so `curl http://127.0.0.1:3001/health` works from
+    the host. Compose sets `BIND_HOST=0.0.0.0` for that container (the `127.0.0.1` in
+    `.env` is for host runs and would make the published port unreachable).
+
+4. Point the host-run backend at those containers. Still in this directory, create
+   `.env.local` (gitignored; Bun loads it after `.env`, and `env:pull` never
+   overwrites it):
+
+    ```
+    cat > .env.local <<'EOF'
+    MONGO_URI=mongodb://localhost:27018/?replicaSet=rs0&directConnection=true
+    REDIS_HOST=localhost
+    REDIS_PORT=6384
+    EOF
+    ```
+
+5. Optionally confirm the environment passes startup validation, then start the backend
+   service from this directory:
+
+    ```
+    bun run scripts/check-env.ts
     bun run dev
     ```
+
+### File extraction on the host (optional)
+
+The host-run backend starts and passes `/health` without any of this, but document and
+image extraction (`POST /credentials/parse-file`) fails until a Python environment and
+Tesseract are available. The Compose `backend` image already has both. The requirements
+come from `privacy/requirements.txt`, `privacy/install.sh` and `privacy/processor.py`:
+
+- **Python 3.11 or newer.** Pillow 13.0.0 requires it (the Docker image's Debian
+  `python3` is 3.13).
+- **Python packages** from `privacy/requirements.txt`: `Pillow==13.0.0`,
+  `pypdfium2==4.30.0`, `defusedxml==0.7.1`.
+- **`tesseract` on `PATH`** with a language pack for every code in
+  `AI_PRIVACY_OCR_LANGUAGES`. The default is
+  `eng+spa+fra+deu+por+ita+ara+rus+hin+chi_sim+chi_tra+jpn+kor`. The worker checks
+  `tesseract --list-langs` at startup and refuses to start if one is missing. To install
+  fewer packs, set a shorter `AI_PRIVACY_OCR_LANGUAGES` in `.env.local`.
+
+Install Tesseract with its language packs (these need root; `privacy/install.sh` uses
+the same Debian list for the Docker image):
+
+```
+# Debian / Ubuntu
+sudo apt-get install python3 python3-venv tesseract-ocr \
+  tesseract-ocr-{eng,spa,fra,deu,por,ita,ara,rus,hin,chi-sim,chi-tra,jpn,kor}
+
+# Arch
+sudo pacman -S python tesseract \
+  tesseract-data-{eng,spa,fra,deu,por,ita,ara,rus,hin,chi_sim,chi_tra,jpn,kor}
+
+# macOS (Homebrew)
+brew install python tesseract tesseract-lang
+```
+
+Then create a virtual environment outside the repo and point the backend at it. Run these
+from this directory; `AI_PRIVACY_PYTHON` must be an absolute path:
+
+```
+python3 -m venv "$HOME/.local/share/ai-passport-privacy"
+"$HOME/.local/share/ai-passport-privacy/bin/python" -m pip install -r privacy/requirements.txt
+echo "AI_PRIVACY_PYTHON=$HOME/.local/share/ai-passport-privacy/bin/python" >> .env.local
+```
+
+`AI_PRIVACY_ASSET_DIR` can stay unset on the host: the backend then uses this directory's
+`privacy/` folder, which contains `processor.py`. Set it only if you keep `processor.py`
+somewhere else. Both variables work in `.env` too; `env:pull` keeps the host values already
+there and drops the `/opt/ai-privacy/...` container paths. To check the setup, run
+`bun test privacy/runtime.test.ts` (real parsers and Tesseract, no network).
 
 ## HTTP upload resource limits
 
@@ -454,7 +544,7 @@ the AWS account and runs fixed synthetic
 Guardrail fixtures before browser E2E; those fixtures do not exercise production
 consent, and `DRAFT` cannot replace the reviewed immutable numeric version.
 
-Generation now uses the OpenAI SDK Responses API at the approved US Runtime endpoint, exact `us.openai.gpt-6.1-sol`/`us.openai.gpt-6-luna` profiles, and short-term bearer tokens. Runtime Responses requires scoped model inference/streaming grants **and** `bedrock:InvokeModel` on the account's default project. No IAM policy is changed by this PR.
+Generation now uses the OpenAI SDK Responses API at the approved US Runtime endpoint, exact `us.openai.gpt-6.2-sol`/`us.openai.gpt-6-luna` profiles, and short-term bearer tokens. Runtime Responses requires scoped model inference/streaming grants **and** `bedrock:InvokeModel` on the account's default project. No IAM policy is changed by this PR.
 
 Sol chat/planning keep medium defaults and accept low/medium/high/xhigh/max; Luna formatting/title retain none. Responses sends `reasoning: { effort }` without downshifting. Unknown models and unsupported efforts reject before requests. Generation resolves tokens per request, prefers configured Fly web identity, redacts credential-provider failures, sets `store: false`, disables SDK retries and suppresses ambient OpenAI org/project headers. Embeddings default to Nova 1024 (`EMBEDDINGS_PROVIDER=bedrock`, or unset with Bedrock generation); legacy OpenAI 1536 is the `EMBEDDINGS_PROVIDER=openai` local-dev opt-in and the rollback target of the `EMBEDDINGS_*_GENERATION` controls. `OPENAI_API_KEY` is required only when OpenAI is actually used.
 

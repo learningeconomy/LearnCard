@@ -87,6 +87,152 @@ const readTimings = async path => {
             : [];
     });
 };
+// startup-failure.json carries raw errors and log paths. Only fixed service names and Docker states leave the runner.
+const services = [
+    'brain',
+    'cloud',
+    'api',
+    'neo4j',
+    'mongodb',
+    'redis',
+    'redis2',
+    'redis3',
+    'elasticmq',
+];
+const containerStatuses = [
+    'created',
+    'running',
+    'paused',
+    'restarting',
+    'removing',
+    'exited',
+    'dead',
+];
+const healthStatuses = ['starting', 'healthy', 'unhealthy'];
+
+// Readiness reports also contain authentication tokens, paths, URLs and arbitrary
+// error text. Never publish those fields or dynamically supplied probe names.
+const readinessProbeNames = [
+    ...services,
+    'brainDid',
+    'cloudDid',
+    'apiDid',
+    'brainHostGatewayDid',
+    'cloudHostGatewayDid',
+    'apiHostGatewayDid',
+    'notificationQueue',
+    'frontend',
+];
+const probeStatus = (value, field) => {
+    if (value === undefined) return 'missing';
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return 'unknown';
+    if (!Object.hasOwn(value, field)) return 'missing';
+    return typeof value[field] === 'boolean' ? value[field] : 'unknown';
+};
+const readReadinessProbes = async path => {
+    let report;
+    try {
+        report = JSON.parse(await readFile(path, 'utf8'));
+    } catch (error) {
+        if (error.code === 'ENOENT' || error instanceof SyntaxError) return null;
+        throw error;
+    }
+    if (
+        !report ||
+        typeof report !== 'object' ||
+        Array.isArray(report) ||
+        !report.services ||
+        typeof report.services !== 'object' ||
+        Array.isArray(report.services)
+    )
+        return null;
+    const containerCountMatches = !Object.hasOwn(report, 'containers')
+        ? 'missing'
+        : Array.isArray(report.containers)
+          ? report.containers.length === services.length
+          : 'unknown';
+    return [
+        { probe: 'overall', status: probeStatus(report, 'ok') },
+        { probe: 'containerCountMatches', status: containerCountMatches },
+        { probe: 'frontendProcess', status: probeStatus(report, 'frontend') },
+        ...readinessProbeNames.map(probe => ({
+            probe,
+            status: probeStatus(report.services[probe], 'ok'),
+        })),
+        { probe: 'frontend.fatal', status: probeStatus(report.services.frontend, 'fatal') },
+        ...['brain', 'cloud', 'api', 'neo4j', 'mongodb'].map(service => ({
+            probe: `${service}.portOwned`,
+            status: probeStatus(report.services[service], 'portOwned'),
+        })),
+        ...['brain', 'cloud', 'api'].map(service => ({
+            probe: `${service}.imageOwned`,
+            status: probeStatus(report.services[service], 'imageOwned'),
+        })),
+    ];
+};
+
+// The frontend writes partial timing records while warmup is still running, so
+// the last started stage remains visible even if CI kills it at the deadline.
+const warmupPhases = [
+    'warmup-seed',
+    'warmup-seed-idle',
+    'warmup-prime',
+    'warmup-prime-idle',
+    'warmup-http-crawl',
+    'warmup-final-idle',
+    'warmup-total',
+];
+const readWarmupTimings = async path => {
+    let records;
+    try {
+        records = JSON.parse(await readFile(path, 'utf8'));
+    } catch (error) {
+        if (error.code === 'ENOENT' || error instanceof SyntaxError) return [];
+        throw error;
+    }
+    if (!Array.isArray(records)) return [];
+    return warmupPhases.flatMap(phase => {
+        const record = records.find(value => value?.phase === phase);
+        return record
+            ? [
+                  {
+                      phase,
+                      status: statuses.includes(record.status) ? record.status : 'unknown',
+                      durationMs: duration(record.durationMs),
+                  },
+              ]
+            : [];
+    });
+};
+const readStartupFailure = async path => {
+    let report;
+    try {
+        report = JSON.parse(await readFile(path, 'utf8'));
+    } catch (error) {
+        if (error.code === 'ENOENT' || error instanceof SyntaxError) return null;
+        throw error;
+    }
+    const failures = Array.isArray(report?.failures) ? report.failures : [];
+    return services.flatMap(service => {
+        const failure = failures.find(value => value?.service === service);
+        if (!failure) return [];
+        const state = failure.state;
+        return [
+            {
+                service,
+                status:
+                    state === 'missing'
+                        ? 'missing'
+                        : containerStatuses.includes(state?.Status)
+                          ? state.Status
+                          : 'unknown',
+                health: healthStatuses.includes(state?.Health?.Status)
+                    ? state.Health.Status
+                    : 'none',
+            },
+        ];
+    });
+};
 const formatDuration = value => {
     if (value === null) return '—';
     const tenths = Math.round(value / 100);
@@ -131,6 +277,9 @@ const summary = {
     commandOutcomes,
     teardown: outcome(process.env.TEARDOWN_OUTCOME),
     startupTimings: await readTimings(join(directory, 'startup-timings.json')),
+    startupFailure: await readStartupFailure(join(directory, 'startup-failure.json')),
+    readinessProbes: await readReadinessProbes(join(directory, 'readiness.json')),
+    warmupTimings: await readWarmupTimings(join(directory, 'warmup-timings.json')),
     startupCommands: await commandTimings('startup'),
     scriptCommands: await commandTimings('scripts'),
     reports: [],
@@ -195,9 +344,35 @@ const timingTable = timings => {
         lines.push(`| ${timing.phase} | ${timing.status} | ${formatDuration(timing.durationMs)} |`);
     lines.push('');
 };
+if (summary.startupFailure) {
+    lines.push('## Startup failure', '');
+    if (!summary.startupFailure.length) lines.push('No container was reported unhealthy.', '');
+    else {
+        lines.push('| Service | Container | Health |', '| --- | --- | --- |');
+        for (const value of summary.startupFailure)
+            lines.push(`| ${value.service} | ${value.status} | ${value.health} |`);
+        lines.push('');
+    }
+}
 if (summary.startupTimings.length) {
     lines.push('## Service startup breakdown', '');
     timingTable(summary.startupTimings);
+}
+if (summary.readinessProbes) {
+    lines.push('## Last completed readiness probes', '', '| Probe | Result |', '| --- | --- |');
+    for (const value of summary.readinessProbes) lines.push(`| ${value.probe} | ${value.status} |`);
+    lines.push('');
+}
+if (summary.warmupTimings.length) {
+    lines.push(
+        '## Frontend warmup breakdown',
+        '',
+        'Running durations are the last observed values and may be stale if the frontend stops responding.',
+        ''
+    );
+    timingTable(summary.warmupTimings);
+} else if (summary.readinessProbes) {
+    lines.push('## Frontend warmup breakdown', '', 'Frontend warmup timings unavailable.', '');
 }
 for (const [label, commands] of [
     ['Startup command', summary.startupCommands],

@@ -4,7 +4,7 @@
     "private": true,
     "description": "Isolated, locked Nx graph tooling for mock E2E eligibility; kept outside Bun workspaces.",
     "dependencies": {
-        "nx": "23.2.1",
+        "nx": "24.0.7",
         "typescript": "5.9.3"
     }
 }

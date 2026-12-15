@@ -35,6 +35,36 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('brain-service serverless provider environment', () => {
+    it('binds readable delivery to its retained KMS key and never forwards the local wrapping key', () => {
+        const service = load(
+            readFileSync(new URL('../../serverless.yml', import.meta.url), 'utf8')
+        );
+        const key = service.resources.Resources.ReadableDeliveryKey;
+        expect(key.DeletionPolicy).toBe('Retain');
+        expect(key.Properties.EnableKeyRotation).toBe(true);
+        const cryptographicPolicy = key.Properties.KeyPolicy.Statement.find(
+            (statement: { Sid: string }) => statement.Sid === 'ReadableDeliveryEncryption'
+        );
+        expect(cryptographicPolicy).toMatchObject({
+            Principal: { AWS: { 'Fn::GetAtt': ['IamRoleLambdaExecution', 'Arn'] } },
+            Action: ['kms:Encrypt', 'kms:Decrypt'],
+            Condition: {
+                StringEquals: { 'kms:EncryptionContext:purpose': 'learncard-readable-delivery-v1' },
+            },
+        });
+        const env = functions.provider({
+            env: {
+                NODE_ENV: 'production',
+                READABLE_DELIVERY_LOCAL_KEY: 'synthetic-local-only',
+                READABLE_DELIVERY_KMS_KEY_ARN: 'override',
+            },
+        });
+        expect(env.READABLE_DELIVERY_KMS_KEY_ARN).toEqual({
+            'Fn::GetAtt': ['ReadableDeliveryKey', 'Arn'],
+        });
+        expect(env).not.toHaveProperty('READABLE_DELIVERY_LOCAL_KEY');
+    });
+
     it('routes the shared notifications worker through NAT to the internet', () => {
         const service = load(
             readFileSync(new URL('../../serverless.yml', import.meta.url), 'utf8')
@@ -129,6 +159,35 @@ describe('brain-service serverless provider environment', () => {
         expect(result.NEO4J_PASSWORD).toBe('neo4j-password');
         expect(result.SHARE_LINK_REQUEST_HASH_SECRET).toBe('hash-secret');
         expect(result.RUNTIME_SECRETS_ID).toBeUndefined();
+    });
+
+    it('forwards Recognition fallback settings only for opted-in LearnCard staging', () => {
+        const recognition = {
+            RECOGNITION_OAUTH_ISSUER_URL: 'https://issuer.example/recognition/oauth',
+            RECOGNITION_RESOURCE_URL: 'https://recognition.example/',
+            RECOGNITION_SITE_URL: 'https://learncard.example',
+            RECOGNITION_OAUTH_BROKER_KEY: 'fixture-broker',
+            RECOGNITION_OAUTH_SIGNING_KEY: 'fixture-signer',
+        };
+        const staging = { stage: 'dev' };
+        const env: NodeJS.ProcessEnv = { NODE_ENV: 'test', ...recognition };
+        expect(functions.provider({ options: staging, env })).toMatchObject(recognition);
+        const disabled = [
+            functions.provider({ options: staging, env: { NODE_ENV: 'test' } }),
+            functions.provider({ env }),
+            functions.provider({ options: { stage: 'production' }, env }),
+            functions.provider({
+                options: staging,
+                env: { ...env, CONFIG_TENANT: 'scout' },
+            }),
+            functions.provider({
+                options: staging,
+                env: { ...env, RUNTIME_SECRETS_ID: 'staging-bundle' },
+            }),
+        ];
+        for (const result of disabled) {
+            for (const key of Object.keys(recognition)) expect(result).not.toHaveProperty(key);
+        }
     });
 
     it('never forwards Sentry build credentials or non-secret allowlists as fallbacks', () => {

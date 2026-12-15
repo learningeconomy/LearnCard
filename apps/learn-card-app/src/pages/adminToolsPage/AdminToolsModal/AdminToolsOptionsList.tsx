@@ -1,8 +1,10 @@
 import React from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useFlags } from 'launchdarkly-react-client-sdk';
 import { useModal, useGetProfile, switchedProfileStore } from 'learn-card-base';
 
+import { useIsProfileRestoring } from 'learn-card-base/auth-status/useIsProfileRestoring';
+import { SkeletonBlock } from 'learn-card-base/components/skeleton/SkeletonBlock';
 import AdminToolOptionsListItem from './AdminToolsOptionsListItem';
 import SlimCaretRight from '../../../components/svgs/SlimCaretRight';
 import * as m from '../../../paraglide/messages.js';
@@ -17,11 +19,12 @@ import { LearnCardRolesEnum } from '../../../components/onboarding/onboarding.he
 export const AdminToolOptionsList: React.FC<{ shortCircuitDevTool?: AdminToolOptionsEnum }> = ({
     shortCircuitDevTool,
 }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const flags = useFlags();
     const { closeAllModals } = useModal();
     const { data: lcNetworkProfile } = useGetProfile();
     const profileType = switchedProfileStore.use.profileType();
+    const profileRestoring = useIsProfileRestoring();
 
     const userRole = lcNetworkProfile?.role as LearnCardRolesEnum | undefined;
     const canAccessDevTools =
@@ -56,7 +59,7 @@ export const AdminToolOptionsList: React.FC<{ shortCircuitDevTool?: AdminToolOpt
                         <li
                             onClick={() => {
                                 closeAllModals();
-                                history.push('/app-store/developer');
+                                navigate('/app-store/developer');
                             }}
                             role="button"
                             className="w-full flex items-center justify-between py-[15px] cursor-pointer border-b border-grayscale-200 last:border-b-0"
@@ -84,7 +87,13 @@ export const AdminToolOptionsList: React.FC<{ shortCircuitDevTool?: AdminToolOpt
                         {m['adminTools.developerTools']()}
                     </h4>
                 </div>
-                {canAccessDevTools ? (
+                {profileRestoring && !canAccessDevTools ? (
+                    // The role decides between the tools and the locked notice, and isn't known yet.
+                    <div aria-busy="true" className="w-full flex flex-col gap-3 py-4">
+                        <SkeletonBlock className="h-[24px] w-2/3 rounded-md" />
+                        <SkeletonBlock className="h-[18px] w-full rounded-md" />
+                    </div>
+                ) : canAccessDevTools ? (
                     <div className="w-full flex items-center justify-start">
                         <ul className="w-full">
                             {filteredDeveloperToolOptions.map(option => (

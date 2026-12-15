@@ -20,10 +20,6 @@ vi.mock('@learncard/sss-key-manager', () => ({
     isWebAuthnSupported: () => true,
 }));
 
-vi.mock('@ionic/react', () => ({
-    IonIcon: ({ className }: { className?: string }) => <span className={className} />,
-}));
-
 vi.mock('learn-card-base', async () => ({
     getLogger: () => ({ error: vi.fn() }),
     isSameEscrowPinError: (await import('learn-card-base/auth-coordinator/errors'))
@@ -72,6 +68,18 @@ const renderModal = (
 };
 
 describe('RecoverySetupModal prompt integration', () => {
+    it('says why it opened on its own', () => {
+        renderModal('passkey', vi.fn(), { initialMethod: undefined, reason: 'shared-contact' });
+        expect(screen.getByTestId('recovery-setup-reason')).toHaveTextContent(
+            "Your school email is now also used by another account, so we can't send reset codes there."
+        );
+    });
+
+    it('shows no reason line when opened by the user', () => {
+        renderModal('passkey', vi.fn(), { initialMethod: undefined });
+        expect(screen.queryByTestId('recovery-setup-reason')).not.toBeInTheDocument();
+    });
+
     it.each([false, true])(
         'PIN settings (existing PIN: %s) retry activation without re-saving',
         async hasPin => {
@@ -422,6 +430,26 @@ describe('RecoverySetupModal prompt integration', () => {
 
         await waitFor(() => expect(props.onSetupPasskey).toHaveBeenCalledOnce());
         expect(onCompleted).toHaveBeenCalledWith('passkey');
+    });
+
+    it('starts the passkey prompt on open when the caller already asked for it', async () => {
+        const { onCompleted, props } = renderModal('passkey', vi.fn(), { autoStart: true });
+
+        await waitFor(() => expect(props.onSetupPasskey).toHaveBeenCalledOnce());
+        expect(onCompleted).toHaveBeenCalledWith('passkey');
+    });
+
+    it('generates the phrase on open when the caller already asked for it, once', async () => {
+        const { onCompleted, props } = renderModal('phrase', vi.fn(), { autoStart: true });
+
+        await waitFor(() => expect(props.onGeneratePhrase).toHaveBeenCalledOnce());
+        expect(await screen.findByRole('button', { name: 'Next: check it' })).toBeInTheDocument();
+        expect(onCompleted).not.toHaveBeenCalled();
+    });
+
+    it('waits for the user without autoStart', () => {
+        const { props } = renderModal('passkey');
+        expect(props.onSetupPasskey).not.toHaveBeenCalled();
     });
 
     it('waits for phrase confirmation before reporting completion', async () => {

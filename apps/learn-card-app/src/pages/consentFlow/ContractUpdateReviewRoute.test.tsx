@@ -1,6 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ContractHelpers from '@learncard/helpers';
 import ContractUpdateReviewRoute from './ContractUpdateReviewRoute';
@@ -196,7 +196,7 @@ describe('ContractUpdateReviewRoute', () => {
         state.profileLoading = false;
         state.records = [];
         showRoute();
-        expect(screen.getByRole('main').querySelector('ion-spinner')).not.toBeNull();
+        expect(within(screen.getByRole('main')).getByRole('progressbar')).toBeTruthy();
         expect(screen.queryByText('This update is no longer available.')).toBeNull();
     });
 });

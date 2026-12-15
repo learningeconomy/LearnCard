@@ -25,6 +25,7 @@ const Flipped = UntypedFlipped as unknown as React.FC<FlippedComponentProps>;
 export type VCIDDisplayCardProps = {
     credential: VC | BoostAchievementCredential;
     verificationItems: VerificationItem[];
+    customBackFaceVerifications?: React.ReactNode;
     getFileMetadata?: (url: string) => MediaMetadata;
     getVideoMetadata?: (url: string) => VideoMetadata;
     onMediaAttachmentClick?: (url: string, type: 'photo' | 'document' | 'video' | 'link') => void;
@@ -56,6 +57,7 @@ export type VCIDDisplayCardProps = {
 export const VCIDDisplayCard: React.FC<VCIDDisplayCardProps> = ({
     credential,
     verificationItems,
+    customBackFaceVerifications,
     getFileMetadata,
     getVideoMetadata,
     onMediaAttachmentClick,
@@ -130,6 +132,7 @@ export const VCIDDisplayCard: React.FC<VCIDDisplayCardProps> = ({
                                 <VC2BackFace
                                     credential={credential}
                                     verificationItems={verificationItems}
+                                    customBackFaceVerifications={customBackFaceVerifications}
                                     issueHistory={issueHistory}
                                     getFileMetadata={getFileMetadata}
                                     getVideoMetadata={getVideoMetadata}

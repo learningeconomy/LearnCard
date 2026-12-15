@@ -6,7 +6,9 @@ When an organization refers you to a partner, an invitation appears in Alerts. I
 
 **Decline** asks for confirmation and records your decision. **Not Now** closes details, and the close button dismisses the alert. Both leave the invitation pending. Find dismissed invitations in **Privacy & Data → Pending invitations**.
 
-After connecting, Privacy & Data shows the receiving organizations and lets you update permissions or stop sharing. Stopping access prevents future sharing; organizations may retain copies already received. A partner's newly issued credential becomes available to those organizations after you claim it and the app synchronizes it under your permissions.
+After connecting, Privacy & Data shows the receiving organizations and lets you update permissions or stop sharing. Stopping access prevents future sharing; organizations may retain copies already received.
+
+While the app is active, it automatically adds credentials that the partner is already allowed to write to your account. Suggested credentials wait for you to accept them. Adding a credential does not automatically share it: the app shares it only under your current permissions. With ongoing sharing and all credentials selected for its category, the app shares new outcomes when it next synchronizes. If you share only selected credentials, select the new outcome before sharing it. Sharing stops when access expires or you stop it. One-time access does not enable ongoing sharing, and updates can wait until you reopen the app.
 
 Choosing all credentials in a category includes credentials from any source in that category. Select individual credentials when you want to limit that access.
 

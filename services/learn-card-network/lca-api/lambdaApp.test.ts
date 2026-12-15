@@ -33,6 +33,7 @@ vi.mock('./src/config/environment', () => ({ environment: {} }));
 vi.mock('./src/helpers/serverlessApplication', () => ({ toServerlessApplication: () => ({}) }));
 vi.mock('./src/models', () => handlers);
 vi.mock('./src/jobs/escrowHoldReminders', () => ({ runEscrowHoldReminders: vi.fn() }));
+vi.mock('./src/jobs/accountDeletionRetry', () => ({ runAccountDeletionRetry: vi.fn() }));
 vi.mock('./src/jobs/escrowBlobRewrap', () => ({ runEscrowBlobRewrap: vi.fn() }));
 vi.mock('./src/services/escrow-enclave', () => ({ checkEscrowRemoteConfig: vi.fn() }));
 

@@ -45,7 +45,7 @@ Each credential or presentation entry MAY reference an encrypted \`index-record\
 
 ## Restore vs import
 
-\`restoreLearnCardFromBundle(...)\` decrypts \`keys/private-key-seed.txt.enc\` and passes that seed to \`initLearnCard(...)\`. It recreates the original wallet identity; it does not upload payloads or recreate index records.
+\`restoreLearnCardFromBundle(...)\` decrypts \`keys/private-key-seed.txt.enc\` and passes that seed to \`initLearnCard(...)\`. It preserves the Ed25519 key and DID; secp256k1 and Ethereum identifiers are re-derived from the seed and may differ from wallets created before the HKDF change; it does not upload payloads or recreate index records.
 
 \`importLearnCardBundle(...)\` decrypts credential and presentation payloads, uploads them to the target wallet's LearnCloud store, and recreates index records from the encrypted \`index-record\` companions.
 

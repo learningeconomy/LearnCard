@@ -1,0 +1,12 @@
+# Synthetic profile IDs for a local example. Use a dedicated recipient for each integration.
+issuer:
+    profileId: example-program
+    displayName: Example Program
+    signingAuthority: { type: learncard-hosted, name: example-signer }
+referralRecipients:
+    - { profileId: example-referrer, displayName: Example Referrer }
+referralPrograms:
+    - name: Example training referral
+      partner: example-program
+      referrers: [example-referrer]
+      outcomes: { mode: learner-uploaded }

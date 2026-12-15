@@ -1,8 +1,27 @@
 name: Nx main artifact producer
 
-# Deliberately manual: no paid backend or recurring warm-up workload.
+# Refresh on changes to audited inputs, and periodically before artifacts expire.
+# Manual dispatch is retained for recovery and live verification.
 on:
     workflow_dispatch:
+    schedule:
+        - cron: '23 5 * * *'
+    push:
+        branches: [main]
+        paths:
+            - 'packages/learn-card-core/**'
+            - 'packages/learn-card-helpers/**'
+            - 'packages/learn-card-types/**'
+            - 'tools/executors/workspace/run-command/**'
+            - 'scripts/nx-artifact-cache/**'
+            - '.github/actions/setup/**'
+            - '.github/workflows/nx-artifact-producer.yml'
+            - 'package.json'
+            - 'bun.lock'
+            - 'bunfig.toml'
+            - 'nx.json'
+            - 'tsconfig*.json'
+            - '.nvmrc'
 
 permissions:
     contents: read

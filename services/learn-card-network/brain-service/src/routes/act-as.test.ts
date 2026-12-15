@@ -11,7 +11,11 @@ const mocks = vi.hoisted(() => ({
     verifyPresentation: vi.fn(),
     isAuthGrantAssociatedWithProfile: vi.fn(),
     getAuthGrantById: vi.fn(),
+    createAuthGrant: vi.fn(),
+    associateAuthGrantWithProfile: vi.fn(),
     updateAuthGrant: vi.fn(),
+    isChallengeValidForDid: vi.fn(),
+    invalidateChallengeForDid: vi.fn(),
 }));
 
 vi.mock('@accesslayer/profile/read', () => ({
@@ -26,7 +30,16 @@ vi.mock('@accesslayer/auth-grant/read', () => ({
     isAuthGrantAssociatedWithProfile: mocks.isAuthGrantAssociatedWithProfile,
     getAuthGrantById: mocks.getAuthGrantById,
 }));
+vi.mock('@accesslayer/auth-grant/create', () => ({ createAuthGrant: mocks.createAuthGrant }));
+vi.mock('@accesslayer/auth-grant/relationships/create', () => ({
+    associateAuthGrantWithProfile: mocks.associateAuthGrantWithProfile,
+}));
 vi.mock('@accesslayer/auth-grant/update', () => ({ updateAuthGrant: mocks.updateAuthGrant }));
+vi.mock('@cache/challenges', async importOriginal => ({
+    ...(await importOriginal<typeof import('@cache/challenges')>()),
+    isChallengeValidForDid: mocks.isChallengeValidForDid,
+    invalidateChallengeForDid: mocks.invalidateChallengeForDid,
+}));
 vi.mock('@helpers/learnCard.helpers', () => ({
     getEmptyLearnCard: async () => ({ invoke: { verifyPresentation: mocks.verifyPresentation } }),
 }));
@@ -59,7 +72,7 @@ const context = (overrides: Partial<Context> = {}): Context => ({
     domain,
     tenant: resolveTenantFromRequest({}),
     actAs: target.profileId,
-    user: { did: manager.did, isChallengeValid: true, scope: '*:*' },
+    user: { did: manager.did, isChallengeValid: true, isHolderVerified: true, scope: '*:*' },
     ...overrides,
 });
 
@@ -235,5 +248,144 @@ describe('auth grant actAs is immutable', () => {
             caller.updateAuthGrant({ id: grant.id, updates: { description: 'renamed' } })
         ).resolves.toBe(true);
         expect(mocks.updateAuthGrant).toHaveBeenCalledWith(grant, { description: 'renamed' });
+    });
+});
+
+describe('recognition draft grant provisioning', () => {
+    const templateScope = 'recognition:draft:6fef0474-c684-4b44-9f36-7b2ff21f8a8f';
+    const otherTemplateScope = 'recognition:draft:f70c8e3a-2b86-4f2f-a06d-6966cd9628e4';
+    const grantId = 'draft-grant-1';
+
+    beforeEach(() => {
+        mocks.createAuthGrant.mockResolvedValue({ id: grantId });
+        mocks.associateAuthGrantWithProfile.mockResolvedValue(true);
+    });
+
+    it.each([templateScope, `${templateScope} ${otherTemplateScope}`])(
+        'creates a grant for exact template scopes: %s',
+        async scope => {
+            mocks.isChallengeValidForDid.mockResolvedValue(true);
+            const payload = Buffer.from(
+                JSON.stringify({
+                    iss: manager.did,
+                    vp: { holder: manager.did },
+                    nonce: 'sign-in-challenge',
+                })
+            ).toString('base64url');
+            const ctx = await createContext({
+                req: { headers: new Map([['authorization', `Bearer e30.${payload}.signature`]]) },
+            });
+            const caller = authGrantsRouter.createCaller(ctx);
+            await expect(caller.addAuthGrant({ name: 'Scheduled drafts', scope })).resolves.toBe(
+                grantId
+            );
+            expect(mocks.createAuthGrant).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    name: 'Scheduled drafts',
+                    scope,
+                    status: 'active',
+                    challenge: expect.stringMatching(/^auth-grant:recognition:draft:.+/),
+                })
+            );
+            expect(mocks.associateAuthGrantWithProfile).toHaveBeenCalledWith(
+                grantId,
+                manager.profileId
+            );
+        }
+    );
+
+    it('requires the verified signer to match the holder for draft grant provisioning', async () => {
+        mocks.isChallengeValidForDid.mockResolvedValue(true);
+        const payload = Buffer.from(
+            JSON.stringify({
+                iss: 'did:key:different-signer',
+                vp: { holder: manager.did },
+                nonce: 'sign-in-challenge',
+            })
+        ).toString('base64url');
+        const ctx = await createContext({
+            req: { headers: new Map([['authorization', `Bearer e30.${payload}.signature`]]) },
+        });
+        const caller = authGrantsRouter.createCaller(ctx);
+
+        await expect(
+            caller.addAuthGrant({ name: 'Scheduled drafts', scope: templateScope })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        expect(mocks.createAuthGrant).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        'recognition:*',
+        'recognition:draft',
+        'recognition:draft:*',
+        'recognition:draft:invalid-uuid',
+        `${templateScope}:extra`,
+        `${templateScope} boosts:write`,
+        `*:* ${templateScope}`,
+    ])('rejects an invalid or mixed scope: %s', async scope => {
+        const caller = authGrantsRouter.createCaller(context({ actAs: undefined }));
+        await expect(
+            caller.addAuthGrant({ name: 'Scheduled drafts', scope })
+        ).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
+        });
+        expect(mocks.createAuthGrant).not.toHaveBeenCalled();
+        expect(mocks.associateAuthGrantWithProfile).not.toHaveBeenCalled();
+    });
+
+    it.each(['authGrants:write', '*:*'])(
+        'allows ordinary grants but rejects draft provisioning from an API grant with %s',
+        async scope => {
+            const challenge = `${AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX}provisioner`;
+            mocks.grant.mockResolvedValue({ isChallengeValid: true, scope });
+            const payload = Buffer.from(
+                JSON.stringify({ iss: manager.did, vp: { holder: manager.did }, nonce: challenge })
+            ).toString('base64url');
+            const ctx = await createContext({
+                req: { headers: new Map([['authorization', `Bearer e30.${payload}.signature`]]) },
+            });
+
+            const caller = authGrantsRouter.createCaller(ctx);
+            await expect(
+                caller.addAuthGrant({ name: 'Scheduled drafts', scope: templateScope })
+            ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+            expect(mocks.grant).toHaveBeenCalledWith(challenge, manager.did);
+            expect(mocks.createAuthGrant).not.toHaveBeenCalled();
+
+            await expect(
+                caller.addAuthGrant({ name: 'Inbox', scope: 'inbox:write' })
+            ).resolves.toBe(grantId);
+        }
+    );
+
+    it('rejects a draft grant with an actAs policy', async () => {
+        const caller = authGrantsRouter.createCaller(context({ actAs: undefined }));
+        await expect(
+            caller.addAuthGrant({ name: 'Scheduled drafts', scope: templateScope, actAs: '*' })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+        expect(mocks.createAuthGrant).not.toHaveBeenCalled();
+    });
+
+    it('rejects provisioning while acting as a managed profile', async () => {
+        const caller = authGrantsRouter.createCaller(context());
+        await expect(
+            caller.addAuthGrant({ name: 'Scheduled drafts', scope: templateScope })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        expect(mocks.getProfilesThatManageAProfile).toHaveBeenCalledWith(target.profileId);
+        expect(mocks.createAuthGrant).not.toHaveBeenCalled();
+    });
+
+    it('still creates an ordinary grant with its standard challenge and actAs policy', async () => {
+        const caller = authGrantsRouter.createCaller(context({ actAs: undefined }));
+        await expect(
+            caller.addAuthGrant({ name: 'Inbox', scope: 'inbox:write', actAs: target.profileId })
+        ).resolves.toBe(grantId);
+        expect(mocks.createAuthGrant).toHaveBeenCalledWith(
+            expect.objectContaining({
+                scope: 'inbox:write',
+                actAs: target.profileId,
+                challenge: expect.stringMatching(/^auth-grant:[0-9a-f-]+$/),
+            })
+        );
     });
 });

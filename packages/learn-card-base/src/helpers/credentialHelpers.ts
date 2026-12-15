@@ -1,3 +1,4 @@
+import { isProfileFieldCategory } from '../config/profileFields';
 import moment from 'moment';
 import {
     UnsignedVC,
@@ -8,6 +9,7 @@ import {
     Image,
     Boost,
     Profile,
+    VC2EvidenceValidator,
 } from '@learncard/types';
 import {
     LER_RS_TYPE_URI_V45,
@@ -433,7 +435,11 @@ export const CATEGORY_MAP: Record<
 
 // unwrapBoost helper returns inner vc of boost or if normal vc returns vc
 export const unwrapBoostCredential = (vc?: VC | UnsignedVC) => {
-    if (vc?.type?.includes('CertifiedBoostCredential') && vc?.boostCredential) {
+    if (
+        Array.isArray(vc?.type) &&
+        vc.type.includes('CertifiedBoostCredential') &&
+        vc.boostCredential
+    ) {
         return vc.boostCredential;
     } else {
         return vc;
@@ -441,7 +447,11 @@ export const unwrapBoostCredential = (vc?: VC | UnsignedVC) => {
 };
 
 export const isBoostCredential = (vc: VC | UnsignedVC) => {
-    if (vc?.type?.includes('CertifiedBoostCredential') && vc?.boostCredential) {
+    if (
+        Array.isArray(vc?.type) &&
+        vc.type.includes('CertifiedBoostCredential') &&
+        vc.boostCredential
+    ) {
         return true;
     } else {
         return false;
@@ -449,7 +459,7 @@ export const isBoostCredential = (vc: VC | UnsignedVC) => {
 };
 
 export const isClrCredential = (vc: VC | UnsignedVC) => {
-    return vc?.type?.includes('ClrCredential');
+    return Array.isArray(vc?.type) && vc.type.includes('ClrCredential');
 };
 export const isEndorsementCredential = (vc: VC | UnsignedVC) => {
     return vc?.type?.includes('EndorsementCredential');
@@ -550,9 +560,27 @@ export const getDefaultCategoryForCredential = (
 ): CredentialCategory => {
     const _credential = unwrapBoostCredential(credential);
 
+    if (
+        Array.isArray(_credential?.type) &&
+        _credential.type.includes('VerifiableData') &&
+        !Array.isArray(_credential.credentialSubject)
+    ) {
+        const key = _credential.credentialSubject?.dataKey;
+        const issuer =
+            typeof _credential.issuer === 'string' ? _credential.issuer : _credential.issuer?.id;
+        if (
+            typeof issuer === 'string' &&
+            issuer.startsWith('did:') &&
+            issuer === _credential.credentialSubject?.id &&
+            isProfileFieldCategory(key)
+        )
+            return key as CredentialCategory;
+    }
+
     // An explicit `lc:category` display-hint tag is a deliberate issuer choice and takes priority over all type inference below.
     const lcCategory = parseLcTags(getCredentialSubjectAchievement(_credential)?.tag).category;
-    if (lcCategory) return lcCategory as CredentialCategory;
+    if (lcCategory && !lcCategory.startsWith('VerifiableData:'))
+        return lcCategory as CredentialCategory;
 
     // course meta VC is a metaversity specific case for now
     if (isCourseMetaVC(_credential)) return 'Learning History';
@@ -677,7 +705,10 @@ export const getCredentialSubjectAchievement = (credential: UnsignedVC) => {
 
 export const getCredentialSubject = (credential: UnsignedVC) => {
     if (!credential) return;
-    if (credential.type?.includes(CREDENTIAL_TYPES.CERTIFIED_BOOST)) {
+    if (
+        Array.isArray(credential.type) &&
+        credential.type.includes(CREDENTIAL_TYPES.CERTIFIED_BOOST)
+    ) {
         credential = credential?.boostCredential;
     }
     const credentialSubject = Array.isArray(credential?.credentialSubject)
@@ -1139,9 +1170,11 @@ export const getAllSortedCredentials = async (
 };
 
 export const isCourseMetaVC = (vc: UnsignedVC): vc is CourseMetaVC => {
-    if (!vc?.credentialSubject) return false;
-    // oxlint-disable-next-line no-unsafe-optional-chaining
-    return 'potentialVCs' in vc?.credentialSubject;
+    return Boolean(
+        vc?.credentialSubject &&
+        typeof vc.credentialSubject === 'object' &&
+        'potentialVCs' in vc.credentialSubject
+    );
 };
 
 export const isEntryVC = (vc: UnsignedVC): vc is EntryVC => {
@@ -1713,4 +1746,42 @@ export const getExistingAttachmentsOrEvidence = (
 
     const rawArtifactAttachment = convertRawArtifactToAttachment(rawArtifact);
     return rawArtifactAttachment ? [rawArtifactAttachment] : [];
+};
+
+/**
+ * Derives display-only media from untrusted issuer evidence without changing the signed input.
+ * Accepts validator-valid singleton evidence objects as well as evidence arrays.
+ * Only absolute HTTP(S) URLs are allowed: inline data, blob and relative URLs must never reach
+ * the attachment opener through this fallback. Existing attachments use their existing policy.
+ */
+export const getRenderableEvidenceAttachments = (evidence: unknown): BoostCMSMediaAttachment[] => {
+    const evidenceItems = Array.isArray(evidence)
+        ? evidence
+        : [evidence].filter(
+              (item): item is BoostEvidenceSpec => VC2EvidenceValidator.safeParse(item).success
+          );
+
+    return convertEvidenceToAttachments(evidenceItems)
+        .map(attachment => ({
+            ...attachment,
+            type:
+                normalizeEvidenceGenreType(
+                    typeof attachment.type === 'string' ? attachment.type : undefined
+                ) ?? '',
+            title: typeof attachment.title === 'string' ? attachment.title : '',
+        }))
+        .filter(attachment => {
+            const { type, url } = attachment;
+            if (typeof type !== 'string' || !['photo', 'video', 'document', 'link'].includes(type))
+                return false;
+            if (typeof url !== 'string' || !/^https?:\/\/[^/\\]/i.test(url) || /[\s\\]/.test(url))
+                return false;
+
+            try {
+                const parsed = new URL(url);
+                return ['http:', 'https:'].includes(parsed.protocol) && Boolean(parsed.hostname);
+            } catch {
+                return false;
+            }
+        });
 };

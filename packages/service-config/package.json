@@ -33,7 +33,7 @@
         "@aws-sdk/client-secrets-manager": "^3.1139.0"
     },
     "devDependencies": {
-        "@types/node": "^18.7.19",
+        "@types/node": "^24.0.0",
         "vitest": "4.1.11"
     },
     "sideEffects": false

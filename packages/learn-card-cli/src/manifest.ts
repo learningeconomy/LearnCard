@@ -321,7 +321,7 @@ export const COMMAND_METADATA: Readonly<Record<string, CommandMetadata>> = {
             `${CLI} call createBoost --describe --json`,
             `${CLI} call createBoost --args @boost.json --write --dry-run --json`,
         ],
-        notes: 'Run `call <method> --describe` for the TypeScript signature, parameters and required flags (offline). --args takes JSON (an array is spread as positional arguments); a bare value that is not JSON (an lc: URI, a profile ID) is passed as one string. Methods that are not read-only (get/list/verify/...) require --write; -y does not imply it. Methods that return secrets (keys, API tokens, signed login presentations, PKCE verifiers) need --show-secret. On-chain methods (transferTokens) need --chain <name>: the Ethereum plugin defaults to mainnet (real funds) regardless of --network, and the wallet chain is checked before submitting. Never creates an identity; read calls do not register DIDs with LearnCloud.',
+        notes: 'Run `call <method> --describe` for the TypeScript signature, parameters and required flags (offline). --args takes JSON (an array is spread as positional arguments); a bare value that is not JSON (an lc: URI, a profile ID) is passed as one string. Methods that are not read-only (get/list/verify/...) require --write; -y does not imply it. Methods that return secrets (keys, API tokens, signed login presentations, PKCE verifiers) need --show-secret. The optional Ethereum plugin is disabled by default; Ethereum methods (including transferTokens) need --chain <name> to enable it, and the wallet chain is checked before invoking (any mainnet moves real funds). Never creates an identity; read calls do not register DIDs with LearnCloud.',
     },
     api: {
         effect: 'varies',
@@ -464,7 +464,7 @@ export const ERROR_CODES: CommandManifest['errorCodes'] = [
     {
         code: 'CHAIN_REQUIRED',
         meaning:
-            '`call` on an on-chain method (transferTokens) without --chain. Ask the user which chain; the plugin default is mainnet (real funds).',
+            '`call` on an Ethereum plugin method (e.g. transferTokens, getEthereumAddress) without --chain. The Ethereum plugin is disabled by default; ask the user which chain (any mainnet moves real funds).',
     },
     {
         code: 'CHAIN_MISMATCH',

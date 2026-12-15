@@ -1,21 +1,23 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import queryString from 'query-string';
-import { useLocation, useHistory } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 import { getVCDisplayCardVariant } from '@learncard/react';
 import BoostFooterLayout from '../accessibility/AccessibleBoostFooterLayout';
-import { IonContent, IonPage, useIonAlert, IonHeader, IonToolbar, useIonModal } from '@ionic/react';
+import { useAppAlert } from 'learn-card-base/ui/overlays/useAppAlert';
+import { useAppOverlayModal } from 'learn-card-base/ui/overlays/useAppOverlayModal';
 import SharedBoostVerificationBlock, {
     SharedBoostVerificationBlockViewMode,
 } from './SharedBoostVerificationBlock';
+import SharedBoostVerificationSummary from './SharedBoostVerificationSummary';
+import VerificationsBox from '../../pages/ids/view-id/IdDetails/VerificationsBox';
 
 import { LoadingSpinner } from 'learn-card-base/components/loaders/LoadingSpinner';
 import MainHeader from '../main-header/MainHeader';
 import EndorsementRequestModal from '../boost-endorsements/EndorsementRequestModal/EndorsementRequestModal';
 import HeaderBranding from 'learn-card-base/components/headerBranding/HeaderBranding';
 import VCDisplayCardWrapper2 from 'learn-card-base/components/vcmodal/VCDisplayCardWrapper2';
-import SharedBoostPageFooter from './SharedBoostPageFooter';
 import ClrTranscriptFullPage from '../clr-transcript/surfaces/ClrTranscriptFullPage';
 
 import { VC, VerificationItem, VP } from '@learncard/types';
@@ -32,7 +34,12 @@ import {
 } from 'learn-card-base/helpers/credentials/clr/renderer';
 import { BrandingEnum, useGetCredentialWithEdits, useIsLoggedIn } from 'learn-card-base';
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
-import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
+import { applyLifecycleStatusToVerifications } from 'learn-card-base/helpers/lifecycleVerification.helpers';
+import { prettifyVerificationItems } from 'learn-card-base/helpers/verificationPrettifier';
+import {
+    getSharedBoostVerificationStatus,
+    isMissingBoostAssociation,
+} from '../../helpers/boostAssociationVerification';
 import {
     deriveLifecycleStatus,
     CredentialLifecycleStatus,
@@ -46,20 +53,23 @@ import * as m from '../../paraglide/messages.js';
 const websiteLink = `${getAppBaseUrl()}/login`;
 
 import { getLogger } from 'learn-card-base';
+import { AppContent, AppHeader, AppPage, AppToolbar } from 'learn-card-base/ui/chrome';
 const log = getLogger('view-shared-boost');
 
 const ViewSharedBoost: React.FC<{
     showEndorsementRequest?: boolean;
     showDraftSuccess?: boolean;
 }> = ({ showEndorsementRequest, showDraftSuccess }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const location = useLocation();
     const isLoggedIn = useIsLoggedIn();
     const { uri: _uri, seed: _seed, pin: _pin } = queryString.parse(location.search);
     const [isFront, setIsFront] = useState(true);
-    const [vc, setVC] = useState<VP>();
-    const [verificationItems, setVerificationItems] = useState<VerificationItem[]>([]);
-    const [lifecycleStatus, setLifecycleStatus] = useState<CredentialLifecycleStatus>('active');
+    const [verification, setVerification] = useState<{
+        credential: VC;
+        items: VerificationItem[];
+        lifecycleStatus: CredentialLifecycleStatus;
+    }>();
     const [tryRefetch, setTryRefetch] = useState(false);
     const [loading, setLoading] = useState<boolean>(true);
 
@@ -78,11 +88,23 @@ const ViewSharedBoost: React.FC<{
     const pin = credentialInfo?.pin || _pin;
     const endorsementCredentialId = credentialInfo?.credentialId;
 
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
 
-    const [boost, setBoost] = useState<VC[] | undefined>();
+    const [boost, setBoost] = useState<VC>();
     const [category, setCategory] = useState<string>('');
-    const [wallet, setWallet] = useState<BespokeLearnCard>();
+    const verificationCredential = verification?.credential;
+    const lifecycleStatus = verification?.lifecycleStatus ?? 'active';
+    const verificationItems = useMemo(
+        () => applyLifecycleStatusToVerifications(verification?.items ?? [], lifecycleStatus),
+        [verification, lifecycleStatus]
+    );
+    const hasMissingAssociation = verificationItems.some(item =>
+        isMissingBoostAssociation(item, verificationCredential)
+    );
+    const verificationStatus = getSharedBoostVerificationStatus(
+        verificationItems,
+        verificationCredential
+    );
 
     const { credentialWithEdits } = useGetCredentialWithEdits(boost);
     const _boost = credentialWithEdits ?? boost;
@@ -101,80 +123,67 @@ const ViewSharedBoost: React.FC<{
     );
 
     // Get credential from ceramic
-    const fetchCredential = async (uri: string) => {
+    const fetchCredential = async (uri: string, signal: AbortSignal) => {
         setLoading(true);
         const _seed = `${seed}${pin}`;
 
         try {
             const wallet = await getBespokeLearnCard(_seed);
 
-            setWallet(wallet);
-            const resolvedVc = await wallet.read.get(uri);
-
-            const credentialToVerify = Array.isArray(resolvedVc?.verifiableCredential)
-                ? resolvedVc?.verifiableCredential[0]
-                : resolvedVc?.verifiableCredential;
-
-            const verifications = await wallet?.invoke?.verifyCredential(
-                credentialToVerify,
-                {},
-                true
-            );
-
-            setVerificationItems(verifications);
+            const presentation = (await wallet.read.get(uri)) as VP | undefined;
+            const credentials = presentation?.verifiableCredential;
+            const credentialToVerify = Array.isArray(credentials) ? credentials[0] : credentials;
+            if (!credentialToVerify) throw new Error('The presentation has no credential');
+            if (signal.aborted) return;
+            const results = await wallet.invoke.verifyCredential(credentialToVerify, {}, true);
+            const items = prettifyVerificationItems(results ?? []);
 
             // Derive revoked/suspended lifecycle status from a raw verification check
             // (prettify=false) using the same bespoke wallet, so the shared card can reflect
             // it. Fail-open to 'active' so a check error never renders a valid credential as
             // revoked.
+            let lifecycleStatus: CredentialLifecycleStatus = 'active';
             try {
                 const rawCheck = await wallet.invoke.verifyCredential(credentialToVerify, {});
-                setLifecycleStatus(deriveLifecycleStatus(rawCheck));
+                lifecycleStatus = deriveLifecycleStatus(rawCheck);
             } catch {
-                setLifecycleStatus('active');
+                // Keep the default lifecycle if the status could not be determined.
             }
 
-            setVC(resolvedVc);
-            if (resolvedVc?.verifiableCredential) {
-                // From array of credentials, sort them by type
-                const credential = Array.isArray(resolvedVc?.verifiableCredential)
-                    ? resolvedVc?.verifiableCredential[0]
-                    : resolvedVc?.verifiableCredential;
+            if (signal.aborted) return;
+            if (showEndorsementRequest || showDraftSuccess) {
+                const targetId = await getEndorsementTargetId(credentialToVerify);
+                if (signal.aborted) return;
 
-                if (showEndorsementRequest || showDraftSuccess) {
-                    const targetId = await getEndorsementTargetId(credential);
-
-                    if (endorsementCredentialId && endorsementCredentialId !== targetId) {
-                        throw new Error(
-                            'The endorsement request does not match the shared credential'
-                        );
-                    }
-
-                    const credentialInfo = {
-                        uri: String(uri),
-                        seed: String(seed),
-                        pin: String(pin),
-                        credentialId: targetId,
-                    };
-
-                    setEndorsementTargetCredential({ id: targetId } as VC);
-                    setShareLinkInfo(createEndorsementShareLinkInfo(credentialInfo));
-                    endorsementsRequestStore.set.credentialInfo(credentialInfo);
+                if (endorsementCredentialId && endorsementCredentialId !== targetId) {
+                    throw new Error('The endorsement request does not match the shared credential');
                 }
 
-                const endorsements = getEndorsementsFromPresentations(
-                    resolvedVc?.verifiableCredential
-                );
-                const unwrappedVc = unwrapBoostCredential(credential);
-                const category = getDefaultCategoryForCredential(unwrappedVc);
+                const credentialInfo = {
+                    uri: String(uri),
+                    seed: String(seed),
+                    pin: String(pin),
+                    credentialId: targetId,
+                };
 
-                setBoost(unwrappedVc);
-                setCategory(category);
-                setExistingEndorsements(endorsements);
+                setEndorsementTargetCredential({ id: targetId } as VC);
+                setShareLinkInfo(createEndorsementShareLinkInfo(credentialInfo));
+                endorsementsRequestStore.set.credentialInfo(credentialInfo);
             }
+
+            const endorsements = getEndorsementsFromPresentations(
+                Array.isArray(credentials) ? credentials : []
+            );
+            const unwrappedVc = unwrapBoostCredential(credentialToVerify) as VC;
+            const category = getDefaultCategoryForCredential(unwrappedVc);
+
+            setVerification({ credential: credentialToVerify, items, lifecycleStatus });
+            setBoost(unwrappedVc);
+            setCategory(category);
+            setExistingEndorsements(endorsements);
             setLoading(false);
-            return vc;
         } catch (error) {
+            if (signal.aborted) return;
             setLoading(false);
             log.warn('Unable to open shared credential', error);
 
@@ -199,27 +208,31 @@ const ViewSharedBoost: React.FC<{
                     },
                 ],
             });
-
-            return undefined;
         }
     };
 
     useEffect(() => {
         if (pin && seed && uri) {
+            const controller = new AbortController();
             setBoost(undefined);
-            setVC(undefined);
+            setVerification(undefined);
             setExistingEndorsements(null);
             setEndorsementTargetCredential(undefined);
             setShareLinkInfo('');
-            void fetchCredential((uri as string).replace('localhost:', 'localhost%3A'));
+            void fetchCredential(
+                (uri as string).replace('localhost:', 'localhost%3A'),
+                controller.signal
+            );
+            return () => controller.abort();
         }
     }, [pin, seed, uri, endorsementCredentialId, tryRefetch]);
 
-    const [presentModal, dismissModal] = useIonModal(SharedBoostVerificationBlock, {
+    const [presentModal, dismissModal] = useAppOverlayModal(SharedBoostVerificationBlock, {
         handleCloseModal: () => dismissModal(),
         mode: SharedBoostVerificationBlockViewMode.modal,
-        verificationItems: verificationItems,
-        boost: boost,
+        verificationItems,
+        verificationCredential,
+        boost,
     });
 
     const openWebsite = async () => {
@@ -230,7 +243,7 @@ const ViewSharedBoost: React.FC<{
         }
     };
 
-    const redirectHome = () => history.push('/');
+    const redirectHome = () => navigate('/');
 
     // Revoked/suspended visual treatment for the shared card. Mirrors the shared
     // getLifecycleTreatment helper (kept inline here to avoid a cross-package import
@@ -276,10 +289,10 @@ const ViewSharedBoost: React.FC<{
     }
 
     return (
-        <IonPage>
+        <AppPage>
             {!isLoggedIn && (
-                <IonHeader color="light">
-                    <IonToolbar className="flex">
+                <AppHeader>
+                    <AppToolbar className="flex">
                         <div className="flex justify-between items-center pl-[10px] pr-[10px] py-3 w-full relative">
                             <button
                                 type="button"
@@ -310,8 +323,8 @@ const ViewSharedBoost: React.FC<{
                                 </button>
                             </div>
                         </div>
-                    </IonToolbar>
-                </IonHeader>
+                    </AppToolbar>
+                </AppHeader>
             )}
             {isLoggedIn && <MainHeader showSideMenuButton />}
             <BoostFooterLayout
@@ -321,11 +334,12 @@ const ViewSharedBoost: React.FC<{
                     handleBack: isFront ? undefined : () => setIsFront(true),
                 }}
             >
-                <IonContent fullscreen className="share-page h-full">
+                <AppContent fullscreen className="share-page h-full">
                     {/* verification block */}
-                    {boost && wallet && !loading && (
+                    {boost && verification && !loading && (
                         <SharedBoostVerificationBlock
                             verificationItems={verificationItems}
+                            verificationCredential={verificationCredential}
                             boost={boost}
                         />
                     )}
@@ -337,7 +351,7 @@ const ViewSharedBoost: React.FC<{
                             </div>
                         </div>
                     )}
-                    {boost && wallet && !loading && (
+                    {boost && sharedCredential && verification && !loading && (
                         <section
                             className={`relative w-full min-h-full text-left flex flex-col items-center justify-start pt-4 ${previewHorizontalPaddingClass}`}
                         >
@@ -347,6 +361,7 @@ const ViewSharedBoost: React.FC<{
                             <SharedBoostVerificationBlock
                                 mode={SharedBoostVerificationBlockViewMode.mini}
                                 verificationItems={verificationItems}
+                                verificationCredential={verificationCredential}
                                 boost={boost}
                                 handleOnClick={presentModal}
                             />
@@ -378,8 +393,28 @@ const ViewSharedBoost: React.FC<{
                                         style={inactiveMediaStyle}
                                     >
                                         <VCDisplayCardWrapper2
-                                            credential={_boost}
-                                            lc={wallet}
+                                            credential={sharedCredential}
+                                            skipVerification
+                                            verificationItems={verificationItems}
+                                            customBackFaceVerifications={
+                                                hasMissingAssociation ? (
+                                                    <VerificationsBox
+                                                        verificationItems={verificationItems}
+                                                        verificationCredential={
+                                                            verificationCredential
+                                                        }
+                                                    />
+                                                ) : undefined
+                                            }
+                                            customFooterVerification={
+                                                hasMissingAssociation ||
+                                                verificationStatus === 'Not verified' ? (
+                                                    <SharedBoostVerificationSummary
+                                                        status={verificationStatus}
+                                                        className="text-xs"
+                                                    />
+                                                ) : undefined
+                                            }
                                             hideNavButtons
                                             hideQRCode
                                             hideFrontFaceDetails
@@ -392,9 +427,9 @@ const ViewSharedBoost: React.FC<{
                             )}
                         </section>
                     )}
-                </IonContent>
+                </AppContent>
             </BoostFooterLayout>
-        </IonPage>
+        </AppPage>
     );
 };
 

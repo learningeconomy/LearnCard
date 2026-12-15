@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { describe, test, expect, beforeAll, afterAll } from 'vitest';
 import Redis from 'ioredis';
 import { getLearnCard, type LearnCard } from './helpers/learncard.helpers';
@@ -72,13 +73,23 @@ describe('SSS Key Management API', () => {
         return data;
     };
 
-    const store = (token: string, encryptedData: string, extra: Record<string, unknown> = {}) =>
-        write('auth-share', {
-            ...auth(token),
-            authShare: share(encryptedData),
-            primaryDid: learnCard.id.did(),
-            ...extra,
-        });
+    const store = (
+        token: string,
+        encryptedData: string,
+        extra: Record<string, unknown> = {},
+        signer = learnCard
+    ) =>
+        write(
+            'auth-share',
+            {
+                ...auth(token),
+                authShare: share(encryptedData),
+                primaryDid: signer.id.did(),
+                ...extra,
+            },
+            200,
+            signer
+        );
 
     const getAuthShare = async (token: string, shareVersion?: number) => {
         const response = await fetch(`${LCA_API_URL}/api/keys/auth-share`, {
@@ -107,21 +118,28 @@ describe('SSS Key Management API', () => {
         token: string,
         type: 'passkey' | 'phrase' | 'backup',
         encryptedData: string,
-        extra: { credentialId?: string; shareVersion?: number; salt?: string } = {}
+        extra: { credentialId?: string; shareVersion?: number; salt?: string } = {},
+        signer = learnCard
     ) => {
         const { salt, ...method } = extra;
-        await write('recovery', {
-            ...auth(token),
-            type,
-            encryptedShare: { encryptedData, iv: 'recovery-iv', ...(salt ? { salt } : {}) },
-            ...method,
-        });
+        await write(
+            'recovery',
+            {
+                ...auth(token),
+                type,
+                encryptedShare: { encryptedData, iv: 'recovery-iv', ...(salt ? { salt } : {}) },
+                ...method,
+            },
+            200,
+            signer
+        );
         expect(await getRecoveryShare(token, type, method.credentialId)).toBeNull();
-        await write('recovery/confirm', {
-            ...auth(token),
-            type,
-            credentialId: method.credentialId,
-        });
+        await write(
+            'recovery/confirm',
+            { ...auth(token), type, credentialId: method.credentialId },
+            200,
+            signer
+        );
     };
 
     describe('Health Check', () => {
@@ -194,9 +212,15 @@ describe('SSS Key Management API', () => {
     describe('Delete User Key', () => {
         test('should delete user key and all associated data', async () => {
             const token = newToken('delete');
-            await store(token, 'delete-share');
-            await enroll(token, 'backup', 'delete-backup');
-            await write('delete', auth(token));
+            // Account deletion requires a wallet identity owned only by this account.
+            // Other scenarios keep their shared fixture wallet alive across tests.
+            const signer = await getLearnCard(randomBytes(32).toString('hex'));
+            await store(token, 'delete-share', {}, signer);
+            await enroll(token, 'backup', 'delete-backup', {}, signer);
+            expect(await write('delete', auth(token), 200, signer)).toMatchObject({
+                success: true,
+                firebaseUserDeleted: true,
+            });
             expect(await getAuthShare(token)).toBeNull();
             expect(await getRecoveryShare(token, 'backup')).toBeNull();
         });
@@ -320,11 +344,21 @@ describe('SSS Key Management API', () => {
     });
 
     describe('Edge Cases - Idempotency', () => {
-        test('should return NOT_FOUND when deleting an already deleted user', async () => {
+        test('should replay the completed deletion outcome for the original request', async () => {
             const token = newToken('idempotent');
-            await store(token, 'idempotent-data');
-            await write('delete', auth(token));
-            expect(await write('delete', auth(token), 404)).toMatchObject({
+            const signer = await getLearnCard(randomBytes(32).toString('hex'));
+            await store(token, 'idempotent-data', {}, signer);
+            const completed = await write('delete', auth(token), 200, signer);
+            expect(completed).toMatchObject({ success: true, firebaseUserDeleted: true });
+            // A retry uses a new challenge and returns the previously completed receipt.
+            expect(await write('delete', auth(token), 200, signer)).toEqual(completed);
+            expect(await getAuthShare(token)).toBeNull();
+        });
+        test('should return NOT_FOUND when deleting a user with no SSS account or receipt', async () => {
+            const signer = await getLearnCard(randomBytes(32).toString('hex'));
+            expect(
+                await write('delete', auth(newToken('missing-delete')), 404, signer)
+            ).toMatchObject({
                 message: 'User key not found. Set up SSS first.',
             });
         });

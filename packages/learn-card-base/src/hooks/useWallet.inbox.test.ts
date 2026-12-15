@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
     sharedUri: vi.fn(),
     syncContract: vi.fn(),
     getBespoke: vi.fn(),
+    removeAll: vi.fn(),
+    refreshAiPassport: vi.fn(),
     logError: vi.fn(),
     saveFact: vi.fn(),
     queryClient: null as QueryClientType | null,
@@ -33,7 +35,9 @@ vi.mock('localforage', () => ({
         }),
     },
 }));
-vi.mock('../logging/logger', () => ({ getLogger: () => ({ error: mocks.logError }) }));
+vi.mock('../logging/logger', () => ({
+    getLogger: () => ({ error: mocks.logError, debug: vi.fn() }),
+}));
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false } }));
 vi.mock('@learncard/init', () => ({ initLearnCard: vi.fn() }));
 vi.mock('learn-card-base', () => ({
@@ -76,13 +80,14 @@ vi.mock('./useConsentedContracts', () => ({
     getOrFetchConsentedContracts: mocks.getConsentedContracts,
 }));
 vi.mock('learn-card-base/react-query/mutations/ai-passport', () => ({
-    queueAiInsightCredentialRefresh: vi.fn(),
+    queueAiInsightCredentialRefresh: mocks.refreshAiPassport,
 }));
 vi.mock('learn-card-base/constants/aiPassport', () => ({
     isLearnCardAiPassportContractUri: () => false,
 }));
 import { InfiniteQueryObserver, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { useWallet } from './useWallet';
+import { CREDENTIAL_INDEX_STALE_TIME } from '../react-query/queries/credentialIndexCache';
 import {
     clearPendingContractSyncJob,
     hydratePendingContractSyncJobs,
@@ -128,7 +133,7 @@ beforeEach(async () => {
     mocks.wallet = {
         id: { did: () => 'did:example:claiming-account' },
         store: { LearnCloud: { uploadEncrypted: mocks.upload } },
-        index: { LearnCloud: { get: mocks.get, add: mocks.add } },
+        index: { LearnCloud: { get: mocks.get, add: mocks.add, removeAll: mocks.removeAll } },
         read: { get: mocks.read },
         invoke: {
             getCredentialRefreshReceipt: mocks.receipt,
@@ -137,6 +142,7 @@ beforeEach(async () => {
         },
     };
     mocks.getBespoke.mockResolvedValue(mocks.wallet);
+    mocks.removeAll.mockReset().mockResolvedValue(true);
     mocks.saveFact.mockReset();
     mocks.saveFact.mockResolvedValue(undefined);
     mocks.getConsentedContracts.mockReset().mockResolvedValue([]);
@@ -156,6 +162,27 @@ beforeEach(async () => {
     mocks.add.mockImplementation(async record => {
         records.push(record);
         return true;
+    });
+});
+
+it('does not reopen a wallet or refresh AI Passport when deleting explicit primary credentials', async () => {
+    const primaryWallet = mocks.wallet as Parameters<
+        ReturnType<typeof useWallet>['removeAllVCsFromWallet']
+    >[0];
+    mocks.wallet = null;
+
+    await expect(useWallet().removeAllVCsFromWallet(primaryWallet)).resolves.toBe(true);
+    expect(mocks.removeAll).toHaveBeenCalledOnce();
+    expect(mocks.getBespoke).not.toHaveBeenCalled();
+    expect(mocks.refreshAiPassport).not.toHaveBeenCalled();
+});
+
+it('still queues AI Passport refresh for normal bulk credential removal', async () => {
+    await expect(useWallet().removeAllVCsFromWallet()).resolves.toBe(true);
+    expect(mocks.removeAll).toHaveBeenCalledOnce();
+    expect(mocks.refreshAiPassport).toHaveBeenCalledWith({
+        wallet: mocks.wallet,
+        queryClient: mocks.queryClient,
     });
 });
 
@@ -637,7 +664,10 @@ it.each([
         expect(observer.getCurrentResult().isFetching).toBe(true);
         expect(pages).toEqual([undefined]);
         expect(mocks.getConsentedContracts).toHaveBeenCalled();
-        expect(client.getQueryData(['useGetCredentialCount', '', 'Achievement', reader])).toBe(1);
+        // No count was fetched, so the claim must not invent one (goblincore r4617931433).
+        expect(
+            client.getQueryData(['useGetCredentialCount', '', 'Achievement', reader])
+        ).toBeUndefined();
         expect(
             client.getQueryData(['useGetCredentialList', '', 'Achievement', reader])
         ).toMatchObject({
@@ -779,6 +809,227 @@ it('refreshes persisted bulk writes when contract sync fails and the reader init
     expect(calls.get('global')).toBe(1);
     expect(calls.get('count')).toBe(1);
     subscriptions.forEach(unsubscribe => unsubscribe());
+});
+
+it('invalidates credential-index observers so skills refetch after addVCtoWallet', async () => {
+    const queryFn = vi.fn().mockResolvedValue([]);
+    const observer = new QueryObserver(mocks.queryClient!, {
+        queryKey: ['useGetSkills', ''],
+        queryFn,
+        staleTime: 5 * 60 * 1000,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    try {
+        await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+        await useWallet().addVCtoWallet({ uri: 'existing-uri', skipSync: true });
+        await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2));
+    } finally {
+        unsubscribe();
+        observer.destroy();
+    }
+});
+
+it('invalidates primary-profile useGetCredentials after addVCtoWallet', async () => {
+    const queryFn = vi.fn().mockResolvedValue([]);
+    const observer = new QueryObserver(mocks.queryClient!, {
+        queryKey: ['useGetCredentials', '', 'Achievement', undefined],
+        queryFn,
+        staleTime: 5 * 60 * 1000,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    try {
+        await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+        await useWallet().addVCtoWallet({ uri: 'existing-uri', skipSync: true });
+        await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2));
+    } finally {
+        unsubscribe();
+        observer.destroy();
+    }
+});
+
+it('refreshes the unfiltered credential count for the claiming reader after addVCtoWallet', async () => {
+    // goblincore r4574770685: useProfileSnapshot reads useGetCredentialCount(undefined).
+    const total = vi.fn().mockResolvedValue(0);
+    const otherReaderTotal = vi.fn().mockResolvedValue(0);
+    const observers = [
+        new QueryObserver(mocks.queryClient!, {
+            queryKey: ['useGetCredentialCount', '', undefined, 'did:example:claiming-account'],
+            queryFn: total,
+            staleTime: 5 * 60 * 1000,
+        }),
+        new QueryObserver(mocks.queryClient!, {
+            queryKey: ['useGetCredentialCount', '', undefined, 'did:example:other-account'],
+            queryFn: otherReaderTotal,
+            staleTime: 5 * 60 * 1000,
+        }),
+    ];
+    const unsubscribes = observers.map(observer => observer.subscribe(() => undefined));
+    try {
+        await vi.waitFor(() => expect(total).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() => expect(otherReaderTotal).toHaveBeenCalledTimes(1));
+        await useWallet().addVCtoWallet({ uri: 'existing-uri', skipSync: true });
+        await vi.waitFor(() => expect(total).toHaveBeenCalledTimes(2));
+        expect(otherReaderTotal).toHaveBeenCalledTimes(1);
+    } finally {
+        unsubscribes.forEach(unsubscribe => unsubscribe());
+        observers.forEach(observer => observer.destroy());
+    }
+});
+
+const claimingCategoryCountKey = [
+    'useGetCredentialCount',
+    '',
+    'Achievement',
+    'did:example:claiming-account',
+] as const;
+const observeCategoryCount = (queryFn: () => Promise<number>) => {
+    const observer = new QueryObserver(mocks.queryClient!, {
+        queryKey: claimingCategoryCountKey,
+        queryFn,
+        staleTime: CREDENTIAL_INDEX_STALE_TIME,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    return { observer, stop: () => (unsubscribe(), observer.destroy()) };
+};
+
+it('does not invent a category count when the count was never fetched before a claim', async () => {
+    // goblincore r4617931433: 20 existing records, category count unmounted during the claim.
+    await useWallet().storeAndAddVCToWallet(credential);
+    expect(mocks.queryClient!.getQueryData(claimingCategoryCountKey)).toBeUndefined();
+
+    const serverCount = vi.fn().mockResolvedValue(21);
+    const { observer, stop } = observeCategoryCount(serverCount);
+    try {
+        await vi.waitFor(() => expect(observer.getCurrentResult().data).toBe(21));
+        expect(serverCount).toHaveBeenCalledTimes(1);
+    } finally {
+        stop();
+    }
+});
+
+it('bumps an unmounted cached category count but lets the next observer refetch the real total', async () => {
+    const serverCount = vi.fn().mockResolvedValueOnce(20).mockResolvedValue(21);
+    const first = observeCategoryCount(serverCount);
+    await vi.waitFor(() => expect(first.observer.getCurrentResult().data).toBe(20));
+    first.stop();
+
+    await useWallet().storeAndAddVCToWallet(credential);
+    expect(mocks.queryClient!.getQueryData(claimingCategoryCountKey)).toBe(21);
+    expect(serverCount).toHaveBeenCalledTimes(1);
+
+    const next = observeCategoryCount(serverCount);
+    try {
+        await vi.waitFor(() => expect(serverCount).toHaveBeenCalledTimes(2));
+        await vi.waitFor(() => expect(next.observer.getCurrentResult().isFetching).toBe(false));
+        expect(next.observer.getCurrentResult().data).toBe(21);
+    } finally {
+        next.stop();
+    }
+});
+
+it('refreshes profile-scoped caches after a Partner Connect (skipLCNUser) save', async () => {
+    // goblincore r4646873435: savePartnerCredential saves with skipLCNUser: true.
+    const reader = 'did:example:claiming-account';
+    const countFn = vi.fn().mockResolvedValueOnce(20).mockResolvedValue(21);
+    const skillsFn = vi.fn().mockResolvedValue([]);
+    const idsFn = vi.fn().mockResolvedValue([]);
+    const listFn = vi.fn().mockResolvedValue({ hasMore: false, records: [] });
+    const observers = [
+        new QueryObserver(mocks.queryClient!, {
+            queryKey: claimingCategoryCountKey,
+            queryFn: countFn,
+            staleTime: CREDENTIAL_INDEX_STALE_TIME,
+        }),
+        new QueryObserver(mocks.queryClient!, {
+            queryKey: ['useGetSkills', ''],
+            queryFn: skillsFn,
+            staleTime: CREDENTIAL_INDEX_STALE_TIME,
+        }),
+        new QueryObserver(mocks.queryClient!, {
+            queryKey: ['useGetIDs', ''],
+            queryFn: idsFn,
+            staleTime: CREDENTIAL_INDEX_STALE_TIME,
+        }),
+    ];
+    const list = new InfiniteQueryObserver(mocks.queryClient!, {
+        queryKey: ['useGetCredentialList', '', 'Achievement', reader],
+        queryFn: listFn,
+        initialPageParam: undefined,
+        getNextPageParam: () => undefined,
+        staleTime: CREDENTIAL_INDEX_STALE_TIME,
+    });
+    const unsubscribes = [...observers, list].map(observer => observer.subscribe(() => undefined));
+    try {
+        await vi.waitFor(() => {
+            expect(countFn).toHaveBeenCalledTimes(1);
+            expect(skillsFn).toHaveBeenCalledTimes(1);
+            expect(idsFn).toHaveBeenCalledTimes(1);
+            expect(listFn).toHaveBeenCalledTimes(1);
+        });
+
+        const saved = await useWallet().storeAndAddVCToWallet(
+            credential,
+            { title: 'Partner badge' },
+            'LearnCloud',
+            true
+        );
+        expect(saved).toMatchObject({ result: true, credentialUri: 'encrypted-uri' });
+
+        await vi.waitFor(() => {
+            expect(countFn).toHaveBeenCalledTimes(2);
+            expect(skillsFn).toHaveBeenCalledTimes(2);
+            expect(idsFn).toHaveBeenCalledTimes(2);
+            expect(listFn).toHaveBeenCalledTimes(2);
+        });
+        await vi.waitFor(() => expect(observers[0].getCurrentResult().data).toBe(21));
+    } finally {
+        unsubscribes.forEach(unsubscribe => unsubscribe());
+        [...observers, list].forEach(observer => observer.destroy());
+        await Promise.all(
+            Object.keys(pendingContractSyncStore.get.jobs()).map(clearPendingContractSyncJob)
+        );
+    }
+});
+
+it('persists Partner Connect sharing before refreshing a malformed cached page', async () => {
+    mocks.queryClient!.setQueryData(
+        ['useGetCredentialList', '', 'Achievement', 'did:example:claiming-account'],
+        { pages: [{ hasMore: false }], pageParams: [undefined] }
+    );
+
+    await expect(
+        useWallet().storeAndAddVCToWallet(credential, {}, 'LearnCloud', true)
+    ).rejects.toThrow();
+
+    expect(records).toEqual([expect.objectContaining({ uri: 'encrypted-uri' })]);
+    expect(Object.values(pendingContractSyncStore.get.jobs())).toEqual([
+        expect.objectContaining({
+            profileDid: 'did:example:claiming-account',
+            record: expect.objectContaining({ uri: 'encrypted-uri', category: 'Achievement' }),
+        }),
+    ]);
+});
+
+it('does not refresh caches when a Partner Connect (skipLCNUser) index write fails', async () => {
+    const skillsFn = vi.fn().mockResolvedValue([]);
+    const observer = new QueryObserver(mocks.queryClient!, {
+        queryKey: ['useGetSkills', ''],
+        queryFn: skillsFn,
+        staleTime: CREDENTIAL_INDEX_STALE_TIME,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    try {
+        await vi.waitFor(() => expect(skillsFn).toHaveBeenCalledTimes(1));
+        mocks.add.mockResolvedValueOnce(false);
+        await expect(
+            useWallet().storeAndAddVCToWallet(credential, {}, 'LearnCloud', true)
+        ).resolves.toMatchObject({ result: false });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(skillsFn).toHaveBeenCalledTimes(1);
+    } finally {
+        unsubscribe();
+        observer.destroy();
+    }
 });
 
 it('retries failed contracts without repeating acknowledged contract mutations', async () => {
@@ -1031,3 +1282,53 @@ it.each(['', '   '])(
         );
     }
 );
+
+it('delivers a changed profile answer only to an existing live grant for that exact field', async () => {
+    const { saveVerifiableData } = await import('./useVerifiableData');
+    const category = 'VerifiableData:demo:profile:branch';
+    const id = `__verifiable_data_${category}__`;
+    const wallet = {
+        id: { did: () => 'did:example:claiming-account' },
+        invoke: {
+            reserveProfileFieldRevision: vi.fn().mockResolvedValue(2),
+            learnCloudCompareAndSwapIndexRecord: vi.fn().mockResolvedValue(true),
+            learnCloudGetIndexRecordForUpdate: async () => [{ id, uri: 'old-answer' }],
+            issueCredential: vi.fn(async credential => credential),
+        },
+        index: { LearnCloud: { get: async () => [{ id, uri: 'old-answer' }], update: vi.fn() } },
+        store: { LearnCloud: { uploadEncrypted: async () => 'updated-answer' } },
+    };
+    await saveVerifiableData(wallet as never, category, { branch: 'North' }, { category });
+    const jobs = Object.values(pendingContractSyncStore.get.jobs());
+    expect(jobs).toHaveLength(1);
+    const job = jobs[0]!;
+    if (job.kind !== 'credential') throw new Error('Expected a credential sync job');
+    expect(job.record).toEqual({ id, uri: 'updated-answer', category });
+
+    const grant = (uri: string, key = category, shareAll = true) => ({
+        uri,
+        status: 'live',
+        contract: { uri: 'contract-' + uri, owner: { did: 'did:key:owner' } },
+        terms: { read: { credentials: { categories: { [key]: { sharing: true, shareAll } } } } },
+    });
+    mocks.getConsentedContracts.mockResolvedValue([
+        grant('keep-updated'),
+        grant('once', category, false),
+        grant('another-field', 'VerifiableData:demo:profile:gender'),
+        { ...grant('one-time-contract'), oneTime: true },
+        { ...grant('expired'), expiresAt: '2000-01-01T00:00:00Z' },
+        { ...grant('withdrawn'), status: 'withdrawn' },
+    ]);
+    Object.assign((mocks.wallet as { invoke: object }).invoke, {
+        learnCloudGetIndexRecordForUpdate: async () => [{ ...job.record, profileFieldRevision: 2 }],
+    });
+    await useWallet().syncCredentialToContracts(job);
+    expect(mocks.sharedUri).toHaveBeenCalledTimes(1);
+    expect(mocks.syncContract).toHaveBeenCalledExactlyOnceWith(
+        'keep-updated',
+        { [category]: ['shared-uri'] },
+        1,
+        true,
+        { [category]: expect.stringMatching(/^r:0{15}2:[a-f0-9]{64}$/) }
+    );
+});

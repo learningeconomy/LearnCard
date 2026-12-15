@@ -1,6 +1,12 @@
+import {
+    contractWriteActionCypher,
+    type ContractWriteAction,
+} from '@helpers/contract-write-mode.helpers';
 import { termsReferralSnapshotCypher } from '@helpers/consent-referral.helpers';
 import { QueryBuilder, BindParam } from 'neogma';
+import { neogma } from '@instance';
 import type { Transaction } from 'neo4j-driver';
+import type { ConsentFlowExternalGrantExpectation } from '@learncard/types';
 import { v4 as uuid } from 'uuid';
 
 import {
@@ -21,6 +27,10 @@ import { getBoostIdForCredentialInstance } from '@accesslayer/credential/relatio
 import { DbTermsType } from 'types/consentflowcontract';
 import { TRPCError } from '@trpc/server';
 import { runAudienceMutation } from '@accesslayer/consentflowcontract/relationships/recipients';
+import {
+    referralSelfTestIssuanceAllowed,
+    type ReferralSelfTestIssuanceClaim,
+} from '@accesslayer/consentflowcontract/referral-self-test-issuance';
 
 export const createSentCredentialRelationship = async (
     issuer: CredentialIssuer,
@@ -152,25 +162,38 @@ export const createReceivedCredentialRelationship = async (
         date: new Date().toISOString(),
         ...(metadata ? { metadata } : {}),
     });
+    const sent = Profile.getRelationshipByAlias('credentialSent').name;
+    const received = Credential.getRelationshipByAlias('credentialReceived').name;
 
-    await new QueryBuilder(new BindParam({ params: properties }))
-        .match({
-            related: [
-                { model: Credential, where: { id: credential.id }, identifier: 'credential' },
-            ],
-        })
-        .match({
-            related: [
-                { model: Profile, where: { profileId: to.profileId }, identifier: 'profile' },
-            ],
-        })
-        .create(
-            `(credential)-[r:${
-                Credential.getRelationshipByAlias('credentialReceived').name
-            }]->(profile)`
-        )
-        .set('r = $params')
-        .run(transaction);
+    // LC-2423: claim and dismiss are mutually exclusive. The dismissed check lives in the same
+    // statement as the write, after the credential's write lock (dismissContractSuggestion
+    // takes the same lock), so a stale second device cannot claim a dismissed delivery,
+    // even concurrently.
+    const result = await (transaction ?? neogma.queryRunner).run(
+        `MATCH (credential:Credential {id: $credentialId})
+         MATCH (profile:Profile {profileId: $profileId})
+         SET credential.claimLock = true REMOVE credential.claimLock
+         WITH credential, profile
+         OPTIONAL MATCH ()-[dismissedDelivery:${sent} {to: $profileId, status: 'dismissed'}]->(credential)
+         WITH credential, profile, count(dismissedDelivery) AS dismissedCount
+         FOREACH (_ IN CASE WHEN dismissedCount = 0 THEN [1] ELSE [] END |
+             CREATE (credential)-[r:${received}]->(profile) SET r = $properties)
+         RETURN dismissedCount`,
+        { credentialId: credential.id, profileId: to.profileId, properties }
+    );
+
+    const { dismissedCount } = (result.records[0]?.toObject() ?? {}) as {
+        dismissedCount?: { toNumber?: () => number } | number;
+    };
+    const dismissed =
+        typeof dismissedCount === 'number' ? dismissedCount : (dismissedCount?.toNumber?.() ?? 0);
+
+    if (dismissed > 0) {
+        throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'Credential was dismissed',
+        });
+    }
 };
 
 export const setDefaultClaimedRole = async (
@@ -231,11 +254,14 @@ export const createContractCredentialRelationships = async ({
     credential,
     boost,
     terms,
+    expectedExternalGrant,
     metadata,
     activityId,
     integrationId,
     listingId,
     allowConsumedOneTime = false,
+    forceSuggest = false,
+    referralSelfTestClaim,
 }: {
     issuer: CredentialIssuer;
     writerProfileId: string;
@@ -243,12 +269,16 @@ export const createContractCredentialRelationships = async ({
     credential: CredentialInstance;
     boost: BoostInstance;
     terms: DbTermsType;
+    expectedExternalGrant?: ConsentFlowExternalGrantExpectation;
     metadata?: Record<string, unknown>;
     activityId?: string;
     integrationId?: string;
     listingId?: string;
     allowConsumedOneTime?: boolean;
-}): Promise<void> => {
+    /** The sender asked for a suggestion even where it could write (LC-2423). */
+    forceSuggest?: boolean;
+    referralSelfTestClaim?: ReferralSelfTestIssuanceClaim;
+}): Promise<ContractWriteAction> => {
     const date = new Date().toISOString();
     const owner = getIssuerOwnerProfile(issuer);
     const listingIds = [
@@ -257,11 +287,20 @@ export const createContractCredentialRelationships = async ({
             ...(listingId ? [listingId] : []),
         ]),
     ];
+    // Commit the test receipt with the suggestion, even if the response to the sender is lost.
+    const testClaimCheck = referralSelfTestClaim
+        ? `MATCH (attempt:ReferralSelfTestIssuance {id: $testId, ownerToken: $testOwnerToken, credentialId: $credentialId})
+           WHERE attempt.completedAt IS NULL AND $forceSuggest AND boost.status = 'LIVE'
+             AND boost.id = $testBinding.boostId AND issuer.profileId = $testBinding.issuerId
+             AND ${referralSelfTestIssuanceAllowed}`
+        : '';
     const result = await runAudienceMutation(
         new QueryBuilder(
             new BindParam({
                 termsId: terms.id,
                 expectedVersion: terms.consentedVersion,
+                expectedExternalRevision: expectedExternalGrant?.revision ?? null,
+                expectedExternalHash: expectedExternalGrant?.hash ?? null,
                 issuerId: owner.profileId,
                 writerProfileId,
                 recipientId: recipient.profileId,
@@ -269,6 +308,12 @@ export const createContractCredentialRelationships = async ({
                 boostId: boost.id,
                 listingIds,
                 allowConsumedOneTime,
+                forceSuggest,
+                ...(referralSelfTestClaim && {
+                    testId: referralSelfTestClaim.id,
+                    testOwnerToken: referralSelfTestClaim.ownerToken,
+                    testBinding: referralSelfTestClaim.binding,
+                }),
                 sent: flattenObject({
                     to: recipient.profileId,
                     date,
@@ -293,11 +338,24 @@ export const createContractCredentialRelationships = async ({
                   AND NOT $writerProfileId IN coalesce(terms['terms.deniedWriters'], [])
                   AND EXISTS { MATCH (contract)-[:CREATED_BY|CAN_WRITE]->(:Profile {profileId:$writerProfileId}) }
                   AND EXISTS { MATCH (:Profile {profileId:$recipientId})-[:CREATED_BY]->(terms) }
+                WITH terms, contract,
+                    ($expectedExternalRevision IS NULL OR coalesce(
+                        terms['terms.externalGrant.revision'] = $expectedExternalRevision
+                        AND terms['terms.externalGrant.hash'] = $expectedExternalHash,
+                        false)) AS externalGrantMatches
+                CALL {
+                    WITH terms, contract, externalGrantMatches
+                    WITH terms, contract WHERE NOT externalGrantMatches
+                    RETURN null AS id, null AS action, true AS externalGrantMismatch
+                    UNION
+                    WITH terms, contract, externalGrantMatches
+                    WITH terms, contract WHERE externalGrantMatches
                 MATCH (credential:Credential {id:$credentialId}), (boost:Boost {id:$boostId}),
                     (issuer:Profile {profileId:$issuerId})
                 WHERE boost.category IS NULL OR terms['terms.write.credentials.categories.' + boost.category] = true
+                ${testClaimCheck}
                 OPTIONAL MATCH (listing:AppStoreListing) WHERE listing.listing_id IN $listingIds
-                WITH terms, contract, credential, boost, issuer, collect(DISTINCT listing) AS listings
+                WITH terms, contract, credential, boost, issuer, collect(DISTINCT listing) AS listings${referralSelfTestClaim ? ', attempt' : ''}
                 WHERE size(listings) = size($listingIds)
                 CREATE (credential)-[:${Credential.getRelationshipByAlias('instanceOf').name}]->(boost)
                 CREATE (issuer)-[sent:${Profile.getRelationshipByAlias('credentialSent').name}]->(credential)
@@ -305,17 +363,37 @@ export const createContractCredentialRelationships = async ({
                 FOREACH (listing IN listings |
                     CREATE (listing)-[delivery:CREDENTIAL_SENT]->(credential)
                     SET delivery = $sent)
-                CREATE (transaction:ConsentFlowTransaction {id:$transactionId, action:'write', date:$date, boostId:$boostId})
+                CREATE (transaction:ConsentFlowTransaction {id:$transactionId, action:${contractWriteActionCypher()}, date:$date, boostId:$boostId})
                     -[:${ConsentFlowTransaction.getRelationshipByAlias('isFor').name}]->(terms)
+                FOREACH (_ IN CASE WHEN $expectedExternalRevision IS NULL THEN [] ELSE [1] END |
+                    SET transaction.consentMutationVersion = coalesce(terms.mutationVersion, 0),
+                        transaction.externalGrantRevision = terms['terms.externalGrant.revision'],
+                        transaction.externalGrantHash = terms['terms.externalGrant.hash'])
                 ${termsReferralSnapshotCypher()}
                 CREATE (credential)-[:${Credential.getRelationshipByAlias('issuedViaTransaction').name} {date:$date}]->(transaction)
-                RETURN transaction.id AS id
+                ${
+                    referralSelfTestClaim
+                        ? `CREATE (attempt)-[:ISSUED_TEST_OUTCOME]->(credential)
+                           CREATE (attempt)-[:TESTED_TERMS]->(terms)
+                           SET attempt.completedAt = timestamp()`
+                        : ''
+                }
+                    RETURN transaction.id AS id, transaction.action AS action, false AS externalGrantMismatch
+                }
+                RETURN id, action, externalGrantMismatch
             `)
     );
+    if (result.records[0]?.get('externalGrantMismatch')) {
+        throw new TRPCError({
+            code: 'CONFLICT',
+            message: 'External grant revision or hash does not match the expected grant',
+        });
+    }
     if (!result.records.length) {
         throw new TRPCError({
             code: 'FORBIDDEN',
             message: 'User has not yet approved the latest version of this contract',
         });
     }
+    return result.records[0]!.get('action') as ContractWriteAction;
 };

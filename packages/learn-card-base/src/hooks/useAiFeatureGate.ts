@@ -3,7 +3,8 @@ import { useGetPreferencesForDid } from '../react-query/queries/preferences';
 import { useGetCurrentLCNUser } from './useGetCurrentLCNUser';
 import { getAiFeatureAgeGateState } from '../helpers/aiFeatureGate';
 
-export type AiFeatureGateReason = 'enabled' | 'disabled_by_user' | 'disabled_minor' | 'loading';
+export type AiFeatureGateReason =
+    'enabled' | 'disabled_by_user' | 'disabled_minor' | 'locked' | 'loading';
 
 /**
  * Returns whether AI features are currently enabled for the current user.
@@ -25,6 +26,10 @@ export function useAiFeatureGate(): {
         country: currentLCNUser?.country,
     });
 
+    if (preferences?.locked) {
+        return { isAiEnabled: false, isLoading: false, reason: 'locked' };
+    }
+
     if (ageGate.isAiAgeRestricted) {
         return { isAiEnabled: false, isLoading: false, reason: 'disabled_minor' };
     }
@@ -36,8 +41,8 @@ export function useAiFeatureGate(): {
     // Default true for existing non-child users who have no stored aiEnabled field,
     // but require an explicit approval for child profiles.
     const aiEnabled = ageGate.isChildProfile
-        ? preferences?.aiEnabled ?? false
-        : preferences?.aiEnabled ?? true;
+        ? (preferences?.aiEnabled ?? false)
+        : (preferences?.aiEnabled ?? true);
 
     if (!aiEnabled) {
         return { isAiEnabled: false, isLoading: false, reason: 'disabled_by_user' };

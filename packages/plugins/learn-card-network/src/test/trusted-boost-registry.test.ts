@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VC } from '@learncard/types';
 
 import { getVerifyBoostPlugin } from '../plugin';
+import type { VerifyBoostPlugin } from '../types';
 import {
     resetTrustedBoostRegistryCache,
     TRUSTED_BOOST_REGISTRY_TIMEOUT_MS,
@@ -26,7 +27,7 @@ const makeCard = () =>
                 .fn()
                 .mockResolvedValue({ errors: [], warnings: [], checks: ['proof'] }),
         },
-    }) as unknown as Parameters<typeof getVerifyBoostPlugin>[0];
+    }) as unknown as Parameters<VerifyBoostPlugin['methods']['verifyCredential']>[0];
 
 const registryResponse = () => new Response(JSON.stringify([remoteNetwork]), { status: 200 });
 
@@ -126,6 +127,38 @@ describe('trusted Boost registry loading', () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(registryResponse()));
         const retried = await plugin.methods.verifyCredential(card, remoteBoost);
         expect(retried.checks).toContain('Boost is Authentic. Verified by Remote Network.');
+    });
+
+    it('distinguishes a registry outage from an unlisted issuer in authenticity evidence', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi
+                .fn()
+                .mockResolvedValueOnce(new Response(null, { status: 503 }))
+                .mockResolvedValueOnce(registryResponse())
+        );
+        const card = makeCard();
+        const plugin = await getVerifyBoostPlugin(card, registryUrl);
+        const wrapper = {
+            ...remoteBoost,
+            type: ['CertifiedBoostCredential'],
+            issuer: { id: remoteNetwork.did },
+            boostCredential: remoteBoost,
+        } as VC;
+
+        await expect(plugin.methods.checkBoostAuthenticity(card, wrapper)).resolves.toEqual({
+            state: 'unavailable',
+        });
+        await expect(plugin.methods.checkBoostAuthenticity(card, wrapper)).resolves.toEqual({
+            state: 'trusted',
+            registry: remoteNetwork,
+        });
+        await expect(
+            plugin.methods.checkBoostAuthenticity(card, {
+                ...wrapper,
+                issuer: 'did:web:unlisted.example',
+            })
+        ).resolves.toEqual({ state: 'unlisted' });
     });
 
     it.each([

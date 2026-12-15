@@ -2,10 +2,10 @@
 
 Wrap legacy Open Badges v2.0 (OBv2) assertions into self‑issued W3C Verifiable Credentials (VCs) so they can be stored, indexed, and used within the LearnCard ecosystem.
 
--   Name: `OpenBadgeV2`
--   Method: `wrapOpenBadgeV2(obv2Assertion: object | string): Promise<VC>`
--   Context added: `https://ctx.learncard.com/wrappers/obv2/1.0.0.json`
--   VC type produced: `LegacyOpenBadgeCredential`
+- Name: `OpenBadgeV2`
+- Method: `wrapOpenBadgeV2(obv2Assertion: object | string): Promise<VC>`
+- Context added: `https://ctx.learncard.com/wrappers/obv2/1.0.0.json`
+- VC type produced: `LegacyOpenBadgeCredential`
 
 ## Why this plugin?
 
@@ -13,30 +13,31 @@ Many issuers still publish Open Badges v2.0 assertions (JSON), not VCs. This plu
 
 This enables:
 
--   Use of legacy badges anywhere a VC is expected (storage, indexing, sharing).
--   A stable LearnCard vocabulary for the wrapper (`LegacyOpenBadgeCredential`).
--   Consistent DID‑based signing and verification workflows.
+- Use of legacy badges anywhere a VC is expected (storage, indexing, sharing).
+- A stable LearnCard vocabulary for the wrapper (`LegacyOpenBadgeCredential`).
+- Consistent DID‑based signing and verification workflows.
 
 ## What it produces
 
 A signed VC with these characteristics:
 
--   `@context`: `["https://www.w3.org/ns/credentials/v2", "https://ctx.learncard.com/wrappers/obv2/1.0.0.json"]`
--   `type`: `["VerifiableCredential", "LegacyOpenBadgeCredential"]`
--   `issuer`: your LearnCard DID
--   `validFrom`: `new Date().toISOString()`
--   `credentialSubject.id`: your LearnCard DID
--   `legacyAssertion`: the original OBv2 assertion JSON
+- `@context`: `["https://www.w3.org/ns/credentials/v2", "https://ctx.learncard.com/wrappers/obv2/1.0.0.json"]`
+- `type`: `["VerifiableCredential", "LegacyOpenBadgeCredential"]`
+- `issuer`: your LearnCard DID
+- `validFrom`: `new Date().toISOString()`
+- `credentialSubject.id`: your LearnCard DID
+- `legacyAssertion`: the original OBv2 assertion JSON
 
 Notes:
 
--   The wrapper signs the fact that “you attest to this legacy assertion,” not that you were the original OBv2 issuer.
--   Minimal OBv2 validation is performed: `id` (string), `type` includes `"Assertion"`, `issuedOn` (string).
+- The wrapper signs the fact that “you attest to this legacy assertion,” not that you were the original OBv2 issuer.
+- Minimal OBv2 validation is performed: `id` (string), `type` includes `"Assertion"`, `issuedOn` (string).
 
 ## Requirements
 
--   A LearnCard instance with the VC plugin installed (used to sign the VC).
--   Fetch available for remote inputs (Node 18+ or a polyfill like `undici`).
+- A LearnCard instance with the VC plugin installed (used to sign the VC).
+- For Node.js projects, version 24 or later.
+- `fetch` for remote inputs, either built in or provided by a polyfill such as `undici`.
 
 ## Installation
 
@@ -108,38 +109,38 @@ const vc = await learnCard.invoke.wrapOpenBadgeV2(obv2String);
 wrapOpenBadgeV2(obv2Assertion: object | string): Promise<VC>
 ```
 
--   `obv2Assertion` may be:
-    -   A raw OBv2 assertion object
-    -   A URL string (http(s)://, ipfs://, ipns://) pointing to the assertion JSON
-    -   A JSON string containing the assertion
+- `obv2Assertion` may be:
+    - A raw OBv2 assertion object
+    - A URL string (http(s)://, ipfs://, ipns://) pointing to the assertion JSON
+    - A JSON string containing the assertion
 
 Validation rules enforced:
 
--   `assertion.id` must be a non‑empty string
--   `assertion.type` must include `"Assertion"`
--   `assertion.issuedOn` must be a string
+- `assertion.id` must be a non‑empty string
+- `assertion.type` must include `"Assertion"`
+- `assertion.issuedOn` must be a string
 
 ## JSON‑LD Context
 
 The wrapper vocabulary is published at:
 
--   `https://ctx.learncard.com/wrappers/obv2/1.0.0.json`
+- `https://ctx.learncard.com/wrappers/obv2/1.0.0.json`
 
 It defines:
 
--   `LegacyOpenBadgeCredential`
--   `legacyAssertion` as `@type: @json` for embedding raw OBv2 JSON
+- `LegacyOpenBadgeCredential`
+- `legacyAssertion` as `@type: @json` for embedding raw OBv2 JSON
 
 ## Development
 
--   Build: `bunx nx run open-badge-v2-plugin:build`
--   Source: `packages/plugins/open-badge-v2/src/`
--   Context file: `packages/learn-card-contexts/wrappers/obv2/1.0.0.json`
+- Build: `bunx nx run open-badge-v2-plugin:build`
+- Source: `packages/plugins/open-badge-v2/src/`
+- Context file: `packages/learn-card-contexts/wrappers/obv2/1.0.0.json`
 
 ## Caveats
 
--   Wrapping does not retroactively convert OBv2 into a first‑party VC issued by the original badge issuer; it produces a VC signed by your DID that embeds the legacy assertion.
--   Always fetch and wrap assertions from trusted sources.
+- Wrapping does not retroactively convert OBv2 into a first‑party VC issued by the original badge issuer; it produces a VC signed by your DID that embeds the legacy assertion.
+- Always fetch and wrap assertions from trusted sources.
 
 ## License
 

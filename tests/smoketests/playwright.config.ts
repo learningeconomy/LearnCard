@@ -17,6 +17,10 @@ export default defineConfig({
     // 500 on the first request after idle. 2 retries absorbs that noise
     // without masking real regressions.
     retries: 2,
+    // One worker: each browser test loads the app, which fetches ~850 JS chunks. Two
+    // concurrent page loads from one runner IP get 403s on dozens of chunks from the
+    // staging CDN, and retries keep hitting the same limit.
+    workers: 1,
     fullyParallel: true,
     forbidOnly: !!process.env.CI,
     reporter: process.env.CI
@@ -50,4 +54,3 @@ export default defineConfig({
         },
     ],
 });
-

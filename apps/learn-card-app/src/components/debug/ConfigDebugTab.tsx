@@ -34,7 +34,6 @@ const TENANT_UNIQUE_FIELDS: Array<{ path: string; label: string }> = [
     { path: 'links.appStoreUrl', label: 'App Store URL' },
     { path: 'links.playStoreUrl', label: 'Play Store URL' },
     { path: 'observability.launchDarklyClientId', label: 'LaunchDarkly Client ID' },
-    { path: 'observability.userflowToken', label: 'Userflow Token' },
     { path: 'auth.firebase.projectId', label: 'Firebase Project ID' },
 ];
 
@@ -338,16 +337,6 @@ export const ConfigDebugTab: React.FC = () => {
                     value={
                         config.observability.launchDarklyClientId
                             ? truncate(config.observability.launchDarklyClientId, 20)
-                            : '—'
-                    }
-                    copied={copied}
-                    onCopy={setCopied}
-                />
-                <KVRow
-                    label="Userflow"
-                    value={
-                        config.observability.userflowToken
-                            ? truncate(config.observability.userflowToken, 20)
                             : '—'
                     }
                     copied={copied}

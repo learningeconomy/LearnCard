@@ -2,13 +2,19 @@ import { BindParam, Op, QueryBuilder } from 'neogma';
 
 import { getIdFromUri } from '@helpers/uri.helpers';
 import {
+    convertExclusionRegExpToNeo4j,
     convertObjectRegExpToNeo4j,
     convertQueryResultToPropertiesObjectArray,
     buildWhereForQueryBuilder,
 } from '@helpers/neo4j.helpers';
 import { Boost, Profile, BoostInstance, ProfileManager } from '@models';
 import { BoostType } from 'types/boost';
-import { BoostQuery, LCNProfileManager, LCNProfileManagerQuery } from '@learncard/types';
+import {
+    BoostExclusion,
+    BoostQuery,
+    LCNProfileManager,
+    LCNProfileManagerQuery,
+} from '@learncard/types';
 import { inflateObject } from '@helpers/objects.helpers';
 import { ProfileType } from 'types/profile';
 import { ProfileManagerType } from 'types/profile-manager';
@@ -23,11 +29,48 @@ export const getBoostByUri = async (uri: string): Promise<BoostInstance | null> 
     return Boost.findOne({ where: { id } });
 };
 
-export const getBoostsByUri = async (uris: string[]): Promise<BoostInstance[]> => {
-    const ids = uris.map(uri => getIdFromUri(uri));
+export const getBoostsByIds = async (ids: string[]): Promise<BoostInstance[]> =>
+    Boost.findMany({ where: { id: { [Op.in]: ids } } });
 
-    return Boost.findMany({ where: { id: { [Op.in]: ids } } });
+export const getBoostsByUri = async (uris: string[]): Promise<BoostInstance[]> =>
+    getBoostsByIds(uris.map(getIdFromUri));
+
+export const getOwnedBoostIds = async (
+    profileId: string,
+    {
+        limit,
+        cursor,
+        statuses,
+    }: { limit: number; cursor?: string; statuses: readonly NonNullable<BoostType['status']>[] }
+): Promise<string[]> => {
+    const result = await new QueryBuilder(
+        new BindParam({ cursor: cursor ?? null, statuses: [...statuses] })
+    )
+        .match({
+            related: [
+                { identifier: 'boost', model: Boost },
+                Boost.getRelationshipByAlias('createdBy'),
+                { model: Profile, where: { profileId } },
+            ],
+        })
+        .where('boost.status IN $statuses AND ($cursor IS NULL OR boost.id > $cursor)')
+        .return('DISTINCT boost.id AS id')
+        .orderBy('id')
+        .limit(limit)
+        .run();
+
+    return result.records.map(record => record.get('id'));
 };
+
+const convertBoostExclusions = (exclude: BoostExclusion) =>
+    Object.fromEntries(
+        Object.entries(exclude).map(([field, value]) => [
+            field,
+            typeof value === 'object' && '$regex' in value
+                ? { $regex: convertExclusionRegExpToNeo4j(value.$regex) }
+                : value,
+        ])
+    );
 
 export const getBoostsForProfile = async (
     profile: ProfileType,
@@ -35,12 +78,13 @@ export const getBoostsForProfile = async (
         limit,
         cursor,
         query: matchQuery = {},
-    }: { limit: number; cursor?: string; query?: BoostQuery }
+        exclude = {},
+    }: { limit: number; cursor?: string; query?: BoostQuery; exclude?: BoostExclusion }
 ): Promise<Array<BoostType & { created: string }>> => {
-    const convertedQuery = convertObjectRegExpToNeo4j(matchQuery);
     const { whereClause, params: queryParams } = buildWhereForQueryBuilder(
         'boost',
-        convertedQuery as any
+        convertObjectRegExpToNeo4j(matchQuery),
+        convertBoostExclusions(exclude)
     );
 
     const _query = new QueryBuilder(new BindParam({ cursor, ...queryParams }))

@@ -10,7 +10,7 @@ const finalBuildObj = {
     bundle: true,
     format: 'cjs',
     outdir: 'dist',
-    target: 'node18',
+    target: 'node24',
     external: [],
     minify: true,
 };

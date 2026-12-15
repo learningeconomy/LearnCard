@@ -28,6 +28,26 @@ export class AuthSessionError extends Error {
     }
 }
 
+/**
+ * LC-2409: only a new PIN can finish this escrow operation (the current PIN cannot be
+ * confirmed any more: lca-api's confirm limits, a locked or stale PIN, a pending
+ * "choose a new PIN", or a PIN that fails today's PIN rules). Offer "choose a new PIN"
+ * (`setEscrowPin`); never retry the confirm.
+ */
+export class PinChangeRequiredError extends Error {
+    constructor() {
+        super('Choose a new PIN to continue.');
+        this.name = 'PinChangeRequiredError';
+    }
+}
+
+/**
+ * True for a PinChangeRequiredError. Checked by name, not `instanceof`, so it also holds
+ * when the error crossed a bundle or package-copy boundary.
+ */
+export const isPinChangeRequiredError = (cause: unknown): cause is PinChangeRequiredError =>
+    cause instanceof Error && cause.name === 'PinChangeRequiredError';
+
 // ---------------------------------------------------------------------------
 // Auth Provider
 // ---------------------------------------------------------------------------
@@ -56,6 +76,25 @@ export interface AuthUser {
     displayName?: string;
     photoUrl?: string;
     providerType: AuthProviderType;
+
+    /**
+     * A server-asserted address to seal escrow recovery to when the account has no sign-in
+     * `email` (e.g. a ClassLink account whose school email is not a trusted sign-in email).
+     * Only an escrow contact: never a sign-in email, never used to find or join accounts.
+     */
+    recoveryContactEmail?: string;
+
+    /**
+     * The school address the escrow backup is sealed to now belongs to another ClassLink
+     * account too (a reused address). The app asks for another recovery method.
+     */
+    recoveryContactShared?: boolean;
+
+    /**
+     * The recovery claims (`recoveryContactEmail`, `recoveryContactShared`) could not be read
+     * in time this call; the coordinator asks again later instead of treating them as absent.
+     */
+    recoveryClaimsUnread?: boolean;
 
     /** Account creation timestamp (when available from the auth provider) */
     createdAt?: Date;
@@ -337,6 +376,27 @@ export const ESCROW_PIN_LOCKED_MESSAGE =
     'Too many incorrect PIN attempts. You can still recover by waiting.';
 export const ESCROW_PIN_UNAVAILABLE_MESSAGE = 'PIN recovery is not available for this account.';
 export const ESCROW_PIN_MISMATCH_PATTERN = /^Incorrect PIN\. (\d+) attempts left\.$/;
+/** LC-2409: lca-api's refusal of a PIN confirm (`reason: 'pin_change_required'`). */
+export const ESCROW_PIN_CHANGE_REQUIRED_MESSAGE = 'Choose a new PIN to continue.';
+
+/**
+ * LC-2485: lca-api refuses a waiting-period reset (412) when the backup is sealed to a
+ * ClassLink school address another account now also has. Clients match this message.
+ */
+export const ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE =
+    "We can't send a reset code to your school email. Sign in with your PIN, passkey or recovery phrase instead.";
+
+/** Thrown by the escrow client for `ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE`. */
+export class EscrowSharedContactError extends Error {
+    constructor() {
+        super(ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE);
+        this.name = 'EscrowSharedContactError';
+    }
+}
+/** LC-2409: lca-api's answer to a PIN confirm whose PIN did not match (no count). */
+export const ESCROW_CONFIRM_WRONG_PIN_MESSAGE = 'Incorrect PIN.';
+/** LC-2409: lca-api's hourly limit on PIN confirms (`TOO_MANY_REQUESTS`); try again later. */
+export const ESCROW_CONFIRM_THROTTLED_MESSAGE = 'Please wait before trying again.';
 export const escrowPinMismatchMessage = (attemptsRemaining: number): string =>
     `Incorrect PIN. ${attemptsRemaining} attempts left.`;
 
@@ -478,6 +538,16 @@ export interface EscrowRecoveryExpectations {
 }
 
 /**
+ * Outcome of an archived legacy key lookup. `absent` means the archive service confirmed it
+ * holds no key for this login; `failed` covers network, HTTP, malformed and unreleasable
+ * responses, so a caller must never treat it as proof that no identity exists.
+ */
+export type ArchivedKeyLookup =
+    | { status: 'found'; privateKey: string; did: string }
+    | { status: 'absent' }
+    | { status: 'failed' };
+
+/**
  * Key Derivation Strategy
  *
  * Abstract interface for different key derivation implementations.
@@ -578,11 +648,14 @@ export interface KeyDerivationStrategy<
     /** Fetch the server-side key status for the authenticated user */
     fetchServerKeyStatus(token: string, providerType: AuthProviderType): Promise<ServerKeyStatus>;
 
-    /** Fetch a server-attested legacy key for account upgrade; unavailable responses return null. */
+    /**
+     * Look up a server-attested legacy key for account upgrade. Only `absent` proves the
+     * server holds no archived key for this login; every other outcome is `failed`.
+     */
     fetchArchivedKey?(
         authToken: string,
         providerType: AuthProviderType
-    ): Promise<{ privateKey: string; did: string } | null>;
+    ): Promise<ArchivedKeyLookup>;
 
     /** Store the remote key component on the server */
     storeAuthShare(
@@ -648,6 +721,13 @@ export interface KeyDerivationStrategy<
          * was rotated or signed; the caller must ask the user to set a new PIN.
          */
         | { enrolled: false; reason: 'pin-reset-required' }
+        /**
+         * Nitro only: this write must bind the account's recovery contact into the signed
+         * intent, but the account has no contact email (e.g. a ClassLink placeholder
+         * email). The enclave would refuse it, so nothing was rotated or signed. Retrying
+         * cannot help until the account gains a contact email.
+         */
+        | { enrolled: false; reason: 'no-contact' }
         | { enrolled: true; changed: false }
         | {
               enrolled: true;
@@ -683,6 +763,41 @@ export interface KeyDerivationStrategy<
         providerType: AuthProviderType;
         privateKey: string;
         signDidAuthVp: DidAuthVpSigner;
+        options?: EscrowEnrollmentOptions;
+    }): Promise<void>;
+
+    /**
+     * LC-2409: re-seal the escrow backup to the account's current contact by proving the
+     * current PIN (`replace` + `pinAction: 'keep'`; the enclave checks the PIN matches).
+     * The PIN is unchanged and no new salt is sent. Nitro/authority mode only.
+     *
+     * Throws `EscrowPinMismatchError` when the PIN does not match (the attempt budget is
+     * lca-api's, not the enclave's, so its `attemptsRemaining` is 0: not reported), and
+     * `PinChangeRequiredError` when only a new PIN can finish (lca-api's confirm limits,
+     * a locked or stale PIN, or a PIN that fails today's PIN rules).
+     */
+    confirmEscrowPin?(params: {
+        token: string;
+        providerType: AuthProviderType;
+        privateKey: string;
+        signDidAuthVp: DidAuthVpSigner;
+        pin: string;
+        /** `recoveryEmail` is the contact to seal; `options.pin` is ignored. */
+        options?: EscrowEnrollmentOptions;
+    }): Promise<void>;
+
+    /**
+     * LC-2409: re-seal the escrow backup to the account's current contact. With `pin`,
+     * the same as `confirmEscrowPin`. Without it, only for an account with no PIN: the
+     * existing forced rotation (`replace` + `keep`), which refuses (nothing rotated) when
+     * the account has a PIN. Never enrolls an account that is not already enrolled.
+     */
+    resealEscrowContact?(params: {
+        token: string;
+        providerType: AuthProviderType;
+        privateKey: string;
+        signDidAuthVp: DidAuthVpSigner;
+        pin?: string;
         options?: EscrowEnrollmentOptions;
     }): Promise<void>;
 
