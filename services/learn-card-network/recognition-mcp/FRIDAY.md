@@ -66,7 +66,7 @@ An exact retry keeps the original nomination ID and expiration. Reusing the same
 
 ## Configure approval in LearnCard
 
-To enable automatic approval, sign in as the organization owner and open **Approval settings** from a verified Friday batch. Select locked badge templates, choose eligible recipients from the batch, and set a weekly limit. The settings apply to new nominations made by the authorized Friday runner. The owner can return to **Approval settings** at `/recognition/approval-settings` at any time to change the limit or switch back to manual approval. The limit counts approvals from Monday at 00:00 UTC, including any approvals already made that week under a previous version of the settings.
+To enable automatic approval, sign in as the organization owner and open **Approval settings** from a verified Friday batch. Choose the published badge designs and eligible recipients from the reviewed batch, then set a weekly limit. If a badge design changes, review the new version before the schedule can approve it again. The settings apply to new nominations made by the authorized Friday runner. The owner can return to **Approval settings** at `/recognition/approval-settings` at any time to change the limit or switch back to manual approval. The limit counts approvals from Monday at 00:00 UTC, including any approvals already made that week under a previous version of the settings.
 
 The runner reports `awaiting_approval` when some nominations still need review and `approved` when all are approved. If any nominations are already approved, `batch.approvedCount` gives their count. Out-of-policy and over-limit nominations still appear in the review queue.
 
