@@ -31,10 +31,26 @@ export const testEntry = (
     },
 });
 
-/** Only the grant fields Your info reads (client name and categories). */
-export const testGrant = (name: string, categories: string[]): HcpGrant =>
+type Access = { categories: string[]; actions: ('read' | 'write')[] };
+
+/** Only the grant fields Your info reads (client name, categories, actions). */
+export const testGrant = (
+    name: string,
+    categories: string[],
+    actions: Access['actions'] = ['read'],
+    moreAccess: Access[] = []
+): HcpGrant =>
     ({
         grantId: `grant-${name}`,
         client: { name },
-        access: [{ categories, purposes: [] }],
+        access: [
+            { categories, actions, purposes: [] },
+            ...moreAccess.map(a => ({ ...a, purposes: [] })),
+        ],
     }) as unknown as HcpGrant;
+
+/** An entry classified under several categories. */
+export const withCategories = (entry: HcpEntry, categories: string[]): HcpEntry => ({
+    ...entry,
+    classification: { ...entry.classification, categories },
+});

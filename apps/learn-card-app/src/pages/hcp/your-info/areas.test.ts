@@ -116,3 +116,36 @@ describe('appsThatSee', () => {
         expect(appsThatSee(grants, 'health_context')).toEqual([]);
     });
 });
+
+// Review 6344483058 regressions.
+describe('review: duplicates ignore inactive entries', () => {
+    it('does not count an expired or otherwise inactive entry as a duplicate', () => {
+        for (const status of [
+            'expired',
+            'deprecated',
+            'revoked',
+            'suspended',
+            'conflicted',
+        ] as const) {
+            const saved = [testEntry('1', 'general_preferences', 'Keep answers short', { status })];
+            expect(isDuplicateText(saved, 'Keep answers short')).toBe(false);
+        }
+    });
+});
+
+describe('review: write-only grants are not Seen by', () => {
+    it('lists only apps whose grant has a read action on the category', () => {
+        const grants = [
+            testGrant('Reader', ['general_preferences'], ['read']),
+            testGrant('Writer', ['general_preferences'], ['write']),
+            testGrant('Both', ['general_preferences'], ['read', 'write']),
+            testGrant(
+                'Split',
+                ['health_context'],
+                ['read'],
+                [{ categories: ['general_preferences'], actions: ['write'] }]
+            ),
+        ];
+        expect(appsThatSee(grants, 'general_preferences')).toEqual(['Reader', 'Both']);
+    });
+});

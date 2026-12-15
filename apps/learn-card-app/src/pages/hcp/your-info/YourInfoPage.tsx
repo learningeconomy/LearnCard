@@ -14,7 +14,7 @@ import AreaAccordionItem from './AreaAccordionItem';
 import {
     AREA_CATEGORY,
     AREA_IDS,
-    appsThatSee,
+    appsThatSeeArea,
     areaTitle,
     buildYourInfo,
     isDuplicateText,
@@ -121,7 +121,7 @@ const YourInfoContent: React.FC = () => {
                         area={area}
                         open={open === area.id}
                         onToggle={() => setOpen(current => (current === area.id ? null : area.id))}
-                        seenBy={grants.data ? appsThatSee(grants.data, area.category) : undefined}
+                        seenBy={grants.data ? appsThatSeeArea(grants.data, area) : undefined}
                     />
                 ))}
                 {model.other.map(group => (

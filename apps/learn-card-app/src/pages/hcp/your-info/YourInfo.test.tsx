@@ -6,7 +6,7 @@ import type { HcpEntry, HcpGrant } from 'learn-card-base/hcp/useHcp';
 
 import YourInfoCard from './YourInfoCard';
 import YourInfoPage from './YourInfoPage';
-import { testEntry, testGrant } from './testFixtures';
+import { testEntry, testGrant, withCategories } from './testFixtures';
 
 const state = vi.hoisted(() => ({
     entries: [] as HcpEntry[],
@@ -273,5 +273,49 @@ describe('Your info hub card', () => {
         renderCard();
         expect(screen.getByRole('link', { name: 'Add info' })).toBeTruthy();
         expect(screen.queryByText('Something went wrong')).toBeNull();
+    });
+});
+
+// Review 6344483058 regressions.
+describe('review 6344483058', () => {
+    it('names an app that reads a multi-category entry through its second category', () => {
+        state.entries = [
+            withCategories(testEntry('1', 'health_context', 'Uses a screen reader'), [
+                'health_context',
+                'general_preferences',
+            ]),
+        ];
+        state.grants = [testGrant('Claude Code', ['general_preferences'])];
+        renderPage();
+        const access = areaButton(/Access & wellbeing/).closest('h3')!.parentElement!;
+        expect(within(access).queryByText('Off for every app until you turn it on')).toBeNull();
+        expect(within(access).getByText('Seen by Claude Code')).toBeTruthy();
+    });
+
+    it('does not list an app whose grant only writes the area', () => {
+        state.grants = [testGrant('Writer', ['general_preferences'], ['write'])];
+        renderPage();
+        expect(screen.queryByText('Seen by Writer')).toBeNull();
+        expect(screen.getAllByText('Not shared').length).toBeGreaterThan(0);
+    });
+
+    it('accepts a suggestion that only matches an expired entry', () => {
+        state.entries = [
+            testEntry('old', 'education_learner_profile', 'I study best in the morning', {
+                status: 'expired',
+            }),
+            testEntry('s1', 'education_learner_profile', 'I study best in the morning', {
+                status: 'suggested',
+                app: 'Claude Code',
+            }),
+        ];
+        renderPage();
+        const inbox = screen.getByRole('region', { name: 'Suggestions' });
+        fireEvent.click(within(inbox).getByRole('button', { name: 'Accept' }));
+        expect(state.mutate).toHaveBeenLastCalledWith({
+            kind: 'accept',
+            entryId: 's1',
+            version: 1,
+        });
     });
 });

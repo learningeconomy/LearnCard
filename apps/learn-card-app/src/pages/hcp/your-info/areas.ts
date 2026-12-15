@@ -1,7 +1,7 @@
 import type { HcpEntry, HcpGrant } from 'learn-card-base/hcp/useHcp';
 
 import * as m from '../../../paraglide/messages.js';
-import { categoryName, entryText, grantCategories, type RegisteredCategory } from '../hcpModel';
+import { categoryName, entryText, type RegisteredCategory } from '../hcpModel';
 
 /**
  * LC-2462: the eight "Your info" areas, in display order. The order drives the area
@@ -133,7 +133,7 @@ export const normalizeEntryText = (text: string): string =>
         .trim()
         .toLowerCase();
 
-/** True when text matches a saved entry in the list, skipping exceptId (the entry being edited). */
+/** True when text matches an active saved entry in the list, skipping exceptId (the entry being edited). */
 export const isDuplicateText = (
     saved: readonly HcpEntry[],
     text: string,
@@ -145,20 +145,47 @@ export const isDuplicateText = (
         saved.some(
             entry =>
                 entry.id !== exceptId &&
-                !isSuggestion(entry) &&
+                // Only an active entry is a duplicate: an expired or otherwise inactive one
+                // can't be shared, so the same text may be saved or accepted again.
+                entry.record.status === 'active' &&
                 normalizeEntryText(entryText(entry)) === wanted
         )
     );
 };
 
-/** Names of apps whose active grant can read the category, in grant order. */
-export const appsThatSee = (grants: readonly HcpGrant[], category: string): string[] => [
+/** Categories a grant lets its app read, from access details that include `read`. */
+const readableCategories = (grant: HcpGrant): string[] =>
+    grant.access.filter(detail => detail.actions.includes('read')).flatMap(d => d.categories);
+
+/**
+ * Names of apps that can read any of the categories, in grant order. An app sees an
+ * entry when its active grant reads at least one of the entry's categories
+ * (brain `disclosableCategories`), so callers pass every category involved.
+ */
+const appsThatReadAny = (
+    grants: readonly HcpGrant[],
+    categories: ReadonlySet<string>
+): string[] => [
     ...new Set(
         grants
-            .filter(grant => grantCategories(grant).includes(category))
+            .filter(grant => readableCategories(grant).some(category => categories.has(category)))
             .map(grant => grant.client.name)
     ),
 ];
+
+/** Names of apps whose active grant can read the category, in grant order. */
+export const appsThatSee = (grants: readonly HcpGrant[], category: string): string[] =>
+    appsThatReadAny(grants, new Set([category]));
+
+/**
+ * Names of apps that can see an area: those that read the area's category, plus those
+ * that read any entry shown in it through another of that entry's categories.
+ */
+export const appsThatSeeArea = (grants: readonly HcpGrant[], area: AreaView): string[] =>
+    appsThatReadAny(
+        grants,
+        new Set([area.category, ...area.entries.flatMap(entry => entry.classification.categories)])
+    );
 
 export const areaTitle = (area: AreaId): string => {
     switch (area) {
