@@ -405,16 +405,65 @@ describe('session badge design', () => {
         expect(mocks.saveRecognitionApproval).not.toHaveBeenCalled();
     });
 
-    it('rejects changed evidence for the same assessment before creating another badge', async () => {
+    it.each([
+        ['evidence', { assessmentEvidence: 'Different evidence for the same assessment.' }],
+        ['badge title', { template: { ...input.template, name: 'Observation Explorer' } }],
+        [
+            'badge description',
+            { template: { ...input.template, description: 'Compare observations.' } },
+        ],
+        [
+            'criteria narrative',
+            {
+                template: {
+                    ...input.template,
+                    criteria: { narrative: 'Name one follow-up observation.' },
+                },
+            },
+        ],
+    ])('rejects changed %s for a saved assessment', async (_field, changes) => {
         await caller().createAndOfferSessionBadge(input);
+        mocks.getRecognitionApproval.mockResolvedValue(
+            await mocks.saveRecognitionApproval.mock.results[0]?.value
+        );
+
         await expect(
-            caller().createAndOfferSessionBadge({
-                ...input,
-                assessmentEvidence: 'Different evidence for the same assessment.',
-            })
+            caller().createAndOfferSessionBadge({ ...input, ...changes })
         ).rejects.toMatchObject({ code: 'CONFLICT' });
         expect(mocks.createSessionDesignBoost).toHaveBeenCalledTimes(1);
+        expect(mocks.saveRecognitionApproval).toHaveBeenCalledTimes(1);
     });
+
+    it.each([
+        ['artwork', { image: 'https://badges.example/sky-sleuth.png' }],
+        [
+            'criteria reference',
+            { criteria: { ...input.template.criteria, id: 'urn:criteria:sky-sleuth' } },
+        ],
+        [
+            'alignment',
+            { alignment: [{ targetName: 'Evidence reasoning', targetUrl: 'urn:skill:evidence' }] },
+        ],
+        ['CTID', { ctid: 'ce-01234567-89ab-cdef-0123-456789abcdef' }],
+    ])(
+        'rejects unsupported %s on a retry before reading the reservation',
+        async (_field, changes) => {
+            await caller().createAndOfferSessionBadge(input);
+            mocks.getRecognitionApproval.mockResolvedValue(
+                await mocks.saveRecognitionApproval.mock.results[0]?.value
+            );
+
+            await expect(
+                caller().createAndOfferSessionBadge({
+                    ...input,
+                    template: { ...input.template, ...changes },
+                })
+            ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+            expect(mocks.evalReservation).toHaveBeenCalledTimes(1);
+            expect(mocks.createSessionDesignBoost).toHaveBeenCalledTimes(1);
+            expect(mocks.saveRecognitionApproval).toHaveBeenCalledTimes(1);
+        }
+    );
 
     it('stops before graph writes when the provider has spent its weekly quota', async () => {
         mocks.evalReservation.mockResolvedValue(-1);

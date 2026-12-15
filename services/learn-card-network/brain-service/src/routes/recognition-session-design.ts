@@ -100,6 +100,8 @@ export const recognitionSessionDesignProcedures = {
             const reservation = await reserveSessionDesign(
                 grant,
                 input.assessmentId,
+                // The strict autonomous input accepts only these template fields.
+                // If it expands, include the new fields in the reservation digest.
                 [
                     name,
                     result.preview.description,
