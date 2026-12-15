@@ -71,6 +71,10 @@ assert.match(
     named(source, 'Typecheck verification source').run,
     /tsc -p apps\/learn-card-app\/scripts\/verification\/tsconfig.json/
 );
+assert.match(
+    named(source, 'Check lifecycle, resolver and persistence boundaries').run,
+    /apps\/learn-card-app\/scripts\/warmup-timings\.test\.ts/
+);
 named(bundle, 'Install Chromium and Linux libraries');
 assert.match(
     named(bundle, 'Verify production SQLite browser bundle').run,
