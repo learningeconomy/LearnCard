@@ -77,6 +77,25 @@ export interface AuthUser {
     photoUrl?: string;
     providerType: AuthProviderType;
 
+    /**
+     * A server-asserted address to seal escrow recovery to when the account has no sign-in
+     * `email` (e.g. a ClassLink account whose school email is not a trusted sign-in email).
+     * Only an escrow contact: never a sign-in email, never used to find or join accounts.
+     */
+    recoveryContactEmail?: string;
+
+    /**
+     * The school address the escrow backup is sealed to now belongs to another ClassLink
+     * account too (a reused address). The app asks for another recovery method.
+     */
+    recoveryContactShared?: boolean;
+
+    /**
+     * The recovery claims (`recoveryContactEmail`, `recoveryContactShared`) could not be read
+     * in time this call; the coordinator asks again later instead of treating them as absent.
+     */
+    recoveryClaimsUnread?: boolean;
+
     /** Account creation timestamp (when available from the auth provider) */
     createdAt?: Date;
 }
@@ -359,6 +378,21 @@ export const ESCROW_PIN_UNAVAILABLE_MESSAGE = 'PIN recovery is not available for
 export const ESCROW_PIN_MISMATCH_PATTERN = /^Incorrect PIN\. (\d+) attempts left\.$/;
 /** LC-2409: lca-api's refusal of a PIN confirm (`reason: 'pin_change_required'`). */
 export const ESCROW_PIN_CHANGE_REQUIRED_MESSAGE = 'Choose a new PIN to continue.';
+
+/**
+ * LC-2485: lca-api refuses a waiting-period reset (412) when the backup is sealed to a
+ * ClassLink school address another account now also has. Clients match this message.
+ */
+export const ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE =
+    "We can't send a reset code to your school email. Sign in with your PIN, passkey or recovery phrase instead.";
+
+/** Thrown by the escrow client for `ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE`. */
+export class EscrowSharedContactError extends Error {
+    constructor() {
+        super(ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE);
+        this.name = 'EscrowSharedContactError';
+    }
+}
 /** LC-2409: lca-api's answer to a PIN confirm whose PIN did not match (no count). */
 export const ESCROW_CONFIRM_WRONG_PIN_MESSAGE = 'Incorrect PIN.';
 /** LC-2409: lca-api's hourly limit on PIN confirms (`TOO_MANY_REQUESTS`); try again later. */

@@ -2969,7 +2969,12 @@
         "addAnotherMethod": "Ajouter une autre méthode",
         "fullyProtected": "Votre compte est entièrement protégé.",
         "added": "Ajouté",
+        "setupReason": {
+            "noWayBackIn": "Ajoutez un moyen de vous reconnecter pour accéder à votre compte sur un nouvel appareil.",
+            "sharedContact": "Votre e-mail scolaire est désormais aussi utilisé par un autre compte, nous ne pouvons donc plus y envoyer de codes. Ajoutez une clé d’accès ou une phrase de récupération pour garder l’accès."
+        },
         "escrowHold": {
+            "sharedSchoolContact": "Votre e-mail scolaire est aussi utilisé par un autre compte, nous ne pouvons donc pas y envoyer de code. Connectez-vous avec votre PIN, votre clé d’accès ou votre phrase de récupération.",
             "title": "Était-ce vous ?",
             "body": "Quelqu'un a commencé à récupérer votre compte {{timeAgo}}.",
             "finishesIn": "La récupération se terminera {{when}}, sauf si vous l'arrêtez.",
