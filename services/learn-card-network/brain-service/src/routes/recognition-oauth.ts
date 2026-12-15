@@ -204,27 +204,29 @@ export const recognitionOAuthRouter = t.router({
             const pending = await ctx.oauth.getPendingRequest(input.request);
             if (!pending) throw unavailableRequest();
             const actor = ctx.user.profile;
-            const sessionAward = await readSessionAwardConsent(actor, pending.clientId);
-            const page = await readEligibleConsentPage(
-                input.cursor,
-                async cursor => {
-                    const candidates = await getManagedServiceProfiles(actor.profileId, {
-                        limit: CANDIDATE_PAGE_SIZE,
-                        cursor,
-                    });
-                    return candidates.map(candidate => ({
-                        cursor: candidate.profileId,
-                        value:
-                            candidate.profileId !== actor.profileId &&
-                            isRecognitionConsentOrganization(candidate)
-                                ? organizationOption(candidate)
-                                : undefined,
-                    }));
-                },
-                isRecognitionConsentOrganization(actor)
-                    ? { cursor: actor.profileId, value: organizationOption(actor) }
-                    : undefined
-            );
+            const [sessionAward, page] = await Promise.all([
+                readSessionAwardConsent(actor, pending.clientId),
+                readEligibleConsentPage(
+                    input.cursor,
+                    async cursor => {
+                        const candidates = await getManagedServiceProfiles(actor.profileId, {
+                            limit: CANDIDATE_PAGE_SIZE,
+                            cursor,
+                        });
+                        return candidates.map(candidate => ({
+                            cursor: candidate.profileId,
+                            value:
+                                candidate.profileId !== actor.profileId &&
+                                isRecognitionConsentOrganization(candidate)
+                                    ? organizationOption(candidate)
+                                    : undefined,
+                        }));
+                    },
+                    isRecognitionConsentOrganization(actor)
+                        ? { cursor: actor.profileId, value: organizationOption(actor) }
+                        : undefined
+                ),
+            ]);
             return {
                 clientName: pending.clientName,
                 actorProfileId: actor.profileId,
