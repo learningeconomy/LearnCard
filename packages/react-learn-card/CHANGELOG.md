@@ -1,5 +1,15 @@
 # @welibraryos/react-learn-card
 
+## 5.0.5
+
+### Patch Changes
+
+- [#2287](https://github.com/learningeconomy/LearnCard/pull/2287) [`339998a8d6bc68e9615fec536d93642b6067b873`](https://github.com/learningeconomy/LearnCard/commit/339998a8d6bc68e9615fec536d93642b6067b873) Thanks [@rhen92](https://github.com/rhen92)! - fix: [LC-2443] Display credential evidence in shared credential details
+
+- Updated dependencies []:
+    - @learncard/helpers@2.1.4
+    - @learncard/init@5.0.1
+
 ## 5.0.4
 
 ### Patch Changes
