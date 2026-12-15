@@ -19,7 +19,7 @@ const profile = (profileId: string, displayName: string) => ({
     bio: '',
 });
 const owner = profile('claude-code', 'Claude Code');
-const contract = {
+const baseContract = {
     uri: contractUri,
     owner,
     name: 'Claude Code',
@@ -62,7 +62,15 @@ type Terms = {
     hcp: { categories: string[] };
 };
 
-const setup = async (page: Page) => {
+const setup = async (page: Page, { recipients = false } = {}) => {
+    // With a referral recipient the page shows its "Shared with" audience.
+    const contract = recipients
+        ? {
+              ...baseContract,
+              recipients: [profile('partner-org', 'Partner Org')],
+              audienceVersion: 1,
+          }
+        : baseContract;
     let terms: Terms = {
         read: { personal: {}, credentials: { categories: {} } },
         write: { personal: {}, credentials: { categories: { Achievement: false } } },
@@ -187,6 +195,7 @@ test.describe('App detail page @mocked', () => {
         await expect(area('How I like to talk')).toHaveAttribute('aria-checked', 'true');
         await expect(area('My work')).toHaveAttribute('aria-disabled', 'true');
         await expect(page.getByText(/shopping/i)).toHaveCount(0);
+        await expect(page.getByText('Claude Code signs in to use your info.')).toBeVisible();
         await page.waitForTimeout(800); // the cards fade in
         await shot('app-detail-default-390.png');
 
@@ -229,5 +238,23 @@ test.describe('App detail page @mocked', () => {
         await expect(page.getByRole('heading', { name: 'Claude Code', level: 1 })).toBeVisible();
         await page.waitForTimeout(500);
         await shot('app-detail-desktop-1440.png');
+    });
+    test('shows the description and who the app shares with', async ({ page }, testInfo) => {
+        await page.setViewportSize({ width: 390, height: 2000 });
+        await setup(page, { recipients: true });
+        const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(name) });
+        await page.getByRole('button', { name: /Claude Code/ }).click({ timeout: 60_000 });
+        await expect(page.getByRole('heading', { name: 'Claude Code', level: 1 })).toBeVisible({
+            timeout: 30_000,
+        });
+        await expect(page.getByText('Claude Code signs in to use your info.')).toBeVisible();
+        const audience = page.getByTestId('contract-shared-with');
+        await expect(audience).toContainText('Claude Code');
+        await expect(audience).toContainText('Partner Org');
+        await page.waitForTimeout(800); // the cards fade in
+        await shot('app-detail-header-390.png');
+        await page.setViewportSize({ width: 1440, height: 1800 });
+        await page.waitForTimeout(500);
+        await shot('app-detail-header-desktop-1440.png');
     });
 });
