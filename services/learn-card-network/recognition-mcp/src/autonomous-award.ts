@@ -5,7 +5,11 @@ import {
 } from '@learncard/types';
 import { z } from 'zod';
 
-import { getRecognitionBinding, RECOGNITION_DRAFT_SCOPE } from './auth';
+import {
+    getRecognitionBinding,
+    getSessionDesignAuthorization,
+    RECOGNITION_DRAFT_SCOPE,
+} from './auth';
 import type { RecognitionSessionDesignBrain } from './brain';
 import { parseRecognitionEndpoint } from './endpoint';
 
@@ -16,8 +20,7 @@ const offer = RecognitionAutonomousBadgeReceiptValidator.omit({ draftId: true })
 export const createAutonomousAwardTool = (
     grantId: string,
     siteOrigin: string,
-    brain: Pick<RecognitionSessionDesignBrain, 'createAndOfferSessionBadge'>,
-    selfServe = false
+    brain: Pick<RecognitionSessionDesignBrain, 'createAndOfferSessionBadge'>
 ) => {
     const site = parseRecognitionEndpoint(siteOrigin, 'LearnCard claim origin');
 
@@ -49,7 +52,7 @@ export const createAutonomousAwardTool = (
             }
             const receipt = RecognitionAutonomousBadgeReceiptValidator.safeParse(
                 await brain.createAndOfferSessionBadge(
-                    selfServe ? { ...binding, accessToken: context.authInfo?.token } : binding,
+                    getSessionDesignAuthorization(context) ?? binding,
                     input.data,
                     context.signal
                 )

@@ -25,7 +25,8 @@ export const createStagingMcpApp = async (
     registerHost(passportUrl, passportApp);
 
     const selfServe = env.RECOGNITION_SELF_SERVE === 'true';
-    if (env.RECOGNITION_RESOURCE_URL || selfServe) {
+    const openSessionPilot = env.RECOGNITION_SESSION_DESIGN_SELF_SERVE === 'true';
+    if (env.RECOGNITION_RESOURCE_URL || selfServe || openSessionPilot) {
         const registerRecognitionHost = (resourceUrl: string, createApp: () => Express): void => {
             const recognitionUrl = new URL(resourceUrl);
             if (recognitionUrl.hostname === passportUrl.hostname) {
@@ -35,6 +36,9 @@ export const createStagingMcpApp = async (
         };
 
         try {
+            if (openSessionPilot && !selfServe) {
+                throw new TypeError('Open Recognition enrollment requires RECOGNITION_SELF_SERVE');
+            }
             if (selfServe) {
                 const { createRecognitionSelfServeApp, readRecognitionSelfServeConfig } =
                     await import('@learncard/recognition-mcp/self-serve');

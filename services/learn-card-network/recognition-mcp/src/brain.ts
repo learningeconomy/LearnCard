@@ -175,7 +175,10 @@ type GrantResolver = {
     resolveGrant: (binding: RecognitionBinding) => Promise<string | null>;
 };
 
-type RecognitionSessionDesignBinding = RecognitionBinding & { accessToken?: string };
+type RecognitionSessionDesignBinding = RecognitionBinding & {
+    subject?: string;
+    expiresAt?: number;
+};
 
 export type RecognitionSessionDesignBrain = {
     resolveGrant: (

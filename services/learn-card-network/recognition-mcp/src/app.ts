@@ -26,7 +26,6 @@ type CreateRecognitionMcpAppOptions = {
         grantId: string;
         siteOrigin: string;
         brain: RecognitionSessionDesignBrain;
-        selfServe?: boolean;
     };
     onEvent?: (level: McpLogLevel, event: McpEvent) => void;
 };
@@ -72,8 +71,7 @@ export const createRecognitionMcpApp = ({
         createAutonomousAwardTool(
             sessionDesign.grantId,
             sessionDesign.siteOrigin,
-            sessionDesign.brain,
-            sessionDesign.selfServe
+            sessionDesign.brain
         );
 
     return createMcpApp({

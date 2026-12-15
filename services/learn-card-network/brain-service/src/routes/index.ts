@@ -70,13 +70,14 @@ import {
     RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX,
     resolveRecognitionBrokerGrant,
 } from 'src/recognition/oauth/bindings';
-import { getRecognitionOAuthServer } from 'src/recognition/oauth/runtime';
+import {
+    RECOGNITION_SESSION_BROKER_PREFIX,
+    readRecognitionSessionBrokerSubject,
+} from 'src/recognition/oauth/sessionDesignBroker';
 import {
     getConfiguredSessionDesignGrantId,
     readSessionDesignGrant,
 } from 'src/recognition/sessionDesignPolicy';
-
-const SESSION_DESIGN_OPT_IN_BEARER_PREFIX = 'lc-recognition-session-oauth.';
 
 export type DidAuthVP = {
     iss: string;
@@ -227,7 +228,7 @@ export const createContext = async (
         const [scheme, jwt] = authHeader.split(' ');
 
         if (scheme === 'Bearer' && jwt) {
-            if (jwt.startsWith(SESSION_DESIGN_OPT_IN_BEARER_PREFIX)) {
+            if (jwt.startsWith(RECOGNITION_SESSION_BROKER_PREFIX)) {
                 const context = { domain, tenant, sourceIp };
                 const grantId = getConfiguredSessionDesignGrantId();
                 const expectedGrant = headerEntries.find(
@@ -238,11 +239,7 @@ export const createContext = async (
                 const { RECOGNITION_PILOT_CLIENT_ID: clientId } =
                     getRecognitionOAuthRuntimeEnvironment();
                 if (!clientId) return context;
-                const learnerDid = await getRecognitionOAuthServer()?.verifySessionDesignOptIn(
-                    jwt.slice(SESSION_DESIGN_OPT_IN_BEARER_PREFIX.length),
-                    clientId,
-                    grantId
-                );
+                const learnerDid = readRecognitionSessionBrokerSubject(jwt, grantId, clientId);
                 if (!learnerDid) return context;
                 const grant = await readSessionDesignGrant(grantId, learnerDid);
                 if (grant?.mode !== 'staging-opt-in') return context;

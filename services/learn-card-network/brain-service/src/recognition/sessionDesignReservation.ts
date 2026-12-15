@@ -72,7 +72,10 @@ export const reserveSessionDesign = async (
             : [grant.id, assessmentId];
     const week = getScheduleApprovalWeek(now);
     const reservationKey = `recognitionSessionDesign:v1:reservation${digest(assessment)}`;
-    const quotaKey = `recognitionSessionDesign:v1:quota${digest([identities, week])}`;
+    // The open pilot has its own disclosed limit. Keep it across grant rotations, without
+    // inheriting the learner's usage from the named pilot.
+    const learnerQuota = grant.mode === 'staging-opt-in' ? 'optInLearnerQuota' : 'quota';
+    const quotaKey = `recognitionSessionDesign:v1:${learnerQuota}${digest([identities, week])}`;
     const keys = [reservationKey, quotaKey];
     if (grant.mode === 'staging-opt-in') {
         keys.push(`recognitionSessionDesign:v1:providerQuota${digest([grant.provider.did, week])}`);

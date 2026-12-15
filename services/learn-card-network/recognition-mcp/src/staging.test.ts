@@ -88,12 +88,33 @@ describe('Recognition staging settings', () => {
             clientId: sessionDesignPilot.clientId,
             selfServe: true,
         });
-        expect(
+        for (const clientId of [
+            undefined,
+            'pilot-client',
+            'https://chatgpt.com/',
+            'http://localhost/client',
+        ]) {
+            expect(() =>
+                readRecognitionSelfServeConfig({
+                    ...openEnv,
+                    RECOGNITION_PILOT_CLIENT_ID: clientId,
+                })
+            ).toThrow('RECOGNITION_PILOT_CLIENT_ID');
+        }
+        for (const grantId of [undefined, 'not-a-uuid']) {
+            expect(() =>
+                readRecognitionSelfServeConfig({
+                    ...openEnv,
+                    RECOGNITION_SESSION_DESIGN_GRANT_ID: grantId,
+                })
+            ).toThrow('RECOGNITION_SESSION_DESIGN_GRANT_ID');
+        }
+        expect(() =>
             readRecognitionSelfServeConfig({
                 ...openEnv,
-                RECOGNITION_PILOT_CLIENT_ID: undefined,
-            }).sessionDesignPilot
-        ).toBeUndefined();
+                RECOGNITION_PILOT_GRANT_ID: sessionDesignPilot.grantId,
+            })
+        ).toThrow('distinct RECOGNITION_SESSION_DESIGN_GRANT_ID');
     });
 
     it('pins Brain and review links to staging and preserves the exact issuer', () => {

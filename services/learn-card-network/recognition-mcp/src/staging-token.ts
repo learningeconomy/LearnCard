@@ -67,6 +67,16 @@ export const createStagingTokenVerifier = ({
             if (scopes.some(value => !value || INVALID_OAUTH_SCOPE_CHARACTER.test(value))) {
                 return null;
             }
+            const sessionDesignOptIn = payload.session_design_opt_in === true;
+            if (
+                sessionDesignOptIn &&
+                (!Number.isSafeInteger(expiresAt) ||
+                    !Number.isSafeInteger(iat) ||
+                    iat > Math.floor(Date.now() / 1000) ||
+                    expiresAt > iat + 15 * 60)
+            ) {
+                return null;
+            }
 
             return {
                 issuer: issuerUrl,
@@ -76,6 +86,7 @@ export const createStagingTokenVerifier = ({
                 grantId,
                 scopes,
                 expiresAt,
+                ...(sessionDesignOptIn && { sessionDesignOptIn: true as const }),
             };
         } catch (error) {
             if (

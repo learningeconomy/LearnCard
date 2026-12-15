@@ -259,6 +259,42 @@ describe('session badge design', () => {
         }
     });
 
+    it('starts the open learner limit independently of usage under the fixed pilot', async () => {
+        const redis = new Redis({ host: 'recognition-session-design-open-limit-test' });
+        try {
+            mocks.evalReservation.mockImplementation((script, numKeys, ...args) =>
+                redis.eval(script, numKeys, ...args)
+            );
+            const fixedOffer = await caller().createAndOfferSessionBadge(input);
+            const openGrantId = '50aa63c9-a357-488e-bfa4-d0de30500027';
+            environment.RECOGNITION_SESSION_DESIGN_GRANT_ID = openGrantId;
+            mocks.getAuthGrantById.mockResolvedValue({ ...optInGrant, id: openGrantId });
+            mocks.getProfileByDid.mockResolvedValue(learner);
+            const openConnection = caller({
+                recognitionSessionDesignGrant: {
+                    id: openGrantId,
+                    profileId: provider.profileId,
+                    learnerDid: learner.did,
+                },
+            });
+
+            const openOffer = await openConnection.createAndOfferSessionBadge(input);
+            expect(openOffer.draftId).not.toBe(fixedOffer.draftId);
+            await expect(
+                openConnection.createAndOfferSessionBadge({
+                    ...input,
+                    assessmentId: '93b87ec3-4fdc-4108-b2f8-adde86349498',
+                })
+            ).rejects.toMatchObject({
+                code: 'TOO_MANY_REQUESTS',
+                message: 'This account has reached its weekly session badge limit.',
+            });
+        } finally {
+            await redis.flushdb();
+            redis.disconnect();
+        }
+    });
+
     it('keeps opt-in grants scoped to a live provider authorization and a verified staging learner', async () => {
         const connection = caller({
             recognitionSessionDesignGrant: {

@@ -15,6 +15,8 @@ const STAGING_SITE_ORIGIN = 'https://staging.learncard.ai';
 const STAGING_ISSUER = new URL('/recognition/oauth', STAGING_BRAIN_URL).href;
 const OAUTH_GRANT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
 const BROKER_KEY = /^[a-zA-Z0-9_-]{43}$/u;
+const SESSION_DESIGN_BROKER_PREFIX = 'lc-recognition-session-broker.';
+const SESSION_DESIGN_BROKER_TTL_SECONDS = 30;
 
 type SelfServePilotConnection = Pick<
     RecognitionSessionAwardEnrollment,
@@ -96,8 +98,21 @@ const readSessionDesignPilot = (
     }
 
     const clientId = env.RECOGNITION_PILOT_CLIENT_ID;
-    if (!grantId || !OAUTH_GRANT_ID.test(grantId) || !clientId || /\s/u.test(clientId)) {
-        return;
+    if (!grantId || !OAUTH_GRANT_ID.test(grantId) || grantId === env.RECOGNITION_PILOT_GRANT_ID) {
+        throw new TypeError(
+            'Set a distinct RECOGNITION_SESSION_DESIGN_GRANT_ID for open enrollment'
+        );
+    }
+    if (!clientId || !URL.canParse(clientId)) {
+        throw new TypeError('Set RECOGNITION_PILOT_CLIENT_ID to an exact HTTPS CIMD URL');
+    }
+    const clientUrl = parseRecognitionEndpoint(clientId, 'Recognition pilot client');
+    if (
+        clientUrl.protocol !== 'https:' ||
+        clientUrl.pathname === '/' ||
+        clientUrl.href !== clientId
+    ) {
+        throw new TypeError('Set RECOGNITION_PILOT_CLIENT_ID to an exact HTTPS CIMD URL');
     }
     return { grantId, clientId, selfServe: true };
 };
@@ -158,12 +173,21 @@ export const createRecognitionSelfServeApp = ({
         designPilot &&
         createRecognitionSessionDesignBrain({
             brainUrl,
-            getBrainCredential: async ({ grantId, clientId, accessToken }) => {
+            getBrainCredential: async ({ grantId, clientId, subject, expiresAt }) => {
                 if (grantId !== designPilot.grantId || clientId !== designPilot.clientId) {
                     return null;
                 }
                 if (!designPilot.selfServe) return designPilot.brainToken;
-                return accessToken ? `lc-recognition-session-oauth.${accessToken}` : null;
+                const now = Math.floor(Date.now() / 1000);
+                if (!subject || expiresAt === undefined || expiresAt <= now) return null;
+                const expiry = Math.min(expiresAt, now + SESSION_DESIGN_BROKER_TTL_SECONDS);
+                const payload = Buffer.from(
+                    JSON.stringify([grantId, clientId, subject, expiry])
+                ).toString('base64url');
+                // The learner's OAuth token stays at the MCP resource that validated it.
+                const assertion = SESSION_DESIGN_BROKER_PREFIX + payload;
+                const mac = createHmac('sha256', brokerKey).update(assertion).digest('base64url');
+                return `${assertion}.${mac}`;
             },
         });
     const brain = createRecognitionBrain({
@@ -195,13 +219,22 @@ export const createRecognitionSelfServeApp = ({
                     ? claims
                     : null;
             },
-            resolveGrant: async ({ subject, ...binding }, accessToken) => {
+            resolveSessionDesignGrant: async authorization => {
+                if (
+                    !designPilot?.selfServe ||
+                    authorization.grantId !== designPilot.grantId ||
+                    authorization.clientId !== designPilot.clientId
+                ) {
+                    return null;
+                }
+                return designBrain?.resolveGrant(authorization, authorization.subject) ?? null;
+            },
+            resolveGrant: async ({ subject, ...binding }) => {
                 if (designPilot?.grantId === binding.grantId) {
-                    return designBrain && binding.clientId === designPilot.clientId
-                        ? designBrain.resolveGrant(
-                              designPilot.selfServe ? { ...binding, accessToken } : binding,
-                              subject
-                          )
+                    return !designPilot.selfServe &&
+                        designBrain &&
+                        binding.clientId === designPilot.clientId
+                        ? designBrain.resolveGrant(binding, subject)
                         : null;
                 }
                 if (sessionPilot?.grantId !== binding.grantId) {
@@ -239,7 +272,6 @@ export const createRecognitionSelfServeApp = ({
                 grantId: designPilot.grantId,
                 brain: designBrain,
                 siteOrigin,
-                selfServe: designPilot.selfServe,
             },
     });
 };

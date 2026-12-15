@@ -37,9 +37,19 @@ export type RecognitionOAuthClaims = {
     scopes: readonly string[];
     /** OAuth expiration time in Unix seconds. */
     expiresAt: number;
+    sessionDesignOptIn?: true;
 };
 
 type OAuthGrantBinding = Pick<RecognitionOAuthClaims, 'subject' | 'clientId'> & { grantId: string };
+
+type SessionDesignAuthorization = OAuthGrantBinding & Pick<RecognitionOAuthClaims, 'expiresAt'>;
+const sessionDesignAuthorizations = new WeakMap<
+    NonNullable<McpToolContext['authInfo']>,
+    SessionDesignAuthorization
+>();
+
+export const getSessionDesignAuthorization = (context: McpToolContext) =>
+    context.authInfo && sessionDesignAuthorizations.get(context.authInfo);
 
 export type RecognitionMcpAuthOptions = Omit<
     OAuthProxyOptions,
@@ -54,7 +64,10 @@ export type RecognitionMcpAuthOptions = Omit<
     /** Verify the access token cryptographically or by introspection. Return null if invalid. */
     verifyOAuthAccessToken: (token: string) => Promise<RecognitionOAuthClaims | null>;
     /** Return the exact grant ID if the verified subject, client and grant are still bound. */
-    resolveGrant: (binding: OAuthGrantBinding, accessToken: string) => Promise<string | null>;
+    resolveGrant: (binding: OAuthGrantBinding) => Promise<string | null>;
+    resolveSessionDesignGrant?: (
+        authorization: SessionDesignAuthorization
+    ) => Promise<string | null>;
     /** Enable the author scope only when the host can resolve its separate live binding. */
     resolveAuthorGrant?: (binding: OAuthGrantBinding) => Promise<string | null>;
 };
@@ -111,6 +124,7 @@ export const createRecognitionMcpAuth = ({
     externalAuthorizationServer,
     verifyOAuthAccessToken,
     resolveGrant,
+    resolveSessionDesignGrant,
     resolveAuthorGrant,
     ...proxyOptions
 }: RecognitionMcpAuthOptions): McpAuthOptions => {
@@ -204,10 +218,24 @@ export const createRecognitionMcpAuth = ({
 
             const scopes: string[] = [];
             const extra: Record<string, string> = { clientId };
+            let sessionDesignAuthorization: SessionDesignAuthorization | undefined;
             if (hasDraftScope) {
-                extra.grantId = await authorizeGrant(grantId, binding =>
-                    resolveGrant(binding, token)
-                );
+                if (claims.sessionDesignOptIn) {
+                    if (!resolveSessionDesignGrant) {
+                        throw new InvalidTokenError('Session badges are unavailable');
+                    }
+                    extra.grantId = await authorizeGrant(grantId, binding =>
+                        resolveSessionDesignGrant({ ...binding, expiresAt })
+                    );
+                    sessionDesignAuthorization = {
+                        grantId: extra.grantId,
+                        clientId,
+                        subject,
+                        expiresAt,
+                    };
+                } else {
+                    extra.grantId = await authorizeGrant(grantId, resolveGrant);
+                }
                 scopes.push(RECOGNITION_DRAFT_SCOPE);
             }
             if (hasAuthorScope && resolveAuthorGrant) {
@@ -220,6 +248,9 @@ export const createRecognitionMcpAuth = ({
 
             const authorization = { token, clientId, scopes, expiresAt, extra };
             scopeChallenges.set(authorization, challenges);
+            if (sessionDesignAuthorization) {
+                sessionDesignAuthorizations.set(authorization, sessionDesignAuthorization);
+            }
             return authorization;
         },
     });

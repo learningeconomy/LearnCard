@@ -260,16 +260,24 @@ it(
             await once(issuerServer, 'listening');
             const issuerLocal = `http://127.0.0.1:${(issuerServer.address() as AddressInfo).port}`;
             const jwksUrl = issuerUrl + '/jwks.json';
+            const brainSessionCredentials: string[] = [];
             if (!MANUAL_PROOF) {
                 const nativeFetch = globalThis.fetch;
-                vi.stubGlobal('fetch', (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-                    nativeFetch(
+                vi.stubGlobal('fetch', (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+                    const headers = new Headers(init?.headers);
+                    if (
+                        String(input).startsWith(brainUrl + '/') &&
+                        headers.has(RECOGNITION_SESSION_DESIGN_GRANT_HEADER)
+                    ) {
+                        brainSessionCredentials.push(headers.get('authorization') ?? '');
+                    }
+                    return nativeFetch(
                         String(input) === jwksUrl
                             ? issuerLocal + '/recognition/oauth/jwks.json'
                             : input,
                         init
-                    )
-                );
+                    );
+                });
             }
 
             resourceServer = createRecognitionSelfServeApp({
@@ -899,19 +907,39 @@ it(
                         new Set([first.enrollmentId, second.enrollmentId, third.enrollmentId]).size
                     ).toBe(3);
 
-                    const requestBrain = (procedure: string, grantId = selfServeGrantId) =>
+                    const brokerCredential = brainSessionCredentials.find(header =>
+                        header.startsWith('Bearer lc-recognition-session-broker.')
+                    );
+                    if (!brokerCredential) throw new Error('Expected an MCP service credential');
+                    expect(brokerCredential).not.toContain(first.accessToken);
+                    const requestBrain = (
+                        procedure: string,
+                        authorization: string,
+                        grantId = selfServeGrantId
+                    ) =>
                         fetch(`${brainUrl}/${procedure}`, {
                             headers: {
-                                Authorization: `Bearer lc-recognition-session-oauth.${first.accessToken}`,
+                                Authorization: authorization,
                                 [RECOGNITION_SESSION_DESIGN_GRANT_HEADER]: grantId,
                             },
                         });
                     const sessionBinding = 'recognition.getSessionDesignGrantBinding';
-                    expect((await requestBrain(sessionBinding)).status).toBe(200);
+                    expect((await requestBrain(sessionBinding, brokerCredential)).status).toBe(200);
                     expect(
-                        (await requestBrain(sessionBinding, pilot.designEnrollment.grantId)).status
+                        (
+                            await requestBrain(
+                                sessionBinding,
+                                brokerCredential,
+                                pilot.designEnrollment.grantId
+                            )
+                        ).status
                     ).toBe(401);
-                    expect((await requestBrain('authGrants.getAuthGrants')).status).toBe(401);
+                    expect(
+                        (await requestBrain('authGrants.getAuthGrants', brokerCredential)).status
+                    ).toBe(401);
+                    expect(
+                        (await requestBrain(sessionBinding, `Bearer ${first.accessToken}`)).status
+                    ).toBe(401);
 
                     const wrongClient = await beginConsent(
                         'https://claude.ai/oauth/mcp-oauth-client-metadata'

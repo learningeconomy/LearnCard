@@ -117,7 +117,7 @@ describe('Recognition CIMD OAuth server', () => {
         return location.searchParams.get('request')!;
     };
 
-    it('accepts only the signed, unexpired opt-in for the exact session client and grant', async () => {
+    it('signs the session design opt-in only for the specific learner consent', async () => {
         const tokenFor = async (sessionDesignOptIn?: true) => {
             const verifier = createCodeVerifier();
             const ticket = await startConsent(verifier);
@@ -133,20 +133,22 @@ describe('Recognition CIMD OAuth server', () => {
 
         const ordinary = await tokenFor();
         const optedIn = await tokenFor(true);
+        const keys = createLocalJWKSet(await createRecognitionSigner(privateKey.toString()).jwks());
         const verify = (token: string) =>
-            issuer.verifySessionDesignOptIn(token, clientId, approval.grantId);
+            jwtVerify(token, keys, {
+                algorithms: ['ES256'],
+                issuer: issuerUrl,
+                audience: resourceUrl,
+                typ: 'at+jwt',
+            });
 
-        await expect(verify(ordinary)).resolves.toBeUndefined();
-        await expect(verify(optedIn)).resolves.toBe(approval.subject);
-        await expect(verify(optedIn + '.extra')).resolves.toBeUndefined();
-        await expect(
-            issuer.verifySessionDesignOptIn(optedIn, 'https://claude.ai/client', approval.grantId)
-        ).resolves.toBeUndefined();
-        await expect(
-            issuer.verifySessionDesignOptIn(optedIn, clientId, 'other-grant')
-        ).resolves.toBeUndefined();
-        now += 15 * 60_000;
-        await expect(verify(optedIn)).resolves.toBeUndefined();
+        expect((await verify(ordinary)).payload).not.toHaveProperty('session_design_opt_in');
+        expect((await verify(optedIn)).payload).toMatchObject({
+            sub: approval.subject,
+            client_id: clientId,
+            grant_id: approval.grantId,
+            session_design_opt_in: true,
+        });
     });
 
     it('discovers a public-client PKCE issuer with published keys and no registration endpoint', async () => {

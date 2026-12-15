@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
 import express, { type Express, type Request, type RequestHandler, type Response } from 'express';
-import { createLocalJWKSet, errors, jwtVerify } from 'jose';
 import { z } from 'zod';
 
 import {
@@ -95,11 +94,6 @@ export type RecognitionOAuthServer = {
         ) => Promise<RecognitionConsentDecision | null>
     ) => Promise<{ redirectUrl: string } | null>;
     resolveClient: (clientId: string) => Promise<CimdClient | null>;
-    verifySessionDesignOptIn: (
-        token: string,
-        clientId: string,
-        grantId: string
-    ) => Promise<string | undefined>;
 };
 
 const allowsRedirect = (client: CimdClient, redirectUri: string): boolean => {
@@ -168,37 +162,6 @@ export const createRecognitionOAuthServer = (
     const trustedOrigins = validateRecognitionCimdOrigins(
         options.clientMetadataOrigins ?? DEFAULT_RECOGNITION_CIMD_ORIGINS
     );
-    let localJwks: ReturnType<typeof createLocalJWKSet> | undefined;
-    const verifySessionDesignOptIn: RecognitionOAuthServer['verifySessionDesignOptIn'] = async (
-        token,
-        clientId,
-        grantId
-    ) => {
-        localJwks ??= createLocalJWKSet(await signer.jwks());
-        try {
-            const { payload } = await jwtVerify(token, localJwks, {
-                algorithms: ['ES256'],
-                issuer: issuerUrl,
-                audience: resourceUrl,
-                typ: 'at+jwt',
-                maxTokenAge: ACCESS_TTL_SECONDS,
-                currentDate: now(),
-                requiredClaims: ['sub', 'exp', 'jti'],
-            });
-            if (
-                payload.aud === resourceUrl &&
-                payload.client_id === clientId &&
-                payload.grant_id === grantId &&
-                payload.scope === RECOGNITION_OAUTH_SCOPE &&
-                payload.session_design_opt_in === true
-            ) {
-                return payload.sub;
-            }
-        } catch (error) {
-            if (!(error instanceof errors.JOSEError)) throw error;
-        }
-        return undefined;
-    };
     const storeKey = (type: 'request' | 'code', value: string): string =>
         'recognition-oauth:' + issuerUrl + ':' + type + ':' + value;
     const metadata = {
@@ -448,5 +411,5 @@ export const createRecognitionOAuthServer = (
         res.status(400).json({ error: 'invalid_request' });
     });
 
-    return { app, getPendingRequest, completeConsent, resolveClient, verifySessionDesignOptIn };
+    return { app, getPendingRequest, completeConsent, resolveClient };
 };
