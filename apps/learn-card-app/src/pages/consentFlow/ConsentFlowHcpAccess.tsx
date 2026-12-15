@@ -3,8 +3,10 @@ import type { Updater } from 'use-immer';
 import type { ConsentFlowContractDetails, ConsentFlowTerms } from '@learncard/types';
 
 import * as m from '../../paraglide/messages.js';
+import type { GrantDuration } from 'learn-card-base/hcp/grantDuration';
+
 import { categoryName } from '../hcp/hcpModel';
-import { durationText } from '../hcp/ConsentScreen';
+import GrantDurationPicker, { grantDurationLabel } from '../hcp/GrantDurationPicker';
 import {
     chosenHcpCategories,
     contractHcpCategories,
@@ -19,18 +21,27 @@ type ConsentFlowHcpAccessProps = {
     setTerms: Updater<ConsentFlowTerms>;
     /** Show the choice without letting it change. */
     readOnly?: boolean;
+    /**
+     * LC-2462: how long the person allows it. With `onDurationChange`, they pick any length
+     * up to the contract's; without, the contract's length is shown as text.
+     */
+    duration?: GrantDuration;
+    onDurationChange?: (duration: GrantDuration) => void;
 };
 
 /**
  * LC-2421: which of the contract's HCP categories the person allows. The choice is
  * `terms.hcp.categories`, so it is saved with the rest of their ConsentFlow terms and
- * the HCP grant follows it. Why and for how long come from the contract.
+ * the HCP grant follows it. Why comes from the contract; for how long is the person's pick
+ * (LC-2462) when `onDurationChange` is given, else the contract's.
  */
 const ConsentFlowHcpAccess: React.FC<ConsentFlowHcpAccessProps> = ({
     contractDetails,
     terms,
     setTerms,
     readOnly = false,
+    duration,
+    onDurationChange,
 }) => {
     const { contract } = contractDetails;
     if (!hasHcpSection(contract) || !contract.hcp) return null;
@@ -38,6 +49,7 @@ const ConsentFlowHcpAccess: React.FC<ConsentFlowHcpAccessProps> = ({
     const chosen = new Set(chosenHcpCategories(terms, contract));
     const purposes = [...new Set(contract.hcp.purposes.map(purpose => purpose.description))];
     const app = contractDetails.name;
+    const picking = !!onDurationChange && duration !== undefined;
 
     return (
         <section
@@ -102,15 +114,25 @@ const ConsentFlowHcpAccess: React.FC<ConsentFlowHcpAccessProps> = ({
                     </dt>
                     <dd className="text-sm text-grayscale-900">{purposes.join(' · ')}</dd>
                 </div>
-                <div>
-                    <dt className="text-xs font-medium text-grayscale-700">
-                        {m['hcp.connect.howLongLabel']()}
-                    </dt>
-                    <dd className="text-sm text-grayscale-900">
-                        {durationText(contract.hcp.duration)}
-                    </dd>
-                </div>
+                {!picking && (
+                    <div>
+                        <dt className="text-xs font-medium text-grayscale-700">
+                            {m['hcp.connect.howLongLabel']()}
+                        </dt>
+                        <dd className="text-sm text-grayscale-900">
+                            {grantDurationLabel(contract.hcp.duration)}
+                        </dd>
+                    </div>
+                )}
             </dl>
+
+            {picking && (
+                <GrantDurationPicker
+                    value={duration}
+                    onChange={onDurationChange}
+                    max={contract.hcp.duration}
+                />
+            )}
         </section>
     );
 };

@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useImmer } from 'use-immer';
+import type { GrantDuration } from 'learn-card-base/hcp/grantDuration';
 import type {
     ConsentFlowContract,
     ConsentFlowContractDetails,
@@ -57,21 +58,27 @@ const contract = {
 const details = { uri: 'lc:contract', name: 'Demo Tutor', contract } as ConsentFlowContractDetails;
 
 let latest: ConsentFlowTerms;
+let latestDuration: GrantDuration | undefined;
 const Harness: React.FC<{
     readOnly?: boolean;
     initial?: ConsentFlowTerms;
     with?: ConsentFlowContractDetails;
-}> = ({ readOnly, initial, with: contractDetails = details }) => {
+    /** LC-2462: let the person pick how long, starting on this. */
+    picking?: GrantDuration;
+}> = ({ readOnly, initial, with: contractDetails = details, picking }) => {
     const [terms, setTerms] = useImmer<ConsentFlowTerms>(
         initial ?? getMinimumTermsForContract(contractDetails.contract)
     );
+    const [duration, setDuration] = useState<GrantDuration | undefined>(picking);
     latest = terms;
+    latestDuration = duration;
     return (
         <ConsentFlowHcpAccess
             contractDetails={contractDetails}
             terms={terms}
             setTerms={setTerms}
             readOnly={readOnly}
+            {...(picking ? { duration, onDurationChange: setDuration } : {})}
         />
     );
 };
@@ -125,5 +132,36 @@ describe('ConsentFlowHcpAccess (LC-2421)', () => {
         } as ConsentFlowContractDetails;
         render(<Harness with={plain} />);
         expect(screen.queryByTestId('consent-hcp-access')).toBeNull();
+    });
+
+    describe('for how long (LC-2462)', () => {
+        it('lets the person pick up to the contract length instead of showing it as text', () => {
+            render(<Harness picking="24h" />);
+            const group = screen.getByRole('radiogroup', { name: 'For how long' });
+            expect(
+                Array.from(group.querySelectorAll('[role="radio"]')).map(node => node.textContent)
+            ).toEqual(['1 hour', '4 hours', '24 hours']);
+            expect(screen.getByRole('radio', { name: '24 hours' })).toHaveAttribute(
+                'aria-checked',
+                'true'
+            );
+            fireEvent.click(screen.getByRole('radio', { name: '1 hour' }));
+            expect(latestDuration).toBe('1h');
+            // Picking a length leaves the category choice alone.
+            expect(latest.hcp).toEqual({ categories: ['goals_and_constraints', 'health_context'] });
+        });
+
+        it('keeps the length pickable while the categories are read-only (Continue)', () => {
+            render(<Harness readOnly picking="1h" />);
+            expect(screen.getByRole('switch', { name: 'Goals' })).toBeDisabled();
+            fireEvent.click(screen.getByRole('radio', { name: '4 hours' }));
+            expect(latestDuration).toBe('4h');
+        });
+
+        it('shows the contract length as text when nothing can be picked', () => {
+            render(<Harness />);
+            expect(screen.queryByRole('radiogroup')).toBeNull();
+            expect(screen.getByText('24 hours')).toBeTruthy();
+        });
     });
 });

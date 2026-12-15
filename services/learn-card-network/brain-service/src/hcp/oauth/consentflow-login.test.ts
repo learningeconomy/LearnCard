@@ -56,7 +56,7 @@ describe('oauthClientContract (LC-2461)', () => {
         scope: SCOPE,
     };
 
-    it("offers read of the requested categories to the client's DID, for the default length", () => {
+    it("offers read of the requested categories to the client's DID, for up to until they stop sharing", () => {
         const contract = oauthClientContract(ticket)!;
         expect(contract.hcp).toEqual({
             agents: [ticket.clientDid],
@@ -67,7 +67,8 @@ describe('oauthClientContract (LC-2461)', () => {
             ],
             duration: OAUTH_CONTRACT_DURATION,
         });
-        expect(OAUTH_CONTRACT_DURATION).toBe('4h');
+        // LC-2462: the longest the person may pick; the grant lasts what they pick.
+        expect(OAUTH_CONTRACT_DURATION).toBe('ongoing');
         // The verified CIMD host names it, not the self-asserted client_name.
         expect(contract.name).toBe('claude.ai');
         expect(oauthClientContract({ ...ticket, clientIdHost: null })!.name).toBe(
@@ -206,7 +207,12 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
     };
 
     /** The person accepts with these categories on; the app issues the grant from the terms. */
-    const accept = async (contractUri: string, clientDid: string, categories: string[]) => {
+    const accept = async (
+        contractUri: string,
+        clientDid: string,
+        categories: string[],
+        duration?: '1h' | '4h' | '24h' | 'ongoing'
+    ) => {
         const termsUri = `lc:network:brain.test/trpc:terms:${clientDid.slice(-8)}`;
         const terms: HcpTerms = {
             uri: termsUri,
@@ -223,6 +229,7 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
             CreateGrantInputSchema.parse({
                 client: { id: clientDid },
                 source: { type: 'consentflow', contractUri, contractVersion: 1, termsUri },
+                ...(duration ? { duration } : {}),
             })
         );
         return { terms, grant };
@@ -763,5 +770,72 @@ describe('HCP OAuth login through ConsentFlow (LC-2461)', () => {
         const dead = await refresh(first.clientId, old.refresh_token);
         expect(dead.status).toBe(400);
         expect(await dead.json()).toMatchObject({ error: 'invalid_grant' });
+    });
+
+    describe('how long the person allows it (LC-2462)', () => {
+        const HOUR = 60 * 60 * 1000;
+        /** Sign in with the duration picked in the confirmation, through to a token. */
+        const connect = async (duration?: '1h' | '4h' | '24h' | 'ongoing') => {
+            const { clientId, verifier, ticket, clientDid } = await signIn();
+            const prepared = await prepareOAuthConsent(subject, { ticket }, config, ensure);
+            const { grant } = await accept(
+                prepared.contractUri,
+                clientDid,
+                ['general_preferences'],
+                duration
+            );
+            const approval = await approveOAuthFromTerms(harness.deps, subject, { ticket }, config);
+            expect(approval.grantId).toBe(grant.grantId);
+            const res = await (await finish(approval.completeUrl, clientId)).exchange(verifier);
+            expect(res.status).toBe(200);
+            const token = (await res.json()) as { access_token: string; refresh_token: string };
+            const bearer = () => resolveBearerToGrant(harness.deps, tokens, token.access_token);
+            return { clientId, grant, token, bearer };
+        };
+        const EXPIRED = { ok: false, status: 401, error: 'revoked_grant' };
+
+        it('lasts 1 hour when the person picks nothing', async () => {
+            const { grant, bearer } = await connect();
+            expect(grant.grantType).toBe('temporary');
+            expect(Date.parse(grant.expiresAt!) - harness.deps.now().getTime()).toBe(HOUR);
+            expect(await bearer()).toMatchObject({ ok: true });
+        });
+
+        it.each([
+            ['1h', 1],
+            ['4h', 4],
+            ['24h', 24],
+        ] as const)(
+            'carries a %s pick from the confirmation to the token, which works until then and stops after',
+            async (duration, hours) => {
+                const { clientId, grant, token, bearer } = await connect(duration);
+                const expiresAt = new Date(
+                    harness.deps.now().getTime() + hours * HOUR
+                ).toISOString();
+                expect(grant).toMatchObject({ grantType: 'temporary', expiresAt });
+                // The token's live grant is the one with the pick.
+                expect(await bearer()).toMatchObject({
+                    ok: true,
+                    auth: { grant: { grantId: grant.grantId, expiresAt } },
+                });
+
+                harness.advance(hours * HOUR - 1000);
+                expect(await bearer()).toMatchObject({ ok: true });
+                harness.advance(1000);
+                expect(await bearer()).toEqual(EXPIRED);
+                expect((await harness.store.getGrant(grant.grantId))?.status).toBe('expired');
+                const dead = await refresh(clientId, token.refresh_token);
+                expect(dead.status).toBe(400);
+                expect(await dead.json()).toMatchObject({ error: 'invalid_grant' });
+            }
+        );
+
+        it('makes "until you stop sharing" a persistent grant that does not lapse', async () => {
+            const { grant, bearer } = await connect('ongoing');
+            expect(grant).toMatchObject({ grantType: 'persistent', expiresAt: null });
+            harness.advance(365 * 24 * HOUR);
+            expect(await bearer()).toMatchObject({ ok: true });
+            expect((await harness.store.getGrant(grant.grantId))?.status).toBe('active');
+        });
     });
 });

@@ -454,6 +454,8 @@ export const GrantSourceSchema = z.discriminatedUnion('type', [
 export type GrantSource = z.infer<typeof GrantSourceSchema>;
 
 export const GrantTypeSchema = z.enum(['temporary', 'persistent']);
+/** LC-2462: how long a person allows a contract's agent, shortest first. */
+export const ContractGrantDurationSchema = z.enum(['1h', '4h', '24h', 'ongoing']);
 export const GrantStatusSchema = z.enum(['active', 'revoked', 'expired']);
 export type GrantStatus = z.infer<typeof GrantStatusSchema>;
 
@@ -463,7 +465,7 @@ const ContractUri = z.string().min(1).max(2048);
  * One object (the OpenAPI adapter needs a ZodObject), two forms by `source.type`:
  *  - `direct`: the subject names the client, its access and duration.
  *  - `consentflow` (LC-2421): allow an agent named by a contract's HCP section. Only
- *    `client.id` and `source` are read; the brain resolves access, duration and the
+ *    `client.id`, `source` and `duration` are read; the brain resolves access and the
  *    client name from the contract. `contractVersion` is the version the person
  *    reviewed, so a contract that changed since is refused.
  */
@@ -481,6 +483,12 @@ export const CreateGrantInputSchema = z
          * subject to accept. Contract grants never write directly.
          */
         canWrite: z.boolean().optional(),
+        /**
+         * LC-2462, contract grants: how long the person chose, at most the contract's own
+         * duration. Missing means the contract's duration, or 1 hour for an OAuth client's
+         * sign-in contract, whose own duration (`ongoing`) is only the longest on offer.
+         */
+        duration: ContractGrantDurationSchema.optional(),
         source: z
             .discriminatedUnion('type', [
                 z.object({ type: z.literal('direct') }),
@@ -499,6 +507,12 @@ export const CreateGrantInputSchema = z
         if (!input.client.name)
             ctx.addIssue({ code: 'custom', path: ['client', 'name'], message: 'Required' });
         if (!input.access) ctx.addIssue({ code: 'custom', path: ['access'], message: 'Required' });
+        if (input.duration)
+            ctx.addIssue({
+                code: 'custom',
+                path: ['duration'],
+                message: 'Only contract grants take a duration; use grantType and expiresAt.',
+            });
     });
 export type CreateGrantInput = z.infer<typeof CreateGrantInputSchema>;
 

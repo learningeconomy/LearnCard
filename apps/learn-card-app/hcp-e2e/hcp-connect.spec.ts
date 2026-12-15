@@ -5,7 +5,7 @@ import {
     openConsent,
     prepareOAuthSignIn,
 } from './helpers/flows';
-import { exchangeCode, oauthClientDid } from './helpers/oauth';
+import { authorizeRequest, exchangeCode, oauthClientDid } from './helpers/oauth';
 import { agentDid, grantsOf, newContract, newPerson, signIn } from './helpers/person';
 import { ISSUER_URL } from './stack';
 
@@ -138,8 +138,23 @@ test.describe('HCP connect and consent', () => {
             await expect(page.getByRole('switch', { name: 'Learning' })).toBeChecked();
             await expect(page.getByRole('switch', { name: 'Preferences' })).toBeChecked();
             await expect(page.getByText('Use your info in E2E MCP Host').first()).toBeVisible();
-            await expect(page.getByText('4 hours').first()).toBeVisible();
-            await expect(page.getByRole('radio', { name: '4 hours', exact: true })).toHaveCount(0);
+            // LC-2462: the person picks how long, starting on 1 hour, and picks 24 hours.
+            const howLong = page.getByRole('radiogroup', { name: 'For how long' });
+            await expect(howLong.getByRole('radio')).toHaveText([
+                '1 hour',
+                '4 hours',
+                '24 hours',
+                'Until you stop sharing',
+            ]);
+            await expect(howLong.getByRole('radio', { name: '1 hour' })).toHaveAttribute(
+                'aria-checked',
+                'true'
+            );
+            await howLong.getByRole('radio', { name: '24 hours' }).click();
+            await expect(howLong.getByRole('radio', { name: '24 hours' })).toHaveAttribute(
+                'aria-checked',
+                'true'
+            );
 
             // The person turns Learning off before accepting.
             await page.getByRole('switch', { name: 'Learning' }).uncheck();
@@ -158,13 +173,67 @@ test.describe('HCP connect and consent', () => {
                 'general_preferences',
             ]);
             expect(grants[0]!.grantType).toBe('temporary');
-            expectExpiresInAbout(grants[0]!.expiresAt, 4);
+            expectExpiresInAbout(grants[0]!.expiresAt, 24);
 
             // Privacy & data lists it like any other ConsentFlow consent.
             const consented = await person.wallet.invoke.getConsentedContracts();
             expect(consented.records.map(record => record.contract.name)).toContain(
                 'E2E MCP Host (unverified)'
             );
+        } finally {
+            await oauth.callback.close();
+        }
+    });
+
+    test('OAuth sign-in again with saved terms: Continue picks how long anew (LC-2462)', async ({
+        page,
+    }) => {
+        const person = await newPerson();
+        await signIn(page, person);
+        const scope = 'hcp:general_preferences:read';
+        const oauth = await prepareOAuthSignIn('E2E Returning Host', scope);
+        try {
+            // First sign-in: Accept on the default, 1 hour.
+            await openConsent(page, oauth);
+            await allowAndRedeem(page, oauth);
+            const first = await grantsOf(person);
+            expect(first).toHaveLength(1);
+            expect(first[0]!.grantType).toBe('temporary');
+            expectExpiresInAbout(first[0]!.expiresAt, 1);
+
+            // The same host signs in again. The saved terms give Continue, with the picker.
+            const again = authorizeRequest({
+                clientId: oauth.clientId,
+                redirectUri: oauth.redirectUri,
+                scope,
+            });
+            await page.goto(again.url);
+            await page.waitForURL(/\/connect-app\?oauth_request=/, { timeout: 30_000 });
+            const howLong = page.getByRole('radiogroup', { name: 'For how long' });
+            await expect(howLong.getByRole('radio', { name: '1 hour' })).toHaveAttribute(
+                'aria-checked',
+                'true',
+                { timeout: 60_000 }
+            );
+            await howLong.getByRole('radio', { name: 'Until you stop sharing' }).click();
+            await page.getByRole('button', { name: 'Continue', exact: true }).click();
+
+            const hit = await oauth.callback.next();
+            await page.waitForURL(url => url.href.startsWith(oauth.redirectUri));
+            const token = await exchangeCode({
+                code: hit.searchParams.get('code')!,
+                clientId: oauth.clientId,
+                redirectUri: oauth.redirectUri,
+                verifier: again.verifier,
+            });
+            expect(token.status).toBe(200);
+
+            // The exchange retired the first grant; the new one lasts until they stop sharing.
+            const second = await grantsOf(person);
+            expect(second).toHaveLength(1);
+            expect(second[0]!.grantId).not.toBe(first[0]!.grantId);
+            expect(second[0]!.grantType).toBe('persistent');
+            expect(second[0]!.expiresAt).toBeNull();
         } finally {
             await oauth.callback.close();
         }

@@ -9,6 +9,7 @@ import { listAudit } from './governance';
 import { ListAuditInputSchema } from '../schemas';
 import {
     CLIENT_DID,
+    grantInput,
     OTHER_CLIENT_DID,
     PURPOSE,
     client,
@@ -239,5 +240,63 @@ describe('HCP v1 contract grants (LC-2421)', () => {
         await expect(
             getContractOffer(h.deps, subject, 'lc:network:brain.test/trpc:contract:none')
         ).rejects.toMatchObject({ type: 'malformed-request' });
+    });
+});
+
+describe('the duration the person picks (LC-2462)', () => {
+    const allowFor = (duration: string) => CreateGrantInputSchema.parse({ ...allow(), duration });
+    const ALL = ['goals_and_constraints', 'education_learner_profile'];
+
+    it('lasts the picked duration when the contract offers that long, then stops', async () => {
+        const h = makeHarness();
+        publish(h, contract({}, { duration: '24h' }));
+        const grant = await createGrant(h.deps, subject, allowFor('1h'));
+        expect(grant).toMatchObject({
+            grantType: 'temporary',
+            expiresAt: new Date(h.deps.now().getTime() + HOUR).toISOString(),
+        });
+
+        h.advance(HOUR - 1);
+        expect(await searched(h, grant.grantId)).toEqual(ALL);
+        h.advance(1);
+        await expect(searched(h, grant.grantId)).rejects.toMatchObject(DENIED);
+        expect((await getGrant(h.deps, subject, grant.grantId)).status).toBe('expired');
+    });
+
+    it('refuses a duration longer than the contract offers', async () => {
+        const h = makeHarness();
+        publish(h, contract());
+        for (const duration of ['24h', 'ongoing'])
+            await expect(createGrant(h.deps, subject, allowFor(duration))).rejects.toMatchObject({
+                type: 'malformed-request',
+            });
+        expect(await listGrants(h.deps, subject, 'active')).toEqual([]);
+    });
+
+    it('makes an ongoing pick under an ongoing contract persistent, and it does not lapse', async () => {
+        const h = makeHarness();
+        publish(h, contract({}, { duration: 'ongoing' }));
+        const grant = await createGrant(h.deps, subject, allowFor('ongoing'));
+        expect(grant).toMatchObject({ grantType: 'persistent', expiresAt: null });
+
+        h.advance(365 * 24 * HOUR);
+        expect(await searched(h, grant.grantId)).toEqual(ALL);
+        expect((await getGrant(h.deps, subject, grant.grantId)).status).toBe('active');
+    });
+
+    it('keeps the contract expiry as a cap on a shorter pick', async () => {
+        const h = makeHarness();
+        const end = new Date(h.deps.now().getTime() + 2 * HOUR).toISOString();
+        publish(h, contract({ expiresAt: end }, { duration: 'ongoing' }));
+        const grant = await createGrant(h.deps, subject, allowFor('4h'));
+        expect(grant.expiresAt).toBe(end);
+    });
+
+    it('only takes a duration on a contract grant: a direct grant names its own expiry', () => {
+        expect(CreateGrantInputSchema.safeParse({ ...grantInput(), duration: '1h' }).success).toBe(
+            false
+        );
+        for (const duration of ['48h', '7d', ''])
+            expect(CreateGrantInputSchema.safeParse({ ...allow(), duration }).success).toBe(false);
     });
 });

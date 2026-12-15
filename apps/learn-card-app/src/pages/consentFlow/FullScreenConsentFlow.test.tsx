@@ -138,8 +138,12 @@ vi.mock('./ConsentFlowConfirmation', () => ({
         isPostConsent,
         hcpConnectClient,
     }: {
-        onContinue?: () => void;
-        handleAccept: (terms: ConsentFlowTerms, duration: object) => Promise<void>;
+        onContinue?: (hcpDuration: string) => void;
+        handleAccept: (
+            terms: ConsentFlowTerms,
+            duration: object,
+            hcpDuration?: string
+        ) => Promise<void>;
         isPostConsent?: boolean;
         hcpConnectClient?: string | null;
     }) => (
@@ -159,13 +163,15 @@ vi.mock('./ConsentFlowConfirmation', () => ({
                             },
                             write: { credentials: { categories: {} }, personal: {} },
                         },
-                        { oneTimeShare: false, customDuration: '' }
+                        { oneTimeShare: false, customDuration: '' },
+                        // LC-2462: the person picked 24 hours in the "Your info" box.
+                        '24h'
                     )
                 }
             >
                 Connect
             </button>
-            {onContinue && <button onClick={onContinue}>Continue</button>}
+            {onContinue && <button onClick={() => onContinue('4h')}>Continue</button>}
         </>
     ),
 }));
@@ -539,6 +545,7 @@ describe('guardian approval at the consent submission boundary', () => {
             expect(state.allowHcp.mock.calls[0][1]).toEqual({
                 contractUri: 'lc:contract',
                 client: 'did:key:z6MkAgent',
+                duration: '24h',
             });
             expect(state.consent.mock.invocationCallOrder[0]).toBeLessThan(
                 state.allowHcp.mock.invocationCallOrder[0]
@@ -556,6 +563,8 @@ describe('guardian approval at the consent submission boundary', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
             await waitFor(() => expect(success).toHaveBeenCalledOnce());
             expect(state.allowHcp).toHaveBeenCalledOnce();
+            // LC-2462: the picked length still reaches the grant on this path.
+            expect(state.allowHcp.mock.calls[0][1]).toMatchObject({ duration: '24h' });
         });
 
         it('does not report success when the grant fails, and a retry finishes it', async () => {
@@ -676,6 +685,8 @@ describe('guardian approval at the consent submission boundary', () => {
                 fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
                 await waitFor(() => expect(success).toHaveBeenCalledOnce());
                 expect(state.allowHcp).toHaveBeenCalledOnce();
+                // LC-2462: Continue issues a new grant for the length picked on it.
+                expect(state.allowHcp.mock.calls[0][1]).toMatchObject({ duration: '4h' });
             });
         });
 
