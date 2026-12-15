@@ -238,6 +238,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'getMyGuardians',
     'getMyManagedChildren',
     'getMySentInboxCredentials',
+    'getOwnedClrEndorsementVisibility',
     'getPaginatedBoostRecipients',
     'getPaginatedBoostRecipientsWithChildren',
     'getPaginatedBoosts',
@@ -280,6 +281,8 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'getTestVc',
     'getTestVp',
     'getTrustedServices',
+    'getVisibleClrEndorsementCounts',
+    'getVisibleClrEndorsements',
     'installApp',
     'installChapiHandler',
     'invalidateInvite',
@@ -325,6 +328,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'recordCampaignEvent',
     'recoverInboxCredentials',
     'refreshCredential',
+    'registerClrEndorsementShare',
     'registerSigningAuthority',
     'rejectGuardianCredential',
     'rejectGuardianCredentialInApp',
@@ -370,6 +374,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'sendIntegrationTestEvent',
     'sendPresentation',
     'sendRefreshableCredential',
+    'setClrEndorsementVisibility',
     'setIntegrationWebhook',
     'setPrimaryContactMethod',
     'setPrimaryRegisteredSigningAuthority',
@@ -463,7 +468,8 @@ export const READ_ALLOWLIST: ReadonlySet<string> = new Set([
 
 /**
  * Read-looking names that change state on the network: they are tRPC mutations
- * (claim reconciliation, public share-link views/chunks, and audited delivery reads)
+ * (claim reconciliation, public share-link views/reads that can spend a passcode attempt,
+ * and audited delivery reads)
  * or they consume a one-time code.
  */
 export const WRITE_OVERRIDES: ReadonlySet<string> = new Set([
@@ -471,6 +477,8 @@ export const WRITE_OVERRIDES: ReadonlySet<string> = new Set([
     'getReadableDeliveryData',
     'getShareLinkAttachmentChunk',
     'getShareLinkContent',
+    'getVisibleClrEndorsementCounts',
+    'getVisibleClrEndorsements',
     'resolveShareLink',
     'verifyContactMethod',
     'verifyContactMethodWithCredential',

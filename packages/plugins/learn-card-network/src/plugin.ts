@@ -1437,6 +1437,22 @@ export async function getLearnCardNetworkPlugin(
                 client.publicShareLinks.content.mutate({ id, passcode }),
             acknowledgeShareLinkView: async (_learnCard, receipt) =>
                 client.publicShareLinks.acknowledgeView.mutate({ receipt }),
+            registerClrEndorsementShare: async (_learnCard, input) => {
+                await ensureUser();
+                return client.clrChildEndorsements.register.mutate(input);
+            },
+            setClrEndorsementVisibility: async (_learnCard, input) => {
+                await ensureUser();
+                return client.clrChildEndorsements.setVisibility.mutate(input);
+            },
+            getVisibleClrEndorsements: async (_learnCard, input) =>
+                client.publicShareLinks.clrEndorsements.mutate(input),
+            getVisibleClrEndorsementCounts: async (_learnCard, input) =>
+                client.publicShareLinks.clrEndorsementCounts.mutate(input),
+            getOwnedClrEndorsementVisibility: async (_learnCard, targetId) => {
+                await ensureUser();
+                return client.clrChildEndorsements.getOwnedVisibility.mutate({ targetId });
+            },
 
             blockProfile: async (_learnCard, profileId) => {
                 await ensureUser();
@@ -1566,10 +1582,10 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.credential.getRevokedCredentials.query();
             },
-            getSentCredentials: async (_learnCard, to) => {
+            getSentCredentials: async (_learnCard, to, endorsementRequestId) => {
                 await ensureUser();
 
-                return client.credential.sentCredentials.query({ to });
+                return client.credential.sentCredentials.query({ to, endorsementRequestId });
             },
             getIncomingCredentials: async (_learnCard, from) => {
                 await ensureUser();

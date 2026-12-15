@@ -74,6 +74,7 @@ export default createVitestConfig(brainServicePreset, {
             'workerLambda.test.ts',
             'src/credential-refresh.test.ts',
             'src/accesslayer/credential-refresh/read.test.ts',
+            'src/models/clr-child-endorsement-constraints.test.ts',
             'src/models/credential-refresh-constraints.test.ts',
             'src/helpers/docker-graph-startup.helpers.test.ts',
             'src/routes/credential-refreshes.test.ts',

@@ -1,4 +1,11 @@
 import type {
+    RegisterClrEndorsementShareInput,
+    GetVisibleClrEndorsementsInput,
+    GetVisibleClrEndorsementCountsInput,
+    VisibleClrEndorsementCounts,
+    SetClrEndorsementVisibilityInput,
+} from '@learncard/types';
+import type {
     ReferralAudienceContractUpdate,
     ReferralAudienceInput,
     ReferralAudienceResult,
@@ -468,6 +475,13 @@ export type LearnCardNetworkPluginMethods = {
     resolveShareLink: (id: string, passcode?: string) => Promise<ShareLinkPublicState>;
     getShareLinkContent: (id: string, passcode?: string) => Promise<ShareLinkPublicContentView>;
     acknowledgeShareLinkView: (receipt: string) => Promise<AcknowledgeViewOutput>;
+    registerClrEndorsementShare: (input: RegisterClrEndorsementShareInput) => Promise<{ ok: true }>;
+    getVisibleClrEndorsements: (input: GetVisibleClrEndorsementsInput) => Promise<string[]>;
+    getVisibleClrEndorsementCounts: (
+        input: GetVisibleClrEndorsementCountsInput
+    ) => Promise<VisibleClrEndorsementCounts>;
+    setClrEndorsementVisibility: (input: SetClrEndorsementVisibilityInput) => Promise<{ ok: true }>;
+    getOwnedClrEndorsementVisibility: (targetId: string) => Promise<string[]>;
 
     blockProfile: (profileId: string) => Promise<boolean>;
     unblockProfile: (profileId: string) => Promise<boolean>;
@@ -488,7 +502,11 @@ export type LearnCardNetworkPluginMethods = {
     ) => Promise<boolean>;
     getReceivedCredentials: (from?: string) => Promise<SentCredentialInfo[]>;
     getRevokedCredentials: () => Promise<string[]>;
-    getSentCredentials: (to?: string) => Promise<SentCredentialInfo[]>;
+    /** With a recipient and getEndorsementRequestDigest result, return only that request's delivery. */
+    getSentCredentials: (
+        to?: string,
+        endorsementRequestId?: string
+    ) => Promise<SentCredentialInfo[]>;
     getIncomingCredentials: (from?: string) => Promise<SentCredentialInfo[]>;
     deleteCredential: (uri: string) => Promise<boolean>;
 
