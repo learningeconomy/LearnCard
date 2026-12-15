@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
     reviewAudience: vi.fn(),
     grants: [] as unknown[],
     grantsPending: false,
+    events: [] as unknown[],
     // The props the personal-data editor modal was opened with.
     fullEditor: null as null | {
         terms: ConsentFlowTerms;
@@ -120,6 +121,12 @@ vi.mock('../../../helpers/contract.helpers', () => ({
 vi.mock('../../hcp/useHcpEnabled', () => ({ useHcpEnabled: () => true }));
 vi.mock('learn-card-base/hcp/useHcp', () => ({
     useHcpGrants: () => ({ data: state.grants, isPending: state.grantsPending, isError: false }),
+    useHcpActivity: () => ({
+        data: { pages: [{ events: state.events, nextCursor: null }] },
+        isPending: false,
+        isError: false,
+        hasNextPage: false,
+    }),
 }));
 vi.mock('../../consentFlow/ConsentFlowReadSharing', () => ({
     default: ({ setState }: { setState: Updater<ConsentFlowTerms['read']> }) => {
@@ -232,6 +239,7 @@ describe('AppDetailPage', () => {
         state.grants = [];
         state.grantsPending = false;
         state.fullEditor = null;
+        state.events = [];
         state.liveUris = {};
         state.records = [record()];
         state.updateTerms.mockResolvedValue(true);
@@ -633,7 +641,12 @@ describe('AppDetailPage', () => {
         it('shows when the HCP grant ends for an ongoing consent with a 4-hour grant', () => {
             const grantEnds = '2026-12-15T21:00:00.000Z';
             state.grants = [
-                { source: { type: 'consentflow', contractUri: CONTRACT }, expiresAt: grantEnds },
+                {
+                    grantId: 'g0',
+                    client: { id: 'did:web:agent', name: 'Claude Code' },
+                    source: { type: 'consentflow', contractUri: CONTRACT },
+                    expiresAt: grantEnds,
+                },
             ];
             show();
             expect(within(duration()).getByText(untilText(grantEnds))).toBeInTheDocument();
@@ -644,7 +657,12 @@ describe('AppDetailPage', () => {
             const consentEnds = '2027-01-01T00:00:00.000Z';
             state.records = [record({ expiresAt: consentEnds })];
             state.grants = [
-                { source: { type: 'consentflow', contractUri: CONTRACT }, expiresAt: null },
+                {
+                    grantId: 'g0',
+                    client: { id: 'did:web:agent', name: 'Claude Code' },
+                    source: { type: 'consentflow', contractUri: CONTRACT },
+                    expiresAt: null,
+                },
             ];
             show();
             expect(within(duration()).getByText(untilText(consentEnds))).toBeInTheDocument();
@@ -655,7 +673,12 @@ describe('AppDetailPage', () => {
             const base = record();
             state.records = [{ ...base, contract: { ...base.contract, expiresAt: contractEnds } }];
             state.grants = [
-                { source: { type: 'consentflow', contractUri: CONTRACT }, expiresAt: null },
+                {
+                    grantId: 'g0',
+                    client: { id: 'did:web:agent', name: 'Claude Code' },
+                    source: { type: 'consentflow', contractUri: CONTRACT },
+                    expiresAt: null,
+                },
             ];
             show();
             expect(within(duration()).getByText(untilText(contractEnds))).toBeInTheDocument();
@@ -666,6 +689,8 @@ describe('AppDetailPage', () => {
             state.records = [record({ expiresAt: consentEnds })];
             state.grants = [
                 {
+                    grantId: 'g0',
+                    client: { id: 'did:web:agent', name: 'Claude Code' },
                     source: { type: 'consentflow', contractUri: CONTRACT },
                     expiresAt: '2026-12-15T21:00:00.000Z',
                 },
@@ -685,10 +710,17 @@ describe('AppDetailPage', () => {
             state.records = [record({ expiresAt: consentEnds })];
             state.grants = [
                 {
+                    grantId: 'g0',
+                    client: { id: 'did:web:agent', name: 'Claude Code' },
                     source: { type: 'consentflow', contractUri: 'lc:other:contract:x' },
                     expiresAt: '2026-12-15T21:00:00.000Z',
                 },
-                { source: { type: 'direct' }, expiresAt: null },
+                {
+                    grantId: 'g0',
+                    client: { id: 'did:web:agent', name: 'Claude Code' },
+                    source: { type: 'direct' },
+                    expiresAt: null,
+                },
             ];
             show();
             expect(within(duration()).getByText(untilText(consentEnds))).toBeInTheDocument();
@@ -794,5 +826,81 @@ describe('AppDetailPage personal-data editor', () => {
         await waitFor(() => expect(state.updateTerms).toHaveBeenCalledTimes(2));
         expect(submitted(1).hcp?.categories).toEqual(['coordination_context']);
         expect(submitted(1).read.personal).toEqual({ name: 'Ada' });
+    });
+});
+
+describe('AppDetailPage HCP activity', () => {
+    const CONTRACT = 'lc:network:localhost%3A4000/trpc:contract:claude';
+    const read = (eventId: string, grantId: string) => ({
+        eventId,
+        eventType: 'context.read',
+        timestamp: '2026-12-15T18:00:00.000Z',
+        participants: {
+            initiator: { role: 'context-client', id: 'did:web:agent' },
+            authorizingPrincipal: { id: 'did:web:me' },
+            provider: { id: 'did:web:lc' },
+        },
+        entryId: null,
+        categories: ['general_preferences'],
+        purpose: null,
+        purposeDescription: null,
+        grantId,
+        data: {},
+    });
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        state.records = [record()];
+        state.grantsPending = false;
+        state.grants = [
+            {
+                grantId: 'mine',
+                client: { id: 'did:web:agent', name: 'Claude Code' },
+                source: { type: 'consentflow', contractUri: CONTRACT, contractVersion: 1 },
+                expiresAt: null,
+            },
+            {
+                grantId: 'theirs',
+                client: { id: 'did:web:other', name: 'Other App' },
+                source: {
+                    type: 'consentflow',
+                    contractUri: 'lc:other:contract',
+                    contractVersion: 1,
+                },
+                expiresAt: null,
+            },
+        ];
+    });
+    afterEach(cleanup);
+
+    it("lists this app's HCP audit events and keeps the xAPI activity link", () => {
+        state.events = [read('e1', 'mine'), read('e2', 'theirs')];
+        show();
+        const card = screen.getByTestId('app-detail-hcp-activity');
+        const items = within(card).getAllByRole('listitem');
+        expect(items).toHaveLength(1);
+        expect(items[0]).toHaveTextContent('Claude Code');
+        expect(card).not.toHaveTextContent('Other App');
+        expect(
+            screen.getByRole('button', { name: 'See all Claude Code activity' })
+        ).toBeInTheDocument();
+    });
+
+    it('says when the app has not used Your info', () => {
+        state.events = [read('e2', 'theirs')];
+        show();
+        expect(
+            within(screen.getByTestId('app-detail-hcp-activity')).getByText(
+                "Claude Code hasn't used Your info yet."
+            )
+        ).toBeInTheDocument();
+    });
+
+    it('shows no HCP activity for an app without Your info access', () => {
+        const base = record();
+        const { hcp: _hcp, ...noHcp } = base.contract.contract;
+        state.records = [{ ...base, contract: { ...base.contract, contract: noHcp } }];
+        show();
+        expect(screen.queryByTestId('app-detail-hcp-activity')).toBeNull();
     });
 });

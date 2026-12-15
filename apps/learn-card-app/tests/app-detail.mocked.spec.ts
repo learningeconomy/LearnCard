@@ -153,6 +153,7 @@ const setup = async (page: Page, { recipients = false } = {}) => {
     );
     // No HCP grant from this contract, so For how long shows the consent's end.
     mock.on('hcp.v1.grants.list', () => []);
+    mock.on('hcp.v1.audit.list', () => ({ events: [], nextCursor: null }));
     mock.on('contracts.updateConsentedContractTerms', input => {
         const update = input as { terms: Terms; expiresAt?: string; oneTime?: boolean };
         terms = update.terms;

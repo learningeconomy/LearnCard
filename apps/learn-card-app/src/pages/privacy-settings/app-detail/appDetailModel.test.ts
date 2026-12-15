@@ -4,6 +4,7 @@ import type { ConsentFlowContract, ConsentFlowTerms } from '@learncard/types';
 import {
     APP_AREAS,
     applyEdits,
+    appAuditEvents,
     areaRows,
     areaTitle,
     areaTitlesFor,
@@ -253,5 +254,23 @@ describe('applyEdits', () => {
         const out = applyEdits({ ...initial }, initial, edited as typeof initial);
         expect(out).not.toHaveProperty('extra');
         expect(out.hcp.categories).toEqual(['general_preferences']);
+    });
+});
+
+describe('appAuditEvents', () => {
+    it("keeps the events under grants from this app's contract", () => {
+        const grant = (grantId: string, contractUri: string) => ({
+            grantId,
+            source: { type: 'consentflow' as const, contractUri, contractVersion: 1 },
+        });
+        const event = (eventId: string, grantId: string | null) =>
+            ({ eventId, grantId }) as unknown as Parameters<typeof appAuditEvents>[0][number];
+        const events = [event('a', 'g1'), event('b', 'g2'), event('c', null), event('d', 'g3')];
+        const kept = appAuditEvents(
+            events,
+            [grant('g1', 'c:mine'), grant('g2', 'c:other'), grant('g3', 'c:mine')],
+            'c:mine'
+        );
+        expect(kept.map(item => item.eventId)).toEqual(['a', 'd']);
     });
 });

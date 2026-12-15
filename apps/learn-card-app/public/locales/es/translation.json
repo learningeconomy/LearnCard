@@ -5161,6 +5161,7 @@
         "suggestHint": "Las sugerencias esperan en Tu información hasta que las aceptes.",
         "notRequested": "{{app}} no pidió esto",
         "suggestOnlyArea": "{{app}} solo puede sugerir añadidos aquí",
+        "hcpActivityEmpty": "{{app}} aún no ha usado Tu información.",
         "offStopsSuggestions": "Si desactivas un área, {{app}} también deja de sugerir añadidos en ella.",
         "areaLabel": "{{area}} para {{app}}",
         "privateAreaLabel": "{{area}}, privado, para {{app}}",

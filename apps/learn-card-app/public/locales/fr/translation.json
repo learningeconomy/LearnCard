@@ -5161,6 +5161,7 @@
         "suggestHint": "Les suggestions attendent dans Vos informations jusqu'à ce que vous les acceptiez.",
         "notRequested": "{{app}} n'a pas demandé ceci",
         "suggestOnlyArea": "{{app}} peut seulement suggérer des ajouts ici",
+        "hcpActivityEmpty": "{{app}} n'a pas encore utilisé Vos informations.",
         "offStopsSuggestions": "Désactiver un domaine empêche aussi {{app}} d'y suggérer des ajouts.",
         "areaLabel": "{{area}} pour {{app}}",
         "privateAreaLabel": "{{area}}, privé, pour {{app}}",

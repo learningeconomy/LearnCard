@@ -1,5 +1,5 @@
 import type { ConsentFlowContract, ConsentFlowTerms } from '@learncard/types';
-import type { HcpGrant } from 'learn-card-base/hcp/useHcp';
+import type { HcpEvent, HcpGrant } from 'learn-card-base/hcp/useHcp';
 
 import * as m from '../../../paraglide/messages.js';
 import {
@@ -271,4 +271,21 @@ export const applyEdits = <T>(latest: T, initial: T, edited: T): T => {
         else next[key] = applyEdits(latest[key], initial[key], edited[key]);
     }
     return next as T;
+};
+
+/** The audit events for this app: those under a grant issued from its contract. */
+export const appAuditEvents = (
+    events: readonly HcpEvent[],
+    grants: readonly Pick<HcpGrant, 'grantId' | 'source'>[],
+    contractUri: string
+): HcpEvent[] => {
+    const ids = new Set(
+        grants
+            .filter(
+                grant =>
+                    grant.source.type === 'consentflow' && grant.source.contractUri === contractUri
+            )
+            .map(grant => grant.grantId)
+    );
+    return events.filter(event => event.grantId !== null && ids.has(event.grantId));
 };

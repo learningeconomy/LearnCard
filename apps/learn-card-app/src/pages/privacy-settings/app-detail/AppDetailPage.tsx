@@ -36,6 +36,7 @@ import { hasHcpSection } from '../../consentFlow/hcpTerms';
 import { isVerifiableDataContractCategory } from '../../../helpers/contract.helpers';
 import { useHcpEnabled } from '../../hcp/useHcpEnabled';
 import { HcpError, HcpLoading } from '../../hcp/HcpStates';
+import AppHcpActivity from './AppHcpActivity';
 import SegmentedControl from './SegmentedControl';
 import { useAppGrantEditor, type GrantEditor } from './useAppGrantEditor';
 import {
@@ -632,6 +633,7 @@ const AppDetailContent: React.FC<{ record: ConsentedContract }> = ({ record }) =
 
             <section aria-labelledby="app-detail-activity" className="flex flex-col gap-3">
                 <SectionHeader id="app-detail-activity" title={m['hcp.tabs.activity']()} />
+                {showYourInfo && <AppHcpActivity contractUri={details.uri} app={app} />}
                 <GlassCard className="p-2">
                     <button
                         type="button"

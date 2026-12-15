@@ -5158,6 +5158,7 @@
         "suggestHint": "تنتظر الاقتراحات في معلوماتك حتى تقبلها.",
         "notRequested": "لم يطلب {{app}} هذا",
         "suggestOnlyArea": "يمكن لـ {{app}} اقتراح إضافات هنا فقط",
+        "hcpActivityEmpty": "لم يستخدم {{app}} معلوماتك بعد.",
         "offStopsSuggestions": "إيقاف مجال ما يمنع {{app}} أيضًا من اقتراح إضافات إليه.",
         "areaLabel": "{{area}} لـ {{app}}",
         "privateAreaLabel": "{{area}}، خاص، لـ {{app}}",
