@@ -25,6 +25,7 @@ type BadgeList = Awaited<ReturnType<RecognitionOAuth['listBadges']['query']>>;
 type ConsentDecision =
     | { action: 'allow'; selection: { organizationId: string; boostId: string } }
     | { action: 'session'; sessionAward: string }
+    | { action: 'sessionDesign'; sessionDesign: string }
     | { action: 'deny' };
 type ConsentIdentity = {
     accountId: string | undefined;
@@ -223,6 +224,44 @@ const RecognitionBadgePicker = ({
     );
 };
 
+const SessionConsentOption = ({
+    title,
+    description,
+    allowLabel,
+    weeklyLimit,
+    pending,
+    disabled,
+    onAllow,
+}: {
+    title: string;
+    description: string;
+    allowLabel: string;
+    weeklyLimit?: number;
+    pending: boolean;
+    disabled: boolean;
+    onAllow: () => void;
+}) => (
+    <section className="space-y-3 rounded-2xl border border-grayscale-200 p-4">
+        <h2 className="text-sm font-semibold text-grayscale-900">{title}</h2>
+        <p className="text-sm leading-relaxed text-grayscale-600">{description}</p>
+        {weeklyLimit !== undefined && (
+            <dl className="flex flex-wrap justify-between gap-x-2 text-sm text-grayscale-700">
+                <dt>{m['recognitionConnect.sessionDesignWeeklyLimit']()}</dt>
+                <dd className="font-semibold text-grayscale-900">{weeklyLimit}</dd>
+            </dl>
+        )}
+        <button
+            type="button"
+            className={`${buttonClass} w-full bg-grayscale-900 text-white hover:opacity-90`}
+            disabled={disabled}
+            onClick={onAllow}
+        >
+            {pending && <AppSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />}
+            {pending ? m['recognitionConnect.connecting']() : allowLabel}
+        </button>
+    </section>
+);
+
 const RecognitionConsent = ({
     request,
     identity,
@@ -306,44 +345,52 @@ const RecognitionConsent = ({
     if (unavailable) return <ErrorNotice message={m['recognitionConnect.invalidRequest']()} />;
 
     const sessionAward = consent?.sessionAward;
+    const sessionDesign = consent?.sessionDesign;
+    const hasSessionConsent = Boolean(sessionAward || sessionDesign);
     const showDraftConsent =
         consent &&
-        (!sessionAward || consent.organizations.length > 0 || Boolean(consent.nextCursor));
+        (!hasSessionConsent || consent.organizations.length > 0 || Boolean(consent.nextCursor));
 
     return (
         <>
             {decisionFailed && <ErrorNotice message={m['recognitionConnect.decisionError']()} />}
+            {consent && sessionDesign && (
+                <SessionConsentOption
+                    title={m['recognitionConnect.sessionDesignHeading']()}
+                    description={m['recognitionConnect.sessionDesignDescription']({
+                        app: consent.clientName,
+                        organization: sessionDesign.organizationName,
+                    })}
+                    allowLabel={m['recognitionConnect.allowSessionDesign']()}
+                    weeklyLimit={sessionDesign.weeklyLimit}
+                    pending={decision === 'sessionDesign'}
+                    disabled={Boolean(decision)}
+                    onAllow={() =>
+                        void decide({
+                            action: 'sessionDesign',
+                            sessionDesign: sessionDesign.enrollmentId,
+                        })
+                    }
+                />
+            )}
             {consent && sessionAward && (
-                <section className="space-y-3 rounded-2xl border border-grayscale-200 p-4">
-                    <h2 className="text-sm font-semibold text-grayscale-900">
-                        {m['recognitionConnect.sessionAwardHeading']()}
-                    </h2>
-                    <p className="text-sm leading-relaxed text-grayscale-600">
-                        {m['recognitionConnect.sessionAwardDescription']({
-                            app: consent.clientName,
-                            badge: sessionAward.badgeName,
-                            organization: sessionAward.organizationName,
-                        })}
-                    </p>
-                    <button
-                        type="button"
-                        className={`${buttonClass} w-full bg-grayscale-900 text-white hover:opacity-90`}
-                        disabled={Boolean(decision)}
-                        onClick={() =>
-                            void decide({
-                                action: 'session',
-                                sessionAward: sessionAward.enrollmentId,
-                            })
-                        }
-                    >
-                        {decision === 'session' && (
-                            <AppSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
-                        )}
-                        {decision === 'session'
-                            ? m['recognitionConnect.connecting']()
-                            : m['recognitionConnect.allowSessionAward']()}
-                    </button>
-                </section>
+                <SessionConsentOption
+                    title={m['recognitionConnect.sessionAwardHeading']()}
+                    description={m['recognitionConnect.sessionAwardDescription']({
+                        app: consent.clientName,
+                        badge: sessionAward.badgeName,
+                        organization: sessionAward.organizationName,
+                    })}
+                    allowLabel={m['recognitionConnect.allowSessionAward']()}
+                    pending={decision === 'session'}
+                    disabled={Boolean(decision)}
+                    onAllow={() =>
+                        void decide({
+                            action: 'session',
+                            sessionAward: sessionAward.enrollmentId,
+                        })
+                    }
+                />
             )}
             {showDraftConsent && (
                 <>
@@ -445,7 +492,7 @@ const RecognitionConsent = ({
                                 )}
                                 {decision === 'allow'
                                     ? m['recognitionConnect.connecting']()
-                                    : sessionAward
+                                    : hasSessionConsent
                                       ? m['recognitionConnect.allowNominations']()
                                       : m['recognitionConnect.allow']()}
                             </button>

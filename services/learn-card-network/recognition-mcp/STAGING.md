@@ -111,3 +111,13 @@ Use the same staging Recognition URL and CIMD sign-in. The provider needs a publ
 5. After the pilot, revoke the dedicated Brain grant. Confirm an existing pilot session can no longer call the tool.
 
 Use the [Dino Track Detective scenario](./SESSION-AWARDS.md#award-during-a-learning-session) to verify the award during a lesson.
+
+## Enable creation and offers during a conversation
+
+The [Sky Sleuth demo](./SKY-SLEUTH.md) uses the same staging server and CIMD client. Use a disposable learner and a provider organization with a registered signing authority.
+
+1. Sign in directly as the provider organization. Use the LearnCard SDK to create a dedicated grant with scope `recognition:session:design:<learner-profile-id>:<weekly-limit>`. The limit is a whole number from one to five. Obtain the Brain API token for that grant and store it securely on the staging MCP host.
+2. Set `RECOGNITION_SESSION_DESIGN_GRANT_ID` in the **Brain staging runtime bundle** to the resulting grant ID. Set `RECOGNITION_SESSION_DESIGN_RECIPIENT_DID` to the learner's current profile controller DID as stored in Brain. Set `RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID`, `RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID`, and `RECOGNITION_PILOT_CLIENT_ID` to the enrolled provider, learner, and exact CIMD client. Reload Brain after the staging bundle syncs.
+3. Set `RECOGNITION_SESSION_DESIGN_GRANT_ID` to the same ID on the **staging MCP host** and inject the token as `RECOGNITION_SESSION_DESIGN_BRAIN_TOKEN`. Use `RECOGNITION_SELF_SERVE=true` and the matching learner profile ID and client ID. Deploy the MCP host with the enrollment.
+4. Reconnect from ChatGPT as the enrolled learner and choose **Allow badge creation and offers**. Install the [host-neutral skill](./skills/recognize-demonstrated-skill/SKILL.md) or use its instructions in the host. The signed-in connection exposes the single design-and-offer tool. The provider's grant sets the learner and weekly cap.
+5. Run the [walkthrough](./SKY-SLEUTH.md). Revoke the dedicated grant after the pilot and verify that an already connected client cannot request another award.

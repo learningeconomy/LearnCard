@@ -4,11 +4,19 @@ import type { AddressInfo } from 'node:net';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createRecognitionBrain, type RecognitionBrainClient } from './brain';
+import {
+    createRecognitionBrain,
+    createRecognitionSessionDesignBrain,
+    type RecognitionBrainClient,
+    type RecognitionSessionDesignBrain,
+} from './brain';
 import { createRecognitionSelfServeApp, readRecognitionSelfServeConfig } from './self-serve';
 import { createRecognitionStagingApp, readRecognitionStagingConfig } from './staging';
 
-vi.mock('./brain', () => ({ createRecognitionBrain: vi.fn() }));
+vi.mock('./brain', () => ({
+    createRecognitionBrain: vi.fn(),
+    createRecognitionSessionDesignBrain: vi.fn(),
+}));
 
 const pilot = {
     NODE_ENV: 'test' as const,
@@ -31,6 +39,13 @@ const selfServePilot = {
     brainToken: 'session-test-token',
     boostId: pilot.RECOGNITION_PILOT_BOOST_ID,
     recipientProfileId: sessionRecipientProfileId,
+};
+const sessionDesignPilot = {
+    subject: selfServePilot.subject,
+    clientId: selfServePilot.clientId,
+    recipientProfileId: selfServePilot.recipientProfileId,
+    grantId: 'a7e1beb7-d25c-4dc5-ad88-80ea6f7a6113',
+    brainToken: 'session-design-test-token',
 };
 
 describe('Recognition staging settings', () => {
@@ -118,6 +133,11 @@ describe('Recognition staging enrollment over HTTP', () => {
         getBatchStatus: vi.fn<RecognitionBrainClient['getBatchStatus']>(),
         approveCardBatch: vi.fn<RecognitionBrainClient['approveCardBatch']>(),
     };
+    const designBrain = {
+        resolveGrant: vi.fn<RecognitionSessionDesignBrain['resolveGrant']>(),
+        createAndOfferSessionBadge:
+            vi.fn<RecognitionSessionDesignBrain['createAndOfferSessionBadge']>(),
+    };
 
     let app: Server;
     let sessionApp: Server;
@@ -142,6 +162,7 @@ describe('Recognition staging enrollment over HTTP', () => {
         });
         const jwksOrigin = await listen(jwks);
         vi.mocked(createRecognitionBrain).mockReturnValue(brain);
+        vi.mocked(createRecognitionSessionDesignBrain).mockReturnValue(designBrain);
         app = createServer(
             createRecognitionStagingApp({ ...config, jwksUrl: jwksOrigin + '/jwks' })
         );
@@ -158,6 +179,7 @@ describe('Recognition staging enrollment over HTTP', () => {
                 jwksUrl: jwksOrigin + '/jwks',
                 brokerKey: Buffer.alloc(32),
                 sessionPilot: selfServePilot,
+                sessionDesignPilot,
             })
         );
         [loopback, sessionLoopback, selfServeLoopback] = await Promise.all([
@@ -182,6 +204,7 @@ describe('Recognition staging enrollment over HTTP', () => {
         vi.clearAllMocks();
         brain.resolveGrant.mockResolvedValue(config.grantId);
         brain.listRecognitionTemplates.mockResolvedValue({ records: [enrolled] });
+        designBrain.resolveGrant.mockResolvedValue(sessionDesignPilot.grantId);
     });
 
     const issueToken = (
@@ -268,10 +291,72 @@ describe('Recognition staging enrollment over HTTP', () => {
         );
         expect(tools).toContain('draft_recognition');
         expect(tools).not.toContain('award_session_badge');
+        expect(tools).not.toContain('create_and_offer_session_badge');
         expect(brain.resolveGrant).toHaveBeenCalledWith(
             { grantId: config.grantId, clientId: config.clientId },
             config.subject
         );
+    });
+
+    it('limits a session design connection to one tool and returns a recipient claim URL', async () => {
+        const token = await issueToken(
+            sessionDesignPilot.subject,
+            sessionDesignPilot.clientId,
+            sessionDesignPilot.grantId
+        );
+        const listed = await request(selfServeLoopback, 'tools/list', {}, token);
+        expect(
+            (await listed.json()).result.tools.map(({ name }: { name: string }) => name)
+        ).toEqual(['create_and_offer_session_badge']);
+
+        const draftId = '9bd6aba3-4d22-4cac-a642-3b990cd2a9d1';
+        const expiresAt = '2030-01-01T00:00:00.000Z';
+        designBrain.createAndOfferSessionBadge.mockResolvedValue({
+            draftId,
+            badgeName: 'Sky Sleuth',
+            expiresAt,
+        });
+        const input = {
+            assessmentId: 'f04346f6-c71e-4543-814a-082ba9b88818',
+            assessmentEvidence: 'Compared a reflection with a distant light.',
+            template: {
+                name: 'Sky Sleuth',
+                description: 'Compare explanations for an observation.',
+                criteria: { narrative: 'Compare two plausible explanations.' },
+            },
+        };
+        const call = (arguments_: object) =>
+            request(
+                selfServeLoopback,
+                'tools/call',
+                {
+                    name: 'create_and_offer_session_badge',
+                    arguments: arguments_,
+                },
+                token
+            );
+        const offered = await call({ ...input, recipientProfileId: 'different-learner' });
+        expect((await offered.json()).result.structuredContent).toEqual({
+            badgeName: 'Sky Sleuth',
+            expiresAt,
+            claimUrl: new URL('/recognition/claim/' + draftId, config.siteOrigin).href,
+        });
+        expect(designBrain.createAndOfferSessionBadge).toHaveBeenCalledExactlyOnceWith(
+            { grantId: sessionDesignPilot.grantId, clientId: sessionDesignPilot.clientId },
+            input,
+            expect.any(AbortSignal)
+        );
+    });
+
+    it('denies the design grant when the authenticated learner differs', async () => {
+        const token = await issueToken(
+            'did:key:other',
+            sessionDesignPilot.clientId,
+            sessionDesignPilot.grantId
+        );
+        const response = await request(selfServeLoopback, 'tools/list', {}, token);
+        expect(response.status).toBe(401);
+        expect(designBrain.resolveGrant).not.toHaveBeenCalled();
     });
 
     it.each([
