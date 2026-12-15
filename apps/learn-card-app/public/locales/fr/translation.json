@@ -1,4 +1,13 @@
 {
+    "apiTokenScopes": {
+        "referrer": "Intégration des orientations",
+        "referrerDescription": "Envoyez des orientations, consultez les demandes et lisez les résultats autorisés par le consentement.",
+        "contractDataRead": "Données du contrat (lecture)",
+        "contractDataReadDescription": "Lisez les résultats consentis ; ne permet pas de consulter les demandes.",
+        "custom": "Autorisations personnalisées",
+        "customDescription": "Saisissez uniquement les autorisations nécessaires à ce jeton, séparées par des espaces.",
+        "invalid": "Utilisez des autorisations valides au format ressource:action, séparées par des espaces."
+    },
     "wagePresentation": {
         "unitWithCurrency": "{{unit}} · {{currency}}",
         "sourceLabel": "Source : {{source}}",
@@ -4567,6 +4576,8 @@
     },
     "base": {
         "inAppMessages": {
+            "skip": "Passer",
+            "tourProgress": "{{current}} sur {{total}}",
             "next": "Suivant",
             "previous": "Précédent",
             "done": "Terminé",

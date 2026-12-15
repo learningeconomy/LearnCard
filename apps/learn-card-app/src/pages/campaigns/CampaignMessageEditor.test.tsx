@@ -100,7 +100,7 @@ describe('CampaignMessageEditor', () => {
 
     it('offers every format and frequency, validates numeric fields, and can repair invalid objects', () => {
         mount({ ...base, title: 12 });
-        expect(within(screen.getByLabelText('Format')).getAllByRole('option')).toHaveLength(5);
+        expect(within(screen.getByLabelText('Format')).getAllByRole('option')).toHaveLength(6);
         expect(within(screen.getByLabelText('Frequency')).getAllByRole('option')).toHaveLength(4);
         change('Title', 'Fixed title');
         change('Frequency', '3');
@@ -159,6 +159,146 @@ describe('CampaignMessageEditor', () => {
         jsonTab();
         expect(currentJson().steps).toBeUndefined();
         expect(currentJson().iframe).toEqual({ url: 'https://example.com/embed' });
+    });
+
+    it('confirms incompatible settings and initializes and clears tour fields', () => {
+        mount({
+            ...base,
+            dismissible: false,
+            actions: [{ label: 'Close', action: { type: 'dismiss' } }],
+            locales: { es: { title: 'Hola', actionLabels: ['Cerrar'] } },
+        });
+        change('Format', 'tour');
+        fireEvent.click(screen.getByRole('button', { name: 'Keep current format' }));
+        expect(screen.getByLabelText('Format')).toHaveValue('modal');
+        change('Format', 'tour');
+        fireEvent.click(screen.getByRole('button', { name: 'Change format' }));
+        change('What do you want to highlight?', 'nav.apps');
+        expect(screen.getByText('Valid message')).toBeInTheDocument();
+        jsonTab();
+        expect(currentJson().tour.steps).toEqual([
+            { anchor: 'nav.apps', route: '/launchpad', title: 'Welcome' },
+        ]);
+        expect(currentJson().locales.es).toEqual({ title: 'Hola' });
+        change(
+            'Message JSON',
+            JSON.stringify({
+                ...currentJson(),
+                locales: { es: { title: 'Hola', steps: [{ title: 'Aplicaciones' }] } },
+            })
+        );
+        fieldsTab();
+        change('Format', 'banner');
+        fireEvent.click(screen.getByRole('button', { name: 'Keep current format' }));
+        expect(screen.getByLabelText('What do you want to highlight?')).toHaveValue('nav.apps');
+        change('Format', 'banner');
+        fireEvent.click(screen.getByRole('button', { name: 'Change format' }));
+        jsonTab();
+        expect(currentJson().tour).toBeUndefined();
+        expect(currentJson().locales.es).toEqual({ title: 'Hola' });
+    });
+
+    it('groups known controls and updates the suggested page as the target changes', () => {
+        mount();
+        change('Format', 'tour');
+        const picker = screen.getByRole('combobox', { name: 'What do you want to highlight?' });
+        const wallet = within(picker).getByRole('group', { name: 'Wallet' });
+        const nav = within(picker).getByRole('group', { name: 'Navigation' });
+        const history = within(picker).getByRole('group', { name: 'Learning History' });
+        expect(
+            within(wallet).getByRole('option', { name: 'Achievements card' })
+        ).toBeInTheDocument();
+        expect(within(nav).getByRole('option', { name: 'Apps navigation' })).toBeInTheDocument();
+        expect(
+            within(history).getByRole('option', { name: 'Transcript card' })
+        ).toBeInTheDocument();
+
+        change('What do you want to highlight?', 'wallet.category.achievement');
+        const pagePicker = screen.getByRole('combobox', { name: 'Where should this step happen?' });
+        expect(pagePicker).toHaveDisplayValue('Wallet page');
+        expect(screen.queryByLabelText('Destination path')).not.toBeInTheDocument();
+        change('What do you want to highlight?', 'learning-history.detail');
+        expect(pagePicker).toHaveDisplayValue('Learning History page');
+        jsonTab();
+        expect(currentJson().tour.steps).toEqual([
+            { anchor: 'learning-history.detail', route: '/learninghistory', title: 'Welcome' },
+        ]);
+    });
+
+    it('keeps the current-page choice when changing controls and can restore the suggested page', () => {
+        mount();
+        change('Format', 'tour');
+        change('What do you want to highlight?', 'wallet.category.achievement');
+        change('Where should this step happen?', 'stay');
+        change('What do you want to highlight?', 'nav.apps');
+        expect(
+            screen.getByRole('combobox', { name: 'Where should this step happen?' })
+        ).toHaveDisplayValue('Stay on the current page');
+        jsonTab();
+        expect(currentJson().tour.steps[0]).toEqual({ anchor: 'nav.apps', title: 'Welcome' });
+
+        fieldsTab();
+        change('Where should this step happen?', 'suggested');
+        jsonTab();
+        expect(currentJson().tour.steps[0].route).toBe('/launchpad');
+    });
+
+    it('keeps custom JSON targets and explicit destinations until edited', () => {
+        const step = { anchor: 'custom.control', route: '/my-custom-page', title: 'Custom' };
+        const changed = mount({ ...base, presentation: 'tour', tour: { steps: [step] } });
+        const picker = screen.getByRole('combobox', { name: 'What do you want to highlight?' });
+        expect(picker).toHaveValue('custom.control');
+        expect(
+            screen.getByRole('combobox', { name: 'Where should this step happen?' })
+        ).toHaveDisplayValue('Custom page (set in JSON)');
+        expect(
+            within(picker).getByRole('option', { name: 'Custom target (set in JSON)' })
+        ).toHaveProperty('selected', true);
+        jsonTab();
+        expect(currentJson().tour.steps[0]).toEqual(step);
+        fieldsTab();
+        expect(changed).not.toHaveBeenCalled();
+
+        change('What do you want to highlight?', 'nav.apps');
+        jsonTab();
+        expect(currentJson().tour.steps[0]).toEqual({ ...step, anchor: 'nav.apps' });
+    });
+
+    it('can repair a previously authored tour with unsupported settings in Fields', () => {
+        mount({
+            ...base,
+            presentation: 'tour',
+            dismissible: false,
+            actions: [{ label: 'Close', action: { type: 'dismiss' } }],
+            tour: { steps: [{ anchor: 'nav.apps', title: 'Apps' }] },
+        });
+        expect(screen.getByText('Needs attention')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Remove buttons 1' }));
+        fireEvent.click(screen.getByLabelText('Allow dismissal'));
+        expect(screen.getByText('Valid message')).toBeInTheDocument();
+    });
+
+    it('keeps localized tour titles, bodies and button labels with their targets on removal', () => {
+        const last = { title: 'Tres', body: 'Final', actionLabels: ['Listo'] };
+        mount({
+            ...base,
+            presentation: 'tour',
+            tour: { steps: ['one', 'two', 'three'].map(anchor => ({ anchor, title: anchor })) },
+            locales: {
+                es: { title: 'Hola', steps: [null, { title: 'Dos' }, last] },
+                fr: { steps: [null] },
+            },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Remove tour steps 2' }));
+        jsonTab();
+        expect(currentJson().tour.steps.map((step: { anchor: string }) => step.anchor)).toEqual([
+            'one',
+            'three',
+        ]);
+        expect(currentJson().locales).toEqual({
+            es: { title: 'Hola', steps: [null, last] },
+            fr: { steps: [null] },
+        });
     });
 
     it('edits nested targeting without flattening it and supports triggers and translations', () => {

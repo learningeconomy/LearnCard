@@ -81,6 +81,7 @@ type BoostListItemProps = {
     issuerName?: string;
     categoryType?: CredentialCategory;
     onClick?: () => void;
+    'data-iam-anchor'?: string;
     onOptionsClick?: () => void;
     credential: VC;
     loading?: boolean;
@@ -108,6 +109,7 @@ const BoostListItem: React.FC<BoostListItemProps> = ({
     categoryType = CredentialCategoryEnum.achievement,
     onClick,
     onOptionsClick,
+    'data-iam-anchor': tourAnchor,
     loading,
     branding,
     linkedCredentialsCount = 0,
@@ -294,7 +296,7 @@ const BoostListItem: React.FC<BoostListItemProps> = ({
         if (!onClick || (event.key !== 'Enter' && event.key !== ' ')) return;
 
         event.preventDefault();
-        onClick();
+        event.currentTarget.click();
     };
 
     return (
@@ -306,6 +308,7 @@ const BoostListItem: React.FC<BoostListItemProps> = ({
             role={onClick ? 'button' : undefined}
             tabIndex={onClick ? 0 : undefined}
             onKeyDown={onClick ? handleKeyDown : undefined}
+            data-iam-anchor={tourAnchor}
             data-testid="boost-list-item"
         >
             {showMediaBadge ? (

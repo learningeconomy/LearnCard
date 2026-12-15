@@ -265,6 +265,7 @@ export type AppTabButtonProps = {
     href: string;
     className?: string;
     'aria-label'?: string;
+    'data-iam-anchor'?: string;
     children?: React.ReactNode;
 };
 
@@ -278,6 +279,7 @@ export const AppTabButton: React.FC<AppTabButtonProps> = ({
     href,
     className,
     'aria-label': ariaLabel,
+    'data-iam-anchor': iamAnchor,
     children,
 }) => {
     const context = useContext(AppTabsContext);
@@ -325,10 +327,14 @@ export const AppTabButton: React.FC<AppTabButtonProps> = ({
                 role="tab"
                 aria-selected={selected ? 'true' : undefined}
                 aria-label={ariaLabel}
+                data-iam-anchor={iamAnchor}
                 onClick={select}
                 onKeyUp={event => {
                     // Enter already clicks a link; Ionic also selected on Space.
-                    if (event.key === ' ') select(event);
+                    if (event.key === ' ') {
+                        event.preventDefault();
+                        event.currentTarget.click();
+                    }
                 }}
             >
                 <span className="app-tab-button-inner button-inner">{children}</span>

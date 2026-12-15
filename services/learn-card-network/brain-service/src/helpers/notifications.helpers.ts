@@ -335,10 +335,14 @@ export async function sendNotification(
             return false;
         }
 
-        if (typeof notification.to !== 'string') {
+        if (
+            typeof notification.to !== 'string' &&
+            'profileId' in notification.to &&
+            notification.to.profileId
+        ) {
             notification.to.did = getDidWeb(
                 runtimeEnvironment.DOMAIN_NAME ?? 'network.learncard.com',
-                notification.to.profileId ?? ''
+                notification.to.profileId
             );
         }
         if (
