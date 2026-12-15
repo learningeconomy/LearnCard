@@ -278,3 +278,133 @@ test('omits the startup failure section when startup did not fail', async () => 
         assert.doesNotMatch(markdown, /Startup failure/);
     });
 });
+
+test('reports only allowlisted readiness probes and warmup timings', async () => {
+    await fixture(async ({ directory, json, summarize }) => {
+        await json(join(directory, 'readiness.json'), {
+            token: 'private-token',
+            directory: '/tmp/private-path',
+            failures: ['private-error'],
+            services: {
+                brain: {
+                    ok: true,
+                    portOwned: true,
+                    imageOwned: true,
+                    id: 'private-id',
+                    log: '/tmp/private-path',
+                },
+                cloud: {
+                    ok: false,
+                    portOwned: false,
+                    imageOwned: 'private-token',
+                    error: 'private-error',
+                    url: 'https://private.example',
+                },
+                api: { ok: 'private-token' },
+                brainDid: { ok: true, url: 'https://private.example' },
+                cloudDid: { ok: false },
+                apiDid: { ok: true },
+                brainHostGatewayDid: { ok: false, error: 'private-error' },
+                cloudHostGatewayDid: { ok: true },
+                apiHostGatewayDid: { ok: true },
+                notificationQueue: { ok: false, error: 'private-error' },
+                frontend: { ok: false, fatal: true, error: 'private-error' },
+                'private-probe': { ok: true },
+            },
+        });
+        await json(join(directory, 'warmup-timings.json'), [
+            { phase: 'warmup-seed', status: 'passed', durationMs: 123.4, token: 'private-token' },
+            { phase: 'warmup-seed-idle', status: 'failed', durationMs: -1, error: 'private-error' },
+            { phase: 'warmup-http-crawl', status: 'running', durationMs: null },
+            { phase: 'warmup-final-idle', status: 'private-error', durationMs: 'private-token' },
+            { phase: 'warmup-total', status: 'interrupted', durationMs: 1e100 },
+            { phase: 'private-probe', status: 'passed', durationMs: 20 },
+        ]);
+        const { data, markdown, github } = await summarize();
+        assert.deepEqual(
+            data.readinessProbes.map(value => value.probe),
+            [
+                'brain',
+                'cloud',
+                'api',
+                'neo4j',
+                'mongodb',
+                'redis',
+                'redis2',
+                'redis3',
+                'elasticmq',
+                'brainDid',
+                'cloudDid',
+                'apiDid',
+                'brainHostGatewayDid',
+                'cloudHostGatewayDid',
+                'apiHostGatewayDid',
+                'notificationQueue',
+                'frontend',
+                'brain.portOwned',
+                'cloud.portOwned',
+                'api.portOwned',
+                'neo4j.portOwned',
+                'mongodb.portOwned',
+                'brain.imageOwned',
+                'cloud.imageOwned',
+                'api.imageOwned',
+            ]
+        );
+        const status = probe => data.readinessProbes.find(value => value.probe === probe).status;
+        assert.equal(status('brain'), true);
+        assert.equal(status('cloud'), false);
+        assert.equal(status('api'), 'unknown');
+        assert.equal(status('neo4j'), 'missing');
+        assert.equal(status('brainDid'), true);
+        assert.equal(status('brainHostGatewayDid'), false);
+        assert.equal(status('notificationQueue'), false);
+        assert.equal(status('frontend'), false);
+        assert.equal(status('brain.portOwned'), true);
+        assert.equal(status('cloud.portOwned'), false);
+        assert.equal(status('brain.imageOwned'), true);
+        assert.equal(status('cloud.imageOwned'), 'unknown');
+        assert.equal(status('neo4j.portOwned'), 'missing');
+        assert.deepEqual(data.warmupTimings, [
+            { phase: 'warmup-seed', status: 'passed', durationMs: 123 },
+            { phase: 'warmup-seed-idle', status: 'failed', durationMs: null },
+            { phase: 'warmup-http-crawl', status: 'running', durationMs: null },
+            { phase: 'warmup-final-idle', status: 'unknown', durationMs: null },
+            { phase: 'warmup-total', status: 'interrupted', durationMs: null },
+        ]);
+        assert.match(markdown, /\| brainHostGatewayDid \| false \|/);
+        assert.match(markdown, /\| warmup-http-crawl \| running \| — \|/);
+        assert.match(markdown, /last observed values/);
+        assert.equal(github, markdown);
+        assert.doesNotMatch(
+            JSON.stringify(data) + markdown + github,
+            /private-token|private-error|private-probe|private-id|private-path|private\.example/
+        );
+    });
+});
+
+test('handles missing and malformed readiness and warmup data without publishing it', async () => {
+    await fixture(async ({ directory, json, summarize }) => {
+        const missing = await summarize();
+        assert.equal(missing.data.readinessProbes, null);
+        assert.deepEqual(missing.data.warmupTimings, []);
+        assert.doesNotMatch(missing.markdown, /Final readiness probes|Frontend warmup breakdown/);
+
+        await writeFile(join(directory, 'readiness.json'), '{"services":"private-error"');
+        await writeFile(join(directory, 'warmup-timings.json'), '[{"private-token":');
+        const malformed = await summarize();
+        assert.equal(malformed.data.readinessProbes, null);
+        assert.deepEqual(malformed.data.warmupTimings, []);
+        assert.doesNotMatch(JSON.stringify(malformed.data) + malformed.markdown, /private-/);
+
+        await json(join(directory, 'readiness.json'), { services: {} });
+        const noWarmup = await summarize();
+        assert.match(noWarmup.markdown, /Frontend warmup timings unavailable/);
+
+        await json(join(directory, 'readiness.json'), { services: [] });
+        await json(join(directory, 'warmup-timings.json'), { phase: 'warmup-seed' });
+        const wrongType = await summarize();
+        assert.equal(wrongType.data.readinessProbes, null);
+        assert.deepEqual(wrongType.data.warmupTimings, []);
+    });
+});
