@@ -24,6 +24,27 @@ export const DURATION_MS: Record<ConsentFlowContractHcp['duration'], number | nu
     ongoing: null,
 };
 
+/** The contract durations, shortest first (LC-2462). */
+export const CONTRACT_DURATIONS = [
+    '1h',
+    '4h',
+    '24h',
+    'ongoing',
+] as const satisfies readonly ConsentFlowContractHcp['duration'][];
+
+/** The durations a person may pick under a contract: any up to the contract's own. */
+export const durationsUpTo = (
+    max: ConsentFlowContractHcp['duration']
+): ConsentFlowContractHcp['duration'][] =>
+    CONTRACT_DURATIONS.slice(0, CONTRACT_DURATIONS.indexOf(max) + 1);
+
+/**
+ * LC-2462: how long an OAuth client's sign-in lasts when the person does not pick (the
+ * design's default). Never `ongoing`: HCP Draft 3 §6.1.4 makes a persistent grant a
+ * separate act, here picking "Until you stop sharing".
+ */
+export const OAUTH_SIGN_IN_DEFAULT_DURATION: ConsentFlowContractHcp['duration'] = '1h';
+
 export type UsableContract = HcpContract & { hcp: ConsentFlowContractHcp };
 
 /** The contract, if it offers HCP access now: present, active, unexpired, with a section. */

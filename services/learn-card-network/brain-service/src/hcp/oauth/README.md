@@ -58,10 +58,13 @@ MCP tools + Unit 3 conformance live under `../mcp/`. Official `conformsTo` Part 
    `hcp-oauth-<sha256(client_did, categories)>`, owned by a private service profile
    (`hcp-oauth-<sha256(client_did)>`, reserved, DID = `client_did`), with `hcp` naming
    `client_did` as its one agent, the ticket's categories, read only, purpose
-   `https://learncard.com/hcp/purposes/app-access`, duration `4h`. The app opens the
-   standard ConsentFlow confirmation (category toggles, purpose, duration). Accept
-   creates the person's terms and issues a ConsentFlow grant to `client_did` from them
-   (`allowHcpFromTerms`). The app then calls `hcp.v1.oauth.approveFromTerms({ ticket })`:
+   `https://learncard.com/hcp/purposes/app-access`, duration `ongoing` (the longest the
+   person may pick). The app opens the standard ConsentFlow confirmation (category
+   toggles, purpose, and a 1 hour / 4 hours / 24 hours / until you stop sharing picker,
+   default 1 hour; LC-2462). Accept creates the person's terms and issues a ConsentFlow
+   grant to `client_did` from them for the picked duration (`allowHcpFromTerms` with
+   `duration`). The grant's `expiresAt` ends it: every call and refresh after it is
+   refused, and `ongoing` is a persistent grant with no expiry. The app then calls `hcp.v1.oauth.approveFromTerms({ ticket })`:
    the brain takes the caller's newest active ConsentFlow grant to `client_did` under
    that contract, issued since the ticket, and returns
    `<issuer>/oauth/consent/complete?assertion=<jwt>`. Someone with live terms gets

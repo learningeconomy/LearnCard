@@ -94,7 +94,11 @@ describe('Connect for the named HCP app in the existing-terms view', () => {
         show();
         fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
         await waitFor(() => expect(state.allowHcp).toHaveBeenCalledOnce());
-        expect(state.allowHcp.mock.calls[0][1]).toEqual({ contractUri: CONTRACT, client: TUTOR });
+        expect(state.allowHcp.mock.calls[0][1]).toEqual({
+            contractUri: CONTRACT,
+            client: TUTOR,
+            duration: '1h',
+        });
         await waitFor(() => expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull());
     });
 
@@ -116,7 +120,11 @@ describe('Connect for the named HCP app in the existing-terms view', () => {
         show();
         fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
         await waitFor(() => expect(state.allowHcp).toHaveBeenCalledTimes(2));
-        expect(state.allowHcp.mock.calls[1][1]).toEqual({ contractUri: CONTRACT, client: TUTOR });
+        expect(state.allowHcp.mock.calls[1][1]).toEqual({
+            contractUri: CONTRACT,
+            client: TUTOR,
+            duration: '1h',
+        });
         await waitFor(() => expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull());
     });
 
@@ -136,6 +144,71 @@ describe('Connect for the named HCP app in the existing-terms view', () => {
         state.grantsPending = true;
         show();
         expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    });
+});
+
+describe('Connect picks how long the new grant lasts (LC-2462 review)', () => {
+    const withMax = (duration: string) =>
+        ({
+            ...contractDetails,
+            contract: {
+                ...contractDetails.contract,
+                hcp: { ...contractDetails.contract.hcp, duration },
+            },
+        }) as unknown as ConsentFlowContractDetails;
+    const radios = () => screen.getAllByRole('radio').map(radio => radio.textContent);
+
+    it('an expired one-hour grant under an ongoing contract: Connect starts on 1 hour and issues 1 hour', async () => {
+        // The expired grant is not active, so Connect is offered again.
+        state.grants = [grant(TUTOR, CONTRACT, 'expired')];
+        render(
+            <HcpNamedAppConnect contractDetails={withMax('ongoing')} terms={terms} client={TUTOR} />
+        );
+        expect(screen.getByRole('radio', { name: '1 hour' })).toHaveAttribute(
+            'aria-checked',
+            'true'
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+        await waitFor(() => expect(state.allowHcp).toHaveBeenCalledOnce());
+        expect(state.allowHcp.mock.calls[0][1]).toEqual({
+            contractUri: CONTRACT,
+            client: TUTOR,
+            duration: '1h',
+        });
+    });
+
+    it('retry after a failed grant sends the duration the person picked', async () => {
+        state.allowHcp.mockRejectedValueOnce(new Error('HCP is down'));
+        render(
+            <HcpNamedAppConnect contractDetails={withMax('ongoing')} terms={terms} client={TUTOR} />
+        );
+        fireEvent.click(screen.getByRole('radio', { name: '4 hours' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+        await waitFor(() => expect(state.presentToast).toHaveBeenCalled());
+        fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+        await waitFor(() => expect(state.allowHcp).toHaveBeenCalledTimes(2));
+        expect(state.allowHcp.mock.calls[1][1]).toMatchObject({ duration: '4h' });
+    });
+
+    it('until they stop sharing is only issued when the person picks it', async () => {
+        render(
+            <HcpNamedAppConnect contractDetails={withMax('ongoing')} terms={terms} client={TUTOR} />
+        );
+        fireEvent.click(screen.getByRole('radio', { name: 'Until you stop sharing' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+        await waitFor(() => expect(state.allowHcp).toHaveBeenCalledOnce());
+        expect(state.allowHcp.mock.calls[0][1]).toMatchObject({ duration: 'ongoing' });
+    });
+
+    it("offers nothing longer than the contract's duration", () => {
+        render(<HcpNamedAppConnect contractDetails={withMax('4h')} terms={terms} client={TUTOR} />);
+        expect(radios()).toEqual(['1 hour', '4 hours']);
+    });
+
+    it('shows no picker when the named app already has an active grant', () => {
+        state.grants = [grant(TUTOR)];
+        show();
+        expect(screen.queryByRole('radiogroup')).toBeNull();
     });
 });
 

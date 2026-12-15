@@ -25,7 +25,9 @@ import PrivacyAndDataHeader from './PrivacyAndDataHeader';
 import { ContractAudience } from '../../components/contract-requests/ContractAudience';
 import { AddReferralOutcomeButton } from '../../components/contract-requests/AddReferralOutcomeButton';
 import ConsentFlowVerifiableDataSharingItem from './ConsentFlowVerifiableDataSharingItem';
-import ConsentFlowHcpAccess from './ConsentFlowHcpAccess';
+import ConsentFlowHcpAccess, { type GrantedHcpAccess } from './ConsentFlowHcpAccess';
+import { useHcpGrants } from 'learn-card-base/hcp/useHcp';
+import { earliestEnd } from 'learn-card-base/hcp/grantDuration';
 import { categoryName } from '../hcp/hcpModel';
 import { allowHcpFromTerms, categoriesTheAppCannotUse } from 'learn-card-base/hcp/allowFromTerms';
 import {
@@ -72,6 +74,39 @@ type ConsentFlowPrivacyAndDataProps = {
 };
 
 // Based on ConsentFlowEditAccess
+/**
+ * LC-2462: the HCP box, with how long each app's access lasts rather than the contract's most.
+ * Each grant's effective end is the earliest of its own end, the person's consent expiry and
+ * the contract's expiry, so a persistent grant under an expiring consent shows that end.
+ */
+const HcpAccessAsGranted: React.FC<React.ComponentProps<typeof ConsentFlowHcpAccess>> = props => {
+    const grants = useHcpGrants('active');
+    const { consentedContract } = useConsentFlow(props.contractDetails);
+    const grantedAccess = ((): GrantedHcpAccess => {
+        if (grants.isError) return { status: 'error' };
+        if (grants.isPending || !grants.data) return { status: 'loading' };
+        return {
+            status: 'grants',
+            grants: grants.data
+                .filter(
+                    grant =>
+                        grant.source.type === 'consentflow' &&
+                        grant.source.contractUri === props.contractDetails.uri
+                )
+                .map(grant => ({
+                    clientId: grant.client.id,
+                    name: grant.client.name,
+                    expiresAt: earliestEnd(
+                        grant.expiresAt,
+                        consentedContract?.expiresAt,
+                        props.contractDetails.expiresAt
+                    ),
+                })),
+        };
+    })();
+    return <ConsentFlowHcpAccess {...props} grantedAccess={grantedAccess} />;
+};
+
 const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
     contractDetails,
     app,
@@ -113,6 +148,8 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
     const hasDirectUri = !!propTermsUri;
     const updatingTerms = hasDirectUri ? directUpdatingTerms : hookUpdatingTerms;
 
+    // LC-2462: saving here changes what is shared, not for how long. Leave expiresAt out so
+    // the consent keeps its expiry; a blank one would clear it.
     const updateTerms = hasDirectUri
         ? async (
               terms: ConsentFlowTerms,
@@ -122,17 +159,13 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
               await directUpdateTerms({
                   terms,
                   oneTime: shareDuration.oneTimeShare,
-                  expiresAt: shareDuration.customDuration,
                   beforeSubmit,
               });
           }
         : hookUpdateTerms;
+    const shareDuration = { oneTimeShare: false, customDuration: '' };
 
     const [terms, setTerms] = useImmer(initialTerms);
-    const [shareDuration, setShareDuration] = useState<{
-        oneTimeShare: boolean;
-        customDuration: string;
-    }>({ oneTimeShare: false, customDuration: '' });
 
     const [loadingShareAllCredentials, setLoadingShareAllCredentials] = useState(false);
     // A save handed to onSubmitTerms waits in the page's queue; until it settles the form
@@ -529,7 +562,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                 )}
 
                 {hasHcpSection(contractDetails.contract) && (
-                    <ConsentFlowHcpAccess
+                    <HcpAccessAsGranted
                         contractDetails={contractDetails}
                         terms={terms}
                         setTerms={setTerms}

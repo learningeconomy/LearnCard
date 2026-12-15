@@ -20,9 +20,11 @@ import {
 import {
     contractAccess,
     DURATION_MS,
+    durationsUpTo,
     earlier,
     effectiveGrant,
     isOAuthClientContract,
+    OAUTH_SIGN_IN_DEFAULT_DURATION,
     liveTerms,
     namesContract,
     narrow,
@@ -99,8 +101,11 @@ const directTerms = (input: DirectGrantInput, now: Date): GrantTerms => ({
 const NO_HCP_OFFER = 'The contract does not offer HCP access.';
 
 /**
- * LC-2421: the grant a contract's HCP section gives the named client. Duration and the
- * client's name come from the contract, never from the request. The request says which
+ * LC-2421: the grant a contract's HCP section gives the named client. The client's name
+ * comes from the contract, never from the request. The duration is the person's pick
+ * (LC-2462), at most the contract's; without one, the contract's own (1 hour for an OAuth
+ * client's sign-in, OAUTH_SIGN_IN_DEFAULT_DURATION), and never longer than the grant it
+ * replaces when re-issued without a pick. The request says which
  * agent and which version the person reviewed, optionally which of the offered access
  * they selected (intersected with the contract's section, never wider), and optionally
  * the person's live terms for the contract, which the grant then depends on. When those
@@ -145,17 +150,35 @@ const contractTerms = async (
     if (granted.length === 0)
         throw malformed('The selected access is not offered by the contract.');
 
-    const ms = DURATION_MS[contract.hcp.duration];
+    const duration =
+        input.duration ??
+        (isOAuthClientContract(contract) ? OAUTH_SIGN_IN_DEFAULT_DURATION : contract.hcp.duration);
+    if (!durationsUpTo(contract.hcp.duration).includes(duration))
+        throw malformed('The contract does not offer access for that long.');
+    const ms = DURATION_MS[duration];
+    const picked = ms === null ? null : new Date(now.getTime() + ms).toISOString();
+    // Re-issued with no pick, as a terms edit does (LC-2462): never outlast the grant it
+    // replaces, so a 1 hour grant stays 1 hour and never becomes the contract's default.
+    const replaced =
+        (input.reissue || input.duration === undefined) && !isOAuthClientContract(contract)
+            ? await grantItReplaces(deps, subjectDid, input.client.id, contract.uri, now)
+            : undefined;
+    // A re-issue is a terms edit, not fresh consent: with no live grant left to replace (it
+    // lapsed between the app's check and this write), refuse rather than start a new one.
+    if (input.reissue && !replaced)
+        throw malformed('This app no longer holds access under this contract to re-issue.');
+    const lasts = replaced
+        ? input.reissue
+            ? replaced.expiresAt
+            : earlier(replaced.expiresAt, picked)
+        : picked;
     return {
         client: { id: input.client.id, name: contract.name },
         access: normalizeAccess(granted),
-        grantType: ms === null ? 'persistent' : 'temporary',
+        grantType: lasts === null ? 'persistent' : 'temporary',
         // Capped by the contract's expiry. A persistent grant has none (Draft 3 §6.1.5);
         // the contract's expiry still ends its access when it passes.
-        expiresAt:
-            ms === null
-                ? null
-                : earlier(new Date(now.getTime() + ms).toISOString(), contract.expiresAt),
+        expiresAt: lasts === null ? null : earlier(lasts, contract.expiresAt),
         source: {
             type: 'consentflow',
             contractUri: contract.uri,
@@ -166,6 +189,22 @@ const contractTerms = async (
         canWrite: false,
     };
 };
+
+/** The subject's live grant to this client under this contract, which a new one replaces. */
+const grantItReplaces = async (
+    deps: HcpV1Deps,
+    subjectDid: string,
+    clientId: string,
+    contractUri: string,
+    now: Date
+): Promise<StoredGrant | undefined> =>
+    (await deps.store.listGrants(subjectDid, 'active')).find(
+        grant =>
+            grant.client.id === clientId &&
+            grant.source.type === 'consentflow' &&
+            grant.source.contractUri === contractUri &&
+            (grant.expiresAt === null || Date.parse(grant.expiresAt) > now.getTime())
+    );
 
 const termsFor = async (
     deps: HcpV1Deps,

@@ -113,10 +113,11 @@ export const useConsentFlow = (
     ) => {
         try {
             setUpdatingTerms(true);
+            // LC-2462: only Privacy & data saves through here, and it never changes how
+            // long the consent lasts, so expiresAt is left out and the expiry stays.
             await updateTermsMutation({
                 terms,
                 oneTime: shareDuration.oneTimeShare,
-                expiresAt: shareDuration.customDuration,
                 beforeSubmit,
             });
         } finally {
