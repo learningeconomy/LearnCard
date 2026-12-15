@@ -25,6 +25,7 @@ import { walletStore } from 'learn-card-base/stores/walletStore';
 import { endorsementsRequestStore } from '../../../stores/endorsementsRequestStore';
 import { EndorsementState } from '../EndorsementForm/endorsement-state.helpers';
 import type { SentCredentialInfo, VC } from '@learncard/types';
+import { getEndorsementRequestDigest } from '@learncard/helpers';
 import * as m from '../../../paraglide/messages.js';
 import { TransP } from '../../../i18n/TransP';
 import {
@@ -98,9 +99,11 @@ export const EndorsementRequestModal: React.FC<{
 
         const loadEndorsement = async () => {
             try {
+                const requestId = getEndorsementRequestDigest(shareLinkInfo);
+                if (!requestId) throw new Error('Incomplete endorsement request');
                 const delivery = findEndorsementForRequest(
-                    await activeWallet.invoke.getSentCredentials(recipientId),
-                    shareLinkInfo
+                    await activeWallet.invoke.getSentCredentials(recipientId, requestId),
+                    requestId
                 );
                 if (cancelled) return;
                 if (!delivery) {

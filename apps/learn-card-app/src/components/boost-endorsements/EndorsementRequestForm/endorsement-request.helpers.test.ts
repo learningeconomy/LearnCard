@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getEndorsementRequestDigest } from '@learncard/helpers';
 
 import {
     createEndorsementShareLinkInfo,
@@ -29,13 +30,15 @@ describe('endorsement request identity', () => {
         expect(
             findEndorsementForRequest(
                 sentEndorsements,
-                'https://learncard.app/?pin=2222&uri=credential%3Asecond&seed=second-seed&endorsementRequest=true'
+                getEndorsementRequestDigest(
+                    'https://learncard.app/?pin=2222&uri=credential%3Asecond&seed=second-seed&endorsementRequest=true'
+                )
             )?.uri
         ).toBe('endorsement:second');
         expect(
             findEndorsementForRequest(
                 sentEndorsements,
-                'uri=credential%3Afirst&seed=first-seed&pin=1111'
+                getEndorsementRequestDigest('uri=credential%3Afirst&seed=first-seed&pin=1111')
             )?.uri
         ).toBe('endorsement:first');
     });
@@ -44,7 +47,7 @@ describe('endorsement request identity', () => {
         expect(
             findEndorsementForRequest(
                 sentEndorsements,
-                'uri=credential%3Athird&seed=third-seed&pin=3333'
+                getEndorsementRequestDigest('uri=credential%3Athird&seed=third-seed&pin=3333')
             )
         ).toBeUndefined();
     });
@@ -55,7 +58,10 @@ describe('endorsement request identity', () => {
 
     it('handles a missing sent-credential result', () => {
         expect(
-            findEndorsementForRequest(undefined, 'uri=credential%3Afirst&seed=first-seed&pin=1111')
+            findEndorsementForRequest(
+                undefined,
+                getEndorsementRequestDigest('uri=credential%3Afirst&seed=first-seed&pin=1111')
+            )
         ).toBeUndefined();
     });
 
@@ -115,7 +121,9 @@ describe('endorsement request identity', () => {
         expect(
             findEndorsementForRequest(
                 reusedLinkEndorsements,
-                'uri=shared%3Apresentation&seed=reused-seed&pin=1234&credentialId=credential%3Asecond'
+                getEndorsementRequestDigest(
+                    'uri=shared%3Apresentation&seed=reused-seed&pin=1234&credentialId=credential%3Asecond'
+                )
             )?.uri
         ).toBe('endorsement:second');
     });
@@ -143,7 +151,9 @@ describe('endorsement request identity', () => {
         expect(
             findEndorsementForRequest(
                 legacyEndorsements,
-                'uri=shared%3Apresentation&seed=reused-seed&pin=1234&credentialId=credential%3Asecond'
+                getEndorsementRequestDigest(
+                    'uri=shared%3Apresentation&seed=reused-seed&pin=1234&credentialId=credential%3Asecond'
+                )
             )?.uri
         ).toBe('endorsement:second');
     });
@@ -161,7 +171,7 @@ describe('endorsement request identity', () => {
         expect(
             findEndorsementForRequest(
                 [legacyEndorsement],
-                'uri=shared%3Apresentation&seed=legacy-seed&pin=1234'
+                getEndorsementRequestDigest('uri=shared%3Apresentation&seed=legacy-seed&pin=1234')
             )
         ).toBe(legacyEndorsement);
     });

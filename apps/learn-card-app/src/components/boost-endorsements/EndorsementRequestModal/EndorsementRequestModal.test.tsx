@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getEndorsementRequestDigest } from '@learncard/helpers';
 
 const mocks = vi.hoisted(() => {
     const getSentCredentials = vi.fn();
@@ -135,6 +136,35 @@ describe('EndorsementRequestModal', () => {
         expect(screen.getByText('Existing endorsement')).toBeInTheDocument();
     });
 
+    it('reopens a sent request outside the first 25 deliveries for this recipient', async () => {
+        const deliveries = Array.from({ length: 26 }, (_, i) => ({
+            uri: `endorsement:${i}`,
+            metadata: { type: 'endorsement', sharedUri: shareLinkInfo.replace('1234', String(i)) },
+        }));
+        const previous = deliveries[25]!;
+        mocks.getSentCredentials.mockReset().mockImplementation((to, requestId) => {
+            if (to !== 'recipient') return [];
+            return deliveries
+                .filter(
+                    item =>
+                        !requestId ||
+                        getEndorsementRequestDigest(item.metadata.sharedUri) === requestId
+                )
+                .slice(0, 25);
+        });
+
+        render(
+            <EndorsementRequestModal
+                credential={credential}
+                targetCredential={credential}
+                shareLinkInfo={previous.metadata.sharedUri}
+            />
+        );
+        await screen.findByText('Existing endorsement');
+        expect(mocks.readCredential).toHaveBeenCalledWith(previous.uri);
+        expect(screen.queryByRole('button', { name: 'Endorse' })).not.toBeInTheDocument();
+    });
+
     it('waits for wallet restoration and reopens a pending CLR endorsement', async () => {
         const learnerDid = 'did:web:example.test:users:learner';
         const targetId = `urn:learncard:clr-child:sha256:${'a'.repeat(64)}`;
@@ -159,7 +189,12 @@ describe('EndorsementRequestModal', () => {
 
         mocks.getWallet.mockReturnValue(mocks.wallet);
         rerender(React.cloneElement(request));
-        await waitFor(() => expect(mocks.getSentCredentials).toHaveBeenCalledWith('recipient'));
+        await waitFor(() =>
+            expect(mocks.getSentCredentials).toHaveBeenCalledWith(
+                'recipient',
+                expect.stringMatching(/^[a-f0-9]{64}$/)
+            )
+        );
         expect(screen.getByRole('button', { name: 'Endorse' })).toBeDisabled();
         await act(async () => {
             pending.resolve([

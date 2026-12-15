@@ -497,7 +497,11 @@ export type LearnCardNetworkPluginMethods = {
     ) => Promise<boolean>;
     getReceivedCredentials: (from?: string) => Promise<SentCredentialInfo[]>;
     getRevokedCredentials: () => Promise<string[]>;
-    getSentCredentials: (to?: string) => Promise<SentCredentialInfo[]>;
+    /** With a recipient and getEndorsementRequestDigest result, return only that request's delivery. */
+    getSentCredentials: (
+        to?: string,
+        endorsementRequestId?: string
+    ) => Promise<SentCredentialInfo[]>;
     getIncomingCredentials: (from?: string) => Promise<SentCredentialInfo[]>;
     deleteCredential: (uri: string) => Promise<boolean>;
 

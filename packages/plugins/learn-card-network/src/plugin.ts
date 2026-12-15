@@ -1566,10 +1566,10 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.credential.getRevokedCredentials.query();
             },
-            getSentCredentials: async (_learnCard, to) => {
+            getSentCredentials: async (_learnCard, to, endorsementRequestId) => {
                 await ensureUser();
 
-                return client.credential.sentCredentials.query({ to });
+                return client.credential.sentCredentials.query({ to, endorsementRequestId });
             },
             getIncomingCredentials: async (_learnCard, from) => {
                 await ensureUser();
