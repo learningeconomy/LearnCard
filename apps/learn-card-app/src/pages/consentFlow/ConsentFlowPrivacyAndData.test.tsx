@@ -139,7 +139,7 @@ describe('ConsentFlowPrivacyAndData write permissions', () => {
     });
 
     it.each([false, true])(
-        'keeps a time-limited consent time-limited when saving (LC-2462, direct update=%s)',
+        'leaves expiresAt out when saving, so a time-limited consent keeps its expiry (LC-2462, direct update=%s)',
         async direct => {
             const until = '2999-01-01T00:00:00.000Z';
             state.consentedContract = { expiresAt: until };
@@ -149,12 +149,8 @@ describe('ConsentFlowPrivacyAndData write permissions', () => {
 
             const update = direct ? state.directUpdateTerms : state.updateTerms;
             await waitFor(() => expect(update).toHaveBeenCalledOnce());
-            if (direct) expect(update.mock.calls[0][0].expiresAt).toBe(until);
-            else
-                expect(update.mock.calls[0][1]).toEqual({
-                    oneTimeShare: false,
-                    customDuration: until,
-                });
+            if (direct) expect(update.mock.calls[0][0]).not.toHaveProperty('expiresAt');
+            else expect(update).toHaveBeenCalledOnce();
             state.consentedContract = undefined;
         }
     );

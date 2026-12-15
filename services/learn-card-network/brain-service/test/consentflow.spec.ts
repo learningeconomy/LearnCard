@@ -3453,7 +3453,7 @@ describe('Consent Flow Contracts', () => {
             ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
         });
 
-        it('keeps a time-limited consent time-limited when terms are saved without a new expiry (LC-2462)', async () => {
+        it('clears a consent expiry on a blank expiresAt and keeps it when expiresAt is omitted (LC-2462)', async () => {
             const until = '2999-01-01T00:00:00.000Z';
             const limitedUri = await userA.clients.fullAuth.contracts.createConsentFlowContract({
                 contract: minimalContract,
@@ -3468,14 +3468,12 @@ describe('Consent Flow Contracts', () => {
             const expiry = async () => (await getContractTermsByUri(limitedTerms))?.terms.expiresAt;
             expect(await expiry()).toBe(until);
 
-            for (const blank of ['', '   ', undefined]) {
-                await userB.clients.fullAuth.contracts.updateConsentedContractTerms({
-                    uri: limitedTerms,
-                    terms: minimalTerms,
-                    ...(blank === undefined ? {} : { expiresAt: blank }),
-                });
-                expect(await expiry()).toBe(until);
-            }
+            // Omitted: no change.
+            await userB.clients.fullAuth.contracts.updateConsentedContractTerms({
+                uri: limitedTerms,
+                terms: minimalTerms,
+            });
+            expect(await expiry()).toBe(until);
 
             const sooner = '2998-01-01T00:00:00.000Z';
             await userB.clients.fullAuth.contracts.updateConsentedContractTerms({
@@ -3484,6 +3482,14 @@ describe('Consent Flow Contracts', () => {
                 expiresAt: sooner,
             });
             expect(await expiry()).toBe(sooner);
+
+            // Blank: clears the expiry, so the consent is ongoing again.
+            await userB.clients.fullAuth.contracts.updateConsentedContractTerms({
+                uri: limitedTerms,
+                terms: minimalTerms,
+                expiresAt: '',
+            });
+            expect(await expiry()).toBeFalsy();
         });
 
         it('should allow you to update terms', async () => {

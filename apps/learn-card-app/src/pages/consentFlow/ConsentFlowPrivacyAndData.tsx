@@ -126,11 +126,10 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
 
     // Use passed termsUri/ownerDid if provided (e.g., from ManageDataSharingModal)
     // Otherwise fall back to useConsentFlow lookup
-    const {
-        updateTerms: hookUpdateTerms,
-        updatingTerms: hookUpdatingTerms,
-        consentedContract,
-    } = useConsentFlow(contractDetails, app);
+    const { updateTerms: hookUpdateTerms, updatingTerms: hookUpdatingTerms } = useConsentFlow(
+        contractDetails,
+        app
+    );
 
     // Direct update mutation when we have the termsUri
     const { mutateAsync: directUpdateTerms, isPending: directUpdatingTerms } = useUpdateTerms(
@@ -142,6 +141,8 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
     const hasDirectUri = !!propTermsUri;
     const updatingTerms = hasDirectUri ? directUpdatingTerms : hookUpdatingTerms;
 
+    // LC-2462: saving here changes what is shared, not for how long. Leave expiresAt out so
+    // the consent keeps its expiry; a blank one would clear it.
     const updateTerms = hasDirectUri
         ? async (
               terms: ConsentFlowTerms,
@@ -151,19 +152,13 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
               await directUpdateTerms({
                   terms,
                   oneTime: shareDuration.oneTimeShare,
-                  expiresAt: shareDuration.customDuration,
                   beforeSubmit,
               });
           }
         : hookUpdateTerms;
+    const shareDuration = { oneTimeShare: false, customDuration: '' };
 
     const [terms, setTerms] = useImmer(initialTerms);
-    // LC-2462: saving here changes what is shared, not for how long. Send the consent's own
-    // expiry so a time-limited consent stays time-limited (the brain also ignores a blank one).
-    const shareDuration = {
-        oneTimeShare: false,
-        customDuration: consentedContract?.expiresAt ?? '',
-    };
 
     const [loadingShareAllCredentials, setLoadingShareAllCredentials] = useState(false);
     const updateSlice = curriedStateSlice(setTerms);

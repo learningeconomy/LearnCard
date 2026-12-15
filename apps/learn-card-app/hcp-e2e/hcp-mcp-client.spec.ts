@@ -157,10 +157,9 @@ test.describe('HCP MCP client with a token from app consent', () => {
                 'general_preferences',
                 'health_context',
             ]);
-            // As Privacy & data saves it: a blank expiresAt means no expiry.
+            // As Privacy & data saves it now: expiresAt left out. A blank one would clear it.
             await person.wallet.invoke.updateContractTerms(record.uri, {
                 terms: { ...record.terms, hcp: { categories: ['general_preferences'] } },
-                expiresAt: '',
                 oneTime: false,
             });
             const narrowed = await query();
