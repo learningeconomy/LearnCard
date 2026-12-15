@@ -22,7 +22,7 @@ An author grant can publish Recognition templates that its LearnCard profile own
 
 Set `batchReview.siteOrigin` to the LearnCard site using the same Brain environment. The card opens a signed-in LearnCard review page for a human to confirm the selection. Brain releases recipient-bound claim links there. A card refresh only reads approval status.
 
-See [Friday nominations](./FRIDAY.md) for the scheduled workload and the [ChatGPT pilot](./CHATGPT-PILOT.md) or [Claude pilot](./CLAUDE-PILOT.md) for the disposable browser demo.
+See [scheduled nominations](./FRIDAY.md) to set up a recurring run in your agent host, or the [ChatGPT pilot](./CHATGPT-PILOT.md) and [Claude pilot](./CLAUDE-PILOT.md) for the disposable browser demo.
 
 For the dedicated staging host and single organization enrollment, see the [staging pilot runbook](./STAGING.md).
 

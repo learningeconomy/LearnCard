@@ -218,7 +218,7 @@ export const createRecognitionBrain = (
     };
 };
 
-/** Use only in the directly configured Friday runner. Interactive MCP tools use createRecognitionBrain. */
+/** Use only in the provider's trusted scheduled submission integration. */
 export const createFridayRecognitionBrain = ({
     brainUrl,
     binding: { grantId: scheduledGrantId, clientId: scheduledClientId },
@@ -234,7 +234,9 @@ export const createFridayRecognitionBrain = ({
         runSecret !== undefined &&
         !RecognitionFridayRunSecretValidator.safeParse(runSecret).success
     ) {
-        throw new TypeError('The Friday run secret requires 64 lowercase hexadecimal characters.');
+        throw new TypeError(
+            'The scheduled nomination signing secret requires 64 lowercase hexadecimal characters.'
+        );
     }
 
     const key = runSecret === undefined ? undefined : Buffer.from(runSecret, 'hex');
