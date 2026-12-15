@@ -125,9 +125,9 @@ const record = ({
     } as ConsentFlowTerms,
 });
 
-const show = (uri = TERMS_URI) =>
+const show = (uri = TERMS_URI, before: string[] = []) =>
     render(
-        <MemoryRouter initialEntries={[appDetailPath(uri)]}>
+        <MemoryRouter initialEntries={[...before, appDetailPath(uri)]} initialIndex={before.length}>
             <Routes>
                 <Route path="/privacy-and-data/apps/:id" element={<AppDetailPage />} />
                 <Route path="/privacy-and-data" element={<p>Privacy hub</p>} />
@@ -346,6 +346,21 @@ describe('AppDetailPage', () => {
     it('shows What it can see when the app reads Your info', () => {
         show();
         expect(screen.getByRole('heading', { name: 'What it can see' })).toBeInTheDocument();
+    });
+
+    it('goes to Privacy & Data on Back when the page was opened from an outside link', () => {
+        // The browser has history from another site, but the app has none.
+        const length = vi.spyOn(window.history, 'length', 'get').mockReturnValue(3);
+        show();
+        fireEvent.click(screen.getByRole('button', { name: 'Privacy & Data' }));
+        expect(screen.getByText('Privacy hub')).toBeInTheDocument();
+        length.mockRestore();
+    });
+
+    it('goes back within the app on Back when it came from Privacy & Data', () => {
+        show(TERMS_URI, ['/privacy-and-data']);
+        fireEvent.click(screen.getByRole('button', { name: 'Privacy & Data' }));
+        expect(screen.getByText('Privacy hub')).toBeInTheDocument();
     });
 
     it('says when the app is not connected anymore', () => {

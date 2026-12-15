@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, ChevronRight, ExternalLink, Unlink } from 'lucide-react';
 import type { ConsentFlowTerms } from '@learncard/types';
 import {
@@ -54,12 +54,14 @@ const log = getLogger('app-detail-page');
 
 const BackRow: React.FC = () => {
     const navigate = useNavigate();
+    const location = useLocation();
+    // 'default' is the router's first entry: the page was opened directly (an outside link
+    // or a reload), so going back would leave the app. Go to Privacy & Data instead.
+    const openedHere = location.key === 'default';
     return (
         <button
             type="button"
-            onClick={() =>
-                window.history.length > 1 ? navigate(-1) : navigate('/privacy-and-data')
-            }
+            onClick={() => (openedHere ? navigate('/privacy-and-data') : navigate(-1))}
             className="-ms-2 flex min-h-11 items-center gap-1 self-start rounded-xl px-2 text-sm font-medium text-grayscale-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grayscale-900"
         >
             <ArrowLeft aria-hidden="true" className="h-[22px] w-[22px] rtl:rotate-180" />
