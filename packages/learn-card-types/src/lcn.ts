@@ -1903,14 +1903,20 @@ export type RecognitionScheduleApprovalPolicy = z.infer<
     typeof RecognitionScheduleApprovalPolicyValidator
 >;
 
+const recognitionApprovalSource = z.literal('session').optional();
+
 export const RecognitionScheduleApprovalSettingsInputValidator =
-    RecognitionBatchIdValidator.partial().extend({ templateCursor: z.uuid().optional() });
+    RecognitionBatchIdValidator.partial().extend({
+        source: recognitionApprovalSource,
+        templateCursor: z.uuid().optional(),
+    });
 export type RecognitionScheduleApprovalSettingsInput = z.infer<
     typeof RecognitionScheduleApprovalSettingsInputValidator
 >;
 
 export const RecognitionSetScheduleApprovalPolicyInputValidator =
     RecognitionBatchIdValidator.partial().extend({
+        source: recognitionApprovalSource,
         policy: RecognitionScheduleApprovalPolicyValidator,
         expectedRevision: z.uuid().nullable(),
         templateReviews: z
@@ -1941,6 +1947,7 @@ export type RecognitionSetScheduleApprovalPolicyInput = z.infer<
 >;
 
 export const RecognitionScheduleApprovalSettingsValidator = z.strictObject({
+    source: recognitionApprovalSource,
     canManage: z.boolean(),
     policy: RecognitionScheduleApprovalPolicyValidator.nullable(),
     revision: z.uuid().nullable(),
@@ -2004,6 +2011,7 @@ export const RecognitionBatchStatusValidator = RecognitionBatchIdValidator.exten
             recipientProfileId: LCNProfileValidator.shape.profileId,
             badgeName: z.string().optional(),
             status: z.enum(['pending', 'approved']),
+            approvalSource: recognitionApprovalSource,
         })
     ),
 });
@@ -2011,6 +2019,7 @@ export type RecognitionBatchStatus = z.infer<typeof RecognitionBatchStatusValida
 
 export const RecognitionBatchCardValidator = RecognitionBatchStatusValidator.extend({
     reviewUrl: z.url({ protocol: /^https?$/ }),
+    claimUrl: z.url({ protocol: /^https?$/ }).optional(),
 });
 
 export const RecognitionTemplateValidator = z.object({

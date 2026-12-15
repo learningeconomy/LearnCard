@@ -3,7 +3,7 @@ import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import { AppIcon } from 'learn-card-base/ui/icon';
 import { checkmarkCircleOutline } from 'learn-card-base/icons/ionicons';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { currentUserStore, switchedProfileStore, useWallet } from 'learn-card-base';
 import { networkStore } from 'learn-card-base/stores/NetworkStore';
 import {
@@ -17,6 +17,16 @@ import { useLocale } from '../../i18n';
 import * as m from '../../paraglide/messages.js';
 
 export const recognitionApprovalSettingsPath = '/recognition/approval-settings';
+
+const approvalSettingsPath = (source?: ApprovalSettings['source']) =>
+    source === 'session'
+        ? `${recognitionApprovalSettingsPath}?source=session`
+        : recognitionApprovalSettingsPath;
+
+const approvalSettingsTitle = (source?: ApprovalSettings['source']) =>
+    source === 'session'
+        ? m['recognition.approvalSettings.sessionTitle']()
+        : m['recognition.approvalSettings.title']();
 
 const manualApproval: RecognitionScheduleApprovalPolicy = { mode: 'manual' };
 const panelClass = 'rounded-[24px] border border-grayscale-200 bg-white p-5 sm:p-6';
@@ -65,6 +75,7 @@ const ApprovalChoices = ({
     onChange,
     reviewed,
     onReview,
+    selectionLimit,
     children,
 }: {
     title: string;
@@ -73,6 +84,7 @@ const ApprovalChoices = ({
     onChange: (selected: string[]) => void;
     reviewed: ReadonlyMap<string, string>;
     onReview: (value: string, digest: string | null) => void;
+    selectionLimit: number;
     children?: ReactNode;
 }) => (
     <fieldset className="min-w-0 rounded-2xl border border-grayscale-200 p-3">
@@ -89,10 +101,7 @@ const ApprovalChoices = ({
                                 className={checkboxClass}
                                 type="checkbox"
                                 checked={checked}
-                                disabled={
-                                    !checked &&
-                                    selected.length >= RECOGNITION_AUTOMATIC_WEEKLY_LIMIT
-                                }
+                                disabled={!checked && selected.length >= selectionLimit}
                                 onChange={event =>
                                     onChange(updateSelection(selected, value, event.target.checked))
                                 }
@@ -137,7 +146,7 @@ const ApprovalChoices = ({
                 );
             })}
         </div>
-        {selected.length >= RECOGNITION_AUTOMATIC_WEEKLY_LIMIT && (
+        {selectionLimit > 1 && selected.length >= selectionLimit && (
             <p className="mt-2 text-xs text-grayscale-700">
                 {m['recognition.approvalSettings.selectionLimit']()}
             </p>
@@ -155,6 +164,9 @@ const ApprovalSettingsForm = ({
     settings: ApprovalSettings;
     onReload: () => void;
 }) => {
+    const { source } = settings;
+    const session = source === 'session';
+    const selectionLimit = session ? 1 : RECOGNITION_AUTOMATIC_WEEKLY_LIMIT;
     const { initWallet } = useWallet();
     useLocale();
     const id = useId();
@@ -302,6 +314,7 @@ const ApprovalSettingsForm = ({
             const wallet = await initWallet();
             const result = await wallet.invoke.getRecognitionScheduleApprovalSettings({
                 ...(batchId ? { batchId } : {}),
+                ...(source && { source }),
                 templateCursor: nextTemplateCursor,
             });
             if (!result.canManage || result.revision !== revision) {
@@ -332,6 +345,7 @@ const ApprovalSettingsForm = ({
             const wallet = await initWallet();
             const result = await wallet.invoke.setRecognitionScheduleApprovalPolicy({
                 ...(batchId ? { batchId } : {}),
+                ...(source && { source }),
                 policy: candidate.data,
                 expectedRevision: revision,
                 ...(candidate.data.mode === 'automatic' &&
@@ -383,14 +397,16 @@ const ApprovalSettingsForm = ({
             <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                     <h2 id={`${id}-heading`} className="text-lg font-semibold text-grayscale-900">
-                        {m['recognition.approvalSettings.title']()}
+                        {approvalSettingsTitle(source)}
                     </h2>
                     <p className="mt-1 text-sm text-grayscale-700">
-                        {m['recognition.approvalSettings.appliesToNew']()}
+                        {session
+                            ? m['recognition.approvalSettings.appliesToSession']()
+                            : m['recognition.approvalSettings.appliesToNew']()}
                     </p>
                 </div>
                 {batchId && (
-                    <Link to={recognitionApprovalSettingsPath} className={settingsLinkClass}>
+                    <Link to={approvalSettingsPath(source)} className={settingsLinkClass}>
                         {m['recognition.approvalSettings.open']()}
                     </Link>
                 )}
@@ -424,6 +440,7 @@ const ApprovalSettingsForm = ({
                                     <ApprovalChoices
                                         title={m['recognition.approvalSettings.templates']()}
                                         options={templateOptions}
+                                        selectionLimit={selectionLimit}
                                         selected={templates}
                                         onChange={setTemplates}
                                         reviewed={reviewedTemplates}
@@ -470,6 +487,7 @@ const ApprovalSettingsForm = ({
                                     <ApprovalChoices
                                         title={m['recognition.approvalSettings.recipients']()}
                                         options={recipientOptions}
+                                        selectionLimit={selectionLimit}
                                         selected={recipients}
                                         onChange={setRecipients}
                                         reviewed={reviewedRecipients}
@@ -481,13 +499,17 @@ const ApprovalSettingsForm = ({
                                     />
                                 ) : (
                                     <p className="rounded-2xl border border-grayscale-200 p-3 text-sm text-grayscale-700">
-                                        {m['recognition.approvalSettings.openFridayReview']()}
+                                        {session
+                                            ? m['recognition.approvalSettings.openSessionReview']()
+                                            : m['recognition.approvalSettings.openFridayReview']()}
                                     </p>
                                 )}
                             </div>
                             {recipientOptions.length > 0 && (
                                 <p className="text-xs text-grayscale-700">
-                                    {m['recognition.approvalSettings.chooseNewRecipients']()}
+                                    {session
+                                        ? m['recognition.approvalSettings.chooseSessionRecipient']()
+                                        : m['recognition.approvalSettings.chooseNewRecipients']()}
                                 </p>
                             )}
                             <div className="max-w-xs">
@@ -563,9 +585,11 @@ const ApprovalSettingsForm = ({
 export const RecognitionScheduleApprovalSettings = ({
     batchId,
     linkOnly = false,
+    source,
 }: {
     batchId?: string;
     linkOnly?: boolean;
+    source?: ApprovalSettings['source'];
 }) => {
     const { initWallet } = useWallet();
     useLocale();
@@ -579,7 +603,7 @@ export const RecognitionScheduleApprovalSettings = ({
             const wallet = await initWallet();
             if (signal.aborted) return;
             const result = await wallet.invoke.getRecognitionScheduleApprovalSettings(
-                batchId ? { batchId } : {},
+                { ...(batchId ? { batchId } : {}), ...(source && { source }) },
                 signal
             );
             if (!signal.aborted) {
@@ -595,7 +619,7 @@ export const RecognitionScheduleApprovalSettings = ({
         const controller = new AbortController();
         void load(controller.signal);
         return () => controller.abort();
-    }, [batchId, attempt]);
+    }, [batchId, source, attempt]);
 
     const reload = () => {
         setSettings(undefined);
@@ -625,8 +649,8 @@ export const RecognitionScheduleApprovalSettings = ({
 
     if (linkOnly && settings?.canManage) {
         return (
-            <Link to={recognitionApprovalSettingsPath} className={settingsLinkClass}>
-                {m['recognition.approvalSettings.title']()}
+            <Link to={approvalSettingsPath(settings.source)} className={settingsLinkClass}>
+                {approvalSettingsTitle(settings.source)}
             </Link>
         );
     }
@@ -670,6 +694,8 @@ export const RecognitionScheduleApprovalSettings = ({
 
 export const RecognitionScheduleApprovalSettingsPage = () => {
     useLocale();
+    const [params] = useSearchParams();
+    const source = params.get('source') === 'session' ? 'session' : undefined;
     const accountId = currentUserStore.useTracked.currentUser()?.uid;
     const switchedDid = switchedProfileStore.use.switchedDid();
     const networkUrl = networkStore.use.networkUrl();
@@ -683,7 +709,8 @@ export const RecognitionScheduleApprovalSettingsPage = () => {
                             {m['recognition.approvalSettings.pageTitle']()}
                         </h1>
                         <RecognitionScheduleApprovalSettings
-                            key={JSON.stringify([accountId, switchedDid, networkUrl])}
+                            key={JSON.stringify([accountId, switchedDid, networkUrl, source])}
+                            source={source}
                         />
                     </div>
                 </main>

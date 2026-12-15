@@ -77,6 +77,7 @@ const batchCardStyles = `
     @media (min-width: 610px) {
         .batch-body { grid-template-columns: minmax(0, 1.6fr) minmax(13rem, 1fr); }
     }
+    .batch-claim-body { grid-template-columns: minmax(0, 1fr); }
     .batch-list { display: grid; align-content: start; gap: 8px; margin: 0; padding: 0; list-style: none; }
     .batch-row {
         display: grid;
@@ -255,11 +256,40 @@ const render = (result) => {
     const header = element('header', '', 'batch-masthead');
     const brandMark = element('span', '', 'batch-brand-mark');
     brandMark.setAttribute('aria-hidden', 'true');
+    const claimUrl = batch.draftCount === 1 && batch.nominations.length === 1 && approved === 1
+        && batch.nominations[0].approvalSource === 'session' && typeof batch.claimUrl === 'string'
+        ? batch.claimUrl
+        : undefined;
     const titles = element('div', '', 'batch-titles');
-    titles.append(element('p', 'LearnCard Recognition', 'batch-brand'), element('h1', 'Review badge nominations'));
+    titles.append(element('p', 'LearnCard Recognition', 'batch-brand'),
+        element('h1', claimUrl ? 'Badge ready to claim' : 'Review badge nominations'));
+    header.append(brandMark, titles);
+    cardRoot.className = 'batch-card';
+
+    if (claimUrl) {
+        const claim = element('button', 'Claim badge', 'batch-primary');
+        claim.type = 'button';
+        const claimFeedback = element('p', '', 'batch-feedback');
+        claimFeedback.setAttribute('role', 'status');
+        claim.addEventListener('click', async () => {
+            try {
+                await openLearnCard(claimUrl);
+            } catch {
+                claimFeedback.textContent = 'Could not open LearnCard. Use the claim link in chat.';
+            }
+        });
+        const details = element('section', '', 'batch-footer');
+        details.append(element('h2', batch.nominations[0].badgeName || 'Badge'),
+            element('p', 'Open LearnCard to accept your badge.', 'batch-guidance'), claim, claimFeedback);
+        const body = element('div', '', 'batch-body batch-claim-body');
+        body.append(details);
+        cardRoot.replaceChildren(header, body);
+        return;
+    }
+
     const summary = element('p', approved + ' of ' + batch.draftCount + ' approved',
         approved === batch.draftCount ? 'batch-count batch-complete' : 'batch-count');
-    header.append(brandMark, titles, summary);
+    header.append(summary);
     const nominations = element('ul', '', 'batch-list');
     for (const item of batch.nominations) {
         const row = element('li', '', 'batch-row');
@@ -365,7 +395,6 @@ const render = (result) => {
     updateActions();
     const body = element('div', '', 'batch-body');
     body.append(nominations, footer);
-    cardRoot.className = 'batch-card';
     cardRoot.replaceChildren(header, body);
 };`,
         batchCardStyles
@@ -388,28 +417,40 @@ export const createRecognitionBatchTools = (
             draftCount: batch.draftCount,
             expiresAt: batch.expiresAt,
             nominations: batch.nominations.map(
-                ({ draftId, recipientProfileId, badgeName, status }) => ({
+                ({ draftId, recipientProfileId, badgeName, status, approvalSource }) => ({
                     draftId,
                     recipientProfileId,
                     badgeName,
                     status,
+                    ...(approvalSource ? { approvalSource } : {}),
                 })
             ),
         });
 
-    const asCard = (batch: RecognitionBatchStatus) =>
-        RecognitionBatchCardValidator.parse({
-            ...asStatus(batch),
-            reviewUrl: new URL('/recognition/review/' + batch.batchId, target).href,
+    const asCard = (batch: RecognitionBatchStatus) => {
+        const status = asStatus(batch);
+        const [nomination] = status.nominations;
+        const claimUrl =
+            status.draftCount === 1 &&
+            status.nominations.length === 1 &&
+            nomination?.status === 'approved' &&
+            nomination.approvalSource === 'session'
+                ? new URL('/recognition/claim/' + nomination.draftId, target).href
+                : undefined;
+        return RecognitionBatchCardValidator.parse({
+            ...status,
+            reviewUrl: new URL('/recognition/review/' + status.batchId, target).href,
+            ...(claimUrl ? { claimUrl } : {}),
         });
+    };
 
     return [
         defineMcpTool({
             name: 'prepare_recognition_batch',
             oauthScopes: [RECOGNITION_DRAFT_SCOPE],
-            title: 'Prepare Badge Review',
+            title: 'Prepare Badge Nominations',
             description:
-                'Group 1 to 20 saved nominations by their returned draft IDs and show the review card. After preparation succeeds, use the returned statuses to tell the user which nominations need review. Share the LearnCard review link when the card is unavailable. The reviewer signs in to approve before recipients can claim.',
+                'Group 1 to 20 saved nominations by their returned draft IDs. After preparation succeeds, identify nominations still pending and share the LearnCard review link if the card is unavailable. If LearnCard returns a claimUrl for a session award, tell the learner the badge is ready and share that link.',
             annotations: {
                 readOnlyHint: false,
                 destructiveHint: false,
@@ -467,9 +508,9 @@ export const createRecognitionBatchTools = (
         defineMcpTool({
             name: 'get_recognition_batch_status',
             oauthScopes: [RECOGNITION_DRAFT_SCOPE],
-            title: 'Open Badge Review',
+            title: 'Check Badge Status',
             description:
-                'Open the review card and read the current status of an existing batch, including one prepared by the Friday runner. Use the returned statuses to distinguish nominations that still need a reviewer from those already approved.',
+                'Read the current status of an existing batch, including one prepared by the Friday runner. Use the returned statuses to tell the user which nominations still need review. For a session award, say the badge is ready and share the link when LearnCard returns a claimUrl.',
             annotations: {
                 readOnlyHint: true,
                 destructiveHint: false,

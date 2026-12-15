@@ -11,6 +11,7 @@ const secondDraftId = '924f3eb8-b10a-4dc9-a47f-ddd222637f10';
 const batchId = 'a'.repeat(64);
 const siteOrigin = 'https://learncard.example.test';
 const reviewUrl = siteOrigin + '/recognition/review/' + batchId;
+const claimUrl = siteOrigin + '/recognition/claim/' + draftId;
 const binding = { grantId: 'draft-grant', clientId: 'client' };
 const context = {
     authInfo: {
@@ -25,6 +26,18 @@ const batch: RecognitionBatchStatus = {
     expiresAt: '2026-12-04T17:00:00.000Z',
     draftCount: 1,
     nominations: [{ draftId, recipientProfileId: 'engineer', status: 'pending' }],
+};
+
+const approvedBatch: RecognitionBatchStatus = {
+    ...batch,
+    nominations: [
+        {
+            ...batch.nominations[0]!,
+            badgeName: 'Session Badge',
+            status: 'approved',
+            approvalSource: 'session',
+        },
+    ],
 };
 
 const script = /<script type="module">([\s\S]*?)<\/script>/u.exec(
@@ -94,7 +107,7 @@ const mountCard = ({ chatGptBridge = true } = {}) => {
     });
     const receiveMessage = (message: Record<string, unknown>) =>
         receive({ source: parent, data: { jsonrpc: '2.0', ...message } });
-    const load = (status: RecognitionBatchStatus) =>
+    const load = (status: RecognitionBatchStatus & { claimUrl?: string }) =>
         receiveMessage({
             method: 'ui/notifications/tool-result',
             params: { structuredContent: { ...status, reviewUrl } },
@@ -156,6 +169,81 @@ describe('Recognition batch card', () => {
             code: 'unauthorized',
         });
         expect(assembleBatch).toHaveBeenCalledTimes(1);
+    });
+
+    it('adds a recipient claim link for one session award in prepare and status responses', async () => {
+        const upstream = {
+            ...approvedBatch,
+            claimUrl: 'https://other.example.test/private',
+            nominations: [{ ...approvedBatch.nominations[0], challenge: 'private-claim' }],
+        };
+        const [prepare, , status] = createRecognitionBatchTools(
+            {
+                assembleBatch: vi.fn().mockResolvedValue(upstream),
+                getBatchStatus: vi.fn().mockResolvedValue(upstream),
+                approveCardBatch: vi.fn(),
+            },
+            siteOrigin
+        );
+        const prepared = await prepare!.handler({ draftIds: [draftId] }, context);
+        const refreshed = await status!.handler({ batchId }, context);
+        expect(prepared.structuredContent).toEqual({ ...approvedBatch, reviewUrl, claimUrl });
+        expect(refreshed.structuredContent).toEqual(prepared.structuredContent);
+        expect(JSON.stringify([prepared, refreshed])).not.toMatch(/other\.example|private-claim/);
+    });
+
+    it('keeps the review response for a single approval outside a session', async () => {
+        const regular: RecognitionBatchStatus = {
+            ...batch,
+            nominations: [{ ...batch.nominations[0]!, status: 'approved' }],
+        };
+        const [, , status] = createRecognitionBatchTools(
+            {
+                assembleBatch: vi.fn(),
+                getBatchStatus: vi.fn().mockResolvedValue(regular),
+                approveCardBatch: vi.fn(),
+            },
+            siteOrigin
+        );
+        const response = await status!.handler({ batchId }, context);
+        expect(response.structuredContent).toEqual({ ...regular, reviewUrl });
+    });
+
+    it('keeps review for a batch with one session award and another nomination', async () => {
+        const mixed: RecognitionBatchStatus = {
+            ...approvedBatch,
+            draftCount: 2,
+            nominations: [
+                ...approvedBatch.nominations,
+                { ...batch.nominations[0]!, draftId: secondDraftId },
+            ],
+        };
+        const [prepare] = createRecognitionBatchTools(
+            {
+                assembleBatch: vi.fn().mockResolvedValue(mixed),
+                getBatchStatus: vi.fn(),
+                approveCardBatch: vi.fn(),
+            },
+            siteOrigin
+        );
+        const response = await prepare!.handler({ draftIds: [draftId, secondDraftId] }, context);
+        expect(response.structuredContent).toEqual({ ...mixed, reviewUrl });
+    });
+
+    it('opens the session award in LearnCard from the claim card', async () => {
+        const { find, load, openExternal } = mountCard();
+        load({ ...approvedBatch, claimUrl });
+
+        expect(find('h1', 'Badge ready to claim')).toBeDefined();
+        expect(find('h2', 'Session Badge')).toBeDefined();
+        expect(find('button', 'Review in LearnCard')).toBeUndefined();
+        find('button', 'Claim badge').events.get('click')!();
+        await vi.waitFor(() => {
+            expect(openExternal).toHaveBeenCalledExactlyOnceWith({
+                href: claimUrl,
+                redirectUrl: false,
+            });
+        });
     });
 
     it('validates the app approval request and strips upstream claim and proof material', async () => {
@@ -305,6 +393,16 @@ describe('Recognition batch card', () => {
     });
 
     describe('in a standard MCP Apps host such as Claude', () => {
+        it('opens the claim through the host for one approved badge', async () => {
+            const { find, findRequest, load, receiveMessage } = mountCard({ chatGptBridge: false });
+            load({ ...approvedBatch, claimUrl });
+            find('button', 'Claim badge').events.get('click')!();
+            await vi.waitFor(() => expect(findRequest('ui/open-link')).toBeDefined());
+            const link = findRequest('ui/open-link');
+            expect(link.params.url).toBe(claimUrl);
+            receiveMessage({ id: link.id, result: {} });
+        });
+
         it('opens the review through the host and approves after the reviewer returns', async () => {
             const { find, findRequest, load, receiveMessage, select } = mountCard({
                 chatGptBridge: false,

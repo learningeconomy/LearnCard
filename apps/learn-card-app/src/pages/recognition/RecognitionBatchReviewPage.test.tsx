@@ -424,6 +424,47 @@ it('checks whether a manual opt-out was saved after losing the response', async 
     expect(review.getScheduleApprovalPolicy).toHaveBeenLastCalledWith({}, expect.any(AbortSignal));
 });
 
+it('opens the separate session approval settings and can turn off the session policy', async () => {
+    const policy = {
+        mode: 'automatic' as const,
+        templateUris: [templateUri],
+        recipientProfileIds: [recipient.profileId],
+        weeklyLimit: 1,
+    };
+    review.getScheduleApprovalPolicy.mockResolvedValue(
+        ownerSettings({
+            source: 'session',
+            policy,
+            revision: policyRevision,
+        })
+    );
+    review.setScheduleApprovalPolicy.mockResolvedValue({
+        policy: { mode: 'manual' },
+        revision: nextPolicyRevision,
+    });
+    render(
+        <MemoryRouter initialEntries={[`${recognitionApprovalSettingsPath}?source=session`]}>
+            <RecognitionScheduleApprovalSettingsPage />
+        </MemoryRouter>
+    );
+
+    const settings = await screen.findByRole('region', { name: 'Session award settings' });
+    expect(review.getScheduleApprovalPolicy).toHaveBeenCalledWith(
+        { source: 'session' },
+        expect.any(AbortSignal)
+    );
+    const manual = within(settings).getByRole('checkbox', { name: 'Require human approval' });
+    expect(manual).not.toBeChecked();
+    fireEvent.click(manual);
+    fireEvent.click(within(settings).getByRole('button', { name: 'Save settings' }));
+    expect(await within(settings).findByRole('status')).toHaveTextContent('settings saved');
+    expect(review.setScheduleApprovalPolicy).toHaveBeenCalledWith({
+        source: 'session',
+        policy: { mode: 'manual' },
+        expectedRevision: policyRevision,
+    });
+});
+
 it('preserves the previously confirmed badge when only the cap changes', async () => {
     const policy = {
         mode: 'automatic' as const,

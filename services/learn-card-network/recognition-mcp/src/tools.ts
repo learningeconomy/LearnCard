@@ -76,7 +76,7 @@ export const createRecognitionMcpTools = (
         oauthScopes: [RECOGNITION_DRAFT_SCOPE],
         title: 'Nominate Someone for a Badge',
         description:
-            'Save a badge nomination once the person, badge, and supporting evidence are clear. Find the badge ID with list_recognition_templates. Use the returned draftId with prepare_recognition_batch when available, and keep IDs in the background. If review preparation is unavailable or fails, report the draft as saved and its submission for review as unconfirmed.',
+            'Save a badge nomination once the person, badge, and supporting evidence are clear. Find the badge ID with list_recognition_templates. Use the returned draftId with prepare_recognition_batch when available. If preparation is unavailable or fails, report that the nomination was saved and its submission for review is unconfirmed. For a session award, supply a private 64-character lowercase hexadecimal idempotencyKey unique to the assessment and reuse it on retry. Keep IDs in the background.',
         annotations: {
             readOnlyHint: false,
             destructiveHint: false,
