@@ -111,7 +111,8 @@ export const removeMessageItem = (
         Array.isArray(list) ? list.filter((_, i) => i !== index) : list;
     let result = objectValue(patchMessage(message, path, remove(items)));
     const translationPath =
-        path.length === 1 && path[0] === 'steps'
+        (path.length === 1 && path[0] === 'steps') ||
+        (path.length === 2 && path[0] === 'tour' && path[1] === 'steps')
             ? ['steps']
             : path.length === 1 && path[0] === 'actions'
               ? ['actionLabels']
@@ -165,6 +166,9 @@ export const FIELD_LABELS: Record<string, string> = {
     androidUrl: 'Android store URL',
     webUrl: 'Web fallback URL',
     steps: 'Story screens',
+    anchor: 'Target control ID',
+    actionLabel: 'Step button label',
+    route: 'Destination path',
     iframe: 'Embedded page',
     loadTimeoutMs: 'Load timeout (milliseconds)',
     allowedInternalPaths: 'Allowed app paths',
@@ -199,6 +203,7 @@ export const OPTION_LABELS: Record<string, string> = {
     banner: 'Banner',
     toast: 'Toast',
     story: 'Story — multiple screens',
+    tour: 'Guided tour',
     iframe: 'Embedded page — web only',
     once: 'Once per account',
     session: 'Once per session',

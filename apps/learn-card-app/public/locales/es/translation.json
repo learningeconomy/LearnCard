@@ -4563,6 +4563,8 @@
     },
     "base": {
         "inAppMessages": {
+            "skip": "Omitir",
+            "tourProgress": "{{current}} de {{total}}",
             "next": "Siguiente",
             "previous": "Anterior",
             "done": "Listo",

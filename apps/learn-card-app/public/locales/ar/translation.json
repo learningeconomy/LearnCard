@@ -4560,6 +4560,8 @@
     },
     "base": {
         "inAppMessages": {
+            "skip": "تخطّ",
+            "tourProgress": "{{current}} من {{total}}",
             "next": "التالي",
             "previous": "السابق",
             "done": "تم",
