@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
     presentToast: vi.fn(),
     invalidateQueries: vi.fn(),
     grants: [] as unknown[],
+    grantsPending: false,
+    grantsError: false,
     consentedContract: undefined as { expiresAt?: string } | undefined,
 }));
 
@@ -33,7 +35,11 @@ vi.mock('learn-card-base/hcp/allowFromTerms', () => ({
     categoriesTheAppCannotUse: (...args: unknown[]) => state.cannotUse(...args),
 }));
 vi.mock('learn-card-base/hcp/useHcp', () => ({
-    useHcpGrants: () => ({ data: state.grants }),
+    useHcpGrants: () => ({
+        data: state.grantsError ? undefined : state.grants,
+        isPending: state.grantsPending,
+        isError: state.grantsError,
+    }),
 }));
 vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
     useBrandingConfig: () => ({ name: 'LearnCard' }),
@@ -218,13 +224,20 @@ describe('ConsentFlowPrivacyAndData HCP access (LC-2421)', () => {
         state.allowHcp.mockResolvedValue({ granted: 1 });
         state.cannotUse.mockResolvedValue([]);
         state.grants = [];
+        state.grantsPending = false;
+        state.grantsError = false;
     });
     afterEach(cleanup);
 
     describe('for how long (LC-2462)', () => {
-        const grant = (contractUri: string, expiresAt: string | null) => ({
+        const grant = (
+            contractUri: string,
+            expiresAt: string | null,
+            client = { id: 'did:key:z6MkAgent', name: 'Demo Tutor' }
+        ) => ({
             source: { type: 'consentflow', contractUri },
             expiresAt,
+            client,
         });
         const howLong = () =>
             within(screen.getByTestId('consent-hcp-access')).getByText('For how long')
@@ -244,9 +257,39 @@ describe('ConsentFlowPrivacyAndData HCP access (LC-2421)', () => {
             expect(howLong()).toHaveTextContent(grantUntilText(null));
         });
 
-        it("falls back to the contract's length when no app is connected", () => {
+        it("shows each app's own end when two apps hold grants with different expiries", () => {
+            const soon = '2026-12-15T05:00:00.000Z';
+            const later = '2026-12-16T05:00:00.000Z';
+            state.grants = [
+                grant(hcpDetails.uri, soon, { id: 'did:key:z6MkAgent', name: 'Demo Tutor' }),
+                grant(hcpDetails.uri, later, { id: 'did:key:z6MkOther', name: 'Other App' }),
+            ];
             showHcp(['goals_and_constraints']);
-            expect(howLong()).toHaveTextContent(grantDurationLabel('ongoing'));
+            const lines = within(howLong() as HTMLElement).getAllByRole('listitem');
+            expect(lines.map(line => line.textContent)).toEqual([
+                'Demo Tutor: ' + grantUntilText(soon),
+                'Other App: ' + grantUntilText(later),
+            ]);
+        });
+
+        it("does not show the contract's most while the grants load", () => {
+            state.grantsPending = true;
+            showHcp(['goals_and_constraints']);
+            expect(howLong()).toHaveTextContent('Loading...');
+            expect(howLong()).not.toHaveTextContent(grantDurationLabel('ongoing'));
+        });
+
+        it("does not show the contract's most when the grants fail to load", () => {
+            state.grantsError = true;
+            showHcp(['goals_and_constraints']);
+            expect(howLong()).toHaveTextContent('Unknown');
+            expect(howLong()).not.toHaveTextContent(grantDurationLabel('ongoing'));
+        });
+
+        it("does not show the contract's most when no app holds a live grant", () => {
+            showHcp(['goals_and_constraints']);
+            expect(howLong()).toHaveTextContent('No apps can see your info');
+            expect(howLong()).not.toHaveTextContent(grantDurationLabel('ongoing'));
         });
     });
 

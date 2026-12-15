@@ -18,6 +18,12 @@ import {
     toggleHcpCategory,
 } from './hcpTerms';
 
+/** LC-2462 review: each live grant's own end, or why it can't be shown. */
+export type GrantedHcpAccess =
+    | { status: 'loading' }
+    | { status: 'error' }
+    | { status: 'grants'; grants: { clientId: string; name: string; expiresAt: string | null }[] };
+
 type ConsentFlowHcpAccessProps = {
     contractDetails: ConsentFlowContractDetails;
     terms: ConsentFlowTerms;
@@ -31,10 +37,11 @@ type ConsentFlowHcpAccessProps = {
     duration?: GrantDuration;
     onDurationChange?: (duration: GrantDuration) => void;
     /**
-     * LC-2462: when the person's live grant ends (null: until they stop sharing). Shown in
-     * place of the contract's length, which is only the most it offers.
+     * LC-2462: how long each app's live grant under this contract lasts. Shown in place of
+     * the contract's length, which is only the most it offers. Loading and error say so
+     * rather than showing a length, and no live grant says no app can see the info.
      */
-    grantedUntil?: string | null;
+    grantedAccess?: GrantedHcpAccess;
 };
 
 /**
@@ -50,7 +57,7 @@ const ConsentFlowHcpAccess: React.FC<ConsentFlowHcpAccessProps> = ({
     readOnly = false,
     duration,
     onDurationChange,
-    grantedUntil,
+    grantedAccess,
 }) => {
     const { contract } = contractDetails;
     if (!hasHcpSection(contract) || !contract.hcp) return null;
@@ -129,9 +136,10 @@ const ConsentFlowHcpAccess: React.FC<ConsentFlowHcpAccessProps> = ({
                             {m['hcp.connect.howLongLabel']()}
                         </dt>
                         <dd className="text-sm text-grayscale-900">
-                            {grantedUntil !== undefined
-                                ? grantUntilText(grantedUntil)
-                                : grantDurationLabel(contract.hcp.duration)}
+                            <GrantedLength
+                                granted={grantedAccess}
+                                fallback={contract.hcp.duration}
+                            />
                         </dd>
                     </div>
                 )}
@@ -145,6 +153,32 @@ const ConsentFlowHcpAccess: React.FC<ConsentFlowHcpAccessProps> = ({
                 />
             )}
         </section>
+    );
+};
+
+/**
+ * One live grant reads as its end. Several (a contract can name several apps, each with its
+ * own grant) read one line per app, so no app's end stands for the others.
+ */
+const GrantedLength: React.FC<{ granted?: GrantedHcpAccess; fallback: GrantDuration }> = ({
+    granted,
+    fallback,
+}) => {
+    if (!granted) return <>{grantDurationLabel(fallback)}</>;
+    if (granted.status === 'grants' && granted.grants.length === 0) {
+        return <>{m['hcp.apps.emptyTitle']()}</>;
+    }
+    if (granted.status === 'loading') return <>{m['common.loading']()}</>;
+    if (granted.status === 'error') return <>{m['common.unknown']()}</>;
+    if (granted.grants.length === 1) return <>{grantUntilText(granted.grants[0]!.expiresAt)}</>;
+    return (
+        <ul className="flex flex-col gap-1">
+            {granted.grants.map(grant => (
+                <li key={grant.clientId}>
+                    {grant.name}: {grantUntilText(grant.expiresAt)}
+                </li>
+            ))}
+        </ul>
     );
 };
 

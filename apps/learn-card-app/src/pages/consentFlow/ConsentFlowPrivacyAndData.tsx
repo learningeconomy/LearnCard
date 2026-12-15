@@ -25,7 +25,7 @@ import PrivacyAndDataHeader from './PrivacyAndDataHeader';
 import { ContractAudience } from '../../components/contract-requests/ContractAudience';
 import { AddReferralOutcomeButton } from '../../components/contract-requests/AddReferralOutcomeButton';
 import ConsentFlowVerifiableDataSharingItem from './ConsentFlowVerifiableDataSharingItem';
-import ConsentFlowHcpAccess from './ConsentFlowHcpAccess';
+import ConsentFlowHcpAccess, { type GrantedHcpAccess } from './ConsentFlowHcpAccess';
 import { useHcpGrants } from 'learn-card-base/hcp/useHcp';
 import { categoryName } from '../hcp/hcpModel';
 import { allowHcpFromTerms, categoriesTheAppCannotUse } from 'learn-card-base/hcp/allowFromTerms';
@@ -67,15 +67,28 @@ type ConsentFlowPrivacyAndDataProps = {
 };
 
 // Based on ConsentFlowEditAccess
-/** LC-2462: the HCP box, with how long the person's live grant lasts rather than the contract's most. */
+/** LC-2462: the HCP box, with how long each app's live grant lasts rather than the contract's most. */
 const HcpAccessAsGranted: React.FC<React.ComponentProps<typeof ConsentFlowHcpAccess>> = props => {
     const grants = useHcpGrants('active');
-    const live = grants.data?.find(
-        grant =>
-            grant.source.type === 'consentflow' &&
-            grant.source.contractUri === props.contractDetails.uri
-    );
-    return <ConsentFlowHcpAccess {...props} grantedUntil={live ? live.expiresAt : undefined} />;
+    const grantedAccess = ((): GrantedHcpAccess => {
+        if (grants.isError) return { status: 'error' };
+        if (grants.isPending || !grants.data) return { status: 'loading' };
+        return {
+            status: 'grants',
+            grants: grants.data
+                .filter(
+                    grant =>
+                        grant.source.type === 'consentflow' &&
+                        grant.source.contractUri === props.contractDetails.uri
+                )
+                .map(grant => ({
+                    clientId: grant.client.id,
+                    name: grant.client.name,
+                    expiresAt: grant.expiresAt,
+                })),
+        };
+    })();
+    return <ConsentFlowHcpAccess {...props} grantedAccess={grantedAccess} />;
 };
 
 const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
