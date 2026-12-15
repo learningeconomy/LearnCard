@@ -333,6 +333,21 @@ describe('AppDetailPage', () => {
         expect(screen.getByText('Selected outcomes: 1')).toBeInTheDocument();
     });
 
+    it('leaves out What it can see when the app reads nothing', () => {
+        const base = record() as { contract: { contract: Record<string, unknown> } };
+        const { hcp: _hcp, ...noHcp } = base.contract.contract;
+        state.records = [{ ...base, contract: { ...base.contract, contract: noHcp } }];
+        show();
+        expect(screen.getByRole('heading', { name: 'Claude Code', level: 1 })).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'What it can see' })).not.toBeInTheDocument();
+        expect(screen.queryByTestId('app-detail-your-info')).not.toBeInTheDocument();
+    });
+
+    it('shows What it can see when the app reads Your info', () => {
+        show();
+        expect(screen.getByRole('heading', { name: 'What it can see' })).toBeInTheDocument();
+    });
+
     it('says when the app is not connected anymore', () => {
         state.records = [];
         show();

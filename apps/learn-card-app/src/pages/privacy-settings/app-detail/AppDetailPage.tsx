@@ -179,6 +179,17 @@ const openFullEditor = (
         { desktop: ModalTypes.Center, mobile: ModalTypes.Center }
     );
 
+/** What the contract reads from LearnCard: credential categories, and profile or verifiable data. */
+const learnCardReads = (contract: ConsentedContract['contract']['contract']) => {
+    const readCategories = Object.keys(contract.read.credentials.categories ?? {});
+    return {
+        hasCategories: readCategories.some(c => !isVerifiableDataContractCategory(c)),
+        hasProfileData:
+            Object.keys(contract.read.personal ?? {}).length > 0 ||
+            readCategories.some(isVerifiableDataContractCategory),
+    };
+};
+
 const LearnCardData: React.FC<{ record: ConsentedContract; editor: GrantEditor }> = ({
     record,
     editor,
@@ -186,11 +197,7 @@ const LearnCardData: React.FC<{ record: ConsentedContract; editor: GrantEditor }
     const { name: brand } = useBrandingConfig();
     const { newModal, closeModal } = useModal();
     const details = record.contract;
-    const readCategories = Object.keys(details.contract.read.credentials.categories ?? {});
-    const hasCategories = readCategories.some(c => !isVerifiableDataContractCategory(c));
-    const hasProfileData =
-        Object.keys(details.contract.read.personal ?? {}).length > 0 ||
-        readCategories.some(isVerifiableDataContractCategory);
+    const { hasCategories, hasProfileData } = learnCardReads(details.contract);
     if (!hasCategories && !hasProfileData) return null;
 
     const read = editor.terms.read;
@@ -419,6 +426,9 @@ const AppDetailContent: React.FC<{ record: ConsentedContract }> = ({ record }) =
     const isAi = isLearnCardAiPassportContractUri(details.uri);
     const needsReview = record.status === 'needs_reconsent' || record.status === 'suspended';
     const showYourInfo = hcpEnabled && hasHcpSection(details.contract);
+    const reads = learnCardReads(details.contract);
+    // An app that reads nothing has no "What it can see" section at all, not an empty heading.
+    const canSeeAnything = showYourInfo || reads.hasCategories || reads.hasProfileData;
     const purposes = [
         ...new Set((details.contract.hcp?.purposes ?? []).map(purpose => purpose.description)),
     ];
@@ -531,15 +541,17 @@ const AppDetailContent: React.FC<{ record: ConsentedContract }> = ({ record }) =
                 )}
             </div>
 
-            <section aria-labelledby="app-detail-can-see" className="flex flex-col gap-3">
-                <SectionHeader
-                    id="app-detail-can-see"
-                    title={m['appDetail.canSee']()}
-                    subtitle={m['hcp.access.intro']({ app })}
-                />
-                {showYourInfo && <YourInfoAreas record={record} editor={editor} />}
-                <LearnCardData record={record} editor={editor} />
-            </section>
+            {canSeeAnything && (
+                <section aria-labelledby="app-detail-can-see" className="flex flex-col gap-3">
+                    <SectionHeader
+                        id="app-detail-can-see"
+                        title={m['appDetail.canSee']()}
+                        subtitle={m['hcp.access.intro']({ app })}
+                    />
+                    {showYourInfo && <YourInfoAreas record={record} editor={editor} />}
+                    <LearnCardData record={record} editor={editor} />
+                </section>
+            )}
 
             <WhatItCanAdd record={record} editor={editor} showYourInfo={showYourInfo} />
 
