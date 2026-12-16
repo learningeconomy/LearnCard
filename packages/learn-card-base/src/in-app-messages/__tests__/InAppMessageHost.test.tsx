@@ -417,6 +417,12 @@ describe('message host impressions', () => {
             await act(async () => {
                 await vi.advanceTimersByTimeAsync(3200);
             });
+            expect(screen.getByRole('status').textContent).toBe('Cargando…');
+            expect(screen.queryByText('Last')).toBeNull();
+            expect(activate).not.toHaveBeenCalled();
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(17_000);
+            });
             expect(screen.getByText('3 of 3')).toBeTruthy();
             expect(screen.getByText('Last')).toBeTruthy();
             fireEvent.click(screen.getByText('Real control'));

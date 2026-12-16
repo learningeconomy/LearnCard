@@ -15,12 +15,16 @@ export default async function verifyMessageNavigation(v) {
         const preview = async () => {
             const messages = page.getByRole('button', { name: 'Messages', exact: true });
             const previewButton = await v.step(null, 'message-open-preview', async () => {
-                if (!(await messages.isVisible()))
-                    await page.getByRole('button', { name: /^Dev Debug/ }).click();
-                await messages.click();
+                await v.step(null, 'message-open-debug-panel', async () => {
+                    if (!(await messages.isVisible()))
+                        await page.getByRole('button', { name: /^Dev Debug/ }).click();
+                });
+                await v.step(null, 'message-select-debug-messages', () => messages.click());
                 const button = page.getByRole('button', { name: 'Preview JSON', exact: true });
-                if (!(await button.isVisible()))
-                    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+                await v.step(null, 'message-expand-debug-preview', async () => {
+                    if (!(await button.isVisible()))
+                        await page.getByRole('button', { name: 'Preview', exact: true }).click();
+                });
                 return button;
             });
             await page
