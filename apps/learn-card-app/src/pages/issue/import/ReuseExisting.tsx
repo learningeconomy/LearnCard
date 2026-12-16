@@ -508,7 +508,10 @@ export const ReuseExisting: React.FC<ReuseExistingProps> = ({ onUse, handleClose
 
                         {claimLink && (
                             <div className="flex items-center gap-2 p-2 pl-3 rounded-xl border border-grayscale-200 bg-grayscale-10 text-left">
-                                <span className="flex-1 text-xs text-grayscale-700 truncate">
+                                <span
+                                    dir="ltr"
+                                    className="min-w-0 flex-1 text-left text-xs text-grayscale-700 truncate rtl:text-right"
+                                >
                                     {claimLink}
                                 </span>
                                 <button
