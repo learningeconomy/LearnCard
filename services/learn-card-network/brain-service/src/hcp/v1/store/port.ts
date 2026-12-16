@@ -279,6 +279,13 @@ export interface HcpV1Store {
         event: StoredEvent,
         limits: (
             token: StoredRefreshToken
-        ) => Pick<StoredRefreshToken, 'idleExpiresAt' | 'absoluteExpiresAt'>
+        ) => Pick<StoredRefreshToken, 'idleExpiresAt' | 'absoluteExpiresAt'>,
+        /**
+         * When the grant's access ends as it stands (its own end, pulled in by the
+         * contract's duration or expiry, or the linked consent's end), or null if it
+         * has none. The write reads now once it holds the grant, so a deadline that
+         * passes while the write waits still refuses it.
+         */
+        deadline: { notAfter: string | null; now: () => Date }
     ): Promise<boolean>;
 }

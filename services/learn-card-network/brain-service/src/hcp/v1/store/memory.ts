@@ -303,9 +303,13 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
             return changed;
         },
 
-        async setGrantDuration(grantId, change, event, limits): Promise<boolean> {
+        async setGrantDuration(grantId, change, event, limits, deadline): Promise<boolean> {
             const grant = grants.get(grantId);
             if (!grant || grant.status !== 'active') return false;
+            // Expiry settles lazily, so a lapsed grant can still read active here.
+            const at = deadline.now().getTime();
+            const ends = [grant.expiresAt, deadline.notAfter];
+            if (ends.some(end => end !== null && Date.parse(end) <= at)) return false;
             checkEvent(event);
             grants.set(grantId, { ...grant, ...change });
             events.push(clone(event));

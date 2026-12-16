@@ -539,10 +539,25 @@ export const setGrantDuration = async (
         data: change,
     };
     const absoluteExpiresAt = familyAbsoluteExpiry(change, now);
-    const changed = await deps.store.setGrantDuration(grant.grantId, change, event, token => ({
-        absoluteExpiresAt,
-        idleExpiresAt: idleExpiry(absoluteExpiresAt, new Date(token.issuedAt)),
-    }));
+    // The end access has now, read again by the write itself: the effective end (the
+    // grant's, the contract's duration or expiry), and the linked consent's end.
+    let notAfter = grant.expiresAt;
+    if (grant.grantType === 'persistent')
+        notAfter = earlier(notAfter, contractLimit(contract, stored.issuedAt));
+    if (stored.source.type === 'consentflow' && stored.source.termsUri !== undefined) {
+        const terms = await deps.contracts.terms(stored.source.termsUri);
+        if (terms) notAfter = earlier(notAfter, terms.expiresAt);
+    }
+    const changed = await deps.store.setGrantDuration(
+        grant.grantId,
+        change,
+        event,
+        token => ({
+            absoluteExpiresAt,
+            idleExpiresAt: idleExpiry(absoluteExpiresAt, new Date(token.issuedAt)),
+        }),
+        { notAfter, now: () => deps.now() }
+    );
     if (!changed) throw malformed('This grant is no longer active.');
     return toGrant({ ...stored, ...change });
 };

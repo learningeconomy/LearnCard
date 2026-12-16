@@ -630,16 +630,21 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
         });
     },
 
-    async setGrantDuration(grantId, change, event, limits): Promise<boolean> {
+    async setGrantDuration(grantId, change, event, limits, deadline): Promise<boolean> {
         return write(async tx => {
             // Lock, then read the status (as transitionGrantStatus does).
             const locked = await tx.run(
                 `MATCH (g:HcpV1Grant {grantId: $grantId})
                 SET g._lock = coalesce(g._lock, 0) + 1
-                RETURN g.status AS status`,
+                RETURN g.status AS status, g.expiresAt AS expiresAt`,
                 { grantId }
             );
-            if (locked.records[0]?.get('status') !== 'active') return false;
+            const row = locked.records[0];
+            if (row?.get('status') !== 'active') return false;
+            // Expiry settles lazily, so a lapsed grant can still read active here.
+            const at = deadline.now().getTime();
+            const ends = [strOrNull(row.get('expiresAt')), deadline.notAfter];
+            if (ends.some(end => end !== null && Date.parse(end) <= at)) return false;
             await tx.run(
                 `MATCH (g:HcpV1Grant {grantId: $grantId})
                 SET g.grantType = $grantType, g.expiresAt = $expiresAt, g.duration = $duration`,
