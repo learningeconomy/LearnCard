@@ -15,6 +15,7 @@ const grantSchema = z.object({
     clientId: z.string().min(1).max(2048),
     subject: RecognitionPersonalWalletDidValidator,
     profileId: RecognitionPersonalProfileIdValidator,
+    templatesEnabled: z.literal(true).optional(),
     expiresAt: z.int().positive(),
 });
 
@@ -22,7 +23,7 @@ export type RecognitionPersonalSendGrant = z.infer<typeof grantSchema>;
 
 type PersonalSendGrantBinding = Pick<
     RecognitionPersonalSendGrant,
-    'clientId' | 'subject' | 'profileId'
+    'clientId' | 'subject' | 'profileId' | 'templatesEnabled'
 >;
 
 const grantKey = (grantId: string): string => 'personal-send-grant:' + grantId;

@@ -49,6 +49,16 @@ The [ChatGPT tool result contract](https://developers.openai.com/plugins/referen
 
 Pilot operators set both `RECOGNITION_PERSONAL_CHAT_CLIENT_ID` to the exact ChatGPT OAuth client ID and `RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID` to the disposable staging sender's LearnCard username in the Brain staging deployment environment. Deploy the LearnCard consent page, the staging Brain issuer, and the Recognition MCP host together. Start a fresh connection to grant chat sending to an existing preview-only installation.
 
+### Save and reuse a personal badge template
+
+When connecting the personal chat pilot, select **Let this app design, save, and find my personal badge templates** before choosing **Connect badge sending**. Reconnect an existing account to grant this permission.
+
+1. Ask the agent to “Design a Bread Mentor badge for showing a friend how to tell when dough is done proofing. Save it so I can use it later.” Review the title, description, and criteria. Artwork is optional. Use an HTTPS artwork URL hosted on the Recognition server’s own origin so the preview can show the design you are approving. The badge uses the Social Badge type.
+2. Click **Save template**. You can use the saved design later from the same LearnCard account, including in a new chat.
+3. Ask “Send my Bread Mentor badge to @taylor-wallet-demo,” substituting the recipient’s exact test username. Check **Sends from you**, the recipient, and the saved design, then click **Send badge**. The recipient accepts the badge in LearnCard.
+
+Agents with template access use `preview_personal_badge_template` to show a design and `list_personal_badge_templates` to find a saved design. Ask the user to pick one if several results match. Pass its exact `templateId` and the recipient’s exact username or email to `prepare_personal_badge`. The agent should leave the save and send confirmations to the card buttons.
+
 ## Verify a standalone staging handoff
 
 This example exercises the manual review handoff. Use a staging pilot organization with one published badge and a registered signing authority, a test recipient with a verified profile ID, and an owner or configured delegate who can sign in to LearnCard. Use an operator-approved public HTTPS directory of synthetic evidence. Check the fixture is visible without sign-in and contains only sample data. Check that Recognition's protected-resource metadata and the advertised issuer's discovery document are reachable. Complete the supported enrollment and consent flow before running the [SDK example](./examples/standalone-review.ts) with that client's issued Recognition access token. The example takes care of the MCP handoff after consent.

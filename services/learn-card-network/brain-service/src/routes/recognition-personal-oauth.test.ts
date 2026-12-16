@@ -182,7 +182,30 @@ describe('Recognition personal send consent', () => {
             subject: person.did,
             profileId: person.profileId,
         });
+        await expect(readPersonalSendGrant(kv, approval.grantId)).resolves.not.toHaveProperty(
+            'templatesEnabled'
+        );
         expect(mocks.createRecognitionConnection).not.toHaveBeenCalled();
+    });
+
+    it('requires explicit chat consent to enable personal templates', async () => {
+        const kv = createMemoryKv();
+        mocks.getRecognitionOAuthKv.mockReturnValue(kv);
+        mocks.isPersonalChatPilot.mockReturnValue(true);
+        mocks.getPrimarySigningAuthorityForUser.mockResolvedValue({});
+        const client = caller();
+
+        await expect(client.decide({ request, personalTemplates: true })).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
+        });
+        expect(mocks.recordApproval).not.toHaveBeenCalled();
+        await expect(
+            client.decide({ request, personalSendInChat: true, personalTemplates: true })
+        ).resolves.toEqual({ redirectUrl });
+        const [approval] = mocks.recordApproval.mock.lastCall!;
+        await expect(readPersonalSendGrant(kv, approval.grantId)).resolves.toMatchObject({
+            templatesEnabled: true,
+        });
     });
 
     it.each([

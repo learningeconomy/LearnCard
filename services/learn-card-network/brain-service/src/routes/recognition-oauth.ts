@@ -537,6 +537,7 @@ export const recognitionOAuthRouter = t.router({
                     selection: organizationSelection.optional(),
                     personalSend: z.literal(true).optional(),
                     personalSendInChat: z.literal(true).optional(),
+                    personalTemplates: z.literal(true).optional(),
                     sessionAward: sessionAwardEnrollmentId.optional(),
                     sessionDesign: sessionAwardEnrollmentId.optional(),
                 })
@@ -548,7 +549,8 @@ export const recognitionOAuthRouter = t.router({
                             input.personalSendInChat,
                             input.sessionAward,
                             input.sessionDesign,
-                        ].filter(Boolean).length <= 1,
+                        ].filter(Boolean).length <= 1 &&
+                        (!input.personalTemplates || input.personalSendInChat === true),
                     {
                         message: 'Choose one Recognition authorization',
                     }
@@ -600,6 +602,7 @@ export const recognitionOAuthRouter = t.router({
                                     clientId: pending.clientId,
                                     subject: actor.did,
                                     profileId: actor.profileId,
+                                    templatesEnabled: input.personalTemplates,
                                 }),
                                 personalProfileId: actor.profileId,
                                 personalSendInChat: true as const,

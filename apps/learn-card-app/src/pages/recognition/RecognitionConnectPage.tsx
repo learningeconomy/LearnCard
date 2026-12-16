@@ -29,7 +29,7 @@ type ConsentDecision =
     | { action: 'session'; sessionAward: string }
     | { action: 'sessionDesign'; sessionDesign: string }
     | { action: 'personal'; personalSend: true }
-    | { action: 'personalChat'; personalSendInChat: true }
+    | { action: 'personalChat'; personalSendInChat: true; personalTemplates?: true }
     | { action: 'deny' };
 type ConsentIdentity = {
     accountId: string | undefined;
@@ -233,6 +233,7 @@ const SessionConsentOption = ({
     description,
     allowLabel,
     design,
+    options,
     declineAction,
     pending,
     disabled,
@@ -242,6 +243,7 @@ const SessionConsentOption = ({
     description: string;
     allowLabel: string;
     design?: { chatApp: string; issuer: string; weeklyLimit: number };
+    options?: ReactNode;
     declineAction?: ReactNode;
     pending: boolean;
     disabled: boolean;
@@ -288,6 +290,7 @@ const SessionConsentOption = ({
                 </dd>
             </dl>
         )}
+        {options}
         <div className="flex flex-col gap-3 sm:flex-row">
             <button
                 type="button"
@@ -315,6 +318,7 @@ const RecognitionConsent = ({
     const { getRegisteredSigningAuthority } = useSigningAuthority();
     const [organizationId, setOrganizationId] = useState('');
     const [boostId, setBoostId] = useState('');
+    const [personalTemplates, setPersonalTemplates] = useState(false);
     const [decision, setDecision] = useState<ConsentDecision['action']>();
     const [decisionFailed, setDecisionFailed] = useState(false);
     const [unavailable, setUnavailable] = useState(false);
@@ -447,11 +451,29 @@ const RecognitionConsent = ({
                             ? m['recognitionConnect.personalChatAllow']()
                             : m['recognitionConnect.personalAllow']()
                     }
+                    options={
+                        personalChat && (
+                            <label className="flex min-h-11 items-start gap-3 rounded-xl bg-grayscale-100 p-3 text-sm text-grayscale-700">
+                                <input
+                                    type="checkbox"
+                                    className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                    checked={personalTemplates}
+                                    disabled={Boolean(decision)}
+                                    onChange={event => setPersonalTemplates(event.target.checked)}
+                                />
+                                {m['recognitionConnect.personalTemplatesOptIn']()}
+                            </label>
+                        )
+                    }
                     pending={decision === 'personal' || decision === 'personalChat'}
                     disabled={Boolean(decision)}
                     onAllow={() =>
                         void (personalChat
-                            ? decide({ action: 'personalChat', personalSendInChat: true })
+                            ? decide({
+                                  action: 'personalChat',
+                                  personalSendInChat: true,
+                                  ...(personalTemplates && { personalTemplates: true }),
+                              })
                             : decide({ action: 'personal', personalSend: true }))
                     }
                 />

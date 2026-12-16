@@ -717,6 +717,7 @@
         "personalDescription": "{{app}} can prepare badges from your personal LearnCard account. You’ll review and confirm each send in LearnCard.",
         "personalAllow": "Connect personal badges",
         "personalChatDescription": "Connect {{app}} to send personal badges from your LearnCard account. You’ll confirm each send in chat. LearnCard sets up a badge signer if you need one.",
+        "personalTemplatesOptIn": "Let this app design, save, and find my personal badge templates.",
         "personalChatAllow": "Connect badge sending",
         "loadMoreOrganizations": "Load more organizations",
         "loadMoreBadges": "Load more badges",

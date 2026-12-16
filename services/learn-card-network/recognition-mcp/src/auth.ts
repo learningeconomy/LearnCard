@@ -42,6 +42,7 @@ export type RecognitionOAuthClaims = {
     personalProfileId?: string;
     /** Durable personal badge permission issued by LearnCard after separate consent. */
     personalSendInChat?: true;
+    templatesEnabled?: true;
     scopes: readonly string[];
     /** OAuth expiration time in Unix seconds. */
     expiresAt: number;
@@ -54,6 +55,7 @@ type SessionDesignAuthorization = OAuthGrantBinding & Pick<RecognitionOAuthClaim
 export type PersonalChatAuthorization = OAuthGrantBinding & {
     expiresAt: number;
     profileId: string;
+    templatesEnabled?: true;
 };
 const sessionDesignAuthorizations = new WeakMap<
     NonNullable<McpToolContext['authInfo']>,
@@ -215,7 +217,10 @@ export const createRecognitionMcpAuth = ({
                 Array.isArray(claims.scopes) && claims.scopes.includes(RECOGNITION_DRAFT_SCOPE);
             const hasAuthorScope =
                 Array.isArray(claims.scopes) && claims.scopes.includes(RECOGNITION_AUTHOR_SCOPE);
-            if (claims.personalSendInChat && claims.personalProfileId === undefined) {
+            if (
+                (claims.personalSendInChat && claims.personalProfileId === undefined) ||
+                (claims.templatesEnabled && !claims.personalSendInChat)
+            ) {
                 throw new InvalidTokenError('Invalid Recognition personal connection');
             }
             if (claims.personalProfileId !== undefined) {
@@ -255,6 +260,7 @@ export const createRecognitionMcpAuth = ({
                         clientId: claims.clientId,
                         expiresAt: claims.expiresAt,
                         profileId: claims.personalProfileId,
+                        ...(claims.templatesEnabled && { templatesEnabled: true }),
                     });
                 }
                 return authorization;

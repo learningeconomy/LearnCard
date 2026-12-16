@@ -19,6 +19,7 @@ import type {
 } from './brain';
 import { createPersonalBadgePreview } from './personal-badge';
 import type { PersonalChatBrain } from './personal-chat-brain';
+import { createPersonalBadgeTemplateTools } from './personal-template';
 import { recognitionTemplatePreviewCard } from './template-preview-card';
 import { createRecognitionMcpTools } from './tools';
 
@@ -73,14 +74,20 @@ export const createRecognitionMcpApp = ({
         });
     }
 
+    const artworkOrigin = new URL(auth.resourceUrl).origin;
     const personal =
         personalSend &&
         createPersonalBadgePreview(
             personalSend.siteOrigin,
             personalSend.brokerKey,
-            personalSend.chatBrain
+            personalSend.chatBrain,
+            artworkOrigin
         );
     if (personal) uiResources.push(personal.resource);
+    const personalTemplates =
+        personalSend?.chatBrain &&
+        createPersonalBadgeTemplateTools(personalSend.chatBrain, artworkOrigin);
+    if (personalTemplates) uiResources.push(personalTemplates.resource);
     const mcpAuth = createRecognitionMcpAuth(auth);
     const autonomousTool =
         sessionDesign &&
@@ -93,6 +100,7 @@ export const createRecognitionMcpApp = ({
         ...tools,
         ...(personal ? [personal.tool] : []),
         ...(personal?.sendTool ? [personal.sendTool] : []),
+        ...(personalTemplates?.tools ?? []),
         ...(autonomousTool ? [autonomousTool] : []),
     ];
 
@@ -104,9 +112,13 @@ export const createRecognitionMcpApp = ({
             if (!authInfo) return allTools;
             if (authInfo.extra?.personalProfileId !== undefined) {
                 if (!personal) return [];
-                return personal.sendTool && getPersonalChatAuthorization({ authInfo })
-                    ? [personal.tool, personal.sendTool]
-                    : [personal.tool];
+                const authorization = getPersonalChatAuthorization({ authInfo });
+                if (!personal.sendTool || !authorization) return [personal.tool];
+                return [
+                    authorization.templatesEnabled ? personal.templatePreviewTool : personal.tool,
+                    personal.sendTool,
+                    ...(authorization.templatesEnabled ? (personalTemplates?.tools ?? []) : []),
+                ];
             }
 
             const grantId = authInfo.extra?.grantId;

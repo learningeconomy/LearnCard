@@ -5,6 +5,8 @@ import type { AppRouter } from '@learncard/network-brain-service';
 import {
     RecognitionPersonalBadgeProposalValidator,
     RecognitionPersonalEmailRecipientValidator,
+    RecognitionPersonalTemplateReceiptValidator,
+    RecognitionPersonalTemplateValidator,
 } from '@learncard/types';
 import { createTRPCClient, httpLink, TRPCClientError } from '@trpc/client';
 import { z } from 'zod';
@@ -27,6 +29,8 @@ const chatProposalDetails = personalChatConfirmation.extend({
     senderProfileId: badgeFields.senderProfileId,
     name: badgeFields.name,
     description: badgeFields.description,
+    criteria: RecognitionPersonalTemplateValidator.shape.criteria.optional(),
+    image: RecognitionPersonalTemplateValidator.shape.image,
 });
 const chatProposal = z.union([
     chatProposalDetails.extend({
@@ -44,10 +48,17 @@ export const personalChatReceipt = z.strictObject({
     receiptId: z.string().min(1).max(256),
 });
 
-type PersonalChatProposalInput = {
-    name: string;
-    description: string;
-} & ({ recipientProfileId: string } | { recipientEmail: string });
+export const personalTemplateDesign = RecognitionPersonalTemplateValidator;
+export const personalTemplateRecord = RecognitionPersonalTemplateReceiptValidator;
+export const personalTemplateSearch = z.strictObject({
+    query: z.string().trim().min(1).max(80).optional(),
+});
+const personalTemplateProposal = personalChatConfirmation.extend({
+    template: personalTemplateDesign,
+});
+
+type PersonalChatProposalInput = ({ name: string; description: string } | { templateId: string }) &
+    ({ recipientProfileId: string } | { recipientEmail: string });
 
 export type PersonalChatBrain = {
     prepare: (
@@ -60,6 +71,21 @@ export type PersonalChatBrain = {
         input: z.infer<typeof personalChatConfirmation>,
         signal?: AbortSignal
     ) => Promise<z.infer<typeof personalChatReceipt>>;
+    prepareTemplate: (
+        authorization: PersonalChatAuthorization,
+        input: { template: z.infer<typeof personalTemplateDesign> },
+        signal?: AbortSignal
+    ) => Promise<z.infer<typeof personalTemplateProposal>>;
+    saveTemplate: (
+        authorization: PersonalChatAuthorization,
+        input: z.infer<typeof personalChatConfirmation>,
+        signal?: AbortSignal
+    ) => Promise<z.infer<typeof personalTemplateRecord>>;
+    listTemplates: (
+        authorization: PersonalChatAuthorization,
+        input: z.infer<typeof personalTemplateSearch>,
+        signal?: AbortSignal
+    ) => Promise<z.infer<typeof personalTemplateRecord>[]>;
 };
 
 const toChatToolError = (error: unknown): McpToolError => {
@@ -146,6 +172,26 @@ export const createRecognitionPersonalChatBrain = (
                 personalChatReceipt.parse(
                     await client.recognitionPersonalSend.confirm.mutate(input, { signal })
                 )
+            ),
+        prepareTemplate: (authorization, input, signal) =>
+            call(authorization, async client =>
+                personalTemplateProposal.parse(
+                    await client.recognitionPersonalSend.prepareTemplate.mutate(input, { signal })
+                )
+            ),
+        saveTemplate: (authorization, input, signal) =>
+            call(authorization, async client =>
+                personalTemplateRecord.parse(
+                    await client.recognitionPersonalSend.saveTemplate.mutate(input, { signal })
+                )
+            ),
+        listTemplates: (authorization, input, signal) =>
+            call(authorization, async client =>
+                personalTemplateRecord
+                    .array()
+                    .parse(
+                        await client.recognitionPersonalSend.listTemplates.query(input, { signal })
+                    )
             ),
     };
 };
