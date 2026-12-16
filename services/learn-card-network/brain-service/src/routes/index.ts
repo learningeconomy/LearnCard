@@ -919,8 +919,18 @@ export type GuardianApprovalToken = {
 const GUARDIAN_APPROVAL_MAX_TTL_SECONDS = 5 * 60;
 const GUARDIAN_APPROVAL_CLOCK_SKEW_SECONDS = 60;
 
-export const guardianGatedRoute = profileRoute.use(async ({ ctx, next }) => {
-    const { profile } = ctx.user;
+/**
+ * Whether the caller is a guardian-managed child and, if so, which guardian approved this
+ * request (the signed `x-guardian-approval` presentation). Shared by `guardianGatedRoute`
+ * and by routes that cannot be built on it.
+ */
+export const resolveGuardianContext = async (
+    ctx: { domain: string; _guardianApprovalToken?: string },
+    profile: Pick<ProfileType, 'profileId' | 'isServiceProfile' | 'type'>
+): Promise<{
+    isChildAccount: boolean;
+    guardianIdentity: { profileId: string; did: string } | undefined;
+}> => {
     const guardianApprovalToken = ctx._guardianApprovalToken;
     // Service profiles (orgs) are managed for admin purposes, not guardianship.
     const isChildAccount =
@@ -1000,6 +1010,13 @@ export const guardianGatedRoute = profileRoute.use(async ({ ctx, next }) => {
             console.warn('guardian_approval: malformed_or_unverifiable');
         }
     }
+
+    return { isChildAccount, guardianIdentity };
+};
+
+export const guardianGatedRoute = profileRoute.use(async ({ ctx, next }) => {
+    const { profile } = ctx.user;
+    const { isChildAccount, guardianIdentity } = await resolveGuardianContext(ctx, profile);
 
     return next({
         ctx: {

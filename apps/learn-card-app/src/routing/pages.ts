@@ -79,6 +79,9 @@ export const PAGES = {
     walletServiceWorker: lazyPage(() => import('../pages/walletServiceWorker/WalletServiceWorker')),
     claimBoost: lazyPage(() => import('../pages/claimBoost/ClaimBoost')),
     recognitionConnect: lazyPage(() => import('../pages/recognition/RecognitionConnectPage')),
+    recognitionPersonalSend: lazyPage(
+        () => import('../pages/recognition/RecognitionPersonalSendPage')
+    ),
     recognitionReview: lazyPage(() => import('../pages/recognition/RecognitionBatchReviewPage')),
     recognitionClaim: lazyPage(() => import('../pages/recognition/RecognitionClaimPage')),
     recognitionApprovalSettings: lazyNamedPage(

@@ -713,6 +713,9 @@
         "switchingProfile": "Switching profile…",
         "switchProfileError": "Couldn’t switch profiles. Try again.",
         "profileRequired": "Set up your LearnCard profile before connecting a chat app.",
+        "personalTitle": "Sends from you",
+        "personalDescription": "{{app}} can prepare badges from your personal LearnCard account. You’ll review and confirm each send in LearnCard.",
+        "personalAllow": "Connect personal badges",
         "loadMoreOrganizations": "Load more organizations",
         "loadMoreBadges": "Load more badges",
         "description": "{{app}} can draft nominations for the badge you choose. A person still reviews and approves each nomination before the recipient can claim it.",
@@ -2614,6 +2617,7 @@
         "aiLearningData": "AI Learning Data",
         "privacyData": {
             "shareData": "Share Your {{brand}} Data",
+            "hcpReconnect": "{{app}} can't use {{categories}} yet. Sign in to {{app}} again to add it.",
             "cannotRead": "This app is not able to read any credentials from your {{brand}}.",
             "liveSyncDescription": "Turning on <0>Live Syncing</0> will automatically share all credentials as you get them. If it's turned off, you can selectively share specific wallet categories and credentials at any time",
             "sharePersonalData": "Share Your Personal Data",
@@ -2628,6 +2632,8 @@
             "notRequesting": "is not requesting to read or write anything to your {{brand}}",
             "viewPersonal": "view your {{fields}}",
             "viewCredentials": "<0>view and access credentials</0> you select to share",
+            "viewHcp": "view your {{categories}} info",
+            "suggestHcp": "suggest additions to your {{categories}} info",
             "sendCredentials": "send credentials to you",
             "developerPrivacyPolicy": "Developer's Privacy Policy"
         },
@@ -3157,6 +3163,20 @@
         }
     },
     "recognition": {
+        "personalSend": {
+            "title": "Review your badge",
+            "fromYou": "Sends from you",
+            "issuer": "The badge will show you as the issuer.",
+            "recipient": "Send to",
+            "badge": "Badge",
+            "send": "Send badge",
+            "sending": "Sending badge…",
+            "loading": "Getting your badge ready…",
+            "sent": "Badge sent. The recipient can accept it in LearnCard.",
+            "unknown": "We couldn’t confirm whether the badge was sent. Check your LearnCard activity before sending another badge.",
+            "unavailable": "This badge proposal is unavailable. Make sure you’re signed in to the LearnCard account you connected in chat, then open a new proposal.",
+            "error": "We couldn’t start this send. Reopen the proposal in LearnCard to try again."
+        },
         "approvalSettings": {
             "selectionLimit": "Remove a selection to choose another.",
             "sessionSelectionLimit": "Clear your current choice to select another.",
@@ -11525,15 +11545,12 @@
             "badBody": "Ask the app for a new link and try again.",
             "unverified": "Only allow apps you trust. LearnCard can't confirm who made this link.",
             "offeredBy": "Offered by {{owner}}'s LearnCard account.",
-            "appIdLabel": "App ID",
-            "scopesLabel": "Access requested",
             "oauthPurpose": "Use your info in {{app}}",
-            "clientHostLabel": "App's website",
             "nameLabel": "Calls itself",
+            "clientHostLabel": "App's website",
             "redirectHostLabel": "Sends you back to",
             "localhostWarning": "This app runs on this device. Only allow it if you started this sign-in yourself.",
-            "ongoingOptIn": "Keep access until I stop it",
-            "ongoingNote": "{{app}} keeps access until you stop it in Apps with access."
+            "selfAsserted": "Anyone can pick this name, and LearnCard hasn't checked it."
         },
         "error": {
             "title": "Something went wrong",

@@ -27,6 +27,7 @@ type ConsentDecision =
     | { action: 'allow'; selection: { organizationId: string; boostId: string } }
     | { action: 'session'; sessionAward: string }
     | { action: 'sessionDesign'; sessionDesign: string }
+    | { action: 'personal'; personalSend: true }
     | { action: 'deny' };
 type ConsentIdentity = {
     accountId: string | undefined;
@@ -386,11 +387,12 @@ const RecognitionConsent = ({
 
     const sessionAward = consent?.sessionAward;
     const sessionDesign = consent?.sessionDesign;
-    const hasSessionConsent = Boolean(sessionAward || sessionDesign);
+    const personalSend = consent?.personalSendAvailable;
+    const hasAlternativeConsent = Boolean(sessionAward || sessionDesign || personalSend);
     const showDraftConsent =
         consent &&
-        (!hasSessionConsent || consent.organizations.length > 0 || Boolean(consent.nextCursor));
-    const designOnly = sessionDesign && !sessionAward && !showDraftConsent;
+        (!hasAlternativeConsent || consent.organizations.length > 0 || Boolean(consent.nextCursor));
+    const designOnly = sessionDesign && !sessionAward && !personalSend && !showDraftConsent;
     const declineAction = (
         <button
             type="button"
@@ -410,6 +412,18 @@ const RecognitionConsent = ({
     return (
         <>
             {decisionFailed && <ErrorNotice message={m['recognitionConnect.decisionError']()} />}
+            {consent && personalSend && (
+                <SessionConsentOption
+                    title={m['recognitionConnect.personalTitle']()}
+                    description={m['recognitionConnect.personalDescription']({
+                        app: consent.clientName,
+                    })}
+                    allowLabel={m['recognitionConnect.personalAllow']()}
+                    pending={decision === 'personal'}
+                    disabled={Boolean(decision)}
+                    onAllow={() => void decide({ action: 'personal', personalSend: true })}
+                />
+            )}
             {consent && sessionDesign && (
                 <SessionConsentOption
                     title={m['recognitionConnect.sessionDesignHeading']()}
@@ -532,7 +546,7 @@ const RecognitionConsent = ({
                             )}
                             {decision === 'allow'
                                 ? m['recognitionConnect.connecting']()
-                                : hasSessionConsent
+                                : hasAlternativeConsent
                                   ? m['recognitionConnect.allowNominations']()
                                   : m['recognitionConnect.allow']()}
                         </button>

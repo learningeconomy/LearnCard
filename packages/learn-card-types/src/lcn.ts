@@ -876,8 +876,16 @@ export const ConsentFlowContractHcpValidator = z.object({
     agents: z.array(z.string().min(1).max(2048)).min(1).max(50),
     /** HCP categories: registered ids or custom absolute URIs. */
     categories: z.array(z.string().min(1).max(2048)).min(1).max(20),
-    /** Read only for now. */
-    actions: z.array(z.enum(['read'])).min(1),
+    /**
+     * `read`, and `write` to suggest additions: an entry from a client with `write` lands
+     * as a suggestion until the person accepts it (LC-2423). It never writes directly.
+     */
+    actions: z.array(z.enum(['read', 'write'])).min(1),
+    /**
+     * Actions per category, for a section whose categories are not all offered the same
+     * actions. A category not listed here gets `actions`.
+     */
+    categoryActions: z.record(z.string(), z.array(z.enum(['read', 'write'])).min(1)).optional(),
     purposes: z
         .array(
             z.object({
@@ -1888,6 +1896,27 @@ export const RecognitionDraftInputValidator = z.strictObject({
     evidenceRefs: z.array(z.string().min(1).max(2048)).max(20),
 });
 export type RecognitionDraftInput = z.infer<typeof RecognitionDraftInputValidator>;
+
+export const RecognitionPersonalProfileIdValidator = z
+    .string()
+    .regex(/^(?!sample-)[a-z0-9_-]{3,40}$/u);
+
+export const RecognitionPersonalWalletDidValidator = z
+    .string()
+    .regex(/^did:key:z[1-9A-HJ-NP-Za-km-z]+$/u);
+
+export const RecognitionPersonalBadgeProposalValidator = z.strictObject({
+    proposalId: z.uuid(),
+    senderProfileId: RecognitionPersonalProfileIdValidator,
+    senderFingerprint: z.string().regex(/^[0-9a-f]{64}$/u),
+    recipientProfileId: RecognitionPersonalProfileIdValidator,
+    name: z.string().trim().min(1).max(80),
+    description: z.string().trim().min(1).max(400),
+    expiresAt: z.int().positive(),
+});
+export type RecognitionPersonalBadgeProposal = z.infer<
+    typeof RecognitionPersonalBadgeProposalValidator
+>;
 
 export const RecognitionDraftReceiptValidator = z.object({
     draftId: z.uuid(),

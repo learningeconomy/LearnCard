@@ -28,7 +28,7 @@ import {
 import { migrateLegacyConsentFlowContracts } from '@helpers/consentflow-legacy-migration.helpers';
 import { neogma } from '@instance';
 import { modelSchemaInitialization, waitForModelIndexes } from '@models';
-import { ensureHcpV1Schema } from './hcp';
+import { ensureHcpOAuthSchema, ensureHcpV1Schema } from './hcp';
 import { initializeDockerGraph } from '@helpers/docker-graph-startup.helpers';
 import { appRouter, type AppRouter, createContext } from './app';
 import { publicShareLinkCacheControlHeaders } from './routes';
@@ -282,6 +282,10 @@ server.register(campaignUnsubscribeFastifyPlugin);
         // HCP's own schema step, after the steps above so its DDL doesn't race the migration.
         // Required before serving: a failure stops startup instead of serving without it.
         await ensureHcpV1Schema();
+        // The HCP OAuth client lock constraint: required before serving (a failure stops
+        // startup, unlike the best-effort index list above), after the migration so the
+        // DDL doesn't race it.
+        await ensureHcpOAuthSchema();
         await server.listen({ host: '0.0.0.0', port: Number(environment.PORT || 3000) });
 
         try {

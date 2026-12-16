@@ -670,6 +670,9 @@
         "switchingProfile": "Cambiando de perfil…",
         "switchProfileError": "No se pudo cambiar de perfil. Inténtalo de nuevo.",
         "profileRequired": "Configura tu perfil de LearnCard antes de conectar una aplicación de chat.",
+        "personalTitle": "Tú envías la insignia",
+        "personalDescription": "{{app}} puede preparar insignias de tu cuenta personal de LearnCard. Revisarás y confirmarás cada envío en LearnCard.",
+        "personalAllow": "Conectar insignias personales",
         "loadMoreOrganizations": "Cargar más organizaciones",
         "loadMoreBadges": "Cargar más insignias",
         "description": "{{app}} puede preparar nominaciones para la insignia que elijas. Una persona revisará y aprobará cada nominación antes de que el destinatario pueda aceptar la insignia.",
@@ -2568,6 +2571,7 @@
         "aiLearningData": "Datos de Aprendizaje de IA",
         "privacyData": {
             "shareData": "Comparte tus datos de {{brand}}",
+            "hcpReconnect": "{{app}} aún no puede usar {{categories}}. Vuelve a iniciar sesión en {{app}} para añadirlo.",
             "cannotRead": "Esta aplicación no puede leer ninguna credencial de tu {{brand}}.",
             "liveSyncDescription": "Al activar la <0>sincronización en vivo</0> se compartirán automáticamente todas las credenciales a medida que las recibas. Si está desactivada, puedes compartir de forma selectiva categorías y credenciales específicas de la cartera en cualquier momento",
             "sharePersonalData": "Comparte tus datos personales",
@@ -2582,6 +2586,8 @@
             "notRequesting": "no está solicitando leer ni escribir nada en tu {{brand}}",
             "viewPersonal": "ver tu {{fields}}",
             "viewCredentials": "<0>ver y acceder a las credenciales</0> que elijas compartir",
+            "viewHcp": "ver tu información de {{categories}}",
+            "suggestHcp": "sugerir adiciones a tu información de {{categories}}",
             "sendCredentials": "enviarte credenciales",
             "developerPrivacyPolicy": "Política de privacidad del desarrollador"
         },
@@ -3111,6 +3117,20 @@
         }
     },
     "recognition": {
+        "personalSend": {
+            "title": "Revisa tu insignia",
+            "fromYou": "Tú envías la insignia",
+            "issuer": "Aparecerás como emisor de la insignia.",
+            "recipient": "Enviar a",
+            "badge": "Insignia",
+            "send": "Enviar insignia",
+            "sending": "Enviando insignia…",
+            "loading": "Preparando tu insignia…",
+            "sent": "Insignia enviada. La persona destinataria puede aceptarla en LearnCard.",
+            "unknown": "No pudimos confirmar si se envió la insignia. Consulta tu actividad en LearnCard antes de enviar otra.",
+            "unavailable": "Esta propuesta de insignia no está disponible. Inicia sesión con la cuenta de LearnCard que conectaste en el chat y abre una nueva propuesta.",
+            "error": "No pudimos iniciar el envío. Vuelve a abrir la propuesta en LearnCard para intentarlo de nuevo."
+        },
         "approvalSettings": {
             "selectionLimit": "Quita una selección para elegir otra.",
             "sessionSelectionLimit": "Quita tu selección actual para elegir otra.",
@@ -11462,15 +11482,12 @@
             "badBody": "Pide a la app un enlace nuevo e inténtalo de nuevo.",
             "unverified": "Permite solo apps en las que confíes. LearnCard no puede confirmar quién creó este enlace.",
             "offeredBy": "Ofrecido por la cuenta de LearnCard de {{owner}}.",
-            "appIdLabel": "ID de la app",
-            "scopesLabel": "Acceso solicitado",
             "oauthPurpose": "Usar tu información en {{app}}",
-            "clientHostLabel": "Sitio web de la app",
             "nameLabel": "Se presenta como",
+            "clientHostLabel": "Sitio web de la app",
             "redirectHostLabel": "Te devuelve a",
             "localhostWarning": "Esta app se ejecuta en este dispositivo. Permítela solo si tú iniciaste este inicio de sesión.",
-            "ongoingOptIn": "Mantener el acceso hasta que yo lo detenga",
-            "ongoingNote": "{{app}} mantiene el acceso hasta que lo detengas en Apps con acceso."
+            "selfAsserted": "Cualquiera puede elegir este nombre y LearnCard no lo ha verificado."
         },
         "error": {
             "title": "Algo salió mal",

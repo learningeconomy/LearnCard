@@ -1,7 +1,11 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
+import {
+    RecognitionPersonalProfileIdValidator,
+    RecognitionPersonalWalletDidValidator,
+} from '@learncard/types';
 
 import { getAuthGrantById, isAuthGrantAssociatedWithProfile } from '@accesslayer/auth-grant/read';
 import { getBoostById, getBoostsByIds, getOwnedBoostIds } from '@accesslayer/boost/read';
@@ -35,7 +39,7 @@ import type { ProfileType } from 'types/profile';
 
 const request = z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
 const organizationId = z.string().min(1).max(120);
-const selection = z.object({ organizationId, boostId: z.uuid() });
+const organizationSelection = z.object({ organizationId, boostId: z.uuid() });
 const organizationOutput = z.object({ profileId: z.string(), displayName: z.string() });
 const badgeOutput = z.object({ boostId: z.string(), name: z.string() });
 const sessionAwardEnrollmentId = z.string().regex(/^[a-f0-9]{64}$/u);
@@ -241,6 +245,13 @@ const organizationOption = ({ profileId, displayName }: ProfileType) => ({
     displayName,
 });
 
+const canConnectPersonalSend = (actor: ProfileType, authenticatedDid: string): boolean =>
+    actor.did === authenticatedDid &&
+    RecognitionPersonalWalletDidValidator.safeParse(actor.did).success &&
+    !actor.isServiceProfile &&
+    (actor.type === undefined || actor.type === 'person') &&
+    RecognitionPersonalProfileIdValidator.safeParse(actor.profileId).success;
+
 export const recognitionOAuthRouter = t.router({
     getConsent: recognitionConsentRoute
         .input(z.object({ request, cursor: organizationId.optional() }))
@@ -248,6 +259,7 @@ export const recognitionOAuthRouter = t.router({
             z.object({
                 clientName: z.string(),
                 actorProfileId: z.string(),
+                personalSendAvailable: z.literal(true).optional(),
                 organizations: z.array(organizationOutput),
                 nextCursor,
                 sessionAward: sessionAwardOutput.optional(),
@@ -285,6 +297,9 @@ export const recognitionOAuthRouter = t.router({
             return {
                 clientName: pending.clientName,
                 actorProfileId: actor.profileId,
+                ...(canConnectPersonalSend(actor, ctx.user.did) && {
+                    personalSendAvailable: true as const,
+                }),
                 organizations: page.records,
                 nextCursor: page.nextCursor,
                 ...(sessionAward && {
@@ -332,14 +347,19 @@ export const recognitionOAuthRouter = t.router({
             z
                 .object({
                     request,
-                    selection: selection.optional(),
+                    selection: organizationSelection.optional(),
+                    personalSend: z.literal(true).optional(),
                     sessionAward: sessionAwardEnrollmentId.optional(),
                     sessionDesign: sessionAwardEnrollmentId.optional(),
                 })
                 .refine(
                     input =>
-                        [input.selection, input.sessionAward, input.sessionDesign].filter(Boolean)
-                            .length <= 1,
+                        [
+                            input.selection,
+                            input.personalSend,
+                            input.sessionAward,
+                            input.sessionDesign,
+                        ].filter(Boolean).length <= 1,
                     {
                         message: 'Choose one Recognition authorization',
                     }
@@ -348,6 +368,12 @@ export const recognitionOAuthRouter = t.router({
         .output(z.object({ redirectUrl: z.string().url() }))
         .mutation(async ({ input, ctx }) => {
             const actor = ctx.user.profile;
+            if (input.personalSend && !canConnectPersonalSend(actor, ctx.user.did)) {
+                throw new TRPCError({
+                    code: 'FORBIDDEN',
+                    message: 'Sign in to your personal LearnCard account to send badges',
+                });
+            }
             await enforceRateLimits([
                 {
                     key: `recognitionOAuthConsent|${actor.profileId}`,
@@ -357,8 +383,21 @@ export const recognitionOAuthRouter = t.router({
                 },
             ]);
             const selected = input.selection;
+            const subject = getDidWeb(ctx.domain, actor.profileId);
             const result = await ctx.oauth
                 .completeConsent(input.request, async pending => {
+                    if (input.personalSend) {
+                        return {
+                            // This token can preview a personal send. A UUID without a stored grant
+                            // keeps it outside the organization draft broker.
+                            approve: async () => ({
+                                subject: actor.did,
+                                grantId: randomUUID(),
+                                personalProfileId: actor.profileId,
+                            }),
+                            revoke: async () => {},
+                        };
+                    }
                     const enrollmentId = input.sessionDesign ?? input.sessionAward;
                     if (enrollmentId) {
                         const enrollment = input.sessionDesign
@@ -392,7 +431,6 @@ export const recognitionOAuthRouter = t.router({
                             message: 'This badge is unavailable',
                         });
                     }
-                    const subject = getDidWeb(ctx.domain, actor.profileId);
                     return {
                         approve: async () => {
                             const grantId = await createRecognitionConnection(
