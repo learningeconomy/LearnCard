@@ -256,10 +256,16 @@ const render = (result, metadata) => {
             }
 
             const chatAuthorization = getPersonalChatAuthorization(context);
-            const chatRecipient = recipientEmail
-                ? { recipientEmail }
-                : recipientProfileId && { recipientProfileId };
-            if (chatBrain && chatAuthorization && chatRecipient) {
+            if (chatAuthorization) {
+                const chatRecipient = recipientEmail
+                    ? { recipientEmail }
+                    : recipientProfileId && { recipientProfileId };
+                if (!chatBrain || !chatRecipient) {
+                    throw new McpToolError(
+                        'upstream_unavailable',
+                        'Sending in chat is temporarily unavailable. Try again later.'
+                    );
+                }
                 const prepared = await chatBrain.prepare(
                     chatAuthorization,
                     { ...chatRecipient, name, description },
@@ -292,6 +298,8 @@ const render = (result, metadata) => {
                         : badge;
                 return {
                     ...jsonToolResponse({ proposal: publicProposal, confirmInChat: true }),
+                    // ChatGPT forwards result metadata to the card only. Brain independently
+                    // checks the live grant and the token for this exact proposal.
                     _meta: {
                         'learncard/personalBadgeConfirmation': {
                             proposalId: badge.proposalId,

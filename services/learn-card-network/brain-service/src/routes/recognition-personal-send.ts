@@ -267,23 +267,28 @@ export const recognitionPersonalSendRouter = t.router({
             if (recipient.did !== null && target?.did !== recipient.did) throw cannotSend();
             if (target) await requireEligibleRecipient(sender, target);
             const signer = await requireSigner(sender);
-            await enforceRateLimits([
-                {
-                    key: `recognitionPersonalSend|${sender.profileId}`,
-                    limit: 10,
-                    windowSeconds: 24 * 60 * 60,
-                    description: 'personal badge sends for this account',
-                },
-            ]);
-
-            // Only one request may reach delivery. Retain the attempt past proposal expiry so
-            // a lost send reply cannot lead to a second delivery.
+            // Only the request that owns the attempt can consume the send quota.
             if (!(await kv.setIfAbsent(attemptKey(proposalId), 'started', RECEIPT_TTL_SECONDS))) {
                 const completed = readRecord(await kv.get(receiptKey(proposalId)), receiptRecord);
                 if (completed && matches(completed)) return completed.receipt;
                 throw unknownResult();
             }
-            if (!(await kv.get(proposalKey(proposalId)))) throw unavailable();
+            try {
+                if (!(await kv.get(proposalKey(proposalId)))) throw unavailable();
+                await enforceRateLimits([
+                    {
+                        key: `recognitionPersonalSend|${sender.profileId}`,
+                        limit: 10,
+                        windowSeconds: 24 * 60 * 60,
+                        description: 'personal badge sends for this account',
+                    },
+                ]);
+            } catch (error) {
+                // Delivery has not started. Once it starts, keep the attempt even if the
+                // result is uncertain so a retry cannot deliver a second badge.
+                await kv.delete(attemptKey(proposalId));
+                throw error;
+            }
 
             const issuer = getDidWeb(ctx.domain, sender.profileId);
             const badge = makeBadgeTemplate(

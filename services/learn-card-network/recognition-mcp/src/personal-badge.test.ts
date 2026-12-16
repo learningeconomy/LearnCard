@@ -11,7 +11,11 @@ import { compactDecrypt } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createRecognitionMcpApp } from './app';
-import { RECOGNITION_DRAFT_SCOPE, type RecognitionOAuthClaims } from './auth';
+import {
+    createRecognitionMcpAuth,
+    RECOGNITION_DRAFT_SCOPE,
+    type RecognitionOAuthClaims,
+} from './auth';
 import { createPersonalBadgePreview } from './personal-badge';
 import type { PersonalChatBrain } from './personal-chat-brain';
 
@@ -557,6 +561,32 @@ describe('Personal Recognition MCP', () => {
             expect(chatBrain.prepare).not.toHaveBeenCalled();
         }
     );
+
+    it('keeps chat-authorized sends on the live grant path if their Brain client is unavailable', async () => {
+        const { provider } = createRecognitionMcpAuth({
+            issuerUrl,
+            resourceUrl,
+            allowPersonalSend: true,
+            getClient: async () => undefined,
+            resolveGrant: async ({ grantId }) => grantId,
+            verifyOAuthAccessToken: async () => ({
+                ...claims,
+                subject: personalSenderDid,
+                personalProfileId,
+                grantId: chatGrantId,
+                personalSendInChat: true,
+            }),
+        });
+        const authInfo = await provider.verifyAccessToken('personal-in-chat');
+        const { tool } = createPersonalBadgePreview(siteOrigin, brokerKey);
+
+        await expect(tool.handler(input, { authInfo })).rejects.toMatchObject({
+            code: 'upstream_unavailable',
+        });
+        await expect(tool.handler(emailInput, { authInfo })).rejects.toMatchObject({
+            code: 'upstream_unavailable',
+        });
+    });
 
     it('does not prepare an email handoff without a broker key', async () => {
         const { tool } = createPersonalBadgePreview(siteOrigin);

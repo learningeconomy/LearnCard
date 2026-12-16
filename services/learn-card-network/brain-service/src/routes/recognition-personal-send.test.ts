@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { resolveTenantFromRequest } from '@learncard/email-templates';
+import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMemoryKv, type OAuthKv } from '../oauth/kv';
@@ -15,6 +16,7 @@ const deps = vi.hoisted(() => ({
     createBoost: vi.fn(),
     sendBoost: vi.fn(),
     issueKeyedInboxCredential: vi.fn(),
+    enforceRateLimits: vi.fn(),
     issueCredentialWithSigningAuthority: vi.fn(),
     readPersonalSendGrant: vi.fn(),
     isPersonalChatPilot: vi.fn(),
@@ -60,7 +62,7 @@ vi.mock('@helpers/signingAuthority.helpers', async importOriginal => ({
 }));
 vi.mock('@helpers/rateLimit.helpers', async importOriginal => ({
     ...(await importOriginal<typeof import('@helpers/rateLimit.helpers')>()),
-    enforceRateLimits: vi.fn(),
+    enforceRateLimits: deps.enforceRateLimits,
 }));
 vi.mock('../recognition/oauth/personalSendGrant', async importOriginal => ({
     ...(await importOriginal<typeof import('../recognition/oauth/personalSendGrant')>()),
@@ -163,6 +165,52 @@ describe('confirmed personal badge delivery', () => {
             issuer: 'did:web:example.test:users:alice',
             credentialSubject: { id: recipient.did },
         });
+    });
+
+    it('charges one quota slot across concurrent confirmations and a lost reply', async () => {
+        const api = caller();
+        const request = confirmation(await api.prepare(input));
+        deps.enforceRateLimits.mockClear();
+
+        let finishDelivery: (() => void) | undefined;
+        const deliveryStarted = new Promise<void>(started => {
+            deps.sendBoost.mockImplementationOnce(
+                () =>
+                    new Promise<string>(resolve => {
+                        finishDelivery = () => resolve('test-credential-uri');
+                        started();
+                    })
+            );
+        });
+
+        const sending = api.confirm(request);
+        await deliveryStarted;
+        try {
+            await expect(api.confirm(request)).rejects.toMatchObject({ code: 'CONFLICT' });
+        } finally {
+            finishDelivery?.();
+        }
+        const sent = await sending;
+        await expect(api.confirm(request)).resolves.toEqual(sent);
+        expect(deps.enforceRateLimits).toHaveBeenCalledExactlyOnceWith([
+            expect.objectContaining({ key: 'recognitionPersonalSend|alice', limit: 10 }),
+        ]);
+        expect(deps.sendBoost).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets the sender retry when the quota check stopped delivery before it started', async () => {
+        const api = caller();
+        const request = confirmation(await api.prepare(input));
+        deps.enforceRateLimits.mockRejectedValueOnce(new TRPCError({ code: 'TOO_MANY_REQUESTS' }));
+
+        await expect(api.confirm(request)).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+        expect(deps.createBoost).not.toHaveBeenCalled();
+
+        await expect(api.confirm(request)).resolves.toEqual({
+            status: 'sent',
+            receiptId: request.proposalId,
+        });
+        expect(deps.sendBoost).toHaveBeenCalledTimes(1);
     });
 
     it('checks the recipient’s stable account and current block status before send', async () => {
