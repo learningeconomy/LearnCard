@@ -5,7 +5,11 @@ import {
     recognitionBatchCardResource,
     type RecognitionSessionAwardEnrollment,
 } from './batch-card';
-import { createRecognitionMcpAuth, type RecognitionMcpAuthOptions } from './auth';
+import {
+    createRecognitionMcpAuth,
+    getPersonalChatAuthorization,
+    type RecognitionMcpAuthOptions,
+} from './auth';
 import { createAutonomousAwardTool } from './autonomous-award';
 import type {
     RecognitionAuthorBrain,
@@ -14,6 +18,7 @@ import type {
     RecognitionSessionDesignBrain,
 } from './brain';
 import { createPersonalBadgePreview } from './personal-badge';
+import type { PersonalChatBrain } from './personal-chat-brain';
 import { recognitionTemplatePreviewCard } from './template-preview-card';
 import { createRecognitionMcpTools } from './tools';
 
@@ -28,7 +33,7 @@ type CreateRecognitionMcpAppOptions = {
         siteOrigin: string;
         brain: RecognitionSessionDesignBrain;
     };
-    personalSend?: { siteOrigin: string; brokerKey?: Buffer };
+    personalSend?: { siteOrigin: string; brokerKey?: Buffer; chatBrain?: PersonalChatBrain };
     onEvent?: (level: McpLogLevel, event: McpEvent) => void;
 };
 
@@ -69,7 +74,12 @@ export const createRecognitionMcpApp = ({
     }
 
     const personal =
-        personalSend && createPersonalBadgePreview(personalSend.siteOrigin, personalSend.brokerKey);
+        personalSend &&
+        createPersonalBadgePreview(
+            personalSend.siteOrigin,
+            personalSend.brokerKey,
+            personalSend.chatBrain
+        );
     if (personal) uiResources.push(personal.resource);
     const mcpAuth = createRecognitionMcpAuth(auth);
     const autonomousTool =
@@ -82,6 +92,7 @@ export const createRecognitionMcpApp = ({
     const allTools = [
         ...tools,
         ...(personal ? [personal.tool] : []),
+        ...(personal?.sendTool ? [personal.sendTool] : []),
         ...(autonomousTool ? [autonomousTool] : []),
     ];
 
@@ -92,7 +103,10 @@ export const createRecognitionMcpApp = ({
         tools: authInfo => {
             if (!authInfo) return allTools;
             if (authInfo.extra?.personalProfileId !== undefined) {
-                return personal ? [personal.tool] : [];
+                if (!personal) return [];
+                return personal.sendTool && getPersonalChatAuthorization({ authInfo })
+                    ? [personal.tool, personal.sendTool]
+                    : [personal.tool];
             }
 
             const grantId = authInfo.extra?.grantId;

@@ -14,6 +14,7 @@ import { getAuthGrantById, isAuthGrantAssociatedWithProfile } from '@accesslayer
 import { getBoostById, getBoostsByIds, getOwnedBoostIds } from '@accesslayer/boost/read';
 import { getProfileByProfileId } from '@accesslayer/profile/read';
 import { getManagedServiceProfiles } from '@accesslayer/profile/relationships/read';
+import { getPrimarySigningAuthorityForUser } from '@accesslayer/signing-authority/relationships/read';
 import { getRecognitionOAuthRuntimeEnvironment } from '@environment';
 import { getDidWeb } from '@helpers/did.helpers';
 import { createPersonalEmailInboxBinding } from '@helpers/inbox.helpers';
@@ -40,8 +41,13 @@ import {
 import {
     getRecognitionOAuthKv,
     getRecognitionOAuthServer,
+    isPersonalChatPilot,
     readRecognitionBrokerKey,
 } from '../recognition/oauth/runtime';
+import {
+    createPersonalSendGrant,
+    revokePersonalSendGrant,
+} from '../recognition/oauth/personalSendGrant';
 import { RecognitionConsentRestartError } from '../recognition/oauth/server';
 import { getConfiguredSessionRecognitionGrantId } from '../recognition/scheduleApprovalPolicy';
 import {
@@ -437,6 +443,7 @@ export const recognitionOAuthRouter = t.router({
                 clientName: z.string(),
                 actorProfileId: z.string(),
                 personalSendAvailable: z.literal(true).optional(),
+                personalSendInChatAvailable: z.literal(true).optional(),
                 organizations: z.array(organizationOutput),
                 nextCursor,
                 sessionAward: sessionAwardOutput.optional(),
@@ -476,6 +483,9 @@ export const recognitionOAuthRouter = t.router({
                 actorProfileId: actor.profileId,
                 ...(canConnectPersonalSend(actor, ctx.user.did) && {
                     personalSendAvailable: true as const,
+                    ...(isPersonalChatPilot(pending.clientId, actor.profileId) && {
+                        personalSendInChatAvailable: true as const,
+                    }),
                 }),
                 organizations: page.records,
                 nextCursor: page.nextCursor,
@@ -526,6 +536,7 @@ export const recognitionOAuthRouter = t.router({
                     request,
                     selection: organizationSelection.optional(),
                     personalSend: z.literal(true).optional(),
+                    personalSendInChat: z.literal(true).optional(),
                     sessionAward: sessionAwardEnrollmentId.optional(),
                     sessionDesign: sessionAwardEnrollmentId.optional(),
                 })
@@ -534,6 +545,7 @@ export const recognitionOAuthRouter = t.router({
                         [
                             input.selection,
                             input.personalSend,
+                            input.personalSendInChat,
                             input.sessionAward,
                             input.sessionDesign,
                         ].filter(Boolean).length <= 1,
@@ -545,7 +557,10 @@ export const recognitionOAuthRouter = t.router({
         .output(z.object({ redirectUrl: z.string().url() }))
         .mutation(async ({ input, ctx }) => {
             const actor = ctx.user.profile;
-            if (input.personalSend && !canConnectPersonalSend(actor, ctx.user.did)) {
+            if (
+                (input.personalSend || input.personalSendInChat) &&
+                !canConnectPersonalSend(actor, ctx.user.did)
+            ) {
                 throw new TRPCError({
                     code: 'FORBIDDEN',
                     message: 'Sign in to your personal LearnCard account to send badges',
@@ -563,6 +578,35 @@ export const recognitionOAuthRouter = t.router({
             const subject = getDidWeb(ctx.domain, actor.profileId);
             const result = await ctx.oauth
                 .completeConsent(input.request, async pending => {
+                    if (input.personalSendInChat) {
+                        if (!isPersonalChatPilot(pending.clientId, actor.profileId)) {
+                            throw new TRPCError({
+                                code: 'FORBIDDEN',
+                                message:
+                                    'Personal badge sending is unavailable for this connection',
+                            });
+                        }
+                        if (!(await getPrimarySigningAuthorityForUser(actor))) {
+                            throw new TRPCError({
+                                code: 'PRECONDITION_FAILED',
+                                message: 'Connect a LearnCard signing authority first',
+                            });
+                        }
+                        const kv = getRecognitionOAuthKv();
+                        return {
+                            approve: async () => ({
+                                subject: actor.did,
+                                grantId: await createPersonalSendGrant(kv, {
+                                    clientId: pending.clientId,
+                                    subject: actor.did,
+                                    profileId: actor.profileId,
+                                }),
+                                personalProfileId: actor.profileId,
+                                personalSendInChat: true as const,
+                            }),
+                            revoke: grantId => revokePersonalSendGrant(kv, grantId),
+                        };
+                    }
                     if (input.personalSend) {
                         return {
                             // This token can preview a personal send. A UUID without a stored grant

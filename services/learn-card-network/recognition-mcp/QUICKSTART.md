@@ -39,6 +39,16 @@ The agent uses `prepare_personal_badge` to propose the badge title and descripti
 
 For an email address, LearnCard uses Universal Inbox. An address already verified on an account can receive the badge directly. Otherwise LearnCard requests a claim email, and the recipient can create an account when they open it. LearnCard needs a primary signing authority for the sender. If the sender has none registered, the confirmed send sets up the standard LearnCard signer. An account with existing signing authorities can select its primary in LearnCard before sending. The email address is shown on the signed-in review page.
 
+### Confirm a personal send in ChatGPT
+
+The staging pilot offers **Connect badge sending** to the enrolled test sender in ChatGPT. Sign in to LearnCard and approve that connection once. LearnCard uses your registered signing authority to send badges from your profile. The connection can refresh for up to 30 days and can be revoked.
+
+In ChatGPT, ask to send a badge and supply the recipient’s exact LearnCard username or email address when asked. Check **Sends from you** and the recipient on the preview card, then press **Send badge**. A recipient without a LearnCard account receives a claim email and can create an account when they open it. Connections granted preview access only still open a signed-in review in LearnCard. When the in-chat send connection is unavailable, retry in chat once it recovers. Agents should say an email was requested when the receipt shows a pending claim and report direct delivery only when the result confirms it.
+
+The [ChatGPT tool result contract](https://developers.openai.com/plugins/reference#tool-results) sends the confirmation token only to the card in result metadata. LearnCard checks the exact proposal, sender, recipient and live grant before delivery. The issuing service applies the pilot's daily send limit once per confirmation.
+
+Pilot operators set both `RECOGNITION_PERSONAL_CHAT_CLIENT_ID` to the exact ChatGPT OAuth client ID and `RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID` to the disposable staging sender's LearnCard username in the Brain staging deployment environment. Deploy the LearnCard consent page, the staging Brain issuer, and the Recognition MCP host together. Start a fresh connection to grant chat sending to an existing preview-only installation.
+
 ## Verify a standalone staging handoff
 
 This example exercises the manual review handoff. Use a staging pilot organization with one published badge and a registered signing authority, a test recipient with a verified profile ID, and an owner or configured delegate who can sign in to LearnCard. Use an operator-approved public HTTPS directory of synthetic evidence. Check the fixture is visible without sign-in and contains only sample data. Check that Recognition's protected-resource metadata and the advertised issuer's discovery document are reachable. Complete the supported enrollment and consent flow before running the [SDK example](./examples/standalone-review.ts) with that client's issued Recognition access token. The example takes care of the MCP handoff after consent.
