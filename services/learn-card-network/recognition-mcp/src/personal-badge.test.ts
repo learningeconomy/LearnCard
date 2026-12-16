@@ -7,6 +7,7 @@ import {
     RecognitionPersonalBadgeProposalValidator,
     RecognitionPersonalEmailBadgeEnvelopeValidator,
 } from '@learncard/types';
+import { McpToolError } from '@learncard/mcp';
 import { compactDecrypt } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -104,6 +105,8 @@ const startCard = (html: string) => {
         src = '';
         disabled = false;
         onclick?: (event?: { isTrusted: boolean }) => Promise<void>;
+        onload?: () => void;
+        onerror?: () => void;
         children: TestNode[] = [];
         setAttribute = vi.fn();
         append = (...children: TestNode[]) => this.children.push(...children);
@@ -479,11 +482,25 @@ describe('Personal Recognition MCP', () => {
         expect(card.textContent).toContain('template artwork cannot be previewed');
         expect(card.children).toHaveLength(0);
         renderTemplate(breadTemplate.image);
-        expect(card.children[0]?.children[0]?.children[0]?.src).toBe(breadTemplate.image);
+        const unavailableArtwork = card.children[0]?.children[0]?.children[0];
+        const disabledSave = card.children.find(node => node.textContent === 'Save template');
+        expect(unavailableArtwork?.src).toBe(breadTemplate.image);
+        expect(disabledSave?.disabled).toBe(true);
+        expect(card.children.at(-1)?.textContent).toBe('Loading badge artwork…');
+        const callsBeforeConfirmation = parent.postMessage.mock.calls.length;
+        await disabledSave?.onclick?.({ isTrusted: true });
+        unavailableArtwork?.onerror?.();
+        expect(disabledSave?.disabled).toBe(true);
+        expect(card.children.at(-1)?.textContent).toContain('artwork didn’t load');
+        await disabledSave?.onclick?.({ isTrusted: true });
+        expect(parent.postMessage).toHaveBeenCalledTimes(callsBeforeConfirmation);
+
+        renderTemplate(breadTemplate.image);
         expect(card.children.some(node => node.textContent === breadTemplate.criteria)).toBe(true);
         const save = card.children.find(node => node.textContent === 'Save template');
-        expect(save).toBeDefined();
-        const callsBeforeConfirmation = parent.postMessage.mock.calls.length;
+        expect(save?.disabled).toBe(true);
+        card.children[0]?.children[0]?.children[0]?.onload?.();
+        expect(save?.disabled).toBe(false);
         await save?.onclick?.({ isTrusted: false });
         expect(parent.postMessage).toHaveBeenCalledTimes(callsBeforeConfirmation);
 
@@ -500,6 +517,74 @@ describe('Personal Recognition MCP', () => {
         expect(save?.disabled).toBe(true);
     });
 
+    it('waits for saved artwork before enabling the Send badge action', async () => {
+        const token = 'personal-with-templates';
+        const {
+            result: {
+                contents: [resource],
+            },
+        } = await rpc(token, 'resources/read', {
+            uri: 'ui://learncard-recognition/personal-badge.html',
+        });
+        const { result: preview } = await rpc(token, 'tools/call', {
+            name: 'prepare_personal_badge',
+            arguments: {
+                templateId: breadTemplateId,
+                recipientProfileId: input.recipientProfileId,
+            },
+        });
+        const { card, parent, onMessage } = startCard(resource.text);
+        onMessage({
+            source: parent,
+            data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: preview },
+        });
+        const send = card.children.find(node => node.textContent === 'Send badge');
+        expect(send?.disabled).toBe(true);
+        const beforeClick = parent.postMessage.mock.calls.length;
+        await send?.onclick?.({ isTrusted: true });
+        expect(parent.postMessage).toHaveBeenCalledTimes(beforeClick);
+        card.children[0]?.children[0]?.children[0]?.onload?.();
+        expect(send?.disabled).toBe(false);
+    });
+
+    it.each([
+        ['not_found', 'Preview unavailable', 'Open a new preview', true],
+        ['upstream_unavailable', 'Try again', 'Try again from this preview', false],
+    ] as const)(
+        'shows different save guidance for %s',
+        async (code, buttonText, guidance, disabled) => {
+            const token = 'personal-with-templates';
+            const {
+                result: {
+                    contents: [resource],
+                },
+            } = await rpc(token, 'resources/read', {
+                uri: 'ui://learncard-recognition/personal-template.html',
+            });
+            const { result: preview } = await rpc(token, 'tools/call', {
+                name: 'preview_personal_badge_template',
+                arguments: { template: breadTemplate },
+            });
+            const { card, parent, onMessage } = startCard(resource.text);
+            onMessage({
+                source: parent,
+                data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: preview },
+            });
+            card.children[0]?.children[0]?.children[0]?.onload?.();
+            const save = card.children.find(node => node.textContent === 'Save template');
+            const saving = save?.onclick?.({ isTrusted: true });
+            const [request] = parent.postMessage.mock.lastCall ?? [];
+            chatBrain.saveTemplate.mockRejectedValueOnce(new McpToolError(code, 'Save failed'));
+            const { result } = await rpc(token, request.method, request.params);
+            onMessage({ source: parent, data: { jsonrpc: '2.0', id: request.id, result } });
+            await saving;
+
+            expect(save?.textContent).toBe(buttonText);
+            expect(save?.disabled).toBe(disabled);
+            expect(card.children.at(-1)?.textContent).toContain(guidance);
+        }
+    );
+
     it('rejects template artwork from an external origin before opening a save preview', async () => {
         const { result } = await rpc('personal-with-templates', 'tools/call', {
             name: 'preview_personal_badge_template',
@@ -508,7 +593,9 @@ describe('Personal Recognition MCP', () => {
             },
         });
         expect(result.isError).toBe(true);
-        expect(result.content[0].text).toContain('HTTPS artwork URL from the Recognition server');
+        expect(result.content[0].text).toContain(
+            'HTTPS URL from the approved LearnCard artwork host'
+        );
         expect(chatBrain.prepareTemplate).not.toHaveBeenCalled();
         expect(result._meta).toBeUndefined();
     });

@@ -165,6 +165,7 @@ describe('brain-service serverless provider environment', () => {
         const recognition = {
             RECOGNITION_OAUTH_ISSUER_URL: 'https://issuer.example/recognition/oauth',
             RECOGNITION_RESOURCE_URL: 'https://recognition.example/',
+            RECOGNITION_PERSONAL_ARTWORK_ORIGIN: 'https://badges.example',
             RECOGNITION_SITE_URL: 'https://learncard.example',
             RECOGNITION_OAUTH_BROKER_KEY: 'fixture-broker',
             RECOGNITION_OAUTH_SIGNING_KEY: 'fixture-signer',

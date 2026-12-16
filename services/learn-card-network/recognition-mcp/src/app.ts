@@ -34,7 +34,12 @@ type CreateRecognitionMcpAppOptions = {
         siteOrigin: string;
         brain: RecognitionSessionDesignBrain;
     };
-    personalSend?: { siteOrigin: string; brokerKey?: Buffer; chatBrain?: PersonalChatBrain };
+    personalSend?: {
+        siteOrigin: string;
+        artworkOrigin?: string;
+        brokerKey?: Buffer;
+        chatBrain?: PersonalChatBrain;
+    };
     onEvent?: (level: McpLogLevel, event: McpEvent) => void;
 };
 
@@ -74,7 +79,7 @@ export const createRecognitionMcpApp = ({
         });
     }
 
-    const artworkOrigin = new URL(auth.resourceUrl).origin;
+    const artworkOrigin = personalSend?.artworkOrigin ?? new URL(auth.resourceUrl).origin;
     const personal =
         personalSend &&
         createPersonalBadgePreview(

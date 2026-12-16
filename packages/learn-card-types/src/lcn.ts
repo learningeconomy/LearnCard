@@ -1913,6 +1913,14 @@ const RecognitionPersonalBadgeProposalBaseValidator = z.strictObject({
     expiresAt: z.int().positive(),
 });
 
+export const RecognitionPersonalArtworkOriginValidator = z
+    .url({ protocol: /^https$/u })
+    .refine(value => {
+        const url = URL.parse(value);
+        return Boolean(url && (value === url.origin || value === url.origin + '/'));
+    }, 'Use a public HTTPS origin without a path, query, or credentials.')
+    .transform(value => new URL(value).origin);
+
 export const RecognitionPersonalTemplateValidator = z.strictObject({
     name: RecognitionPersonalBadgeProposalBaseValidator.shape.name,
     description: RecognitionPersonalBadgeProposalBaseValidator.shape.description,

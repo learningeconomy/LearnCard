@@ -124,6 +124,16 @@ const toChatToolError = (error: unknown): McpToolError => {
     return new McpToolError('upstream_unavailable', 'The personal badge service is unavailable.');
 };
 
+const toTemplateSaveError = (error: unknown): McpToolError => {
+    if (error instanceof TRPCClientError && error.data?.code === 'NOT_FOUND') {
+        return new McpToolError(
+            'not_found',
+            'This template preview has expired or is unavailable. Open a new preview.'
+        );
+    }
+    return toChatToolError(error);
+};
+
 export const createRecognitionPersonalChatBrain = (
     brainUrl: string,
     brokerKey: Buffer
@@ -131,7 +141,8 @@ export const createRecognitionPersonalChatBrain = (
     const url = parseRecognitionEndpoint(brainUrl, 'Recognition Brain endpoint').href;
     const call = async <T>(
         { grantId, clientId, subject, expiresAt }: PersonalChatAuthorization,
-        action: (client: ReturnType<typeof createTRPCClient<AppRouter>>) => Promise<T>
+        action: (client: ReturnType<typeof createTRPCClient<AppRouter>>) => Promise<T>,
+        mapError = toChatToolError
     ): Promise<T> => {
         const now = Math.floor(Date.now() / 1000);
         if (expiresAt <= now) {
@@ -156,7 +167,7 @@ export const createRecognitionPersonalChatBrain = (
         try {
             return await action(client);
         } catch (error) {
-            throw toChatToolError(error);
+            throw mapError(error);
         }
     };
 
@@ -180,10 +191,13 @@ export const createRecognitionPersonalChatBrain = (
                 )
             ),
         saveTemplate: (authorization, input, signal) =>
-            call(authorization, async client =>
-                personalTemplateRecord.parse(
-                    await client.recognitionPersonalSend.saveTemplate.mutate(input, { signal })
-                )
+            call(
+                authorization,
+                async client =>
+                    personalTemplateRecord.parse(
+                        await client.recognitionPersonalSend.saveTemplate.mutate(input, { signal })
+                    ),
+                toTemplateSaveError
             ),
         listTemplates: (authorization, input, signal) =>
             call(authorization, async client =>

@@ -115,10 +115,8 @@ const render = (result, metadata) => {
     }
 
     const top = element('div', '', 'badge-top');
-    const mark = makeBadgeMark(badge.image);
     const heading = element('div');
     heading.append(element('p', 'Sends from you', 'eyebrow'), element('h1', badge.name));
-    top.append(mark, heading);
 
     const people = element('dl', '', 'badge-people');
     people.append(
@@ -134,6 +132,7 @@ const render = (result, metadata) => {
     button.type = 'button';
     const feedback = element('p', '', 'badge-feedback');
     feedback.setAttribute('role', 'status');
+    top.append(makeBadgeMark(badge.image, button, feedback), heading);
     button.onclick = async (event) => {
         if (button.disabled || (inChat && !event.isTrusted)) return;
         button.disabled = true;

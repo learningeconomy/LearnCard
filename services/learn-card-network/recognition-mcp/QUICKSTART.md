@@ -53,7 +53,7 @@ Pilot operators set both `RECOGNITION_PERSONAL_CHAT_CLIENT_ID` to the exact Chat
 
 When connecting the personal chat pilot, select **Let this app design, save, and find my personal badge templates** before choosing **Connect badge sending**. Reconnect an existing account to grant this permission.
 
-1. Ask the agent to “Design a Bread Mentor badge for showing a friend how to tell when dough is done proofing. Save it so I can use it later.” Review the title, description, and criteria. Artwork is optional. Use an HTTPS artwork URL hosted on the Recognition server’s own origin so the preview can show the design you are approving. The badge uses the Social Badge type.
+1. Ask the agent to “Design a Bread Mentor badge for showing a friend how to tell when dough is done proofing. Save it so I can use it later.” Review the title, description, and criteria. Artwork is optional. Use an HTTPS artwork URL on the LearnCard-hosted artwork origin configured for the pilot. Ask the pilot operator where to put your artwork. The badge uses the Social Badge type.
 2. Click **Save template**. You can use the saved design later from the same LearnCard account, including in a new chat.
 3. Ask “Send my Bread Mentor badge to @taylor-wallet-demo,” substituting the recipient’s exact test username. Check **Sends from you**, the recipient, and the saved design, then click **Send badge**. The recipient accepts the badge in LearnCard.
 

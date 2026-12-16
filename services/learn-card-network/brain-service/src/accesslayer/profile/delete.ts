@@ -1,4 +1,3 @@
-import { Profile } from '@models';
 import { neogma } from '@instance';
 import { ProfileType } from 'types/profile';
 import { deleteHcpDataForSubject } from 'src/hcp';
@@ -39,5 +38,13 @@ export const deleteProfile = async (profile: ProfileType): Promise<void> => {
          DETACH DELETE preview`,
         { profileId: profile.profileId }
     );
-    await Profile.delete({ detach: true, where: { profileId: profile.profileId } });
+    // Delete saved personal designs in the same transaction as their owner.
+    await neogma.queryRunner.run(
+        `MATCH (p:Profile {profileId: $profileId, did: $did})
+         OPTIONAL MATCH (p)-[:OWNS_PERSONAL_RECOGNITION_TEMPLATE]->(template:PersonalRecognitionTemplate)
+         WITH p, collect(template) AS templates
+         FOREACH (template IN templates | DETACH DELETE template)
+         DETACH DELETE p`,
+        { profileId: profile.profileId, did: profile.did }
+    );
 };

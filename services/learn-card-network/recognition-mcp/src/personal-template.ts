@@ -46,15 +46,25 @@ const approvedBadgeArtworkUrl = (image) => {
     return url?.protocol === 'https:' && url.origin === ${JSON.stringify(artworkOrigin ?? '')} &&
         !url.username && !url.password ? url : null;
 };
-const makeBadgeMark = (imageUrl) => {
+const makeBadgeMark = (imageUrl, approval, feedback) => {
     const mark = element('div', '★', 'badge-mark');
     mark.setAttribute('aria-hidden', 'true');
     const url = approvedBadgeArtworkUrl(imageUrl);
     if (!url) return mark;
+    approval.disabled = true;
+    feedback.textContent = 'Loading badge artwork…';
     const image = element('img');
     image.alt = '';
     image.referrerPolicy = 'no-referrer';
-    image.onerror = () => { mark.textContent = '★'; };
+    image.onload = () => {
+        approval.disabled = false;
+        feedback.textContent = '';
+    };
+    image.onerror = () => {
+        mark.replaceChildren();
+        approval.disabled = true;
+        feedback.textContent = 'The artwork didn’t load. Open a new preview with artwork you can review.';
+    };
     mark.replaceChildren(image);
     image.src = url.href;
     return mark;
@@ -98,14 +108,13 @@ const render = (result, metadata) => {
 
     const heading = element('div');
     heading.append(element('p', 'Your badge template', 'eyebrow'), element('h1', design.name));
-    const mark = makeBadgeMark(design.image);
     const top = element('div', '', 'badge-top');
-    top.append(mark, heading);
 
     const button = element('button', 'Save template');
     button.type = 'button';
     const feedback = element('p', '', 'badge-feedback');
     feedback.setAttribute('role', 'status');
+    top.append(makeBadgeMark(design.image, button, feedback), heading);
     button.onclick = async (event) => {
         if (button.disabled || !event.isTrusted) return;
         button.disabled = true;
@@ -116,6 +125,11 @@ const render = (result, metadata) => {
                 proposalId: result.proposalId,
                 confirmationToken: confirmation.confirmationToken,
             });
+            if (reply?.isError && reply.structuredContent?.error?.code === 'not_found') {
+                button.textContent = 'Preview unavailable';
+                feedback.textContent = 'This template preview has expired or is unavailable. Open a new preview to save the design.';
+                return;
+            }
             if (reply?.isError || typeof reply?.structuredContent?.templateId !== 'string') {
                 throw new Error('The template was not saved.');
             }
@@ -159,7 +173,7 @@ export const createPersonalBadgeTemplateTools = (
                 name: 'preview_personal_badge_template',
                 title: 'Preview a Personal Badge Template',
                 description:
-                    'Design a reusable badge for the connected person. Describe what it recognizes and what someone does to earn it. Use an artwork URL only if the user supplied it and it is hosted on the Recognition server. Show the design and let the person click Save template. Saving a template never sends a badge.',
+                    'Design a reusable badge for the connected person. Describe what it recognizes and what someone does to earn it. Use an artwork URL only if the user supplied it and it is hosted on the configured LearnCard artwork origin. Show the design and let the person click Save template. Saving a template never sends a badge.',
                 oauthScopes: [RECOGNITION_DRAFT_SCOPE],
                 uiResourceUri: resource.uri,
                 annotations: {
@@ -178,7 +192,7 @@ export const createPersonalBadgeTemplateTools = (
                     if (!isApprovedPersonalBadgeArtwork(input.data.template.image, artworkOrigin)) {
                         throw new McpToolError(
                             'invalid_request',
-                            'Use an HTTPS artwork URL from the Recognition server, or leave artwork blank.'
+                            'Use an HTTPS URL from the approved LearnCard artwork host, or leave artwork blank.'
                         );
                     }
                     const { proposalId, confirmationToken, template } = await brain.prepareTemplate(

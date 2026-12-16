@@ -62,3 +62,43 @@ it('sends a short-lived broker assertion to the configured Brain endpoint', asyn
         vi.unstubAllGlobals();
     }
 });
+
+it('maps an unavailable Brain template save to a fresh preview without leaking the upstream message', async () => {
+    const caller = {
+        grantId: '8715d211-77d1-4125-a528-bc0dcb1b9e75',
+        clientId: 'https://chatgpt.com/oauth/client',
+        subject: 'did:key:z6MkpALice',
+        profileId: 'alice',
+        expiresAt: Math.floor(Date.now() / 1000) + 300,
+        templatesEnabled: true as const,
+    };
+    const confirmation = {
+        proposalId: 'f280f133-830e-4ba6-93d0-394253a6a98d',
+        confirmationToken: Buffer.alloc(32, 6).toString('base64url'),
+    };
+    const fetchBrain = vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json(
+            {
+                error: {
+                    message: 'Internal storage detail',
+                    code: -32004,
+                    data: { code: 'NOT_FOUND', httpStatus: 404 },
+                },
+            },
+            { status: 404 }
+        )
+    );
+    vi.stubGlobal('fetch', fetchBrain);
+    try {
+        const brain = createRecognitionPersonalChatBrain(
+            'https://brain.example/trpc',
+            Buffer.alloc(32, 3)
+        );
+        await expect(brain.saveTemplate(caller, confirmation)).rejects.toMatchObject({
+            code: 'not_found',
+            message: 'This template preview has expired or is unavailable. Open a new preview.',
+        });
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});

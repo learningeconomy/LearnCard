@@ -10,10 +10,9 @@ import { z } from 'zod';
 
 import { createBoost } from '@accesslayer/boost/create';
 import {
-    listOwnedPersonalRecognitionTemplateBoosts,
-    PERSONAL_RECOGNITION_TEMPLATE_PROPOSAL_ID,
-    PERSONAL_RECOGNITION_TEMPLATE_TYPE,
-} from '@accesslayer/boost/personal-recognition-template';
+    listOwnedPersonalRecognitionTemplates,
+    saveOwnedPersonalRecognitionTemplate,
+} from '@accesslayer/recognition/personal-template';
 import { getProfileByVerifiedContactMethod } from '@accesslayer/contact-method/relationships/read';
 import { getProfileByProfileId } from '@accesslayer/profile/read';
 import { getProfilesThatManageAProfile } from '@accesslayer/profile/relationships/read';
@@ -226,8 +225,12 @@ type TemplateReceipt = z.infer<typeof RecognitionPersonalTemplateReceiptValidato
 
 const isApprovedArtwork = (image?: string): boolean => {
     if (!image) return true;
-    const { RECOGNITION_RESOURCE_URL: resourceUrl } = getRecognitionOAuthRuntimeEnvironment();
-    const resource = resourceUrl ? URL.parse(resourceUrl) : null;
+    const {
+        RECOGNITION_PERSONAL_ARTWORK_ORIGIN: artworkOrigin,
+        RECOGNITION_RESOURCE_URL: resourceUrl,
+    } = getRecognitionOAuthRuntimeEnvironment();
+    const configured = artworkOrigin ?? resourceUrl;
+    const resource = configured ? URL.parse(configured) : null;
     const artwork = URL.parse(image);
     return (
         resource?.protocol === 'https:' &&
@@ -242,48 +245,9 @@ const requireApprovedArtwork = (image?: string): void => {
     if (!isApprovedArtwork(image)) {
         throw new TRPCError({
             code: 'BAD_REQUEST',
-            message: 'Use artwork hosted on the approved Recognition server.',
+            message: 'Use artwork hosted on the approved LearnCard artwork host.',
         });
     }
-};
-
-const storedBadgeDesign = z.object({
-    name: z.string(),
-    description: z.string(),
-    credentialSubject: z.object({
-        achievement: z.object({
-            criteria: z.object({ narrative: z.string() }),
-            image: z.object({ id: z.string() }).optional(),
-        }),
-    }),
-});
-
-const readStoredTemplate = (record: { id: string; boost: string }): TemplateReceipt | undefined => {
-    let payload: unknown;
-    try {
-        payload = JSON.parse(record.boost);
-    } catch {
-        return;
-    }
-    const badge = storedBadgeDesign.safeParse(payload);
-    if (!badge.success) return;
-    const {
-        name,
-        description,
-        credentialSubject: { achievement },
-    } = badge.data;
-    const result = RecognitionPersonalTemplateReceiptValidator.safeParse({
-        templateId: record.id,
-        template: {
-            name,
-            description,
-            criteria: achievement.criteria.narrative,
-            image: achievement.image?.id,
-        },
-    });
-    return result.success && isApprovedArtwork(result.data.template.image)
-        ? result.data
-        : undefined;
 };
 
 const makePersonalBadge = (
@@ -360,42 +324,41 @@ export const recognitionPersonalSendRouter = t.router({
             );
             if (!proposal || !matches(proposal)) throw templateUnavailable();
             requireApprovedArtwork(proposal.template.image);
-            await enforceRateLimits([
-                {
-                    key: `recognitionPersonalTemplateSave|${sender.profileId}`,
-                    limit: 10,
-                    windowSeconds: 24 * 60 * 60,
-                    description: 'personal badge template saves for this account',
-                },
-            ]);
 
             let result: TemplateReceipt;
             if (
                 await kv.setIfAbsent(templateAttemptKey(proposalId), 'started', RECEIPT_TTL_SECONDS)
             ) {
-                const boost = await createBoost(
-                    makePersonalBadge(proposal.template, getDidWeb(ctx.domain, sender.profileId)),
+                try {
+                    await enforceRateLimits([
+                        {
+                            key: `recognitionPersonalTemplateSave|${sender.profileId}`,
+                            limit: 10,
+                            windowSeconds: 24 * 60 * 60,
+                            description: 'personal badge template saves for this account',
+                        },
+                    ]);
+                    requireTemplateAccess((await requirePersonalSend(ctx)).templatesEnabled);
+                } catch (error) {
+                    // The attempt has not written a template yet. A later retry can try again.
+                    await kv.delete(templateAttemptKey(proposalId));
+                    throw error;
+                }
+                result = await saveOwnedPersonalRecognitionTemplate(
                     sender,
-                    {
-                        name: proposal.template.name,
-                        category: 'Social Badge',
-                        type: PERSONAL_RECOGNITION_TEMPLATE_TYPE,
-                        status: BoostStatus.enum.LIVE,
-                        meta: { [PERSONAL_RECOGNITION_TEMPLATE_PROPOSAL_ID]: proposalId },
-                    },
-                    ctx.domain
+                    proposalId,
+                    proposal.template
                 );
-                result = { templateId: boost.id, template: proposal.template };
             } else {
                 // The save and its Redis receipt are separate writes. Find the owner’s
                 // persisted template when the confirmation response was interrupted.
-                const [saved] = await listOwnedPersonalRecognitionTemplateBoosts(sender, {
-                    proposalId,
+                const [saved] = await listOwnedPersonalRecognitionTemplates(sender, {
+                    templateId: proposalId,
                     limit: 1,
                 });
-                const recovered = saved && readStoredTemplate(saved);
-                if (!recovered) throw templateSavePending();
-                result = { templateId: recovered.templateId, template: proposal.template };
+                if (!saved) throw templateSavePending();
+                requireApprovedArtwork(saved.template.image);
+                result = saved;
             }
             await kv.set(
                 templateReceiptKey(proposalId),
@@ -425,11 +388,11 @@ export const recognitionPersonalSendRouter = t.router({
                     description: 'personal badge template searches for this account',
                 },
             ]);
-            const stored = await listOwnedPersonalRecognitionTemplateBoosts(sender, {
+            const stored = await listOwnedPersonalRecognitionTemplates(sender, {
                 query,
                 limit: 25,
             });
-            return stored.map(readStoredTemplate).filter(item => item !== undefined);
+            return stored.filter(item => isApprovedArtwork(item.template.image));
         }),
     prepare: openRouteWithoutInputCapture
         .input(previewInput)
@@ -449,12 +412,11 @@ export const recognitionPersonalSendRouter = t.router({
             if ('templateId' in input) {
                 requireTemplateAccess(templatesEnabled);
                 templateId = input.templateId;
-                const [stored] = await listOwnedPersonalRecognitionTemplateBoosts(sender, {
+                const [saved] = await listOwnedPersonalRecognitionTemplates(sender, {
                     templateId,
                     limit: 1,
                 });
-                const saved = stored && readStoredTemplate(stored);
-                if (!saved) throw templateUnavailable();
+                if (!saved || !isApprovedArtwork(saved.template.image)) throw templateUnavailable();
                 design = saved.template;
             } else {
                 const { name, description } = input;
