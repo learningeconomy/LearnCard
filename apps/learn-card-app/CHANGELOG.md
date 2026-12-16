@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.105.1
+
+### Patch Changes
+
+- [#2299](https://github.com/learningeconomy/LearnCard/pull/2299) [`8bfd3777272d7e10fcb0aa01b002a06193af42a4`](https://github.com/learningeconomy/LearnCard/commit/8bfd3777272d7e10fcb0aa01b002a06193af42a4) Thanks [@Custard7](https://github.com/Custard7)! - Onboarding asks for a passkey or recovery phrase ("Protect your account") when the PIN step can't be shown and the account has no other way back in. "Skip for Now" appears after the user closes setup once.
+
+- [#2320](https://github.com/learningeconomy/LearnCard/pull/2320) [`c2015b2a9d4f90de5e8e65b91f4385789b3c85c8`](https://github.com/learningeconomy/LearnCard/commit/c2015b2a9d4f90de5e8e65b91f4385789b3c85c8) Thanks [@goblincore](https://github.com/goblincore)! - Let an enrolled learner authorize session badge offers through the existing staging Recognition connector. LearnCard limits the connection to the provider's approved badge and lets the learner decide whether to claim it.
+
+- [#2316](https://github.com/learningeconomy/LearnCard/pull/2316) [`b69188861512b411b5c1ad2427df78cb1084616e`](https://github.com/learningeconomy/LearnCard/commit/b69188861512b411b5c1ad2427df78cb1084616e) Thanks [@goblincore](https://github.com/goblincore)! - Let an organization owner opt in to automatic badge approval for an enrolled chat pilot. A matching nomination becomes claimable during the conversation, and the recipient accepts it in LearnCard.
+
+- [#2322](https://github.com/learningeconomy/LearnCard/pull/2322) [`df3ddef81e6ef1f0fb9796170da01aac2fec4afe`](https://github.com/learningeconomy/LearnCard/commit/df3ddef81e6ef1f0fb9796170da01aac2fec4afe) Thanks [@goblincore](https://github.com/goblincore)! - Add a learner consent option for new badge offers through the staging Recognition connector. The enrolled learning skill can design and offer a badge based on the learner's work in chat.
+
+- [#2324](https://github.com/learningeconomy/LearnCard/pull/2324) [`8474dfb0b5e07f5efd454c13fa998d9f8f446c8b`](https://github.com/learningeconomy/LearnCard/commit/8474dfb0b5e07f5efd454c13fa998d9f8f446c8b) Thanks [@goblincore](https://github.com/goblincore)! - Let staging learners opt in to conversation badge offers from an enrolled chat client. Learners can finish account setup and return to consent, then claim badges in their own LearnCard wallet.
+
+- [#2323](https://github.com/learningeconomy/LearnCard/pull/2323) [`76a6494f5d4ce73c01f142c3df4a265179edddf3`](https://github.com/learningeconomy/LearnCard/commit/76a6494f5d4ce73c01f142c3df4a265179edddf3) Thanks [@rhen92](https://github.com/rhen92)! - chore: [LC-2376] Doc and code fixes found during the HHUSA Salesforce review
+
+- [#2286](https://github.com/learningeconomy/LearnCard/pull/2286) [`7e776cdd4bdf547fa371c6eaac21c7561c26744e`](https://github.com/learningeconomy/LearnCard/commit/7e776cdd4bdf547fa371c6eaac21c7561c26744e) Thanks [@smurflo2](https://github.com/smurflo2)! - feat: [LC-2331] Request and manage endorsements for individual learning record items. Refresh expired Alerts authentication challenges.
+
+    List the learning record endorsement methods in `learncard call --list`.
+
+    Reopen a sent endorsement by request ID even when the recipient has more than 25 deliveries.
+
+- Updated dependencies [[`209d84b5e2d453d7444324c03ea6363b20e73b5b`](https://github.com/learningeconomy/LearnCard/commit/209d84b5e2d453d7444324c03ea6363b20e73b5b), [`7e776cdd4bdf547fa371c6eaac21c7561c26744e`](https://github.com/learningeconomy/LearnCard/commit/7e776cdd4bdf547fa371c6eaac21c7561c26744e)]:
+    - @learncard/react@5.0.6
+    - @learncard/helpers@2.1.5
+    - @learncard/credential-library@3.0.6
+    - @learncard/network-brain-client@3.2.1
+    - @learncard/didkey-plugin@3.0.2
+    - @learncard/lca-api-plugin@6.0.2
+    - @learncard/ler-rs-plugin@1.0.6
+    - @learncard/open-badge-v2-plugin@2.0.6
+    - @learncard/openid4vc-plugin@1.0.6
+    - @learncard/render-method-plugin@23.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.6
+    - @learncard/sss-key-manager@1.1.4
+
 ## 1.105.0
 
 ### Minor Changes
