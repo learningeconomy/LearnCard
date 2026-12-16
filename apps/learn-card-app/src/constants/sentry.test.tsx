@@ -6,6 +6,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 const state = vi.hoisted(() => ({
     currentUser: { uid: 'firebase-user' } as { uid: string } | null,
     tenantEnabled: true,
+    sentryRelease: '',
     preferences: { bugReportsEnabled: true },
     preferencesLoading: false,
     eligibility: {
@@ -17,6 +18,7 @@ const state = vi.hoisted(() => ({
 }));
 
 const replayStart = vi.hoisted(() => vi.fn());
+const replayFlush = vi.hoisted(() => vi.fn());
 const replayStop = vi.hoisted(() => vi.fn<() => Promise<void>>().mockResolvedValue(undefined));
 const sentrySend = vi.hoisted(() => vi.fn(() => Promise.resolve({ statusCode: 200 })));
 const analyticsConsent = vi.hoisted(() => ({
@@ -53,9 +55,12 @@ vi.mock('learn-card-base/hooks/usePrivacyGate', () => ({
     }),
 }));
 
+vi.mock('../config/environment', () => ({ environment: state }));
+
 vi.mock('../config/tenantConfigState', () => ({
     isTenantAnalyticsEnabled: () => state.tenantEnabled,
     getResolvedTenantConfig: () => ({
+        stage: 'production',
         observability: {
             sentryDsn: 'https://public@example.test/1',
             sentryEnv: 'production',
@@ -69,7 +74,7 @@ vi.mock('@sentry/react', () => ({
     getReplay: () => ({
         start: replayStart,
         startBuffering: vi.fn(),
-        flush: vi.fn(),
+        flush: replayFlush,
         stop: replayStop,
     }),
     makeFetchTransport: vi.fn(() => ({ send: sentrySend, flush: vi.fn() })),
@@ -94,6 +99,7 @@ afterEach(cleanup);
 describe('useSentryIdentify diagnostic collection lifecycle', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        state.sentryRelease = 'learn-card-app@1.0.0+abc';
         state.tenantEnabled = true;
         analyticsConsent.enabled = true;
         analyticsConsent.identityKey = 'adult-a';
@@ -107,6 +113,29 @@ describe('useSentryIdentify diagnostic collection lifecycle', () => {
             profileId: 'adult-a',
         };
     });
+    it('does not initialize a preview even with a production tenant', () => {
+        state.sentryRelease = '';
+        initSentryFromTenant();
+        expect(init).not.toHaveBeenCalled();
+    });
+
+    it('drops aborted requests before replay flush and retains unexpected failures', () => {
+        initSentryFromTenant();
+        const options = vi.mocked(init).mock.calls[0][0];
+        expect(options.release).toBe('learn-card-app@1.0.0+abc');
+        const event = { exception: { values: [{ type: 'AbortError' }] } };
+        setSentryOptionalTelemetryEnabled(true, true);
+        expect(options.beforeSend!(event, {})).toBeNull();
+        expect(replayFlush).not.toHaveBeenCalled();
+        const failure = { exception: { values: [{ type: 'TypeError' }] } };
+        expect(options.beforeSend!(failure, {})).toEqual(failure);
+        expect(replayFlush).toHaveBeenCalledOnce();
+        setSentryOptionalTelemetryEnabled(true, false);
+        expect(options.beforeSend!(failure, {})).toEqual(failure);
+        expect(replayFlush).toHaveBeenCalledOnce();
+        setSentryOptionalTelemetryEnabled(false);
+    });
+
     it('drops queued replay envelopes after revoke while retaining security error envelopes', async () => {
         setSentryOptionalTelemetryEnabled(false);
         initSentryFromTenant();

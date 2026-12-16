@@ -1373,8 +1373,12 @@ jobs:
             # ${TENANT:-learncard} ${STAGE:+--stage $STAGE}, so both must be passed here or
             # the build re-bakes LearnCard production over the tenant prepared above.
             - name: Build App
-              run: bunx nx build ${{ steps.vars.outputs.project_name }}
+              # Release/debug IDs and map uploads are specific to this deployment.
+              run: bunx nx build ${{ steps.vars.outputs.project_name }} --skip-nx-cache
               env:
+                  SENTRY_AUTH_TOKEN: ${{ endsWith(matrix.environment, '-production') && secrets.SENTRY_AUTH_TOKEN || '' }}
+                  SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+                  SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
                   TENANT: ${{ vars.TENANT || 'learncard' }}
                   STAGE: ${{ vars.STAGE || '' }}
                   NODE_ENV: ${{ vars.NODE_ENV }}

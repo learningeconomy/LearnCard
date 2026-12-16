@@ -52,6 +52,8 @@ describe('Vite environment definitions', () => {
             const overrides = JSON.parse(String(config.define?.__SCOUTS_TENANT_OVERRIDES__));
             expect(overrides.domain).toBe('staging.pass.scout.org');
             expect(overrides.stage).toBe('staging');
+            expect(JSON.parse(String(config.define?.__SCOUTS_BUILD_ENV__)).sentryRelease).toBe('');
+            expect(config.build?.sourcemap).toBe(false);
         } finally {
             if (previousClientId === undefined) delete process.env.VITE_WEB3AUTH_CLIENT_ID;
             else process.env.VITE_WEB3AUTH_CLIENT_ID = previousClientId;

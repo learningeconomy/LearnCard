@@ -8,9 +8,16 @@ import {
     useNavigationType,
 } from 'react-router';
 import { configureSentryTransport } from 'learn-card-base';
+import { environment } from '../config/environment';
+import {
+    browserSentryOptions,
+    isBrowserNoise,
+    traceRate,
+} from 'learn-card-base/config/browserSentry';
 import { getResolvedTenantConfig, isTenantAnalyticsEnabled } from '../config/tenantConfigState';
 import { scrubRecognitionConsentText } from '../hooks/sanitize';
 let optionalTelemetryEnabled = false;
+let bufferErrors = false;
 const OPTIONAL_SENTRY_ENVELOPE_ITEMS: Record<string, true> = {
     replay_event: true,
     replay_recording: true,
@@ -24,14 +31,15 @@ const OPTIONAL_SENTRY_ENVELOPE_ITEMS: Record<string, true> = {
  * Call this after bootstrapTenantConfig() has resolved.
  */
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-export const setSentryOptionalTelemetryEnabled = (enabled: boolean): void => {
+export const setSentryOptionalTelemetryEnabled = (enabled: boolean, bufferReplay = false): void => {
     optionalTelemetryEnabled = enabled && isTenantAnalyticsEnabled();
+    bufferErrors = optionalTelemetryEnabled && bufferReplay;
 };
 
 export const initSentryFromTenant = (): void => {
     const config = getResolvedTenantConfig();
-    const dsn = config.observability.sentryDsn;
-    const env = config.observability.sentryEnv;
+    const options = browserSentryOptions(config, environment.sentryRelease);
+    if (!options || isSharePrivateSession()) return;
     const traceDomains: (string | RegExp)[] = [
         'localhost',
         ...(config.observability.sentryTraceDomains ?? []).map(
@@ -39,15 +47,12 @@ export const initSentryFromTenant = (): void => {
         ),
     ];
 
-    if (!env || env === 'development' || !dsn || isSharePrivateSession()) return;
-
     Sentry.init({
-        dsn,
+        ...options,
         beforeSend: event => {
-            if (isSharePrivateSession()) return null;
-            // Preserve error-triggered replay only within an authorized session;
-            // startup errors must not start a recorder.
-            if (optionalTelemetryEnabled && event.exception) {
+            if (isSharePrivateSession() || isBrowserNoise(event)) return null;
+            // flush() starts a recorder when idle. Never flush an unsampled session.
+            if (bufferErrors && event.exception) {
                 void Sentry.getReplay()?.flush();
             }
             return scrubShareTelemetry(event);
@@ -56,7 +61,6 @@ export const initSentryFromTenant = (): void => {
             isSharePrivateSession() ? null : scrubShareTelemetry(event),
         beforeBreadcrumb: breadcrumb =>
             isSharePrivateSession() ? null : scrubShareTelemetry(breadcrumb),
-        environment: env,
         tracePropagationTargets: traceDomains,
         integrations: [
             Sentry.feedbackIntegration({
@@ -85,7 +89,7 @@ export const initSentryFromTenant = (): void => {
         // Performance Monitoring
         // Optional performance and replay data are enabled only after the
         // authenticated profile's analytics consent has resolved.
-        tracesSampler: () => (optionalTelemetryEnabled && !isSharePrivateSession() ? 0.5 : 0),
+        tracesSampler: () => (optionalTelemetryEnabled && !isSharePrivateSession() ? traceRate : 0),
         replaysSessionSampleRate: 0,
         replaysOnErrorSampleRate: 0,
         // Sentry Replay.stop() force-flushes a session recording. This

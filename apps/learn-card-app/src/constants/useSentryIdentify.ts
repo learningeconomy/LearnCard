@@ -8,6 +8,7 @@ import {
     getLogger,
 } from 'learn-card-base';
 import { usePrivacyConsent } from 'learn-card-base/hooks/usePrivacyGate';
+import { replaySessionRate, replayErrorRate } from 'learn-card-base/config/browserSentry';
 import { isSharePrivateSession } from '../components/share-links/sharePrivacy';
 import { isTenantAnalyticsEnabled } from '../config/tenantConfigState';
 import { useFeedbackReportingEligibility } from '../feedback/reporting/eligibility';
@@ -34,7 +35,8 @@ export const useSentryIdentify = (options: UseSentryIdentifyOptions = {}) => {
         !isSharePrivateSession();
     const activeReplayIdentity = useRef<string | null>(null);
     const stoppingReplay = useRef<Promise<void>>(Promise.resolve());
-    const [sampleReplaySession] = useState(() => Math.random() < 0.1);
+    // Choose once, before recording. Repeated errors must not re-roll the session.
+    const [replaySample] = useState(() => Math.random());
     // Revoke during render so an already-queued transport/recording callback
     // cannot observe the old permission while layout-effect cleanup is pending.
     if (!optionalTelemetryAllowed || activeReplayIdentity.current !== identityKey) {
@@ -50,9 +52,12 @@ export const useSentryIdentify = (options: UseSentryIdentifyOptions = {}) => {
             void stoppingReplay.current.then(() => {
                 if (cancelled || isSharePrivateSession()) return;
                 activeReplayIdentity.current = identityKey;
-                setSentryOptionalTelemetryEnabled(true);
-                if (sampleReplaySession) replay?.start();
-                else replay?.startBuffering();
+                const recordSession = replaySample < replaySessionRate;
+                const bufferReplay =
+                    !recordSession && replaySample < replaySessionRate + replayErrorRate;
+                setSentryOptionalTelemetryEnabled(true, bufferReplay);
+                if (recordSession) replay?.start();
+                else if (bufferReplay) replay?.startBuffering();
             });
         }
         return () => {
@@ -64,7 +69,7 @@ export const useSentryIdentify = (options: UseSentryIdentifyOptions = {}) => {
                 replay?.stop().catch(() => {}) ?? Promise.resolve(),
             ]).then(() => undefined);
         };
-    }, [optionalTelemetryAllowed, identityKey, sampleReplaySession]);
+    }, [optionalTelemetryAllowed, identityKey, replaySample]);
     // Remote crash reporting preserves the existing preference semantics so
     // login/onboarding/logout failures remain observable. Cached preferences
     // are trusted only for a fully resolved authenticated profile; only the

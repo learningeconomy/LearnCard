@@ -11,6 +11,14 @@ import { useWallet } from 'learn-card-base';
 import { configureSentryTransport, configureLoggerContext } from 'learn-card-base';
 import { getLogger } from 'learn-card-base';
 import { getResolvedTenantConfig } from '../config/bootstrapTenantConfig';
+import { environment } from '../config/environment';
+import {
+    browserSentryOptions,
+    isBrowserNoise,
+    replayErrorRate,
+    replaySessionRate,
+    traceRate,
+} from 'learn-card-base/config/browserSentry';
 const log = getLogger('sentry');
 
 export type UseSentryIdentifyOptions = {
@@ -19,16 +27,12 @@ export type UseSentryIdentifyOptions = {
 
 export const initSentry = () => {
     const config = getResolvedTenantConfig();
-    const dsn = config.observability.sentryDsn;
-    const sentryEnvironment = config.observability.sentryEnv;
-    const isSentryEnabled =
-        Boolean(dsn) && Boolean(sentryEnvironment) && sentryEnvironment !== 'scouts-development';
-
-    if (!isSentryEnabled || Sentry.getClient()) return;
+    const options = browserSentryOptions(config, environment.sentryRelease);
+    if (!options || Sentry.getClient()) return;
 
     Sentry.init({
-        dsn,
-        environment: sentryEnvironment,
+        ...options,
+        beforeSend: event => (isBrowserNoise(event) ? null : event),
         tracePropagationTargets: [
             'localhost',
             ...(config.observability.sentryTraceDomains ?? []).map(
@@ -56,9 +60,9 @@ export const initSentry = () => {
             // ensuring PII scrubbing and bugReportsEnabled gate are always applied.
         ],
         // Performance Monitoring
-        tracesSampleRate: 0.5,
-        replaysSessionSampleRate: 0.1,
-        replaysOnErrorSampleRate: 1.0,
+        tracesSampleRate: traceRate,
+        replaysSessionSampleRate: replaySessionRate,
+        replaysOnErrorSampleRate: replayErrorRate,
     });
 
     // Wire the injectable transport so learn-card-base logger forwards to Sentry
@@ -88,11 +92,7 @@ export const initSentry = () => {
  * Optionally pass `{ debug: true }` to log additional details.
  */
 export const useSentryIdentify = (options: UseSentryIdentifyOptions = {}) => {
-    const config = getResolvedTenantConfig();
-    const isSentryEnabled =
-        Boolean(config.observability.sentryDsn) &&
-        Boolean(config.observability.sentryEnv) &&
-        config.observability.sentryEnv !== 'scouts-development';
+    const isSentryEnabled = Boolean(Sentry.getClient());
     const currentUser = useCurrentUser();
     const { getDID } = useWallet();
 

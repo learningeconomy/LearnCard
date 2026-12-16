@@ -15,6 +15,7 @@ import { findDuplicateMessageImports } from './scripts/check-i18n-imports.mjs';
 import { paraglideMissingKeyOnWarn } from './paraglideOnWarn';
 import { scoutNewsDevServer } from './scripts/scoutNewsDevServer';
 import { registryProxyDevServer } from '../../packages/learn-card-base/src/registry-proxy/registryProxyDevServer';
+import { browserSentryBuild } from '../../scripts/browserSentryBuild';
 import { parseScoutsEnvironment } from './src/config/buildEnvironment';
 import { deepMerge } from '../../packages/learn-card-base/src/config/deepMerge';
 import productionTenantConfig from './environments/scoutpass/config.json';
@@ -84,6 +85,13 @@ export default defineConfig(({ mode, command }) => {
           ? 'local'
           : 'production';
 
+    const sentry = browserSentryBuild(
+        'scoutpass',
+        packageVersion,
+        __dirname,
+        command === 'build' && mode === 'production' && tenantOverrides.stage === 'production'
+    );
+
     return {
         cacheDir,
         plugins: [
@@ -103,8 +111,10 @@ export default defineConfig(({ mode, command }) => {
                 outdir: './src/paraglide',
                 outputStructure: 'locale-modules',
             }),
+            sentry.plugins,
         ],
         build: {
+            sourcemap: sentry.sourcemap,
             target: 'esnext',
             cssTarget: ['chrome111', 'safari16.4', 'firefox128'],
             outDir: path.join(__dirname, 'build'),
@@ -127,7 +137,7 @@ export default defineConfig(({ mode, command }) => {
         define: {
             __PACKAGE_VERSION__: JSON.stringify(packageVersion),
             __APP_VERSION__: JSON.stringify(packageVersion),
-            __SCOUTS_BUILD_ENV__: JSON.stringify(environment),
+            __SCOUTS_BUILD_ENV__: JSON.stringify({ ...environment, sentryRelease: sentry.release }),
             __SCOUTS_TENANT_OVERRIDES__: JSON.stringify(tenantOverrides),
             'process.version': '"1.0.0"',
             IS_PRODUCTION: mode === 'production',
