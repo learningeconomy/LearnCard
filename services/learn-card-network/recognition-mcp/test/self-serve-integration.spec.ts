@@ -7,7 +7,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { getDidWeb } from '@learncard/helpers';
 import { initLearnCard } from '@learncard/init';
 import { getClient } from '@learncard/network-brain-client';
-import { ACT_AS_HEADER, RecognitionBatchCardValidator } from '@learncard/types';
+import {
+    ACT_AS_HEADER,
+    RECOGNITION_SESSION_DESIGN_GRANT_HEADER,
+    RecognitionBatchCardValidator,
+} from '@learncard/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
@@ -53,7 +57,7 @@ vi.mock('../../brain-service/src/oauth/cimd', async importOriginal => {
 });
 
 it(
-    'keeps ordinary nominations, fixed awards, and autonomous badge design separate on the same OAuth issuer',
+    'keeps ordinary nominations, fixed awards, and learner opt-in separate on the same OAuth issuer',
     async () => {
         const issuerUrl =
             process.env.LEARNCARD_RECOGNITION_CIMD_ISSUER ??
@@ -256,16 +260,24 @@ it(
             await once(issuerServer, 'listening');
             const issuerLocal = `http://127.0.0.1:${(issuerServer.address() as AddressInfo).port}`;
             const jwksUrl = issuerUrl + '/jwks.json';
+            const brainSessionCredentials: string[] = [];
             if (!MANUAL_PROOF) {
                 const nativeFetch = globalThis.fetch;
-                vi.stubGlobal('fetch', (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-                    nativeFetch(
+                vi.stubGlobal('fetch', (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+                    const headers = new Headers(init?.headers);
+                    if (
+                        String(input).startsWith(brainUrl + '/') &&
+                        headers.has(RECOGNITION_SESSION_DESIGN_GRANT_HEADER)
+                    ) {
+                        brainSessionCredentials.push(headers.get('authorization') ?? '');
+                    }
+                    return nativeFetch(
                         String(input) === jwksUrl
                             ? issuerLocal + '/recognition/oauth/jwks.json'
                             : input,
                         init
-                    )
-                );
+                    );
+                });
             }
 
             resourceServer = createRecognitionSelfServeApp({
@@ -329,7 +341,7 @@ it(
                 )!;
                 return { request, verifier };
             };
-            const exchangeConsent = async (redirectUrl: string, verifier: string) => {
+            const exchangeConsentForToken = async (redirectUrl: string, verifier: string) => {
                 const code = new URL(redirectUrl).searchParams.get('code')!;
                 const exchange = await fetch(`${issuerLocal}/recognition/oauth/token`, {
                     method: 'POST',
@@ -344,10 +356,14 @@ it(
                 });
                 expect(exchange.status).toBe(200);
                 const { access_token: token } = (await exchange.json()) as { access_token: string };
-                return new StreamableHTTPClientTransport(mcpUrl, {
+                return token;
+            };
+            const mcpTransport = (token: string, endpoint = mcpUrl) =>
+                new StreamableHTTPClientTransport(endpoint, {
                     requestInit: { headers: { Authorization: `Bearer ${token}` } },
                 });
-            };
+            const exchangeConsent = async (redirectUrl: string, verifier: string) =>
+                mcpTransport(await exchangeConsentForToken(redirectUrl, verifier));
             const awardInput = {
                 assessmentId: randomUUID(),
                 assessmentEvidence:
@@ -813,6 +829,228 @@ it(
                     await expect(designer.listTools()).rejects.toThrow();
                 } finally {
                     await designer.close();
+                }
+
+                const selfServeGrantId = await pilot.provider.invoke.addAuthGrant({
+                    name: 'Staging opt-in badge design',
+                    scope: 'recognition:session:design:staging-opt-in:1:2',
+                });
+                environment.RECOGNITION_SESSION_DESIGN_GRANT_ID = selfServeGrantId;
+                environment.RECOGNITION_SESSION_DESIGN_RECIPIENT_DID = undefined;
+                vi.stubEnv('RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID', undefined);
+                const selfServeServer = createRecognitionSelfServeApp({
+                    resourceUrl,
+                    issuerUrl,
+                    jwksUrl,
+                    brainUrl,
+                    siteOrigin,
+                    brokerKey,
+                    sessionDesignPilot: {
+                        grantId: selfServeGrantId,
+                        clientId: CLIENT_ID,
+                        selfServe: true,
+                    },
+                }).listen(0, '127.0.0.1');
+                const pilotClients: Client[] = [];
+                try {
+                    await once(selfServeServer, 'listening');
+                    const selfServeUrl = new URL(
+                        `http://127.0.0.1:${(selfServeServer.address() as AddressInfo).port}/`
+                    );
+                    const createPilotLearner = async (profileId: string) => {
+                        const account = await wallet(randomBytes(32).toString('hex'));
+                        await account.invoke.createProfile({ profileId, displayName: profileId });
+                        const client = await getClient(brainUrl, challenge =>
+                            account.invoke.getDidAuthVp({ challenge, proofFormat: 'jwt' })
+                        );
+                        return { account, client };
+                    };
+                    const [firstLearner, secondLearner, thirdLearner] = await Promise.all([
+                        createPilotLearner('recognition-opt-in-first'),
+                        createPilotLearner('recognition-opt-in-second'),
+                        createPilotLearner('recognition-opt-in-third'),
+                    ]);
+                    const connectPilotLearner = async (client: typeof learnerClient) => {
+                        const authorization = await beginConsent();
+                        const consent = await client.recognitionOAuth.getConsent.query({
+                            request: authorization.request,
+                        });
+                        expect(consent.sessionDesign).toMatchObject({
+                            organizationName: pilot.organizationName,
+                            weeklyLimit: 1,
+                            enrollmentId: expect.stringMatching(/^[a-f0-9]{64}$/u),
+                        });
+                        const enrollmentId = consent.sessionDesign!.enrollmentId;
+                        const approved = await client.recognitionOAuth.decide.mutate({
+                            request: authorization.request,
+                            sessionDesign: enrollmentId,
+                        });
+                        const mcp = new Client({
+                            name: 'recognition-open-pilot',
+                            version: '1.0.0',
+                        });
+                        pilotClients.push(mcp);
+                        const accessToken = await exchangeConsentForToken(
+                            approved.redirectUrl,
+                            authorization.verifier
+                        );
+                        await mcp.connect(mcpTransport(accessToken, selfServeUrl));
+                        expect((await mcp.listTools()).tools.map(tool => tool.name)).toEqual([
+                            'create_and_offer_session_badge',
+                        ]);
+                        return { mcp, enrollmentId, accessToken };
+                    };
+                    const first = await connectPilotLearner(firstLearner.client);
+                    const second = await connectPilotLearner(secondLearner.client);
+                    const third = await connectPilotLearner(thirdLearner.client);
+                    expect(
+                        new Set([first.enrollmentId, second.enrollmentId, third.enrollmentId]).size
+                    ).toBe(3);
+
+                    const brokerCredential = brainSessionCredentials.find(header =>
+                        header.startsWith('Bearer lc-recognition-session-broker.')
+                    );
+                    if (!brokerCredential) throw new Error('Expected an MCP service credential');
+                    expect(brokerCredential).not.toContain(first.accessToken);
+                    const requestBrain = (
+                        procedure: string,
+                        authorization: string,
+                        grantId = selfServeGrantId
+                    ) =>
+                        fetch(`${brainUrl}/${procedure}`, {
+                            headers: {
+                                Authorization: authorization,
+                                [RECOGNITION_SESSION_DESIGN_GRANT_HEADER]: grantId,
+                            },
+                        });
+                    const sessionBinding = 'recognition.getSessionDesignGrantBinding';
+                    expect((await requestBrain(sessionBinding, brokerCredential)).status).toBe(200);
+                    expect(
+                        (
+                            await requestBrain(
+                                sessionBinding,
+                                brokerCredential,
+                                pilot.designEnrollment.grantId
+                            )
+                        ).status
+                    ).toBe(401);
+                    expect(
+                        (await requestBrain('authGrants.getAuthGrants', brokerCredential)).status
+                    ).toBe(401);
+                    expect(
+                        (await requestBrain(sessionBinding, `Bearer ${first.accessToken}`)).status
+                    ).toBe(401);
+
+                    const wrongClient = await beginConsent(
+                        'https://claude.ai/oauth/mcp-oauth-client-metadata'
+                    );
+                    await expect(
+                        firstLearner.client.recognitionOAuth.getConsent.query({
+                            request: wrongClient.request,
+                        })
+                    ).resolves.not.toHaveProperty('sessionDesign');
+                    await expect(
+                        firstLearner.client.recognitionOAuth.decide.mutate({
+                            request: wrongClient.request,
+                            sessionDesign: first.enrollmentId,
+                        })
+                    ).rejects.toMatchObject({ data: { code: 'FORBIDDEN' } });
+
+                    const badge = {
+                        assessmentId: randomUUID(),
+                        assessmentEvidence:
+                            'The learner designed a comparison that changed only one condition.',
+                        template: {
+                            name: 'Careful Comparison',
+                            description: 'Recognizes the design of a fair comparison.',
+                            criteria: {
+                                narrative: 'Change one condition and define what to measure.',
+                            },
+                        },
+                    };
+                    const offer = (mcp: Client, assessmentId = badge.assessmentId) =>
+                        mcp.callTool({
+                            name: 'create_and_offer_session_badge',
+                            arguments: { ...badge, assessmentId },
+                        });
+                    const rateLimited = {
+                        isError: true,
+                        structuredContent: { error: { code: 'rate_limited' } },
+                    };
+                    const firstOffer = await offer(first.mcp);
+                    await expect(offer(first.mcp, randomUUID())).resolves.toMatchObject(
+                        rateLimited
+                    );
+                    const secondOffer = await offer(second.mcp);
+                    await expect(offer(third.mcp)).resolves.toMatchObject(rateLimited);
+                    await expect(offer(first.mcp)).resolves.toMatchObject({
+                        structuredContent: firstOffer.structuredContent,
+                    });
+                    const claimInput = (result: Awaited<ReturnType<typeof offer>>) => {
+                        expect(result).toMatchObject({
+                            structuredContent: {
+                                badgeName: badge.template.name,
+                                claimUrl: expect.stringContaining('/recognition/claim/'),
+                            },
+                        });
+                        return {
+                            draftId: new URL(String(result.structuredContent?.claimUrl)).pathname
+                                .split('/')
+                                .at(-1)!,
+                        };
+                    };
+                    const firstInput = claimInput(firstOffer);
+                    const secondInput = claimInput(secondOffer);
+                    expect(firstInput).not.toEqual(secondInput);
+                    await expect(
+                        firstLearner.client.recognition.getMyRecognitionClaim.query(secondInput)
+                    ).resolves.toBeNull();
+                    await expect(
+                        secondLearner.client.recognition.getMyRecognitionClaim.query(firstInput)
+                    ).resolves.toBeNull();
+                    const [firstClaim, secondClaim] = await Promise.all([
+                        firstLearner.client.recognition.getMyRecognitionClaim.query(firstInput),
+                        secondLearner.client.recognition.getMyRecognitionClaim.query(secondInput),
+                    ]);
+                    if (!firstClaim || !secondClaim)
+                        throw new Error('Both learners must have a claim');
+                    const firstLink = {
+                        boostUri: firstClaim.boostUri,
+                        challenge: firstClaim.challenge,
+                    };
+                    const secondLink = {
+                        boostUri: secondClaim.boostUri,
+                        challenge: secondClaim.challenge,
+                    };
+                    await expect(
+                        firstLearner.client.boost.claimBoostWithLink.mutate(secondLink)
+                    ).rejects.toMatchObject({ data: { code: 'NOT_FOUND' } });
+                    await expect(
+                        secondLearner.client.boost.claimBoostWithLink.mutate(firstLink)
+                    ).rejects.toMatchObject({ data: { code: 'NOT_FOUND' } });
+                    const [firstUri, secondUri] = await Promise.all([
+                        firstLearner.client.boost.claimBoostWithLink.mutate(firstLink),
+                        secondLearner.client.boost.claimBoostWithLink.mutate(secondLink),
+                    ]);
+                    expect(
+                        (await firstLearner.account.invoke.getReceivedCredentials()).map(
+                            record => record.uri
+                        )
+                    ).toEqual([firstUri]);
+                    expect(
+                        (await secondLearner.account.invoke.getReceivedCredentials()).map(
+                            record => record.uri
+                        )
+                    ).toEqual([secondUri]);
+                    if (environment.NODE_ENV !== 'test') expect(signer.successfulIssues).toBe(4);
+
+                    await pilot.provider.invoke.revokeAuthGrant(selfServeGrantId);
+                    await expect(first.mcp.listTools()).rejects.toThrow();
+                    await expect(offer(second.mcp)).rejects.toThrow();
+                } finally {
+                    await Promise.all(pilotClients.map(client => client.close()));
+                    selfServeServer.closeAllConnections();
+                    selfServeServer.close();
                 }
             } finally {
                 await Promise.all([learner.close(), signer?.close()]);

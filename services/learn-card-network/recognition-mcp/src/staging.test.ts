@@ -70,6 +70,53 @@ describe('Recognition staging settings', () => {
         ).toBeUndefined();
     });
 
+    it('requires explicit open enrollment and an exact grant and client', () => {
+        const issuer = 'https://staging.network.learncard.com/recognition/oauth';
+        const env = {
+            NODE_ENV: 'test' as const,
+            RECOGNITION_RESOURCE_URL: pilot.RECOGNITION_RESOURCE_URL,
+            RECOGNITION_OAUTH_ISSUER_URL: issuer,
+            RECOGNITION_OAUTH_JWKS_URL: issuer + '/jwks.json',
+            RECOGNITION_OAUTH_BROKER_KEY: Buffer.alloc(32).toString('base64url'),
+            RECOGNITION_PILOT_CLIENT_ID: sessionDesignPilot.clientId,
+            RECOGNITION_SESSION_DESIGN_GRANT_ID: sessionDesignPilot.grantId,
+        };
+        expect(readRecognitionSelfServeConfig(env).sessionDesignPilot).toBeUndefined();
+        const openEnv = { ...env, RECOGNITION_SESSION_DESIGN_SELF_SERVE: 'true' };
+        expect(readRecognitionSelfServeConfig(openEnv).sessionDesignPilot).toEqual({
+            grantId: sessionDesignPilot.grantId,
+            clientId: sessionDesignPilot.clientId,
+            selfServe: true,
+        });
+        for (const clientId of [
+            undefined,
+            'pilot-client',
+            'https://chatgpt.com/',
+            'http://localhost/client',
+        ]) {
+            expect(() =>
+                readRecognitionSelfServeConfig({
+                    ...openEnv,
+                    RECOGNITION_PILOT_CLIENT_ID: clientId,
+                })
+            ).toThrow('RECOGNITION_PILOT_CLIENT_ID');
+        }
+        for (const grantId of [undefined, 'not-a-uuid']) {
+            expect(() =>
+                readRecognitionSelfServeConfig({
+                    ...openEnv,
+                    RECOGNITION_SESSION_DESIGN_GRANT_ID: grantId,
+                })
+            ).toThrow('RECOGNITION_SESSION_DESIGN_GRANT_ID');
+        }
+        expect(() =>
+            readRecognitionSelfServeConfig({
+                ...openEnv,
+                RECOGNITION_PILOT_GRANT_ID: sessionDesignPilot.grantId,
+            })
+        ).toThrow('distinct RECOGNITION_SESSION_DESIGN_GRANT_ID');
+    });
+
     it('pins Brain and review links to staging and preserves the exact issuer', () => {
         const config = readRecognitionStagingConfig({
             ...pilot,

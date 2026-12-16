@@ -5,7 +5,11 @@ import {
 } from '@learncard/types';
 import { z } from 'zod';
 
-import { getRecognitionBinding, RECOGNITION_DRAFT_SCOPE } from './auth';
+import {
+    getRecognitionBinding,
+    getSessionDesignAuthorization,
+    RECOGNITION_DRAFT_SCOPE,
+} from './auth';
 import type { RecognitionSessionDesignBrain } from './brain';
 import { parseRecognitionEndpoint } from './endpoint';
 
@@ -47,7 +51,11 @@ export const createAutonomousAwardTool = (
                 throw new McpToolError('invalid_request', 'Check the badge design and assessment.');
             }
             const receipt = RecognitionAutonomousBadgeReceiptValidator.safeParse(
-                await brain.createAndOfferSessionBadge(binding, input.data, context.signal)
+                await brain.createAndOfferSessionBadge(
+                    getSessionDesignAuthorization(context) ?? binding,
+                    input.data,
+                    context.signal
+                )
             );
             if (!receipt.success) {
                 throw new McpToolError('upstream_unavailable', 'The badge offer is unavailable.');

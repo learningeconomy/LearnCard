@@ -27,7 +27,7 @@ Give these instructions to the agent in its workflow configuration. Clients that
 
 For an operator-enrolled learning session that advertises `award_session_badge`, follow the [session awards pilot](./SESSION-AWARDS.md). The provider authorizes the badge version and learner. Generate a fresh UUID for each completed assessment and reuse it with the exact evidence only when retrying that assessment. Tell the learner the badge is ready only if LearnCard returns a `claimUrl`.
 
-For a provider-enrolled connection that advertises `create_and_offer_session_badge`, load [Recognize a demonstrated skill](./skills/recognize-demonstrated-skill/SKILL.md) in an Agent Skills client. In other clients, use the same instructions in the agent’s workflow configuration. The agent can design a badge from the learner’s work and offer it in one call. The provider grants this capability for a specific learner and sets a weekly limit. Use [Sky Sleuth](./SKY-SLEUTH.md) to verify the experience on staging.
+For a provider-enrolled connection that advertises `create_and_offer_session_badge`, follow [Offer badges during a conversation](./CONVERSATION-BADGES.md). The provider enrolls a chat client for one learner or opens the pilot to staging learners who choose to connect, with weekly offer limits. The agent’s instructions set what to look for and can cover any topic.
 
 ## Verify a standalone staging handoff
 

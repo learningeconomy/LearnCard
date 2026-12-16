@@ -22,7 +22,11 @@ type CreateRecognitionMcpAppOptions = {
     authorBrain?: RecognitionAuthorBrain;
     batchReview?: { brain: RecognitionBatchBrain; siteOrigin: string };
     sessionAward?: RecognitionSessionAwardEnrollment & { learnerOnly?: boolean };
-    sessionDesign?: { grantId: string; siteOrigin: string; brain: RecognitionSessionDesignBrain };
+    sessionDesign?: {
+        grantId: string;
+        siteOrigin: string;
+        brain: RecognitionSessionDesignBrain;
+    };
     onEvent?: (level: McpLogLevel, event: McpEvent) => void;
 };
 
