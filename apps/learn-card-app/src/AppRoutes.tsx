@@ -107,6 +107,9 @@ const RecognitionBatchReviewPage = lazyWithRetry(
 const RecognitionConnectPage = lazyWithRetry(
     () => import('./pages/recognition/RecognitionConnectPage')
 );
+const RecognitionPersonalSendPage = lazyWithRetry(
+    () => import('./pages/recognition/RecognitionPersonalSendPage')
+);
 const RecognitionScheduleApprovalSettingsPage = lazyWithRetry(() =>
     import('./pages/recognition/RecognitionScheduleApprovalSettings').then(module => ({
         default: module.RecognitionScheduleApprovalSettingsPage,
@@ -670,6 +673,7 @@ export const Routes: React.FC = () => {
                         <Route path="/connect/:profileId" element={<ConnectPage />} />
                         <Route path="/invite" element={<InvitePage />} />
                         <Route path="/claim/boost" element={<ClaimBoost />} />
+                        <Route path="/recognition/send" element={<RecognitionPersonalSendPage />} />
                         <Route
                             path="/recognition/connect"
                             element={

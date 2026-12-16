@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import express, { type Express, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
+import {
+    RecognitionPersonalProfileIdValidator,
+    RecognitionPersonalWalletDidValidator,
+} from '@learncard/types';
 
 import {
     CimdError,
@@ -46,11 +50,20 @@ const pendingSchema = z.object({
     state: z.string().optional(),
 });
 
-const approvalSchema = z.object({
-    subject: z.string().min(1),
-    grantId: z.string().min(1),
-    sessionDesignOptIn: z.literal(true).optional(),
-});
+const approvalSchema = z
+    .object({
+        subject: z.string().min(1),
+        grantId: z.string().min(1),
+        personalProfileId: RecognitionPersonalProfileIdValidator.optional(),
+        sessionDesignOptIn: z.literal(true).optional(),
+    })
+    .refine(
+        ({ grantId, personalProfileId, sessionDesignOptIn, subject }) =>
+            !personalProfileId ||
+            (!sessionDesignOptIn &&
+                z.uuid().safeParse(grantId).success &&
+                RecognitionPersonalWalletDidValidator.safeParse(subject).success)
+    );
 
 const codeSchema = z.object({ request: pendingSchema, approval: approvalSchema });
 
@@ -365,6 +378,9 @@ export const createRecognitionOAuthServer = (
                 sub: approval.subject,
                 client_id: request.clientId,
                 grant_id: approval.grantId,
+                ...(approval.personalProfileId && {
+                    personal_profile_id: approval.personalProfileId,
+                }),
                 ...(approval.sessionDesignOptIn && { session_design_opt_in: true }),
                 scope: request.scope,
                 iat: issuedAt,

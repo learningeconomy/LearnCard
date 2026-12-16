@@ -670,6 +670,9 @@
         "switchingProfile": "Changement de profil…",
         "switchProfileError": "Impossible de changer de profil. Réessayez.",
         "profileRequired": "Configurez votre profil LearnCard avant de connecter une application de chat.",
+        "personalTitle": "Vous envoyez le badge",
+        "personalDescription": "{{app}} peut préparer des badges depuis votre compte LearnCard personnel. Vous vérifiez et confirmez chaque envoi dans LearnCard.",
+        "personalAllow": "Connecter les badges personnels",
         "loadMoreOrganizations": "Afficher plus d’organisations",
         "loadMoreBadges": "Afficher plus de badges",
         "description": "{{app}} peut préparer des nominations pour le badge que vous choisissez. Une personne examine et approuve chaque nomination avant que son destinataire puisse accepter le badge.",
@@ -3114,6 +3117,20 @@
         }
     },
     "recognition": {
+        "personalSend": {
+            "title": "Vérifiez votre badge",
+            "fromYou": "Vous envoyez le badge",
+            "issuer": "Vous figurerez comme émetteur du badge.",
+            "recipient": "Envoyer à",
+            "badge": "Badge à envoyer",
+            "send": "Envoyer le badge",
+            "sending": "Envoi du badge…",
+            "loading": "Préparation de votre badge…",
+            "sent": "Badge envoyé. Le destinataire peut l’accepter dans LearnCard.",
+            "unknown": "Nous n’avons pas pu confirmer l’envoi du badge. Consultez votre activité dans LearnCard avant d’en envoyer un autre.",
+            "unavailable": "Cette proposition de badge est indisponible. Connectez-vous au compte LearnCard associé à la conversation, puis ouvrez une nouvelle proposition.",
+            "error": "Nous n’avons pas pu lancer l’envoi. Rouvrez la proposition dans LearnCard pour réessayer."
+        },
         "approvalSettings": {
             "selectionLimit": "Retirez une sélection pour en choisir une autre.",
             "sessionSelectionLimit": "Désélectionnez votre choix actuel pour en faire un autre.",

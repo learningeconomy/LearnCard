@@ -1897,6 +1897,27 @@ export const RecognitionDraftInputValidator = z.strictObject({
 });
 export type RecognitionDraftInput = z.infer<typeof RecognitionDraftInputValidator>;
 
+export const RecognitionPersonalProfileIdValidator = z
+    .string()
+    .regex(/^(?!sample-)[a-z0-9_-]{3,40}$/u);
+
+export const RecognitionPersonalWalletDidValidator = z
+    .string()
+    .regex(/^did:key:z[1-9A-HJ-NP-Za-km-z]+$/u);
+
+export const RecognitionPersonalBadgeProposalValidator = z.strictObject({
+    proposalId: z.uuid(),
+    senderProfileId: RecognitionPersonalProfileIdValidator,
+    senderFingerprint: z.string().regex(/^[0-9a-f]{64}$/u),
+    recipientProfileId: RecognitionPersonalProfileIdValidator,
+    name: z.string().trim().min(1).max(80),
+    description: z.string().trim().min(1).max(400),
+    expiresAt: z.int().positive(),
+});
+export type RecognitionPersonalBadgeProposal = z.infer<
+    typeof RecognitionPersonalBadgeProposalValidator
+>;
+
 export const RecognitionDraftReceiptValidator = z.object({
     draftId: z.uuid(),
     expiresAt: z.iso.datetime(),

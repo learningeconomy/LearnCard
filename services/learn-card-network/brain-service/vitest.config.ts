@@ -115,6 +115,7 @@ export default createVitestConfig(brainServicePreset, {
             'src/recognition/approvals.test.ts',
             'src/recognition/batches.test.ts',
             'src/recognition/oauth/*.test.ts',
+            'src/routes/recognition-personal-oauth.test.ts',
             'src/routes/recognition.test.ts',
             'src/routes/recognition-oauth.test.ts',
             'src/routes/recognition-session-design.test.ts',

@@ -713,6 +713,9 @@
         "switchingProfile": "Switching profile…",
         "switchProfileError": "Couldn’t switch profiles. Try again.",
         "profileRequired": "Set up your LearnCard profile before connecting a chat app.",
+        "personalTitle": "Sends from you",
+        "personalDescription": "{{app}} can prepare badges from your personal LearnCard account. You’ll review and confirm each send in LearnCard.",
+        "personalAllow": "Connect personal badges",
         "loadMoreOrganizations": "Load more organizations",
         "loadMoreBadges": "Load more badges",
         "description": "{{app}} can draft nominations for the badge you choose. A person still reviews and approves each nomination before the recipient can claim it.",
@@ -3160,6 +3163,20 @@
         }
     },
     "recognition": {
+        "personalSend": {
+            "title": "Review your badge",
+            "fromYou": "Sends from you",
+            "issuer": "The badge will show you as the issuer.",
+            "recipient": "Send to",
+            "badge": "Badge",
+            "send": "Send badge",
+            "sending": "Sending badge…",
+            "loading": "Getting your badge ready…",
+            "sent": "Badge sent. The recipient can accept it in LearnCard.",
+            "unknown": "We couldn’t confirm whether the badge was sent. Check your LearnCard activity before sending another badge.",
+            "unavailable": "This badge proposal is unavailable. Make sure you’re signed in to the LearnCard account you connected in chat, then open a new proposal.",
+            "error": "We couldn’t start this send. Reopen the proposal in LearnCard to try again."
+        },
         "approvalSettings": {
             "selectionLimit": "Remove a selection to choose another.",
             "sessionSelectionLimit": "Clear your current choice to select another.",
