@@ -223,7 +223,7 @@ describe('Sentry runtime configuration', () => {
     beforeEach(() => {
         const env = {
             NODE_ENV: 'production',
-            SENTRY_ENV: undefined,
+            SENTRY_ENV: 'production',
             SENTRY_DSN: productionDsn,
             SENTRY_NON_PROD_DSN: undefined,
             SENTRY_TRACES_SAMPLE_RATE: undefined,
@@ -247,13 +247,17 @@ describe('Sentry runtime configuration', () => {
 
     it.each([
         ['production', 'staging'],
-        ['production', undefined],
         ['development', 'production'],
         ['test', undefined],
     ])('ignores an inherited production DSN in %s with SENTRY_ENV=%s', (nodeEnv, sentryEnv) => {
         vi.stubEnv('NODE_ENV', nodeEnv);
         vi.stubEnv('SENTRY_ENV', sentryEnv);
         expect(getConfig()).toMatchObject({ sentryDsn: undefined, sentryTracesSampleRate: 0 });
+    });
+
+    it.each([undefined, '   '])('rejects a missing deployment environment: %s', value => {
+        vi.stubEnv('SENTRY_ENV', value);
+        expect(() => getConfig()).toThrow('SENTRY_ENV must be set when NODE_ENV=production');
     });
 
     it('uses only the production DSN in an explicit production deployment', () => {
@@ -286,7 +290,7 @@ describe('Sentry runtime configuration', () => {
         expect(() => getConfig()).toThrow('must not use the production Sentry project');
     });
 
-    it.each(['invalid', '-0.01', '1.01'])('rejects a malformed trace override: %s', value => {
+    it.each(['0.l', '-0.01', '1.01'])('rejects a malformed trace override: %s', value => {
         vi.stubEnv('SENTRY_TRACES_SAMPLE_RATE', value);
         expect(() => getConfig()).toThrow('SENTRY_TRACES_SAMPLE_RATE must be between 0 and 1');
     });

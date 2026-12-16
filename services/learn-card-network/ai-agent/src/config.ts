@@ -408,11 +408,14 @@ export const getConfig = (): ServiceConfig => {
     const nodeEnv = readString(process.env.NODE_ENV) ?? 'development';
     const configuredSentryEnvironment = readString(process.env.SENTRY_ENV);
     // Node's production mode is also used by staging and local production-like runs.
+    if (nodeEnv === 'production' && !configuredSentryEnvironment) {
+        throw new Error('SENTRY_ENV must be set when NODE_ENV=production.');
+    }
     const production = nodeEnv === 'production' && configuredSentryEnvironment === 'production';
     const sentryEnvironment =
         configuredSentryEnvironment === 'production' && !production
             ? nodeEnv
-            : (configuredSentryEnvironment ?? (nodeEnv === 'production' ? 'development' : nodeEnv));
+            : (configuredSentryEnvironment ?? nodeEnv);
     const productionSentryDsn = readString(process.env.SENTRY_DSN);
     const nonProductionSentryDsn = readString(process.env.SENTRY_NON_PROD_DSN);
     if (!production && nonProductionSentryDsn && productionSentryDsn) {
