@@ -459,6 +459,46 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
         });
     },
 
+    async commitReissue(replacement, issued, predecessorId, at, superseded): Promise<boolean> {
+        return write(async tx => {
+            const locked = await tx.run(
+                `MATCH (g:HcpV1Grant {grantId: $predecessorId})
+                SET g._lock = coalesce(g._lock, 0) + 1
+                RETURN g.status AS status`,
+                { predecessorId }
+            );
+            if (locked.records[0]?.get('status') !== 'active') return false;
+            await tx.run(`CREATE (g:HcpV1Grant) SET g = $grant`, {
+                grant: grantProps(replacement),
+            });
+            await recordIn(tx, issued);
+            const source = replacement.source;
+            const active = await tx.run(
+                `MATCH (g:HcpV1Grant {subjectDid: $subjectDid, status: 'active'}) RETURN g`,
+                { subjectDid: replacement.subjectDid }
+            );
+            const earlier = active.records
+                .map(row => toGrant(props(row.get('g'))))
+                .filter(
+                    g =>
+                        g.grantId !== replacement.grantId &&
+                        g.client.id === replacement.client.id &&
+                        g.source.type === 'consentflow' &&
+                        source.type === 'consentflow' &&
+                        g.source.contractUri === source.contractUri
+                );
+            for (const g of earlier) {
+                await tx.run(
+                    `MATCH (g:HcpV1Grant {grantId: $grantId})
+                    SET g.status = 'revoked', g.statusChangedAt = $at`,
+                    { grantId: g.grantId, at }
+                );
+                await recordIn(tx, superseded(g));
+            }
+            return true;
+        });
+    },
+
     async appendEvent(event): Promise<void> {
         await write(tx => recordIn(tx, event));
     },

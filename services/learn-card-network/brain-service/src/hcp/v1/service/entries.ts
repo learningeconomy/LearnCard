@@ -4,6 +4,7 @@
  */
 import {
     disclosableCategories,
+    grantedCategories,
     queryCategories,
     requireWrite,
     resolveActor,
@@ -525,6 +526,54 @@ export const getEntry = (
     input: GetEntryInput
 ): Promise<GetEntryResult> =>
     loggingDenials(deps, caller, { ...input, operation: 'get' }, () => runGet(deps, caller, input));
+
+/** What a client is told about a suggestion it made that the person has not reviewed. */
+export const PENDING_SUGGESTION_NOTE =
+    "Your suggestion is waiting for the person to review it in LearnCard. It won't show up in reads until they accept it.";
+
+export type PendingSuggestion = {
+    ref: string;
+    status: 'pending_suggestion';
+    note: string;
+};
+
+/**
+ * LC-2461: the client reading, by its own ref, a suggestion it made that is still waiting
+ * for the person. Null for anything else, so the caller falls through to `getEntry` and
+ * its usual answer: a ref that is not this grant's, an entry another client suggested, one
+ * the person already accepted or dismissed, and one that does not exist all look the same.
+ * Returns no content, only that the suggestion is pending.
+ */
+export const ownPendingSuggestion = async (
+    deps: HcpV1Deps,
+    caller: HcpV1Caller,
+    input: { grantId: string; ref: string }
+): Promise<PendingSuggestion | null> => {
+    let actor: Actor;
+    try {
+        actor = await resolveActor(deps, caller, input.grantId);
+    } catch {
+        return null;
+    }
+    if (actor.kind !== 'client') return null;
+    const entryId = await deps.store.resolveRef(actor.grant.grantId, input.ref);
+    const record = entryId ? await deps.store.getEntry(actor.subjectDid, entryId) : null;
+    if (
+        !record ||
+        record.header.status !== 'suggested' ||
+        record.current.provenance.submittedByClient.id !== actor.did
+    )
+        return null;
+    // The person, or a narrowed token, may have taken away a category the suggestion is
+    // in. Then it is out of reach like any other ref: null, so the caller gives the usual
+    // denial. A suggest-only category carries `write`, so this keeps suggest-only reads.
+    const reachable = new Set([
+        ...grantedCategories(actor.grant, 'read'),
+        ...grantedCategories(actor.grant, 'write'),
+    ]);
+    if (!record.header.categories.every(category => reachable.has(category))) return null;
+    return { ref: input.ref, status: 'pending_suggestion', note: PENDING_SUGGESTION_NOTE };
+};
 
 const runGet = async (
     deps: HcpV1Deps,

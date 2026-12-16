@@ -9,10 +9,15 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import { openRoute, privateScopedRoute, t } from '@routes';
+import { openRoute, privateScopedRoute, resolveGuardianContext, t } from '@routes';
 
 import { credentialsProcedures } from './credentials/router';
-import { credentialSources, oauthConsentConfig, profileDidWeb } from './ports';
+import {
+    credentialSources,
+    ensureOAuthClientContract,
+    oauthConsentConfig,
+    profileDidWeb,
+} from './ports';
 import {
     ContractOfferInputSchema,
     ContractOfferSchema,
@@ -36,6 +41,7 @@ import {
     OAuthDenyInputSchema,
     OAuthApproveResultSchema,
     OAuthDenyResultSchema,
+    OAuthContractResultSchema,
     QueryInputSchema,
     QueryResultSchema,
     ReviseEntryInputSchema,
@@ -55,7 +61,12 @@ import { HcpV1Error, type HcpV1ErrorType } from './service/errors';
 import { exportContext, listAudit, listOwnEntries } from './service/governance';
 import { createGrant, getContractOffer, getGrant, listGrants, revokeGrant } from './service/grants';
 import { hcpV1Meta } from './service/meta';
-import { approveOAuthRequest, denyOAuthRequest } from './service/oauth-consent';
+import {
+    approveOAuthFromTerms,
+    approveOAuthRequest,
+    denyOAuthRequest,
+    prepareOAuthConsent,
+} from './service/oauth-consent';
 import { createNeo4jHcpV1DepsFactory } from './neo4j-deps';
 
 const depsFor = createNeo4jHcpV1DepsFactory();
@@ -134,6 +145,30 @@ const callerOf = (user: { did: string; profile: { did: string } | null }): HcpV1
     did: user.did,
     subjectDid: user.profile?.did ?? null,
 });
+
+const PARENTAL_APPROVAL_DETAIL =
+    'A parent or guardian must approve this account before it can allow an app to see its info.';
+
+/**
+ * LC-2461: a child can't allow an app without a parent. Refuses a profile whose parental
+ * approval is still pending (`approved === false`), and a guardian-managed child whose
+ * request carries no valid guardian approval (`x-guardian-approval`, as ConsentFlow's
+ * consent requires). For the routes that issue a grant or complete a sign-in with one.
+ */
+const requireParentalApproval = async (ctx: {
+    domain: string;
+    _guardianApprovalToken?: string;
+    user: {
+        profile: (Parameters<typeof resolveGuardianContext>[1] & { approved?: boolean }) | null;
+    };
+}): Promise<void> => {
+    const { profile } = ctx.user;
+    if (!profile) return; // no subject: the service refuses it
+    if (profile.approved === false) throw new HcpV1Error('scope-denied', PARENTAL_APPROVAL_DETAIL);
+    const { isChildAccount, guardianIdentity } = await resolveGuardianContext(ctx, profile);
+    if (isChildAccount && !guardianIdentity)
+        throw new HcpV1Error('scope-denied', PARENTAL_APPROVAL_DETAIL);
+};
 
 const TAGS = ['HCP v1'];
 const READ = 'hcp:read';
@@ -276,7 +311,10 @@ const grantsRouter = t.router({
         })
         .input(CreateGrantInputSchema)
         .output(GrantSchema)
-        .mutation(({ ctx, input }) => createGrant(depsFor(), callerOf(ctx.user), input)),
+        .mutation(async ({ ctx, input }) => {
+            await requireParentalApproval(ctx);
+            return createGrant(depsFor(), callerOf(ctx.user), input);
+        }),
 
     list: hcpRoute
         .meta({
@@ -395,9 +433,59 @@ const oauthRouter = t.router({
         })
         .input(OAuthApproveInputSchema)
         .output(OAuthApproveResultSchema)
+        .mutation(async ({ ctx, input }) => {
+            await requireParentalApproval(ctx);
+            return approveOAuthRequest(
+                depsFor(),
+                callerOf(ctx.user),
+                input,
+                requireOAuthConsentConfig()
+            );
+        }),
+    contract: hcpRoute
+        .meta({
+            openapi: {
+                protect: true,
+                method: 'POST',
+                path: '/hcp/v1/oauth/contract',
+                tags: TAGS,
+                summary: "An HCP OAuth client's ConsentFlow contract",
+                description:
+                    "LearnCard addition (LC-2461), Context Subject only. Verifies the HCP OAuth AS's signed request ticket and returns the ConsentFlow contract the person accepts to let the client in: one per client and set of requested categories, created on first use. Accepting it and issuing the grant from the terms comes before oauth.approveFromTerms.",
+            },
+            requiredScope: WRITE,
+        })
+        .input(OAuthDenyInputSchema)
+        .output(OAuthContractResultSchema)
         .mutation(({ ctx, input }) =>
-            approveOAuthRequest(depsFor(), callerOf(ctx.user), input, requireOAuthConsentConfig())
+            prepareOAuthConsent(callerOf(ctx.user), input, requireOAuthConsentConfig(), contract =>
+                ensureOAuthClientContract(contract, ctx.domain)
+            )
         ),
+    approveFromTerms: hcpRoute
+        .meta({
+            openapi: {
+                protect: true,
+                method: 'POST',
+                path: '/hcp/v1/oauth/approve-from-terms',
+                tags: TAGS,
+                summary: 'Allow an HCP OAuth client from ConsentFlow terms',
+                description:
+                    "LearnCard addition (LC-2461), Context Subject only. Verifies the HCP OAuth AS's signed request ticket, finds the grant the person's ConsentFlow terms issued to the client during this sign-in, and returns the AS URL that completes it. The token follows those terms.",
+            },
+            requiredScope: WRITE,
+        })
+        .input(OAuthDenyInputSchema)
+        .output(OAuthApproveResultSchema)
+        .mutation(async ({ ctx, input }) => {
+            await requireParentalApproval(ctx);
+            return approveOAuthFromTerms(
+                depsFor(),
+                callerOf(ctx.user),
+                input,
+                requireOAuthConsentConfig()
+            );
+        }),
     deny: hcpRoute
         .meta({
             openapi: {

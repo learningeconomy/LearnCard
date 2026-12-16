@@ -1848,6 +1848,8 @@ export const contractsRouter = t.router({
 
             const changes = {
                 terms,
+                // A blank expiresAt ('') clears the expiry, as it always did; omitted means
+                // no change. Callers that only edit terms leave expiresAt out (LC-2462).
                 expiresAt,
                 oneTime,
                 audienceVersion,

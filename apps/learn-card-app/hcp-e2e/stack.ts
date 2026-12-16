@@ -3,10 +3,13 @@
  * MCP sidecar, all on fixed ports so they never land on someone's dev stack.
  * Neo4j comes from outside (CI service container or a local throwaway).
  */
-export const APP_PORT = 3329;
-export const BRAIN_PORT = 4329;
-export const AS_PORT = 18797;
-export const NEO4J_PORT = 27688;
+const port = (name: string, fallback: number) => Number(process.env[name] || fallback);
+
+/** HCP_E2E_*_PORT move the stack off these, e.g. to run beside a local stack already on them. */
+export const APP_PORT = port('HCP_E2E_APP_PORT', 3329);
+export const BRAIN_PORT = port('HCP_E2E_BRAIN_PORT', 4329);
+export const AS_PORT = port('HCP_E2E_AS_PORT', 18797);
+export const NEO4J_PORT = port('HCP_E2E_NEO4J_PORT', 27688);
 
 export const APP_URL = `http://localhost:${APP_PORT}`;
 export const BRAIN_URL = `http://localhost:${BRAIN_PORT}`;

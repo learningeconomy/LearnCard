@@ -761,6 +761,64 @@ export const describeHcpV1StoreContract = (
                 expect(await store.getCredentialLink(SUBJECT, 'b')).toEqual(dismissed);
             });
 
+            it('commitReissue: stores the replacement and supersedes the active predecessor', async () => {
+                const source = {
+                    type: 'consentflow' as const,
+                    contractUri: 'urn:contract:a',
+                    contractVersion: 1,
+                };
+                await store.insertGrant(grant('urn:uuid:p', { source }), audit());
+                await store.insertGrant(
+                    grant('urn:uuid:other', {
+                        source: { ...source, contractUri: 'urn:contract:b' },
+                    }),
+                    audit()
+                );
+                const ok = await store.commitReissue(
+                    grant('urn:uuid:r', { source, issuedAt: at(3) }),
+                    audit(),
+                    'urn:uuid:p',
+                    at(3),
+                    g => audit({ eventType: 'grant.revoked', grantId: g.grantId })
+                );
+                expect(ok).toBe(true);
+                expect(await store.getGrant('urn:uuid:r')).toMatchObject({ status: 'active' });
+                expect(await store.getGrant('urn:uuid:p')).toMatchObject({
+                    status: 'revoked',
+                    statusChangedAt: at(3),
+                });
+                expect(await store.getGrant('urn:uuid:other')).toMatchObject({ status: 'active' });
+            });
+
+            it('commitReissue: a predecessor no longer active leaves no replacement', async () => {
+                const source = {
+                    type: 'consentflow' as const,
+                    contractUri: 'urn:contract:a',
+                    contractVersion: 1,
+                };
+                await store.insertGrant(grant('urn:uuid:p', { source }), audit());
+                await store.transitionGrantStatus('urn:uuid:p', 'revoked', at(2), audit());
+                const ok = await store.commitReissue(
+                    grant('urn:uuid:r', { source, issuedAt: at(3) }),
+                    audit(),
+                    'urn:uuid:p',
+                    at(3),
+                    g => audit({ eventType: 'grant.revoked', grantId: g.grantId })
+                );
+                expect(ok).toBe(false);
+                expect(await store.getGrant('urn:uuid:r')).toBeNull();
+                expect(
+                    await store.commitReissue(
+                        grant('urn:uuid:r2', { source }),
+                        audit(),
+                        'urn:uuid:none',
+                        at(3),
+                        () => audit()
+                    )
+                ).toBe(false);
+                expect(await store.getGrant('urn:uuid:r2')).toBeNull();
+            });
+
             it('insertGrant: a failed event leaves no grant', async () => {
                 await expect(store.insertGrant(grant('urn:uuid:g'), dup())).rejects.toThrow();
                 expect(await store.getGrant('urn:uuid:g')).toBeNull();

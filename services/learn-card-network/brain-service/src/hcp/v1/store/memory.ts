@@ -187,6 +187,33 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
             return true;
         },
 
+        async commitReissue(replacement, issued, predecessorId, at, superseded): Promise<boolean> {
+            const predecessor = grants.get(predecessorId);
+            if (!predecessor || predecessor.status !== 'active') return false;
+            if (grants.has(replacement.grantId)) throw new Error('duplicate grant id');
+            checkEvent(issued);
+            const source = replacement.source;
+            const earlier = [...grants.values()].filter(
+                g =>
+                    g.grantId !== replacement.grantId &&
+                    g.subjectDid === replacement.subjectDid &&
+                    g.status === 'active' &&
+                    g.client.id === replacement.client.id &&
+                    g.source.type === 'consentflow' &&
+                    source.type === 'consentflow' &&
+                    g.source.contractUri === source.contractUri
+            );
+            const events = earlier.map(superseded);
+            events.forEach(checkEvent);
+            grants.set(replacement.grantId, clone(replacement));
+            events.push(clone(issued));
+            for (const [i, g] of earlier.entries()) {
+                grants.set(g.grantId, { ...g, status: 'revoked', statusChangedAt: at });
+                events.push(clone(events[i]!));
+            }
+            return true;
+        },
+
         async appendEvent(event): Promise<void> {
             checkEvent(event);
             events.push(clone(event));

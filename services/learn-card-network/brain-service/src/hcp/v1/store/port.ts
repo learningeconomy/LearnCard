@@ -238,6 +238,22 @@ export interface HcpV1Store {
         event: StoredEvent
     ): Promise<boolean>;
 
+    /**
+     * LC-2462 review: commits a re-issue in one transaction. Locks the predecessor; only if
+     * it is still active does it store the replacement (with its issued event) and revoke
+     * the predecessor and every other active consentflow grant of the same subject to the
+     * same client under the same contract (each with superseded(grant)). Otherwise it
+     * stores nothing and returns false, so a predecessor revoked meanwhile leaves no live
+     * replacement.
+     */
+    commitReissue(
+        replacement: StoredGrant,
+        issued: StoredEvent,
+        predecessorId: string,
+        at: string,
+        superseded: (grant: StoredGrant) => StoredEvent
+    ): Promise<boolean>;
+
     /** An event with no state change of its own (`context.exported`; LC-2422 reads). */
     appendEvent(event: StoredEvent): Promise<void>;
     /** Events for one subject, newest first, filtered before `limit` is applied. */
