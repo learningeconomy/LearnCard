@@ -134,6 +134,7 @@ const notification = {
     },
     to: { did: 'did:user' },
     data: { vcUris: [CRED_URI] },
+    sent: '2026-01-01T00:00:05.000Z',
     read: false,
     archived: false,
 } as unknown as NotificationType;
@@ -209,6 +210,7 @@ describe('NotificationBoostCard claim deep link', () => {
             expectedIssuerDid: ISSUER_DID,
             userDid: 'did:user',
             requestedAt: outstanding.latest.requestedAt,
+            sentAt: '2026-01-01T00:00:05.000Z',
             expectedRequestId: 'req-1',
             wallet: mocks.wallet,
         });
