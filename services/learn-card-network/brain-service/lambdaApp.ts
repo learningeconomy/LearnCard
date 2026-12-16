@@ -8,6 +8,7 @@ import type {
 } from 'aws-lambda';
 import { awsLambdaRequestHandler } from '@trpc/server/adapters/aws-lambda';
 import * as Sentry from '@sentry/serverless';
+import { initBackendSentry } from '@learncard/helpers';
 
 import app from './src/openapi';
 import skillsViewerApp from './src/skills-viewer';
@@ -22,12 +23,6 @@ import { deliverQueuedNotification } from './src/helpers/notificationQueue.helpe
 import { processCampaignDispatchJob } from './src/helpers/campaign-queue.helpers';
 import { startSkillEmbeddingBackfill } from './src/helpers/skill-embedding.helpers';
 import { createOpenApiAwsLambdaHandler } from './src/helpers/shim';
-import {
-    handleTrpcError,
-    sentryBeforeSend,
-    getTracesSampleRate,
-} from './src/helpers/sentry.helpers';
-import { environment } from './src/config/environment';
 import { toServerlessApplication } from './src/helpers/serverlessApplication';
 import { runInboxMaintenance } from './src/helpers/inbox-maintenance.helpers';
 import { purgeExpiredIntegrationEvents } from './src/helpers/integration-events.helpers';
@@ -37,18 +32,7 @@ import {
     withInboxBatchBodyLimit,
 } from './src/helpers/inbox-batch-http.helpers';
 
-Sentry.AWSLambda.init({
-    dsn: environment.SENTRY_DSN,
-    environment: environment.SENTRY_ENV,
-    enabled: Boolean(environment.SENTRY_DSN),
-    tracesSampleRate: getTracesSampleRate(),
-    beforeSend: sentryBeforeSend,
-    integrations: [
-        new Sentry.Integrations.Console(),
-        new Sentry.Integrations.Http({ tracing: true }),
-        new Sentry.Integrations.ContextLines(),
-    ],
-});
+const { handleTrpcError } = initBackendSentry(Sentry);
 
 startSkillEmbeddingBackfill().catch(err =>
     console.error('Skill embedding backfill startup error:', err)
