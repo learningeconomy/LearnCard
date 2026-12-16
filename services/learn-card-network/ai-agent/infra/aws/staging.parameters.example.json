@@ -70,8 +70,8 @@
         "ParameterValue": "arn:aws:secretsmanager:us-east-1:123456789012:secret:learncard/ai-agent/staging/mongo-uri-replace"
     },
     {
-        "ParameterKey": "SentryDsnSecretArn",
-        "ParameterValue": "arn:aws:secretsmanager:us-east-1:123456789012:secret:learncard/ai-agent/staging/sentry-dsn-replace"
+        "ParameterKey": "NonProductionSentryDsnSecretArn",
+        "ParameterValue": ""
     },
     { "ParameterKey": "EnableTriggerSchedules", "ParameterValue": "true" },
     {

@@ -2538,7 +2538,9 @@ jobs:
                     if (!body.observability?.cloudWatchMetrics) {
                       throw new Error('Direct CloudWatch metrics are not enabled');
                     }
-                    if (body.observability?.sentry?.delivery !== 'delivered') {
+                    const sentry = body.observability?.sentry;
+                    const disabledOnStaging = process.env.TARGET_ENVIRONMENT === 'staging' && sentry?.enabled === false;
+                    if (!disabledOnStaging && sentry?.delivery !== 'delivered') {
                       throw new Error('Sentry deployment event was not delivered');
                     }
                   "

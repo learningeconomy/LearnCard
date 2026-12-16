@@ -124,19 +124,17 @@ const readList = (value: string | undefined): string[] => [
     ),
 ];
 
-const isValidSentryDsn = (value: string): boolean => {
+const getSentryProject = (value: string): string | undefined => {
     try {
         const dsn = new URL(value);
-
-        return (
-            ['http:', 'https:'].includes(dsn.protocol) &&
-            Boolean(dsn.username) &&
-            Boolean(dsn.hostname) &&
-            dsn.pathname !== '/'
-        );
+        const path = dsn.pathname.replace(/\/+$/, '');
+        if (['http:', 'https:'].includes(dsn.protocol) && dsn.username && dsn.hostname && path) {
+            return `${dsn.host}${path}`;
+        }
     } catch {
-        return false;
+        return undefined;
     }
+    return undefined;
 };
 export const getModelTokenPricing = (
     config: ServiceConfig,
@@ -367,11 +365,17 @@ export const assertSecurityConfig = (config: ServiceConfig): void => {
         );
     }
 
-    if (config.nodeEnv === 'production' && !config.sentryDsn) {
+    const sentryDsnVariable =
+        config.sentryEnvironment === 'production' ? 'SENTRY_DSN' : 'SENTRY_NON_PROD_DSN';
+    if (
+        config.nodeEnv === 'production' &&
+        config.sentryEnvironment === 'production' &&
+        !config.sentryDsn
+    ) {
         throw new Error('SENTRY_DSN must be set in production.');
     }
-    if (config.sentryDsn && !isValidSentryDsn(config.sentryDsn)) {
-        throw new Error('SENTRY_DSN must be a raw Sentry DSN URL.');
+    if (config.sentryDsn && !getSentryProject(config.sentryDsn)) {
+        throw new Error(`${sentryDsnVariable} must be a raw Sentry DSN URL.`);
     }
 
     if (config.webSearchProvider === 'brave' && !config.braveSearchApiKey) {
@@ -402,6 +406,22 @@ export const assertSecurityConfig = (config: ServiceConfig): void => {
 
 export const getConfig = (): ServiceConfig => {
     const nodeEnv = readString(process.env.NODE_ENV) ?? 'development';
+    const configuredSentryEnvironment = readString(process.env.SENTRY_ENV);
+    // Node's production mode is also used by staging and local production-like runs.
+    const production = nodeEnv === 'production' && configuredSentryEnvironment === 'production';
+    const sentryEnvironment =
+        configuredSentryEnvironment === 'production' && !production
+            ? nodeEnv
+            : (configuredSentryEnvironment ?? (nodeEnv === 'production' ? 'development' : nodeEnv));
+    const productionSentryDsn = readString(process.env.SENTRY_DSN);
+    const nonProductionSentryDsn = readString(process.env.SENTRY_NON_PROD_DSN);
+    if (!production && nonProductionSentryDsn && productionSentryDsn) {
+        const productionProject = getSentryProject(productionSentryDsn);
+        if (productionProject && getSentryProject(nonProductionSentryDsn) === productionProject) {
+            throw new Error('SENTRY_NON_PROD_DSN must not use the production Sentry project.');
+        }
+    }
+    const sentryTraceRateOverride = readString(process.env.SENTRY_TRACES_SAMPLE_RATE);
     const model = readString(process.env.AI_AGENT_MODEL) ?? 'gpt-5.6-luna';
     const walletSeed =
         readString(process.env.AI_AGENT_WALLET_SEED) ??
@@ -450,10 +470,14 @@ export const getConfig = (): ServiceConfig => {
             false
         ),
         deploymentId: readString(process.env.AI_AGENT_DEPLOYMENT_ID),
-        sentryDsn: readString(process.env.SENTRY_DSN),
-        sentryEnvironment: readString(process.env.SENTRY_ENV) ?? readString(process.env.NODE_ENV),
+        sentryDsn: production ? productionSentryDsn : nonProductionSentryDsn,
+        sentryEnvironment,
         sentryRelease: readString(process.env.SENTRY_RELEASE) ?? readString(process.env.GIT_SHA),
-        sentryTracesSampleRate: readOptionalNumber(process.env.SENTRY_TRACES_SAMPLE_RATE),
+        sentryTracesSampleRate: sentryTraceRateOverride
+            ? Number(sentryTraceRateOverride)
+            : production
+              ? 0.1
+              : 0,
         consentFlowContractUri: readString(process.env.AI_AGENT_CONSENT_FLOW_CONTRACT_URI),
         consentFlowAppUrl:
             readString(process.env.AI_AGENT_CONSENT_FLOW_APP_URL) ?? 'https://learncard.app',

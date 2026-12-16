@@ -109,7 +109,40 @@ beforeEach(() => {
 afterAll(() => Sentry.close());
 
 describe('Sentry final SDK envelopes', () => {
-    it('keeps run success and post-run events when trace sampling is zero', async () => {
+    it('does not use a prior Sentry transport when telemetry is disabled or redirected', async () => {
+        const staging = createSentryMemoryTransport();
+        const error = new Error('Provider unavailable');
+        const output = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            initializeObservability({ ...config, sentryDsn: undefined });
+            telemetry().failed(error, 1);
+            await flushObservability();
+            expect(memory.events).toEqual([]);
+
+            initializeObservability(
+                {
+                    ...config,
+                    sentryEnvironment: 'staging',
+                    sentryDsn: 'https://staging@sentry.invalid/2',
+                },
+                staging.transport
+            );
+            telemetry().failed(error, 1);
+            await flushObservability();
+            expect(memory.events).toEqual([]);
+            expect(
+                staging.events.find(event => event.tags?.component === 'agent.run')
+            ).toMatchObject({
+                environment: 'staging',
+                exception: { values: [expect.objectContaining({ value: 'Provider unavailable' })] },
+            });
+        } finally {
+            initializeObservability(config, memory.transport);
+            output.mockRestore();
+        }
+    });
+
+    it('sends no Sentry events for a successful run at zero trace sampling', async () => {
         const result = await runChatRequest({
             body: { messages: [{ role: 'user', content: 'Private request prose' }] },
             ownerDid,
@@ -122,32 +155,31 @@ describe('Sentry final SDK envelopes', () => {
         expect(result.status).toBe(200);
         await result.afterResponse?.();
         await flushObservability();
-        expect(
-            memory.events
-                .filter(event => event.tags?.recordKind !== 'application-log')
-                .map(event => event.message)
-        ).toEqual([
-            'agent.run.started',
-            'agent.model.completed',
-            'agent.run.succeeded',
-            'agent.post-run.started',
-            'agent.post-run.succeeded',
-        ]);
-        const success = memory.events.find(event => event.message === 'agent.run.succeeded');
-        expect(success?.tags).toMatchObject({
-            runId,
-            correlationId: expect.stringMatching(/^sha256:/),
-            ownerId: getOwnerTelemetryId(ownerDid),
-            triggerType: 'interactive',
-            phase: 'main',
-            status: 'succeeded',
-            totalTokens: 30,
-            modelCalls: 1,
-            toolSuccesses: 0,
-            toolFailures: 0,
-        });
-        expect(memory.events.some(event => event.type === 'transaction')).toBe(false);
-        expect(JSON.stringify(memory.events)).not.toMatch(/Private (?:request|response) prose/);
+        expect(memory.events).toEqual([]);
+    });
+
+    it('emits only performance transactions for a successful run with tracing enabled', async () => {
+        initializeObservability({ ...config, sentryTracesSampleRate: 1 }, memory.transport);
+        try {
+            const result = await runChatRequest({
+                body: { messages: [{ role: 'user', content: 'Private request prose' }] },
+                ownerDid,
+                runId,
+                config,
+                provider: successfulProvider,
+                tools: [],
+            });
+            expect(result.status).toBe(200);
+            await result.afterResponse?.();
+            await flushObservability();
+            expect(memory.events.map(event => [event.type, event.transaction])).toEqual([
+                ['transaction', 'LearnCard AI Agent run'],
+                ['transaction', 'LearnCard AI Agent post-run persistence'],
+            ]);
+            expect(JSON.stringify(memory.events)).not.toMatch(/Private (?:request|response) prose/);
+        } finally {
+            initializeObservability(config, memory.transport);
+        }
     });
 
     it('does not forward HTTP completion or arbitrary console output as run logs', async () => {
@@ -162,21 +194,14 @@ describe('Sentry final SDK envelopes', () => {
                 ownerId: getOwnerTelemetryId(ownerDid),
             });
             console.log('PRIVATE_UNSTRUCTURED_CONSOLE', { runId });
-            const run = telemetry();
-            run.started();
             await flushObservability();
-            expect(expectSafeLogStream().map(record => record.event)).toEqual([
-                'agent.run.started',
-            ]);
-            expect(JSON.stringify(memory.events)).not.toMatch(
-                /http\.request\.completed|PRIVATE_UNSTRUCTURED_CONSOLE|\/api\/agent\/run/
-            );
+            expect(memory.events).toEqual([]);
         } finally {
             output.mockRestore();
         }
     });
 
-    it('forwards the full safe model/tool/main/post-run log stream despite SDK event and hint mutations', async () => {
+    it('forwards safe run warnings and errors despite SDK event and hint mutations', async () => {
         const privatePrompt = 'PRIVATE_FULL_LOG_PROMPT';
         const privateArgument = 'PRIVATE_FULL_LOG_ARGUMENT';
         const privateResult = 'PRIVATE_FULL_LOG_RESULT';
@@ -306,69 +331,24 @@ describe('Sentry final SDK envelopes', () => {
             await flushObservability();
             const records = expectSafeLogStream();
             expect(records.map(record => [record.event, record.level])).toEqual([
-                ['agent.run.started', 'info'],
-                ['agent.model.completed', 'info'],
-                ['agent.tool.completed', 'info'],
                 ['agent.tool.completed', 'warn'],
-                ['agent.model.completed', 'info'],
-                ['agent.run.succeeded', 'info'],
-                ['agent.post-run.succeeded', 'info'],
                 ['service.error', 'error'],
-                ['autonomy.occurrence.completed', 'info'],
             ]);
-            expect(records[1]?.fields).toMatchObject({
-                modelCalls: 1,
-                totalTokens: 30,
-                cumulativeTotalTokens: 30,
-                round: 0,
-            });
-            expect(records[2]?.fields).toMatchObject({
-                toolName: 'readApprovedData',
-                success: true,
-                toolSuccesses: 1,
-                toolFailures: 0,
-            });
-            expect(records[3]?.fields).toMatchObject({
+            expect(records[0]?.fields).toMatchObject({
                 toolName: 'recoverableRead',
                 success: false,
                 toolSuccesses: 1,
                 toolFailures: 1,
+                modelCalls: 1,
+                cumulativeTotalTokens: 30,
                 errorType: 'TypeError',
             });
-            for (const record of [records[5], records[6]]) {
-                expect(record?.fields).toMatchObject({
-                    modelCalls: 2,
-                    toolCalls: 2,
-                    toolSuccesses: 1,
-                    toolFailures: 1,
-                    totalTokens: 60,
-                    cumulativeTotalTokens: 60,
-                });
-            }
-            expect(records[6]?.fields.phase).toBe('post-run');
-            expect(records[7]?.fields).toMatchObject({
+            expect(records[1]?.fields).toMatchObject({
                 component: 'http.async-handler',
                 phase: 'post-run',
                 errorType: 'Error',
             });
-            expect(records[8]?.fields).toMatchObject({
-                status: 'succeeded',
-                triggerSource: 'offline',
-                ownerId: getOwnerTelemetryId(ownerDid),
-            });
-            expect(records[8]?.fields.scheduleId).toHaveLength(256);
-            const lifecycleMessages = memory.events
-                .filter(event => event.tags?.recordKind !== 'application-log' && event.message)
-                .map(event => event.message);
-            expect(lifecycleMessages).toEqual([
-                'agent.run.started',
-                'agent.model.completed',
-                'agent.tool.completed',
-                'agent.model.completed',
-                'agent.run.succeeded',
-                'agent.post-run.started',
-                'agent.post-run.succeeded',
-            ]);
+            expect(memory.events.map(event => event.level)).not.toContain('info');
             expect(failures('agent.tool')[0]?.exception?.values?.[0]?.type).toBe('TypeError');
             expect(failures('http.async-handler')[0]?.exception?.values?.[0]?.type).toBe('Error');
             expect(memory.events.some(event => event.type === 'transaction')).toBe(false);
@@ -395,65 +375,6 @@ describe('Sentry final SDK envelopes', () => {
             if (priorSeed === undefined) delete process.env.AI_AGENT_WALLET_SEED;
             else process.env.AI_AGENT_WALLET_SEED = priorSeed;
         }
-    });
-
-    it('does not truncate long emitted tool-log sequences or restart the process-local sequence', async () => {
-        const toolCount = 130;
-        let calls = 0;
-        const result = await runChatRequest({
-            body: { messages: [{ role: 'user', content: 'Offline repeated read' }] },
-            ownerDid,
-            runId,
-            config,
-            tools: [
-                {
-                    name: 'readApprovedData',
-                    description: 'Offline read',
-                    parameters: {},
-                    execute: async () => ({ approved: true }),
-                },
-            ],
-            provider: {
-                complete: async () =>
-                    ++calls === 1
-                        ? {
-                              message: {
-                                  role: 'assistant',
-                                  content: '',
-                                  toolCalls: Array.from({ length: toolCount }, (_, index) => ({
-                                      id: `tool-${index}`,
-                                      name: 'readApprovedData',
-                                      arguments: {},
-                                  })),
-                              },
-                              usage,
-                          }
-                        : { message: { role: 'assistant', content: 'Finished reads' }, usage },
-            },
-        });
-        expect(result.status).toBe(200);
-        await result.afterResponse?.();
-        await flushObservability();
-        const records = expectSafeLogStream();
-        expect(records.map(record => record.event)).toEqual([
-            'agent.run.started',
-            'agent.model.completed',
-            ...Array.from({ length: toolCount }, () => 'agent.tool.completed'),
-            'agent.model.completed',
-            'agent.run.succeeded',
-            'agent.post-run.succeeded',
-        ]);
-        expect(records.at(-1)?.fields).toMatchObject({
-            toolCalls: toolCount,
-            toolSuccesses: toolCount,
-            toolFailures: 0,
-            modelCalls: 2,
-        });
-        const lastSequence = records.at(-1)!.sequence;
-        const nextId = 'd75b5f02-04a5-4db6-b676-f71dc42caf33';
-        telemetry([], nextId).started();
-        await flushObservability();
-        expect(expectSafeLogStream(nextId)[0]?.sequence).toBeGreaterThan(lastSequence);
     });
 
     it('redacts configured LaunchDarkly and Mongo credentials and decoded URI userinfo from errors and causes', async () => {
@@ -490,7 +411,6 @@ describe('Sentry final SDK envelopes', () => {
             ]);
         }
         expect(expectSafeLogStream().map(record => [record.event, record.level])).toEqual([
-            ['agent.run.started', 'info'],
             ['agent.model.failed', 'error'],
             ['agent.run.failed', 'error'],
         ]);
@@ -693,16 +613,11 @@ describe('Sentry final SDK envelopes', () => {
         expect(failures('agent.tool')[0]?.tags).toMatchObject({
             toolName: 'readPrivateData',
             status: 'failed',
-        });
-        expect(
-            memory.events.find(event => event.message === 'agent.run.succeeded')?.tags
-        ).toMatchObject({
             toolFailures: 1,
             toolSuccesses: 0,
             toolCalls: 1,
-            modelCalls: 2,
-            cumulativeTotalTokens: 60,
         });
+        expect(failures('agent.run')).toEqual([]);
         expect(JSON.stringify(memory.events)).not.toMatch(
             /tool-private-argument|private-tool-id|Recovered final private output/
         );
@@ -882,7 +797,7 @@ describe('Sentry final SDK envelopes', () => {
         }
     );
 
-    it('keeps searchSkills literal across lifecycle, application and CloudWatch logs', async () => {
+    it('keeps searchSkills literal in application logs and CloudWatch metrics', async () => {
         const logs = vi.spyOn(console, 'log').mockImplementation(() => undefined);
         const send = vi
             .spyOn(CloudWatchClient.prototype, 'send')
@@ -904,18 +819,7 @@ describe('Sentry final SDK envelopes', () => {
                     .digest('hex')
                     .slice(0, 24)}`,
             ];
-            expect(
-                memory.events
-                    .filter(
-                        event =>
-                            event.message === 'agent.tool.completed' &&
-                            event.tags?.recordKind !== 'application-log'
-                    )
-                    .map(event => event.tags?.toolName)
-            ).toEqual(expectedNames);
-            expect(expectSafeLogStream().map(record => record.fields.toolName)).toEqual(
-                expectedNames
-            );
+            expect(memory.events).toEqual([]);
             const cloudWatch = logs.mock.calls.map(([record]) => record as string);
             expect(
                 cloudWatch
@@ -1162,12 +1066,6 @@ describe('Sentry final SDK envelopes', () => {
             { type: 'Error', value: expect.stringContaining('Wallet method call failed') },
         ]);
         expect(exception).toHaveLength(2);
-        expect(
-            memory.events.find(event => event.message === 'agent.run.succeeded')?.tags
-        ).toMatchObject({
-            toolFailures: 1,
-            modelCalls: 2,
-        });
         expect(failures('agent.run')).toEqual([]);
         expect(JSON.stringify(memory.events)).not.toMatch(
             /SyntheticAmberLark|SyntheticPrivateAssessment|SyntheticPrivateFunction|SyntheticPrivateDirectory|stackPreview|credentialSubject/
@@ -1573,14 +1471,14 @@ describe('Sentry final SDK envelopes', () => {
             return event;
         });
         try {
-            telemetry().started();
+            telemetry().failed(new Error('Backend unavailable'), 1);
             await flushObservability();
             Sentry.captureEvent({ message: 'Unapproved SDK event' }, { data: copiedData });
             await flushObservability();
         } finally {
             active = false;
         }
-        expect(memory.events.some(event => event.message === 'agent.run.started')).toBe(true);
+        expect(failures('agent.run')[0]?.exception?.values?.[0]?.value).toBe('Backend unavailable');
         expect(JSON.stringify(memory.events)).not.toContain(privateValue);
         expect(memory.events.some(event => event.message === 'Unapproved SDK event')).toBe(false);
     });

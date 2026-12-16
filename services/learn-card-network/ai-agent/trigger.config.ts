@@ -44,11 +44,6 @@ export default defineConfig({
                         name: 'AI_AGENT_OUTPUT_TOKEN_COST_USD_PER_MILLION',
                         value: '1.2',
                     },
-                    {
-                        name: 'SENTRY_TRACES_SAMPLE_RATE',
-                        value:
-                            process.env.AI_AGENT_TRIGGER_ENVIRONMENT === 'production' ? '0.1' : '1',
-                    },
                     ...(process.env.GITHUB_SHA
                         ? [
                               {
