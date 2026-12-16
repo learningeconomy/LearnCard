@@ -78,6 +78,11 @@ const messageNavigationSteps = new Set([
     'message-installed-launch-after-reload',
     'unknown-message-route-returns-home',
     'tour-navigates-and-highlights',
+    'tour-preview',
+    'tour-first-heading',
+    'tour-next-click',
+    'tour-launchpad-url',
+    'tour-second-heading',
     'tour-opens-final-control',
 ]);
 const failedOperation = error =>
