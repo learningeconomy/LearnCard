@@ -71,7 +71,7 @@ describe('backend tRPC error telemetry', () => {
         ['BAD_REQUEST', 400],
         ['CONFLICT', 409],
         ['TOO_MANY_REQUESTS', 429],
-        ['SERVICE_UNAVAILABLE', 503],
+        ['TIMEOUT', 408],
     ] as const)(
         'keeps %s responses and trace status, without an error event',
         async (code, status) => {
@@ -96,10 +96,18 @@ describe('backend tRPC error telemetry', () => {
         }
     );
 
-    it.each(['INTERNAL_SERVER_ERROR', 'FUTURE_TRPC_CODE', 'toString'])(
+    it.each([
+        ['INTERNAL_SERVER_ERROR', 500],
+        ['NOT_IMPLEMENTED', 501],
+        ['BAD_GATEWAY', 502],
+        ['SERVICE_UNAVAILABLE', 503],
+        ['GATEWAY_TIMEOUT', 504],
+        ['FUTURE_TRPC_CODE', 500],
+        ['toString', 500],
+    ] as const)(
         'groups %s by code and route without modifying the error or sending context',
-        code => {
-            const { handleTrpcError, captureException, setHttpStatus } = setup();
+        (code, status) => {
+            const { handleTrpcError, captureException, setHttpStatus, options } = setup();
             const error = new TRPCError({
                 code: code as TRPCError['code'],
                 message: 'Dynamic incident detail',
@@ -115,7 +123,9 @@ describe('backend tRPC error telemetry', () => {
             });
             expect(error.name).toBe('TRPCError');
             expect(error.stack).toBe(stack);
-            expect(setHttpStatus).toHaveBeenCalledWith(500);
+            expect(setHttpStatus).toHaveBeenCalledWith(status);
+            const event = { event_id: 'synthetic' };
+            expect(options.beforeSend(event, { originalException: error })).toBe(event);
         }
     );
 

@@ -1,10 +1,11 @@
 import type { TRPCError } from '@trpc/server';
 import { getHTTPStatusCodeFromError } from '@trpc/server/http';
-import { TRPC_ERROR_CODES_BY_KEY } from '@trpc/server/rpc';
 
-const isExpectedTrpcCode = (code: string): boolean =>
-    code !== 'INTERNAL_SERVER_ERROR' &&
-    Object.prototype.hasOwnProperty.call(TRPC_ERROR_CODES_BY_KEY, code);
+const trpcStatus = (error: TRPCError): number => {
+    const status = getHTTPStatusCodeFromError(error);
+    // Unknown codes can collide with inherited properties of tRPC's status map.
+    return Number.isInteger(status) ? status : 500;
+};
 
 type TrpcCapture = {
     captureException: (
@@ -18,17 +19,15 @@ type TrpcErrorOptions = { error: TRPCError; path?: string };
 
 /** Capture an unexpected RPC failure without uploading its request context or modifying it. */
 const handleTrpcError = (sentry: TrpcCapture, { error, path }: TrpcErrorOptions): void => {
-    const expected = isExpectedTrpcCode(error.code);
-    if (!expected) {
+    const status = trpcStatus(error);
+    if (status >= 500) {
         sentry.captureException(error, {
             fingerprint: ['trpc', error.code, path ?? 'unknown'],
             level: 'error',
         });
     }
 
-    sentry
-        .getActiveTransaction()
-        ?.setHttpStatus(expected ? getHTTPStatusCodeFromError(error) : 500);
+    sentry.getActiveTransaction()?.setHttpStatus(status);
 };
 
 // Filter tRPC exceptions that reached other capture paths, not normal Error objects
@@ -42,7 +41,7 @@ const beforeSend = <Event>(
         originalException.name === 'TRPCError' &&
         'code' in originalException &&
         typeof originalException.code === 'string' &&
-        isExpectedTrpcCode(originalException.code)
+        trpcStatus(originalException as TRPCError) < 500
     ) {
         return null;
     }
