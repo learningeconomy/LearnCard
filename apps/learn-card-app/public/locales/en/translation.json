@@ -1,4 +1,13 @@
 {
+    "apiTokenScopes": {
+        "referrer": "Referral Integration",
+        "referrerDescription": "Send referrals, poll requests, and read outcomes permitted by consent.",
+        "contractDataRead": "Contract Data (Read)",
+        "contractDataReadDescription": "Read consented outcomes; does not allow polling requests.",
+        "custom": "Custom scopes",
+        "customDescription": "Enter only the permissions this token needs, separated by spaces.",
+        "invalid": "Use valid resource:action scopes separated by spaces."
+    },
     "wagePresentation": {
         "unitWithCurrency": "{{unit}} · {{currency}}",
         "sourceLabel": "Source: {{source}}",
@@ -542,6 +551,7 @@
     },
     "clrTranscript": {
         "credits": {
+            "sectionTitle": "Credits",
             "earnedNotSuppliedAria": "Earned credits not supplied",
             "earnedNotSupplied": "Earned —",
             "earnedQuantity": "{{value}} earned",
@@ -698,17 +708,27 @@
     },
     "recognitionConnect": {
         "heading": "Connect Recognition",
-        "primaryProfileRequired": "Use your primary LearnCard profile to connect Recognition.",
+        "primaryProfileRequired": "Use your primary LearnCard profile to continue.",
         "switchToPrimaryProfile": "Switch to primary profile",
         "switchingProfile": "Switching profile…",
         "switchProfileError": "Couldn’t switch profiles. Try again.",
-        "profileRequired": "Set up your LearnCard profile before connecting Recognition.",
+        "profileRequired": "Set up your LearnCard profile before connecting a chat app.",
         "personalTitle": "Sends from you",
         "personalDescription": "{{app}} can prepare badges from your personal LearnCard account. You’ll review and confirm each send in LearnCard.",
         "personalAllow": "Connect personal badges",
         "loadMoreOrganizations": "Load more organizations",
         "loadMoreBadges": "Load more badges",
         "description": "{{app}} can draft nominations for the badge you choose. A person still reviews and approves each nomination before the recipient can claim it.",
+        "sessionAwardHeading": "Earn a badge in chat",
+        "sessionAwardDescription": "{{app}} can offer you the “{{badge}}” badge from {{organization}} when you meet its requirements. You choose whether to claim it.",
+        "allowSessionAward": "Allow badge offers",
+        "sessionDesignHeading": "Earn new badges in chat",
+        "sessionDesignChatApp": "Chat app",
+        "sessionDesignIssuer": "Badge issuer",
+        "sessionDesignDescription": "The chat app can create badges from this issuer and offer them to you when you demonstrate a skill in chat. It sends LearnCard a short summary of what you demonstrated, which LearnCard keeps with the offer. You choose whether to claim each badge.",
+        "sessionDesignWeeklyLimit": "Your weekly badge offer limit",
+        "allowSessionDesign": "Allow badge creation and offers",
+        "allowNominations": "Allow draft nominations",
         "invalidRequest": "This connection link is invalid or has expired. Start again from your chat app.",
         "loading": "Loading connection request…",
         "loadError": "Couldn’t load this request. Try again or start a new request from your chat app.",
@@ -3160,9 +3180,9 @@
             "criteria": "Criteria",
             "recipientName": "{{name}} (@{{profileId}})",
             "pageTitle": "Recognition",
-            "title": "Friday approval settings",
+            "title": "Scheduled approval settings",
             "sessionTitle": "Session award settings",
-            "appliesToNew": "Changes apply to new Friday nominations.",
+            "appliesToNew": "Changes apply to new scheduled nominations.",
             "appliesToSession": "These settings apply to future nominations from this chat connection.",
             "open": "Open settings page",
             "requireHuman": "Require human approval",
@@ -3173,18 +3193,18 @@
             "removeRecipient": "@{{profileId}} (remove to save)",
             "publishTemplate": "Publish a badge template to make it available here.",
             "recipients": "Eligible recipients",
-            "openFridayReview": "Open a Friday review in LearnCard to choose eligible recipients.",
+            "openFridayReview": "Open a scheduled batch review in LearnCard to choose eligible recipients.",
             "openSessionReview": "Open a session nomination in LearnCard to confirm the learner.",
-            "chooseNewRecipients": "Choose new recipients from a Friday nominations batch.",
+            "chooseNewRecipients": "Choose new recipients from a batch of scheduled nominations.",
             "chooseSessionRecipient": "Choose the learner from the session nomination.",
             "weeklyLimit": "Maximum badges per week",
             "weeklyLimitHint": "Enter a number from 1 to {{limit}}.",
             "saving": "Saving…",
             "save": "Save settings",
-            "saved": "Friday approval settings saved.",
+            "saved": "Scheduled approval settings saved.",
             "reloadOutcome": "We couldn’t confirm the current settings. Reload settings and check your choices before saving.",
             "reload": "Reload settings",
-            "loading": "Loading Friday approval settings…",
+            "loading": "Loading scheduled approval settings…",
             "loadError": "Could not load approval settings.",
             "retry": "Retry settings",
             "unavailableFromReview": "Approval settings are unavailable from this review.",
@@ -3199,10 +3219,10 @@
             "changedTemplateReview": "Automatic approval uses the previously confirmed badge version until you confirm these details.",
             "newRecipientReview": "Confirm this recipient before saving.",
             "changedRecipientReview": "Confirm the current recipient before using this account for automatic approval.",
-            "recipientNeedsBatch": "Open a Friday review to confirm the current recipient."
+            "recipientNeedsBatch": "Open a scheduled batch review to confirm the current recipient."
         },
         "approvedAutomatically": "Approved automatically",
-        "automaticApprovals": "Friday badge nominations approved automatically",
+        "automaticApprovals": "Scheduled badge nominations approved automatically",
         "backToNotifications": "Back to Notifications",
         "claimBadge": "Claim badge",
         "claimError": "Could not open your badge claim. Try again.",
@@ -4212,6 +4232,7 @@
             "deleteCredentialError": "Error deleting credential: unable to locate record ID.",
             "shareLinkCopied": "Share link copied to clipboard",
             "shareLinkCopyFailed": "Unable to copy share link to clipboard",
+            "clrEndorsementsUnavailable": "Your link works, but endorsements on included achievements could not be added.",
             "shareLinkGenerationFailed": "We couldn’t create a share link. Please try again.",
             "templateIdCopied": "Template ID copied to clipboard",
             "templateIdCopyFailed": "Unable to copy template ID to clipboard",
@@ -4944,6 +4965,26 @@
     },
     "endorsement": {
         "optional": "Optional",
+        "child": {
+            "title": "Endorsements",
+            "count": "Endorsements: {{count}}",
+            "wholeRecordTitle": "Endorsements of the entire learning record",
+            "requested": "<0>{{name}}</0> has requested your endorsement for one item in their learning record.",
+            "partOf": "Part of {{title}}",
+            "issuedBy": "Issued by {{issuer}}",
+            "supportingEvidence": "Supporting evidence",
+            "unavailable": "You can’t request an endorsement for this item.",
+            "view": "View Endorsement",
+            "entryActions": "Actions for {{name}}’s endorsement",
+            "show": "Show endorsement",
+            "hide": "Hide endorsement",
+            "delete": "Delete endorsement…",
+            "confirmDelete": "Delete {{name}}’s endorsement?",
+            "unknownEndorser": "Unknown endorser",
+            "saveFailed": "Couldn’t update this endorsement. Try again.",
+            "publishFailed": "Endorsement accepted. Couldn’t confirm that it’s visible on links. Check its visibility from the item.",
+            "loadFailed": "Couldn’t load endorsements. Try again."
+        },
         "button": {
             "request": "Request Endorsement"
         },
@@ -5004,10 +5045,12 @@
         "request": {
             "header": {
                 "title": "Endorsement Request",
-                "text": "Send a request to someone who can vouch for your {{categoryType}}, <0>{{title}}</0>."
+                "text": "Send a request to someone who can vouch for your {{categoryType}}, <0>{{title}}</0>.",
+                "childText": "Send a request to someone who can vouch for <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "How do you want to send it?",
+                "childDisclosure": "This link shares this credential and the title of its learning record, but not the rest of the record.",
                 "copyLink": "Copy Link",
                 "generating": "Generating...",
                 "getCode": "Get Code",
@@ -5078,6 +5121,7 @@
             "confirm": "Yes, Delete"
         },
         "viewRequest": {
+            "dismiss": "Dismiss",
             "ok": "OK",
             "errorOpening": "We couldn't open this credential. Please try again."
         }
@@ -10923,6 +10967,8 @@
         "preview": "Preview",
         "preparing": "Preparing preview…",
         "previewTitle": "Review before publishing",
+        "endorsementsUnavailable": "Some item endorsements couldn’t be included. You can still publish the link without them.",
+        "retryingEndorsements": "Adding endorsements…",
         "previewHint": "This is exactly what the recipient will see. Nothing is published yet.",
         "previewHeading": "Recipient preview",
         "edit": "Edit",
@@ -11289,6 +11335,113 @@
         "loadingTitle": "Preparing your request",
         "loadingDescription": "Checking the details you can share.",
         "returnToApp": "Return to app"
+    },
+    "myInfo": {
+        "progress": "{{filled}}/8 areas filled",
+        "progressHint": "Add 2 things to an area to fill it.",
+        "progressLabel": "{{filled}} of 8 areas filled",
+        "hub": {
+            "summary": "{{count}} things saved across {{areas}} areas",
+            "summaryOneArea": "{{count}} things saved in 1 area",
+            "summaryOne": "1 thing saved in 1 area",
+            "suggestionsWaiting": "{{count}} suggestions waiting for you",
+            "suggestionsWaitingOne": "1 suggestion waiting for you",
+            "review": "Review my info"
+        },
+        "suggestionsTitle": "Suggestions",
+        "suggestionsCount": "{{count}} new",
+        "suggestedFor": "{{app}} suggested this for {{area}}",
+        "seenBy": "Seen by {{apps}}",
+        "seenByNone": "Not shared",
+        "addPlaceholder": "Tell it something true about you",
+        "add": "Add",
+        "addLabel": "Add to {{area}}",
+        "private": "Private",
+        "privateStatus": "Off for every app until you turn it on",
+        "chipAdded": "Added",
+        "chipAddedLabel": "{{text}}, already added",
+        "chipPrefilled": "Added to the box. Press Add to save.",
+        "duplicate": "This is already in {{area}}.",
+        "saved": "Saved to your info",
+        "count": "{{count}} entries",
+        "countOne": "1 entry",
+        "countFilled": "{{count}} entries, filled",
+        "area": {
+            "howITalk": {
+                "title": "How I like to talk",
+                "subtitle": "Style, format and language"
+            },
+            "goalsLimits": {
+                "title": "Goals & limits",
+                "subtitle": "What I'm aiming for and my time"
+            },
+            "howILearn": {
+                "title": "How I learn",
+                "subtitle": "What I've mastered, pace and preferences"
+            },
+            "myWork": {
+                "title": "My work",
+                "subtitle": "Role, tools and how I work"
+            },
+            "whatICareAbout": {
+                "title": "What I care about",
+                "subtitle": "Values and content boundaries"
+            },
+            "mySchedule": {
+                "title": "My schedule",
+                "subtitle": "Availability and scheduling rules"
+            },
+            "whereIAm": {
+                "title": "Where I am",
+                "subtitle": "Places and travel limits"
+            },
+            "accessWellbeing": {
+                "title": "Access & wellbeing",
+                "subtitle": "Accessibility needs — kept private by default"
+            }
+        },
+        "chip": {
+            "howITalk": {
+                "1": "Keep answers short and skimmable",
+                "2": "Explain with examples before theory",
+                "3": "My first language is…"
+            },
+            "goalsLimits": {
+                "1": "This year I want to…",
+                "2": "I have about 20 minutes a day",
+                "3": "My top priority right now is…"
+            },
+            "howILearn": {
+                "1": "I learn best by doing",
+                "2": "I’m new to…",
+                "3": "I already know…"
+            },
+            "myWork": {
+                "1": "I work as a…",
+                "2": "I use Slack and Google Docs daily",
+                "3": "My team is…"
+            },
+            "whatICareAbout": {
+                "1": "Please avoid…",
+                "2": "I care deeply about…",
+                "3": "Never suggest…"
+            },
+            "mySchedule": {
+                "1": "I’m usually free…",
+                "2": "Don’t plan anything before…",
+                "3": "My time zone is…"
+            },
+            "whereIAm": {
+                "1": "I live in…",
+                "2": "I travel to … often",
+                "3": "Keep suggestions local to…"
+            },
+            "accessWellbeing": {
+                "1": "Larger text helps me",
+                "2": "I use a screen reader",
+                "3": "Give me extra time on…"
+            }
+        }
     },
     "hcp": {
         "title": "Apps that can see your info",

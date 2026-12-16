@@ -6,7 +6,13 @@ import {
     type RecognitionSessionAwardEnrollment,
 } from './batch-card';
 import { createRecognitionMcpAuth, type RecognitionMcpAuthOptions } from './auth';
-import type { RecognitionAuthorBrain, RecognitionBatchBrain, RecognitionBrain } from './brain';
+import { createAutonomousAwardTool } from './autonomous-award';
+import type {
+    RecognitionAuthorBrain,
+    RecognitionBatchBrain,
+    RecognitionBrain,
+    RecognitionSessionDesignBrain,
+} from './brain';
 import { createPersonalBadgePreview } from './personal-badge';
 import { recognitionTemplatePreviewCard } from './template-preview-card';
 import { createRecognitionMcpTools } from './tools';
@@ -16,7 +22,12 @@ type CreateRecognitionMcpAppOptions = {
     brain: RecognitionBrain;
     authorBrain?: RecognitionAuthorBrain;
     batchReview?: { brain: RecognitionBatchBrain; siteOrigin: string };
-    sessionAward?: RecognitionSessionAwardEnrollment;
+    sessionAward?: RecognitionSessionAwardEnrollment & { learnerOnly?: boolean };
+    sessionDesign?: {
+        grantId: string;
+        siteOrigin: string;
+        brain: RecognitionSessionDesignBrain;
+    };
     personalSend?: { siteOrigin: string };
     onEvent?: (level: McpLogLevel, event: McpEvent) => void;
 };
@@ -27,6 +38,7 @@ export const createRecognitionMcpApp = ({
     authorBrain,
     batchReview,
     sessionAward,
+    sessionDesign,
     personalSend,
     onEvent,
 }: CreateRecognitionMcpAppOptions) => {
@@ -59,7 +71,18 @@ export const createRecognitionMcpApp = ({
     const personal = personalSend && createPersonalBadgePreview(personalSend.siteOrigin);
     if (personal) uiResources.push(personal.resource);
     const mcpAuth = createRecognitionMcpAuth(auth);
-    const allTools = personal ? [...tools, personal.tool] : tools;
+    const autonomousTool =
+        sessionDesign &&
+        createAutonomousAwardTool(
+            sessionDesign.grantId,
+            sessionDesign.siteOrigin,
+            sessionDesign.brain
+        );
+    const allTools = [
+        ...tools,
+        ...(personal ? [personal.tool] : []),
+        ...(autonomousTool ? [autonomousTool] : []),
+    ];
 
     return createMcpApp({
         serverInfo: { name: 'learncard-recognition', version: '0.1.0' },
@@ -67,9 +90,23 @@ export const createRecognitionMcpApp = ({
         allowedOrigins: [new URL(mcpAuth.baseUrl).origin],
         tools: authInfo => {
             if (!authInfo) return allTools;
-            if (authInfo.extra?.personalProfileId !== undefined)
+            if (authInfo.extra?.personalProfileId !== undefined) {
                 return personal ? [personal.tool] : [];
-            return tools;
+            }
+
+            const grantId = authInfo.extra?.grantId;
+            if (autonomousTool && sessionDesign?.grantId === grantId) {
+                return [autonomousTool];
+            }
+            if (!sessionAward?.learnerOnly) return tools;
+            if (grantId === sessionAward.grantId) {
+                return tools.filter(
+                    tool =>
+                        tool.name === 'list_recognition_templates' ||
+                        tool.name === 'award_session_badge'
+                );
+            }
+            return tools.filter(tool => tool.name !== 'award_session_badge');
         },
         uiResources,
         onEvent,

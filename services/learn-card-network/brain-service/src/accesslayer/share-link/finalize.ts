@@ -233,6 +233,9 @@ export const finalizeReservation = async (
                             ? reservation.operationId
                             : share.activeObjectOperationId,
                         activeContentHash: reservation.contentHash ?? share.activeContentHash,
+                        activeEnvelopeIv: reservation.objectRef
+                            ? (reservation.envelopeIv ?? null)
+                            : (share.activeEnvelopeIv ?? null),
                         activeContentBytes: reservation.contentBytes ?? share.activeContentBytes,
                         activeRecoveryHash: reservation.recoveryHash ?? share.activeRecoveryHash,
                         lastOperationId: reservation.operationId,

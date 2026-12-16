@@ -1,6 +1,7 @@
 import type { VC } from '@learncard/types';
 import type { ClrVerificationSnapshot } from 'learn-card-base/helpers/credentials/clr/verification.types';
 import type { ClrVerificationSession } from '../clr-transcript/useClrVerification';
+import type { ClrEndorsementView } from './ClrChildEndorsements';
 import type {
     ClrTranscriptDisplayModel,
     ClrLayoutKind,
@@ -20,6 +21,7 @@ export interface ClrRendererProps {
     insetTop?: boolean;
     verificationSession?: ClrVerificationSession;
     onViewDetails?: () => void;
+    endorsementView?: ClrEndorsementView;
 }
 
 /** Derived once per display model and shared by the renderer's composed views. */

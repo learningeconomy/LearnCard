@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
@@ -24,9 +24,8 @@ import {
     createRecognitionAuthorBrain,
     createRecognitionBrain,
     createRecognitionMcpApp,
-    createFridayFileStore,
-    runFridayRecognition,
 } from '../src';
+import { submitRecognitionNominations } from '../src/submit-nominations';
 import { createChatGptPilotBrowser } from './chatgpt-pilot-browser';
 import { createChatGptPilotOAuth } from './chatgpt-pilot-oauth';
 import { startRecognitionClaimSigner } from './claim-signing-fixture';
@@ -42,10 +41,9 @@ const getFile = async (path: string) =>
         return undefined;
     });
 
-const friday = new Date('2026-12-04T15:10:00Z');
-const repository = 'demo/engineering-ladder';
 const recipientName = 'Pilot learner';
-const label = 'recognition:l4';
+const scheduleAgentClientId = 'pilot-schedule-agent';
+const fixtureEvidence = 'https://github.com/demo/engineering-ladder/pull/42';
 
 it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
     'runs the interactive ChatGPT pilot against the disposable LearnCard network',
@@ -71,7 +69,7 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
         let signer: Awaited<ReturnType<typeof startRecognitionClaimSigner>> | undefined;
         let appServer: ReturnType<ReturnType<typeof express>['listen']> | undefined;
         const initialFridayGrant = environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID;
-        let fridayDraftId: string | undefined;
+        let scheduledDraftId: string | undefined;
         const readNotices = async () => {
             const keys = await redis.keys('e2e:notification-queue:*');
             if (!keys.length) return [];
@@ -142,7 +140,7 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                 brainUrl,
                 getBrainCredential: async ({ grantId, clientId }) =>
                     grantId === draftGrant?.id &&
-                    (clientId === 'pilot-friday-runner' || (await oauth.getClient(clientId)))
+                    (clientId === scheduleAgentClientId || (await oauth.getClient(clientId)))
                         ? draftGrant.token
                         : null,
             });
@@ -277,63 +275,54 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                         )
                             throw new Error('Select the published L4 badge from the chat.');
                         const id = await owner.invoke.addAuthGrant({
-                            name: 'Friday L4 nominations',
+                            name: 'Scheduled L4 nominations',
                             scope: `recognition:draft:${boostId}`,
                         });
                         draftGrant = { id, token: await owner.invoke.getAPITokenForAuthGrant(id) };
                         environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = id;
-                        const result = await runFridayRecognition(
+                        const binding = { grantId: id, clientId: scheduleAgentClientId };
+                        const batch = await submitRecognitionNominations(nominationBrain, binding, [
                             {
-                                schedule: {
-                                    id: 'engineering-ladder',
-                                    hourUTC: 15,
-                                    repository,
-                                    boostId,
-                                    nominationLabel: label,
-                                    contributorProfiles: { 'pilot-engineer': recipientId },
-                                    binding: { grantId: id, clientId: 'pilot-friday-runner' },
-                                },
-                                source: async () => [
-                                    {
-                                        repository,
-                                        number: 42,
-                                        mergedAt: '2026-12-03T15:00:00Z',
-                                        authorLogin: 'pilot-engineer',
-                                        labels: [label],
-                                    },
-                                ],
-                                store: createFridayFileStore(`${pilotDirectory}/friday-state`),
-                                brain: nominationBrain,
+                                boostId,
+                                recipientProfileId: recipientId,
+                                evidenceRefs: [fixtureEvidence],
+                                idempotencyKey: createHash('sha256')
+                                    .update(`${id}:${boostId}:${recipientId}:${fixtureEvidence}`)
+                                    .digest('hex'),
                             },
-                            friday
-                        );
-                        if (result.status !== 'awaiting_approval')
-                            throw new Error('Friday nominations were empty.');
+                        ]);
+                        expect(batch.nominations).toMatchObject([
+                            { recipientProfileId: recipientId, status: 'pending' },
+                        ]);
                         expect(await recipient.invoke.getReceivedCredentials()).toEqual([]);
                         expect(await readNotices()).toContainEqual(
                             expect.objectContaining({
                                 type: 'RECOGNITION_REVIEW_PENDING',
                                 to: expect.objectContaining({ profileId: ownerId }),
-                                data: { metadata: { recognitionBatchId: result.batch.batchId } },
+                                data: { metadata: { recognitionBatchId: batch.batchId } },
                             })
                         );
-                        const batch = await nominationBrain.getBatchStatus(
-                            { grantId: id, clientId: 'pilot-friday-runner' },
-                            { batchId: result.batch.batchId }
-                        );
-                        fridayDraftId = batch.nominations.find(
+                        await expect(
+                            nominationBrain.getBatchStatus(binding, { batchId: batch.batchId })
+                        ).resolves.toEqual(batch);
+                        scheduledDraftId = batch.nominations.find(
                             item => item.recipientProfileId === recipientId
                         )?.draftId;
-                        if (!fridayDraftId)
+                        if (!scheduledDraftId)
                             throw new Error('The intended learner has no nomination.');
-                        const claimEntry = new URL(`/recognition/claim/${fridayDraftId}`, origin)
+                        const claimEntry = new URL(`/recognition/claim/${scheduledDraftId}`, origin)
                             .href;
                         await writeFile(
                             batchPath,
-                            JSON.stringify({ ...result.batch, claimEntry }),
+                            JSON.stringify({
+                                batchId: batch.batchId,
+                                draftCount: batch.draftCount,
+                                expiresAt: batch.expiresAt,
+                                claimEntry,
+                            }),
                             { mode: 0o600 }
                         );
-                        console.log('Friday nomination batch is ready for human review.');
+                        console.log('The scheduled nomination batch is ready for human review.');
                     }
                 }
                 await wait(500);
@@ -345,7 +334,7 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                 expect.objectContaining({
                     type: 'RECOGNITION_CLAIM_READY',
                     to: expect.objectContaining({ profileId: recipientId }),
-                    data: { metadata: { recognitionDraftId: fridayDraftId } },
+                    data: { metadata: { recognitionDraftId: scheduledDraftId } },
                 })
             );
         } finally {

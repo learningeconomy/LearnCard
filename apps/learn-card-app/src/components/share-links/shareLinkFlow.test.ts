@@ -113,6 +113,52 @@ describe('share publication boundary', () => {
             proofPurpose: 'authentication',
         });
     });
+    const failClrRegistration = (wallet: ReturnType<typeof mockWallet>) => {
+        const learner = 'did:web:network.example.test:users:learner';
+        const child = {
+            ...fixtureCredential,
+            type: ['VerifiableCredential', 'AchievementCredential'],
+            credentialSubject: { id: learner },
+        };
+        const clr = {
+            ...fixtureCredential,
+            type: ['VerifiableCredential', 'ClrCredential'],
+            credentialSubject: { id: learner, verifiableCredential: [child] },
+        };
+        vi.mocked(wallet.read.get).mockResolvedValue(clr);
+        vi.mocked(wallet.invoke.getProfile).mockResolvedValue({ profileId: 'owner', did: learner });
+        wallet.invoke.registerClrEndorsementShare = vi.fn().mockRejectedValue(new Error('secret'));
+        return clr;
+    };
+
+    it('prepares the original encrypted share when late CLR grant registration fails', async () => {
+        const wallet = mockWallet();
+        const clr = failClrRegistration(wallet);
+        const prepared = await prepareShare(wallet, ['source'], 'Title', '');
+        const payload = (await decryptSharePayload({
+            shareId: prepared.input.id,
+            contentVersion: 1,
+            key: prepared.key,
+            envelope: prepared.input.envelope,
+        })) as { presentation: { verifiableCredential: VC[] } };
+        expect(payload.presentation.verifiableCredential).toEqual([clr]);
+        const register = vi.mocked(wallet.invoke.registerClrEndorsementShare);
+        expect(register).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                share: {
+                    kind: 'managed',
+                    id: prepared.input.id,
+                    contentVersion: 1,
+                    envelopeIv: prepared.input.envelope.iv,
+                },
+            })
+        );
+        expect(prepared.retryEndorsements).toBeDefined();
+        register.mockResolvedValue({ ok: true });
+        await prepared.retryEndorsements!(wallet);
+        expect(register.mock.calls[1]).toEqual(register.mock.calls[0]);
+        expect(wallet.invoke.issuePresentation).toHaveBeenCalledOnce();
+    });
     it('signs manual categories in click order and leaves original credentials unchanged', async () => {
         const wallet = mockWallet();
         const secondCredential = { ...fixtureCredential, id: 'urn:credential:two' };
@@ -169,74 +215,94 @@ describe('share publication boundary', () => {
         await prepareShare(wallet, ['source'], 'Title', '');
         expect(wallet.read.get).toHaveBeenCalledTimes(1);
     });
-    it('replaces content at the same link id and key with the next content version', async () => {
-        const wallet = mockWallet();
-        const key = 'A'.repeat(43);
-        const updated = await prepareShareUpdate(
-            wallet,
-            {
-                id: 'A'.repeat(22),
-                title: 'Old title',
-                selectedCount: 1,
-                version: 4,
-                contentVersion: 2,
-                status: 'active',
-                contentState: 'finalized',
-                createdAt: '2026-09-20T00:00:00.000Z',
-                updatedAt: '2026-09-21T00:00:00.000Z',
-                expiresAt: null,
-                stoppedAt: null,
-                lastViewedAt: null,
-                passcodeProtected: true,
-                notifyOnView: true,
-                minorPolicy: {
-                    isMinor: false,
-                    policyResolved: true,
-                    defaultExpiryDays: 365,
-                    viewCountingEnabled: true,
+    it.each([false, true])(
+        'replaces content at the next version (failed registration: %s)',
+        async failed => {
+            const wallet = mockWallet();
+            if (failed) failClrRegistration(wallet);
+            const key = 'A'.repeat(43);
+            const updated = await prepareShareUpdate(
+                wallet,
+                {
+                    id: 'A'.repeat(22),
+                    title: 'Old title',
+                    selectedCount: 1,
+                    version: 4,
+                    contentVersion: 2,
+                    status: 'active',
+                    contentState: 'finalized',
+                    createdAt: '2026-09-20T00:00:00.000Z',
+                    updatedAt: '2026-09-21T00:00:00.000Z',
+                    expiresAt: null,
+                    stoppedAt: null,
+                    lastViewedAt: null,
+                    passcodeProtected: true,
+                    notifyOnView: true,
+                    minorPolicy: {
+                        isMinor: false,
+                        policyResolved: true,
+                        defaultExpiryDays: 365,
+                        viewCountingEnabled: true,
+                    },
                 },
-            },
-            {
-                protocol: 'lc-share-recovery/v1',
-                shareId: 'A'.repeat(22),
-                ownerProfileId: 'owner',
-                createdAt: '2026-09-20T00:00:00.000Z',
-                latest: { contentVersion: 2, key },
-                selection: [{ ref: 'private:credential', order: 0 }],
-                endorsements: [],
-            },
-            ['private:credential'],
-            'Updated title',
-            '',
-            { passcode: '86428642', notifyOnView: false, credentialCategories: ['Achievement'] }
-        );
+                {
+                    protocol: 'lc-share-recovery/v1',
+                    shareId: 'A'.repeat(22),
+                    ownerProfileId: 'owner',
+                    createdAt: '2026-09-20T00:00:00.000Z',
+                    latest: { contentVersion: 2, key },
+                    selection: [{ ref: 'private:credential', order: 0 }],
+                    endorsements: [],
+                },
+                ['private:credential'],
+                'Updated title',
+                '',
+                { passcode: '86428642', notifyOnView: false, credentialCategories: ['Achievement'] }
+            );
 
-        expect(updated.key).toBe(key);
-        expect(updated.input).toMatchObject({
-            id: 'A'.repeat(22),
-            expectedVersion: 4,
-            contentVersion: 3,
-            title: 'Updated title',
-            note: null,
-            passcode: '86428642',
-            notifyOnView: false,
-        });
-        const payload = (await decryptSharePayload({
-            shareId: updated.input.id,
-            contentVersion: 3,
-            key,
-            envelope: updated.input.envelope!,
-        })) as {
-            contentVersion: number;
-            presentation: { lcCredentialCategories: (string | null)[] };
-        };
-        expect(payload.presentation.lcCredentialCategories).toEqual(['Achievement']);
-        expect(payload.contentVersion).toBe(3);
-        expect(wallet.invoke.createDagJwe).toHaveBeenCalledWith(
-            expect.objectContaining({ latest: { contentVersion: 3, key } }),
-            ['did:example:owner']
-        );
-    });
+            if (failed) {
+                const register = vi.mocked(wallet.invoke.registerClrEndorsementShare);
+                register.mockResolvedValue({ ok: true });
+                await updated.retryEndorsements!(wallet);
+                expect(register.mock.calls[1]).toEqual(register.mock.calls[0]);
+                expect(register).toHaveBeenLastCalledWith(
+                    expect.objectContaining({
+                        share: {
+                            kind: 'managed',
+                            id: updated.input.id,
+                            contentVersion: 3,
+                            envelopeIv: updated.input.envelope?.iv,
+                        },
+                    })
+                );
+            }
+            expect(updated.key).toBe(key);
+            expect(updated.input).toMatchObject({
+                id: 'A'.repeat(22),
+                expectedVersion: 4,
+                contentVersion: 3,
+                title: 'Updated title',
+                note: null,
+                passcode: '86428642',
+                notifyOnView: false,
+            });
+            const payload = (await decryptSharePayload({
+                shareId: updated.input.id,
+                contentVersion: 3,
+                key,
+                envelope: updated.input.envelope!,
+            })) as {
+                contentVersion: number;
+                presentation: { lcCredentialCategories: (string | null)[] };
+            };
+            expect(payload.presentation.lcCredentialCategories).toEqual(['Achievement']);
+            expect(payload.contentVersion).toBe(3);
+            expect(wallet.invoke.createDagJwe).toHaveBeenCalledWith(
+                expect.objectContaining({ latest: { contentVersion: 3, key } }),
+                ['did:example:owner']
+            );
+        }
+    );
     it('preserves the existing signed presentation on metadata-only updates', async () => {
         const wallet = mockWallet();
         const original = await prepareShare(

@@ -1,10 +1,8 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -43,9 +41,8 @@ import {
     RECOGNITION_DRAFT_SCOPE,
 } from '../src';
 import { createFridayRecognitionBrain } from '../src/brain';
-import { runFridayRecognition, type FridayRunnerOptions } from '../src/friday-nominations';
-import { createFridayFileStore } from '../src/friday-store';
 import { createRecognitionStagingApp } from '../src/staging';
+import { submitRecognitionNominations } from '../src/submit-nominations';
 import { runCodexRecognitionDemo } from './codex-demo';
 import { startRecognitionClaimSigner } from './claim-signing-fixture';
 
@@ -385,7 +382,6 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
         expect(ttl).toBeLessThanOrEqual(3600);
         expect(await recipient.invoke.getReceivedCredentials()).toEqual([]);
 
-        const fridayState = await mkdtemp(join(tmpdir(), 'learncard-recognition-friday-'));
         const fixtureEvidence = 'https://github.com/demo/engineering/pull/42';
         const delegate = claimDemo
             ? await initLearnCard({
@@ -406,122 +402,85 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
             // config still uses the registered loopback signing authority.
             vi.stubEnv('NODE_ENV', 'test');
         }
-        let scheduledBatchId: string;
-        let scheduledDraftId: string;
-        let otherScheduledDraftId: string | undefined;
-        try {
-            const friday = new Date('2026-12-04T15:10:00Z');
-            const scheduledReceipts: RecognitionDraftReceipt[] = [];
-            const run = (source: FridayRunnerOptions['source']) =>
-                runFridayRecognition(
-                    {
-                        schedule: {
-                            id: 'engineering-recognition',
-                            hourUTC: 15,
-                            repository: 'demo/engineering',
-                            boostId,
-                            nominationLabel: 'recognition:l4',
-                            contributorProfiles: delegate
-                                ? { engineer: recipientProfileId, teammate: delegateProfileId }
-                                : { engineer: recipientProfileId },
-                            binding,
-                        },
-                        source,
-                        store: createFridayFileStore(fridayState),
-                        brain: {
-                            ...brainAdapter,
-                            draftRecognition: async (...args) => {
-                                const receipt = await brainAdapter.draftRecognition(...args);
-                                scheduledReceipts.push(receipt);
-                                if (scheduledReceipts.length === 1) {
-                                    throw new Error('Simulated lost draft response');
-                                }
-                                return receipt;
-                            },
-                        },
-                    },
-                    friday
-                );
-
-            await expect(
-                run(async () => [
-                    {
-                        repository: 'demo/engineering',
-                        number: 42,
-                        mergedAt: '2026-12-03T15:00:00Z',
-                        authorLogin: 'engineer',
-                        labels: ['recognition:l4'],
-                    },
-                    ...(delegate
-                        ? [
-                              {
-                                  repository: 'demo/engineering',
-                                  number: 43,
-                                  mergedAt: '2026-12-03T16:00:00Z',
-                                  authorLogin: 'teammate',
-                                  labels: ['recognition:l4'],
-                              },
-                          ]
-                        : []),
-                ])
-            ).rejects.toThrow('Simulated lost draft response');
-
-            const sourceUnavailable = async () => {
-                throw new Error('A frozen occurrence must not scan the source again');
-            };
-            const fridayResult = await run(sourceUnavailable);
-            if (fridayResult.status !== 'awaiting_approval') {
-                throw new Error('The scheduled nominations did not reach the review queue');
-            }
-            expect(scheduledReceipts).toHaveLength(delegate ? 3 : 2);
-            expect(scheduledReceipts.slice(1)).toContainEqual(scheduledReceipts[0]);
-            const batch = await brainAdapter.getBatchStatus(binding, {
-                batchId: fridayResult.batch.batchId,
-            });
-            expect(batch).toMatchObject({ draftCount: delegate ? 2 : 1 });
-            scheduledBatchId = batch.batchId;
-            const scheduled = batch.nominations.find(
-                item => item.recipientProfileId === recipientProfileId
+        const nomination = (profileId: string, evidence: string) => ({
+            boostId,
+            recipientProfileId: profileId,
+            evidenceRefs: [evidence],
+            idempotencyKey: createHash('sha256').update(`${profileId}:${evidence}`).digest('hex'),
+        });
+        const nominations = [nomination(recipientProfileId, fixtureEvidence)];
+        if (delegate) {
+            nominations.push(
+                nomination(delegateProfileId, 'https://github.com/demo/engineering/pull/43')
             );
-            if (!scheduled) throw new Error('Expected a nomination for the fixture recipient.');
-            scheduledDraftId = scheduled.draftId;
-            otherScheduledDraftId = batch.nominations.find(
-                item => item.draftId !== scheduledDraftId
-            )?.draftId;
-            const card = await client.callTool({
-                name: 'get_recognition_batch_status',
-                arguments: { batchId: scheduledBatchId },
-            });
-            expect(card.structuredContent).toMatchObject({
-                batchId: scheduledBatchId,
-                reviewUrl: 'https://learncard.example.test/recognition/review/' + scheduledBatchId,
-            });
-            expect(JSON.stringify(card)).not.toContain(fixtureEvidence);
-            expect(
-                await getRecognitionDraft({ issuerProfileId, grantId }, scheduledDraftId)
-            ).toMatchObject({ recipientProfileId, evidenceRefs: [fixtureEvidence] });
-            await expect(run(sourceUnavailable)).resolves.toEqual(fridayResult);
-            expect(scheduledReceipts).toHaveLength(delegate ? 3 : 2);
-            if (delegate) {
-                const notices = await readRecognitionNotifications();
-                expect(notices).toHaveLength(2);
-                for (const profileId of [issuerProfileId, delegateProfileId]) {
-                    expect(notices).toContainEqual(
-                        expect.objectContaining({
-                            type: 'RECOGNITION_REVIEW_PENDING',
-                            to: expect.objectContaining({ profileId }),
-                            data: { metadata: { recognitionBatchId: scheduledBatchId } },
-                        })
-                    );
-                }
-            }
-            expect(await recipient.invoke.getReceivedCredentials()).toEqual([]);
-            process.stdout.write(
-                `Friday fixture assembled ${fridayResult.batch.batchId} for human review. Retrying the draft kept its ID. No badge was issued.\n`
-            );
-        } finally {
-            await rm(fridayState, { recursive: true, force: true });
         }
+        const scheduledReceipts: RecognitionDraftReceipt[] = [];
+        const submitNominations = () =>
+            submitRecognitionNominations(
+                {
+                    ...brainAdapter,
+                    draftRecognition: async (...args) => {
+                        const receipt = await brainAdapter.draftRecognition(...args);
+                        scheduledReceipts.push(receipt);
+                        if (scheduledReceipts.length === 1) {
+                            throw new Error('Simulated lost draft response');
+                        }
+                        return receipt;
+                    },
+                },
+                binding,
+                nominations
+            );
+
+        await expect(submitNominations()).rejects.toThrow('Simulated lost draft response');
+        const batch = await submitNominations();
+        expect(batch.draftCount).toBe(nominations.length);
+        expect(batch.nominations.map(item => item.status)).toEqual(
+            nominations.map(() => 'pending')
+        );
+        expect(scheduledReceipts.slice(1)).toContainEqual(scheduledReceipts[0]);
+        const scheduledBatchId = batch.batchId;
+        const scheduled = batch.nominations.find(
+            item => item.recipientProfileId === recipientProfileId
+        );
+        if (!scheduled) throw new Error('Expected a nomination for the fixture recipient.');
+        const scheduledDraftId = scheduled.draftId;
+        const otherScheduledDraftId = batch.nominations.find(
+            item => item.draftId !== scheduledDraftId
+        )?.draftId;
+        const card = await client.callTool({
+            name: 'get_recognition_batch_status',
+            arguments: { batchId: scheduledBatchId },
+        });
+        expect(card.structuredContent).toMatchObject({
+            batchId: scheduledBatchId,
+            reviewUrl: 'https://learncard.example.test/recognition/review/' + scheduledBatchId,
+        });
+        expect(JSON.stringify(card)).not.toContain(fixtureEvidence);
+        expect(
+            await getRecognitionDraft({ issuerProfileId, grantId }, scheduledDraftId)
+        ).toMatchObject({ recipientProfileId, evidenceRefs: [fixtureEvidence] });
+        await expect(submitNominations()).resolves.toEqual(batch);
+        expect(scheduledReceipts.slice(1 + nominations.length)).toEqual(
+            scheduledReceipts.slice(1, 1 + nominations.length)
+        );
+        if (delegate) {
+            const notices = await readRecognitionNotifications();
+            expect(notices).toHaveLength(2);
+            for (const profileId of [issuerProfileId, delegateProfileId]) {
+                expect(notices).toContainEqual(
+                    expect.objectContaining({
+                        type: 'RECOGNITION_REVIEW_PENDING',
+                        to: expect.objectContaining({ profileId }),
+                        data: { metadata: { recognitionBatchId: scheduledBatchId } },
+                    })
+                );
+            }
+        }
+        expect(await recipient.invoke.getReceivedCredentials()).toEqual([]);
+        process.stdout.write(
+            `The scheduled agent assembled ${scheduledBatchId} for human review. Retrying kept the same batch and draft IDs. No badge was issued.\n`
+        );
 
         if (delegate) {
             if (!otherScheduledDraftId || !signer)
@@ -797,7 +756,7 @@ it('lists and stores a nomination through MCP and Brain until the grant is revok
 });
 
 it.skipIf(!claimDemo)(
-    'applies owner-approved limits to future Friday nominations and only signs when a recipient claims',
+    'applies owner approval limits to a scheduled Wednesday batch and signs when the recipient claims',
     async () => {
         const didkit = await readFile(
             new URL(
@@ -814,15 +773,15 @@ it.skipIf(!claimDemo)(
             wallet(),
         ]);
         const suffix = randomUUID().slice(0, 8);
-        const issuerProfileId = `friday-issuer-${suffix}`;
-        const delegateProfileId = `friday-delegate-${suffix}`;
-        const approvedProfileId = `friday-approved-${suffix}`;
-        const cappedProfileId = `friday-capped-${suffix}`;
+        const issuerProfileId = `schedule-issuer-${suffix}`;
+        const delegateProfileId = `schedule-delegate-${suffix}`;
+        const approvedProfileId = `schedule-approved-${suffix}`;
+        const cappedProfileId = `schedule-capped-${suffix}`;
         const issuerControllerDid = issuer.id.did();
         const delegateControllerDid = delegate.id.did();
         const issuerDid = await issuer.invoke.createServiceProfile({
             profileId: issuerProfileId,
-            displayName: 'Friday Recognition Policy Test',
+            displayName: 'Scheduled Recognition Policy Test',
         });
         await Promise.all([
             delegate.invoke.createProfile({ profileId: delegateProfileId }),
@@ -831,12 +790,12 @@ it.skipIf(!claimDemo)(
         ]);
 
         const signer = await startRecognitionClaimSigner(issuerDid, didkit);
-        const stateDirectory = await mkdtemp(join(tmpdir(), 'learncard-friday-policy-'));
         const priorDelegates = environment.RECOGNITION_APPROVAL_DELEGATES;
         const priorFridayGrant = environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID;
         const priorFridayRunSecret = environment.RECOGNITION_FRIDAY_RUN_SECRET;
 
         try {
+            vi.setSystemTime(new Date('2026-12-09T15:10:00Z'));
             vi.stubEnv('NODE_ENV', 'test');
             vi.stubEnv('DOMAIN_NAME', environment.DOMAIN_NAME);
             environment.RECOGNITION_APPROVAL_DELEGATES = JSON.stringify({
@@ -845,16 +804,16 @@ it.skipIf(!claimDemo)(
             await issuer.invoke.registerSigningAuthority(signer.endpoint, signer.name, signer.did);
 
             const authorGrantId = await issuer.invoke.addAuthGrant({
-                name: 'Author the Friday Reliability badge',
+                name: 'Author the Reliability badge',
                 scope: 'recognition:author',
             });
             const authorToken = await issuer.invoke.getAPITokenForAuthGrant(authorGrantId);
-            const authorBinding = { grantId: authorGrantId, clientId: 'friday-author-fixture' };
+            const authorBinding = { grantId: authorGrantId, clientId: 'schedule-author-fixture' };
             const author = createRecognitionAuthorBrain({
                 brainUrl,
                 getBrainCredential: async () => authorToken,
             });
-            const badgeName = 'Friday Reliability';
+            const badgeName = 'Reliability Contributor';
             const { boostId, boostUri } = await author.draftRecognitionTemplate(authorBinding, {
                 template: {
                     name: badgeName,
@@ -874,19 +833,19 @@ it.skipIf(!claimDemo)(
                 const token = await issuer.invoke.getAPITokenForAuthGrant(grantId);
                 return { grantId, token };
             };
-            const scheduled = await createDraftAccess('Exact Friday schedule');
+            const scheduled = await createDraftAccess('Exact agent schedule');
             const unrelated = await createDraftAccess('Other badge nominations');
             const runSecret = randomBytes(32).toString('hex');
             environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = scheduled.grantId;
             environment.RECOGNITION_FRIDAY_RUN_SECRET = runSecret;
-            const fridayBinding = { grantId: scheduled.grantId, clientId: 'friday-runner' };
-            const friday = createFridayRecognitionBrain({
+            const scheduleBinding = { grantId: scheduled.grantId, clientId: 'schedule-agent' };
+            const scheduledBrain = createFridayRecognitionBrain({
                 brainUrl,
-                binding: fridayBinding,
+                binding: scheduleBinding,
                 draftToken: scheduled.token,
                 runSecret,
             });
-            const unrelatedBinding = { ...fridayBinding, grantId: unrelated.grantId };
+            const unrelatedBinding = { ...scheduleBinding, grantId: unrelated.grantId };
             const adapter = createRecognitionBrain({
                 brainUrl,
                 getBrainCredential: async ({ grantId }) =>
@@ -902,49 +861,26 @@ it.skipIf(!claimDemo)(
                 getProfileClient(approvedLearner),
                 getApiTokenClient(brainUrl, scheduled.token),
             ]);
-            const schedule = {
-                id: 'friday-approval-policy',
-                hourUTC: 15,
-                repository: 'demo/engineering',
-                boostId,
-                nominationLabel: 'recognition:l4',
-                contributorProfiles: {
-                    engineer: approvedProfileId,
-                    teammate: cappedProfileId,
-                    reviewer: delegateProfileId,
-                },
-                binding: fridayBinding,
-            };
-            const run = (
-                now: string,
-                mergeTime: string,
-                contributors: readonly [login: string, prNumber: number][]
-            ) =>
-                runFridayRecognition(
-                    {
-                        schedule,
-                        source: async () =>
-                            contributors.map(([authorLogin, number]) => ({
-                                repository: schedule.repository,
-                                number,
-                                mergedAt: mergeTime,
-                                authorLogin,
-                                labels: [schedule.nominationLabel],
-                            })),
-                        store: createFridayFileStore(stateDirectory),
-                        brain: friday,
-                    },
-                    new Date(now)
+            const submitFixture = (candidates: readonly [profileId: string, prNumber: number][]) =>
+                submitRecognitionNominations(
+                    scheduledBrain,
+                    scheduleBinding,
+                    candidates.map(([recipientProfileId, prNumber]) => ({
+                        boostId,
+                        recipientProfileId,
+                        evidenceRefs: [`https://github.com/demo/engineering/pull/${prNumber}`],
+                        idempotencyKey: createHash('sha256')
+                            .update(`${recipientProfileId}:${prNumber}`)
+                            .digest('hex'),
+                    }))
                 );
-            const initial = await run('2026-12-04T15:10:00Z', '2026-12-03T15:00:00Z', [
-                ['engineer', 41],
-                ['teammate', 42],
+            const initial = await submitFixture([
+                [approvedProfileId, 41],
+                [cappedProfileId, 42],
             ]);
-            if (initial.status !== 'awaiting_approval') {
-                throw new Error('The first Friday batch must default to human review.');
-            }
+            expect(initial.nominations.map(item => item.status)).toEqual(['pending', 'pending']);
 
-            const settingsInput = { batchId: initial.batch.batchId };
+            const settingsInput = { batchId: initial.batchId };
             const policy: RecognitionScheduleApprovalPolicy = {
                 mode: 'automatic',
                 templateUris: [boostUri],
@@ -984,21 +920,15 @@ it.skipIf(!claimDemo)(
             await expect(
                 delegateClient.recognition.setScheduleApprovalPolicy.mutate(update)
             ).rejects.toMatchObject({ data: { code: 'FORBIDDEN' } });
-            const waitForFutureDraftTime = async () => {
-                const settingsSavedAt = Date.now();
-                await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(settingsSavedAt), {
-                    interval: 1,
-                    timeout: 200,
-                });
-            };
+            const movePastPolicySave = () => vi.setSystemTime(Date.now() + 1);
             const enabled = await issuer.invoke.setRecognitionScheduleApprovalPolicy(update);
-            await waitForFutureDraftTime();
+            movePastPolicySave();
             await expect(
                 issuer.invoke.getRecognitionScheduleApprovalSettings()
             ).resolves.toMatchObject({ canManage: true, policy, revision: enabled.revision });
-            const original = await adapter.getBatchStatus(fridayBinding, settingsInput);
+            const original = await adapter.getBatchStatus(scheduleBinding, settingsInput);
             await expect(
-                adapter.assembleBatch(fridayBinding, {
+                adapter.assembleBatch(scheduleBinding, {
                     draftIds: original.nominations.map(nomination => nomination.draftId),
                 })
             ).resolves.toEqual(original);
@@ -1023,40 +953,40 @@ it.skipIf(!claimDemo)(
 
             const interactiveNomination = extraNomination(approvedProfileId);
             const interactiveDraft = await adapter.draftRecognition(
-                fridayBinding,
+                scheduleBinding,
                 interactiveNomination
             );
             await expect(
-                adapter.assembleBatch(fridayBinding, { draftIds: [interactiveDraft.draftId] })
+                adapter.assembleBatch(scheduleBinding, { draftIds: [interactiveDraft.draftId] })
             ).resolves.toMatchObject({ nominations: [{ status: 'pending' }] });
 
             const interactiveSecond = await adapter.draftRecognition(
-                fridayBinding,
+                scheduleBinding,
                 interactiveNomination
             );
             await expect(
-                friday.assembleBatch(fridayBinding, { draftIds: [interactiveSecond.draftId] })
+                scheduledBrain.assembleBatch(scheduleBinding, {
+                    draftIds: [interactiveSecond.draftId],
+                })
             ).resolves.toMatchObject({ nominations: [{ status: 'pending' }] });
 
-            const scheduleDraft = await friday.draftRecognition(
-                fridayBinding,
+            const scheduleDraft = await scheduledBrain.draftRecognition(
+                scheduleBinding,
                 interactiveNomination
             );
             await expect(
-                adapter.assembleBatch(fridayBinding, { draftIds: [scheduleDraft.draftId] })
+                adapter.assembleBatch(scheduleBinding, { draftIds: [scheduleDraft.draftId] })
             ).resolves.toMatchObject({ nominations: [{ status: 'pending' }] });
 
-            const next = await run('2026-12-11T15:10:00Z', '2026-12-10T15:00:00Z', [
-                ['engineer', 43],
-                ['reviewer', 44],
-            ]);
-            expect(next).toMatchObject({
-                status: 'awaiting_approval',
-                batch: { draftCount: 2, approvedCount: 1 },
-            });
-            if (next.status !== 'awaiting_approval') throw new Error('Expected a mixed batch.');
-            const nextInput = { batchId: next.batch.batchId };
-            const mixed = await adapter.getBatchStatus(fridayBinding, nextInput);
+            const candidates: [string, number][] = [
+                [approvedProfileId, 43],
+                [delegateProfileId, 44],
+            ];
+            const next = await submitFixture(candidates);
+            expect(next.draftCount).toBe(2);
+            const nextInput = { batchId: next.batchId };
+            const mixed = await adapter.getBatchStatus(scheduleBinding, nextInput);
+            await expect(submitFixture(candidates)).resolves.toEqual(mixed);
             const approved = mixed.nominations.find(
                 item => item.recipientProfileId === approvedProfileId
             );
@@ -1078,17 +1008,17 @@ it.skipIf(!claimDemo)(
                 },
             });
             await expect(
-                friday.assembleBatch(fridayBinding, {
+                scheduledBrain.assembleBatch(scheduleBinding, {
                     draftIds: mixed.nominations.map(item => item.draftId),
                 })
             ).resolves.toEqual(mixed);
             const expectWeeklyCapApplies = async () => {
-                const capped = await friday.draftRecognition(
-                    fridayBinding,
+                const capped = await scheduledBrain.draftRecognition(
+                    scheduleBinding,
                     extraNomination(cappedProfileId)
                 );
                 await expect(
-                    friday.assembleBatch(fridayBinding, { draftIds: [capped.draftId] })
+                    scheduledBrain.assembleBatch(scheduleBinding, { draftIds: [capped.draftId] })
                 ).resolves.toMatchObject({
                     nominations: [{ draftId: capped.draftId, status: 'pending' }],
                 });
@@ -1098,26 +1028,29 @@ it.skipIf(!claimDemo)(
                 policy: { ...policy, recipientProfileIds: [cappedProfileId] },
                 expectedRevision: enabled.revision,
             });
-            await waitForFutureDraftTime();
+            movePastPolicySave();
             await expectWeeklyCapApplies();
 
             const increased = await ownerClient.recognition.setScheduleApprovalPolicy.mutate({
                 policy: { ...policy, recipientProfileIds: [cappedProfileId], weeklyLimit: 2 },
                 expectedRevision: revised.revision,
             });
-            await waitForFutureDraftTime();
-            const fullyAutomaticDraft = await friday.draftRecognition(
-                fridayBinding,
+            movePastPolicySave();
+            const fullyAutomaticDraft = await scheduledBrain.draftRecognition(
+                scheduleBinding,
                 extraNomination(cappedProfileId)
             );
             const automaticInput = { draftIds: [fullyAutomaticDraft.draftId] };
-            const fullyAutomatic = await friday.assembleBatch(fridayBinding, automaticInput);
+            const fullyAutomatic = await scheduledBrain.assembleBatch(
+                scheduleBinding,
+                automaticInput
+            );
             expect(fullyAutomatic.nominations).toMatchObject([
                 { draftId: fullyAutomaticDraft.draftId, status: 'approved' },
             ]);
-            await expect(friday.assembleBatch(fridayBinding, automaticInput)).resolves.toEqual(
-                fullyAutomatic
-            );
+            await expect(
+                scheduledBrain.assembleBatch(scheduleBinding, automaticInput)
+            ).resolves.toEqual(fullyAutomatic);
             const ownerReview = await ownerClient.recognition.reviewBatch.query({
                 batchId: fullyAutomatic.batchId,
             });
@@ -1166,7 +1099,7 @@ it.skipIf(!claimDemo)(
             await expect(
                 approvedClient.boost.claimBoostWithLink.mutate({
                     ...claimInput,
-                    requestId: 'friday-policy-claim-retry',
+                    requestId: 'schedule-policy-claim-retry',
                 })
             ).resolves.toBe(credentialUri);
             expect(signer.successfulIssues).toBe(1);
@@ -1226,12 +1159,12 @@ it.skipIf(!claimDemo)(
                 policy: { mode: 'manual' },
                 revision: disabled.revision,
             });
-            const manualDraft = await friday.draftRecognition(
-                fridayBinding,
+            const manualDraft = await scheduledBrain.draftRecognition(
+                scheduleBinding,
                 extraNomination(cappedProfileId)
             );
             await expect(
-                friday.assembleBatch(fridayBinding, { draftIds: [manualDraft.draftId] })
+                scheduledBrain.assembleBatch(scheduleBinding, { draftIds: [manualDraft.draftId] })
             ).resolves.toMatchObject({ nominations: [{ status: 'pending' }] });
 
             // Expire the authorization cache early to prove the audit has its own lifetime.
@@ -1259,20 +1192,18 @@ it.skipIf(!claimDemo)(
                 },
             ]);
         } finally {
+            vi.useRealTimers();
             environment.RECOGNITION_APPROVAL_DELEGATES = priorDelegates;
             environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = priorFridayGrant;
             environment.RECOGNITION_FRIDAY_RUN_SECRET = priorFridayRunSecret;
-            await Promise.all([
-                signer.close(),
-                rm(stateDirectory, { recursive: true, force: true }),
-            ]);
+            await signer.close();
         }
     },
     120_000
 );
 
 it.skipIf(!claimDemo)(
-    'awards an enrolled learner one badge through MCP and delivers a recipient-bound claim without Friday proof',
+    'awards an enrolled learner one badge through MCP and delivers a recipient-bound claim without scheduled proof',
     async () => {
         const didkit = await readFile(
             new URL(

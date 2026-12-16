@@ -19,6 +19,7 @@ import {
 
 import { useWallet, useToast, ToastTypeEnum, useConfirmation } from 'learn-card-base';
 
+import { API_TOKEN_SCOPES } from '../../../../helpers/apiTokenScopes';
 import * as m from '../../../../paraglide/messages.js';
 
 import { TransP } from '../../../../i18n/TransP';
@@ -45,13 +46,18 @@ type AuthGrant = {
 const getScopeOptions = () => [
     {
         label: m['developerPortal.guides.consentFlow.apiSetupStep.fullAccess'](),
-        value: '*:*',
+        value: API_TOKEN_SCOPES.full,
         description: m['developerPortal.guides.consentFlow.apiSetupStep.fullAccessDesc'](),
     },
     {
         label: m['developerPortal.guides.consentFlow.apiSetupStep.credentialsOnly'](),
-        value: 'credential:* presentation:*',
+        value: API_TOKEN_SCOPES.credentialsOnly,
         description: m['developerPortal.guides.consentFlow.apiSetupStep.credentialsOnlyDesc'](),
+    },
+    {
+        label: m['apiTokenScopes.referrer'](),
+        value: API_TOKEN_SCOPES.referrer,
+        description: m['apiTokenScopes.referrerDescription'](),
     },
 ];
 

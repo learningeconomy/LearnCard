@@ -17,6 +17,7 @@ import {
 
 import { LCNBoostStatusEnum } from '../../components/boost/boost';
 import { addBoostSomeone } from '../../components/boost/boostHelpers';
+import { sha256Hex } from '../../helpers/sha256Hex';
 import { m } from '../../paraglide/messages.js';
 
 type Proposal = RecognitionPersonalBadgeProposal;
@@ -80,6 +81,9 @@ const isPersonalProfile = (
     (profile.type === 'person' || profile.type === undefined);
 
 const readProfiles = async (wallet: Wallet, proposal: Proposal): Promise<Profiles | undefined> => {
+    const senderFingerprint = sha256Hex(JSON.stringify([proposal.proposalId, wallet.id.did()]));
+    if (senderFingerprint !== proposal.senderFingerprint) return;
+
     const sender = await wallet.invoke.getProfile();
     if (!isPersonalProfile(sender, proposal.senderProfileId)) return;
 
@@ -102,12 +106,7 @@ const getWalletIdentity = () =>
         networkStore.get.networkUrl(),
     ]);
 
-const sendWalletBadge = async (
-    wallet: Wallet,
-    proposal: Proposal,
-    senderDid: string,
-    canSend: () => boolean
-): Promise<boolean> => {
+const createWalletBadge = (wallet: Wallet, proposal: Proposal, senderDid: string) => {
     const credential = wallet.invoke.newCredential({
         type: 'boost',
         subject: senderDid,
@@ -120,18 +119,12 @@ const sendWalletBadge = async (
         display: { displayType: 'badge', previewType: 'default' },
     });
 
-    const boostUri = await wallet.invoke.createBoost(credential, {
+    return wallet.invoke.createBoost(credential, {
         name: proposal.name,
         type: 'Badge',
         category: BoostCategoryOptionsEnum.socialBadge,
         status: LCNBoostStatusEnum.live,
     });
-
-    if (!canSend()) return false;
-    if (!(await addBoostSomeone(wallet, proposal.recipientProfileId, boostUri))) {
-        throw new Error('Badge send did not return a receipt');
-    }
-    return true;
 };
 
 const SignIn = ({ hash }: { hash: string }) => {
@@ -225,15 +218,18 @@ const PersonalSend = ({
                 return 'unavailable';
             }
 
+            const boostUri = await createWalletBadge(wallet, proposal, current.sender.did);
+            if (!canSend()) return 'unavailable';
+
             const competingAttempt = window.localStorage.getItem(sendKey);
             if (competingAttempt) return competingAttempt === 'sent' ? 'sent' : 'unknown';
 
-            // Mark the attempt before either wallet mutation so an uncertain result
-            // cannot be retried here. Web Locks serializes this check across tabs.
+            // Only delivery can leave the recipient's outcome unknown.
             window.localStorage.setItem(sendKey, 'started');
             attempted = true;
-            const sent = await sendWalletBadge(wallet, proposal, current.sender.did, canSend);
-            if (!sent) return 'unavailable';
+            if (!(await addBoostSomeone(wallet, proposal.recipientProfileId, boostUri))) {
+                throw new Error('Badge send did not return a receipt');
+            }
             window.localStorage.setItem(sendKey, 'sent');
             return 'sent';
         };

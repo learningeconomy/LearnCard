@@ -71,6 +71,7 @@ export type ShareLinkReservationRecord = {
     baseVersion: number;
     baseContentVersion: number;
     contentHash: string | null;
+    envelopeIv?: string;
     contentBytes: number | null;
     recoveryHash: string | null;
     recoveryBytes: number | null;
@@ -118,6 +119,7 @@ export type ShareContentCleanupJobRecord = {
 export type ShareContentBinding = {
     /** LearnCloud payloadHash over envelope + ownerEncryptedRecovery, excluding allocated IDs. */
     contentHash: string;
+    envelopeIv?: string;
     contentBytes: number;
     recoveryHash: string;
     recoveryBytes: number;

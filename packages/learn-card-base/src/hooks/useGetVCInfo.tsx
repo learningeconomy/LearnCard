@@ -54,7 +54,8 @@ import useCredentialEndorsements from './useCredentialEndorsements';
  */
 export const useGetVCInfo = (
     vc: UnsignedVC | UnsignedAchievementCredential,
-    categoryType?: string
+    categoryType?: string,
+    verifiedSubjectProfileDid?: string
 ) => {
     type CredentialResultDisplay = {
         name: string;
@@ -94,7 +95,13 @@ export const useGetVCInfo = (
         Boolean(issuerAppSlug)
     );
 
-    const issueeProfileId = getProfileIdFromLCNDidWeb(issueeDid);
+    // A verified invitation can bind a key-addressed subject to a network profile.
+    // Keep the original subject for ownership checks and signed credential display.
+    const issueeProfileId = getProfileIdFromLCNDidWeb(
+        issueeDid.startsWith('did:key:') && verifiedSubjectProfileDid
+            ? verifiedSubjectProfileDid
+            : issueeDid
+    );
     const { data: issueeProfile, isLoading: issueeProfileLoading } = useGetProfile(
         issueeProfileId!,
         Boolean(issueeProfileId)

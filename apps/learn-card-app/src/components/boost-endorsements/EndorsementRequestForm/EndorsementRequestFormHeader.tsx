@@ -11,7 +11,8 @@ import { TransP } from '../../../i18n/TransP';
 export const EndorsementRequestFormHeader: React.FC<{
     credential: VC;
     categoryType: CredentialCategoryEnum;
-}> = ({ credential, categoryType }) => {
+    isClrChild: boolean;
+}> = ({ credential, categoryType, isClrChild }) => {
     const { title } = useGetVCInfo(credential, categoryType);
 
     return (
@@ -30,7 +31,11 @@ export const EndorsementRequestFormHeader: React.FC<{
                         </h5>
                         <p className="text-sm text-grayscale-600 font-poppins text-left">
                             <TransP
-                                m={m['endorsement.request.header.text']}
+                                m={
+                                    isClrChild
+                                        ? m['endorsement.request.header.childText']
+                                        : m['endorsement.request.header.text']
+                                }
                                 values={{ categoryType, title }}
                                 // eslint-disable-next-line react/jsx-key -- existing keyless list; picking keys changes React reconciliation, out of scope here
                                 components={[<span className="font-semibold" />]}

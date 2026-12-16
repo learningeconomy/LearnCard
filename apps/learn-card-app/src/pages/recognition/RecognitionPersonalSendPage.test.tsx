@@ -3,18 +3,19 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { sha256Hex } from '../../helpers/sha256Hex';
 import RecognitionPersonalSendPage from './RecognitionPersonalSendPage';
 
-const { createBoost, getProfile, login, newCredential, sendBoost, switchedProfile } = vi.hoisted(
-    () => ({
+const { createBoost, getProfile, login, newCredential, sendBoost, switchedProfile, walletDid } =
+    vi.hoisted(() => ({
         createBoost: vi.fn(),
         getProfile: vi.fn(),
         login: { active: true },
         newCredential: vi.fn(),
         sendBoost: vi.fn(),
         switchedProfile: { did: undefined as string | undefined },
-    })
-);
+        walletDid: vi.fn(),
+    }));
 
 vi.mock('learn-card-base', () => ({
     BoostCategoryOptionsEnum: { socialBadge: 'Social Badge' },
@@ -29,6 +30,7 @@ vi.mock('learn-card-base', () => ({
     useIsLoggedIn: () => login.active,
     useWallet: () => ({
         initWallet: async () => ({
+            id: { did: walletDid },
             invoke: { createBoost, getProfile, newCredential },
         }),
     }),
@@ -45,9 +47,12 @@ vi.mock('../../components/boost/boostHelpers', () => ({ addBoostSomeone: sendBoo
 
 const sender = { profileId: 'alice', displayName: 'Alice', did: 'did:web:test:alice' };
 const recipient = { profileId: 'taylor', displayName: 'Taylor', did: 'did:web:test:taylor' };
+const senderController = 'did:key:z6Mkriver';
+const proposalId = '29cb50f1-7b3f-4bfd-9089-9934909ea024';
 const makeProposal = (overrides: Record<string, unknown> = {}) => ({
-    proposalId: '29cb50f1-7b3f-4bfd-9089-9934909ea024',
+    proposalId,
     senderProfileId: 'alice',
+    senderFingerprint: sha256Hex(JSON.stringify([proposalId, senderController])),
     recipientProfileId: 'taylor',
     name: 'Post-Quantum Cryptography Guide',
     description: 'Thanks for helping me understand post-quantum cryptography.',
@@ -81,6 +86,7 @@ describe('personal Recognition badge send', () => {
         window.sessionStorage.clear();
         login.active = true;
         switchedProfile.did = undefined;
+        walletDid.mockReturnValue(senderController);
         getProfile.mockImplementation(async (profileId?: string) =>
             profileId === 'taylor' ? recipient : profileId ? undefined : sender
         );
@@ -133,6 +139,17 @@ describe('personal Recognition badge send', () => {
         expect(sendBoost).not.toHaveBeenCalled();
     });
 
+    it('requires the original wallet even when the current account has the same handle', async () => {
+        walletDid.mockReturnValue('did:key:z6Mkreassigned');
+        openSend();
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+            'This badge proposal is unavailable.'
+        );
+        expect(screen.queryByRole('button', { name: 'Send badge' })).not.toBeInTheDocument();
+        expect(createBoost).not.toHaveBeenCalled();
+        expect(sendBoost).not.toHaveBeenCalled();
+    });
+
     it('blocks review while a managed profile is active', () => {
         switchedProfile.did = 'did:web:test:managed';
         openSend();
@@ -180,6 +197,21 @@ describe('personal Recognition badge send', () => {
         expect(screen.queryByRole('button', { name: 'Send badge' })).not.toBeInTheDocument();
         expect(createBoost).toHaveBeenCalledTimes(1);
         expect(sendBoost).toHaveBeenCalledTimes(1);
+    });
+
+    it('allows reopening after badge creation fails before any delivery attempt', async () => {
+        createBoost.mockRejectedValueOnce(new Error('badge creation failed'));
+        const view = openSend();
+        fireEvent.click(await screen.findByRole('button', { name: 'Send badge' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t start this send.');
+        expect(sendBoost).not.toHaveBeenCalled();
+
+        view.unmount();
+        openSend();
+        fireEvent.click(await screen.findByRole('button', { name: 'Send badge' }));
+        expect(await screen.findByRole('status')).toHaveTextContent('Badge sent.');
+        expect(createBoost).toHaveBeenCalledTimes(2);
+        expect(sendBoost).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'taylor', 'boost-uri');
     });
 
     it('rejects malformed proposals and allows valid proposals to be canceled without sending', async () => {

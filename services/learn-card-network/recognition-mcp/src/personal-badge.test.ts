@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -15,6 +16,7 @@ const scope = RECOGNITION_DRAFT_SCOPE;
 const brain = { listRecognitionTemplates: vi.fn(), draftRecognition: vi.fn() };
 const senderProfileId = 'alex-rivera';
 const personalProfileId = senderProfileId;
+const personalSenderDid = 'did:key:z6MkhhyhPhToqi7zD24dPzMPyvmAL83tVgvE5YQetC68oPvU';
 const claims: RecognitionOAuthClaims = {
     issuer: issuerUrl,
     audience: resourceUrl,
@@ -42,7 +44,24 @@ describe('Personal Recognition MCP', () => {
                 getClient: async () => undefined,
                 resolveGrant: async ({ grantId }) => grantId,
                 verifyOAuthAccessToken: async token => {
-                    if (token === 'personal') return { ...claims, personalProfileId };
+                    if (token === 'personal') {
+                        return { ...claims, subject: personalSenderDid, personalProfileId };
+                    }
+                    if (token === 'legacy-personal') {
+                        return {
+                            ...claims,
+                            subject: 'did:web:wallet.example.test:users:alex-rivera',
+                            personalProfileId,
+                        };
+                    }
+                    if (token === 'mixed-personal-session') {
+                        return {
+                            ...claims,
+                            subject: personalSenderDid,
+                            personalProfileId,
+                            sessionDesignOptIn: true as const,
+                        };
+                    }
                     if (token === 'organization') return { ...claims, grantId: 'org-grant' };
                     return null;
                 },
@@ -60,8 +79,8 @@ describe('Personal Recognition MCP', () => {
         if (server) await new Promise<void>(resolve => server.close(() => resolve()));
     });
 
-    const rpc = async (token: string, method: string, params: object = {}) => {
-        const response = await fetch(endpoint, {
+    const fetchRpc = (token: string, method: string, params: object = {}) =>
+        fetch(endpoint, {
             method: 'POST',
             headers: {
                 authorization: `Bearer ${token}`,
@@ -70,6 +89,9 @@ describe('Personal Recognition MCP', () => {
             },
             body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
         });
+
+    const rpc = async (token: string, method: string, params: object = {}) => {
+        const response = await fetchRpc(token, method, params);
         expect(response.ok).toBe(true);
         return response.json();
     };
@@ -99,13 +121,20 @@ describe('Personal Recognition MCP', () => {
         expect(forbidden.result?.isError ?? Boolean(forbidden.error)).toBe(true);
     });
 
+    it.each(['legacy-personal', 'mixed-personal-session'])(
+        'does not authorize a personal connection from %s',
+        async token => {
+            expect((await fetchRpc(token, 'tools/list')).status).toBe(401);
+        }
+    );
+
     it('opens the same preview in the LearnCard wallet and does not call Brain', async () => {
         const preview = await rpc('personal', 'tools/call', {
             name: 'prepare_personal_badge',
             arguments: input,
         });
         const { proposal, reviewUrl } = preview.result.structuredContent;
-        expect(RecognitionPersonalBadgeProposalValidator.parse(proposal)).toEqual({
+        expect(proposal).toEqual({
             proposalId: expect.any(String),
             senderProfileId,
             expiresAt: claims.expiresAt,
@@ -117,7 +146,14 @@ describe('Personal Recognition MCP', () => {
         expect(url.search).toBe('');
         const encoded = new URLSearchParams(url.hash.slice(1)).get('proposal');
         if (!encoded) throw new Error('Expected the wallet review link to include a proposal');
-        expect(JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'))).toEqual(proposal);
+        const walletProposal = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+        expect(RecognitionPersonalBadgeProposalValidator.parse(walletProposal)).toEqual({
+            ...proposal,
+            senderFingerprint: createHash('sha256')
+                .update(JSON.stringify([proposal.proposalId, personalSenderDid]))
+                .digest('hex'),
+        });
+        expect(JSON.stringify(walletProposal)).not.toContain(personalSenderDid);
         expect(brain.listRecognitionTemplates).not.toHaveBeenCalled();
         expect(brain.draftRecognition).not.toHaveBeenCalled();
 
@@ -143,7 +179,10 @@ describe('Personal Recognition MCP', () => {
         await expect(tool.handler(input, { authInfo })).rejects.toMatchObject({
             code: 'forbidden',
         });
-        const personalAuth = { ...authInfo, extra: { personalProfileId } };
+        await expect(
+            tool.handler(input, { authInfo: { ...authInfo, extra: { personalProfileId } } })
+        ).rejects.toMatchObject({ code: 'forbidden' });
+        const personalAuth = { ...authInfo, extra: { personalProfileId, personalSenderDid } };
         await expect(
             tool.handler(
                 { ...input, recipientProfileId: senderProfileId },
@@ -165,7 +204,7 @@ describe('Personal Recognition MCP', () => {
                     clientId: claims.clientId,
                     scopes: [scope],
                     expiresAt: 1_800_004_000,
-                    extra: { personalProfileId },
+                    extra: { personalProfileId, personalSenderDid },
                 },
             });
             expect(preview.structuredContent?.proposal).toMatchObject({ expiresAt: 1_800_000_600 });

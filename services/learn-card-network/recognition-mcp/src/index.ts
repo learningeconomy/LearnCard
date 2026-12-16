@@ -10,5 +10,4 @@ export {
     type RecognitionBrainClient,
     type RecognitionBrainOptions,
 } from './brain';
-export * from './friday-nominations';
-export * from './friday-store';
+export * from './submit-nominations';

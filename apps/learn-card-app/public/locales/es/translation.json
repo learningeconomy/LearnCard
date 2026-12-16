@@ -1,4 +1,13 @@
 {
+    "apiTokenScopes": {
+        "referrer": "Integración de derivaciones",
+        "referrerDescription": "Envía derivaciones, consulta solicitudes y lee resultados permitidos por el consentimiento.",
+        "contractDataRead": "Datos del contrato (lectura)",
+        "contractDataReadDescription": "Lee resultados consentidos; no permite consultar solicitudes.",
+        "custom": "Permisos personalizados",
+        "customDescription": "Introduce solo los permisos necesarios para este token, separados por espacios.",
+        "invalid": "Usa permisos válidos con formato recurso:acción, separados por espacios."
+    },
     "wagePresentation": {
         "unitWithCurrency": "{{unit}} · {{currency}}",
         "sourceLabel": "Fuente: {{source}}",
@@ -499,6 +508,7 @@
     },
     "clrTranscript": {
         "credits": {
+            "sectionTitle": "Créditos",
             "earnedNotSuppliedAria": "No se han proporcionado los créditos obtenidos",
             "earnedNotSupplied": "Obtenidos —",
             "earnedQuantity": "{{value}} obtenidos",
@@ -655,17 +665,27 @@
     },
     "recognitionConnect": {
         "heading": "Conectar Recognition",
-        "primaryProfileRequired": "Usa tu perfil principal de LearnCard para conectar Recognition.",
+        "primaryProfileRequired": "Usa tu perfil principal de LearnCard para continuar.",
         "switchToPrimaryProfile": "Cambiar al perfil principal",
         "switchingProfile": "Cambiando de perfil…",
         "switchProfileError": "No se pudo cambiar de perfil. Inténtalo de nuevo.",
-        "profileRequired": "Configura tu perfil de LearnCard antes de conectar Recognition.",
+        "profileRequired": "Configura tu perfil de LearnCard antes de conectar una aplicación de chat.",
         "personalTitle": "Tú envías la insignia",
         "personalDescription": "{{app}} puede preparar insignias de tu cuenta personal de LearnCard. Revisarás y confirmarás cada envío en LearnCard.",
         "personalAllow": "Conectar insignias personales",
         "loadMoreOrganizations": "Cargar más organizaciones",
         "loadMoreBadges": "Cargar más insignias",
         "description": "{{app}} puede preparar nominaciones para la insignia que elijas. Una persona revisará y aprobará cada nominación antes de que el destinatario pueda aceptar la insignia.",
+        "sessionAwardHeading": "Gana una insignia en el chat",
+        "sessionAwardDescription": "{{app}} puede ofrecerte la insignia «{{badge}}» de {{organization}} cuando cumplas sus requisitos. Tú decides si quieres aceptarla.",
+        "allowSessionAward": "Permitir ofertas de insignias",
+        "sessionDesignHeading": "Gana nuevas insignias en el chat",
+        "sessionDesignChatApp": "Aplicación de chat",
+        "sessionDesignIssuer": "Emisor de las insignias",
+        "sessionDesignDescription": "La aplicación de chat puede crear insignias de este emisor y ofrecértelas cuando demuestres una habilidad en el chat. Envía a LearnCard un breve resumen de lo que demostraste y LearnCard lo guarda junto con la oferta. Tú decides si quieres aceptar cada insignia.",
+        "sessionDesignWeeklyLimit": "Tu límite semanal de ofertas de insignias",
+        "allowSessionDesign": "Permitir la creación y la oferta de insignias",
+        "allowNominations": "Permitir preparar nominaciones",
         "invalidRequest": "Este enlace de conexión no es válido o ha caducado. Vuelve a empezar desde tu aplicación de chat.",
         "loading": "Cargando la solicitud de conexión…",
         "loadError": "No se pudo cargar esta solicitud. Inténtalo de nuevo o inicia otra solicitud desde tu aplicación de chat.",
@@ -3114,9 +3134,9 @@
             "criteria": "Criterios",
             "recipientName": "{{name}} (@{{profileId}})",
             "pageTitle": "Reconocimientos",
-            "title": "Configuración de aprobación de los viernes",
+            "title": "Configuración de aprobación de nominaciones programadas",
             "sessionTitle": "Ajustes de insignias en el chat",
-            "appliesToNew": "Los cambios se aplican a las nuevas nominaciones de los viernes.",
+            "appliesToNew": "Los cambios se aplican a las nuevas nominaciones programadas.",
             "appliesToSession": "Estos ajustes se aplican a las próximas nominaciones de esta conexión de chat.",
             "open": "Abrir la página de configuración",
             "requireHuman": "Requerir aprobación humana",
@@ -3127,18 +3147,18 @@
             "removeRecipient": "@{{profileId}} (quítalo para guardar)",
             "publishTemplate": "Publica una plantilla de insignia para que aparezca aquí.",
             "recipients": "Destinatarios elegibles",
-            "openFridayReview": "Abre una revisión del viernes en LearnCard para elegir destinatarios.",
+            "openFridayReview": "Abre un grupo de nominaciones programadas en LearnCard para elegir los destinatarios elegibles.",
             "openSessionReview": "Abre una nominación de la sesión en LearnCard para confirmar a la persona.",
-            "chooseNewRecipients": "Elige nuevos destinatarios de un grupo de nominaciones del viernes.",
+            "chooseNewRecipients": "Elige nuevos destinatarios de un grupo de nominaciones programadas.",
             "chooseSessionRecipient": "Elige a la persona de la nominación de la sesión.",
             "weeklyLimit": "Máximo de insignias por semana",
             "weeklyLimitHint": "Introduce un número del 1 al {{limit}}.",
             "saving": "Guardando…",
             "save": "Guardar configuración",
-            "saved": "Se guardó la configuración de aprobación de los viernes.",
+            "saved": "Se guardó la configuración de aprobación de nominaciones programadas.",
             "reloadOutcome": "No pudimos confirmar la configuración actual. Vuelve a cargarla y revisa tus opciones antes de guardar.",
             "reload": "Volver a cargar la configuración",
-            "loading": "Cargando la configuración de aprobación de los viernes…",
+            "loading": "Cargando la configuración de aprobación de nominaciones programadas…",
             "loadError": "No se pudo cargar la configuración de aprobación.",
             "retry": "Volver a intentar",
             "unavailableFromReview": "La configuración de aprobación no está disponible desde esta revisión.",
@@ -3153,10 +3173,10 @@
             "changedTemplateReview": "La aprobación automática usa la versión de la insignia confirmada anteriormente hasta que confirmes estos detalles.",
             "newRecipientReview": "Confirma el destinatario antes de guardar.",
             "changedRecipientReview": "Confirma el destinatario actual antes de usar esta cuenta para la aprobación automática.",
-            "recipientNeedsBatch": "Abre una revisión del viernes para confirmar el destinatario actual."
+            "recipientNeedsBatch": "Abre un grupo de nominaciones programadas para confirmar el destinatario actual."
         },
         "approvedAutomatically": "Aprobada automáticamente",
-        "automaticApprovals": "Nominaciones de insignias del viernes aprobadas automáticamente",
+        "automaticApprovals": "Nominaciones programadas de insignias aprobadas automáticamente",
         "backToNotifications": "Volver a las notificaciones",
         "claimBadge": "Reclamar insignia",
         "claimError": "No se pudo abrir la solicitud de tu insignia. Inténtalo de nuevo.",
@@ -4171,6 +4191,7 @@
             "deleteCredentialError": "Error al eliminar credencial: no se pudo ubicar el ID del registro.",
             "shareLinkCopied": "Enlace para compartir copiado al portapapeles",
             "shareLinkCopyFailed": "No se pudo copiar el enlace para compartir",
+            "clrEndorsementsUnavailable": "Tu enlace funciona, pero no se pudieron añadir los respaldos de los logros incluidos.",
             "shareLinkGenerationFailed": "No pudimos crear un enlace para compartir. Inténtalo de nuevo.",
             "templateIdCopied": "ID de plantilla copiado al portapapeles",
             "templateIdCopyFailed": "No se pudo copiar el ID de plantilla",
@@ -4891,6 +4912,26 @@
         }
     },
     "endorsement": {
+        "child": {
+            "title": "Avales",
+            "count": "Avales: {{count}}",
+            "wholeRecordTitle": "Avales de todo el historial de aprendizaje",
+            "requested": "<0>{{name}}</0> te ha pedido que avales un solo elemento de su historial de aprendizaje.",
+            "partOf": "Parte de {{title}}",
+            "issuedBy": "Emitido por {{issuer}}",
+            "supportingEvidence": "Evidencia de respaldo",
+            "unavailable": "No puedes solicitar un aval para este elemento.",
+            "view": "Ver aval",
+            "entryActions": "Acciones para el aval de {{name}}",
+            "show": "Mostrar aval",
+            "hide": "Ocultar aval",
+            "delete": "Eliminar aval…",
+            "confirmDelete": "¿Eliminar el aval de {{name}}?",
+            "unknownEndorser": "Persona que avala desconocida",
+            "saveFailed": "No pudimos actualizar este aval. Inténtalo de nuevo.",
+            "publishFailed": "Aval aceptado. No pudimos confirmar si se ve en los enlaces. Comprueba la visibilidad desde el elemento.",
+            "loadFailed": "No pudimos cargar los avales. Inténtalo de nuevo."
+        },
         "optional": "Opcional",
         "button": {
             "request": "Solicitar aval"
@@ -4952,10 +4993,12 @@
         "request": {
             "header": {
                 "title": "Solicitud de aval",
-                "text": "Envía una solicitud a alguien que pueda dar fe de tu {{categoryType}}, <0>{{title}}</0>."
+                "text": "Envía una solicitud a alguien que pueda dar fe de tu {{categoryType}}, <0>{{title}}</0>.",
+                "childText": "Envía una solicitud a alguien que pueda dar fe de <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "¿Cómo quieres enviarlo?",
+                "childDisclosure": "Este enlace comparte esta credencial y el título de su historial de aprendizaje, pero no el resto del historial.",
                 "copyLink": "Copiar enlace",
                 "generating": "Generando...",
                 "getCode": "Obtener código",
@@ -5026,6 +5069,7 @@
             "confirm": "Sí, eliminar"
         },
         "viewRequest": {
+            "dismiss": "Descartar",
             "ok": "Aceptar",
             "errorOpening": "No pudimos abrir esta credencial. Inténtalo de nuevo."
         }
@@ -10871,6 +10915,8 @@
         "preview": "Vista previa",
         "preparing": "Preparando la vista previa…",
         "previewTitle": "Revisa antes de publicar",
+        "endorsementsUnavailable": "No se pudieron incluir algunos respaldos de los elementos. Puedes publicar el enlace sin ellos.",
+        "retryingEndorsements": "Añadiendo respaldos…",
         "previewHint": "Esto es exactamente lo que verá el destinatario. Aún no se ha publicado nada.",
         "previewHeading": "Vista previa del destinatario",
         "edit": "Editar",
@@ -11226,6 +11272,113 @@
         "loadingTitle": "Preparando tu solicitud",
         "loadingDescription": "Comprobando los datos que puedes compartir.",
         "returnToApp": "Volver a la aplicación"
+    },
+    "myInfo": {
+        "progress": "{{filled}}/8 áreas completas",
+        "progressHint": "Agrega 2 cosas a un área para completarla.",
+        "progressLabel": "{{filled}} de 8 áreas completas",
+        "hub": {
+            "summary": "{{count}} cosas guardadas en {{areas}} áreas",
+            "summaryOneArea": "{{count}} cosas guardadas en 1 área",
+            "summaryOne": "1 cosa guardada en 1 área",
+            "suggestionsWaiting": "{{count}} sugerencias te esperan",
+            "suggestionsWaitingOne": "1 sugerencia te espera",
+            "review": "Revisar mi información"
+        },
+        "suggestionsTitle": "Sugerencias",
+        "suggestionsCount": "{{count}} nuevas",
+        "suggestedFor": "{{app}} sugirió esto para {{area}}",
+        "seenBy": "Lo ve {{apps}}",
+        "seenByNone": "No se comparte",
+        "addPlaceholder": "Cuéntale algo cierto sobre ti",
+        "add": "Agregar",
+        "addLabel": "Agregar a {{area}}",
+        "private": "Privado",
+        "privateStatus": "Desactivado para todas las apps hasta que lo actives",
+        "chipAdded": "Agregado",
+        "chipAddedLabel": "{{text}}, ya agregado",
+        "chipPrefilled": "Se agregó al cuadro. Pulsa Agregar para guardarlo.",
+        "duplicate": "Esto ya está en {{area}}.",
+        "saved": "Guardado en tu información",
+        "count": "{{count}} elementos",
+        "countOne": "1 elemento",
+        "countFilled": "{{count}} elementos, completa",
+        "area": {
+            "howITalk": {
+                "title": "Cómo me gusta hablar",
+                "subtitle": "Estilo, formato e idioma"
+            },
+            "goalsLimits": {
+                "title": "Metas y límites",
+                "subtitle": "Lo que busco y mi tiempo"
+            },
+            "howILearn": {
+                "title": "Cómo aprendo",
+                "subtitle": "Lo que domino, mi ritmo y preferencias"
+            },
+            "myWork": {
+                "title": "Mi trabajo",
+                "subtitle": "Puesto, herramientas y cómo trabajo"
+            },
+            "whatICareAbout": {
+                "title": "Lo que me importa",
+                "subtitle": "Valores y límites de contenido"
+            },
+            "mySchedule": {
+                "title": "Mi horario",
+                "subtitle": "Disponibilidad y reglas de agenda"
+            },
+            "whereIAm": {
+                "title": "Dónde estoy",
+                "subtitle": "Lugares y límites de viaje"
+            },
+            "accessWellbeing": {
+                "title": "Accesibilidad y bienestar",
+                "subtitle": "Necesidades de accesibilidad — privadas por defecto"
+            }
+        },
+        "chip": {
+            "howITalk": {
+                "1": "Respuestas cortas y fáciles de leer",
+                "2": "Explica con ejemplos antes de la teoría",
+                "3": "Mi primer idioma es…"
+            },
+            "goalsLimits": {
+                "1": "Este año quiero…",
+                "2": "Tengo unos 20 minutos al día",
+                "3": "Mi prioridad ahora mismo es…"
+            },
+            "howILearn": {
+                "1": "Aprendo mejor haciendo",
+                "2": "Soy nuevo en…",
+                "3": "Ya sé…"
+            },
+            "myWork": {
+                "1": "Trabajo como…",
+                "2": "Uso Slack y Google Docs a diario",
+                "3": "Mi equipo es…"
+            },
+            "whatICareAbout": {
+                "1": "Por favor, evita…",
+                "2": "Me importa mucho…",
+                "3": "Nunca sugieras…"
+            },
+            "mySchedule": {
+                "1": "Normalmente estoy libre…",
+                "2": "No planees nada antes de…",
+                "3": "Mi zona horaria es…"
+            },
+            "whereIAm": {
+                "1": "Vivo en…",
+                "2": "Viajo a … a menudo",
+                "3": "Mantén las sugerencias cerca de…"
+            },
+            "accessWellbeing": {
+                "1": "Me ayuda el texto más grande",
+                "2": "Uso un lector de pantalla",
+                "3": "Dame más tiempo en…"
+            }
+        }
     },
     "hcp": {
         "title": "Apps que pueden ver tu información",

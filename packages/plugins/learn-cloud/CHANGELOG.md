@@ -1,5 +1,16 @@
 # learn-card-core
 
+## 3.0.6
+
+### Patch Changes
+
+- Updated dependencies [[`7e776cdd4bdf547fa371c6eaac21c7561c26744e`](https://github.com/learningeconomy/LearnCard/commit/7e776cdd4bdf547fa371c6eaac21c7561c26744e)]:
+    - @learncard/helpers@2.1.5
+    - @learncard/core@11.0.6
+    - @learncard/learn-cloud-client@2.0.0
+    - @learncard/didkey-plugin@3.0.2
+    - @learncard/didkit-plugin@2.0.6
+
 ## 3.0.5
 
 ### Patch Changes

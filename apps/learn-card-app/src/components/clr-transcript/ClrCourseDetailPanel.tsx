@@ -39,6 +39,7 @@ const ClrCourseDetailPanel: React.FC<{
     issuerName?: string;
     issuerLogo?: string;
     showCloseButton?: boolean;
+    endorsementSection?: React.ReactNode;
 }> = ({
     course,
     boost,
@@ -48,6 +49,7 @@ const ClrCourseDetailPanel: React.FC<{
     issuerName,
     issuerLogo,
     showCloseButton = true,
+    endorsementSection,
 }) => {
     const record = model?.records.find(candidate => candidate.id === course.sourceCredentialId);
     const { closeModal } = useModal();
@@ -162,6 +164,7 @@ const ClrCourseDetailPanel: React.FC<{
                 )}
 
                 <ClrRecordDetails record={record} />
+                {endorsementSection}
 
                 {/* Competencies collapsible */}
                 {courseCompetencies.length > 0 && (

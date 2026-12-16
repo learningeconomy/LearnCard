@@ -33,7 +33,7 @@ vi.mock('./pages/recognition/RecognitionBatchReviewPage', () => ({
     default: () => <p>Recognition review</p>,
 }));
 vi.mock('./pages/recognition/RecognitionScheduleApprovalSettings', () => ({
-    RecognitionScheduleApprovalSettingsPage: () => <p>Friday approval settings</p>,
+    RecognitionScheduleApprovalSettingsPage: () => <p>Scheduled approval settings</p>,
 }));
 vi.mock('./pages/login/LoginPage', () => ({ default: () => null }));
 vi.mock('./pages/unsubscribe/UnsubscribePage', () => ({ default: () => null }));
@@ -176,7 +176,7 @@ describe('Routes navigation type', () => {
 
     it.each([
         [`/recognition/review/${'a'.repeat(64)}`, 'Recognition review'],
-        ['/recognition/approval-settings', 'Friday approval settings'],
+        ['/recognition/approval-settings', 'Scheduled approval settings'],
     ])('opens %s when signed in', async (path, title) => {
         const history = createTestHistory({ initialEntries: [path] });
         render(

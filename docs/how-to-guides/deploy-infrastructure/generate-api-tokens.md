@@ -72,15 +72,14 @@ A JWT — three base64 segments separated by dots. Put it in `Authorization: Bea
 curl -s https://network.learncard.com/api/profile -H "Authorization: Bearer $TOKEN"
 ```
 
-Your profile comes back as JSON; a `401` means the token is wrong or expired.
+Your profile comes back as JSON; a `401` means the token is missing, invalid, or expired. On routes that enforce scopes, insufficient scope also returns `401`.
 
 ## Troubleshooting
 
-| If…                | Then                                                                                                  |
-| :----------------- | :---------------------------------------------------------------------------------------------------- |
-| `401 Unauthorized` | Ensure your API token is included in the `Authorization: Bearer <token>` header and hasn't expired.   |
-| `403 Forbidden`    | Check that your token has the correct scope (e.g., `boosts:write` for sending credentials).           |
-| `Invalid grant ID` | Verify that the `grantId` you passed to `getAPITokenForAuthGrant` exists and belongs to your profile. |
+| If…                | Then                                                                                                                                                                    |
+| :----------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401 Unauthorized` | Ensure your token is included in the `Authorization: Bearer <token>` header, hasn't expired, and has the required scope (e.g., `boosts:write` for sending credentials). |
+| `Invalid grant ID` | Verify that the `grantId` you passed to `getAPITokenForAuthGrant` exists and belongs to your profile.                                                                   |
 
 ## Next steps
 

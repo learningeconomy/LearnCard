@@ -11,6 +11,8 @@ type StagingTokenOptions = {
 
 // RFC 6749 scope token characters exclude a space, double quote, and backslash.
 const INVALID_OAUTH_SCOPE_CHARACTER = /[^!#-\x5B\x5D-~]/;
+const SESSION_DESIGN_IAT_SKEW_SECONDS = 30;
+const SESSION_DESIGN_MAX_TOKEN_LIFETIME_SECONDS = 15 * 60;
 
 const isIdentifier = (value: unknown): value is string =>
     typeof value === 'string' && value.length > 0 && value === value.trim();
@@ -71,6 +73,18 @@ export const createStagingTokenVerifier = ({
             if (scopes.some(value => !value || INVALID_OAUTH_SCOPE_CHARACTER.test(value))) {
                 return null;
             }
+            const sessionDesignOptIn = payload.session_design_opt_in === true;
+            // Allow issuer clock skew on iat while leaving jwtVerify's expiration check strict.
+            if (
+                sessionDesignOptIn &&
+                (!Number.isSafeInteger(expiresAt) ||
+                    !Number.isSafeInteger(iat) ||
+                    iat > Math.floor(Date.now() / 1000) + SESSION_DESIGN_IAT_SKEW_SECONDS ||
+                    expiresAt <= iat ||
+                    expiresAt - iat > SESSION_DESIGN_MAX_TOKEN_LIFETIME_SECONDS)
+            ) {
+                return null;
+            }
 
             return {
                 issuer: issuerUrl,
@@ -81,6 +95,7 @@ export const createStagingTokenVerifier = ({
                 ...(personalProfileId !== undefined && { personalProfileId }),
                 scopes,
                 expiresAt,
+                ...(sessionDesignOptIn && { sessionDesignOptIn: true as const }),
             };
         } catch (error) {
             if (

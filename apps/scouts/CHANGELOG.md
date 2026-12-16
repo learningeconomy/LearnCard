@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.90.61
+
+### Patch Changes
+
+- Updated dependencies [[`209d84b5e2d453d7444324c03ea6363b20e73b5b`](https://github.com/learningeconomy/LearnCard/commit/209d84b5e2d453d7444324c03ea6363b20e73b5b), [`7e776cdd4bdf547fa371c6eaac21c7561c26744e`](https://github.com/learningeconomy/LearnCard/commit/7e776cdd4bdf547fa371c6eaac21c7561c26744e)]:
+    - @learncard/react@5.0.6
+    - @learncard/helpers@2.1.5
+    - @learncard/didkey-plugin@3.0.2
+    - @learncard/lca-api-plugin@6.0.2
+    - @learncard/sss-key-manager@1.1.4
+
 ## 1.90.60
 
 ### Patch Changes

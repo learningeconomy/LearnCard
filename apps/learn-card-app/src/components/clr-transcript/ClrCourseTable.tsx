@@ -4,6 +4,7 @@ import {
 } from 'learn-card-base/helpers/credentials/clr/presentation';
 import React, { useState } from 'react';
 import { ClrCreditValues } from './ClrCreditValues';
+import { ClrRecordEndorsementCount } from '../clr-renderer/ClrRecordEndorsementCount';
 import {
     summarizeClrCredits,
     formatClrCreditTotal,
@@ -161,6 +162,9 @@ const ClrCourseTable: React.FC<{
                                                     <span className="text-xs font-medium text-grayscale-900 wrap-anywhere leading-snug">
                                                         {course.name?.value ?? 'Course'}
                                                     </span>
+                                                    <ClrRecordEndorsementCount
+                                                        recordId={course.sourceCredentialId}
+                                                    />
                                                 </div>
                                                 <ClrRecordVerification
                                                     node={

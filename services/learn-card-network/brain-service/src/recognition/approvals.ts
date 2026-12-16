@@ -33,6 +33,7 @@ const RecognitionApprovalValidator = z
         boostUri: identifier,
         issuerProfileId: identifier,
         approverProfileId: identifier,
+        assessmentSource: z.literal('ai-session-design').optional(),
         automaticApproval: z
             .object({
                 policyId: identifier,

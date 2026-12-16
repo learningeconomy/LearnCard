@@ -1,5 +1,15 @@
 # @welibraryos/react-learn-card
 
+## 5.0.6
+
+### Patch Changes
+
+- [#2245](https://github.com/learningeconomy/LearnCard/pull/2245) [`209d84b5e2d453d7444324c03ea6363b20e73b5b`](https://github.com/learningeconomy/LearnCard/commit/209d84b5e2d453d7444324c03ea6363b20e73b5b) Thanks [@gerardopar](https://github.com/gerardopar)! - Support guided tours in the in-app message schema and allow credential cards to expose a tour anchor on their open button.
+
+- Updated dependencies [[`7e776cdd4bdf547fa371c6eaac21c7561c26744e`](https://github.com/learningeconomy/LearnCard/commit/7e776cdd4bdf547fa371c6eaac21c7561c26744e)]:
+    - @learncard/helpers@2.1.5
+    - @learncard/init@5.0.2
+
 ## 5.0.5
 
 ### Patch Changes

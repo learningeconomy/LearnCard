@@ -57,8 +57,8 @@ export type McpAuthOptions = {
 
 export type CreateMcpAppOptions = {
     serverInfo: McpServerInfo;
-    /** A function receives verified request authorization, or undefined for startup validation. */
-    tools: readonly McpToolDefinition[] | ((authInfo?: AuthInfo) => readonly McpToolDefinition[]);
+    /** A tool factory receives the verified auth on requests and undefined at startup. */
+    tools: readonly McpToolDefinition[] | ((auth?: AuthInfo) => readonly McpToolDefinition[]);
     uiResources?: readonly McpUiResource[];
     auth: McpAuthOptions;
     /** Path the StreamableHTTP endpoint is mounted on. Defaults to `/`. */
@@ -73,8 +73,8 @@ export type CreateMcpAppOptions = {
     beforeErrorHandler?: (app: express.Express) => void;
 };
 
-const resolveTools = (tools: CreateMcpAppOptions['tools'], authInfo?: AuthInfo) =>
-    typeof tools === 'function' ? tools(authInfo) : tools;
+const resolveTools = (tools: CreateMcpAppOptions['tools'], auth?: AuthInfo) =>
+    typeof tools === 'function' ? tools(auth) : tools;
 
 const withToolArguments = (message: unknown): unknown => {
     if (

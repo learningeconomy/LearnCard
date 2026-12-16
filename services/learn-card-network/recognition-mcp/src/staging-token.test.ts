@@ -115,6 +115,44 @@ describe('staging Recognition token verification', () => {
         await expect(verify(await issueFixture(claims))).resolves.toBeNull();
     });
 
+    describe('session design opt-in', () => {
+        const now = 1_800_000_000;
+
+        beforeEach(() => {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            vi.setSystemTime(now * 1000);
+        });
+
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it('accepts a token from an issuer clock up to 30 seconds ahead', async () => {
+            const verify = createStagingTokenVerifier(options);
+            const token = await issueFixture({
+                session_design_opt_in: true,
+                iat: now + 30,
+                exp: now + 30 + 15 * 60,
+            });
+
+            await expect(verify(token)).resolves.toMatchObject({
+                expiresAt: now + 30 + 15 * 60,
+                sessionDesignOptIn: true,
+            });
+        });
+
+        it.each([
+            ['an issuer clock more than 30 seconds ahead', now + 31, now + 31 + 15 * 60],
+            ['a lifetime above 15 minutes', now + 30, now + 30 + 15 * 60 + 1],
+            ['a token that already expired', now - 60, now],
+            ['an expiry before issuance', now + 30, now + 29],
+        ])('rejects %s', async (_description, iat, exp) => {
+            const verify = createStagingTokenVerifier(options);
+            const token = await issueFixture({ session_design_opt_in: true, iat, exp });
+            await expect(verify(token)).resolves.toBeNull();
+        });
+    });
+
     it('rejects an ID token and an unexpected token signature', async () => {
         const verify = createStagingTokenVerifier(options);
 

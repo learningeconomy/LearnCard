@@ -1,9 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { defineMcpTool, jsonToolResponse, McpToolError, type McpUiResource } from '@learncard/mcp';
 import { RecognitionPersonalBadgeProposalValidator } from '@learncard/types';
 
-import { RECOGNITION_DRAFT_SCOPE } from './auth';
+import { isPersonalSenderDid, RECOGNITION_DRAFT_SCOPE } from './auth';
 import { buildRecognitionCardHtml } from './card-shell';
 import { parseRecognitionEndpoint } from './endpoint';
 
@@ -126,7 +126,12 @@ const render = (result) => {
                 RecognitionPersonalBadgeProposalValidator.shape.senderProfileId.safeParse(
                     authInfo?.extra?.personalProfileId
                 );
-            if (!authInfo?.scopes.includes(RECOGNITION_DRAFT_SCOPE) || !senderProfileId.success) {
+            const senderDid = authInfo?.extra?.personalSenderDid;
+            if (
+                !authInfo?.scopes.includes(RECOGNITION_DRAFT_SCOPE) ||
+                !senderProfileId.success ||
+                !isPersonalSenderDid(senderDid)
+            ) {
                 throw new McpToolError(
                     'forbidden',
                     'Connect your personal LearnCard wallet first.'
@@ -159,8 +164,12 @@ const render = (result) => {
                 ...input.data,
                 expiresAt,
             };
+            const senderFingerprint = createHash('sha256')
+                .update(JSON.stringify([proposal.proposalId, senderDid]))
+                .digest('hex');
+            const walletProposal = { ...proposal, senderFingerprint };
             const reviewUrl = new URL(PERSONAL_BADGE_REVIEW_PATH, walletOrigin);
-            reviewUrl.hash = `proposal=${Buffer.from(JSON.stringify(proposal)).toString('base64url')}`;
+            reviewUrl.hash = `proposal=${Buffer.from(JSON.stringify(walletProposal)).toString('base64url')}`;
             return jsonToolResponse({ proposal, reviewUrl: reviewUrl.href });
         },
     });
