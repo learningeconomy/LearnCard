@@ -11319,6 +11319,113 @@
         "loadingDescription": "Checking the details you can share.",
         "returnToApp": "Return to app"
     },
+    "myInfo": {
+        "progress": "{{filled}}/8 areas filled",
+        "progressHint": "Add 2 things to an area to fill it.",
+        "progressLabel": "{{filled}} of 8 areas filled",
+        "hub": {
+            "summary": "{{count}} things saved across {{areas}} areas",
+            "summaryOneArea": "{{count}} things saved in 1 area",
+            "summaryOne": "1 thing saved in 1 area",
+            "suggestionsWaiting": "{{count}} suggestions waiting for you",
+            "suggestionsWaitingOne": "1 suggestion waiting for you",
+            "review": "Review my info"
+        },
+        "suggestionsTitle": "Suggestions",
+        "suggestionsCount": "{{count}} new",
+        "suggestedFor": "{{app}} suggested this for {{area}}",
+        "seenBy": "Seen by {{apps}}",
+        "seenByNone": "Not shared",
+        "addPlaceholder": "Tell it something true about you",
+        "add": "Add",
+        "addLabel": "Add to {{area}}",
+        "private": "Private",
+        "privateStatus": "Off for every app until you turn it on",
+        "chipAdded": "Added",
+        "chipAddedLabel": "{{text}}, already added",
+        "chipPrefilled": "Added to the box. Press Add to save.",
+        "duplicate": "This is already in {{area}}.",
+        "saved": "Saved to your info",
+        "count": "{{count}} entries",
+        "countOne": "1 entry",
+        "countFilled": "{{count}} entries, filled",
+        "area": {
+            "howITalk": {
+                "title": "How I like to talk",
+                "subtitle": "Style, format and language"
+            },
+            "goalsLimits": {
+                "title": "Goals & limits",
+                "subtitle": "What I'm aiming for and my time"
+            },
+            "howILearn": {
+                "title": "How I learn",
+                "subtitle": "What I've mastered, pace and preferences"
+            },
+            "myWork": {
+                "title": "My work",
+                "subtitle": "Role, tools and how I work"
+            },
+            "whatICareAbout": {
+                "title": "What I care about",
+                "subtitle": "Values and content boundaries"
+            },
+            "mySchedule": {
+                "title": "My schedule",
+                "subtitle": "Availability and scheduling rules"
+            },
+            "whereIAm": {
+                "title": "Where I am",
+                "subtitle": "Places and travel limits"
+            },
+            "accessWellbeing": {
+                "title": "Access & wellbeing",
+                "subtitle": "Accessibility needs — kept private by default"
+            }
+        },
+        "chip": {
+            "howITalk": {
+                "1": "Keep answers short and skimmable",
+                "2": "Explain with examples before theory",
+                "3": "My first language is…"
+            },
+            "goalsLimits": {
+                "1": "This year I want to…",
+                "2": "I have about 20 minutes a day",
+                "3": "My top priority right now is…"
+            },
+            "howILearn": {
+                "1": "I learn best by doing",
+                "2": "I’m new to…",
+                "3": "I already know…"
+            },
+            "myWork": {
+                "1": "I work as a…",
+                "2": "I use Slack and Google Docs daily",
+                "3": "My team is…"
+            },
+            "whatICareAbout": {
+                "1": "Please avoid…",
+                "2": "I care deeply about…",
+                "3": "Never suggest…"
+            },
+            "mySchedule": {
+                "1": "I’m usually free…",
+                "2": "Don’t plan anything before…",
+                "3": "My time zone is…"
+            },
+            "whereIAm": {
+                "1": "I live in…",
+                "2": "I travel to … often",
+                "3": "Keep suggestions local to…"
+            },
+            "accessWellbeing": {
+                "1": "Larger text helps me",
+                "2": "I use a screen reader",
+                "3": "Give me extra time on…"
+            }
+        }
+    },
     "hcp": {
         "title": "Apps that can see your info",
         "subtitle": "Choose what apps know about you. Nothing is shared until you allow it.",

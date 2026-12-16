@@ -62,6 +62,7 @@ const BoostAFriendPage = lazyWithRetry(() => import('./pages/boostAFriend/BoostA
 const SkillsPage = lazyWithRetry(() => import('./pages/skills/SkillsPage'));
 const AiInsights = lazyWithRetry(() => import('./pages/ai-insights/AiInsights'));
 const HcpPage = lazyWithRetry(() => import('./pages/hcp/HcpPage'));
+const YourInfoPage = lazyWithRetry(() => import('./pages/hcp/your-info/YourInfoPage'));
 const HcpConnectPage = lazyWithRetry(() => import('./pages/hcp/HcpConnectPage'));
 const ConnectAppPage = lazyWithRetry(() => import('./pages/hcp/ConnectAppPage'));
 const PrivacySettingsPage = lazyWithRetry(
@@ -237,6 +238,7 @@ const PrivateRoute = ({
                           ? '/login?redirectTo=%2Faccount%2Fsecure'
                           : path === '/hcp' ||
                               path === '/hcp/connect' ||
+                              path === '/privacy-and-data/my-info' ||
                               path === '/connect-app' ||
                               path === '/recognition/connect'
                             ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
@@ -532,6 +534,17 @@ export const Routes: React.FC = () => {
                                 />
                             }
                         />
+                        {hcpEnabled && (
+                            <Route
+                                path="/privacy-and-data/my-info"
+                                element={
+                                    <PrivateRoute
+                                        path="/privacy-and-data/my-info"
+                                        component={YourInfoPage}
+                                    />
+                                }
+                            />
+                        )}
                         {hcpEnabled && (
                             <Route
                                 path="/hcp"
