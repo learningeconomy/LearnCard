@@ -98,6 +98,21 @@ export default async function verifyMessageNavigation(v) {
             await v.expect(page.getByRole('dialog')).toHaveCount(0);
         });
         await v.step(page, 'tour-navigates-and-highlights', async () => {
+            await v.step(null, 'tour-initial-route-ready', async () => {
+                // The redirect may commit the passport URL before its lazy page mounts.
+                if (new URL(page.url()).pathname === '/passport') {
+                    const hidden = ':is([hidden], [inert], [aria-hidden="true"], .ion-page-hidden)';
+                    await v
+                        .expect(
+                            page
+                                .locator(
+                                    `[data-iam-anchor="wallet.category.achievement"]:not(${hidden}):not(${hidden} *):visible`
+                                )
+                                .first()
+                        )
+                        .toBeVisible();
+                }
+            });
             await v.step(null, 'tour-preview', () =>
                 page.evaluate(() =>
                     window.__inAppMessages.preview({

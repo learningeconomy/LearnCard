@@ -81,6 +81,7 @@ const messageNavigationSteps = new Set([
     'message-installed-launch-after-reload',
     'unknown-message-route-returns-home',
     'tour-navigates-and-highlights',
+    'tour-initial-route-ready',
     'tour-preview',
     'tour-first-heading',
     'tour-next-click',
