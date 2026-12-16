@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
     /** Real useWallet returns new function identities on every render. */
     unstableWalletFns: false,
     claimIncomingCredential: vi.fn().mockResolvedValue({ added: true, accepted: true }),
+    completeCredentialNotification: vi.fn().mockResolvedValue(true),
     incomingCredentials: {
         data: undefined as Array<{ uri: string; from: string; sent?: string }> | undefined,
         refetch: vi.fn(),
@@ -76,6 +77,10 @@ vi.mock('learn-card-base', () => ({
         error: vi.fn(),
         debug: vi.fn(),
     }),
+}));
+
+vi.mock('./completeCredentialNotification', () => ({
+    completeCredentialNotification: mocks.completeCredentialNotification,
 }));
 
 vi.mock('@analytics', () => ({
@@ -546,6 +551,9 @@ describe('useTranscriptArrival', () => {
         expect(readTranscriptReceipt('did:other', 'req-1')).toBeNull();
         expect(readTranscriptReceipt(USER_DID, 'req-other')).toBeNull();
         expect(mocks.track).toHaveBeenCalledWith('transcript_arrived', {});
+        expect(mocks.completeCredentialNotification).toHaveBeenCalledWith(
+            expect.objectContaining({ uri: 'u1', wallet })
+        );
 
         // A later refetch that still includes the same matching credential (e.g. a
         // slow second poll tick) must never trigger a second claim for one request.
@@ -834,6 +842,9 @@ describe('useTranscriptArrival', () => {
                 queryKey: ['transcriptStatus'],
             });
             expect(mocks.track).toHaveBeenCalledWith('transcript_arrived', {});
+            expect(mocks.completeCredentialNotification).toHaveBeenCalledWith(
+                expect.objectContaining({ uri: 'u1', wallet })
+            );
 
             await vi.advanceTimersByTimeAsync(5_000 + 10_000);
             expect(mocks.wallet.invoke.transcriptsMarkReceived).toHaveBeenCalledTimes(1);

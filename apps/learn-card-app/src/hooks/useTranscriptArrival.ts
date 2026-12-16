@@ -16,6 +16,7 @@ import {
 import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
 import { useAnalytics, AnalyticsEvents } from '@analytics';
 import { storeTranscriptReceipt } from './transcriptReceipt';
+import { completeCredentialNotification } from './completeCredentialNotification';
 
 import {
     claimTranscriptOnce,
@@ -496,6 +497,13 @@ export const useTranscriptArrival = ({
                     pendingMarkRef.current = requestId;
                     persistPending(true);
                     await markReceived();
+                    // The claim's own notification update misses a notification that is
+                    // not stored yet (auto-accept often wins that race); retry it here.
+                    void completeCredentialNotification({
+                        wallet,
+                        uri: credInfo.uri,
+                        queryClient,
+                    });
                     break;
                 } catch (error) {
                     log.error('transcript-arrival.check.failed', error);
@@ -562,6 +570,11 @@ export const useTranscriptArrival = ({
                     pendingMarkRef.current = requestId;
                     persistPending(true);
                     await markReceived();
+                    void completeCredentialNotification({
+                        wallet,
+                        uri: credInfo.uri,
+                        queryClient,
+                    });
                     break;
                 }
             } catch (error) {
