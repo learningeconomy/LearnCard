@@ -116,7 +116,17 @@ const createWalletBadge = (wallet: Wallet, proposal: Proposal, senderDid: string
         achievementName: proposal.name,
         achievementDescription: proposal.description,
         achievementNarrative: proposal.description,
-        display: { displayType: 'badge', previewType: 'default' },
+        display: {
+            displayType: 'badge',
+            previewType: 'default',
+            emoji: {
+                activeSkinTone: '',
+                unified: '',
+                unifiedWithoutSkinTone: '',
+                names: [],
+                imageUrl: '',
+            },
+        },
     });
 
     return wallet.invoke.createBoost(credential, {
